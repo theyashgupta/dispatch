@@ -88,7 +88,7 @@ async function panelRoutes(page: Page, request: StreamRequest | null) {
             generation: "gen-denied",
             rev: 1,
             hasOlder: false,
-            format: { unknownCount: 0, versions: [], testedVersion: "2.1.340" },
+            format: { unknownCount: 0 },
             events: [
               {
                 id: "u1",

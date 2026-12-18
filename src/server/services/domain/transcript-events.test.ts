@@ -54,8 +54,6 @@ void test("user entries map to messages, commands and notices, and skip meta and
   assert.equal(events[0].at, "2026-12-01T10:00:01.000Z");
   assert.deepEqual(mapper.format(), {
     unknownCount: 0,
-    versions: ["2.1.339"],
-    testedVersion: "2.1.340",
   });
 });
 
@@ -636,7 +634,12 @@ void test("a derived-from line with via clear maps to one context_cleared event,
       ? (first.id ?? null)
       : null;
   };
-  const mapper = createTranscriptMapper({ cwd: "/work/repo", clearedFrom });
+  const onUnknownType = (type: string) => assert.fail(type);
+  const mapper = createTranscriptMapper({
+    cwd: "/work/repo",
+    clearedFrom,
+    onUnknownType,
+  });
   const derived = (sessions: unknown) =>
     JSON.stringify({
       type: "derived-from",
@@ -668,6 +671,7 @@ void test("a derived-from line with via clear maps to one context_cleared event,
     cwd: "/work/repo",
     sidechain: true,
     clearedFrom,
+    onUnknownType,
   });
   assert.deepEqual(
     side.push(
@@ -734,20 +738,65 @@ void test("known metadata entries are skipped silently", () => {
   assert.equal(mapper.format().unknownCount, 0);
 });
 
-void test("unknown types, subtypes, parts and bad JSON map to unknown rows without the body", () => {
+void test("known bookkeeping types do not call onUnknownType", () => {
+  const mapper = createTranscriptMapper({
+    cwd: "",
+    onUnknownType: (type) => assert.fail(type),
+  });
+  for (const type of ["attachment", "queue-operation", "ai-title", "summary"]) {
+    assert.deepEqual(mapper.push(JSON.stringify({ type })), []);
+  }
+});
+
+void test("a new type calls onUnknownType with only its name", () => {
+  const types: string[] = [];
+  const mapper = createTranscriptMapper({
+    cwd: "",
+    onUnknownType: (type) => types.push(type),
+  });
+  assert.deepEqual(mapper.push('{"type":"sample-ledger","id":"a"}'), []);
+  assert.deepEqual(types, ["sample-ledger"]);
+});
+
+void test("unknown top-level types do not add events or increase the count", () => {
+  const mapper = createTranscriptMapper({ cwd: "" });
+  for (const type of [
+    "call-started",
+    "frame-link",
+    "artifact-comment-monitor",
+    "declined-call",
+    "fork-context-ref",
+    "isolation-latch",
+    "sample-ledger",
+  ]) {
+    assert.deepEqual(mapper.push(JSON.stringify({ type })), []);
+    assert.equal(mapper.format().unknownCount, 0);
+  }
+});
+
+void test("an unknown system subtype shows its content as a notice", () => {
+  const mapper = createTranscriptMapper({ cwd: "" });
+  const entry = { type: "system", subtype: "sample", content: "  Ready  " };
+  const [event] = mapper.push(JSON.stringify(entry));
+  assert.equal(event.type, "notice");
+  assert.equal(event.text, "Ready");
+  assert.equal(mapper.format().unknownCount, 0);
+});
+
+void test("a system entry without text, invalid content and bad JSON keep quiet rows", () => {
   const { events, mapper } = mapFixture("unknown");
   assert.deepEqual(
     events.map((e) => [e.type, "entryType" in e && e.entryType]),
     [
-      ["unknown", "brand-new-entry"],
       ["unknown", "system:brand_new_subtype"],
       ["unknown", "assistant:hologram"],
+      ["unknown", "user"],
+      ["unknown", "user:hologram"],
       ["unknown", "invalid-json"],
     ],
   );
   assert.ok(!JSON.stringify(events).includes("BODY-MUST-NOT-LEAK"));
-  assert.equal(mapper.format().unknownCount, 4);
-  assert.deepEqual(mapper.format().versions.sort(), ["2.1.339", "9.9.9"]);
+  assert.equal(mapper.format().unknownCount, 5);
 });
 
 void test("the full session maps every kind with no unknown entry and unique ids in seq order", () => {

@@ -186,7 +186,7 @@ export function continueTranscript(page: Page, base: string) {
           at: timestamp,
         },
       ],
-      format: { unknownCount: 0, versions: [], testedVersion: "" },
+      format: { unknownCount: 0 },
     },
     base + "/transcript/stream",
   );
@@ -264,7 +264,7 @@ function conversation(
         { id: "two", seq: 2, type: "assistant", text: reply, at: timestamp },
       ],
       hasOlder: false,
-      format: { unknownCount: 0, versions: [], testedVersion: "" },
+      format: { unknownCount: 0 },
     },
   };
 }

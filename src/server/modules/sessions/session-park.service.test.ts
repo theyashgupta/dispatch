@@ -1,6 +1,7 @@
 import { accountDialogs } from "../../test-support/account-dialogs.js";
 import assert from "node:assert/strict";
 import test, { after, beforeEach } from "node:test";
+import { idleAfterClear } from "../../test-support/idle-after-clear.js";
 import { isolateEnv } from "../../test-support/fixtures.js";
 import { fakeBoardRepository } from "../../test-support/fake-board-repository.js";
 import type { Card, Session } from "../../../shared/types.js";
@@ -125,6 +126,22 @@ void test("park twice exits once and checks descendants without touching the she
   assert.equal(session.state, "released");
   assert.deepEqual(events, [{ action: "park", result: "released" }]);
   assert.equal(floorExiting("s"), false);
+});
+
+void test("park an idle session while the status line shows warming up after /clear", async () => {
+  pane = idleAfterClear;
+  await assert.doesNotReject(parkSession("c"));
+  assert.equal(session.state, "released");
+  assert.deepEqual(keys, ["/exit", "Enter"]);
+});
+
+void test("an interrupt hint or a failed pane capture prevents park", async () => {
+  pane = `${idleAfterClear}\n  esc to interrupt`;
+  await refused("turn-running");
+  parkTools.capturePane = () => Promise.reject(new Error("capture failed"));
+  await refused("busy");
+  assert.deepEqual(keys, []);
+  assert.equal(session.state, "idle");
 });
 
 void test("a turn starting during the process snapshot prevents exit", async () => {

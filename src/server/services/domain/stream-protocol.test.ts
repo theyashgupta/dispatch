@@ -68,6 +68,12 @@ function responseOf(line: string | null): Record<string, unknown> {
   return parsed.response.response;
 }
 
+void test("an unknown stream frame does not signal an error or stop", () => {
+  assert.deepEqual(parseStreamLine('{"type":"sample-frame"}'), {
+    kind: "other",
+  });
+});
+
 void test("parseStreamLine maps the probed frame types", () => {
   assert.equal(parseStreamLine("not json"), null);
   assert.equal(parseStreamLine("[1]"), null);

@@ -20,7 +20,7 @@ const page0: TranscriptPage = {
     { id: "a1", seq: 2, type: "assistant", text: "Fixed and pushed." },
   ],
   hasOlder: false,
-  format: { unknownCount: 0, versions: [], testedVersion: "2.1.340" },
+  format: { unknownCount: 0 },
 };
 
 const model: SessionModelState = {

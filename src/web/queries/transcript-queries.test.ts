@@ -20,7 +20,7 @@ import {
 
 const realFetch = globalThis.fetch;
 const calls: { url: string; init?: RequestInit }[] = [];
-const FORMAT = { unknownCount: 0, versions: [], testedVersion: "2.1.340" };
+const FORMAT = { unknownCount: 0 };
 
 function event(seq: number): ChatEvent {
   return { id: `e${seq}`, seq, type: "user", text: `m${seq}` };
