@@ -12,9 +12,19 @@ const { resumeParkedSession, resumeTools } =
 after(() => env.cleanup());
 let session: Session;
 let card: Card;
-beforeEach(() => {
-  session = { id: "s", state: "released", claudeSessionId: "saved" } as Session;
-  card = { id: "c", activeSessionId: "s", sessions: [session] } as Card;
+function setupResume(tmuxSession?: string) {
+  session = {
+    id: "s",
+    state: "released",
+    claudeSessionId: "saved",
+    tmuxSession,
+  } as Session;
+  card = {
+    id: "c",
+    activeSessionId: "s",
+    sessions: [session],
+    tmuxSession,
+  } as Card;
   setBoardRepository(
     fakeBoardRepository({
       getCard: () => card,
@@ -35,7 +45,8 @@ beforeEach(() => {
       appendOrchestrationEvent: (event) => ({ ...event, id: 1 }),
     }),
   );
-});
+}
+beforeEach(() => setupResume());
 
 void test("resume joins one launch and clears the notice after readiness", async (t) => {
   const launch = t.mock.method(resumeTools, "runClaude", () => {
@@ -175,7 +186,7 @@ for (const [pane, prompt, state] of [
   ["$ ", true, "released"],
 ] as const) {
   void test("a readiness failure reflects the pane " + state, async (t) => {
-    session.tmuxSession = "term";
+    setupResume("term");
     t.mock.method(resumeTools, "runClaude", () =>
       Promise.resolve("resume-not-ready"),
     );

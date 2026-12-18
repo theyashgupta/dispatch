@@ -5,7 +5,8 @@ import { fakeBoardRepository } from "../../test-support/fake-board-repository.js
 import type { Card, Session } from "../../../shared/types.js";
 
 const env = isolateEnv();
-const { setBoardRepository } = await import("../../store/board-repository.js");
+const { boardRepository, setBoardRepository } =
+  await import("../../store/board-repository.js");
 const { parkSession, parkTools } = await import("./session-park.service.js");
 const { recordTurnEvent } =
   await import("../../services/orchestration/session-turn.js");
@@ -37,14 +38,24 @@ let starting: boolean;
 let keys: string[];
 let ended: number[];
 let events: Record<string, unknown>[];
-beforeEach(() => {
+function setupPark(claudeSessionId?: string) {
   session = {
     id: "s",
     tmuxSession: "term",
     state: "idle",
-    claudeSessionId: "conversation",
+    claudeSessionId,
   } as Session;
-  card = { id: "c", sessions: [session], activeSessionId: "s" } as Card;
+  card = {
+    id: "c",
+    sessions: [session],
+    activeSessionId: "s",
+    claudeSessionId,
+    tmuxSession: session.tmuxSession,
+  } as Card;
+}
+
+beforeEach(() => {
+  setupPark("conversation");
   starting = false;
   pane = "? for shortcuts";
   keys = [];
@@ -54,6 +65,11 @@ beforeEach(() => {
   setBoardRepository(
     fakeBoardRepository({
       getCard: () => card,
+      switchActiveSession: (_, id) => {
+        const other = { ...session, id, state: "idle" as const };
+        card = { ...card, activeSessionId: id, sessions: [session, other] };
+        return Promise.resolve();
+      },
       isStarting: () => starting,
       setSessionStateIfSession: (_, id, state, reason) => {
         assert.equal(id, session.id);
@@ -140,11 +156,12 @@ void test("refuse input in flight, startup, stream, missing conversation and pen
   session.runtime = "stream";
   await refused("not-terminal");
   delete session.runtime;
-  delete session.claudeSessionId;
+  setupPark();
   await refused("no-conversation");
-  session.claudeSessionId = "conversation";
+  setupPark("conversation");
   session.pendingWork = { description: "job", since: "", wakes: 0, agents: 1 };
   await refused("background-task");
+
   assert.deepEqual(keys, []);
 });
 
@@ -188,9 +205,10 @@ void test("a turn that starts after the state write restores idle without typing
 });
 
 void test("a changed active session during the final capture gets no keys", async () => {
-  parkTools.capturePane = () => {
-    if (session.state === "released") card.activeSessionId = "other";
-    return Promise.resolve(pane);
+  parkTools.capturePane = async () => {
+    if (session.state === "released")
+      await boardRepository.switchActiveSession(card.id, "other");
+    return pane;
   };
   await refused("busy");
   assert.deepEqual(keys, []);
