@@ -174,15 +174,24 @@ void test("exit reports the stderr tail within 250 ms when a grandchild holds th
       { cwd: process.cwd(), env: {} },
       () => {},
     );
-    await Promise.all([once(proc, "exit"), once(proc.stderr, "data")]);
+    const sawExit = once(proc, "exit");
+    const sawStderr = once(proc.stderr, "data");
+    await sawExit;
+    await sawStderr;
     t.mock.timers.tick(249);
-    assert.equal(await Promise.race([child.exited, "pending"]), "pending");
+    assert.equal(
+      await Promise.race([child.exited, Promise.resolve("pending")]),
+      "pending",
+    );
     t.mock.timers.tick(1);
-    assert.deepEqual(await Promise.race([child.exited, "pending"]), {
-      code: 1,
-      signal: null,
-      stderr: "startup failed",
-    });
+    assert.deepEqual(
+      await Promise.race([child.exited, Promise.resolve("pending")]),
+      {
+        code: 1,
+        signal: null,
+        stderr: "startup failed",
+      },
+    );
   } finally {
     events.unsubscribe(observe);
   }
