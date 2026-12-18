@@ -15,6 +15,25 @@ test("loading and missing data reserve a live row", () => {
       items: [],
     });
 });
+test("context counts have a unit when no percentage is available", () => {
+  for (const [used, text] of [
+    [1, "1 token"],
+    [850, "850 tokens"],
+    [12000, "12k tokens"],
+    [1500000, "1.5M tokens"],
+  ] as const)
+    assert.equal(contextText({ used, max: null, panePercent: null }), text);
+});
+
+test("without a count only a known pane percentage shows context", () => {
+  const usage = emptySessionUsage();
+  assert.deepEqual(statusBarView({ live: true, usage }).items, []);
+  assert.deepEqual(
+    statusBarView({ live: true, usage, panePercent: 38 }).items,
+    [{ kind: "context", text: "38%", level: "ok", width: 38 }],
+  );
+});
+
 test("context excludes output and only bar width is capped", () => {
   assert.equal(
     contextUsed({ input: 1, cacheRead: 2, cacheWrite: 3, output: 4 }),
@@ -23,7 +42,7 @@ test("context excludes output and only bar width is capped", () => {
   assert.deepEqual([69.9, 70, 85].map(contextLevel), ["ok", "warn", "high"]);
   assert.equal(
     contextText({ used: 137000, max: null, panePercent: null }),
-    "137k",
+    "137k tokens",
   );
   assert.equal(
     contextText({ used: 76000, max: null, panePercent: 38 }),

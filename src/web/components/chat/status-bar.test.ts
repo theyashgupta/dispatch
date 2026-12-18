@@ -229,13 +229,29 @@ test("a review budget uses one amount in the row", () => {
   assert.doesNotMatch(html, /Cost of this session|>\$2\.00<\/span>/);
 });
 
-test("scoped weekly labels reserve space for 100 percent and tokens alone use a short box", () => {
+test("token units appear in the row and sheet and in the context name", () => {
+  for (const counts of [null, tokens]) {
+    const html = render({ contextUsed: 1, tokens: counts });
+    assert.match(html, />1 token<\/span>/);
+    assert.match(html, /aria-label="Context window, 1 token"/);
+  }
+  const { items } = statusBarView({
+    live: true,
+    usage: { ...emptySessionUsage(), contextUsed: 1500000 },
+  });
+  const sheet = renderToStaticMarkup(
+    createElement(SessionValues, { values: items }),
+  );
+  assert.match(sheet, />Context window<\/dt><dd[^>]*>1.5M tokens<\/dd>/);
+});
+
+test("scoped weekly labels reserve space for 100 percent and token counts show their unit", () => {
   const html = render({
     contextUsed: 76000,
     tokens,
     windows: [{ label: "Weekly Team", percent: 2, resetsAt: null }],
   });
-  assert.match(html, /min-w-\(--chat-status-percent\)">76k</);
+  assert.match(html, /min-w-\(--chat-status-weekly\)">76k tokens</);
   assert.match(
     html,
     /Weekly Team <span class="inline-block min-w-\(--chat-status-percent\)">2%<\/span>/,
