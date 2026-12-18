@@ -14,8 +14,12 @@ const fake = installFakeTmux(env);
 const { setBoardRepository } = await import("../../store/board-repository.js");
 const { fakeBoardRepository } =
   await import("../../test-support/fake-board-repository.js");
+let readCard: () => Card | undefined = () => undefined;
 setBoardRepository(
-  fakeBoardRepository({ appendOrchestrationEvent: (e) => ({ ...e, id: 1 }) }),
+  fakeBoardRepository({
+    appendOrchestrationEvent: (e) => ({ ...e, id: 1 }),
+    getCard: () => readCard(),
+  }),
 );
 const {
   lastChatSend,
@@ -577,4 +581,37 @@ void test("/clear refuses a permission before C-u and types once the dialog clos
   await userSendInput(card, "/clear");
   assert.match(keyLog(), /send-keys.*\/clear/);
   assert.match(keyLog(), /send-keys.*Enter/);
+});
+
+void test("a session with no card still gets the permission refusal and no key", async () => {
+  const card = cardWith({});
+  fake.reset({ pane: dialog });
+  await assert.rejects(userSendInput(card, "yes"), {
+    code: "session-state-refused",
+    details: { reason: permissionReason },
+  });
+  assert.doesNotMatch(keyLog(), /send-keys/);
+});
+
+void test("a failed read of the card sends no key", async (t) => {
+  t.after(() => {
+    readCard = () => undefined;
+    fake.reset();
+  });
+  readCard = () => {
+    throw new Error("board unavailable");
+  };
+  const card = cardWith({});
+  const { sendLine } = await import("./supervisor-send.js");
+  fake.reset({ pane: readyPane });
+  const outcome = await sendLine(
+    card,
+    card.sessions![0],
+    "yes",
+    "user_input",
+    fastSend,
+    () => Promise.resolve(null),
+  );
+  assert.equal(outcome.result, "unconfirmed");
+  assert.doesNotMatch(keyLog(), /send-keys/);
 });

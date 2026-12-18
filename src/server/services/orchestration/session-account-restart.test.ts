@@ -70,7 +70,9 @@ function restartCalls(s: string, envCalls: string[][]) {
     ["has-session", "-t", `=${s}`],
     ["show-environment", "-t", `=${s}`, "DISPATCH_SHELL_SESSION"],
     ["capture-pane", "-p", "-t", `=${s}:`],
+    ["capture-pane", "-p", "-t", `=${s}:`],
     ["send-keys", "-l", "-t", `=${s}:`, END_OF_OPTIONS, "/exit"],
+    ["capture-pane", "-p", "-t", `=${s}:`],
     ["send-keys", "-t", `=${s}:`, "Enter"],
     ...envCalls,
     ["send-keys", "-t", `=${s}:`, "C-u", "C-l"],
@@ -237,4 +239,147 @@ void test("a limit move of a stale Default session lands on the added account wi
   assert.equal(event?.data.from, "default");
   assert.equal(event?.data.to, ACCOUNT_A);
   assert.equal(event?.data.result, "moved");
+});
+
+const confirmation = [
+  "Copy this session to team@example.com (Org)?",
+  "Continue",
+  "❯ Go Back",
+  "enter to confirm · esc to cancel",
+].join("\n");
+
+void test("a refused restart does not retry the same launch and a later ready restart clears the failure", async () => {
+  const { cardId, sessionId } = await staleSession(
+    "restart-refused",
+    "default",
+    true,
+  );
+  fake.reset({ "at-prompt": "", "launch-once": confirmation });
+  assert.equal(await moveSessionAccount(cardId, "default"), "not-started");
+  assert.equal(
+    calls().filter((c) => c.at(-1)?.includes("'--resume'")).length,
+    1,
+  );
+  assert.equal(staleOf(cardId, sessionId), true);
+  assert.match(
+    store.getCard(cardId)?.statusReason ?? "",
+    /Did not restart on Default/,
+  );
+  assert.equal(await moveSessionAccount(cardId, "default"), "moved");
+  assert.equal(staleOf(cardId, sessionId), false);
+  assert.equal(store.getCard(cardId)?.statusReason, undefined);
+  assert.equal(store.getCard(cardId)?.column, "in_progress");
+});
+
+void test("a successful retry clears the previous move hold and reason", async () => {
+  const { cardId, sessionId } = await staleSession(
+    "retry-move",
+    "default",
+    false,
+  );
+  fake.reset({ "at-prompt": "", "launch-once": confirmation });
+  assert.equal(await moveSessionAccount(cardId, ACCOUNT_A), "not-started");
+  assert.equal(store.getCard(cardId)?.column, "needs_input");
+  assert.equal(await moveSessionAccount(cardId, ACCOUNT_A), "moved");
+  const card = store.getCard(cardId)!;
+  assert.equal(card.column, "in_progress");
+  assert.equal(card.statusReason, undefined);
+  assert.equal(
+    card.sessions?.find((s) => s.id === sessionId)?.stateReason,
+    undefined,
+  );
+  assert.equal(card.claudeSessionId, "conv-1");
+});
+
+void test("a move without a conversation explains that the old shell needs a new start", async () => {
+  const { cardId, sessionId } = await staleSession("no-id", "default", false);
+  await store.markClaudeSessionMissing(cardId, sessionId, "conv-1");
+  fake.reset({ "at-prompt": "", "launch-once": confirmation });
+  assert.equal(await moveSessionAccount(cardId, ACCOUNT_A), "not-started");
+  const reason = store.getCard(cardId)?.statusReason ?? "";
+  assert.match(reason, /Still on Default/);
+  assert.match(reason, /no conversation id/i);
+  assert.match(reason, /start a new conversation/i);
+  assert.equal(
+    calls().filter((c) =>
+      c.at(-1)?.includes("'--dangerously-skip-permissions'"),
+    ).length,
+    1,
+  );
+});
+
+void test("an unchanged dialog receives only one Escape", async () => {
+  const { cardId } = await staleSession("slow-dialog", "default", false);
+  fake.reset({
+    "at-prompt": "",
+    "launch-once": confirmation,
+    "after-escape": confirmation,
+  });
+  assert.equal(await moveSessionAccount(cardId, ACCOUNT_A), "not-started");
+  assert.equal(calls().filter((c) => c.at(-1) === "Escape").length, 1);
+});
+
+void test("Run Claude restores the recorded account when the shell still points elsewhere", async () => {
+  const { cardId } = await staleSession("wrong-shell", ACCOUNT_A, false);
+  fake.reset({ "at-prompt": "", sticky: "" });
+  assert.equal(await runClaude(cardId), "launched");
+  await waitFor(
+    () =>
+      Promise.resolve(
+        calls().filter((c) => c[0] === "capture-pane").length >= 2,
+      ),
+    5000,
+    "readiness",
+  );
+  const log = calls();
+  const launch = log.findIndex((c) => c.at(-1)?.includes("'--resume'"));
+  const before = log.slice(0, launch);
+  assert.ok(
+    before.some(
+      (c) => c[0] === "set-environment" && c.at(-1) === accountDir(ACCOUNT_A),
+    ),
+  );
+  assert.ok(
+    before.some(
+      (c) => c.at(-1) === `export CLAUDE_CONFIG_DIR='${accountDir(ACCOUNT_A)}'`,
+    ),
+  );
+});
+
+void test("the limit supervisor records a refused launch without sending Continue or reporting a move", async () => {
+  const { cardId, sessionId } = await staleSession(
+    "limit-refused",
+    "default",
+    false,
+  );
+  const card = store.getCard(cardId)!;
+  const session = card.sessions!.find((s) => s.id === sessionId)!;
+  fake.reset({ "at-prompt": "", "launch-once": confirmation });
+  let sent = false;
+  await moveOrWait(card, session, "Weekly limit reached", {
+    now: Date.now,
+    schedule: () => undefined,
+    usageResetAt: () => null,
+    cursorWaitMs: 0,
+    candidates: () =>
+      Promise.resolve([
+        {
+          id: ACCOUNT_A,
+          state: "available",
+          limitedUntil: null,
+          buckets: [{ kind: "weekly_all", percent: 13, resetsAt: null }],
+        },
+      ]),
+    send: () => {
+      sent = true;
+      return Promise.resolve("confirmed");
+    },
+  });
+  const event = store
+    .listOrchestrationEvents(DEFAULT_BOARD_KEY, 0, 500)
+    .find((e) => e.cardId === cardId && e.data.action === "limit_move");
+  assert.equal(event?.data.result, "not-started");
+  assert.equal(sent, false);
+  assert.equal(store.getCard(cardId)?.column, "needs_input");
+  assert.match(store.getCard(cardId)?.statusReason ?? "", /Still on Default/);
 });

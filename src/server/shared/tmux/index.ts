@@ -22,6 +22,7 @@ export {
   sendKeys,
   sendLiteral,
   sessionEnvHas,
+  sessionEnvMatches,
   setSessionEnv,
   SHELL_SESSION_ENV,
   TMUX_SERVER_ARGS,

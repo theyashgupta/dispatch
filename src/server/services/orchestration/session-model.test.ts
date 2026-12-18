@@ -10,6 +10,7 @@ import { fakeBoardRepository } from "../../test-support/fake-board-repository.js
 import {
   dropUnofferedModel,
   modelTools,
+  modelUnavailable,
   sessionModelState,
   setSessionModel,
 } from "./session-model.js";
@@ -291,4 +292,10 @@ void test("a launch model the target lacks is cleared when no choice is stored, 
   await dropUnofferedModel(c.id, "s1", "acct-c", "Side");
   assert.equal("note" in sessionModelState(c), false);
   lists.clear();
+});
+
+void test("a proposed account can exclude a model without changing the stored choice", () => {
+  lists.set("limited", []);
+  assert.equal(modelUnavailable("limited", "custom"), true);
+  assert.equal(modelUnavailable("unknown", "custom"), false);
 });

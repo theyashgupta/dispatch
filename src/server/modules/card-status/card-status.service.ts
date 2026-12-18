@@ -138,6 +138,13 @@ async function move(
 ): Promise<boolean> {
   const card = findCard(ref.cardId);
   if (!card) return false;
+  const move = card.sessions?.find((s) => s.id === ref.sessionId)?.terminalMove;
+  if (
+    move &&
+    move.phase !== "available" &&
+    session.facts.waits?.kind !== "supervisor"
+  )
+    return false;
   const decision = withSiblings(
     card,
     ref,
@@ -334,6 +341,22 @@ export function dialogOpened(
         reason: `${reason} (${discriminator})`,
       }),
     });
+  });
+}
+
+/** A retry can finish after another request has replaced the original stop. */
+export function accountChangeRetried(
+  ref: SessionRef,
+  failureReason: string,
+): Promise<void> {
+  return inOrder(async () => {
+    const { cardId, sessionId } = ref;
+    const card = findCard(cardId);
+    if (card?.column !== "needs_input" || card.statusReason !== failureReason)
+      return;
+    forgetCardStatus(cardId, sessionId);
+    if (await moveToWork(cardId, sessionId, "account change completed"))
+      await forgetNotice(cardId);
   });
 }
 
@@ -562,6 +585,8 @@ export function sessionObserved(
     if (card.activeSessionId != null && card.activeSessionId !== ref.sessionId)
       return false;
     const stored = card.sessions?.find((s) => s.id === ref.sessionId);
+    if (stored?.terminalMove && stored.terminalMove.phase !== "available")
+      return false;
     const dialogClosed =
       verdict.state !== "dialog" && facts.waits?.from === "watchdog";
     if (dialogClosed) facts.waits = null;
