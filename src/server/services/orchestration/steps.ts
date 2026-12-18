@@ -76,13 +76,13 @@ import {
   writeLoopSettings,
 } from "../../shared/config/index.js";
 import { recordNewestConversation } from "./resume-target.js";
-import { applyPendingAtLaunch } from "./session-model.js";
+import { applyPendingAtLaunch, terminalLaunchModel } from "./session-model.js";
 import { newHookTokenValue, registerHookToken } from "./hook-tokens.js";
 import {
   prepareAccountDir,
   STREAM_ARGS,
   streamChildEnv,
-} from "../../shared/stream-launch.js";
+} from "../../modules/providers/index.js";
 import { githubRepoAt } from "./github-repos.js";
 import {
   isGuardedLaunch,
@@ -716,7 +716,7 @@ export async function launchClaude(input: LaunchClaudeInput): Promise<boolean> {
     hooks,
     card,
     input.launchIntent,
-    card?.sessions?.find((s) => s.id === sessionId)?.modelChoice,
+    terminalLaunchModel(card?.sessions?.find((s) => s.id === sessionId)),
   );
   if (created) {
     await newSession(tmuxSession, cwd, [], {

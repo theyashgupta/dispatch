@@ -11,6 +11,10 @@ import {
   buildClaudeLaunch,
   chatCommands,
   claudeResumeArgs,
+  prepareAccountDir,
+  spawnClaudeStream,
+  STREAM_ARGS,
+  streamChildEnv,
 } from "./utils/index.js";
 
 void test("Claude uses one adapter with exclusive runtime access", () => {
@@ -25,6 +29,10 @@ void test("Claude uses one adapter with exclusive runtime access", () => {
     commands: chatCommands,
     tuiCommand: buildClaudeLaunch,
     resume: claudeResumeArgs,
+    streamArgs: STREAM_ARGS,
+    streamEnv: streamChildEnv,
+    spawnStream: spawnClaudeStream,
+    prepareAccount: prepareAccountDir,
     detect: claudeBinaryPath,
     account: readClaudeIdentity,
     models: settingsModelOptions,

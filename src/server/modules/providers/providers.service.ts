@@ -8,6 +8,10 @@ import {
   buildClaudeLaunch,
   chatCommands,
   claudeResumeArgs,
+  prepareAccountDir,
+  spawnClaudeStream,
+  STREAM_ARGS,
+  streamChildEnv,
 } from "./utils/index.js";
 
 export const DEFAULT_PROVIDER_ID = "claude";
@@ -21,6 +25,10 @@ const claude: ProviderAdapter = {
   commands: chatCommands,
   tuiCommand: buildClaudeLaunch,
   resume: claudeResumeArgs,
+  streamArgs: STREAM_ARGS,
+  streamEnv: streamChildEnv,
+  spawnStream: spawnClaudeStream,
+  prepareAccount: prepareAccountDir,
   detect: claudeBinaryPath,
   account: readClaudeIdentity,
   models: settingsModelOptions,

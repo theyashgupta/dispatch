@@ -210,7 +210,7 @@ function contentText(content: unknown): string | null {
 }
 
 /** Parse one transcript line into a user or assistant text entry. */
-function parseEntry(line: string): ParsedEntry | null {
+export function parseTranscriptEntry(line: string): ParsedEntry | null {
   let entry: {
     type?: unknown;
     message?: { content?: unknown };
@@ -289,7 +289,7 @@ export async function readTranscriptTail(
   let lastAssistantText: string | null = null;
   const userTexts: string[] = [];
   for (const line of tail.lines) {
-    const entry = parseEntry(line);
+    const entry = parseTranscriptEntry(line);
     if (entry?.type === "assistant") lastAssistantText = entry.text;
     else if (entry?.type === "user") userTexts.push(entry.text);
   }

@@ -251,3 +251,67 @@ void test("Run, Reconnect and input join the same parked recovery", async (t) =>
   assert.equal(session.state, "idle");
   assert.equal(isResuming(card.id), false);
 });
+
+for (const text of ["hello", "/clear"]) {
+  void test("send " + text + " after a parked resume", async (t) => {
+    const fs = await import("node:fs");
+    const { SEND_TIMING } =
+      await import("../../services/orchestration/supervisor-send.js");
+    const { resumeBeforeInput } = await import("./session-resume.service.js");
+    setupResume("term");
+    t.mock.method(resumeTools, "memoryCheck", () => ({ ok: true }));
+    t.mock.method(resumeTools, "runClaude", () => Promise.resolve("launched"));
+    const { userSendInput } =
+      await import("../../services/orchestration/session-input.js");
+    const timing = { ...SEND_TIMING };
+    t.after(() => {
+      Object.assign(SEND_TIMING, timing);
+    });
+    Object.assign(SEND_TIMING, {
+      readyMs: 0,
+      settleMs: 0,
+      confirmMs: 0,
+      pollMs: 1,
+    });
+    const file = env.root + "/messages.jsonl";
+    session.transcriptPath = file;
+    fs.writeFileSync(file, "");
+    const footer = "  Sonnet 5.5 · medium  │  ░░░░░░░░░░  warming up";
+    const menu =
+      "\n  ❯ /clear      Start a new session with empty context\n    /compact    Clear conversation history but keep a summary";
+    const box = (value: string) =>
+      "❯ " +
+      value +
+      "\n" +
+      "─".repeat(40) +
+      (value === "/clear" ? menu : "") +
+      "\n" +
+      footer;
+    const pane = env.root + "/screen";
+    fs.writeFileSync(pane, box(""));
+    fs.writeFileSync(
+      env.binDir + "/tmux",
+      `#!/bin/bash
+case "$*" in
+  *capture-pane*) cat '${pane}' ;;
+  *send-keys*"-l "*"${text}") echo '${box(text)}' > '${pane}' ;;
+  *send-keys*Enter) grep -q '^❯ ${text}$' '${pane}' || exit 1
+    echo '${box("")}' > '${pane}'
+    echo '{"type":"user","message":{"role":"user","content":"${text}"}}' >> '${file}' ;;
+esac
+`,
+      { mode: 0o755 },
+    );
+    await resumeBeforeInput(card);
+    assert.equal(session.state, "idle");
+    fs.writeFileSync(pane, box("queued"));
+    await assert.rejects(userSendInput(card, text), {
+      code: "session-state-refused",
+      details: { reason: "Send or clear the draft in the terminal first." },
+    });
+    assert.equal(fs.readFileSync(file, "utf8"), "");
+    fs.writeFileSync(pane, box(""));
+    assert.equal(await userSendInput(card, text), "confirmed");
+    assert.equal(fs.readFileSync(file, "utf8").trim().split("\n").length, 1);
+  });
+}

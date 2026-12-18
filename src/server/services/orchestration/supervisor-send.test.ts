@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { isolateEnv, waitFor } from "../../test-support/fixtures.js";
+import { WARMING_ROW } from "../../test-support/fake-tmux.js";
 import { writeFakeClaudeTui } from "../../test-support/fake-claude-tui.js";
 import { holdTestQuestion } from "../../test-support/held-question.js";
 import type {
@@ -41,7 +42,6 @@ after(async () => {
 });
 
 const FAST = { readyMs: 2_000, settleMs: 300, confirmMs: 1_500, pollMs: 100 };
-const WARMING_ROW = "│  ░░░  warming up";
 
 interface Pane {
   card: Card;
@@ -265,11 +265,14 @@ void test(
 );
 
 void test(
-  "no key is sent while the session stays warming up",
+  "no key is sent while a startup prompt is queued",
   { skip: !hasTmux },
   async () => {
     const before = events.length;
-    const pane = await startPane("send-warm", { statusRows: [WARMING_ROW] });
+    const pane = await startPane("send-warm", {
+      prompt: "❯ queued",
+      statusRows: [WARMING_ROW],
+    });
     const result = await sendConfirmed(
       pane.card,
       pane.session,
@@ -572,3 +575,106 @@ for (const scenario of ["late", "unrelated", "missing", "unknown"]) {
     },
   );
 }
+
+void test("only a user send can clear an unchanged draft after Stop", async (t) => {
+  const { installFakeTmux } = await import("../../test-support/fake-tmux.js");
+  const { recordTurnStopped, turnStopped } = await import("./session-turn.js");
+  const isolated = isolateEnv();
+  t.after(() => isolated.cleanup());
+  const fake = installFakeTmux(isolated);
+  const session = { id: "stopped", tmuxSession: "term" } as Session;
+  const card = { id: "card", sessions: [session] } as Card;
+  setBoardRepository(
+    fakeBoardRepository({
+      getCard: () => card,
+      setSessionStateIfSession: () => Promise.resolve(true),
+      appendOrchestrationEvent: (event) => ({ ...event, id: 1 }),
+    }),
+  );
+  const pane = "❯ draft\n──────\n  ⏵⏵ bypass permissions on";
+  const send = (kind: string) =>
+    sendLine(
+      card,
+      session,
+      "yes",
+      kind,
+      { readyMs: 0, settleMs: 0, confirmMs: 0, pollMs: 1 },
+      () => Promise.resolve(null),
+    );
+  const keys = () =>
+    fs
+      .readFileSync(path.join(fake.state, "calls.log"), "utf8")
+      .split("\n")
+      .filter((line) => line.startsWith("send-keys"))
+      .map((line) => line.split("\t").at(-1));
+
+  fake.reset({ pane });
+  assert.equal((await send("user_input")).reason, "draft");
+  await recordTurnStopped(card.id, session.id);
+  assert.equal((await send("continue")).reason, "not ready");
+  assert.deepEqual(keys(), []);
+  for (const blocked of [
+    pane + " · esc to interrupt",
+    "  ❯ /clear      Start a new session",
+    pane + "\n  ❯ 1. Yes\n  2. No\n  Esc to cancel",
+  ]) {
+    fake.reset({ pane: blocked });
+    assert.equal((await send("user_input")).reason, "not ready");
+    assert.deepEqual(keys(), []);
+  }
+  fake.reset({ pane, "after.term": "❯ another draft" });
+  assert.equal((await send("user_input")).reason, "draft");
+  assert.deepEqual(keys(), []);
+  assert.equal(turnStopped(card.id, session.id), true);
+  fake.reset({ pane, "next.term.1": "❯ another draft" });
+  assert.equal((await send("user_input")).reason, "draft");
+  assert.deepEqual(keys(), ["C-u"]);
+  assert.equal(turnStopped(card.id, session.id), false);
+});
+
+void test("send confirmation follows new user entries beyond the transcript tail", async (t) => {
+  const { installFakeTmux } = await import("../../test-support/fake-tmux.js");
+  const isolated = isolateEnv();
+  t.after(() => isolated.cleanup());
+  const fake = installFakeTmux(isolated);
+  const session = { id: "send", tmuxSession: "term" } as Session;
+  const card = { id: "card", sessions: [session] } as Card;
+  const file = path.join(isolated.root, "before.jsonl");
+  const next = path.join(isolated.root, "after.jsonl");
+  const text = "check the tests";
+  const user =
+    JSON.stringify({
+      type: "user",
+      message: { content: [{ type: "text", text }] },
+    }) + "\n";
+  const blob =
+    JSON.stringify({ type: "api-request-blob", data: "x".repeat(110 * 1024) }) +
+    "\n";
+  const send = async (append: string, current = file) => {
+    fake.reset({ pane: '❯ Try "refactor <filepath>"\n──────\n' + WARMING_ROW });
+    fs.writeFileSync(file, blob + user);
+    let reads = 0;
+    return sendLine(
+      card,
+      session,
+      text,
+      "user_input",
+      { readyMs: 0, settleMs: 0, confirmMs: 0, pollMs: 1 },
+      () => {
+        if (++reads === 1) return Promise.resolve(file);
+        if (reads === 2) fs.appendFileSync(current, append);
+        return Promise.resolve(current);
+      },
+    );
+  };
+  assert.deepEqual(await send(""), {
+    result: "unconfirmed",
+    reason: "not in transcript",
+  });
+  assert.deepEqual(await send(user, next), { result: "confirmed" });
+  assert.deepEqual(await send(blob + user + blob.repeat(5)), {
+    result: "confirmed",
+  });
+  const log = fs.readFileSync(path.join(fake.state, "calls.log"), "utf8");
+  assert.equal(log.match(/Enter$/gm)?.length, 1);
+});

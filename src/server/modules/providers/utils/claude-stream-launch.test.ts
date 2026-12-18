@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { STREAM_ARGS, streamChildEnv } from "./stream-launch.js";
+import { STREAM_ARGS, streamChildEnv } from "./claude-stream-launch.js";
 
 test("the child env drops the server variables and adds the launch env", (t) => {
   const saved = { ...process.env };

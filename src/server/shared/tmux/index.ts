@@ -1,4 +1,4 @@
-export { parseStatusLine } from "./status-line.js";
+export { parseStatusLine, statusModel } from "./status-line.js";
 export {
   captureHistory,
   capturePane,

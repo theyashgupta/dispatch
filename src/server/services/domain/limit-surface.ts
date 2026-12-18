@@ -12,6 +12,9 @@ export const CREDITS_OPTION =
 
 export const CONTINUE_PROMPT = "Continue.";
 
+export const PROMPT_HINT =
+  /^(?:Press up to edit queued messages|Try "[^"]+"|\? for shortcuts)$/i;
+
 const INPUT_LINE = /^\s*❯(?!\s*\d+\.)(?!\s*Deny\b)/;
 export const AUTO_CONTINUE =
   /continuing (?:automatically|shortly)\b.*esc to cancel/i;

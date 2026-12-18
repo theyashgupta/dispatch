@@ -1,3 +1,7 @@
+import {
+  DEFAULT_PROVIDER_ID,
+  getProvider,
+} from "../../modules/providers/index.js";
 import { backgroundTurn } from "../../modules/updates/index.js";
 import {
   forgetEndedProcess,
@@ -96,7 +100,7 @@ async function openTerminal(cardId: string): Promise<void> {
       sessionId: session.id,
       tmuxSession: name,
       cwd: card.workspacePath,
-      leadingArgs: ["--resume", resumeId],
+      leadingArgs: getProvider(DEFAULT_PROVIDER_ID).resume(resumeId),
       account,
       onCreated: () => {
         created = true;

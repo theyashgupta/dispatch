@@ -1799,3 +1799,55 @@ void test("hook bodies drive the conversation, turn and pause state", async () =
     );
   }
 });
+
+void test("local commands leave both turn records idle until a regular prompt", async () => {
+  const { idleAfterClear } =
+    await import("../../test-support/idle-after-clear.js");
+  const { hookViewOf } = await import("../../modules/card-status/index.js");
+  const { turnStateOf } = await import("./session-turn.js");
+  const ref = await cardWithSession("local-commands");
+  const submit = (prompt: string) =>
+    applyHookEvent(ref.cardId, ref.sessionId, {
+      hook_event_name: "UserPromptSubmit",
+      prompt,
+    });
+  const state = () => [
+    hookViewOf(ref).turn,
+    turnStateOf(ref.cardId, ref.sessionId, idleAfterClear),
+  ];
+  const before = state();
+  assert.equal(before[1], "idle");
+  for (const command of [
+    "/clear",
+    "/model opus",
+    "/effort high",
+    "/rename test",
+  ]) {
+    await submit(command);
+    assert.deepEqual(state(), before, command);
+  }
+  await submit("please run the tests");
+  assert.deepEqual(state(), ["running", "busy"]);
+});
+
+for (const prompt of [
+  "/compact",
+  "/roadmap-loop foo",
+  "/context",
+  "/cost",
+  "/usage",
+]) {
+  void test(`UserPromptSubmit starts a turn in both records for ${prompt}`, async () => {
+    const { hookViewOf } = await import("../../modules/card-status/index.js");
+    const { recordedTurnState } = await import("./session-turn.js");
+    const ref = await cardWithSession(
+      "command-" + prompt.slice(1).split(" ")[0],
+    );
+    await applyHookEvent(ref.cardId, ref.sessionId, {
+      hook_event_name: "UserPromptSubmit",
+      prompt,
+    });
+    assert.equal(recordedTurnState(ref.cardId, ref.sessionId), "busy");
+    assert.equal(hookViewOf(ref).turn, "running");
+  });
+}

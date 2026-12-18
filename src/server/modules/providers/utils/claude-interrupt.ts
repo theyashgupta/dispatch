@@ -1,4 +1,7 @@
-import { inputLineAt } from "../../../services/domain/limit-surface.js";
+import {
+  inputLineAt,
+  PROMPT_HINT,
+} from "../../../services/domain/limit-surface.js";
 import {
   MODE_ROW,
   RULE_LINE,
@@ -100,9 +103,6 @@ export function claudeTurnWork(lines: readonly string[]): ClaudeTurnWork {
   return out;
 }
 
-const HINT =
-  /^(?:Press up to edit queued messages|Try "[^"]+"|\? for shortcuts)$/i;
-
 /** The supervisor rejects mode rows and internal rules for safe typing. A stop must recover both. */
 function boxStart(rows: string[], bottom: number): number {
   const input = inputLineAt(rows);
@@ -160,7 +160,7 @@ function boxDraft(box: string[], width: number): string | null {
     const prefix = box[i - 1].length - parts[i - 1].length;
     text += rowBreak(parts[i - 1], parts[i], width - prefix) + parts[i];
   }
-  if (!text.trim() || (!mode && HINT.test(text.trim()))) return null;
+  if (!text.trim() || (!mode && PROMPT_HINT.test(text.trim()))) return null;
   return mode + text;
 }
 

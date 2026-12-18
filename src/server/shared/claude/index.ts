@@ -19,6 +19,7 @@ export {
   listConversations,
   listSubagents,
   newestJsonl,
+  parseTranscriptEntry,
   projectsDirOf,
   readTranscriptFrom,
   readTranscriptLines,

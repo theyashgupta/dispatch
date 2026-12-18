@@ -389,7 +389,7 @@ const LIMIT_PANE =
   "You've hit your weekly limit · resets Oct 7 at 8:30am (Asia/Calcutta)";
 const RESET_MS = new Date(2026, 9, 7, 8, 32).getTime() - NOW;
 const confirmed: LimitDeps["send"] = () => Promise.resolve("confirmed");
-const NOT_READY = { warmingUpMs: 600_000 };
+const NOT_READY = { prompt: "" };
 
 const limitEvent = (s: Started) =>
   s.actions().find((e) => e.data.action === "limit_move");
@@ -1002,3 +1002,53 @@ void test(
     assert.equal(waitEvent(none)?.data.source, "fallback");
   },
 );
+
+void test("a busy account move cannot redraw a dialog or a ready warming prompt", async (t) => {
+  const { installFakeTmux, WARMING_ROW } =
+    await import("../../test-support/fake-tmux.js");
+  const { accountConfirmation, accountChoice } =
+    await import("../../test-support/account-dialogs.js");
+  const isolated = isolateEnv();
+  t.after(() => isolated.cleanup());
+  const fake = installFakeTmux(isolated);
+  const created = await store.createLocalCard(SBX, "limit-dialog", "");
+  await store.completeStart(created.id, undefined, {
+    workspacePath: env.root,
+    branch: "limit-dialog",
+    tmuxSession: "term",
+  });
+  const card = store.getCard(created.id)!;
+  const session = card.sessions!.find((s) => s.id === card.activeSessionId)!;
+  for (const [name, pane] of [
+    ["blank", ""],
+    ["old prompt", "❯ earlier\n" + "output\n".repeat(8)],
+  ]) {
+    await t.test("redraw once for " + name, async () => {
+      fake.reset({ pane });
+      const { deps, redraws, moves } = fakeDeps(null, {
+        candidates: [acct("acct-b", 13)],
+        outcomes: ["busy"],
+      });
+      await moveOrWait(card, session, LIMIT_PANE, deps);
+      assert.deepEqual(redraws, [{ target: "=term:", keys: ["C-l"] }]);
+      assert.equal(moves.length, 2);
+    });
+  }
+  for (const pane of [
+    "❯ \n" + WARMING_ROW,
+    "❯ queued\n" + WARMING_ROW,
+    "Do you trust the files in this folder?",
+    "❯ earlier\n" + "output\n".repeat(8) + accountConfirmation,
+    accountConfirmation,
+    accountChoice,
+    "Allow this command?\n❯ 1. Yes\n  2. No",
+  ]) {
+    fake.reset({ pane });
+    const { deps, redraws } = fakeDeps(null, {
+      candidates: [acct("acct-b", 13)],
+      outcomes: ["busy"],
+    });
+    await moveOrWait(card, session, LIMIT_PANE, deps);
+    assert.deepEqual(redraws, []);
+  }
+});

@@ -33,3 +33,10 @@ export {
   launchModelOf,
   modelChoiceArgs,
 } from "./utils/index.js";
+export {
+  prepareAccountDir,
+  STREAM_ARGS,
+  streamChildEnv,
+  type ClaudeStreamProcess,
+  type StreamExit,
+} from "./utils/index.js";

@@ -12,12 +12,20 @@ import {
   type BucketedCandidate,
 } from "../domain/account-selection.js";
 import { parseResetAt } from "../domain/supervisor-plan.js";
-import { limitSurfaceOf, paneReady } from "../domain/supervisor-state.js";
+import { questionOpen, permissionHeld } from "../../modules/questions/index.js";
+import { exitHeldForMove } from "./floor-release.js";
+import {
+  limitSurfaceOf,
+  paneTrustDialog,
+  paneDialog,
+  paneBusy,
+} from "../domain/supervisor-state.js";
 import { getClaudeAccountsSettings } from "../../shared/config/index.js";
 import { limitMoveCandidates } from "./account-chain.js";
 import { canonicalAccountId } from "./claude-accounts.js";
 import { getUsage, usageLimitOf } from "./claude-usage.js";
 import {
+  footer,
   moveSessionAccount,
   terminalMoveActive,
   sessionOf,
@@ -331,9 +339,20 @@ export async function moveOrWait(
   if (
     outcome === "busy" &&
     !terminalMoveActive(sessionOf(card.id, session.id)) &&
-    !card.paused &&
-    !paneReady(await capturePane(target).catch(() => ""))
+    !card.paused
   ) {
+    const screen = await capturePane(target).catch(() => null);
+    if (
+      screen === null ||
+      paneBusy(screen) ||
+      paneDialog(screen) ||
+      paneTrustDialog(screen) ||
+      /^\s*❯/m.test(footer(screen, 8)) ||
+      questionOpen(session.id) ||
+      permissionHeld(session.id) ||
+      exitHeldForMove(card.id, session.id, screen)
+    )
+      return wait("busy");
     if (sessionOf(card.id, session.id)?.accountPinned) return wait("pinned");
     const redrawn = await io.sendKeys(target, ["C-l"]).then(
       () => true,

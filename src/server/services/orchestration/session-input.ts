@@ -76,11 +76,13 @@ export const sessionTools: {
 };
 
 function refuseInput(reason: SendReason): never {
+  const messages: Partial<Record<SendReason, string>> = {
+    "permission dialog":
+      "Answer the permission question first, in the panel or in the terminal",
+    draft: "Send or clear the draft in the terminal first.",
+  };
   throw new ConflictError("session-state-refused", {
-    reason:
-      reason === "permission dialog"
-        ? "Answer the permission question first, in the panel or in the terminal"
-        : reason,
+    reason: messages[reason] ?? reason,
   });
 }
 

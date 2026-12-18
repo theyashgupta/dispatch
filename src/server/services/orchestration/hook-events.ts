@@ -1,3 +1,4 @@
+import { parseCommand } from "../../../shared/chat-commands.js";
 import { RESUMING_TEXT } from "../../../shared/session-park.js";
 import { isResuming } from "./card-lock.js";
 import { permissionCall } from "../../modules/providers/index.js";
@@ -121,6 +122,12 @@ export function reapActivityThrottle(
  * `Date.now()`, never `0`.
  */
 const preToolUseSeq = new Map<string, number>();
+
+/**
+ * The reviewed transcripts showed no model turn after these four commands.
+ * A command without such evidence still starts a turn.
+ */
+const LOCAL_COMMANDS = new Set(["clear", "model", "effort", "rename"]);
 
 const MAIN_EVENTS = new Set<unknown>([
   "SessionStart",
@@ -329,7 +336,11 @@ export async function applyHookEvent(
   const fromSubagent =
     typeof body?.agent_id === "string" && body.agent_id !== "";
   if (!fromSubagent && MAIN_EVENTS.has(event)) sessionActive(cardId, sessionId);
-  recordTurnEvent(cardId, sessionId, body?.hook_event_name, body?.error);
+  const local =
+    event === "UserPromptSubmit" &&
+    typeof body?.prompt === "string" &&
+    LOCAL_COMMANDS.has(parseCommand(body.prompt)?.name ?? "");
+  if (!local) recordTurnEvent(cardId, sessionId, event, body?.error);
 
   const session = store
     .getCard(cardId)
@@ -427,7 +438,7 @@ export async function applyHookEvent(
   if (pauseEnded || mainRanOn || dismissed)
     await endQuestion(cardId, sessionId);
 
-  if (!fromSubagent && !dialogTail)
+  if (!fromSubagent && !dialogTail && !local)
     await reportToCardStatus({ cardId, sessionId }, key, toolName, sid, body);
 
   if (
