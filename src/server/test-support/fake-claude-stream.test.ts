@@ -38,3 +38,26 @@ void test("clear announces a distinct conversation id before the new session ini
     { type: "claude_code_session", id: "old", via: "clear" },
   ]);
 });
+
+void test("a normal stream exit logs one exit for the launched child", async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fake-exit-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const scenario = path.join(dir, "scenario.json");
+  const log = path.join(dir, "stream.log");
+  fs.writeFileSync(scenario, "{}");
+  await run(process.execPath, [writeFakeClaudeStream(dir)], {
+    env: { FAKE_CLAUDE_STREAM_SCENARIO: scenario, FAKE_CLAUDE_STREAM_LOG: log },
+    input: "",
+  });
+  const lines = fs.readFileSync(log, "utf8").trim().split("\n");
+  assert.equal(lines.length, 2);
+  const launch = JSON.parse(lines[0]) as { pid: number };
+  const exit = JSON.parse(lines[1]) as { time: number };
+  assert.ok(Number.isInteger(exit.time));
+  assert.deepEqual(exit, {
+    pid: launch.pid,
+    code: 0,
+    signal: null,
+    time: exit.time,
+  });
+});
