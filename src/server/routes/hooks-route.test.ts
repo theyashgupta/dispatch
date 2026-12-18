@@ -267,3 +267,48 @@ test("the pending lists pass the route: an empty pair starts the idle check, a l
     stop();
   }
 });
+
+test("POST /hook/claude authenticates each event before applying its body", async () => {
+  const bodies = [
+    { hook_event_name: "SessionStart" },
+    { hook_event_name: "UserPromptSubmit", prompt: "go" },
+    { hook_event_name: "PreToolUse", tool_name: "Read" },
+    { hook_event_name: "PostToolUse", tool_name: "Read" },
+    {
+      hook_event_name: "PreToolUse",
+      tool_name: "AskUserQuestion",
+      tool_use_id: "t",
+    },
+    {
+      hook_event_name: "PostToolUseFailure",
+      tool_name: "AskUserQuestion",
+      tool_use_id: "t",
+      error: "closed",
+    },
+    { hook_event_name: "SubagentStop", agent_id: "agent-1" },
+    { hook_event_name: "Stop", last_assistant_message: "done" },
+    {},
+  ];
+  for (const [i, event] of bodies.entries()) {
+    const body = { ...event, session_id: "conv-hook-" + i };
+    const before = store.getCard(card.id)?.claudeSessionId;
+    const rejected = await post("wrong", body);
+    assert.deepEqual(
+      [
+        rejected.status,
+        await rejected.json(),
+        store.getCard(card.id)?.claudeSessionId,
+      ],
+      [401, { error: "invalid hook token" }, before],
+    );
+    const accepted = await post(TOKEN, body);
+    assert.deepEqual(
+      [
+        accepted.status,
+        await accepted.text(),
+        store.getCard(card.id)?.claudeSessionId,
+      ],
+      [204, "", body.session_id],
+    );
+  }
+});

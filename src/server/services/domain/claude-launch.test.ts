@@ -103,3 +103,50 @@ void test("shellQuote refuses tokens carrying a control byte, which the line edi
   assert.equal(hasControlByte("plain 'text' $(id)\nwith a newline"), false);
   assert.equal(hasControlByte("plain 'text' $(id) with spaces"), false);
 });
+
+void test("account launches preserve model and effort after the resume and hook arguments", () => {
+  const options = {
+    ...base,
+    configDir: "/account",
+    claudeArgs: ["--model", "sonnet", "--effort", "high"],
+  };
+  assert.deepEqual(buildClaudeLaunch({ ...options, hooks: null }), {
+    argv: ["/bin/claude", "--model", "sonnet", "--effort", "high"],
+    env: { CLAUDE_CONFIG_DIR: "/account" },
+  });
+  const leadingArgs = ["--resume", "conv-1"];
+  assert.deepEqual(
+    buildClaudeLaunch({ ...options, hooks: null, leadingArgs }),
+    {
+      argv: [
+        "/bin/claude",
+        "--resume",
+        "conv-1",
+        "--model",
+        "sonnet",
+        "--effort",
+        "high",
+      ],
+      env: { CLAUDE_CONFIG_DIR: "/account" },
+    },
+  );
+  assert.deepEqual(buildClaudeLaunch({ ...options, hooks, leadingArgs }), {
+    argv: [
+      "/bin/claude",
+      "--resume",
+      "conv-1",
+      "--settings",
+      "/data/hook-settings.json",
+      "--model",
+      "sonnet",
+      "--effort",
+      "high",
+    ],
+    env: {
+      CLAUDE_CONFIG_DIR: "/account",
+      DISPATCH_CARD_ID: "card-1",
+      DISPATCH_HOOK_TOKEN: "tok",
+      DISPATCH_HOOK_PORT: "4700",
+    },
+  });
+});

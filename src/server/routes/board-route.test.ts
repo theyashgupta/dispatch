@@ -123,3 +123,50 @@ test("POST /sources/:id/poll answers 202 and polls a running enabled source", as
   assert.equal(fetches, before + 1);
   stopPollers();
 });
+
+test("the board response includes the card conversation id", async (t) => {
+  const { fakeBoardRepository } =
+    await import("../test-support/fake-board-repository.js");
+  const { setBoardRepository } = await import("../store/board-repository.js");
+  const { store } = await import("../store/board.store.js");
+  const { DEFAULT_BOARD_KEY: key } = await import("../../shared/board-key.js");
+  const card = {
+    id: "card-1",
+    boardKey: key,
+    issueId: "card-1",
+    identifier: "card-1",
+    title: "example",
+    description: null,
+    priority: 0,
+    column: "parked" as const,
+    updatedAt: "2026-01-01T00:00:00Z",
+    claudeSessionId: "conv-1",
+  };
+  t.after(() => setBoardRepository(store));
+  setBoardRepository(
+    fakeBoardRepository({
+      getBoard: () => ({ key }) as import("../../shared/types.js").Board,
+      snapshot: () => ({ cards: [card], boardKey: key, syncedAt: null }),
+    }),
+  );
+  const response = await fetch(new URL("/api/board", url));
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), {
+    cards: [
+      {
+        id: "card-1",
+        boardKey: "LOCAL",
+        issueId: "card-1",
+        identifier: "card-1",
+        title: "example",
+        description: null,
+        priority: 0,
+        column: "parked",
+        updatedAt: "2026-01-01T00:00:00Z",
+        claudeSessionId: "conv-1",
+      },
+    ],
+    boardKey: "LOCAL",
+    syncedAt: null,
+  });
+});

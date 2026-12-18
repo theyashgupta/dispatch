@@ -2,6 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
+import { installFakeTmux } from "../../test-support/fake-tmux.js";
+import { parseClaudeArgs } from "../domain/claude-args.js";
 import {
   isolateTmuxEnv,
   readArgv,
@@ -17,7 +19,7 @@ const { killTtyd } = await import("../../adapters/ttyd.js");
 const { assertRule, columnOf } =
   await import("../../test-support/in-progress-rule.js");
 const { store } = await import("../../store/board.store.js");
-const { reconnectTerminal, resumeSession } =
+const { reconnectTerminal, resumeSession, runInShell } =
   await import("./resume-session.js");
 const { withMemoryFakes } =
   await import("../../test-support/memory-fixtures.js");
@@ -701,3 +703,134 @@ void test(
     }
   },
 );
+
+void test("resume arguments and tmux environment", async (t) => {
+  await store.load();
+  const fake = installFakeTmux(env);
+  t.after(() => {
+    for (const name of ["tmux", "ps", "stty"])
+      fs.rmSync(path.join(env.binDir, name));
+    delete process.env.FAKE_TMUX_STATE;
+  });
+  const bin = path.join(env.binDir, "claude");
+  const settings = path.join(env.dispatchDir, "hook-settings-accept.json");
+  const calls = () =>
+    fs
+      .readFileSync(path.join(fake.state, "calls.log"), "utf8")
+      .trim()
+      .split("\n")
+      .map((line) => line.split("\t"));
+  function launchArgv() {
+    const lines = calls().filter(
+      (args) => args[0] === "send-keys" && args[1] === "-l",
+    );
+    const line = lines.at(-1)?.at(-1);
+    assert.ok(line);
+    return parseClaudeArgs(line);
+  }
+
+  async function resume(branch: string, conversation?: string) {
+    const lost = await lostCard(branch, branch);
+    if (conversation) {
+      fs.mkdirSync(lost.folder, { recursive: true });
+      fs.writeFileSync(path.join(lost.folder, conversation + ".jsonl"), "");
+      await store.setClaudeSessionId(lost.cardId, lost.sessionId, conversation);
+    }
+    fake.reset({
+      "at-prompt": "",
+      sticky: "",
+      [`dead.${lost.tmuxSession}`]: "",
+    });
+    try {
+      await withMemoryFakes([2048], () => resumeSession(lost.cardId));
+      const creation = calls().find((args) => args.includes("new-session"));
+      assert.ok(creation);
+      assert.deepEqual(
+        creation
+          .flatMap((arg, i) =>
+            arg === "-e" ? [creation[i + 1].split("=")[0]] : [],
+          )
+          .sort(),
+        [
+          "CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN",
+          "CLAUDE_CODE_DISABLE_MOUSE",
+          "DISPATCH_CARD_ID",
+          "DISPATCH_HOOK_PORT",
+          "DISPATCH_HOOK_TOKEN",
+          "DISPATCH_SHELL_SESSION",
+        ],
+      );
+      return launchArgv();
+    } finally {
+      killTtyd(lost.tmuxSession);
+    }
+  }
+
+  await t.test("resume the recorded conversation", async () => {
+    assert.deepEqual(await resume("recorded", "conv-1"), [
+      bin,
+      "--resume",
+      "conv-1",
+      "--settings",
+      settings,
+      "--dangerously-skip-permissions",
+    ]);
+  });
+  await t.test("continue without a recorded conversation", async () => {
+    assert.deepEqual(await resume("unrecorded"), [
+      bin,
+      "--continue",
+      "--settings",
+      settings,
+      "--dangerously-skip-permissions",
+    ]);
+  });
+  await t.test(
+    "resume in the existing shell after a queued account move",
+    async () => {
+      const { accountDir, upsertAccount } =
+        await import("./claude-accounts.js");
+      const id = "11111111-1111-4111-8111-111111111111";
+      await upsertAccount({
+        id,
+        email: "account-a",
+        orgId: "org",
+        orgName: "Org",
+        subscriptionType: "max",
+        createdAt: "2026-10-01T00:00:00.000Z",
+        lastLoginAt: "2026-10-01T00:00:00.000Z",
+      });
+      fs.mkdirSync(accountDir(id), { recursive: true });
+      const card = await store.createLocalCard(DEFAULT_BOARD_KEY, "moved", "");
+      await store.completeStart(card.id, undefined, {
+        workspacePath: env.root,
+        branch: "moved",
+        tmuxSession: "dsp-moved",
+      });
+      const sessionId = store.getCard(card.id)!.activeSessionId!;
+      await store.setClaudeSessionId(card.id, sessionId, "conv-1");
+      await store.setSessionStateIfSession(card.id, sessionId, "released");
+      await store.setPendingAccount(card.id, sessionId, id);
+      fake.reset({ "at-prompt": "", sticky: "" });
+      assert.equal(await runInShell(store.getCard(card.id)!, true), "launched");
+      assert.deepEqual(
+        calls().filter((args) => args[0] === "set-environment"),
+        [
+          [
+            "set-environment",
+            "-t",
+            "=dsp-moved",
+            "CLAUDE_CONFIG_DIR",
+            accountDir(id),
+          ],
+        ],
+      );
+      assert.deepEqual(launchArgv(), [
+        bin,
+        "--resume",
+        "conv-1",
+        "--dangerously-skip-permissions",
+      ]);
+    },
+  );
+});

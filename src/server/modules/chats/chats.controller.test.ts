@@ -702,3 +702,55 @@ test("GET /chats/:id/commands lists the commands of the chat or answers a 404", 
     json: { error: "unknown-chat" },
   });
 });
+
+test("chat detail keeps the stored conversation id private", async () => {
+  const id = "11111111-1111-4111-8111-111111111112";
+  const at = "2026-01-01T00:00:00Z";
+  table.rows.set(id, {
+    id,
+    title: "example",
+    folder: "/work/repo",
+    scratch: false,
+    state: "idle",
+    permissionMode: "ask",
+    cost: 0,
+    turnLost: false,
+    createdAt: at,
+    updatedAt: at,
+    lastMessageAt: at,
+    claudeSessionId: "conv-1",
+  });
+  const list = await call("GET", "/chats");
+  assert.equal(list.status, 200);
+  assert.ok(Array.isArray(list.json));
+  assert.deepEqual(
+    list.json.find((row: { id: string }) => row.id === id),
+    {
+      id,
+      title: "example",
+      folder: "/work/repo",
+      scratch: false,
+      state: "idle",
+      lastMessageAt: at,
+    },
+  );
+  assert.deepEqual(await call("GET", "/chats/" + id), {
+    status: 200,
+    json: {
+      id,
+      title: "example",
+      folder: "/work/repo",
+      scratch: false,
+      state: "idle",
+      permissionMode: "ask",
+      cost: 0,
+      turnLost: false,
+      createdAt: at,
+      updatedAt: at,
+      lastMessageAt: at,
+      links: [],
+      claudeAccountId: "default",
+      accountPinned: false,
+    },
+  });
+});

@@ -396,6 +396,11 @@ void test("a session with no recorded conversation relaunches with a bare launch
     .filter((c) => c[1] === "-l")
     .map((c) => c.at(-1) ?? "");
   const launch = typed.at(-1) ?? "";
+  assert.deepEqual(typed, [
+    "/exit",
+    accountEnvLine(accountDir(ACCOUNT_A)),
+    `'${CLAUDE}' '--dangerously-skip-permissions'`,
+  ]);
   assert.equal(launch.includes("--resume"), false, launch);
   assert.equal(launch.includes("--continue"), false, launch);
 });

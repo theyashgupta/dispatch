@@ -1730,3 +1730,72 @@ void test("SessionStart holds a resuming session until ready", async () => {
   await applyHookEvent(cardId, sessionId, { hook_event_name: "SessionStart" });
   assert.equal(store.getCard(cardId)?.sessions?.[0].state, "released");
 });
+
+void test("hook bodies drive the conversation, turn and pause state", async () => {
+  const { recordedTurnState } = await import("./session-turn.js");
+  const { cardId, sessionId } = await cardWithSession("hook-sequence");
+  const cases: [Parameters<typeof applyHookEvent>[2], string, string][] = [
+    [
+      { hook_event_name: "SessionStart", session_id: "conv-1" },
+      "unknown",
+      "in_progress",
+    ],
+    [
+      { hook_event_name: "UserPromptSubmit", prompt: "go" },
+      "busy",
+      "in_progress",
+    ],
+    [
+      { hook_event_name: "PreToolUse", tool_name: "Read", tool_use_id: "t1" },
+      "busy",
+      "in_progress",
+    ],
+    [
+      { hook_event_name: "PostToolUse", tool_name: "Read", tool_use_id: "t1" },
+      "busy",
+      "in_progress",
+    ],
+    [
+      {
+        hook_event_name: "PreToolUse",
+        tool_name: "AskUserQuestion",
+        tool_use_id: "t2",
+      },
+      "busy",
+      "needs_input",
+    ],
+    [
+      {
+        hook_event_name: "PostToolUseFailure",
+        tool_name: "AskUserQuestion",
+        tool_use_id: "t2",
+        error: "closed",
+      },
+      "busy",
+      "in_progress",
+    ],
+    [
+      { hook_event_name: "SubagentStop", agent_id: "agent-1" },
+      "busy",
+      "in_progress",
+    ],
+    [
+      { hook_event_name: "Stop", last_assistant_message: "done" },
+      "idle",
+      "in_progress",
+    ],
+    [{}, "idle", "in_progress"],
+  ];
+  for (const [body, turn, column] of cases) {
+    await applyHookEvent(cardId, sessionId, body);
+    assert.deepEqual(
+      [
+        store.getCard(cardId)?.claudeSessionId,
+        recordedTurnState(cardId, sessionId),
+        columnOf(cardId),
+      ],
+      ["conv-1", turn, column],
+      JSON.stringify(body),
+    );
+  }
+});

@@ -2800,3 +2800,108 @@ test("the review record retains the context window across a later cost write", a
   assert.equal(saved?.contextMax, 1000000);
   assert.equal(saved?.cost, 0.75);
 });
+
+test("review launch preserves the full isolation prefix, model and environment", () => {
+  const launch = reviewLaunch({
+    claudePath: "/bin/claude",
+    claudeArgs: [],
+    model: "sonnet",
+    effort: "high",
+    ghConfigDir: "/work/gh",
+    configDir: "/work/account",
+    budgetUsd: 100,
+  });
+  assert.deepEqual(launch, {
+    argv: [
+      "env",
+      "-u",
+      "GH_TOKEN",
+      "-u",
+      "GITHUB_TOKEN",
+      "-u",
+      "GH_ENTERPRISE_TOKEN",
+      "-u",
+      "GITHUB_ENTERPRISE_TOKEN",
+      "-u",
+      "SSH_AUTH_SOCK",
+      "GH_CONFIG_DIR=/work/gh",
+      "GIT_TERMINAL_PROMPT=0",
+      "GIT_CONFIG_GLOBAL=/dev/null",
+      "GIT_CONFIG_COUNT=1",
+      "GIT_CONFIG_KEY_0=credential.helper",
+      "GIT_CONFIG_VALUE_0=",
+      "CLAUDE_CODE_MAX_OUTPUT_TOKENS=32000",
+      "/bin/claude",
+      "--model",
+      "sonnet",
+      "--effort",
+      "high",
+      "--setting-sources",
+      "user",
+      "--strict-mcp-config",
+    ],
+    env: {
+      CLAUDE_CONFIG_DIR: "/work/account",
+      GH_TOKEN: "",
+      GITHUB_TOKEN: "",
+      GH_ENTERPRISE_TOKEN: "",
+      GITHUB_ENTERPRISE_TOKEN: "",
+      SSH_AUTH_SOCK: "",
+      GH_CONFIG_DIR: "/work/gh",
+      GIT_TERMINAL_PROMPT: "0",
+      GIT_CONFIG_GLOBAL: "/dev/null",
+      GIT_CONFIG_COUNT: "1",
+      GIT_CONFIG_KEY_0: "credential.helper",
+      GIT_CONFIG_VALUE_0: "",
+      CLAUDE_CODE_MAX_OUTPUT_TOKENS: "32000",
+    },
+  });
+});
+
+test("a review stream passes the remaining budget and optional conversation to the launcher", async () => {
+  const id = "team__repo__9";
+  await store.writeReviewSession({
+    id,
+    owner: "team",
+    repo: "repo",
+    number: 9,
+    author: "writer",
+    isMine: false,
+    repoPath: "/work/repo",
+    worktreePath: "/work/review",
+    state: "live",
+    runtime: "stream",
+    latestHeadSha: "a",
+    runs: [],
+    posts: [],
+  });
+  await store.createReviewRun(id, {
+    id: "mihx1a2b-0a1b2c",
+    headSha: "a",
+    playbook: "check",
+    model: "sonnet",
+    effort: "high",
+    capUsd: 3,
+    status: "running",
+    startedAt: "2026-01-01T00:00:00Z",
+    costAtStartUsd: 0,
+    costUsd: 1,
+    findingsPath: "/work/findings.json",
+    findings: [],
+    dismissed: [],
+    edits: {},
+  });
+  for (const resumeId of [undefined, "conv-1"]) {
+    await svc.reviewStreamPort.launch(id, "review:" + id, resumeId);
+    assert.deepEqual(launchInput, {
+      reviewId: id,
+      cwd: "/work/review",
+      model: "sonnet",
+      effort: "high",
+      resumeId,
+      budgetUsd: 2,
+      contextDirs: [],
+      accountId: "default",
+    });
+  }
+});

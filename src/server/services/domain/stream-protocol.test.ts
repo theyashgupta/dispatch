@@ -778,3 +778,129 @@ void test("permission summaries prefer the command to either description and mar
     "Bash Inspect",
   );
 });
+
+void test("stream frames retain their complete parsed shape", () => {
+  const cases: [string, unknown][] = [
+    [
+      '{"type":"system","subtype":"init","session_id":"conv-1","model":"sonnet"}',
+      { kind: "init", sessionId: "conv-1", model: "sonnet" },
+    ],
+    [
+      '{"type":"control_request","request_id":"r","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"pwd"},"description":"where","tool_use_id":"t","permission_suggestions":[{"type":"setMode"}]}}',
+      {
+        kind: "request",
+        requestId: "r",
+        toolName: "Bash",
+        input: { command: "pwd" },
+        description: "where",
+        toolUseId: "t",
+        suggestions: [{ type: "setMode" }],
+      },
+    ],
+    [
+      '{"type":"control_request","request_id":"q","request":{"subtype":"can_use_tool","tool_name":"AskUserQuestion","input":{"questions":[{"question":"Which?"}]}}}',
+      {
+        kind: "request",
+        requestId: "q",
+        toolName: "AskUserQuestion",
+        input: { questions: [{ question: "Which?" }] },
+        description: "",
+        toolUseId: "",
+        suggestions: [],
+      },
+    ],
+    [
+      '{"type":"control_request","request_id":"e","request":{"subtype":"can_use_tool","tool_name":"ExitPlanMode","input":{}}}',
+      {
+        kind: "request",
+        requestId: "e",
+        toolName: "ExitPlanMode",
+        input: {},
+        description: "",
+        toolUseId: "",
+        suggestions: [],
+      },
+    ],
+    [
+      '{"type":"control_request","request_id":"u","request":{"subtype":"future"}}',
+      { kind: "unknown_request", requestId: "u", subtype: "future" },
+    ],
+    [
+      '{"type":"control_response","response":{"subtype":"success","request_id":"r"}}',
+      { kind: "control_result", requestId: "r", error: null },
+    ],
+    [
+      '{"type":"control_response","response":{"subtype":"success","response":{"models":[]}}}',
+      { kind: "models", models: [] },
+    ],
+    [
+      '{"type":"control_cancel_request","request_id":"r"}',
+      { kind: "cancel", requestId: "r" },
+    ],
+    [
+      '{"type":"rate_limit_event","rate_limit_info":{"status":"allowed"}}',
+      { kind: "rate_limit", status: "allowed" },
+    ],
+    [
+      '{"type":"result","subtype":"success","total_cost_usd":0.2,"result":"done"}',
+      {
+        kind: "result",
+        subtype: "success",
+        isError: false,
+        totalCostUsd: 0.2,
+        text: "done",
+      },
+    ],
+    [
+      '{"type":"stream_event","event":{"type":"message_delta","usage":{"output_tokens":4}}}',
+      {
+        kind: "usage",
+        from: "delta",
+        messageId: "",
+        model: null,
+        usage: { output_tokens: 4 },
+      },
+    ],
+    [
+      '{"type":"assistant","message":{"id":"m","model":"sonnet","usage":{"input_tokens":7,"output_tokens":3}}}',
+      {
+        kind: "usage",
+        from: "message",
+        messageId: "m",
+        model: "sonnet",
+        usage: { input_tokens: 7, output_tokens: 3 },
+      },
+    ],
+    ['{"type":"future"}', { kind: "other" }],
+    ["bad json", null],
+  ];
+  for (const [line, expected] of cases)
+    assert.deepEqual(parseStreamLine(line, new Set(["r"])), expected, line);
+});
+
+void test("stdin writers preserve field order and the final newline", () => {
+  assert.equal(
+    userMessageLine("hi"),
+    '{"type":"user","message":{"role":"user","content":"hi"},"parent_tool_use_id":null,"session_id":""}\n',
+  );
+  assert.equal(
+    setModelLine("r", "sonnet"),
+    '{"type":"control_request","request_id":"r","request":{"subtype":"set_model","model":"sonnet"}}\n',
+  );
+  assert.equal(
+    controlRequestLine("r", "interrupt"),
+    '{"type":"control_request","request_id":"r","request":{"subtype":"interrupt"}}\n',
+  );
+  assert.equal(
+    controlErrorLine("r", "bad"),
+    '{"type":"control_response","response":{"subtype":"error","request_id":"r","error":"bad"}}\n',
+  );
+  const pending = toPendingRequest(
+    requestFrame("Bash", { command: "pwd" }),
+    AT,
+  );
+  assert.equal(
+    answerLine(pending, { choice: "allow_once" }),
+    '{"type":"control_response","response":{"subtype":"success","request_id":"req-1","response":{"behavior":"allow","updatedInput":{"command":"pwd"}}}}\n',
+  );
+});
