@@ -81,7 +81,7 @@ function ContextValue({
         ? "text-(--status-stale)"
         : "";
   const name = nameOf(item);
-  const accessible = name + ", " + item.text;
+  const accessible = name + ", " + (item.accessibleText ?? item.text);
   const textWidth = item.text.includes("/")
     ? "min-w-(--chat-status-context)"
     : item.text.includes(" ")

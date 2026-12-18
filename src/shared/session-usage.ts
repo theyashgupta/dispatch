@@ -60,13 +60,15 @@ function count(n: number): string {
 export function contextText(context: Context): string {
   const percent = contextPercent(context);
   const { used, max } = context;
+  if (percent === null) {
+    if (used === null) return "";
+    return count(used) + (used === 1 ? " token" : " tokens");
+  }
   const tokens =
     used === null
       ? ""
       : count(used) + (max !== null && max > 0 ? "/" + count(max) : "");
-  return [percent === null ? "" : Math.round(percent) + "%", tokens]
-    .filter(Boolean)
-    .join(" ");
+  return [Math.round(percent) + "%", tokens].filter(Boolean).join(" ");
 }
 
 /** Only session and weekly limits belong in the row. */
@@ -109,6 +111,7 @@ interface StatusItem {
     | "permission";
   text: string;
   title?: string;
+  accessibleText?: string;
   windowLabel?: string;
   width?: number;
   level?: ReturnType<typeof contextLevel>;
@@ -150,13 +153,18 @@ export function statusBarView({
   }
   const context = { used, max, panePercent };
   const percent = contextPercent(context);
-  if (used !== null || percent !== null)
+  if (percent !== null)
     items.push({
       kind: "context",
       text: contextText(context),
-      ...(percent === null
-        ? {}
-        : { level: contextLevel(percent), width: barWidth(percent) }),
+      level: contextLevel(percent),
+      width: barWidth(percent),
+    });
+  else if (used !== null)
+    items.push({
+      kind: "context",
+      text: contextText(context),
+      accessibleText: count(used),
     });
   for (const w of usage.windows)
     items.push({
