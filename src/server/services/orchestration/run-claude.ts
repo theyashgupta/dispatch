@@ -7,7 +7,7 @@ import {
   sessionEnvHas,
 } from "../../shared/tmux/index.js";
 import { withCardLock } from "./card-lock.js";
-import { resolveLaunchAccount } from "./claude-accounts.js";
+import { canonicalAccountId, resolveLaunchAccount } from "./claude-accounts.js";
 import { isFolder } from "./resume-session.js";
 import { pointShellAt } from "./session-account-move.js";
 import { applyPendingAtLaunch } from "./session-model.js";
@@ -26,6 +26,8 @@ import {
 
 export type RunClaudeOutcome =
   | "launched"
+  | "resume-failed"
+  | "resume-not-ready"
   | "busy"
   | "no-session"
   | "legacy"
@@ -36,6 +38,8 @@ export type RunClaudeOutcome =
  * Relaunch claude inside a card's live shell session: the Run Claude button, and the same
  * command the person could type by hand with the right flags.
  *
+ * @remarks Wait mode requires a saved conversation and leaves the parked state in place
+ * until the caller receives the readiness result.
  * @remarks Refuses with `busy` unless the pane's root shell owns the foreground, no start or
  * relaunch of the same card is in flight and the card is not paused, because two overlapping
  * `send-keys -l` interleave on one shell line; refuses with `legacy` for a session created by an older build, whose pane root
@@ -51,25 +55,39 @@ export type RunClaudeOutcome =
  * the pane in the home folder.
  * @see docs/ARCHITECTURE.md#tmux-invocations
  */
-export async function runClaude(cardId: string): Promise<RunClaudeOutcome> {
+export async function runClaude(
+  cardId: string,
+  options?: { wait: boolean },
+): Promise<RunClaudeOutcome> {
   const card = store.getCard(cardId);
   const tmuxSession = card?.tmuxSession;
   if (!card || !tmuxSession || !card.activeSessionId) return "no-session";
-  return withCardLock(cardId, () => relaunch(card, tmuxSession));
+  return withCardLock(cardId, () =>
+    relaunch(card, tmuxSession, options?.wait === true),
+  );
 }
 
 async function relaunch(
   card: Card,
   tmuxSession: string,
+  wait: boolean,
 ): Promise<RunClaudeOutcome> {
+  const sessionId = card.activeSessionId;
+  if (!sessionId) return "no-session";
   if (!(await hasSession(`=${tmuxSession}`))) return "no-session";
   if (!(await sessionEnvHas(`=${tmuxSession}`, SHELL_SESSION_ENV)))
     return "legacy";
   if (!(await paneAtPrompt(`=${tmuxSession}:`))) return "busy";
 
-  const recorded = card.sessions?.find((s) => s.id === card.activeSessionId);
+  if (card.activeSessionId !== sessionId) return "busy";
+  const recorded = card.sessions?.find((s) => s.id === sessionId);
+  const previous = canonicalAccountId(recorded?.claudeAccountId);
+  const attempted = wait ? recorded?.claudeSessionId : card.claudeSessionId;
+  if (wait && (!attempted || recorded?.state !== "released"))
+    return "resume-failed";
   const root = recorded ? rootOf(card, recorded) : "";
   if (recorded && root !== "" && !(await isFolder(root))) {
+    if (wait) return "workspace-missing";
     await markNeedsInput(
       card,
       recorded,
@@ -86,41 +104,48 @@ async function relaunch(
   if (account == null) return "account";
   await pointShellAt(tmuxSession, account, recorded?.workspacePath);
 
-  const attempted = card.claudeSessionId;
   const { argv } = await buildLaunch(
     account,
     attempted ? ["--resume", attempted] : [],
     existingHooks(card),
     card,
+    undefined,
+    recorded?.modelChoice,
   );
   await typeLaunchLine(tmuxSession, argv);
-  await recordLaunchModel(card.id, card.activeSessionId, argv);
-  forgetTurnState(card.id, card.activeSessionId);
-  void awaitReplReady(tmuxSession)
-    .then(() => markRelaunched(card.id, card.activeSessionId as string))
+  await recordLaunchModel(card.id, sessionId, argv);
+  forgetTurnState(card.id, sessionId);
+  const ready = awaitReplReady(
+    tmuxSession,
+    wait && previous !== canonicalAccountId(account.id),
+  )
+    .then(() => {
+      markRelaunched(card.id, sessionId);
+      return "launched" as const;
+    })
     .catch(async (err: unknown) => {
       if (
-        attempted !== undefined &&
+        attempted &&
         err instanceof StartStepError &&
         RESUME_MISSING.test(err.stderr)
       ) {
-        await store.markClaudeSessionMissing(
-          card.id,
-          card.activeSessionId,
-          attempted,
-        );
-        console.warn(
-          `[run-claude] recorded conversation missing for card ${card.id}; the next relaunch falls back to the previous conversation`,
-        );
-        return;
+        await store.markClaudeSessionMissing(card.id, sessionId, attempted);
+        if (!wait)
+          console.warn(
+            `[run-claude] recorded conversation missing for card ${card.id}`,
+          );
+        return "resume-failed" as const;
       }
       console.warn(
         `[run-claude] claude did not reach READY for card ${card.id}`,
       );
+      return "resume-not-ready" as const;
     });
+  if (wait) return ready;
+  void ready;
   const live = store
     .getCard(card.id)
-    ?.sessions?.find((s) => s.id === card.activeSessionId);
+    ?.sessions?.find((s) => s.id === sessionId);
   if (live?.state === "released") {
     await store.setSessionStateIfSession(card.id, live.id, "idle");
   }

@@ -11,11 +11,12 @@ const { parkTools } = await import("./session-park.service.js");
 const { sessionsRouter } = await import("./index.js");
 after(() => env.cleanup());
 
-function post(card?: Card) {
+function post(card?: Card, action = "park") {
   setBoardRepository(
     fakeBoardRepository({
       getCard: () => card,
       isStarting: () => false,
+      setStatusReason: () => Promise.resolve(),
       setSessionStateIfSession: (_, id, state) => {
         const target = card?.sessions?.find((s) => s.id === id);
         if (!target) return Promise.resolve(false);
@@ -29,7 +30,7 @@ function post(card?: Card) {
     (resolve, reject) => {
       const req = {
         method: "POST",
-        url: "/cards/c/session/park",
+        url: "/cards/c/session/" + action,
         body: card?.sessions ? undefined : { force: true },
       } as Request;
       const res = {
@@ -85,4 +86,35 @@ void test("POST park answers success only after checking the process tree", asyn
   assert.deepEqual(await post(card), { status: 200, body: { ok: true } });
   assert.equal(checked, true);
   assert.equal(card.sessions?.[0]?.state, "released");
+});
+
+void test("POST resume refuses a live session or a parked session without an id", async () => {
+  for (const [state, reason] of [
+    ["idle", "not-parked"],
+    ["released", "no-conversation"],
+  ]) {
+    const result = await post(
+      { id: "c", activeSessionId: "s", sessions: [{ id: "s", state }] } as Card,
+      "resume",
+    );
+    assert.equal(result.status, 409);
+    assert.equal(result.body.error, "resume-refused");
+    assert.equal(result.body.reason, reason);
+    assert.ok(result.body.text);
+  }
+});
+
+void test("POST resume responds after the saved conversation is ready", async (t) => {
+  const { resumeTools } = await import("./session-resume.service.js");
+  const card = {
+    id: "c",
+    activeSessionId: "s",
+    sessions: [{ id: "s", state: "released", claudeSessionId: "saved" }],
+  } as Card;
+  t.mock.method(resumeTools, "runClaude", () => Promise.resolve("launched"));
+  assert.deepEqual(await post(card, "resume"), {
+    status: 200,
+    body: { ok: true },
+  });
+  assert.equal(card.sessions?.[0].state, "idle");
 });

@@ -983,3 +983,82 @@ for (const accept of [true, false]) {
     },
   );
 }
+
+for (const joining of [true, false]) {
+  void test(
+    "a parked card waits for readiness before input, joining " + joining,
+    real,
+    async (t) => {
+      const { sessionsRouter } = await import("../modules/sessions/index.js");
+      const s = await start(
+        t,
+        "park-input-" + joining,
+        {},
+        {
+          ownerDialog: { directCopy: true },
+          warmingUpMs: 3000,
+        },
+      );
+      const route = "/cards/" + s.cardId + "/session/";
+      await store.moveCardManual(s.cardId, "needs_input");
+      assert.deepEqual(await post(sessionsRouter, route + "park", {}), [
+        200,
+        { ok: true },
+      ]);
+      if (joining) await store.setPendingAccount(s.cardId, s.sessionId, B);
+      const resume = joining
+        ? post(sessionsRouter, route + "resume", {})
+        : undefined;
+      if (joining) {
+        await waitFor(
+          async () => (await s.pane()).includes("belongs to another account"),
+          10000,
+          "account launch",
+        );
+        assert.equal(s.card().statusReason, "Resuming the session");
+      }
+      const sent = post(
+        sessionInputRouter,
+        "/sessions/" + s.cardId + "/input",
+        { text: "after ready" },
+      );
+      if (resume) {
+        assert.deepEqual(await resume, [200, { ok: true }]);
+        assert.ok(
+          readJsonl(path.join(s.root, "keys.jsonl")).some(
+            (k) => k.key === "enter" && String(k.row).startsWith("Copy to "),
+          ),
+        );
+      }
+      assert.equal((await sent)[0], 200);
+      await waitFor(
+        () => Promise.resolve(s.userTexts().length > 0),
+        5000,
+        "message",
+      );
+      assert.deepEqual(s.userTexts(), ["after ready"]);
+      await s.check(joining ? [B] : [A], joining ? 1 : 0);
+    },
+  );
+}
+
+void test("failed parked resume sends no input", real, async (t) => {
+  const { sessionsRouter } = await import("../modules/sessions/index.js");
+  const s = await start(t, "park-missing", { resumeMissing: true });
+  await store.moveCardManual(s.cardId, "needs_input");
+  assert.equal(
+    (await post(sessionsRouter, "/cards/" + s.cardId + "/session/park", {}))[0],
+    200,
+  );
+  const [status, body] = await post(
+    sessionInputRouter,
+    "/sessions/" + s.cardId + "/input",
+    { text: "must not send" },
+  );
+  assert.equal(status, 409);
+  assert.equal((body as { reason: string }).reason, "resume-failed");
+  assert.equal(s.session().state, "released");
+  assert.deepEqual(s.userTexts(), []);
+  assert.doesNotMatch(await s.pane(), /must not send/);
+  assert.equal(s.launches().length, 1);
+});

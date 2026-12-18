@@ -217,3 +217,27 @@ test("only an idle live terminal with a handler offers Park session", () => {
     );
   }
 });
+
+test("only a parked live terminal offers Resume session", () => {
+  const parked = card({
+    state: "released",
+    tmuxSession: "t",
+    activeSessionId: "s",
+  });
+  const handlers = { ...both, park: true, resume: true };
+  assert.deepEqual(moreMenuItems(parked, handlers), ["resume", "reset"]);
+  assert.ok(!moreMenuItems(parked, both).includes("resume"));
+  for (const change of [
+    { state: "idle" },
+    { sessionLost: true },
+    { tmuxSession: undefined },
+    { activeSessionId: undefined },
+    { sessionRuntime: "stream" },
+    { groupId: "other" },
+    { cleaningUp: true },
+  ] satisfies Partial<Card>[]) {
+    assert.ok(
+      !moreMenuItems({ ...parked, ...change }, handlers).includes("resume"),
+    );
+  }
+});

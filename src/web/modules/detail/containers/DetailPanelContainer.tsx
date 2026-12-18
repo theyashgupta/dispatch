@@ -7,7 +7,10 @@ import {
 } from "@tanstack/react-router";
 import { toast } from "sonner";
 import { Bot, Pause, Play, Snowflake } from "lucide-react";
-import { PARK_REFUSALS } from "../../../../shared/session-park.js";
+import {
+  PARK_REFUSALS,
+  RESUMING_TEXT,
+} from "../../../../shared/session-park.js";
 import { startRefusalText } from "../../../../shared/memory-refusal.js";
 import type {
   BoardKey,
@@ -49,6 +52,7 @@ import { useBoardSnapshot } from "@/queries/board-snapshot-queries";
 import { getCard, unwindGroup, type ResumeResult } from "@/queries/cards-api";
 import {
   useParkSessionMutation,
+  useResumeParkedSessionMutation,
   usePauseCardMutation,
   useResumeCardMutation,
   useResumeTargetQuery,
@@ -321,15 +325,17 @@ export function DetailPanelContainer() {
   const { mutateAsync: resumeCard } = useResumeCardMutation();
   const stop = useStopSessionMutation();
   const park = useParkSessionMutation();
+  const resumeParked = useResumeParkedSessionMutation();
   const [hasDraft, setHasDraft] = useState(false);
-  const requestPark = (id: string) => {
-    if (hasDraft) {
+  const requestSessionChange = (id: string, action: "park" | "resume") => {
+    if (action === "park" && hasDraft) {
       toast.error(PARK_REFUSALS.draft);
       return;
     }
-    void park.mutateAsync({ id }).then((result) => {
+    const mutation = action === "park" ? park : resumeParked;
+    void mutation.mutateAsync({ id }).then((result) => {
       if (!result.ok)
-        toast.error(parkFailureCopy(result), {
+        toast.error(parkFailureCopy(result, action), {
           classNames: { title: "whitespace-normal wrap-anywhere" },
         });
     });
@@ -401,6 +407,9 @@ export function DetailPanelContainer() {
   }, [card, ensureTerminal]);
 
   const c = shown;
+  const resuming =
+    c?.statusReason === RESUMING_TEXT ||
+    (resumeParked.isPending && resumeParked.variables.id === c?.id);
   const sessionAccount = sessionAccountView({
     sessionId: c?.activeSessionId,
     accountId: c?.claudeAccountId,
@@ -868,7 +877,17 @@ export function DetailPanelContainer() {
                 onSyncRequest={onSyncRequest}
                 onAskRequest={onAskRequest}
                 parking={park.isPending && park.variables.id === c?.id}
-                onPark={!hydrating && c ? () => requestPark(c.id) : undefined}
+                onPark={
+                  !hydrating && c
+                    ? () => requestSessionChange(c.id, "park")
+                    : undefined
+                }
+                resuming={resuming}
+                onResumeParked={
+                  !hydrating && c
+                    ? () => requestSessionChange(c.id, "resume")
+                    : undefined
+                }
                 onOpenChatRequest={hydrating ? undefined : onOpenChatRequest}
                 moveBoards={moveBoards}
                 onMoveBoard={hydrating ? undefined : onMoveBoard}
@@ -978,6 +997,7 @@ export function DetailPanelContainer() {
                           <SessionChatContainer
                             key={c.id}
                             card={c}
+                            resuming={resuming}
                             onDraftChange={setHasDraft}
                             active={sessionTab === "chat"}
                             onOpenTerminal={openTerminal}

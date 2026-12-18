@@ -4,6 +4,7 @@ import {
   TERMINAL_ONLY_REASON,
   type CommandItem,
 } from "./chat-commands.js";
+import { PARK_REFUSALS, parkRefusalText } from "./session-park.js";
 import { KEYLESS_STATES, MODE_CHARACTERS } from "./session-input-rules.js";
 import {
   hasLiveSession,
@@ -14,8 +15,13 @@ import type { TerminalQuestion } from "./stream-chat.js";
 import type { Card, SupervisorState } from "./types.js";
 
 export type ComposerState =
-  | { enabled: true }
+  | { enabled: true; parkedNotice?: string }
   | { enabled: false; reason: string; permission: boolean };
+
+export const DEFAULT_COMPOSER_LABELS = {
+  label: "Message Claude",
+  placeholder: "Reply to Claude",
+};
 
 export type SendFailure = {
   status: number;
@@ -45,7 +51,6 @@ export const KEYLESS_REASONS: Partial<Record<SupervisorState, string>> = {
   usage_limit_wait: "Claude is waiting for the usage limit to reset.",
   shell_prompt: "Claude exited. Run Claude again to send messages.",
   paused: PAUSED_REASON,
-  released: "This session is parked.",
 };
 
 /**
@@ -105,6 +110,7 @@ export function composerState(
       permission: false,
     };
   }
+  if (card.state === "released") return { enabled: true };
   if (card.state !== undefined && KEYLESS_STATES.has(card.state)) {
     return {
       enabled: false,
@@ -138,6 +144,11 @@ export function draftRefusal(
 export function sendFailureCopy(failure: SendFailure): string {
   const why = failure.reason == null ? "" : ` (${failure.reason})`;
   switch (failure.error) {
+    case "resume-refused":
+      return (
+        parkRefusalText(failure.reason, failure.message) ??
+        PARK_REFUSALS["resume-failed"]
+      );
     case "session-state-refused":
       return `Claude can't take input right now${why}.`;
     case "session-busy":

@@ -677,6 +677,7 @@ export async function awaitShellPrompt(
 }
 
 export interface LaunchClaudeInput {
+  copyConversation?: boolean;
   cardId: string;
   sessionId?: string;
   tmuxSession: string;
@@ -735,7 +736,7 @@ export async function launchClaude(input: LaunchClaudeInput): Promise<boolean> {
     sessionId ?? card?.activeSessionId,
     launch.argv,
   );
-  await awaitReplReady(tmuxSession);
+  await awaitReplReady(tmuxSession, input.copyConversation);
   return created;
 }
 

@@ -50,3 +50,21 @@ test("a refused send shows the terminal action too", () => {
   });
   assert.match(out, /Open in terminal/);
 });
+
+test("a parked draft stays in an enabled composer under the session notice", () => {
+  for (const parkedNotice of [
+    "Parked. A message resumes the session.",
+    "Resuming the session",
+  ]) {
+    const out = render("Check the result", {
+      state: { enabled: true, parkedNotice },
+    });
+    assert.ok(out.includes(parkedNotice));
+    assert.ok(out.indexOf(parkedNotice) < out.indexOf("<textarea"));
+    assert.match(
+      out,
+      /<textarea[^>]*aria-label="Message session"[^>]*>Check the result<\/textarea>/,
+    );
+    assert.doesNotMatch(out, /<textarea[^>]*\sdisabled(?:=|\s|>)/);
+  }
+});

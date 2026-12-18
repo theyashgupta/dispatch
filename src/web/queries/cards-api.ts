@@ -381,7 +381,13 @@ export type ResumeResult = { ok: true } | ({ ok: false } & ActionRefusal);
 
 async function postCardAction(
   id: string,
-  action: "session/park" | "resume" | "pause" | "unpause" | "stop-session",
+  action:
+    | "session/resume"
+    | "session/park"
+    | "resume"
+    | "pause"
+    | "unpause"
+    | "stop-session",
 ): Promise<ResumeResult> {
   try {
     const result = await http(
@@ -432,6 +438,11 @@ export function resumeCard(id: string): Promise<ResumeResult> {
  */
 export function stopSession(id: string): Promise<ResumeResult> {
   return postCardAction(id, "stop-session");
+}
+
+/** A parked session has a dedicated endpoint that waits for readiness. */
+export function resumeParkedSession(id: string): Promise<ResumeResult> {
+  return postCardAction(id, "session/resume");
 }
 
 /** Park the active session without moving its card. */

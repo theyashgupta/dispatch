@@ -4,6 +4,7 @@ import {
   Ellipsis,
   Eraser,
   CircleParking,
+  Play,
   MessageCircleQuestion,
   MessageSquare,
   Trash2,
@@ -44,6 +45,8 @@ interface PanelMoreMenuProps {
   moveBoards?: { key: BoardKey; name: string }[];
   onMoveBoard?: (id: string, board: BoardKey) => void;
   onAsk?: () => void;
+  onResumeParked?: () => void;
+  resuming?: boolean;
   onPark?: () => void;
   parking?: boolean;
   onOpenChat?: () => void;
@@ -62,6 +65,8 @@ export function PanelMoreMenu({
   moveBoards,
   onMoveBoard,
   onAsk,
+  onResumeParked,
+  resuming,
   onPark,
   parking,
   onOpenChat,
@@ -89,6 +94,7 @@ export function PanelMoreMenu({
     cleanup: onCleanupRequest != null,
     moveBoard: onMoveBoard != null && (moveBoards?.length ?? 0) > 0,
     park: onPark != null,
+    resume: onResumeParked != null,
     openChat: onOpenChat != null,
   });
   const tools: ReactNode[] = [
@@ -133,6 +139,16 @@ export function PanelMoreMenu({
       <DropdownMenuItem key="park" disabled={parking} onSelect={onPark}>
         <CircleParking aria-hidden="true" />
         {parking ? "Parking…" : "Park session"}
+      </DropdownMenuItem>
+    ),
+    items.includes("resume") && (
+      <DropdownMenuItem
+        key="resume"
+        disabled={resuming}
+        onSelect={onResumeParked}
+      >
+        <Play aria-hidden="true" />
+        {resuming ? "Resuming..." : "Resume session"}
       </DropdownMenuItem>
     ),
     items.includes("inbox") && (

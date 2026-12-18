@@ -36,6 +36,7 @@ import {
 import { modelLockNote } from "../../../shared/composer-model.js";
 import type { ComposerModel } from "../../../shared/model-picker.js";
 import {
+  DEFAULT_COMPOSER_LABELS,
   draftRefusal,
   type ComposerState,
 } from "../../../shared/composer-state.js";
@@ -99,9 +100,13 @@ export function ChatComposer({
   preset = null,
   restore = null,
   controls = null,
-  placeholder = "Reply to Claude",
+  placeholder,
   commands = BUILTIN_COMMANDS,
 }: ChatComposerProps) {
+  const parkedNotice = state.enabled ? state.parkedNotice : undefined;
+  const labels = parkedNotice
+    ? { label: "Message session", placeholder: "Write a message" }
+    : DEFAULT_COMPOSER_LABELS;
   const [draft, setDraft] = useState(preset?.text ?? "");
   const [shownPreset, setShownPreset] = useState(preset);
   const box = useRef<HTMLTextAreaElement>(null);
@@ -273,12 +278,15 @@ export function ChatComposer({
     }));
     const sentIds = sent.map((a) => a.id);
     lastSent.current = { text, items: sent };
-    setDraft("");
+    const keepDraft = parkedNotice !== undefined;
+    if (!keepDraft) setDraft("");
     commit(held.current.filter((a) => !sentIds.includes(a.id)));
     void onSend(text, uploads)
       .catch(() => false)
       .then((ok) => {
         if (ok) {
+          if (keepDraft && mounted.current)
+            setDraft((current) => (current === typed ? "" : current));
           for (const a of sent) {
             if (a.url === null) continue;
             URL.revokeObjectURL(a.url);
@@ -288,9 +296,10 @@ export function ChatComposer({
           return;
         }
         if (!mounted.current) return;
-        setDraft((current) =>
-          current === "" ? typed : `${typed}\n${current}`,
-        );
+        if (!keepDraft)
+          setDraft((current) =>
+            current === "" ? typed : `${typed}\n${current}`,
+          );
         commit([...sent, ...held.current]);
       })
       .finally(() => {
@@ -324,6 +333,11 @@ export function ChatComposer({
           activeIndex={activeRow}
           onPick={pickCommand}
         />
+      )}
+      {parkedNotice && (
+        <div role="status" className="text-sm text-muted-foreground">
+          {parkedNotice}
+        </div>
       )}
       {!state.enabled &&
         (state.permission ? (
@@ -426,7 +440,7 @@ export function ChatComposer({
             void addFiles(files);
           }}
           disabled={!state.enabled}
-          aria-label="Message Claude"
+          aria-label={labels.label}
           aria-invalid={refusal !== null}
           role={menuOpen ? "combobox" : undefined}
           aria-expanded={menuOpen ? true : undefined}
@@ -434,7 +448,9 @@ export function ChatComposer({
           aria-activedescendant={
             menuOpen ? commandOptionId(menuId, activeRow) : undefined
           }
-          placeholder={state.enabled ? placeholder : undefined}
+          placeholder={
+            state.enabled ? (placeholder ?? labels.placeholder) : undefined
+          }
           rows={1}
           maxLength={SESSION_INPUT_MAX}
           variant="bare"

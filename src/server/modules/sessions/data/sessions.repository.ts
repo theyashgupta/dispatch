@@ -16,3 +16,10 @@ export function setSessionState(
 export function findCard(id: string) {
   return store.getCard(id);
 }
+
+/** The expected reason protects a newer notice from a late cleanup. */
+export function setStatusReason(
+  ...args: Parameters<typeof store.setStatusReason>
+) {
+  return store.setStatusReason(...args);
+}

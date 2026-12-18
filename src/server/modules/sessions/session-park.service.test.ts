@@ -248,3 +248,9 @@ void test("a process termination error records a failed park before refusal", as
   assert.deepEqual(events, [{ action: "park", result: "exit-failed" }]);
   assert.equal(session.state, "released");
 });
+
+void test("an idle card still In progress cannot park", async () => {
+  card.column = "in_progress";
+  await refused("in-progress");
+  assert.deepEqual(keys, []);
+});

@@ -11,6 +11,8 @@ import {
 import { PARK_REFUSALS } from "../../../shared/session-park.js";
 
 const env = await isolateTmuxEnv();
+const { resumeParkedSession } = await import("./session-resume.service.js");
+const { killTtyd } = await import("../../adapters/ttyd.js");
 const tmux = await import("../../shared/tmux/index.js");
 const { store } = await import("../../store/board.store.js");
 const { SBX, setupSupervisedBoard, bootLaunchAttempts } =
@@ -58,6 +60,7 @@ async function start(title: string, stuck = false) {
     sessionId,
     "11111111-2222-4333-8444-555555555555",
   );
+  await store.moveCardManual(id, "needs_input");
   await store.setSessionStateIfSession(id, sessionId, "idle");
   await waitFor(
     async () => READY.test(await tmux.capturePane(target)),
@@ -89,7 +92,7 @@ void test(
       tmuxSession: f.tmuxSession,
       pane: await tmux.capturePane(f.target),
     });
-    assert.equal(f.card().column, "in_progress");
+    assert.equal(f.card().column, "needs_input");
     assert.equal(f.session().state, "released");
     assert.equal(f.session().claudeSessionId, before.claudeSessionId);
     assert.equal(f.session().workspacePath, before.workspacePath);
@@ -136,3 +139,85 @@ void test(
     assert.match(await tmux.capturePane(f.target), /\/exit/);
   },
 );
+
+const real = { skip: !env.canRunRealTmux };
+const conversation = "11111111-2222-4333-8444-555555555555";
+
+for (const reboot of [false, true]) {
+  void test(
+    "resume keeps the launch and can park again, reboot " + reboot,
+    real,
+    async () => {
+      const f = await start("resume-" + reboot);
+      await store.setSessionModelChoice(f.id, f.sessionId, {
+        model: "sonnet",
+        effort: "high",
+      });
+      await parkSession(f.id);
+      if (reboot) {
+        await tmux.killSession("=" + f.tmuxSession);
+        await store.markSessionLost(f.id, f.sessionId);
+      }
+      try {
+        const first = resumeParkedSession(f.id);
+        const second = resumeParkedSession(f.id);
+        await first;
+        assert.equal(first, second);
+        const launches = fs
+          .readFileSync(path.join(f.cwd, "launches.log"), "utf8")
+          .trim()
+          .split("\n");
+        assert.equal(launches.length, 2);
+        assert.ok(launches[1].includes("--resume " + conversation));
+        assert.match(launches[1], /--model sonnet --effort high/);
+        assert.match(launches[1], /--settings/);
+        assert.match(launches[1], /--dangerously-skip-permissions/);
+        assert.equal(f.session().state, "idle");
+        assert.equal(f.card().column, "needs_input");
+        assert.ok(!f.card().statusReason);
+        await parkSession(f.id);
+        assert.equal(f.session().state, "released");
+      } finally {
+        killTtyd(f.tmuxSession);
+      }
+    },
+  );
+}
+
+for (const reboot of [false, true]) {
+  void test(
+    "missing conversation stays parked, reboot " + reboot,
+    real,
+    async () => {
+      const f = await start("missing-conversation-" + reboot);
+      await store.setClaudeSessionId(f.id, f.sessionId, "missing-saved");
+      await parkSession(f.id);
+      if (reboot) {
+        await tmux.killSession("=" + f.tmuxSession);
+        await store.markSessionLost(f.id, f.sessionId);
+      }
+      try {
+        await assert.rejects(resumeParkedSession(f.id), {
+          details: {
+            reason: "resume-failed",
+            text: PARK_REFUSALS["resume-failed"],
+          },
+        });
+        assert.equal(f.session().state, "released");
+        assert.equal(f.card().column, "needs_input");
+        assert.ok(
+          f.session().claudeSessions?.find((n) => n.id === "missing-saved")
+            ?.missingAt,
+        );
+        const launches = fs
+          .readFileSync(path.join(f.cwd, "launches.log"), "utf8")
+          .trim()
+          .split("\n");
+        assert.equal(launches.length, 2);
+        assert.match(launches[1], /--resume missing-saved/);
+      } finally {
+        killTtyd(f.tmuxSession);
+      }
+    },
+  );
+}

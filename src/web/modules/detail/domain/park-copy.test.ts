@@ -20,3 +20,28 @@ void test("park prefers server text and falls back to shared refusal text", () =
     "Could not park the session. Try again.",
   );
 });
+
+void test("resume and park refusals keep the server explanation", () => {
+  for (const reason of [
+    "resume-failed",
+    "resume-not-ready",
+    "resuming",
+    "no-conversation",
+    "in-progress",
+  ] as const) {
+    const result = {
+      status: 409,
+      error: reason === "in-progress" ? "park-refused" : "resume-refused",
+      reason,
+    };
+    assert.equal(parkFailureCopy(result), PARK_REFUSALS[reason]);
+    assert.equal(
+      parkFailureCopy({ ...result, text: "Server explanation." }),
+      "Server explanation.",
+    );
+  }
+  assert.equal(
+    parkFailureCopy({ status: 500, error: "resume-failed" }, "resume"),
+    PARK_REFUSALS["resume-failed"],
+  );
+});

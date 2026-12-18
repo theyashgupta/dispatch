@@ -8,6 +8,7 @@ import {
 
 export type MoreMenuItemId =
   | "park"
+  | "resume"
   | "chat"
   | "inbox"
   | "sync"
@@ -30,21 +31,27 @@ export function moreMenuItems(
     moveBoard?: boolean;
     openChat?: boolean;
     park?: boolean;
+    resume?: boolean;
   },
 ): MoreMenuItemId[] {
   const items: MoreMenuItemId[] = [];
   if (handlers.openChat === true && !hasLiveSession(card)) items.push("chat");
   if (
-    handlers.park &&
-    card.state === "idle" &&
     hasLiveSession(card) &&
     !isStreamCard(card) &&
     !card.paused &&
     !card.provisioningStep &&
     !card.cleaningUp &&
     card.groupId == null
-  )
-    items.push("park");
+  ) {
+    if (handlers.park && card.state === "idle") items.push("park");
+    if (
+      handlers.resume &&
+      card.state === "released" &&
+      card.activeSessionId != null
+    )
+      items.push("resume");
+  }
   if (card.column === "todo" && isDemoteEligible(card)) items.push("inbox");
   if (card.source === "local") items.push("sync");
   const unwindIdentifier =

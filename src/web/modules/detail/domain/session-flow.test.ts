@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   hasSessionFlow,
+  parkedSessionNotice,
   isActiveSessionLost,
   sessionFlowLamp,
   sessionFlowStage,
@@ -245,4 +246,26 @@ void test("terminal loss takes priority over a parked state", () => {
       pulse: false,
     });
   }
+});
+
+void test("a parked session shows the message notice until resume starts, except when lost", () => {
+  const parked = {
+    state: "released",
+    activeSessionId: "s",
+    tmuxSession: "t",
+  } as const;
+  assert.equal(
+    parkedSessionNotice(parked),
+    "Parked. A message resumes the session.",
+  );
+  assert.equal(parkedSessionNotice(parked, true), "Resuming the session");
+  assert.equal(
+    parkedSessionNotice({ ...parked, statusReason: "Resuming the session" }),
+    "Resuming the session",
+  );
+  assert.equal(
+    parkedSessionNotice({ ...parked, sessionLost: true }),
+    undefined,
+  );
+  assert.equal(parkedSessionNotice({ ...parked, state: "idle" }), undefined);
 });

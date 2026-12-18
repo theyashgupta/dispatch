@@ -54,6 +54,8 @@ interface PanelHeaderProps {
   onResetRequest?: (id: string) => void;
   onSyncRequest?: (id: string) => void;
   onAskRequest?: (card: CardModel) => void;
+  onResumeParked?: () => void;
+  resuming?: boolean;
   onPark?: () => void;
   parking?: boolean;
   onOpenChatRequest?: (card: CardModel) => void;
@@ -84,6 +86,8 @@ export function PanelHeader({
   onResetRequest,
   onSyncRequest,
   onAskRequest,
+  onResumeParked,
+  resuming,
   onPark,
   parking,
   onOpenChatRequest,
@@ -255,6 +259,8 @@ export function PanelHeader({
               card={c}
               clear={clear}
               onMove={onMove}
+              onResumeParked={onResumeParked}
+              resuming={resuming}
               onPark={onPark}
               parking={parking}
               onUnwindRequest={onUnwindRequest}

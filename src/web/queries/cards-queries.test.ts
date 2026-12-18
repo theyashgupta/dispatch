@@ -24,6 +24,7 @@ import {
   generateGroupTitleMutationOptions,
   generateTicketDraftMutationOptions,
   resumeTargetQueryOptions,
+  resumeParkedSessionMutationOptions,
   startCardMutationOptions,
   startGroupMutationOptions,
   syncCardToLinearMutationOptions,
@@ -896,4 +897,21 @@ test("park posts the encoded id and preserves refusal copy", async () => {
     status: 409,
     ...refusal,
   });
+});
+
+test("parked resume posts to the card session and preserves refusals", async () => {
+  const mutation = resumeParkedSessionMutationOptions();
+  const failure = {
+    error: "resume-refused",
+    reason: "resume-failed",
+    text: "Still parked.",
+  };
+  reply(409, failure);
+  assert.deepEqual(await mutation.mutationFn({ id: "a/b" }), {
+    ok: false,
+    status: 409,
+    ...failure,
+  });
+  assert.equal(calls[0]?.url, "/api/cards/a%2Fb/session/resume");
+  assert.equal(calls[0]?.init?.method, "POST");
 });

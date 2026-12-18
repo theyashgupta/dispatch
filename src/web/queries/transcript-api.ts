@@ -75,13 +75,19 @@ export async function postSessionInput(
       ),
     });
     if (result.ok) return { ok: true, result: result.data.result };
-    const body = result.body as { reason?: unknown; message?: unknown } | null;
+    const body = result.body as {
+      reason?: unknown;
+      message?: unknown;
+      text?: unknown;
+    } | null;
+    const message =
+      result.error === "resume-refused" ? body?.text : body?.message;
     return {
       ok: false,
       status: result.status,
       error: result.error,
       reason: typeof body?.reason === "string" ? body.reason : null,
-      ...(typeof body?.message === "string" ? { message: body.message } : {}),
+      ...(typeof message === "string" ? { message } : {}),
     };
   } catch {
     return { ok: false, status: 0, error: null, reason: null };

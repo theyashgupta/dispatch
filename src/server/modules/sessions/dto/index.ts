@@ -1,1 +1,1 @@
-export { parkParams } from "./sessions.request.dto.js";
+export { sessionParams } from "./sessions.request.dto.js";

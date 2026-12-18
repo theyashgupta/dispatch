@@ -1,3 +1,4 @@
+import { resumeBeforeInput } from "../modules/sessions/index.js";
 import { Router } from "express";
 import { z } from "zod";
 import {
@@ -65,6 +66,7 @@ sessionInputRouter.post("/sessions/:cardId/input", async (req, res) => {
   if (!card) throw new NotFoundError("unknown-card");
   const { text, attachments } = parseOrThrow(inputBodySchema, req.body);
   if (card.activeSessionId !== undefined) {
+    await resumeBeforeInput(card);
     await settleCardMove(cardId, card.activeSessionId);
   }
   const settled = boardRepository.getCard(cardId);

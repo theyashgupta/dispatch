@@ -1,6 +1,16 @@
 import type { Card } from "./types.js";
 
+export const RESUMING_TEXT = "Resuming the session";
+
 export const PARK_REFUSALS = {
+  "in-progress":
+    "The card is still In progress. Wait until it moves out of In progress.",
+  "not-parked": "This session is not parked.",
+  resuming: "Wait for the session to finish resuming.",
+  "resume-failed":
+    "The saved conversation could not be resumed. The session is still parked.",
+  "resume-not-ready":
+    "The session did not become ready. Check the terminal before trying again.",
   "turn-running": "Wait for the current turn to finish.",
   "tool-running": "Wait for the running tool to finish.",
   "background-task": "Wait for background work to finish.",
@@ -20,6 +30,17 @@ export const PARK_REFUSALS = {
 } as const;
 
 export type ParkRefusal = keyof typeof PARK_REFUSALS;
+
+/** New server codes can still explain a refusal to an older client. */
+export function parkRefusalText(
+  reason?: string | null,
+  text?: string,
+): string | undefined {
+  if (text?.trim()) return text;
+  return reason && Object.hasOwn(PARK_REFUSALS, reason)
+    ? PARK_REFUSALS[reason as ParkRefusal]
+    : undefined;
+}
 
 /** A parked session keeps its column and can lose its terminal at boot. */
 export function isParked(card: Pick<Card, "state">): boolean {

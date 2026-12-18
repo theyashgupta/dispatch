@@ -1,5 +1,6 @@
 import {
   PARK_REFUSALS,
+  RESUMING_TEXT,
   isParked,
   type ParkRefusal,
 } from "../../../shared/session-park.js";
@@ -68,6 +69,7 @@ function refuse(reason: ParkRefusal): never {
 }
 
 function active(card: Card) {
+  if (card.column === "in_progress") refuse("in-progress");
   if (isStarting(card.id)) refuse("starting");
   if (card.paused) refuse("paused");
   const session = card.sessions?.find((s) => s.id === card.activeSessionId);
@@ -191,6 +193,7 @@ async function exitSession(
 /** Serialize terminal input and lifecycle actions so a park cannot interrupt a new turn. */
 export async function parkSession(cardId: string): Promise<void> {
   const card = actionableCard(cardId);
+  if (card.statusReason === RESUMING_TEXT) refuse("resuming");
   const result = await withCardLock(card.id, () =>
     withCardBusy(card.id, async () => {
       const { session, name } = active(card);

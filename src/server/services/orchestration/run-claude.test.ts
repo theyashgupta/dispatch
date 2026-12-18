@@ -187,6 +187,14 @@ void test(
       );
 
       await exitClaude();
+      await store.setSessionModelChoice(card.id, turnSessionId, {
+        model: "sonnet",
+        effort: "low",
+      });
+      assert.equal(await runClaude(card.id), "launched");
+      await typed();
+      assert.deepEqual(launched(), { model: "sonnet", effort: "low" });
+      await exitClaude();
       store.beginStart(card.id);
       try {
         assert.equal(await runClaude(card.id), "busy", "a start in flight");
