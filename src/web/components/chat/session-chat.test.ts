@@ -3,14 +3,17 @@ import { test } from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { SESSION_STATES } from "../../../shared/session-states.js";
+import type { SessionChatStream } from "../../../shared/stream-chat.js";
+import type { StreamRequest } from "../../../shared/stream-session.js";
+import type { ChatEvent } from "../../../shared/transcript-events.js";
 import { SessionChat } from "./SessionChat.js";
 
-test("hiding the activity label keeps the composer status", () => {
-  const html = renderToStaticMarkup(
+function renderChat(stream?: SessionChatStream, events: ChatEvent[] = []) {
+  return renderToStaticMarkup(
     createElement(SessionChat, {
       load: "success",
       found: true,
-      events: [{ id: "u", seq: 1, type: "user", text: "Hello" }],
+      events: [{ id: "u", seq: 1, type: "user", text: "Hello" }, ...events],
       hasOlder: false,
       loadingOlder: false,
       formatNote: null,
@@ -23,9 +26,99 @@ test("hiding the activity label keeps the composer status", () => {
       onRetry: () => undefined,
       onSend: () => Promise.resolve(true),
       live: true,
+      stream,
     }),
   );
+}
+
+test("hiding the activity label keeps the composer status", () => {
+  const html = renderChat();
   assert.match(html, /role="log"/);
   assert.doesNotMatch(html, /Needs input[\s\S]*<textarea/);
   assert.match(html, /<textarea[\s\S]*Needs input/);
+});
+
+const emptyStream: SessionChatStream = {
+  requests: [],
+  answering: null,
+  answerError: null,
+  answerInTerminal: null,
+  onAnswer: () => undefined,
+  notice: null,
+  stop: null,
+  hint: null,
+  terminalAction: null,
+  terminalPending: false,
+  terminalError: null,
+  onTerminalAction: () => undefined,
+};
+
+test("an answer error stays visible when the next poll removes the request", () => {
+  const html = renderChat({
+    ...emptyStream,
+    answerError: { requestId: "gone", text: "Answered elsewhere" },
+  });
+  assert.match(html, /role="alert"[^>]*>Answered elsewhere/);
+  assert.doesNotMatch(html, /data-request-panel/);
+});
+
+test("the single request slot shows the first item of a mixed queue", () => {
+  const titles = {
+    permission: "asks for permission",
+    question: "asks a question",
+    plan: "proposes a plan",
+  };
+  for (const kind of ["permission", "question", "plan"] as const) {
+    const first: StreamRequest = {
+      id: "first",
+      kind,
+      agent: "Assistant",
+      toolName: "Tool",
+      summary: "Check files",
+      input: "ls",
+      canAllowSession: false,
+      at: "t",
+      questions: [
+        { question: "Which files?", options: ["All"], multiSelect: false },
+      ],
+    };
+    const html = renderChat({
+      ...emptyStream,
+      requests: [
+        first,
+        {
+          ...first,
+          id: "second",
+          kind: kind === "permission" ? "plan" : "permission",
+          agent: "Next",
+        },
+      ],
+    });
+    assert.equal(html.match(/data-request-panel/g)?.length, 1);
+    assert.ok(html.includes(`Assistant ${titles[kind]}`));
+    assert.match(html, /1 more waiting/);
+    assert.doesNotMatch(html, /Next (asks|proposes)/);
+  }
+});
+
+test("a denied command shows its reason and leaves the turn open", () => {
+  const html = renderChat(emptyStream, [
+    {
+      id: "tool",
+      seq: 2,
+      type: "tool",
+      name: "Bash",
+      summary: "git restore src/widgets",
+      detail: { kind: "bash", command: "git restore src/widgets" },
+      result: {
+        isError: true,
+        truncated: false,
+        decision: "deny",
+        text: "Review the diff first.",
+      },
+    },
+  ]);
+  assert.match(html, />Denied</);
+  assert.match(html, /Review the diff first/);
+  assert.doesNotMatch(html, /data-request-panel|turn stopped|interrupted/i);
 });

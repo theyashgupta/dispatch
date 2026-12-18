@@ -22,7 +22,11 @@ import { Kbd } from "@/components/ui/kbd";
 import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import { denyAnswer, visibleText } from "../../../shared/stream-chat.js";
+import {
+  denyAnswer,
+  isTerminalPermission,
+  visibleText,
+} from "../../../shared/stream-chat.js";
 import {
   advance,
   back,
@@ -106,8 +110,7 @@ export function ChatRequestCard({
   const Icon = ICONS[request.kind];
   const agent = visibleText(request.agent ?? DEFAULT_AGENT_LABEL);
   const title = agent + " " + TITLES[request.kind];
-  const terminal =
-    request.kind === "permission" && request.options?.length === 0;
+  const terminal = isTerminalPermission(request);
   const messageLabel =
     request.kind === "plan"
       ? "What to change in the plan (optional)"

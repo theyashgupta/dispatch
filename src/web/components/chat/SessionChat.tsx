@@ -369,6 +369,12 @@ function StreamRequests({
           {stream.notice}
         </PanelMutedNotice>
       )}
+      {stream.answerError !== null &&
+        stream.answerError.requestId !== request?.id && (
+          <div role="alert" className="text-sm text-destructive-text">
+            {stream.answerError.text}
+          </div>
+        )}
       {request !== undefined && (
         <ChatRequestCard
           key={request.id}

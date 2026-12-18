@@ -185,9 +185,17 @@ test("each refused stream action has copy", () => {
   );
   assert.match(
     streamActionFailureCopy({ status: 404, error: "not-found" }),
-    /no longer open/,
+    /answered in another tab or in the terminal/,
+  );
+  assert.match(
+    streamActionFailureCopy({ status: 403, error: "answer-needs-user" }),
+    /button/,
   );
   assert.match(streamActionFailureCopy({ status: 409, error: "busy" }), /busy/);
+  assert.match(
+    streamActionFailureCopy({ status: 409, error: "invalid-answer" }),
+    /option is unavailable/,
+  );
   assert.match(
     streamActionFailureCopy({ status: 500, error: null }),
     /didn't work/,
@@ -341,6 +349,28 @@ test("the open question is the newest question with no result and no later messa
     ]),
     null,
   );
+});
+
+test("only the front request controls whether the terminal must take the answer", () => {
+  const terminal: StreamRequest = {
+    ...REQUEST,
+    kind: "permission",
+    options: [],
+  };
+  for (const requests of [
+    [HELD, terminal],
+    [terminal, HELD],
+  ]) {
+    assert.deepEqual(
+      terminalQuestion({
+        events: [],
+        requests,
+        polled: true,
+        answeredId: null,
+      }),
+      { mode: requests[0] === terminal ? "terminal" : "held", requests },
+    );
+  }
 });
 
 test("a terminal question is live while held, else read only once a poll answered", () => {

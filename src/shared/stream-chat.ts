@@ -106,12 +106,17 @@ export function openQuestion(
   return null;
 }
 
+/** Only an explicit empty choice list hands a permission to the terminal. */
+export function isTerminalPermission(request: StreamRequest): boolean {
+  return request.kind === "permission" && request.options?.length === 0;
+}
+
 export type TerminalQuestion =
   | { mode: "checking" }
   | { mode: "held" | "terminal"; requests: StreamRequest[] };
 
 /**
- * The open question of an asking terminal card: held for the chat, shown in the terminal, or not known yet.
+ * The first pending request determines where the terminal card can take an answer.
  *
  * @remarks `polled` is true once a status arrived after the question did, so an older status never
  * shows the read only panel for a question that the server holds.
@@ -127,15 +132,22 @@ export function terminalQuestion({
   polled: boolean;
   answeredId: string | null;
 }): TerminalQuestion | null {
+  if (requests === undefined && !polled) return { mode: "checking" };
   const closed = new Set(
     events.flatMap((e) =>
       e.type === "tool" && e.result !== undefined ? [e.id] : [],
     ),
   );
-  const held = (requests ?? []).filter(
+  const pending = (requests ?? []).filter(
     (r) => !closed.has(r.toolUseId ?? r.id.replace(/^hook:/, "")),
   );
-  if (held.length > 0) return { mode: "held", requests: held };
+  const first = pending.at(0);
+  if (first !== undefined) {
+    return {
+      mode: isTerminalPermission(first) ? "terminal" : "held",
+      requests: pending,
+    };
+  }
   const open = openQuestion(events);
   if (open === null) return null;
   const id = `hook:${open.id}`;
@@ -244,9 +256,14 @@ export function streamActionFailureCopy(failure: {
   error: string | null;
 }): string {
   if (failure.status === 0) return "Couldn't reach Dispatch. Try again.";
-  if (failure.status === 404) return "This request is no longer open.";
+  if (failure.status === 403 && failure.error === "answer-needs-user")
+    return "Use a button on the request to answer it.";
+  if (failure.status === 404)
+    return "This request was answered in another tab or in the terminal.";
   if (failure.status === 409) {
-    return "Claude is busy. Wait for the turn to end and try again.";
+    if (failure.error === "invalid-answer")
+      return "That option is unavailable. Choose another option.";
+    return "The session is busy. Wait for the turn to end and try again.";
   }
   return "That didn't work. Try again.";
 }

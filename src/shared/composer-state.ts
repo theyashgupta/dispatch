@@ -94,9 +94,11 @@ export function composerState(
     return {
       enabled: false,
       reason:
-        question === "terminal"
-          ? TERMINAL_QUESTION_REASON
-          : REQUEST_OPEN_REASON,
+        question !== "terminal"
+          ? REQUEST_OPEN_REASON
+          : stream?.requests[0]?.kind === "permission"
+            ? "Answer in the terminal"
+            : TERMINAL_QUESTION_REASON,
       permission: false,
     };
   }
