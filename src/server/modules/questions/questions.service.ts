@@ -210,10 +210,13 @@ export function permissionHeld(sessionId: string): boolean {
   );
 }
 
-/** Identical calls lack a tool id at permission time. Each approval owns its next completion. */
 const approved = new Map<string, Map<string, number>>();
 
-/** Consume an earlier approval before matching the currently visible dialog. */
+/**
+ * Consume an earlier approval before matching the currently visible dialog.
+ *
+ * @remarks Identical calls lack a tool id at permission time. Each approval owns its next completion.
+ */
 export function finishPermission(sessionId: string, call: string): boolean {
   const calls = approved.get(sessionId);
   const count = calls?.get(call) ?? 0;
@@ -223,8 +226,7 @@ export function finishPermission(sessionId: string, call: string): boolean {
     if (!calls.size) approved.delete(sessionId);
     return true;
   }
-  for (const hold of holdsOf(sessionId))
-    if (hold.call === call) settle(hold, null);
+  settlePermissions(sessionId, call);
   return false;
 }
 
@@ -314,6 +316,12 @@ export function dropQuestions(sessionId: string): void {
 
 onHookTokenDropped(({ sessionId }) => dropQuestions(sessionId));
 
-onPermissionWaitClosed((sessionId) => {
-  for (const hold of holdsOf(sessionId)) if (hold.call) settle(hold, null);
-});
+/** A wait recovered from a marker has no call to distinguish parallel dialogs. */
+function settlePermissions(sessionId: string, call: string | null): void {
+  for (const hold of holdsOf(sessionId)) {
+    if (hold.call !== undefined && (call === null || hold.call === call))
+      settle(hold, null);
+  }
+}
+
+onPermissionWaitClosed(settlePermissions);

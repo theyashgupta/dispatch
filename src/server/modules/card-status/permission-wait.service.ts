@@ -26,12 +26,11 @@ interface PermissionWait {
 const TOOL_NAME = /^[\w.:-]{1,128}$/;
 const permissionWaits = new Map<string, PermissionWait>();
 let permissionSeq = Date.now();
-const closeListeners: ((sessionId: string) => void)[] = [];
+type CloseListener = (sessionId: string, call: string | null) => void;
+const closeListeners: CloseListener[] = [];
 
 /** The pane can end a permission without a tool event, including a refusal in the terminal. */
-export function onPermissionWaitClosed(
-  listener: (sessionId: string) => void,
-): void {
+export function onPermissionWaitClosed(listener: CloseListener): void {
   closeListeners.push(listener);
 }
 
@@ -201,7 +200,7 @@ export async function closePermissionWait(
   if (wait?.closing) return;
   if (wait) {
     wait.closing = true;
-    for (const listener of closeListeners) listener(sessionId);
+    for (const listener of closeListeners) listener(sessionId, wait.call);
     await wait.written;
     if (permissionWaits.get(key) !== wait) return;
   }

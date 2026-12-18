@@ -442,3 +442,28 @@ test("visibleText exposes controls and bidi marks but keeps tabs and line breaks
     );
   }
 });
+
+test("visibleText exposes invisible formatting, separators and the full tag range", () => {
+  const codes = [
+    0x061c,
+    0x200b,
+    0x200c,
+    0x200d,
+    0x2060,
+    0x2061,
+    0x2062,
+    0x2063,
+    0x2064,
+    0xfeff,
+    0x2028,
+    0x2029,
+    ...Array.from({ length: 128 }, (_, i) => 0xe0000 + i),
+  ];
+  for (const code of codes) {
+    assert.equal(
+      visibleText(String.fromCodePoint(code)),
+      "\\u{" + code.toString(16).toUpperCase().padStart(4, "0") + "}",
+    );
+  }
+  assert.equal(visibleText("🍎\n\t"), "🍎\n\t");
+});

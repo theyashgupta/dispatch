@@ -9,3 +9,4 @@ export {
   releaseQuestion,
   withHeldQuestions,
 } from "./questions.service.js";
+export type { HoldPermissionInput } from "./dto/index.js";

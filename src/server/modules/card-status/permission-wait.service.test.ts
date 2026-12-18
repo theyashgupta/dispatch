@@ -267,14 +267,19 @@ void test("E7 a close that races the open and a double close leave no stale wait
   assert.deepEqual(rowsOf(cardId), [OPENED("Bash"), CLOSED]);
 });
 
-void test("a wait close signals its session once", async () => {
+void test("a wait close signals its session and call once", async () => {
   const { onPermissionWaitClosed } =
     await import("./permission-wait.service.js");
   const { cardId, sessionId } = await startedCard("close-signal");
-  const seen: string[] = [];
-  onPermissionWaitClosed((id) => seen.push(id));
+  const seen: [string, string | null][] = [];
+  onPermissionWaitClosed((id, call) => seen.push([id, call]));
+  await openPermissionWait(cardId, sessionId, "Bash", "first");
+  await closePermissionWait(cardId, sessionId);
   await openPermissionWait(cardId, sessionId, "Bash");
   await closePermissionWait(cardId, sessionId);
   await closePermissionWait(cardId, sessionId);
-  assert.deepEqual(seen, [sessionId]);
+  assert.deepEqual(seen, [
+    [sessionId, "first"],
+    [sessionId, null],
+  ]);
 });

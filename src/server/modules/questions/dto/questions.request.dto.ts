@@ -1,6 +1,6 @@
 import { z } from "zod";
+import { TOOL_INPUT_MAX } from "../../../../shared/stream-session.js";
 
-const TOOL_INPUT_MAX = 256 * 1024;
 const QUESTION_MAX = 8 * 1024;
 const QUESTIONS_MAX = 16;
 

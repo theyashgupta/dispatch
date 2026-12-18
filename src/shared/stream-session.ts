@@ -46,6 +46,7 @@ export type StreamAnswer =
   | { choice: "deny"; message?: string }
   | { choice: "answer"; answers: Record<string, string> };
 
+export const TOOL_INPUT_MAX = 256 * 1024;
 export const STREAM_DENY_MESSAGE_MAX = 2000;
 export const STREAM_ANSWER_MAX = 2000;
 

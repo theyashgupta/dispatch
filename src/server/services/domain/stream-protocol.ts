@@ -2,6 +2,7 @@ import {
   DEFAULT_AGENT_LABEL,
   STREAM_ANSWER_MAX,
   STREAM_DENY_MESSAGE_MAX,
+  TOOL_INPUT_MAX,
   type StreamAnswer,
   type StreamRequest,
   type StreamRequestKind,
@@ -21,7 +22,6 @@ import type { SupervisorState } from "../../../shared/types.js";
 
 type Json = Record<string, unknown>;
 
-const PERMISSION_INPUT_MAX = 256 * 1024;
 const INPUT_MAX = 8 * 1024;
 const FIELD_MAX = 8 * 1024;
 const PLAN_MAX = 64 * 1024;
@@ -33,7 +33,6 @@ const TRUNCATED = "\n[truncated]";
 const DEFAULT_DENY = "The user denied this request.";
 const SUMMARY_KEYS = [
   "description",
-  "command",
   "file_path",
   "notebook_path",
   "pattern",
@@ -418,10 +417,13 @@ function summaryOf(
   if (kind === "question")
     return oneLine(`Question ${questions[0]?.question ?? ""}`);
   const arg =
+    str(input.command) ||
     description ||
     SUMMARY_KEYS.map((key) => str(input[key])).find((v) => v !== "") ||
     "";
-  return oneLine(arg === "" ? toolName : `${toolName} ${arg}`);
+  const summary = arg === "" ? toolName : `${toolName} ${arg}`;
+  const lines = summary.trim().split(/[\r\n\u2028\u2029]/u, 2);
+  return oneLine(lines.length > 1 ? lines[0].trimEnd() + "…" : summary);
 }
 
 /** Build the server-side record of a `can_use_tool` request, with the capped view the browser gets. */
@@ -440,7 +442,7 @@ export function toPendingRequest(
       : [];
   const text = JSON.stringify(input);
   const tooLong =
-    kind === "permission" && Buffer.byteLength(text) > PERMISSION_INPUT_MAX;
+    kind === "permission" && Buffer.byteLength(text) > TOOL_INPUT_MAX;
   const canAllowSession = !tooLong && rules.length > 0;
   const view: StreamRequest = {
     agent: DEFAULT_AGENT_LABEL,

@@ -232,6 +232,7 @@ void test("a stream session whose conversation is open in a terminal is held", (
   assert.equal(questionOpen(S), true);
 });
 
+const { permissionCall } = await import("../providers/index.js");
 const PID = "hook:p-10-1000";
 const permissions = () =>
   withHeldQuestions(S, IDLE).requests.filter((r) => r.kind === "permission");
@@ -404,4 +405,42 @@ void test("the panel never exposes an unlabelled permission while the account lo
     "permission account label",
   );
   assert.equal(permissions()[0].account, "Unknown account");
+});
+
+void test("closing one permission wait keeps a different dialog visible and answerable", async () => {
+  await openPermissionWait("c1", S, "Bash", permissionCall(permissionPost));
+  const first = permit();
+  const second = permit("11-1000", { tool_input: { command: "pwd" } });
+  await closePermissionWait("c1", S);
+  assert.deepEqual(first.replies, [null]);
+  assert.deepEqual(second.replies, []);
+  assert.deepEqual(requestIds(), ["hook:p-11-1000"]);
+  assert.ok(permissionHeld(S));
+  await answerQuestion(S, "hook:p-11-1000", { choice: "deny" });
+  assert.ok(second.replies[0]);
+});
+
+void test("a wait with no call clears every permission and keeps a question", async () => {
+  await openPermissionWait("c1", S, "Bash");
+  const first = permit();
+  const second = permit("11-1000", { tool_input: { command: "pwd" } });
+  const question = post();
+  await closePermissionWait("c1", S);
+  assert.deepEqual(first.replies, [null]);
+  assert.deepEqual(second.replies, [null]);
+  assert.deepEqual(question.replies, []);
+  assert.deepEqual(requestIds(), [ID]);
+});
+
+void test("a late terminal-only post after the wait and turn end cannot lock typing", async () => {
+  const child = { ...permissionPost, agent_id: "child" };
+  await openPermissionWait("c1", S, "Bash", permissionCall(child));
+  await closePermissionWait("c1", S);
+  dropQuestions(S);
+  const late = permit("11-1000", child);
+  late.close();
+  await closePermissionWait("c1", S);
+  assert.equal(permissionWaitOf("c1", S), undefined);
+  assert.deepEqual(late.replies, [null]);
+  assert.equal(permissionHeld(S), false);
 });

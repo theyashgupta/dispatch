@@ -28,6 +28,7 @@ export const UNCONFIRMED_NOTE =
   "Sent, but Claude has not shown it yet. Check the Terminal tab.";
 export const REQUEST_OPEN_REASON = "Answer the request above";
 export const TERMINAL_FORK_REASON = "Continuing in terminal";
+export const TERMINAL_PERMISSION_REASON = "Answer in the terminal";
 export const TERMINAL_QUESTION_REASON = "Answer the question in the terminal";
 
 const FALLBACK_REASON = "Claude can't take input in its current state.";
@@ -97,7 +98,7 @@ export function composerState(
         question !== "terminal"
           ? REQUEST_OPEN_REASON
           : stream?.requests[0]?.kind === "permission"
-            ? "Answer in the terminal"
+            ? TERMINAL_PERMISSION_REASON
             : TERMINAL_QUESTION_REASON,
       permission: false,
     };

@@ -211,7 +211,7 @@ void test("a permission request allows once, for the session, and denies with a 
     AT,
   );
   assert.equal(pending.view.kind, "permission");
-  assert.equal(pending.view.summary, "Bash List files");
+  assert.equal(pending.view.summary, "Bash ls -1");
   assert.equal(pending.view.canAllowSession, true);
   assert.equal(pending.view.sessionRule, "Bash(ls -1)");
   assert.equal(pending.view.input, JSON.stringify(input));
@@ -756,4 +756,25 @@ void test("a hook ignores session suggestions even on a rule that the stream acc
   assert.equal(pending.view.canAllowSession, false);
   assert.equal(pending.view.sessionRule, undefined);
   assert.equal(answerLine(pending, { choice: "allow_session" }), null);
+});
+
+void test("permission summaries prefer the command to either description and mark omitted lines", () => {
+  const frame = requestFrame("Bash", {
+    command: "pwd",
+    description: "List files",
+  });
+  assert.equal(
+    toPendingRequest({ ...frame, description: "Inspect" }, AT).view.summary,
+    "Bash pwd",
+  );
+  for (const command of ["pwd\nls", "pwd\r\nls", "pwd\rls"]) {
+    const pending = toPendingRequest(requestFrame("Bash", { command }), AT);
+    assert.equal(pending.view.summary, "Bash pwd…");
+    assert.equal(pending.view.input, JSON.stringify({ command }));
+  }
+  assert.equal(
+    toPendingRequest({ ...frame, input: {}, description: "Inspect" }, AT).view
+      .summary,
+    "Bash Inspect",
+  );
 });

@@ -1,6 +1,7 @@
 import type { AddressInfo } from "node:net";
 import type { TestContext } from "node:test";
 import express from "express";
+import type { HoldPermissionInput } from "../modules/questions/index.js";
 import { waitFor } from "./fixtures.js";
 
 interface HeldQuestion {
@@ -92,15 +93,13 @@ export async function holdTestPermission(
   cardId: string,
   sessionId: string,
   holdId = "10-1000",
+  post: HoldPermissionInput = permissionPost,
 ) {
   const { holdPermission, dropQuestions } =
     await import("../modules/questions/index.js");
   const replies: unknown[] = [];
-  const close = holdPermission(
-    { cardId, sessionId },
-    permissionPost,
-    holdId,
-    (reply) => replies.push(reply),
+  const close = holdPermission({ cardId, sessionId }, post, holdId, (reply) =>
+    replies.push(reply),
   );
   t.after(() => dropQuestions(sessionId));
   return { replies, close, id: "hook:p-" + holdId };
