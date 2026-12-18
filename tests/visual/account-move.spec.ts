@@ -104,38 +104,71 @@ test("Move in terminal submits the selected session and opens Terminal", async (
   await terminal(page);
 });
 
-test("Open Terminal takes a waiting move to its prompt", async ({ page }) => {
-  const publish = await openCard(page, {});
+/** Server coverage in supervisor-send.test.ts ("a stale session cannot send through a waiting terminal move") and interrupt.service.test.ts ("tmux: stop while a terminal move is waiting"). */
+async function recordWaitingWrites(page: Page) {
   const writes: string[] = [];
-  await page.route("**/api/**", (route) => {
+  await page.route("**/*", (route) => {
     const request = route.request();
-    if (request.method() !== "GET")
-      writes.push(new URL(request.url()).pathname);
+    const method = request.method();
+    if (method === "GET") return route.fallback();
+    const path = new URL(request.url()).pathname;
+    writes.push(method + " " + path);
+    if (method === "POST" && path === "/api/sessions/demo/input")
+      return route.fulfill({ status: 200, json: { result: "unconfirmed" } });
+    if (method === "POST" && path === "/api/sessions/demo/stream/interrupt")
+      return route.fulfill({
+        status: 200,
+        json: { stopped: false, restoreText: null },
+      });
     return route.fallback();
   });
+  return writes;
+}
+
+test("Open Terminal takes a waiting move to its prompt", async ({ page }) => {
+  const publish = await openCard(page, {});
+  const writes = await recordWaitingWrites(page);
   const input = page.getByRole("textbox", { name: "Message Claude" });
+  const alert = notice(page).getByRole("alert");
+  const message = "Answer in the Terminal tab to finish the move to Team.";
+  const open = notice(page).getByRole("button", { name: "Open Terminal" });
   await input.fill("Keep this draft");
   await publish(waiting);
-  await expect(input).toHaveCount(0);
+  await expect(alert).toHaveText(message);
+  await expect(alert).toBeVisible();
+  await expect(open).toBeVisible();
   await expect(move(page)).toHaveCount(0);
+  await expect(input).toBeVisible();
+  await expect(input).toHaveValue("Keep this draft");
   await checkRow(page, "Default");
   await expect(picker(page, "Default")).toBeVisible();
-  await page.keyboard.press("Enter");
-  await notice(page)
-    .getByRole("button", { name: "Open Terminal" })
-    .press("Escape");
+
+  await input.press("Enter");
+  await expect(
+    page.getByText(
+      "Sent, but Claude has not shown it yet. Check the Terminal tab.",
+    ),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Stop", exact: true }),
+  ).toHaveCount(0);
+  await expect(alert).toBeVisible();
+  await expect(alert).toHaveText(message);
+  await checkRow(page, "Default");
+  await expect(picker(page, "Default")).toBeVisible();
+  await page.goto(seeded + "/#/boards/LOCAL");
+  await expect(
+    page
+      .locator('[data-column="needs_input"]')
+      .getByText("Check the release notes", { exact: true }),
+  ).toBeVisible();
+
   await reopen(page, "card");
-  await expect(notice(page).getByRole("alert")).toHaveText(
-    "Answer in the Terminal tab to finish the move to Team.",
-  );
-  await notice(page).getByRole("button", { name: "Open Terminal" }).click();
+  await expect(alert).toHaveText(message);
+  await open.click();
   await terminal(page);
   await expect(notice(page).getByRole("button")).toHaveCount(0);
-  expect(
-    writes.filter((path) =>
-      /^\/api\/(sessions|cards)\/(demo|selected)\//.test(path),
-    ),
-  ).toEqual([]);
+  expect(writes).toEqual(["POST /api/sessions/demo/input"]);
 });
 
 for (const record of [
