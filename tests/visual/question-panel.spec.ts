@@ -134,6 +134,9 @@ for (const theme of ["light", "dark"] as const) {
             await expect(
               page.getByRole("button", { name: /^Claude account/ }),
             ).toBeVisible();
+            await expect(
+              page.locator('[data-slot="sidebar-footer"] [role="status"]'),
+            ).toHaveText("Disconnected, reconnecting…");
           }
           const panelBox = await panel.boundingBox();
           const composerBox = await composer.boundingBox();
