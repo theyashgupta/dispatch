@@ -18,13 +18,14 @@ const USAGE_RATES = [
 ] as const;
 
 /**
- * The USD per million tokens of a model, by the family its id names.
+ * The price of a model in USD per million tokens.
  *
- * @remarks ponytail: an upper-bound estimate table, each family at its highest known tier, an
- * unknown id at the dearest rate. Prices change, so the upgrade path is a price feed.
+ * @remarks If the model has no exact price, use the highest known price in its family.
+ * If the family is unknown, use the highest price in the table.
  */
 function pricePerMTok(model: string): { input: number; output: number } {
   const id = model.toLowerCase();
+  if (id === "claude-fable-5-2") return { input: 8, output: 40 };
   return (
     FAMILY_PRICES.find(([names]) => names.some((n) => id.includes(n)))?.[1] ??
     DEAREST
