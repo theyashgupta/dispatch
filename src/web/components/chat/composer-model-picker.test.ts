@@ -3,7 +3,10 @@ import { test } from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { PickerProvider } from "../../../shared/model-picker.js";
-import { ModelPickerPanel } from "./ComposerModelControl.js";
+import {
+  ComposerModelControl,
+  ModelPickerPanel,
+} from "./ComposerModelControl.js";
 
 const providers: PickerProvider[] = [
   {
@@ -63,4 +66,25 @@ test("the picker lists the models of the current provider and its option sets", 
   assert.match(second, /Model B/);
   assert.doesNotMatch(second, /Model A/);
   assert.doesNotMatch(second, /radiogroup/);
+});
+
+test("The narrow model button keeps the effort in its accessible name", () => {
+  const out = renderToStaticMarkup(
+    createElement(ComposerModelControl, {
+      model: {
+        providers,
+        selection: { providerId: "claude", modelId: "m-a" },
+        disabledReason: null,
+        pending: false,
+        note: null,
+        onPick: () => undefined,
+        onOpen: () => undefined,
+      },
+    }),
+  );
+  assert.match(out, /aria-label="Model: Claude Model A, effort High"/);
+  assert.match(
+    out,
+    /<span class="[^"]*@max-sm\/with-account:hidden[^"]*">High<\/span>/,
+  );
 });

@@ -333,7 +333,12 @@ export function ChatComposer({
   const terminalOnly = notes.some((n) => n.text === TERMINAL_ONLY_REASON);
 
   return (
-    <div className="relative flex flex-col gap-(--space-sm)">
+    <div
+      className={cn(
+        "relative flex flex-col gap-(--space-sm)",
+        account !== null && status !== null && "@container/with-account",
+      )}
+    >
       {menuOpen && (
         <CommandMenu
           id={menuId}
