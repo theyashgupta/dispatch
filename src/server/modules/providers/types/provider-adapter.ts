@@ -1,6 +1,10 @@
 import type { CommandItem } from "../../../../shared/chat-commands.js";
 import type { SessionModelOption } from "../../../../shared/session-model.js";
-import type { TuiLaunch, TuiLaunchInput } from "../utils/index.js";
+import type {
+  ClaudeStreamProcess,
+  TuiLaunch,
+  TuiLaunchInput,
+} from "../utils/index.js";
 import type { ProviderAccount } from "./provider-account.js";
 
 type Runtime = "stream" | "tmux";
@@ -16,6 +20,17 @@ export interface ProviderAdapter {
     nativeId: string | undefined,
     opts?: { continueLast: boolean },
   ): string[];
+  readonly streamArgs: readonly string[];
+  streamEnv(launchEnv: Record<string, string>): Record<string, string>;
+  spawnStream(
+    argv: string[],
+    opts: { cwd: string; env: Record<string, string> },
+    onLine: (line: string) => void,
+  ): ClaudeStreamProcess;
+  readonly prepareAccount: (
+    account: { configDir?: string; external?: boolean },
+    cwd: string,
+  ) => Promise<void>;
   commands(
     cwd: string,
     home?: string,

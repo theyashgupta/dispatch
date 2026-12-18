@@ -47,3 +47,13 @@ export {
   type TuiLaunch,
   type TuiLaunchInput,
 } from "./claude-launch.js";
+export {
+  prepareAccountDir,
+  STREAM_ARGS,
+  streamChildEnv,
+} from "./claude-stream-launch.js";
+export {
+  spawnClaudeStream,
+  type ClaudeStreamProcess,
+  type StreamExit,
+} from "./claude-stream.js";

@@ -171,7 +171,6 @@ import {
 } from "./github.js";
 import { expandPath } from "./workspaces.js";
 import { waitForMemory } from "./memory-wait.js";
-import { STREAM_ARGS, streamChildEnv } from "../../shared/stream-launch.js";
 import {
   CAP_REASON,
   interruptStream,
@@ -345,13 +344,14 @@ async function launchReviewClaude(input: {
     addDirs: contextDirs,
     budgetUsd: input.budgetUsd,
   });
-  const resume = input.resumeId ? ["--resume", input.resumeId] : [];
+  const provider = getProvider(DEFAULT_PROVIDER_ID);
+  const resume = input.resumeId ? provider.resume(input.resumeId) : [];
   const sandboxed = await sandboxReviewLaunch(
     {
       ...base,
       argv: [
         ...base.argv,
-        ...STREAM_ARGS,
+        ...provider.streamArgs,
         ...resume,
         "--max-budget-usd",
         String(input.budgetUsd),
@@ -369,7 +369,7 @@ async function launchReviewClaude(input: {
   );
   return {
     argv: sandboxed.argv,
-    env: streamChildEnv(sandboxed.env),
+    env: provider.streamEnv(sandboxed.env),
     cwd: input.cwd,
   };
 }

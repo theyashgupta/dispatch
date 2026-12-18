@@ -98,11 +98,6 @@ import {
 } from "../../services/orchestration/stream-session.js";
 import { configDirOf } from "../../services/orchestration/supervisor-transcript.js";
 import {
-  prepareAccountDir,
-  STREAM_ARGS,
-  streamChildEnv,
-} from "../../shared/stream-launch.js";
-import {
   deleteChatRow,
   getChatRow,
   listChatRows,
@@ -159,7 +154,7 @@ export const chatStreamTools = {
   resolveClaude: () => resolveBinaryPath("claude"),
   resolveAccount: resolveLaunchAccount,
   claudeTrusts,
-  prepareAccountDir,
+  prepareAccountDir: getProvider(DEFAULT_PROVIDER_ID).prepareAccount,
   memoryCheck: chatMemoryCheck,
   stopStream,
   now: () => Date.now(),
@@ -655,13 +650,14 @@ async function chatLaunch(
     },
     chat.modelChoice,
   );
-  const base = getProvider(DEFAULT_PROVIDER_ID).tuiCommand({
+  const provider = getProvider(DEFAULT_PROVIDER_ID);
+  const base = provider.tuiCommand({
     claudePath,
     claudeArgs: [
       ...args.claudeArgs,
       "--settings",
       vaultSettingsJson(),
-      ...(resumeId === undefined ? [] : ["--resume", resumeId]),
+      ...(resumeId !== undefined ? provider.resume(resumeId) : []),
     ],
     leadingArgs: args.leadingArgs,
     settingsPath: "",
@@ -669,8 +665,8 @@ async function chatLaunch(
     configDir: account.configDir,
   });
   return {
-    argv: [...base.argv, ...STREAM_ARGS],
-    env: streamChildEnv(base.env),
+    argv: [...base.argv, ...provider.streamArgs],
+    env: provider.streamEnv(base.env),
     cwd: chat.folder,
     accountId: canonicalAccountId(account.id),
   };

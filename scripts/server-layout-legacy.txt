@@ -7,8 +7,6 @@ src/server/adapters/calendar-mac.ts
 src/server/adapters/calendar-poll.test.ts
 src/server/adapters/claude-login.test.ts
 src/server/adapters/claude-login.ts
-src/server/adapters/claude-stream.test.ts
-src/server/adapters/claude-stream.ts
 src/server/adapters/cloudflared.ts
 src/server/adapters/data-dir-resolution.test.ts
 src/server/adapters/disk-usage.test.ts

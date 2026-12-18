@@ -1,5 +1,5 @@
-import { preSeedTrust } from "./claude/index.js";
-import { writeLoopSettings } from "./config/index.js";
+import { preSeedTrust } from "../../../shared/claude/index.js";
+import { writeLoopSettings } from "../../../shared/config/index.js";
 
 export const STREAM_ARGS = [
   "-p",

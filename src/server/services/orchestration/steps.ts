@@ -82,7 +82,7 @@ import {
   prepareAccountDir,
   STREAM_ARGS,
   streamChildEnv,
-} from "../../shared/stream-launch.js";
+} from "../../modules/providers/index.js";
 import { githubRepoAt } from "./github-repos.js";
 import {
   isGuardedLaunch,
