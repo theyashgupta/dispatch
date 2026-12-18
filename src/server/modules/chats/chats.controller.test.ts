@@ -332,6 +332,13 @@ test("POST /input sends and POST /stream/interrupt stops the turn", async () => 
     },
   );
   await streamUntil(id, (s) => s.turn === "running", "running");
+  for (const site of [undefined, "cross-site"]) {
+    const res = await bare(`/chats/${id}/stream/interrupt`, site, {});
+    assert.equal(res.status, 403, String(site));
+    assert.deepEqual(await res.json(), { error: "answer-needs-user" });
+    const stream = await call("GET", `/chats/${id}/stream`);
+    assert.equal(stream.json?.turn, "running");
+  }
   assert.deepEqual(await call("POST", `/chats/${id}/stream/interrupt`), {
     status: 200,
     json: { stopped: true, restoreText: null },

@@ -450,16 +450,20 @@ prReviewsRouter.post(
   },
 );
 
-prReviewsRouter.post("/pr-reviews/:id/stream/interrupt", async (req, res) => {
-  const id = reviewId(req.params);
-  const key = await reviewChatKey(id);
-  const body: InterruptResult = await interruptStreamOwner({
-    ownerId: id,
-    sessionId: key,
-    transcriptKey: key,
-  });
-  res.status(200).json(body);
-});
+prReviewsRouter.post(
+  "/pr-reviews/:id/stream/interrupt",
+  requireUserFetch,
+  async (req, res) => {
+    const id = reviewId(req.params);
+    const key = await reviewChatKey(id);
+    const body: InterruptResult = await interruptStreamOwner({
+      ownerId: id,
+      sessionId: key,
+      transcriptKey: key,
+    });
+    res.status(200).json(body);
+  },
+);
 
 prReviewsRouter.post("/pr-reviews/:id/input", async (req, res) => {
   const id = reviewId(req.params);
