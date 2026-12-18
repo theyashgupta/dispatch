@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { idleAfterClear } from "../../../test-support/idle-after-clear.js";
 import { readParkActivity } from "./claude-park.js";
 
 void test("recognize a running tool, background work and the exit menu", () => {
@@ -32,4 +33,8 @@ void test("the park reader identifies the prompt, questions, permissions and wor
       .dialog,
     true,
   );
+});
+
+void test("warming up after /clear does not indicate a busy turn", () => {
+  assert.equal(readParkActivity(idleAfterClear).busy, false);
 });
