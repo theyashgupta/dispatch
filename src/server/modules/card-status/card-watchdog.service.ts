@@ -83,6 +83,7 @@ function watchedSessions(): Watched[] {
   const live = liveSessions()
     .filter(
       ({ card, session }) =>
+        session.state !== "released" &&
         session.runtime !== "stream" &&
         WATCHED.includes(card.column) &&
         (card.activeSessionId != null
@@ -94,13 +95,15 @@ function watchedSessions(): Watched[] {
       session,
     }));
   const lost = lostCards()
-    .filter(
-      (card: Card) =>
+    .filter((card: Card) => {
+      const active = card.sessions?.find((s) => s.id === card.activeSessionId);
+      return (
         !supervisorOn(card) &&
         card.activeSessionId != null &&
-        card.sessions?.find((s) => s.id === card.activeSessionId)?.runtime !==
-          "stream",
-    )
+        active?.state !== "released" &&
+        active?.runtime !== "stream"
+      );
+    })
     .map((card) => ({
       ref: { cardId: card.id, sessionId: card.activeSessionId as string },
       session: null,

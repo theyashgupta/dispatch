@@ -1,9 +1,14 @@
 import type { Card } from "../../../../shared/types.js";
 import { isDemoteEligible } from "../../../../shared/demote-eligibility.js";
 import { isResetEligible } from "../../../../shared/reset-eligibility.js";
-import { hasLiveSession } from "../../../../shared/stream-session.js";
+import {
+  hasLiveSession,
+  isStreamCard,
+} from "../../../../shared/stream-session.js";
 
 export type MoreMenuItemId =
+  | "park"
+  | "resume"
   | "chat"
   | "inbox"
   | "sync"
@@ -25,10 +30,33 @@ export function moreMenuItems(
     cleanup: boolean;
     moveBoard?: boolean;
     openChat?: boolean;
+    park?: boolean;
+    resume?: boolean;
   },
 ): MoreMenuItemId[] {
   const items: MoreMenuItemId[] = [];
   if (handlers.openChat === true && !hasLiveSession(card)) items.push("chat");
+  if (
+    !isStreamCard(card) &&
+    !card.paused &&
+    !card.provisioningStep &&
+    !card.cleaningUp &&
+    card.groupId == null
+  ) {
+    if (
+      handlers.park &&
+      card.column !== "in_progress" &&
+      card.state === "idle" &&
+      hasLiveSession(card)
+    )
+      items.push("park");
+    if (
+      handlers.resume &&
+      card.state === "released" &&
+      card.activeSessionId != null
+    )
+      items.push("resume");
+  }
   if (card.column === "todo" && isDemoteEligible(card)) items.push("inbox");
   if (card.source === "local") items.push("sync");
   const unwindIdentifier =

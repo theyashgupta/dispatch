@@ -172,7 +172,7 @@ export interface BoardRepository {
   setStatusReason(
     id: string,
     reason: string | null,
-    expected?: string,
+    expected?: string | null,
   ): Promise<void>;
   setSyncing(id: string, syncing: boolean): Promise<void>;
   mintHookChannel(
@@ -195,6 +195,7 @@ export interface BoardRepository {
     id: string,
     sessionId: string | undefined,
     sid: string,
+    mode?: "parked",
   ): Promise<void>;
   setSessionAccount(
     id: string,
@@ -391,7 +392,7 @@ export interface BoardRepository {
   ): Promise<void>;
   resumeSession(
     id: string,
-    opts: { session: string },
+    opts: { session: string; preserveStatus?: boolean },
     sessionId?: string,
   ): Promise<void>;
   clearResumeError(id: string): Promise<void>;

@@ -11,6 +11,7 @@ export {
   parseProcessTable,
   readElapsed,
   readProcessTable,
+  readProcessSnapshot,
   signalSafe,
   signalTree,
   stopBelowJob,

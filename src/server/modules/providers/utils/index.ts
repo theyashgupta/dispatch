@@ -34,3 +34,4 @@ export {
   readPermissionHook,
   type PermissionAsk,
 } from "./claude-permission-request.js";
+export { readParkActivity, READY, footer } from "./claude-park.js";

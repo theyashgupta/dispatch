@@ -1,6 +1,7 @@
 import { useSessionRestart } from "./use-session-restart.js";
 import { RestartNotice } from "@/modules/detail/components/RestartNotice";
 import { useState, type ReactNode } from "react";
+import { parkedSessionNotice } from "../domain/session-flow";
 import { activeSessionView } from "../../../../shared/active-session.js";
 import { hasLiveSession } from "../../../../shared/stream-session.js";
 import type { Card as CardModel } from "../../../../shared/types.js";
@@ -24,6 +25,8 @@ import { useSessionChat } from "@/queries/use-session-chat";
 interface SessionChatContainerProps {
   card: CardModel;
   active: boolean;
+  resuming: boolean;
+  onDraftChange: (present: boolean) => void;
   onOpenTerminal: () => void;
   notice?: ReactNode;
   notes?: ReactNode;
@@ -32,6 +35,8 @@ interface SessionChatContainerProps {
 export function SessionChatContainer({
   card,
   active,
+  resuming,
+  onDraftChange,
   onOpenTerminal,
   notice = null,
   notes = null,
@@ -119,6 +124,18 @@ export function SessionChatContainer({
   return (
     <SessionChat
       {...chat}
+      composer={
+        chat.composer.enabled
+          ? {
+              enabled: true,
+              parkedNotice: parkedSessionNotice(
+                card,
+                resuming || chat.sendPending,
+              ),
+            }
+          : chat.composer
+      }
+      onDraftChange={onDraftChange}
       stream={
         chat.stream === null
           ? null

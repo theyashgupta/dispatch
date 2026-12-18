@@ -3,6 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
+  backgroundExitMenu,
   detectState,
   initialMemory,
   inputBoxText,
@@ -1226,6 +1227,11 @@ void test("a long wrapped command keeps the permission dialog visible (synthetic
   );
   assert.ok(long.length > 20000);
   assert.equal(permissionDialog(long), true);
+});
+
+void test("the exit menu differs from a background progress line", () => {
+  assert.ok(backgroundExitMenu("Background work is running"));
+  assert.ok(!backgroundExitMenu("✻ Waiting for 2 background tasks"));
 });
 
 void test("a recorded stop on a pane with no busy sign is idle on the first sample", () => {

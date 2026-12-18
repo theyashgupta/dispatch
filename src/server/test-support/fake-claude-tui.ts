@@ -618,7 +618,7 @@ function handleKey(key) {
       setTimeout(() => leave(0, resume), scenario.exitDelayMs ?? 0);
       return;
     }
-    if (dialog.owner && key === "enter" && dialog.cursor === 2) {
+    if (dialog.owner && key === "enter" && dialog.cursor === 2 && !scenario.ownerDialog.directCopy) {
       dialog = {
         owner: true,
         previous: dialog,

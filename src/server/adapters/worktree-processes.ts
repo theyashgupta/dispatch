@@ -146,6 +146,7 @@ function isAlive(pid: number, deps: TerminateDeps): boolean {
 export async function terminatePids(
   pids: number[],
   deps: TerminateDeps = DEFAULT_TERMINATE_DEPS,
+  recheck?: (pids: number[]) => Promise<number[]>,
 ): Promise<void> {
   const send = (list: number[], signal: "SIGTERM" | "SIGKILL"): void => {
     for (const pid of list) {
@@ -163,5 +164,6 @@ export async function terminatePids(
     waited += POLL_MS;
     alive = alive.filter((pid) => isAlive(pid, deps));
   }
+  if (alive.length && recheck) alive = await recheck(alive);
   send(alive, "SIGKILL");
 }

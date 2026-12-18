@@ -536,3 +536,17 @@ test("an activity frame is cached, and a reset, end or dispose clears it", () =>
   dispose();
   assert.equal(client.getQueryData(key), null);
 });
+
+test("a send that cannot resume keeps the server text", async () => {
+  serve(() => [
+    409,
+    { error: "resume-refused", reason: "resume-failed", text: "Still parked." },
+  ]);
+  assert.deepEqual(await postSessionInput("c", "hello"), {
+    ok: false,
+    status: 409,
+    error: "resume-refused",
+    reason: "resume-failed",
+    message: "Still parked.",
+  });
+});

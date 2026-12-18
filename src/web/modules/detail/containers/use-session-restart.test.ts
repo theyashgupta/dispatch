@@ -47,6 +47,8 @@ function render(
       createElement(SessionChatContainer, {
         card,
         active: true,
+        resuming: false,
+        onDraftChange: () => {},
         onOpenTerminal: () => {},
       }),
     ),

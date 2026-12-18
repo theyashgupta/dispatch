@@ -2083,11 +2083,14 @@ class BoardStore extends EventEmitter {
   setStatusReason(
     id: string,
     reason: string | null,
-    expected?: string,
+    expected?: string | null,
   ): Promise<void> {
     return this.enqueue(() => {
       const card = this.cards.get(id);
-      if (card && (expected === undefined || card.statusReason === expected))
+      if (
+        card &&
+        (expected === undefined || (card.statusReason ?? null) === expected)
+      )
         card.statusReason = reason ?? undefined;
       return [];
     });
@@ -2243,13 +2246,14 @@ class BoardStore extends EventEmitter {
    *
    * @remarks Claude refused the node on `--resume`, so Resume falls back to the previous node on
    * the same branch and reaches `--continue` only when none is left; the node stays in the
-   * history.
+   * history. A parked session must never silently select an older conversation.
    * @see docs/ARCHITECTURE.md#hooks-status-channel
    */
   markClaudeSessionMissing(
     id: string,
     sessionId: string | undefined,
     sid: string,
+    mode?: "parked",
   ): Promise<void> {
     return this.enqueue(() => {
       const card = this.cards.get(id);
@@ -2257,7 +2261,14 @@ class BoardStore extends EventEmitter {
       const targetId = sessionId ?? card.activeSessionId;
       const target = card.sessions?.find((s) => s.id === targetId);
       const node = target?.claudeSessions?.find((n) => n.id === sid);
-      if (!target || !node || node.missingAt != null) return [];
+      if (!target) return [];
+      if (mode === "parked") {
+        if (node) node.missingAt ??= new Date().toISOString();
+        if (target.claudeSessionId === sid)
+          this.setActiveSession(card, { claudeSessionId: undefined }, targetId);
+        return [];
+      }
+      if (!node || node.missingAt != null) return [];
       node.missingAt = new Date().toISOString();
       this.setActiveSession(
         card,
@@ -4142,7 +4153,7 @@ class BoardStore extends EventEmitter {
    */
   resumeSession(
     id: string,
-    { session }: { session: string },
+    { session, preserveStatus }: { session: string; preserveStatus?: boolean },
     sessionId?: string,
   ): Promise<void> {
     return this.enqueue(() => {
@@ -4168,7 +4179,7 @@ class BoardStore extends EventEmitter {
       card.sessionLost = false;
       card.terminalError = null;
       card.resumeError = null;
-      card.statusReason = "Resumed, reattached";
+      if (!preserveStatus) card.statusReason = "Resumed, reattached";
       return [
         this.event("session_resume", {
           cardId: id,

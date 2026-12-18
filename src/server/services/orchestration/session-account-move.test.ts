@@ -1026,6 +1026,17 @@ void test("a pin while /exit settles cancels the command before Enter", async ()
 
 void test.after(() => env.cleanup());
 
+void test("an update restart leaves a parked shell untouched", async () => {
+  const { cardId, sessionId } = await sessionCard("restart-parked");
+  await store.setSessionStateIfSession(cardId, sessionId, "released");
+  fake.reset({ "at-prompt": "" });
+  assert.equal(
+    await moveSessionAccount(cardId, "default", sessionId, "update restart"),
+    "no-session",
+  );
+  assert.ok(!calls().some(([cmd]) => cmd === "send-keys"));
+});
+
 void test("an update restart respects a permission hold before typing", async (t) => {
   const { cardId, sessionId } = await sessionCard("restart-held");
   await holdTestPermission(t, cardId, sessionId);

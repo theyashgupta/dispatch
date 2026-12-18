@@ -1,21 +1,41 @@
 import { backgroundTurn } from "../../modules/updates/index.js";
 import {
+  activeSessionParked,
+  isParked,
+  PARK_REFUSALS,
+  RESUMING_TEXT,
+  type ParkRefusal,
+} from "../../../shared/session-park.js";
+import {
   settleCard,
   forgetEndedProcess,
 } from "../../modules/card-status/index.js";
 import fsp from "node:fs/promises";
 import path from "node:path";
-import type { Card, ResumeTarget, Session } from "../../../shared/types.js";
+import type { Card, Session } from "../../../shared/types.js";
 import { DEFAULT_BOARD_KEY } from "../../../shared/board-key.js";
 import { boardRepository as store } from "../../store/board-repository.js";
 import {
+  capturePane,
+  paneAtPrompt,
+  sessionEnvHas,
   hasSession,
   killSession,
   widenNarrowWindow,
 } from "../../shared/tmux/index.js";
-import { resolveLaunchAccount } from "./claude-accounts.js";
+import { canonicalAccountId, resolveLaunchAccount } from "./claude-accounts.js";
 import { applyPendingAtLaunch } from "./session-model.js";
-import { launchClaude, RESUME_MISSING, StartStepError } from "./steps.js";
+import {
+  launchClaude,
+  awaitReplReady,
+  buildLaunch,
+  existingHooks,
+  RESUME_MISSING,
+  SHELL_SESSION_ENV,
+  StartStepError,
+  recordLaunchModel,
+  typeLaunchLine,
+} from "./steps.js";
 import {
   recordNewestConversation,
   recordResumeTarget,
@@ -26,6 +46,16 @@ import { REATTACH_STATUS_CLEAR_MS } from "./start-session.js";
 import { isBoardDeleting } from "./boards.js";
 import { ensureTerminal } from "./terminal.js";
 import { waitForMemory } from "./memory-wait.js";
+
+import { DEFAULT_CLAUDE_ACCOUNT_ID } from "../../../shared/types.js";
+import { readParkActivity } from "../../modules/providers/index.js";
+import { ConflictError } from "../../shared/errors/index.js";
+import { withCardLock, withResume } from "./card-lock.js";
+import { actionableCard } from "./card-target.js";
+import { memoryCheck } from "./memory-governor.js";
+import { pointShellAt } from "./session-account-move.js";
+import { forgetTurnState, markRelaunched } from "./session-turn.js";
+import { record, markNeedsInput, rootOf } from "./supervisor-record.js";
 
 const ACCOUNT_STEP = "resolving Claude account";
 const MEMORY_STEP = "checking memory";
@@ -85,6 +115,25 @@ export function beginResume(card: Card): void {
   void resumeSession(card.id);
 }
 
+/** A memory wait or account change can outlive the parked session that requested the launch. */
+function assertParkedLaunch(
+  cardId: string,
+  sessionId: string,
+  saved: string | undefined,
+): void {
+  const card = store.getCard(cardId);
+  const session = card?.sessions?.find((s) => s.id === sessionId);
+  if (
+    !saved ||
+    card?.activeSessionId !== sessionId ||
+    session?.state !== "released" ||
+    session.runtime === "stream" ||
+    session.claudeSessionId !== saved ||
+    store.isCleaningUp(cardId)
+  )
+    throw new Error("No parked conversation");
+}
+
 /**
  * Reconnect a card's terminal, relaunching the session when its tmux pane is gone.
  *
@@ -94,7 +143,19 @@ export function beginResume(card: Card): void {
  */
 export async function reconnectTerminal(cardId: string): Promise<void> {
   const card = store.getCard(cardId);
-  if (!card?.tmuxSession || !card.activeSessionId) return;
+  if (!card?.activeSessionId) return;
+  if (activeSessionParked(card)) {
+    await resumeParkedSession(card.id);
+    const live = store.getCard(card.id);
+    if (
+      live?.tmuxSession &&
+      live.activeSessionId === card.activeSessionId &&
+      !live.ttydPort
+    )
+      await ensureTerminal(card.id, card.activeSessionId, live.tmuxSession);
+    return;
+  }
+  if (!card.tmuxSession) return;
   if (await hasSession(`=${card.tmuxSession}`)) {
     await widenNarrowWindow(card.tmuxSession);
     await ensureTerminal(cardId, card.activeSessionId, card.tmuxSession);
@@ -147,7 +208,9 @@ export async function reconnectTerminal(cardId: string): Promise<void> {
  * `card.hookToken` in place: reading it after the mint would hand `registerHookToken` the token it
  * is about to register, degenerating re-mint hygiene into `delete(token)` then `set(token)` and
  * leaving the genuinely stale credential resolving forever.
- * @remarks The resume id comes from the folder choice in `resume-target.ts`, which compares the
+ * @remarks Parked sessions keep their exact id even if the folder has newer transcripts.
+ * The caller owns their idle transition and reports launch failures directly to waiting sends.
+ * @remarks For other sessions the resume id comes from the folder choice in `resume-target.ts`, which compares the
  * conversation files in the project folder with the stored nodes. A refused id is stamped missing
  * with `store.markClaudeSessionMissing`, and its file is left out of the next choice.
  * @remarks (LOCAL-2) Resume targets the ACTIVE session record, whatever its ordinal: the tmux
@@ -161,29 +224,49 @@ export async function reconnectTerminal(cardId: string): Promise<void> {
  */
 export async function resumeSession(
   cardId: string,
-  origin: "manual" | "supervisor" = "manual",
+  origin: "manual" | "supervisor" | "parked" = "manual",
 ): Promise<void> {
   const hold = backgroundTurn();
   if (hold) await hold;
+  const parked = origin === "parked";
+  const current = store.getCard(cardId);
+  if (current && !parked && activeSessionParked(current)) {
+    if (origin === "supervisor") return;
+    return resumeParkedSession(current.id);
+  }
   if (
     store.isStarting(cardId) ||
     isBoardDeleting(store.getCard(cardId)?.boardKey)
-  )
+  ) {
+    if (parked) throw new Error("Session unavailable");
     return;
+  }
   store.beginStart(cardId);
+  let recovering = false;
+  let launched = false;
   let killTarget: string | null = null;
   let sessionId: string | undefined;
   let attempted: string | undefined;
   let settleReason: string | undefined;
   try {
     const card = store.getCard(cardId);
-    if (!card?.workspacePath || !card.activeSessionId) return;
+    if (!card?.workspacePath || !card.activeSessionId) {
+      if (parked) throw new Error("Session unavailable");
+      return;
+    }
     sessionId = card.activeSessionId;
-    await store.clearResumeError(cardId);
+    if (!parked) await store.clearResumeError(cardId);
     const active = card.sessions?.find((s) => s.id === sessionId);
+    const saved = active?.claudeSessionId;
+    const previous = canonicalAccountId(active?.claudeAccountId);
+    const targetId = sessionId;
+    const beforeInput = parked
+      ? () => assertParkedLaunch(cardId, targetId, saved)
+      : undefined;
+    beforeInput?.();
     const session =
       "dsp-" + (active?.branch ?? path.basename(card.workspacePath));
-    killTarget = session;
+    if (!parked) killTarget = session;
 
     if (active?.runtime === "stream") {
       killTarget = null;
@@ -204,6 +287,7 @@ export async function resumeSession(
     }
 
     if (await hasSession(`=${session}`)) {
+      if (parked) throw new Error("Terminal already exists");
       if (card.hookToken && card.activeSessionId) {
         registerHookToken(card.hookToken, cardId, card.activeSessionId);
       }
@@ -214,9 +298,11 @@ export async function resumeSession(
     }
 
     killTarget = null;
+    recovering = true;
     if (active) await forgetLostTurn(cardId, active);
     settleReason = "Resumed, no prompt sent";
     if (!(await isFolder(card.workspacePath))) {
+      if (parked) throw new Error("Workspace missing");
       await refuseMissingWorkspace(cardId, sessionId, card.workspacePath);
       return;
     }
@@ -224,6 +310,7 @@ export async function resumeSession(
     const memory = await waitForMemory(
       card.boardKey ?? DEFAULT_BOARD_KEY,
       () => {
+        if (parked) return Promise.resolve();
         waited = true;
         return store.setStatusReason(cardId, "Waiting for memory…");
       },
@@ -231,6 +318,7 @@ export async function resumeSession(
     if (waited) await store.setStatusReason(cardId, null);
     if (!memory.ok)
       throw new StartStepError(MEMORY_STEP, memory.reason, "config");
+    beforeInput?.();
     const account = await resolveLaunchAccount(
       await applyPendingAtLaunch(cardId, sessionId),
     ).catch((err: unknown) => {
@@ -240,10 +328,12 @@ export async function resumeSession(
         "config",
       );
     });
-    const target: ResumeTarget = active
-      ? await recordResumeTarget(card, active)
-      : { mode: "continue" };
-    attempted = target.mode === "resume" ? target.sessionId : undefined;
+    if (parked) {
+      attempted = saved;
+    } else if (active) {
+      const target = await recordResumeTarget(card, active);
+      if (target.mode === "resume") attempted = target.sessionId;
+    }
     killTarget = null;
     let hookSilent = false;
     await launchClaude({
@@ -252,10 +342,13 @@ export async function resumeSession(
       tmuxSession: session,
       cwd: card.workspacePath,
       leadingArgs:
-        target.mode === "resume"
-          ? ["--resume", target.sessionId]
-          : ["--continue"],
+        attempted !== undefined ? ["--resume", attempted] : ["--continue"],
       account,
+      copyConversation: parked && previous !== canonicalAccountId(account.id),
+      beforeInput,
+      onLaunched: () => {
+        launched = true;
+      },
       onCreated: () => {
         killTarget = session;
       },
@@ -263,10 +356,33 @@ export async function resumeSession(
         hookSilent = true;
       },
     });
-    if (hookSilent) await recordNewestConversation(cardId, sessionId);
-    await store.resumeSession(cardId, { session }, sessionId);
+    if (hookSilent && !parked)
+      await recordNewestConversation(cardId, sessionId);
+    await store.resumeSession(
+      cardId,
+      { session, preserveStatus: parked },
+      sessionId,
+    );
     await ensureTerminal(cardId, sessionId, session);
   } catch (err) {
+    if (parked && !recovering) throw err;
+    if (
+      parked &&
+      launched &&
+      killTarget &&
+      sessionId &&
+      err instanceof StartStepError &&
+      err.variant === "repl-timeout" &&
+      !RESUME_MISSING.test(err.stderr)
+    ) {
+      await store.resumeSession(
+        cardId,
+        { session: killTarget, preserveStatus: true },
+        sessionId,
+      );
+      await ensureTerminal(cardId, sessionId, killTarget);
+      throw err;
+    }
     if (killTarget != null) {
       await continueSession(killTarget);
       await killSession(`=${killTarget}`);
@@ -276,7 +392,16 @@ export async function resumeSession(
       err instanceof StartStepError &&
       RESUME_MISSING.test(err.stderr)
     ) {
-      await store.markClaudeSessionMissing(cardId, sessionId, attempted);
+      await store.markClaudeSessionMissing(
+        cardId,
+        sessionId,
+        attempted,
+        parked ? "parked" : undefined,
+      );
+    }
+    if (parked) {
+      if (sessionId) await store.markSessionLost(cardId, sessionId);
+      throw err;
     }
     const step = err instanceof StartStepError ? err.step : "unknown step";
     await store.recordResumeFailure(
@@ -292,14 +417,243 @@ export async function resumeSession(
   } finally {
     store.endStart(cardId);
     const after = store.getCard(cardId);
-    if (after?.resumeError) await settleCard(cardId, after.resumeError);
+    if (!parked && after?.resumeError)
+      await settleCard(cardId, after.resumeError);
     else if (origin === "manual" && settleReason)
       await settleCard(cardId, settleReason, "user");
-    if (after?.statusReason === "Resumed, reattached") {
+    if (!parked && after?.statusReason === "Resumed, reattached") {
       setTimeout(
         () => void store.setStatusReason(cardId, null, "Resumed, reattached"),
         REATTACH_STATUS_CLEAR_MS,
       ).unref();
     }
   }
+}
+
+export type RunClaudeOutcome =
+  | "launched"
+  | "resume-failed"
+  | "resume-not-ready"
+  | "busy"
+  | "no-session"
+  | "legacy"
+  | "account"
+  | "workspace-missing";
+
+/** Return to the parked path outside the card lock if the session changed while waiting. */
+export async function runInShell(
+  card: Card,
+  wait: boolean,
+): Promise<RunClaudeOutcome | "parked"> {
+  const name = card.tmuxSession;
+  if (!name) return "no-session";
+  return withCardLock(card.id, () => relaunch(card, name, wait));
+}
+
+async function relaunch(
+  card: Card,
+  tmuxSession: string,
+  wait: boolean,
+): Promise<RunClaudeOutcome | "parked"> {
+  const sessionId = card.activeSessionId;
+  if (!sessionId) return "no-session";
+  if (!(await hasSession(`=${tmuxSession}`))) return "no-session";
+  if (!(await sessionEnvHas(`=${tmuxSession}`, SHELL_SESSION_ENV)))
+    return "legacy";
+  if (!(await paneAtPrompt(`=${tmuxSession}:`))) return "busy";
+
+  if (card.activeSessionId !== sessionId) return "busy";
+  const recorded = store
+    .getCard(card.id)
+    ?.sessions?.find((s) => s.id === sessionId);
+  if (!wait && recorded?.state === "released") return "parked";
+  const previous = canonicalAccountId(recorded?.claudeAccountId);
+  const attempted = wait ? recorded?.claudeSessionId : card.claudeSessionId;
+  if (wait && (!attempted || recorded?.state !== "released"))
+    return "resume-failed";
+  const root = recorded ? rootOf(card, recorded) : "";
+  if (recorded && root !== "" && !(await isFolder(root))) {
+    if (wait) return "workspace-missing";
+    await markNeedsInput(
+      card,
+      recorded,
+      "resume_failed",
+      `resume: Resume failed: workspace-missing: ${root}`,
+    );
+    return "workspace-missing";
+  }
+  const account = await resolveLaunchAccount(
+    recorded
+      ? await applyPendingAtLaunch(card.id, recorded.id)
+      : DEFAULT_CLAUDE_ACCOUNT_ID,
+  ).catch(() => null);
+  if (account == null) return "account";
+  await pointShellAt(tmuxSession, account, recorded?.workspacePath);
+
+  const { argv } = await buildLaunch(
+    account,
+    attempted ? ["--resume", attempted] : [],
+    existingHooks(card),
+    card,
+    undefined,
+    recorded?.modelChoice,
+  );
+  await typeLaunchLine(tmuxSession, argv, () => {
+    if (wait) return assertParkedLaunch(card.id, sessionId, attempted);
+    const current = store.getCard(card.id);
+    if (current?.activeSessionId !== sessionId || activeSessionParked(current))
+      throw new Error("Session changed before launch");
+  });
+  await recordLaunchModel(card.id, sessionId, argv);
+  forgetTurnState(card.id, sessionId);
+  const ready = awaitReplReady(
+    tmuxSession,
+    wait && previous !== canonicalAccountId(account.id),
+  )
+    .then(() => {
+      markRelaunched(card.id, sessionId);
+      return "launched" as const;
+    })
+    .catch(async (err: unknown) => {
+      if (
+        attempted &&
+        err instanceof StartStepError &&
+        RESUME_MISSING.test(err.stderr)
+      ) {
+        await store.markClaudeSessionMissing(
+          card.id,
+          sessionId,
+          attempted,
+          wait ? "parked" : undefined,
+        );
+        if (!wait)
+          console.warn(
+            `[run-claude] recorded conversation missing for card ${card.id}`,
+          );
+        return "resume-failed" as const;
+      }
+      console.warn(
+        `[run-claude] claude did not reach READY for card ${card.id}`,
+      );
+      return "resume-not-ready" as const;
+    });
+  if (wait) return ready;
+  void ready;
+  return "launched";
+}
+
+export const resumeTools = {
+  runClaude: (id: string, options: { wait: true }) => {
+    const card = store.getCard(id);
+    return card?.activeSessionId
+      ? runInShell(card, options.wait)
+      : Promise.resolve("no-session" as const);
+  },
+  resumeSession,
+  memoryCheck,
+  capturePane,
+  paneAtPrompt,
+};
+function refuse(reason: ParkRefusal): never {
+  throw new ConflictError("resume-refused", {
+    reason,
+    text: PARK_REFUSALS[reason],
+  });
+}
+
+/** A timeout does not tell us whether the agent exited or is still running. */
+async function reconcilePane(cardId: string, sessionId: string) {
+  const current = () =>
+    store.getCard(cardId)?.sessions?.find((s) => s.id === sessionId);
+  const name = current()?.tmuxSession;
+  if (!name) return;
+  const target = `=${name}:`;
+  const prompt = await resumeTools.paneAtPrompt(target).catch(() => null);
+  if (prompt === null) return;
+  const pane = prompt
+    ? ""
+    : await resumeTools.capturePane(target).catch(() => null);
+  if (pane === null || current()?.tmuxSession !== name) return;
+  const activity = readParkActivity(pane);
+  await store.setSessionStateIfSession(
+    cardId,
+    sessionId,
+    prompt
+      ? "released"
+      : activity.busy || activity.tool || activity.background
+        ? "working"
+        : "idle",
+  );
+}
+
+async function resume(cardId: string, message: boolean): Promise<void> {
+  const card = actionableCard(cardId);
+  const session = card.sessions?.find((s) => s.id === card.activeSessionId);
+  if (!session || !isParked(session)) refuse("not-parked");
+  if (store.isCleaningUp(cardId)) refuse("resume-failed");
+  if (!session.claudeSessionId) refuse("no-conversation");
+  if (session.runtime === "stream") refuse("not-terminal");
+  if (card.paused) refuse("paused");
+  if (store.isStarting(cardId)) refuse("starting");
+  if (
+    message &&
+    !resumeTools.memoryCheck(card.boardKey ?? DEFAULT_BOARD_KEY).ok
+  )
+    refuse("memory-pressure");
+  const previous = card.statusReason ?? null;
+  await store.setStatusReason(cardId, RESUMING_TEXT, previous);
+  try {
+    if (store.getCard(cardId)?.activeSessionId !== session.id) refuse("busy");
+    if (store.isCleaningUp(cardId)) refuse("resume-failed");
+    const outcome = await resumeTools.runClaude(cardId, { wait: true });
+    if (outcome === "no-session") {
+      if (store.getCard(cardId)?.activeSessionId !== session.id) refuse("busy");
+      if (store.isCleaningUp(cardId)) refuse("resume-failed");
+      await resumeTools.resumeSession(cardId, "parked");
+    } else if (outcome !== "launched") {
+      if (outcome === "resume-not-ready")
+        await reconcilePane(cardId, session.id);
+      refuse(
+        outcome === "parked" ||
+          outcome === "account" ||
+          outcome === "workspace-missing"
+          ? "resume-failed"
+          : outcome,
+      );
+    }
+    const live = store.getCard(cardId);
+    if (
+      live?.activeSessionId !== session.id ||
+      live.sessionLost ||
+      !(await store.setSessionStateIfSession(cardId, session.id, "idle"))
+    )
+      refuse("resume-failed");
+    record(card, session, { action: "resume_parked", result: "idle" });
+  } catch (error) {
+    if (error instanceof ConflictError) throw error;
+    if (
+      error instanceof StartStepError &&
+      error.variant === "repl-timeout" &&
+      !RESUME_MISSING.test(error.stderr)
+    ) {
+      await reconcilePane(cardId, session.id);
+      refuse("resume-not-ready");
+    }
+    refuse("resume-failed");
+  } finally {
+    await store.setStatusReason(
+      cardId,
+      previous === RESUMING_TEXT ? null : previous,
+      RESUMING_TEXT,
+    );
+  }
+}
+
+/** A send and an explicit resume must observe the same readiness result. */
+export function resumeParkedSession(
+  id: string,
+  origin: "manual" | "message" = "manual",
+): Promise<void> {
+  const cardId = store.getCard(id)?.id ?? id;
+  return withResume(cardId, () => resume(cardId, origin === "message"));
 }

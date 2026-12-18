@@ -3,6 +3,7 @@ export {
   dialogOpened,
   forgetCardStatus,
   forgetEndedProcess,
+  hookViewOf,
   paneMarkerGone,
   paneMarkerSeen,
   paneOutputSeen,

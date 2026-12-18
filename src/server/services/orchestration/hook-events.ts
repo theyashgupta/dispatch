@@ -1,3 +1,5 @@
+import { RESUMING_TEXT } from "../../../shared/session-park.js";
+import { isResuming } from "./card-lock.js";
 import { permissionCall } from "../../modules/providers/index.js";
 import {
   closePermissionWait,
@@ -28,6 +30,7 @@ import {
   questionOpen,
   finishPermission,
 } from "../../modules/questions/index.js";
+import { floorExiting } from "./floor-release.js";
 import { runQueuedChatMove } from "./move-to-chat.js";
 import { runPendingMove } from "./session-account-apply.js";
 import { closeLoopOnDone } from "./supervisor-actions.js";
@@ -331,6 +334,18 @@ export async function applyHookEvent(
   const session = store
     .getCard(cardId)
     ?.sessions?.find((s) => s.id === sessionId);
+  if (
+    !fromSubagent &&
+    (event === "SessionStart" || event === "UserPromptSubmit") &&
+    session?.state === "released" &&
+    session.tmuxSession != null &&
+    session.runtime !== "stream" &&
+    !isResuming(cardId) &&
+    store.getCard(cardId)?.statusReason !== RESUMING_TEXT &&
+    !floorExiting(sessionId)
+  ) {
+    await store.setSessionStateIfSession(cardId, sessionId, "idle");
+  }
   if (session?.hookRoutedAt == null) {
     await store.markHookRouted(cardId, sessionId, new Date().toISOString());
   }
