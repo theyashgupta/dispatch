@@ -392,17 +392,24 @@ function kindOf(toolName: string): StreamRequestKind {
 function questionsOf(input: Json): QuestionItem[] {
   return (Array.isArray(input.questions) ? input.questions : [])
     .filter(isObject)
-    .map((q) => {
+    .map((q, index) => {
       const options = Array.isArray(q.options) ? q.options : [];
-      const descriptions = options.map((o) =>
-        cap(isObject(o) ? str(o.description) : "", FIELD_MAX),
-      );
+      const choices = options.map((o) => {
+        const label = cap(isObject(o) ? str(o.label) : str(o), FIELD_MAX);
+        const description = cap(
+          isObject(o) ? str(o.description) : "",
+          FIELD_MAX,
+        );
+        return description ? { label, description } : { label };
+      });
+      const descriptions = choices.map((choice) => choice.description ?? "");
       const header = cap(str(q.header), SUMMARY_MAX);
       return {
         question: cap(str(q.question), FIELD_MAX),
-        options: options.map((o) =>
-          cap(isObject(o) ? str(o.label) : str(o), FIELD_MAX),
-        ),
+        id: String(index),
+        allowOther: true,
+        choices,
+        options: choices.map((choice) => choice.label),
         multiSelect: q.multiSelect === true,
         ...(header === "" ? {} : { header }),
         ...(descriptions.some((d) => d !== "") ? { descriptions } : {}),

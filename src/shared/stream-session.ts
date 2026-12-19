@@ -8,7 +8,7 @@ export const DEFAULT_AGENT_LABEL = "Claude";
 export interface RequestOption {
   id: "allow_once" | "allow_session" | "deny";
   label: string;
-  scope: "once" | "session";
+  scope: "once" | "session" | "always";
   kind: "allow" | "deny";
 }
 

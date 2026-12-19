@@ -1,3 +1,4 @@
+import { sessionAgentLabel } from "../../../shared/server-version.js";
 import {
   useEffect,
   useMemo,
@@ -14,7 +15,10 @@ import type {
 import { withPendingSend } from "../../../shared/chat-groups.js";
 import type { SessionActivity } from "../../../shared/session-activity.js";
 import type { SessionTone } from "../../../shared/session-states.js";
-import type { StreamAnswer } from "../../../shared/stream-session.js";
+import {
+  DEFAULT_AGENT_LABEL,
+  type StreamAnswer,
+} from "../../../shared/stream-session.js";
 import type { ChatEvent } from "../../../shared/transcript-events.js";
 import { Button } from "@/components/ui/button";
 import {
@@ -48,6 +52,7 @@ import { MoveToChatBar, type MoveToChatBarProps } from "./MoveToChatBar";
 import { PanelAlert, PanelMutedNotice } from "./PanelNotice";
 
 interface SessionChatProps {
+  agentLabel?: string;
   statusBar?: SessionStatusBar;
   sessionId?: string;
   load: "pending" | "error" | "success";
@@ -88,11 +93,6 @@ interface SessionChatProps {
   clearConfirm?: ClearContext["confirm"];
 }
 
-const TRANSCRIPT_EMPTY = {
-  title: "No conversation yet",
-  description: "Messages show here once Claude writes its transcript.",
-};
-
 export function SessionChat({
   statusBar,
   sessionId,
@@ -125,7 +125,11 @@ export function SessionChat({
   preset = null,
   restore = null,
   stop = null,
-  empty = TRANSCRIPT_EMPTY,
+  agentLabel,
+  empty = {
+    title: "No conversation yet",
+    description: `Messages show here once ${sessionAgentLabel(agentLabel, DEFAULT_AGENT_LABEL)} writes its transcript.`,
+  },
   escapeToLog = false,
   commands,
   clearConfirm = null,

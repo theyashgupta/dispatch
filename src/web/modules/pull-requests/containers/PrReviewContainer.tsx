@@ -509,6 +509,7 @@ export function PrReviewContainer({
     return (
       <PrDetail {...header} chat={chat}>
         <PrReviewRunning
+          agentLabel={session.agentLabel}
           run={run}
           context={context}
           costLine={runningCostLine(run, now, session.turnCostUsd)}

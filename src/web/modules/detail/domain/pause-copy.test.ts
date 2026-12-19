@@ -4,6 +4,7 @@ import { DEFAULT_BOARD_KEY } from "../../../../shared/board-key.js";
 import type { Card } from "../../../../shared/types.js";
 import {
   frozenNote,
+  pauseTitle,
   pauseAction,
   pauseFailureCopy,
   pausedNote,
@@ -150,5 +151,73 @@ test("Start another session stays allowed while the session works", () => {
   assert.equal(
     startAnotherBlockedTitle(card({ paused: mark("user") })),
     "Resume the loop first",
+  );
+});
+
+function labeledCard(agentLabel?: string) {
+  return card({
+    activeSessionId: "s",
+    sessions: [{ id: "s", agentLabel, createdAt: "", updatedAt: "" }],
+    state: "frozen",
+    stateSince: "2026-10-14T00:00:00.000Z",
+  });
+}
+test("The card messages name Claude", () => {
+  const c = labeledCard("Claude");
+  const time = new Date("2026-10-14T00:00:00.000Z").toLocaleTimeString([], {
+    hour: "numeric",
+    minute: "2-digit",
+  });
+  assert.equal(
+    frozenNote(c),
+    `Frozen after an idle compaction since ${time}. Dispatch relaunches Claude with resume 15 minutes after that.`,
+  );
+  assert.equal(
+    runClaudeBlockedTitle({ ...c, state: "working" }),
+    "Claude is working in this session",
+  );
+  assert.equal(
+    pauseTitle(c),
+    "Stop Claude and its commands until you resume the loop",
+  );
+});
+
+test("The card messages use the active session summary", () => {
+  const c = card({
+    ...labeledCard(),
+    sessions: undefined,
+    sessionSummaries: [
+      {
+        id: "s",
+        ordinal: 1,
+        active: true,
+        lost: false,
+        agentLabel: "Helper",
+        createdAt: "",
+        updatedAt: "",
+      },
+    ],
+  });
+  assert.match(frozenNote(c) ?? "", /Dispatch relaunches Helper with resume/);
+  assert.equal(
+    runClaudeBlockedTitle({ ...c, state: "working" }),
+    "Helper is working in this session",
+  );
+  assert.equal(
+    pauseTitle(c),
+    "Stop Helper and its commands until you resume the loop",
+  );
+});
+
+test("The card messages use Claude for a session with no label", () => {
+  const c = labeledCard();
+  assert.match(frozenNote(c) ?? "", /Dispatch relaunches Claude with resume/);
+  assert.equal(
+    runClaudeBlockedTitle({ ...c, state: "working" }),
+    "Claude is working in this session",
+  );
+  assert.equal(
+    pauseTitle(c),
+    "Stop Claude and its commands until you resume the loop",
   );
 });

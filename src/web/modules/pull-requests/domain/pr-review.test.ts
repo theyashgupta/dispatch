@@ -829,3 +829,29 @@ test("the posted review link is the last post of the run, and only a web url", (
     null,
   );
 });
+
+function stoppedReview(agentLabel?: string) {
+  const stopped = run({ status: "waiting", error: "Exit" });
+  const review = { ...session([stopped]), agentLabel };
+  return [reviewStage(review, stopped).title, sessionStatusText(review)];
+}
+test("The review names Claude when the session stops", () => {
+  assert.deepEqual(stoppedReview("Claude"), [
+    "Claude stopped at a1b2c3d",
+    "Claude stopped",
+  ]);
+});
+
+test("The review title and status use the session label", () => {
+  assert.deepEqual(stoppedReview("Helper"), [
+    "Helper stopped at a1b2c3d",
+    "Helper stopped",
+  ]);
+});
+
+test("The review title and status use Claude for a session with no label", () => {
+  assert.deepEqual(stoppedReview(), [
+    "Claude stopped at a1b2c3d",
+    "Claude stopped",
+  ]);
+});

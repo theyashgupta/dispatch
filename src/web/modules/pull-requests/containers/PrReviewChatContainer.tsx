@@ -91,6 +91,7 @@ export function PrReviewChatContainer({
   return (
     <SessionChat
       {...chat}
+      agentLabel={session.agentLabel}
       notes={
         cappedAt === run.capUsd && live ? (
           <div className="flex flex-wrap items-center gap-2">{raiseCap}</div>

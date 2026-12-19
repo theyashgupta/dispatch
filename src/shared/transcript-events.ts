@@ -17,6 +17,9 @@ export interface TodoItem {
 }
 
 export interface QuestionItem {
+  id?: string;
+  allowOther?: boolean;
+  choices?: { label: string; description?: string }[];
   question: string;
   options: string[];
   multiSelect: boolean;

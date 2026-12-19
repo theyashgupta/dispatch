@@ -490,13 +490,23 @@ export function createTranscriptMapper(opts: {
           Array.isArray(input.questions) ? input.questions : []
         )
           .filter(isObject)
-          .map((q) => ({
-            question: field(q.question),
-            options: (Array.isArray(q.options) ? q.options : []).map((o) =>
-              isObject(o) ? field(o.label) : field(o),
-            ),
-            multiSelect: q.multiSelect === true,
-          }));
+          .map((q, index) => {
+            const choices = (Array.isArray(q.options) ? q.options : []).map(
+              (o) => {
+                const label = isObject(o) ? field(o.label) : field(o);
+                const description = isObject(o) ? field(o.description) : "";
+                return description ? { label, description } : { label };
+              },
+            );
+            return {
+              id: String(index),
+              allowOther: true,
+              choices,
+              question: field(q.question),
+              options: choices.map((choice) => choice.label),
+              multiSelect: q.multiSelect === true,
+            };
+          });
         return {
           summary: label("Question", oneLine(questions[0]?.question ?? "")),
           detail: { kind: "question", questions },

@@ -206,3 +206,49 @@ test("the dock places agents between a question and the input", () => {
     ),
   );
 });
+
+function emptyChat(agentLabel?: string) {
+  const session = { sessionId: "s", agentLabel };
+  return renderToStaticMarkup(
+    createElement(SessionChat, {
+      ...session,
+      load: "success",
+      found: false,
+      events: [],
+      hasOlder: false,
+      loadingOlder: false,
+      formatNote: null,
+      status: null,
+      composer: { enabled: true },
+      sendPending: false,
+      sendFeedback: null,
+      onLoadOlder: () => undefined,
+      onRetry: () => undefined,
+      onSend: () => Promise.resolve(true),
+      live: true,
+    }),
+  );
+}
+test("The empty chat names Claude", () => {
+  assert.ok(
+    emptyChat("Claude").includes(
+      ">Messages show here once Claude writes its transcript.<",
+    ),
+  );
+});
+
+test("The empty chat uses the session label", () => {
+  assert.ok(
+    emptyChat("Helper").includes(
+      ">Messages show here once Helper writes its transcript.<",
+    ),
+  );
+});
+
+test("The empty chat uses Claude for a session with no label", () => {
+  assert.ok(
+    emptyChat().includes(
+      ">Messages show here once Claude writes its transcript.<",
+    ),
+  );
+});

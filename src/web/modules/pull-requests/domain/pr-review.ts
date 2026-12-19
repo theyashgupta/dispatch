@@ -1,3 +1,5 @@
+import { sessionAgentLabel } from "../../../../shared/server-version.js";
+import { DEFAULT_AGENT_LABEL } from "../../../../shared/stream-session.js";
 import {
   FINDING_SEVERITIES,
   REVIEW_CAP_MAX_USD,
@@ -183,11 +185,14 @@ export function reviewStatusChip(status: PrReviewStatus): {
  *
  * @remarks A waiting run with an error is one where Claude crashed, so it does not read as waiting for the person.
  */
-export function runningTitle(run: ReviewRun): string {
+export function runningTitle(
+  run: ReviewRun,
+  agentLabel = DEFAULT_AGENT_LABEL,
+): string {
   if (run.status === "capped")
     return `Stopped at the ${formatUsd(run.capUsd)} spend cap`;
   if (run.status === "waiting" && run.error)
-    return `Claude stopped at ${shortSha(run.headSha)}`;
+    return `${agentLabel} stopped at ${shortSha(run.headSha)}`;
   if (run.status === "waiting")
     return `Waiting for you at ${shortSha(run.headSha)}`;
   return `Reviewing at ${shortSha(run.headSha)}`;
@@ -204,13 +209,14 @@ export function reviewStage(
   session: PrReviewSession,
   run: ReviewRun,
 ): ReviewStage {
+  const agentLabel = sessionAgentLabel(session.agentLabel, DEFAULT_AGENT_LABEL);
   if (run.status === "capped" || run.status === "waiting")
-    return { kind: run.status, title: runningTitle(run) };
+    return { kind: run.status, title: runningTitle(run, agentLabel) };
   const sha = shortSha(run.headSha);
   const status = prReviewStatus(session);
   switch (status.kind) {
     case "running":
-      return { kind: "running", title: runningTitle(run) };
+      return { kind: "running", title: runningTitle(run, agentLabel) };
     case "failed":
       return { kind: "failed", title: `Review failed at ${sha}` };
     case "new-commits":
@@ -379,13 +385,16 @@ export function commentProblem(draft: string): string | null {
 }
 
 /** The status line of the Session aside. */
-export function sessionStatusText(session: PrReviewSession): string {
+export function sessionStatusText(
+  session: PrReviewSession,
+  agentLabel = sessionAgentLabel(session.agentLabel, DEFAULT_AGENT_LABEL),
+): string {
   if (session.state === "stopped") return "Stopped";
   if (session.state === "starting") return "Starting";
   const run = lastRun(session);
   if (isRunActive(run)) return "Working";
   if (run?.status === "capped") return "Stopped at the spend cap";
-  if (run?.status === "waiting" && run.error) return "Claude stopped";
+  if (run?.status === "waiting" && run.error) return `${agentLabel} stopped`;
   if (run?.status === "failed") return "Stopped";
   return "Idle, waits for you";
 }
