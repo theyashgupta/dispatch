@@ -1241,11 +1241,13 @@ function ComposerRow() {
   const question = kind === "question";
   const working = query.get("working") === "1";
   const sonnet = query.get("model") === "sonnet";
-  const label = sonnet
-    ? "Sonnet 5.5"
-    : query.get("long") === "1"
-      ? "Claude Sonnet 4.5 long model name"
-      : DEFAULT_MODEL_LABEL;
+  const label =
+    query.get("label") ??
+    (sonnet
+      ? "Sonnet 5.5"
+      : query.get("long") === "1"
+        ? "Claude Sonnet 4.5 long model name"
+        : DEFAULT_MODEL_LABEL);
   const width = Number(query.get("w") ?? 390);
   const ref = useCssVars({ "--chat-width": `${width}px` });
   return (

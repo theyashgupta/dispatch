@@ -252,16 +252,23 @@ export function ComposerModelControl({
               <ProviderIcon icon={summary.provider.icon} className="size-4" />
             )
           )}
-          <span
-            className={cn(
-              "text-foreground",
-              withStatus
-                ? "line-clamp-1 min-w-13 text-left break-all whitespace-normal"
-                : "min-w-0 truncate",
-            )}
-          >
-            {summary.model}
-          </span>
+          {withStatus ? (
+            <span className="grid text-foreground">
+              <span className="col-start-1 row-start-1 line-clamp-1 text-left break-all whitespace-normal">
+                {summary.model}
+              </span>
+              <span
+                aria-hidden="true"
+                className="invisible col-start-1 row-start-1 h-0 min-w-min overflow-hidden whitespace-pre"
+              >
+                {summary.model.slice(0, 8)}
+              </span>
+            </span>
+          ) : (
+            <span className="min-w-0 truncate text-foreground">
+              {summary.model}
+            </span>
+          )}
           {summary.option !== null && (
             <span className="shrink-0">{summary.option}</span>
           )}
