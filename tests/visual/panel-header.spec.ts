@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { patchBoardRoute } from "./board-route.js";
 
 const base = `http://127.0.0.1:${process.env.DISPATCH_VISUAL_PORT}`;
 const cardId = "v-prog";
@@ -19,30 +20,24 @@ const boot = async (page: Page, panelWidth?: number) => {
   );
   await page.route(
     (u) => u.pathname === "/api/board",
-    async (route) => {
-      const response = await route.fetch();
-      const body = (await response.json()) as { cards: { id: string }[] };
-      await route.fulfill({
-        response,
-        json: {
-          ...body,
-          cards: body.cards.map((card) =>
-            card.id === cardId
-              ? {
-                  ...card,
-                  identifier: longKey,
-                  linearState: {
-                    id: "st-x",
-                    name: "In Progress Review",
-                    type: "started",
-                    color: "#f2c94c",
-                  },
-                }
-              : card,
-          ),
-        },
-      });
-    },
+    (route) =>
+      patchBoardRoute(route, (body: { cards: { id: string }[] }) => ({
+        ...body,
+        cards: body.cards.map((card) =>
+          card.id === cardId
+            ? {
+                ...card,
+                identifier: longKey,
+                linearState: {
+                  id: "st-x",
+                  name: "In Progress Review",
+                  type: "started",
+                  color: "#f2c94c",
+                },
+              }
+            : card,
+        ),
+      })),
   );
   if (panelWidth !== undefined)
     await page.addInitScript(

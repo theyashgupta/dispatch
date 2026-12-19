@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { patchBoardRoute } from "./board-route.js";
 import { permissionOptions } from "../../src/server/modules/providers/index.js";
 import type { StreamRequest } from "../../src/shared/stream-session.js";
 import { mockAccounts } from "./accounts-fixture.js";
@@ -123,29 +124,21 @@ async function panelRoutes(page: Page, request: StreamRequest | null) {
 
   await page.route(
     (url) => url.pathname === "/api/board",
-    async (route) => {
-      const response = await route.fetch();
-      const body = (await response.json()) as {
-        cards: Record<string, unknown>[];
-      };
-      await route.fulfill({
-        response,
-        json: {
-          ...body,
-          cards: body.cards.map((c) =>
-            c.id === CARD_ID
-              ? {
-                  ...c,
-                  tmuxSession: "dsp-VIS-102",
-                  sessionLost: false,
-                  state: request === null ? "working" : "needs_input",
-                  column: request === null ? "in_progress" : "needs_input",
-                }
-              : c,
-          ),
-        },
-      });
-    },
+    (route) =>
+      patchBoardRoute(route, (body: { cards: Record<string, unknown>[] }) => ({
+        ...body,
+        cards: body.cards.map((c) =>
+          c.id === CARD_ID
+            ? {
+                ...c,
+                tmuxSession: "dsp-VIS-102",
+                sessionLost: false,
+                state: request === null ? "working" : "needs_input",
+                column: request === null ? "in_progress" : "needs_input",
+              }
+            : c,
+        ),
+      })),
   );
   await page.route(
     (url) => url.pathname === `/api/sessions/${CARD_ID}/stream`,
