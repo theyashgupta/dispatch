@@ -303,3 +303,134 @@ void test("the runner still reports a missing or dangling values file as no vaul
   fs.symlinkSync(path.join(env.root, "no-such-file"), values);
   assert.deepEqual(await runVault(), missing);
 });
+
+const LAUNCHER = `import { pathToFileURL } from "node:url";
+const {
+  REPO_HOOK_TEST_SCRIPT: script,
+  REPO_HOOK_TEST_REPO: repo,
+  REPO_HOOK_TEST_COMMAND: encoded,
+  REPO_HOOK_TEST_SCOPE: scope,
+} = process.env;
+process.argv = [process.execPath, script, repo, encoded, ...(scope ? [scope] : [])];
+await import(pathToFileURL(script).href);
+`;
+const WRAPPER_LAUNCH_ARGS = ["--input-type=module", "-e", LAUNCHER];
+
+/** Keep the child arguments fixed while the installed wrapper reads its usual command line. */
+function runWrapper({
+  script,
+  repo,
+  encoded,
+  scope,
+  input,
+  env,
+}: {
+  script: string;
+  repo: string;
+  encoded: string;
+  scope?: "scoped";
+  input: string;
+  env?: Record<string, string>;
+}) {
+  return run(process.execPath, WRAPPER_LAUNCH_ARGS, {
+    input,
+    env: {
+      ...env,
+      REPO_HOOK_TEST_SCRIPT: script,
+      REPO_HOOK_TEST_REPO: repo,
+      REPO_HOOK_TEST_COMMAND: encoded,
+      REPO_HOOK_TEST_SCOPE: scope ?? "",
+    },
+  });
+}
+
+test("The hook runs in the repository of the file or folder and in each repository for Stop", async () => {
+  await installHookArtifacts("accept");
+  const [a, b] = ["app", "app-two"].map((name) => path.join(env.root, name));
+  for (const repo of [a, b]) fs.mkdirSync(repo);
+  const script = path.join(env.dispatchDir, "repo-hook.mjs");
+  async function invoke(repo: string, input: string, command = "pwd; cat") {
+    return (
+      await runWrapper({
+        script,
+        repo,
+        encoded: Buffer.from(command).toString("base64url"),
+        scope: "scoped",
+        input,
+      })
+    ).stdout;
+  }
+  const alias = path.join(env.root, "alias");
+  fs.symlinkSync(env.root, alias);
+  const existing = path.join(a, "existing");
+  fs.writeFileSync(existing, "");
+  const both = [a, b];
+  for (const [body, expected] of [
+    [{ tool_input: { file_path: path.join(a, "input") }, cwd: b }, [a]],
+    [{ tool_input: { file_path: path.join(b, "input") }, cwd: a }, [b]],
+    [{ tool_input: { notebook_path: path.join(b, "input") } }, [b]],
+    [{ tool_input: { file_path: path.join(alias, "app", "existing") } }, [a]],
+    [
+      { tool_input: { file_path: path.join(alias, "app", "new", "file") } },
+      [a],
+    ],
+    [{ cwd: path.join(alias, "app-two") }, [b]],
+    [
+      {
+        tool_input: { file_path: path.join(path.dirname(env.root), "outside") },
+        cwd: a,
+      },
+      both,
+    ],
+    [{ cwd: a }, [a]],
+    [{ hook_event_name: "Stop" }, both],
+    [{ hook_event_name: "Stop", cwd: env.root }, both],
+    [{ tool_name: "Bash", cwd: env.root }, both],
+    [{ tool_name: "Bash", cwd: path.join(a, "src") }, [a]],
+    [{ tool_name: "Bash", cwd: path.dirname(env.root) }, both],
+    ["{", both],
+  ] as const) {
+    const input = typeof body === "string" ? body : JSON.stringify(body);
+    for (const repo of both) {
+      assert.equal(
+        await invoke(repo, input),
+        expected.includes(repo) ? fs.realpathSync(repo) + "\n" + input : "",
+        input,
+      );
+    }
+  }
+  await assert.rejects(invoke(a, "{}", "exit 7"), { code: 7 });
+});
+
+test("An unscoped hook keeps its shell command, folder, environment and error output", async () => {
+  await installHookArtifacts("accept");
+  const repo = path.join(fs.realpathSync(env.root), "o'brien repo");
+  fs.mkdirSync(repo);
+  const script = path.join(env.dispatchDir, "repo-hook.mjs");
+  const input = JSON.stringify({
+    tool_input: { file_path: path.join(env.root, "other", "file") },
+  });
+  const invoke = (command: string) =>
+    runWrapper({
+      script,
+      repo,
+      encoded: Buffer.from(command).toString("base64url"),
+      input,
+      env: { CLAUDE_PROJECT_DIR: "wrong" },
+    });
+  for (const command of [
+    'echo "$CLAUDE_PROJECT_DIR"; pwd',
+    'echo "${CLAUDE_PROJECT_DIR}"; pwd',
+    `sh -c 'echo "$CLAUDE_PROJECT_DIR"; pwd'`,
+    `bash -c 'echo "$CLAUDE_PROJECT_DIR"; pwd'`,
+    "if true; then printenv CLAUDE_PROJECT_DIR; fi; ( pwd )",
+    "true && printenv CLAUDE_PROJECT_DIR; pwd",
+  ]) {
+    assert.equal((await invoke(command)).stdout, repo + "\n" + repo + "\n");
+  }
+  await assert.rejects(invoke("cat; echo blocked >&2; exit 2"), {
+    code: 2,
+    stderr: "blocked\n",
+    stdout: input,
+  });
+});

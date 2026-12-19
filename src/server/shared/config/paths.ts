@@ -86,6 +86,7 @@ export const VAULT_RUN_PATH = path.join(DISPATCH_DIR, "vault-run");
  * edit to this file.
  */
 export const VAULT_GUARD_PATH = path.join(DISPATCH_DIR, "vault-guard.mjs");
+export const REPO_HOOK_PATH = path.join(DISPATCH_DIR, "repo-hook.mjs");
 
 /**
  * The vault's own directory, at mode 0700, separate from `DISPATCH_DIR` so its three files

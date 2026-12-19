@@ -79,6 +79,7 @@ import { recordNewestConversation } from "./resume-target.js";
 import { applyPendingAtLaunch, terminalLaunchModel } from "./session-model.js";
 import { newHookTokenValue, registerHookToken } from "./hook-tokens.js";
 import {
+  syncRepoHooks,
   prepareAccountDir,
   STREAM_ARGS,
   streamChildEnv,
@@ -687,6 +688,29 @@ export interface LaunchClaudeInput {
   launchIntent?: NonNullable<Card["startIntent"]>;
 }
 
+/** Refresh the workspace files before each terminal or stream launch. */
+export async function syncWorkspace(
+  card: Card | undefined,
+  sessionId: string | undefined,
+  cwd: string | undefined,
+) {
+  if (!card || !cwd) return;
+  const session = card.sessions?.find(
+    (s) => s.id === (sessionId ?? card.activeSessionId),
+  );
+  const workspace = session?.workspace ?? card.workspace;
+  await syncRepoHooks(
+    cwd,
+    workspace?.repos ?? [],
+    store.getBoard(card.boardKey ?? DEFAULT_BOARD_KEY)?.policy.repoHooks ===
+      true,
+    card.reviewPr !== undefined,
+    session?.builtFrom
+      ? card.sessions?.find((parent) => parent.id === session.builtFrom)?.branch
+      : undefined,
+  );
+}
+
 type LaunchHooks = { port: number; token: string; cardId: string } | null;
 
 /**
@@ -710,6 +734,7 @@ export async function launchClaude(input: LaunchClaudeInput): Promise<boolean> {
     : existingHooks(store.getCard(cardId));
   if (hooks === null) input.onHookSilent?.();
   const card = store.getCard(cardId);
+  await syncWorkspace(card, sessionId, cwd);
   const launch = await buildLaunch(
     account,
     leadingArgs,
@@ -960,6 +985,7 @@ function streamRuntimeWanted(card: Card): boolean {
  */
 async function buildStreamLaunch(
   cardId: string,
+  sessionId: string,
   account: LaunchAccount,
   hooks: LaunchHooks,
   cwd: string,
@@ -967,6 +993,7 @@ async function buildStreamLaunch(
   launchIntent?: NonNullable<Card["startIntent"]>,
   modelChoice?: Session["modelChoice"],
 ): Promise<StreamLaunch> {
+  await syncWorkspace(store.getCard(cardId), sessionId, cwd);
   const launch = await buildLaunch(
     account,
     resumeId === undefined ? [] : ["--resume", resumeId],
@@ -1011,6 +1038,7 @@ export async function relaunchStream(
   else hooks = await mintHooks(cardId, sessionId);
   return buildStreamLaunch(
     cardId,
+    sessionId,
     account,
     hooks,
     cwd,
@@ -1049,6 +1077,7 @@ async function prepareStreamStart(
     sessionId,
     launch: await buildStreamLaunch(
       ctx.card.id,
+      sessionId,
       account,
       hooks,
       ctx.workspacePath,

@@ -6,6 +6,7 @@ import {
   defaultBoardPolicy,
 } from "../../../../shared/board-key.js";
 import type { BoardKey, BoardPolicy } from "../../../../shared/types.js";
+import { policyFormValues, policyPayload } from "../domain/policy-form.js";
 import { boardListKeys } from "@/queries/board-list-queries";
 import {
   archiveBoardMutationOptions,
@@ -369,14 +370,14 @@ test("a network failure resolves as a refusal", async () => {
 
 const policy: BoardPolicy = defaultBoardPolicy(DEFAULT_BOARD_KEY);
 
-function savePolicy(client: QueryClient, input: BoardPolicy) {
+function savePolicy(client: QueryClient, saved: BoardPolicy) {
   const options = savePolicyMutationOptions(client, ACME);
   return options
-    .mutationFn(input)
+    .mutationFn(policyPayload(policyFormValues(saved)))
     .then((outcome) => (options.onSuccess(outcome), outcome));
 }
 
-test("Save policy puts the fourteen fields, then writes the policy into the detail and the list", async () => {
+test("A policy save sends thirteen fields and keeps repository hooks in the detail and list caches", async () => {
   const client = newClient();
   const cached = { ...board, policy };
   client.setQueryData(boardsKeys.detail(ACME), cached);
@@ -384,24 +385,26 @@ test("Save policy puts the fourteen fields, then writes the policy into the deta
     boards: [cached],
     knownLinearTeamKeys: [],
   });
-  const saved = { ...policy, concurrencyCap: 4 };
+  const saved = { ...policy, concurrencyCap: 4, repoHooks: true };
   reply(200, { board: { ...board, policy: saved } });
   const result = await savePolicy(client, saved);
   assert.equal(result.ok, true);
   assert.equal(calls[0]?.url, "/api/boards/ACME/policy");
   assert.equal(calls[0]?.init?.method, "PUT");
-  assert.equal(
-    Object.keys(JSON.parse(calls[0]?.init?.body as string) as object).length,
-    14,
-  );
+  const body = JSON.parse(calls[0]?.init?.body as string) as object;
+  assert.equal(Object.keys(body).length, 13);
+  assert.equal("repoHooks" in body, false);
+  assert.equal("defaultAccountId" in body, false);
   const detail = client.getQueryData<{ policy: BoardPolicy }>(
     boardsKeys.detail(ACME),
   );
   assert.equal(detail?.policy.concurrencyCap, 4);
+  assert.equal(detail?.policy.repoHooks, true);
   const list = client.getQueryData<{ boards: { policy: BoardPolicy }[] }>(
     boardListKeys.list,
   );
   assert.equal(list?.boards[0]?.policy.concurrencyCap, 4);
+  assert.equal(list?.boards[0]?.policy.repoHooks, true);
 });
 
 test("Save policy refreshes the orchestration summary of the board", async () => {

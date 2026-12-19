@@ -60,6 +60,7 @@ const policyBodySchema = z
         .optional(),
       memoryFloorMb: whole("memoryFloorMb", 0, 65536).optional(),
       swapCeilingMb: whole("swapCeilingMb", 256, 65536).optional(),
+      repoHooks: z.boolean("invalid-repoHooks").optional(),
       sessionRuntime: z
         .enum(["tmux", "stream"], "invalid-sessionRuntime")
         .optional(),

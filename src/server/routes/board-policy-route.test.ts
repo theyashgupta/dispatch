@@ -61,6 +61,7 @@ const VALID: BoardPolicy = {
   memoryFloorMb: 1024,
   swapCeilingMb: 8192,
   sessionRuntime: "stream",
+  repoHooks: false,
   defaultAccountId: null,
 };
 
@@ -431,4 +432,17 @@ test("a default account that is not registered answers 400 and writes nothing", 
   assert.match(got.text, /unknown-defaultAccountId/);
   assert.doesNotMatch(got.text, /@/);
   assert.equal(JSON.stringify(stored()), before);
+});
+
+test("Repository hooks start off and keep the saved value when the key is absent", async () => {
+  const route = "/boards/PLC/policy";
+  assert.equal(stored()?.repoHooks, false);
+  await expectRefusal({ ...VALID, repoHooks: "yes" }, 400, "invalid-repoHooks");
+  assert.equal((await put(route, { ...VALID, repoHooks: true })).status, 200);
+  const { repoHooks, ...without } = VALID;
+  assert.equal((await put(route, without)).body.board.policy.repoHooks, true);
+  assert.equal(
+    (await put(route, VALID)).body.board.policy.repoHooks,
+    repoHooks,
+  );
 });

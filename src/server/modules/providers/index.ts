@@ -109,3 +109,4 @@ export {
   type MapperState,
   type TranscriptMapper,
 } from "./utils/index.js";
+export { syncRepoHooks } from "./repo-hooks.service.js";

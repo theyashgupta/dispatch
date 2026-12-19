@@ -9,6 +9,7 @@ import {
   QUESTION_HOOK_SCRIPT_PATH,
   VAULT_RUN_PATH,
   VAULT_GUARD_PATH,
+  REPO_HOOK_PATH,
   VAULT_VALUES_PATH,
   VAULT_PREVIOUS_PATH,
 } from "../../shared/config/index.js";
@@ -466,6 +467,7 @@ export async function installHookArtifacts(
   await fsp.chmod(VAULT_RUN_PATH, 0o755);
   await writeFileAtomic(VAULT_GUARD_PATH, VAULT_GUARD_SCRIPT, { mode: 0o755 });
   await fsp.chmod(VAULT_GUARD_PATH, 0o755);
+  await writeFileAtomic(REPO_HOOK_PATH, REPO_HOOK_SCRIPT, { mode: 0o644 });
   await writeHookSettings(inbound);
   await ensureVaultScaffold();
 }
@@ -522,3 +524,48 @@ export async function checkHooksCapability(): Promise<HooksCapability> {
     return { capable: false, version: null };
   }
 }
+
+const REPO_HOOK_SCRIPT = `import fs from "node:fs";
+import path from "node:path";
+import { spawnSync } from "node:child_process";
+
+const [repo, encoded, scope] = process.argv.slice(2);
+const command = Buffer.from(encoded, "base64url").toString("utf8");
+const input = fs.readFileSync(0);
+function realTarget(target) {
+  const missing = [];
+  for (;;) {
+    try {
+      return path.join(fs.realpathSync(target), ...missing.reverse());
+    } catch (error) {
+      const parent = path.dirname(target);
+      if (error.code !== "ENOENT" || parent === target) return target;
+      missing.push(path.basename(target));
+      target = parent;
+    }
+  }
+}
+
+if (scope === "scoped") {
+  let body;
+  try {
+    body = JSON.parse(input.toString());
+  } catch {
+    body = {};
+  }
+  const { tool_input, cwd } = body ?? {};
+  const file = tool_input?.file_path ?? tool_input?.notebook_path;
+  if (file != null || cwd) {
+    const root = fs.realpathSync(repo);
+    const target = realTarget(path.resolve(cwd || process.cwd(), file ?? "."));
+    const relative = path.relative(path.dirname(root), target);
+    const [first, child] = relative.split(path.sep);
+    if (first && first !== ".." && first !== path.basename(root) &&
+        (child || fs.statSync(target, { throwIfNoEntry: false })?.isDirectory())) process.exit(0);
+  }
+}
+const result = spawnSync("/bin/sh", ["-c", command], {
+  cwd: repo, env: { ...process.env, CLAUDE_PROJECT_DIR: repo }, input, stdio: ["pipe", "inherit", "inherit"]
+});
+process.exitCode = result.status ?? 1;
+`;
