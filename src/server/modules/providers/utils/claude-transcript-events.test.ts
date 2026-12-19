@@ -1,11 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import type { ChatEvent } from "../../../shared/transcript-events.js";
-import { createTranscriptMapper } from "./transcript-events.js";
+import type { ChatEvent } from "../../../../shared/transcript-events.js";
+import { createTranscriptMapper } from "./claude-transcript-events.js";
 
 const DIR = new URL(
-  "../../test-support/fixtures/transcripts/",
+  "../../../test-support/fixtures/transcripts/",
   import.meta.url,
 );
 

@@ -14,7 +14,7 @@ import { DEFAULT_BOARD_KEY, parseBoardKey } from "../../../shared/board-key.js";
 import type { BoardKey } from "../../../shared/types.js";
 
 const env = await isolateTmuxEnv();
-const { projectsDirOf } = await import("../../shared/claude/index.js");
+const { projectsDirOf } = await import("../../modules/providers/index.js");
 const { killTtyd } = await import("../../adapters/ttyd.js");
 const { assertRule, columnOf } =
   await import("../../test-support/in-progress-rule.js");

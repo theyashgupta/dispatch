@@ -1,6 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { isInterruptMarker, transcriptTurnEnded } from "./transcript-turn.js";
+import {
+  isInterruptMarker,
+  transcriptTurnEnded,
+} from "./claude-transcript-turn.js";
 
 const line = (entry: unknown) => JSON.stringify(entry);
 const user = (content: unknown, extra = {}) =>

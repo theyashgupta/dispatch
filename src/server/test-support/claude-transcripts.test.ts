@@ -3,7 +3,7 @@ import test from "node:test";
 import {
   isInterruptMarker,
   transcriptTurnEnded,
-} from "../services/domain/transcript-turn.js";
+} from "../modules/providers/index.js";
 import { TOOL_INTERRUPT, TOOL_MARKER } from "./claude-transcripts.js";
 
 void test("a tool rejection needs the final user marker to end the turn", () => {

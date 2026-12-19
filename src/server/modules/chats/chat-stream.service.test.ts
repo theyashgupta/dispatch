@@ -23,7 +23,7 @@ const { writeFakeClaudeStreamBin } =
   await import("../../test-support/fake-claude-stream.js");
 const { setOrchestrationConfig, vaultSettingsJson } =
   await import("../../shared/config/index.js");
-const { projectsDirOf } = await import("../../shared/claude/index.js");
+const { projectsDirOf } = await import("../providers/index.js");
 const stream = await import("../../services/orchestration/stream-session.js");
 const accounts =
   await import("../../services/orchestration/claude-accounts.js");

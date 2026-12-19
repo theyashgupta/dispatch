@@ -21,7 +21,11 @@ import {
   MODE_CHARACTERS,
 } from "../../../shared/session-input-rules.js";
 import { questionOpen, permissionHeld } from "../../modules/questions/index.js";
-import { chatCommands } from "../../modules/providers/index.js";
+import {
+  DEFAULT_PROVIDER_ID,
+  getProvider,
+  chatCommands,
+} from "../../modules/providers/index.js";
 import { isStreamCard } from "../../../shared/stream-session.js";
 import { saveUploads, UploadsRefusedError } from "../infra/session-uploads.js";
 import { ConflictError, ValidationError } from "../../shared/errors/index.js";
@@ -37,7 +41,6 @@ import {
   typedLine,
   type SendResult,
 } from "./supervisor-send.js";
-import { readTranscriptFrom } from "../../shared/claude/index.js";
 import { currentTranscriptPath } from "./session-transcript.js";
 import { rootOf } from "./supervisor-record.js";
 import { sendStream, streamStatus } from "./stream-session.js";
@@ -473,7 +476,9 @@ export async function userSendInput(
             );
       const path = await currentTranscriptPath(card, session);
       const before =
-        path === null ? null : await readTranscriptFrom(path, 0, 0);
+        path === null
+          ? null
+          : await getProvider(DEFAULT_PROVIDER_ID).history.readFrom(path, 0, 0);
       const result = await sessionTools.send(card, session, line, "user_input");
       lastSends.set(card.id, {
         line,

@@ -1,6 +1,8 @@
 import { withTurnAdmission } from "../updates/index.js";
 import type { CommandItem } from "../../../shared/chat-commands.js";
 import {
+  type KeptFile,
+  keepLastFile,
   DEFAULT_PROVIDER_ID,
   getProvider,
   modelChoiceArgs,
@@ -40,12 +42,7 @@ import {
 } from "../accounts/index.js";
 import { readMemory } from "../../adapters/memory-sampler.js";
 import { resolveBinaryPath } from "../../shared/binary/index.js";
-import {
-  hasAcceptedTrust,
-  type KeptFile,
-  keepLastFile,
-  resolveTranscriptPath,
-} from "../../shared/claude/index.js";
+import { hasAcceptedTrust } from "../../shared/claude/index.js";
 import { parseClaudeArgs } from "../../services/domain/claude-args.js";
 import type { PolicyCheck } from "../../services/domain/orchestrator-policy.js";
 import {
@@ -276,7 +273,7 @@ export function chatTranscriptFile(
   chat: Pick<ChatRow, "claudeAccountId" | "claudeSessionId" | "folder">,
 ): Promise<string | null> {
   if (chat.claudeSessionId === undefined) return Promise.resolve(null);
-  return resolveTranscriptPath({
+  return getProvider(DEFAULT_PROVIDER_ID).history.resolvePath({
     configDir: configDirOf(chat),
     cwd: chat.folder,
     claudeSessionId: chat.claudeSessionId,

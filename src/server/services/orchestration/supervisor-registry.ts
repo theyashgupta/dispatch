@@ -1,3 +1,7 @@
+import {
+  DEFAULT_PROVIDER_ID,
+  getProvider,
+} from "../../modules/providers/index.js";
 import { APPLY_MARKER_EXCLUDED_SOURCES } from "../../../shared/column-transitions.js";
 import { PERMISSION_MARKER_PREFIX } from "../../../shared/marker-key.js";
 import type { Card, Session, SupervisorState } from "../../../shared/types.js";
@@ -12,7 +16,6 @@ import {
   sessionEnvHas,
   widenNarrowWindow,
 } from "../../shared/tmux/index.js";
-import { readTranscriptTail } from "../../shared/claude/index.js";
 import {
   detectState,
   initialMemory,
@@ -396,7 +399,9 @@ export async function supervisePane(
     }
     const [transcript, shellPrompt] = await Promise.all([
       sessionTranscriptPath(card, session).then((f) =>
-        f === null ? null : readTranscriptTail(f),
+        f === null
+          ? null
+          : getProvider(DEFAULT_PROVIDER_ID).history.readTail(f),
       ),
       atShellPrompt(watcher),
     ]);

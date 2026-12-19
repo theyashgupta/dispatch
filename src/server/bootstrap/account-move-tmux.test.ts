@@ -16,7 +16,7 @@ writeFakeClaudeTui(env.binDir);
 const { store } = await import("../store/board.store.js");
 const { killTtyd } = await import("../adapters/ttyd.js");
 const { setHooksRuntime } = await import("../shared/config/index.js");
-const { projectsDirOf } = await import("../shared/claude/index.js");
+const { projectsDirOf } = await import("../modules/providers/index.js");
 const { run } = await import("../shared/exec/index.js");
 const { TMUX_SERVER_ARGS } = await import("../shared/tmux/index.js");
 const { accountDir, upsertAccount } =

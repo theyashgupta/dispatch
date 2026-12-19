@@ -8,6 +8,15 @@ import {
 import { isolateEnv } from "../../test-support/fixtures.js";
 import { DEFAULT_PROVIDER_ID, getProvider } from "./providers.service.js";
 import {
+  isTranscriptPath,
+  isInsideRoot,
+  resolveTranscriptPath,
+  readTranscriptFrom,
+  readTranscriptLines,
+  readTranscriptTail,
+  listSubagents,
+  createTranscriptMapper,
+  transcriptTurnEnded,
   answerLine,
   interruptLine,
   parseStreamLine,
@@ -38,6 +47,17 @@ void test("Claude uses one adapter with exclusive runtime access", () => {
     streamEnv: streamChildEnv,
     spawnStream: spawnClaudeStream,
     prepareAccount: prepareAccountDir,
+    history: {
+      isPath: isTranscriptPath,
+      isInsideRoot,
+      resolvePath: resolveTranscriptPath,
+      readFrom: readTranscriptFrom,
+      readLines: readTranscriptLines,
+      readTail: readTranscriptTail,
+      subagents: listSubagents,
+      mapper: createTranscriptMapper,
+      turnEnded: transcriptTurnEnded,
+    },
     events: parseStreamLine,
     send: userMessageLine,
     answer: answerLine,

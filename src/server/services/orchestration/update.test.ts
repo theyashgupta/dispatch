@@ -185,7 +185,7 @@ void test("stored conversations from previous releases", async (t) => {
     writeReviewPost,
   } = await import("../../store/review.store.js");
   const { sessionTranscriptPath } = await import("./supervisor-transcript.js");
-  const { projectsDirOf } = await import("../../shared/claude/index.js");
+  const { projectsDirOf } = await import("../../modules/providers/index.js");
   const { chatTranscriptFile } = await import("../../modules/chats/index.js");
 
   const workspace = path.join(env.root, "workspace");

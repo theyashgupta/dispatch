@@ -1,4 +1,8 @@
 import {
+  DEFAULT_PROVIDER_ID,
+  getProvider,
+} from "../../modules/providers/index.js";
+import {
   forgetEndedProcess,
   settleCard,
 } from "../../modules/card-status/index.js";
@@ -7,11 +11,9 @@ import { isPrReviewTmuxName } from "../../../shared/pr-review.js";
 import { isLoopCard } from "../../../shared/running-group.js";
 import type { BoardKey, Card, Session } from "../../../shared/types.js";
 import { capturePane, paneAtPrompt } from "../../shared/tmux/index.js";
-import { readTranscriptLines } from "../../shared/claude/index.js";
 import { getHooksRuntime } from "../../shared/config/index.js";
 import { boardRepository as store } from "../../store/board-repository.js";
 import { ConflictError } from "../../shared/errors/index.js";
-import { transcriptTurnEnded } from "../domain/transcript-turn.js";
 import { resolveBoard } from "./boards.js";
 import { actionableCard } from "./card-target.js";
 import { withCardLock } from "./card-lock.js";
@@ -74,11 +76,11 @@ async function transcriptConfirmsIdle(
     .getCard(cardId)
     ?.sessions?.find((s) => s.id === sessionId)?.transcriptPath;
   if (!file) return false;
-  const tail = await readTranscriptLines(file);
+  const tail = await getProvider(DEFAULT_PROVIDER_ID).history.readLines(file);
   if (tail === null || Date.now() - tail.mtimeMs < TRANSCRIPT_QUIET_MS) {
     return false;
   }
-  return transcriptTurnEnded(tail.lines);
+  return getProvider(DEFAULT_PROVIDER_ID).history.turnEnded(tail.lines);
 }
 
 /**

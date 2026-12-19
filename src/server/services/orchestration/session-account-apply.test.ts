@@ -42,7 +42,7 @@ const { resumeSession } = await import("./resume-session.js");
 const { runClaude } = await import("./run-claude.js");
 const { emptyChainState, writeChainState } =
   await import("./account-chain-state.js");
-const { projectsDirOf } = await import("../../shared/claude/index.js");
+const { projectsDirOf } = await import("../../modules/providers/index.js");
 const { setHooksRuntime } = await import("../../shared/config/index.js");
 const { modelTools, sessionModelState } = await import("./session-model.js");
 setHooksRuntime({ capable: true, port: 1, statusChannel: "auto" });
