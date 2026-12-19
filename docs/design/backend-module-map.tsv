@@ -29,7 +29,7 @@ src/server/adapters/source-gateway.ts	sources	adapter
 src/server/adapters/terminal-proxy.ts	sessions	adapter
 src/server/adapters/terminal-telemetry.ts	sessions	adapter
 src/server/adapters/tmux.ts	shared	adapter
-src/server/adapters/transcript.ts	shared	adapter
+src/server/modules/providers/utils/claude-transcript.ts	shared	adapter
 src/server/adapters/ttyd-fingerprint.ts	sessions	adapter
 src/server/adapters/ttyd.ts	sessions	adapter
 src/server/adapters/usage-request-log.ts	accounts	adapter
@@ -121,8 +121,8 @@ src/server/services/domain/ship-checks.ts	pull-requests	model
 src/server/modules/providers/utils/claude-stream-protocol.ts	sessions	model
 src/server/services/domain/supervisor-plan.ts	supervisor	model
 src/server/services/domain/supervisor-state.ts	supervisor	model
-src/server/services/domain/transcript-events.ts	sessions	model
-src/server/services/domain/transcript-turn.ts	sessions	model
+src/server/modules/providers/utils/claude-transcript-events.ts	sessions	model
+src/server/modules/providers/utils/claude-transcript-turn.ts	sessions	model
 src/server/services/domain/usage-poll-plan.ts	accounts	model
 src/server/services/domain/workspace-inventory.ts	workspaces	model
 src/server/services/domain/workspace-paths.ts	workspaces	model

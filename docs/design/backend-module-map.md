@@ -213,7 +213,8 @@ Each block: files grouped by today's folder (line count, ticket tags), the publi
   - adapters/markers/: pane-view (148), parse (165), scan-decision (248), watcher (436)
   - bootstrap/: pty-shim-setup (145), reconcile (127)
   - routes/: hooks.route (70), session-input.route (62) [282], session-model.route (54) [282], session-stream.route (112) [282], session-terminal.route (94) [282], session-transcript.route (159) [282], terminal-proxy.route (144)
-  - services/domain/: claude-args (47), claude-launch (82), cross-session-inbound (38) [284L], group-launch (78), resume-target (46), transcript-events (696), transcript-turn (64)
+  - services/domain/: claude-args (47), claude-launch (82), cross-session-inbound (38) [284L], group-launch (78), resume-target (46)
+  - modules/providers/utils/: claude-transcript-events (696), claude-transcript-turn (64)
   - services/infra/: kickoff (351), session-uploads (79)
   - services/orchestration/: cleanup-scheduler (154), cleanup (279), done-stop (154), hook-events (356), hook-tokens (84), move-to-chat (227), pause-card (429) [284x], resume-session (284), resume-target (80), run-claude (115), session-input (349), session-model (165), session-transcript (729) [284x], session-turn (142), start-session (501), steps (1174) [282,284x], stream-session (764) [280], stream-terminal (108), supervisor-transcript (33), terminal (121)
   - store/: claude-sessions (89)
@@ -250,7 +251,8 @@ Each block: files grouped by today's folder (line count, ticket tags), the publi
 ### shared
 
 - Files:
-  - adapters/: claude-cli (71), claude-trust (102), claude-usage (291), exec (229), gh (234), git (475), process-tree (176), resolve-binary (59), tmux (791) [282], transcript (386)
+  - adapters/: claude-cli (71), claude-trust (102), claude-usage (291), exec (229), gh (234), git (475), process-tree (176), resolve-binary (59), tmux (791) [282]
+  - modules/providers/utils/: claude-transcript (386)
   - adapters/markers/: status-line (42)
   - routes/: error-handler (46), loopback (44), parse-input (34) [282], schema-primitives (76)
   - services/domain/: errors (81)
@@ -266,7 +268,7 @@ Each block: files grouped by today's folder (line count, ticket tags), the publi
   - adapters/process-tree.ts: readProcessTable, signalSafe, treeOf, readElapsed, signalTree, stopBelowJob, TreeSignal <= sessions,supervisor
   - adapters/resolve-binary.ts: resolveBinaryPath, resolveWithPrefixes <= cards,meetings,playbooks,pull-requests,sessions,sources,supervisor,system,vault
   - adapters/tmux.ts: capturePane, paneSize, TMUX_SERVER_ARGS, panePidsBySession, hasSession, killSession, paneTerminal, sendKeys, sendLiteral, sessionEnvHas, loadBuffer, newSession, paneAtPrompt, paneTtyCooked, pasteBuffer, wrapWithPtyShim, widenNarrowWindow, setSessionEnv, captureHistory, pinMouseOff, pinPaneBorderOff, pinStatusOff, pinWindowSizeToClient, listSessions, ensureHyperlinksTerminalFeature, ensureNoAltScreenOverride <= accounts,bootstrap,memory,pull-requests,sessions,supervisor,system
-  - adapters/transcript.ts: listConversations, projectsDirOf, resolveTranscriptPath, readTranscriptTail, newestJsonl, readTranscriptLines, isInsideRoot, listSubagents, readTranscriptFrom, isTranscriptPath <= pull-requests,sessions,supervisor
+  - modules/providers/utils/claude-transcript.ts: listConversations, projectsDirOf, resolveTranscriptPath, readTranscriptTail, newestJsonl, readTranscriptLines, isInsideRoot, listSubagents, readTranscriptFrom, isTranscriptPath <= pull-requests,sessions,supervisor
   - routes/error-handler.ts: httpErrorHandler, orFail, firstLine <= accounts,archive,ask,boards,bootstrap,cards,meetings,playbooks,pull-requests,push,remote,sessions,sources,system,vault,workspaces
   - routes/loopback.ts: isLocalRequest <= push,remote
   - routes/parse-input.ts: parseOrThrow, parseBoardBody <= accounts,ask,boards,cards,meetings,playbooks,pull-requests,push,sessions,sources,system,vault,workspaces

@@ -21,7 +21,7 @@ Each folder has an `index.ts`. `docs/standards/backend-modules.md` has the targe
 | `binary/` | `resolve-binary.ts`                                                                          |
 | `tmux/`   | `tmux.ts`, `status-line.ts`                                                                  |
 | `git/`    | `git.ts`, `gh.ts`                                                                            |
-| `claude/` | `claude-cli.ts`, `claude-trust.ts`, `claude-usage.ts`, `transcript.ts`                       |
+| `claude/` | `claude-cli.ts`, `claude-trust.ts`, `claude-usage.ts`                                        |
 | `config/` | `config-holder.ts`, `hook-settings.ts`, `paths.ts`                                           |
 | `utils/`  | `ttl-cache.ts`                                                                               |
 
