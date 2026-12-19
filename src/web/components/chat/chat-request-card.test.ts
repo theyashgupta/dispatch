@@ -134,22 +134,35 @@ const permission: StreamRequest = {
   ],
 };
 
-test("a permission reply is protected from a tab reload", async () => {
+async function renderPermission(closing: boolean) {
   const { ChatRequestCard } = await import("./ChatRequestCard.js");
   const { EMPTY_DRAFT } = await import("../../../shared/question-steps.js");
-  const html = renderToStaticMarkup(
+  return renderToStaticMarkup(
     createElement(ChatRequestCard, {
+      closing,
       request: permission,
       pending: false,
       error: null,
-      onAnswer: () => {},
+      onAnswer: () => assert.fail("A permission needs a user action"),
       draft: EMPTY_DRAFT,
       onDraft: () => {},
       waiting: 0,
       onLeave: () => {},
     }),
   );
-  assert.match(html, /<textarea[^>]*data-composer/);
+}
+
+test("a permission reply is protected from a tab reload", async () => {
+  assert.match(await renderPermission(false), /<textarea[^>]*data-composer/);
+});
+
+test("a permission panel is inert only during the fade", async () => {
+  const open = await renderPermission(false);
+  assert.match(open, /<section[^>]*animate-chat-rise/);
+  assert.doesNotMatch(open, /<section[^>]*inert/);
+  const closing = await renderPermission(true);
+  assert.match(closing, /<section[^>]*inert=""/);
+  assert.match(closing, /<section[^>]*animate-fade-out/);
 });
 
 test("permission buttons follow source order and show visible context without autofocus", () => {

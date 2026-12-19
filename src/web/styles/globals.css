@@ -134,6 +134,7 @@
   --animate-status-pulse: status-pulse var(--motion-status-pulse)
     var(--easing-standard) infinite;
   --animate-activity-spin: spin var(--motion-activity-spin) linear infinite;
+  --animate-chat-rise: chat-rise var(--motion-message) var(--easing-enter);
   --animate-fade-in: modal-fade-in var(--motion-base) var(--easing-enter);
   --animate-fade-out: modal-fade-out var(--motion-fast) var(--easing-exit);
   --default-transition-duration: var(--motion-hover);
@@ -173,6 +174,10 @@
   [contenteditable]:not([contenteditable="false"]) {
     font-size: max(16px, 1em);
   }
+}
+
+.chat-reading > [data-enter] {
+  content-visibility: visible;
 }
 
 @utility chat-status-meters {

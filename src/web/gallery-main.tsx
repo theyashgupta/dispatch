@@ -1,3 +1,5 @@
+import { SessionChat } from "@/components/chat/SessionChat";
+import type { ChatEvent } from "../shared/transcript-events.js";
 import { ChatComposer } from "@/components/chat/ChatComposer";
 import { useCssVars } from "@/components/ui/hooks/use-css-vars";
 import { DEFAULT_MODEL_LABEL } from "../shared/composer-model.js";
@@ -8,7 +10,7 @@ import { RestartNotice } from "@/modules/detail/components/RestartNotice";
 import { PROCESS_FEATURES } from "../shared/server-version.js";
 import type { UpdateStatus } from "../shared/types.js";
 import { DEFAULT_BOARD_KEY } from "../shared/board-key.js";
-import { StrictMode, useState, type ReactNode } from "react";
+import { StrictMode, useEffect, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { toast } from "sonner";
 import "./styles/tokens.css";
@@ -1235,6 +1237,157 @@ function UpdateFlow() {
   );
 }
 
+const chatHistory = Array.from({ length: 200 }, (_, i): ChatEvent => ({
+  id: String(i),
+  seq: i,
+  type: i % 2 === 0 ? "user" : "assistant",
+  text:
+    i % 2 === 0
+      ? "Check report " + String(i / 2 + 1) + "."
+      : "The totals agree.",
+}));
+
+function ChatMotion() {
+  const [run, setRun] = useState(0);
+  const [events, setEvents] = useState(chatHistory);
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (!run) return;
+    const append = (event: ChatEvent) => setEvents((old) => [...old, event]);
+    const timers = [
+      setTimeout(
+        () =>
+          append({
+            id: "send",
+            seq: 200,
+            type: "user",
+            text: "Check the file names.",
+          }),
+        400,
+      ),
+      setTimeout(
+        () =>
+          append({
+            id: "reply",
+            seq: 201,
+            type: "assistant",
+            text: "I will check",
+          }),
+        1200,
+      ),
+      setTimeout(
+        () =>
+          setEvents((old) =>
+            old.map((event) =>
+              event.id === "reply"
+                ? {
+                    ...event,
+                    text: "I will check the file names.\n\nI will start with the index.",
+                  }
+                : event,
+            ),
+          ),
+        1270,
+      ),
+      setTimeout(
+        () =>
+          append({
+            id: "tool",
+            seq: 202,
+            type: "tool",
+            name: "Read",
+            summary: "index.md",
+            detail: { kind: "read", path: "index.md" },
+          }),
+        2200,
+      ),
+      setTimeout(() => setOpen(true), 3100),
+      setTimeout(() => setOpen(false), 6500),
+    ];
+    return () => timers.forEach((timer) => clearTimeout(timer));
+  }, [run]);
+  return (
+    <main className="flex h-dvh flex-col bg-background text-foreground">
+      <div className="flex items-center justify-center gap-4 p-4">
+        <Button
+          onClick={() => {
+            setEvents(chatHistory);
+            setOpen(false);
+            setRun((n) => n + 1);
+          }}
+        >
+          Play
+        </Button>
+        <span className="text-sm">
+          Scroll up to stop at a message. Select Jump to latest to follow new
+          messages.
+        </span>
+      </div>
+      <SessionChat
+        events={events}
+        live
+        load="success"
+        found
+        hasOlder={false}
+        loadingOlder={false}
+        formatNote={null}
+        status={null}
+        composer={{ enabled: true }}
+        sendPending={false}
+        sendFeedback={null}
+        onLoadOlder={noop}
+        onRetry={noop}
+        onSend={(text) => {
+          setEvents((old) => [
+            ...old,
+            {
+              id: "local" + String(old.length),
+              seq: old.length,
+              type: "user",
+              text,
+            },
+          ]);
+          return Promise.resolve(true);
+        }}
+        stream={{
+          requests: open
+            ? [
+                {
+                  id: "format",
+                  kind: "question",
+                  agent: "Agent",
+                  toolName: "",
+                  summary: "",
+                  input: "",
+                  canAllowSession: false,
+                  at: "",
+                  questions: [
+                    {
+                      question: "Which file format do you want?",
+                      options: ["Text", "PDF"],
+                      multiSelect: false,
+                    },
+                  ],
+                },
+              ]
+            : [],
+          answering: null,
+          answerError: null,
+          onAnswer: () => setOpen(false),
+          answerInTerminal: null,
+          notice: null,
+          stop: null,
+          hint: null,
+          terminalAction: null,
+          terminalPending: false,
+          terminalError: null,
+          onTerminalAction: noop,
+        }}
+      />
+    </main>
+  );
+}
+
 function ComposerRow() {
   const query = new URLSearchParams(location.search);
   const kind = query.get("kind") ?? "plain";
@@ -1327,6 +1480,8 @@ createRoot(rootEl).render(
   <StrictMode>
     {location.hash === "#update-flow" ? (
       <UpdateFlow />
+    ) : location.hash === "#chat-motion" ? (
+      <ChatMotion />
     ) : location.hash === "#composer-row" ? (
       <ComposerRow />
     ) : (

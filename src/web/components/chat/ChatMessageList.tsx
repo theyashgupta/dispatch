@@ -9,6 +9,7 @@ import {
 import { ArrowDown } from "lucide-react";
 import type { StreamAnswer } from "../../../shared/stream-session.js";
 import type { ChatEvent } from "../../../shared/transcript-events.js";
+import { useMediaQuery } from "@/components/ui/hooks/use-media-query";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
@@ -24,6 +25,14 @@ import {
   newestTopSeq,
   scrollTopAfterResize,
 } from "../../../shared/chat-scroll.js";
+import {
+  rowMotion,
+  interruptsFollow,
+  wheelPixels,
+  type FollowInput,
+  followBehavior,
+  followState,
+} from "../../../shared/chat-motion.js";
 import { subagentSummary } from "../../../shared/subagents.js";
 import { ActivityRow } from "./ActivityRow";
 import { ChatSubagents } from "./ChatSubagentRow";
@@ -53,6 +62,7 @@ function itemGap(item: ChatItem): string {
 }
 
 interface ChatMessageListProps {
+  history: boolean;
   events: ChatEvent[];
   hasOlder: boolean;
   loadingOlder: boolean;
@@ -66,6 +76,7 @@ interface ChatMessageListProps {
 }
 
 export function ChatMessageList({
+  history,
   events: allEvents,
   hasOlder,
   loadingOlder,
@@ -81,10 +92,19 @@ export function ChatMessageList({
   const contentRef = useRef<HTMLDivElement>(null);
   const atBottom = useRef(true);
   const jumping = useRef(false);
+  const smoothTarget = useRef<number | null>(null);
+  const target = useRef(0);
   const lastTop = useRef(0);
   const anchor = useRef<{ id: string; top: number } | null>(null);
   const events = useMemo(() => hideNoReplyTurns(allEvents), [allEvents]);
   const items = useMemo(() => groupChatEvents(events, live), [events, live]);
+  const reduced = useMediaQuery("(prefers-reduced-motion: reduce)");
+  const [batch, setBatch] = useState(() =>
+    rowMotion(null, items, history, reduced),
+  );
+  if (batch.items !== items || (reduced && batch.active.length > 0))
+    setBatch(rowMotion(batch, items, history, reduced));
+  const { arrival } = batch;
   const firstId = items[0]?.id;
   const summary = useMemo(
     () => subagentSummary(events, live)?.label ?? null,
@@ -105,6 +125,53 @@ export function ChatMessageList({
     });
   }, []);
 
+  const follow = useCallback(
+    (el: HTMLElement, smooth: boolean) => {
+      const behavior = followBehavior(atBottom.current, smooth, reduced);
+      if (behavior === null) return;
+      target.current = el.scrollHeight - el.clientHeight;
+      lastTop.current = el.scrollTop;
+      jumping.current =
+        behavior === "smooth" && target.current - el.scrollTop > 1;
+      smoothTarget.current = jumping.current ? target.current : null;
+      el.scrollTo({ top: target.current, behavior });
+    },
+    [reduced],
+  );
+  const interrupt = useCallback(
+    (input: FollowInput, wheel?: WheelEvent) => {
+      const el = scrollRef.current;
+      if (!el || !interruptsFollow(smoothTarget.current !== null, input))
+        return;
+      el.scrollTo({ top: el.scrollTop, behavior: "instant" });
+      jumping.current = false;
+      smoothTarget.current = null;
+      atBottom.current = false;
+      if (wheel?.cancelable && !wheel.ctrlKey) {
+        const { deltaMode, deltaY } = wheel;
+        if (deltaY !== 0) {
+          wheel.preventDefault();
+          el.scrollBy({
+            top: wheelPixels(deltaY, deltaMode, el.clientHeight),
+            behavior: "instant",
+          });
+        }
+      }
+      lastTop.current = el.scrollTop;
+      atBottom.current = isAtBottom(el);
+      setAwaySeq(atBottom.current ? null : (newestTopSeq(events) ?? -1));
+    },
+    [events],
+  );
+
+  useLayoutEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const onWheel = (event: WheelEvent) => interrupt({ type: "wheel" }, event);
+    el.addEventListener("wheel", onWheel, { capture: true, passive: false });
+    return () => el.removeEventListener("wheel", onWheel, true);
+  }, [interrupt]);
+
   useLayoutEffect(() => {
     const scroller = scrollRef.current;
     const content = contentRef.current;
@@ -117,59 +184,71 @@ export function ChatMessageList({
     if (previous != null && row != null) {
       scroller.scrollTop += offsetInView(scroller, row) - previous.top;
       atBottom.current = isAtBottom(scroller);
-    } else if (atBottom.current) {
-      scroller.scrollTop = scroller.scrollHeight;
+    } else {
+      follow(scroller, arrival);
     }
     const first = content.querySelector<HTMLElement>("[data-event-ids]");
     anchor.current =
       firstId === undefined || first == null
         ? null
         : { id: firstId, top: offsetInView(scroller, first) };
-  }, [items, firstId]);
+  }, [items, firstId, arrival, follow]);
 
   useEffect(() => {
     const scroller = scrollRef.current;
     const content = contentRef.current;
     if (scroller == null || content == null) return;
     const observer = new ResizeObserver(() => {
-      scroller.scrollTop = scrollTopAfterResize(
+      const next = scrollTopAfterResize(
         atBottom.current,
         scroller.scrollTop,
-        scroller.scrollHeight,
+        scroller.scrollHeight - scroller.clientHeight,
       );
+      if (next !== target.current) follow(scroller, false);
     });
     observer.observe(content);
     observer.observe(scroller);
     return () => observer.disconnect();
-  }, []);
+  }, [follow]);
 
   const jumpToLatest = () => {
     const scroller = scrollRef.current;
     if (scroller == null) return;
-    const reduce = window.matchMedia(
-      "(prefers-reduced-motion: reduce)",
-    ).matches;
-    jumping.current = true;
     atBottom.current = true;
     setAwaySeq(null);
-    scroller.scrollTo({
-      top: scroller.scrollHeight,
-      behavior: reduce ? "auto" : "smooth",
-    });
+    follow(scroller, true);
   };
 
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
       <div
         ref={scrollRef}
+        onTouchStartCapture={() => interrupt({ type: "touchstart" })}
+        onPointerDownCapture={(e) => {
+          const el = e.currentTarget;
+          if (e.target !== el || smoothTarget.current === null) return;
+          interrupt({
+            type: "pointerdown",
+            x: e.clientX - el.getBoundingClientRect().left - el.clientLeft,
+            width: el.clientWidth,
+          });
+        }}
+        onKeyDownCapture={(e) => interrupt({ type: "keydown", key: e.key })}
         onScroll={(e) => {
           const el = e.currentTarget;
-          const bottom = isAtBottom(el);
-          if (el.scrollTop < lastTop.current) jumping.current = false;
+          const interrupted = el.scrollTop < lastTop.current;
+          if (
+            interrupted ||
+            (smoothTarget.current !== null &&
+              el.scrollTop >= smoothTarget.current - 1)
+          )
+            smoothTarget.current = null;
           lastTop.current = el.scrollTop;
-          atBottom.current = bottom || jumping.current;
+          const bottom = isAtBottom(el);
+          const state = followState(bottom, jumping.current, interrupted);
+          jumping.current = state.following;
+          atBottom.current = state.pinned;
           if (bottom) {
-            jumping.current = false;
             if (awaySeq !== null) setAwaySeq(null);
           } else if (awaySeq === null && !jumping.current) {
             setAwaySeq(newestTopSeq(events) ?? -1);
@@ -181,16 +260,22 @@ export function ChatMessageList({
           if (anchor.current != null && row != null) {
             anchor.current.top = offsetInView(el, row);
           }
-          if (el.scrollTop < TOP_FETCH_PX && hasOlder && !loadingOlder) {
+          if (
+            !jumping.current &&
+            el.scrollTop < TOP_FETCH_PX &&
+            hasOlder &&
+            !loadingOlder
+          ) {
             onLoadOlder();
           }
         }}
         onScrollEnd={(e) => {
+          smoothTarget.current = null;
           if (!jumping.current) return;
           const el = e.currentTarget;
           jumping.current = false;
           atBottom.current = true;
-          if (!isAtBottom(el)) el.scrollTop = el.scrollHeight;
+          follow(el, false);
         }}
         className="scroll-stable-y min-h-0 flex-auto overflow-y-auto focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
         aria-label="Session conversation"
@@ -216,10 +301,22 @@ export function ChatMessageList({
           {items.map((item) => (
             <div
               key={item.id}
+              data-enter={batch.active.includes(item.id) || undefined}
+              onAnimationEnd={(e) => {
+                if (
+                  e.target === e.currentTarget &&
+                  e.animationName === "chat-rise"
+                )
+                  setBatch((current) => ({
+                    ...current,
+                    active: current.active.filter((id) => id !== item.id),
+                  }));
+              }}
               data-event-id={item.id}
               data-event-ids={item.ids.join(" ")}
               className={cn(
                 "-mx-(--space-sm) flex min-w-0 flex-col px-(--space-sm) [contain-intrinsic-size:auto_2.5rem] [content-visibility:auto]",
+                "data-enter:animate-chat-rise",
                 itemGap(item),
               )}
             >

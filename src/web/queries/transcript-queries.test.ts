@@ -188,6 +188,21 @@ test("the stream opens from the cached cursor and merges deltas", () => {
     [1, 2, 3],
   );
   assert.equal(data?.pages[0].rev, 8);
+  assert.equal(
+    client.getQueryData<{ liveDelta: boolean }>(key)?.liveDelta,
+    true,
+  );
+  source.emit("delta", {
+    generation: "g 1",
+    rev: 9,
+    events: [event(4)],
+    format: FORMAT,
+    replay: true,
+  });
+  assert.equal(
+    client.getQueryData<{ liveDelta: boolean }>(key)?.liveDelta,
+    false,
+  );
   dispose();
   assert.equal(source.closed, true);
 });

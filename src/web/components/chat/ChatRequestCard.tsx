@@ -13,6 +13,7 @@ import {
   type StreamAnswer,
   type StreamRequest,
 } from "../../../shared/stream-session.js";
+import { shouldFocusRequest } from "../../../shared/chat-motion.js";
 import type { QuestionItem } from "../../../shared/transcript-events.js";
 import { cn } from "@/lib/utils";
 import { Markdown } from "@/components/markdown/Markdown";
@@ -54,6 +55,8 @@ const ICONS: Record<StreamRequest["kind"], LucideIcon> = {
 };
 
 interface ChatRequestCardProps {
+  closing?: boolean;
+  onClosed?: () => void;
   request: StreamRequest;
   pending: boolean;
   error: string | null;
@@ -67,6 +70,8 @@ interface ChatRequestCardProps {
 }
 
 export function ChatRequestCard({
+  closing = false,
+  onClosed,
   request,
   pending,
   error,
@@ -85,13 +90,15 @@ export function ChatRequestCard({
     if (!pending) sent.current = false;
   }, [pending, error]);
   useEffect(() => {
-    const typing = document.activeElement;
-    if (typing instanceof HTMLTextAreaElement && typing.value !== "") return;
-    panel.current?.focus({ preventScroll: true });
-  }, [request.id]);
+    const active = document.activeElement;
+    const typing = active instanceof HTMLTextAreaElement && active.value !== "";
+    if (shouldFocusRequest(closing, error !== null, typing))
+      panel.current?.focus({ preventScroll: true });
+  }, [request.id, closing, error]);
   const send = (choice: StreamAnswer) => {
-    if (sent.current) return;
+    if (closing || pending || sent.current) return;
     sent.current = true;
+    onLeave();
     onAnswer(choice);
   };
   const questions = request.questions ?? [];
@@ -118,11 +125,21 @@ export function ChatRequestCard({
   return (
     <section
       ref={panel}
+      inert={closing}
+      onAnimationEnd={(e) => {
+        if (
+          closing &&
+          e.target === e.currentTarget &&
+          e.animationName === "modal-fade-out"
+        )
+          onClosed?.();
+      }}
       tabIndex={-1}
       data-request-panel=""
       aria-label={title}
       onKeyDown={(e) => {
         if (
+          closing ||
           e.nativeEvent.isComposing ||
           e.target instanceof HTMLTextAreaElement ||
           e.ctrlKey ||
@@ -145,7 +162,10 @@ export function ChatRequestCard({
           step();
         }
       }}
-      className="flex max-h-112 min-h-0 flex-col gap-(--space-sm) overflow-y-auto rounded-2xl border border-(--col-needs-input) bg-card p-(--space-md) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+      className={cn(
+        closing ? "animate-fade-out" : "animate-chat-rise",
+        "flex max-h-112 min-h-0 flex-col gap-(--space-sm) overflow-y-auto rounded-2xl border border-(--col-needs-input) bg-card p-(--space-md) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
+      )}
     >
       <div className="flex min-w-0 items-start gap-(--space-sm)">
         <Icon

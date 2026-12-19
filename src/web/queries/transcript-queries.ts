@@ -24,7 +24,9 @@ import {
   type ChatOwner,
 } from "./transcript-api.js";
 
-type TranscriptData = InfiniteData<TranscriptPage, number | undefined>;
+type TranscriptData = InfiniteData<TranscriptPage, number | undefined> & {
+  liveDelta?: boolean;
+};
 
 interface StreamSource {
   addEventListener(type: string, listener: (event: MessageEvent) => void): void;
@@ -96,6 +98,7 @@ export function useTranscriptQuery(
   return useInfiniteQuery({
     ...transcriptQueryOptions(owner, sessionId ?? ""),
     enabled: sessionId !== undefined,
+    select: (data: TranscriptData) => data,
   });
 }
 
@@ -157,7 +160,7 @@ export function connectTranscriptStream(
         stale = true;
         return data;
       }
-      return { ...data, pages };
+      return { ...data, pages, liveDelta: !delta.replay };
     });
     if (stale) reset();
   };
