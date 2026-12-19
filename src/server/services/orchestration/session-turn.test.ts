@@ -159,6 +159,39 @@ void test("a recorded stop holds until the next prompt, a send clear or a reaped
   assert.equal(turnStopped("c9", "s9"), false);
 });
 
+void test("a clear ends the turn without permission to erase a draft", async () => {
+  const {
+    recordSessionCleared,
+    sessionCleared,
+    clearSessionCleared,
+    recordTurnStopped,
+    turnStopped,
+  } = await import("./session-turn.js");
+  const { setBoardRepository } =
+    await import("../../store/board-repository.js");
+  const { fakeBoardRepository } =
+    await import("../../test-support/fake-board-repository.js");
+  setBoardRepository(
+    fakeBoardRepository({
+      setSessionStateIfSession: () => Promise.resolve(true),
+    }),
+  );
+  await recordTurnStopped("c", "s");
+  await recordSessionCleared("c", "s");
+  assert.equal(recordedTurnState("c", "s"), "idle");
+  assert.equal(sessionCleared("c", "s"), true);
+  assert.equal(sessionCleared("c", "other"), false);
+  assert.equal(turnStopped("c", "s"), false);
+  recordTurnEvent("c", "s", "UserPromptSubmit", undefined);
+  assert.equal(sessionCleared("c", "s"), false);
+  await recordSessionCleared("c", "s");
+  clearSessionCleared("c", "s");
+  assert.equal(sessionCleared("c", "s"), false);
+  await recordSessionCleared("c", "s");
+  forgetTurnState("c", "s");
+  assert.equal(sessionCleared("c", "s"), false);
+});
+
 void test("an idle pane with a held permission is busy", async (t) => {
   const { setBoardRepository } =
     await import("../../store/board-repository.js");

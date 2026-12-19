@@ -101,7 +101,7 @@ export function PrReviewRunning({
           <section
             key={group.severity}
             aria-label={`${SEVERITY_LABEL[group.severity]} findings`}
-            className="flex flex-col gap-2"
+            className="@container flex flex-col gap-2"
           >
             <div className="flex items-center gap-3 px-4 text-sm">
               <PrSeverity severity={group.severity} />
@@ -112,18 +112,21 @@ export function PrReviewRunning({
             {group.findings.map((finding) => (
               <Card
                 key={finding.id}
-                className="flex-row items-center gap-3 px-4 py-3 text-sm shadow-none"
+                className="flex-row items-center gap-3 px-4 py-3 text-sm shadow-none @max-sm:flex-col @max-sm:items-stretch @max-sm:gap-1"
               >
                 <span
                   title={`${finding.file}:${finding.line}`}
-                  className="flex max-w-1/2 min-w-0 shrink-0 font-mono text-xs text-muted-foreground"
+                  className="flex min-w-0 shrink-0 font-mono text-xs text-muted-foreground @sm:max-w-1/2"
                 >
                   <span dir="rtl" className="min-w-0 truncate text-left">
                     <bdi dir="ltr">{finding.file}</bdi>
                   </span>
                   <span className="shrink-0">:{finding.line}</span>
                 </span>
-                <span className="min-w-0 flex-1 truncate text-muted-foreground">
+                <span
+                  title={finding.comment}
+                  className="min-w-0 text-muted-foreground @max-sm:wrap-anywhere @sm:flex-1 @sm:truncate"
+                >
                   {finding.comment.split("\n")[0]}
                 </span>
               </Card>

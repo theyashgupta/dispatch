@@ -40,7 +40,12 @@ import {
   isHandoffPending,
 } from "./supervisor-handoff.js";
 import { isChatMoveQueued } from "./move-to-chat.js";
-import { clearTurnStopped, turnStopped } from "./session-turn.js";
+import {
+  clearSessionCleared,
+  clearTurnStopped,
+  sessionCleared,
+  turnStopped,
+} from "./session-turn.js";
 import {
   closePermissionWait,
   forgetPermissionWait,
@@ -428,9 +433,13 @@ export async function supervisePane(
       slug: card.loopProgress?.slug ?? null,
       transcript,
       memory: watcher.memory,
-      stopped: turnStopped(card.id, session.id),
+      stopped:
+        turnStopped(card.id, session.id) || sessionCleared(card.id, session.id),
     });
-    if (detection.busy) clearTurnStopped(card.id, session.id);
+    if (detection.busy) {
+      clearTurnStopped(card.id, session.id);
+      clearSessionCleared(card.id, session.id);
+    }
     watcher.memory = detection.memory;
     const claudeShown = !shellPrompt && READY.test(footer(sample.pane));
     const recoveredMove =

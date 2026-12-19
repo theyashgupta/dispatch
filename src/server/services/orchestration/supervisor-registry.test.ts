@@ -1739,3 +1739,19 @@ void test("a recorded stop keeps the card idle on a pane with no busy sign, unti
   await supervisePane({ ...ids, pane: quiet });
   assert.equal(sessionOf(ids.cardId)?.state, "working");
 });
+
+void test("a clear keeps a quiet pane idle until a busy pane cancels the mark", async () => {
+  const { recordSessionCleared, sessionCleared } =
+    await import("./session-turn.js");
+  const { idleAfterClear } =
+    await import("../../test-support/idle-after-clear.js");
+  const ids = await startedCard(SBX, "cleared-mark");
+  await supervisePane({ ...ids, pane: pane("working.txt") });
+  await recordSessionCleared(ids.cardId, ids.sessionId);
+  await supervisePane({ ...ids, pane: idleAfterClear });
+  assert.equal(sessionOf(ids.cardId)?.state, "idle");
+  assert.equal(sessionCleared(ids.cardId, ids.sessionId), true);
+  await supervisePane({ ...ids, pane: pane("working.txt") });
+  assert.equal(sessionOf(ids.cardId)?.state, "working");
+  assert.equal(sessionCleared(ids.cardId, ids.sessionId), false);
+});

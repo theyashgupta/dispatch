@@ -114,7 +114,7 @@ beforeEach(() => {
 });
 
 async function refused(reason: keyof typeof PARK_REFUSALS) {
-  await assert.rejects(parkSession("c"), {
+  await assert.rejects(parkSession(card.id), {
     status: 409,
     code: "park-refused",
     details: { reason, text: PARK_REFUSALS[reason] },
@@ -394,3 +394,55 @@ void test("park refreshes the launch choice only for an exact status label", asy
     effort: "medium",
   });
 });
+
+async function clearSession() {
+  const { applyHookEvent } =
+    await import("../../services/orchestration/hook-events.js");
+  session.state = "working";
+  session.hookRoutedAt = new Date().toISOString();
+  pane = idleAfterClear;
+  await applyHookEvent(card.id, session.id, {
+    hook_event_name: "SessionStart",
+    source: "clear",
+  });
+}
+
+void test("Park can release a working session immediately after /clear", async () => {
+  await clearSession();
+  await parkSession(card.id);
+  assert.equal(session.state, "released");
+  assert.deepEqual(keys, ["/exit", "Enter"]);
+});
+
+for (const condition of [
+  "hook-turn",
+  "turn-state",
+  "pane-busy",
+  "session-working",
+]) {
+  void test(`Park logs ${condition} when it refuses a running turn`, async (t) => {
+    card.id = "12345678-private";
+    const { turnStarted, forgetCardStatus } =
+      await import("../card-status/index.js");
+    if (condition === "hook-turn") {
+      t.after(() => forgetCardStatus(card.id, session.id));
+      await turnStarted(
+        { cardId: card.id, sessionId: session.id },
+        "Run the tests.",
+      );
+    }
+    if (condition === "turn-state") {
+      await clearSession();
+      pane += "\n  esc to interrupt";
+    }
+    if (condition === "pane-busy") pane = "✻ Thinking…\n" + idleAfterClear;
+    if (condition === "session-working") session.state = "working";
+    const warn = t.mock.method(console, "warn", () => undefined);
+    await refused("turn-running");
+    assert.deepEqual(
+      warn.mock.calls.map((call) => call.arguments),
+      [[`[park] 12345678 turn-running ${condition}`]],
+    );
+    assert.deepEqual(keys, []);
+  });
+}

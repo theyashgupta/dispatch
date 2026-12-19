@@ -10,6 +10,7 @@ import { GripVertical, Maximize2, Minimize2 } from "lucide-react";
 import { sidePanelEscapeAction } from "../../../shared/side-panel-escape.js";
 import { PANEL_MIN_WIDTH_PX } from "../../../shared/side-panel-width.js";
 import { Button } from "./button";
+import { useCssVars } from "./hooks/use-css-vars";
 import { useMediaQuery } from "./hooks/use-media-query";
 import { useSidePanelWidth } from "./hooks/use-side-panel-width";
 
@@ -29,6 +30,7 @@ interface SidePanelProps {
   handleLabel: string;
   storageKey: string;
   expanded: boolean;
+  inlineWidth?: number;
   docked?: boolean;
   sheet?: boolean;
   main?: ReactNode;
@@ -43,6 +45,7 @@ export function SidePanel({
   handleLabel,
   storageKey,
   expanded,
+  inlineWidth,
   docked = false,
   sheet = false,
   main,
@@ -50,6 +53,12 @@ export function SidePanel({
 }: SidePanelProps) {
   const width = useSidePanelWidth(storageKey);
   const { asideRef, isDragging, cancelDrag } = width;
+  const inlineRef = useCssVars({
+    "--inline-panel-width":
+      inlineWidth == null ? undefined : `${inlineWidth}px`,
+    "--inline-panel-max":
+      inlineWidth == null ? undefined : `calc(100% - ${PANEL_MIN_WIDTH_PX}px)`,
+  });
   const coarsePointer = useMediaQuery("(pointer: coarse)");
 
   useEffect(() => {
@@ -97,7 +106,7 @@ export function SidePanel({
 
   if (placement === "inline") {
     return (
-      <div className="flex min-h-0 min-w-0 flex-1">
+      <div ref={inlineRef} className="flex min-h-0 min-w-0 flex-1">
         <div
           className={cn(
             "min-w-0 flex-1",
@@ -117,7 +126,15 @@ export function SidePanel({
                 ? "fixed top-0 right-0 z-11 h-dvh w-screen max-w-screen"
                 : expanded
                   ? "relative min-w-0 flex-1"
-                  : "relative w-[var(--panel-live-width,var(--centre-pane-width,420px))] max-w-[85%] shrink-0 border-l border-border",
+                  : cn(
+                      "relative shrink-0 border-l border-border",
+                      inlineWidth == null || width.resizing
+                        ? "w-[var(--panel-live-width,var(--centre-pane-width,420px))]"
+                        : "w-(--inline-panel-width)",
+                      inlineWidth == null
+                        ? "max-w-[85%]"
+                        : "max-w-(--inline-panel-max)",
+                    ),
             )}
           >
             {content}

@@ -1,4 +1,4 @@
-import test, { after } from "node:test";
+import test, { after, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
@@ -576,13 +576,17 @@ for (const scenario of ["late", "unrelated", "missing", "unknown"]) {
   );
 }
 
-void test("only a user send can clear an unchanged draft after Stop", async (t) => {
+async function draftPane(t: TestContext, id: string) {
   const { installFakeTmux } = await import("../../test-support/fake-tmux.js");
-  const { recordTurnStopped, turnStopped } = await import("./session-turn.js");
   const isolated = isolateEnv();
   t.after(() => isolated.cleanup());
   const fake = installFakeTmux(isolated);
-  const session = { id: "stopped", tmuxSession: "term" } as Session;
+  const session = {
+    id,
+    tmuxSession: "term",
+    state: "idle",
+    hookRoutedAt: new Date().toISOString(),
+  } as Session;
   const card = { id: "card", sessions: [session] } as Card;
   setBoardRepository(
     fakeBoardRepository({
@@ -608,6 +612,30 @@ void test("only a user send can clear an unchanged draft after Stop", async (t) 
       .filter((line) => line.startsWith("send-keys"))
       .map((line) => line.split("\t").at(-1));
 
+  return { card, session, fake, pane, send, keys };
+}
+
+void test("a user send preserves a draft typed after /clear", async (t) => {
+  const { applyHookEvent } = await import("./hook-events.js");
+  const { card, session, fake, pane, send, keys } = await draftPane(
+    t,
+    "cleared",
+  );
+  await applyHookEvent(card.id, session.id, {
+    hook_event_name: "SessionStart",
+    source: "clear",
+  });
+  fake.reset({ pane });
+  assert.equal((await send("user_input")).reason, "draft");
+  assert.deepEqual(keys(), []);
+});
+
+void test("only a user send can clear an unchanged draft after Stop", async (t) => {
+  const { recordTurnStopped, turnStopped } = await import("./session-turn.js");
+  const { card, session, fake, pane, send, keys } = await draftPane(
+    t,
+    "stopped",
+  );
   fake.reset({ pane });
   assert.equal((await send("user_input")).reason, "draft");
   await recordTurnStopped(card.id, session.id);

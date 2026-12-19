@@ -470,7 +470,7 @@ export function detectState(input: DetectInput): Detection {
     footer.find((l) => FOOTER_BUSY.test(l));
   const activeTurn = activeLine !== undefined;
   const busyLine = activeLine ?? lines.find((l) => BACKGROUND_WAIT.test(l));
-  const busy = busyLine !== undefined || grew;
+  const busy = busyLine !== undefined || (grew && input.stopped !== true);
   const frozen =
     grew || transcript === null || busyLine !== undefined
       ? null
