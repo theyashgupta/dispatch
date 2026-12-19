@@ -1324,7 +1324,6 @@ function ChatMotion() {
         </span>
       </div>
       <SessionChat
-        key={run}
         events={events}
         live
         load="success"
