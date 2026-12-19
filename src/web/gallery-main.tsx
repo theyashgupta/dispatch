@@ -1240,8 +1240,10 @@ function ComposerRow() {
   const kind = query.get("kind") ?? "plain";
   const question = kind === "question";
   const working = query.get("working") === "1";
-  const label =
-    query.get("long") === "1"
+  const sonnet = query.get("model") === "sonnet";
+  const label = sonnet
+    ? "Sonnet 5.5"
+    : query.get("long") === "1"
       ? "Claude Sonnet 4.5 long model name"
       : DEFAULT_MODEL_LABEL;
   const width = Number(query.get("w") ?? 390);
@@ -1266,14 +1268,18 @@ function ComposerRow() {
             ? { action: "continue", pending: false, onAction: noop }
             : null
         }
-        account={{
-          options: [],
-          selectedId: "default",
-          selectedName: "Default",
-          pending: false,
-          notes: [],
-          onPick: noop,
-        }}
+        account={
+          query.get("account") === "0"
+            ? null
+            : {
+                options: [],
+                selectedId: "default",
+                selectedName: "Default",
+                pending: false,
+                notes: [],
+                onPick: noop,
+              }
+        }
         model={{
           providers: [
             {
@@ -1289,7 +1295,9 @@ function ComposerRow() {
                       id: "effort",
                       label: "Effort",
                       value: "high",
-                      choices: [{ value: "high", label: "high" }],
+                      choices: [
+                        { value: "high", label: sonnet ? "High" : "high" },
+                      ],
                     },
                   ],
                 },

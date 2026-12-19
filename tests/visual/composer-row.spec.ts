@@ -40,7 +40,10 @@ async function measureRow(lamp: Element) {
     return width;
   }
 
-  const controls = [attach, account, model];
+  const controls =
+    new URLSearchParams(location.search).get("account") === "0"
+      ? [attach, model]
+      : [attach, account, model];
   const gap = parseFloat(getComputedStyle(row).columnGap);
   const natural = [...controls, status].reduce(
     (sum, element) => sum + naturalWidth(element),
@@ -89,6 +92,13 @@ async function measureRow(lamp: Element) {
       dot.getBoundingClientRect(),
       status.getBoundingClientRect(),
     ),
+    dotInsideRow: inside(
+      dot.getBoundingClientRect(),
+      row.getBoundingClientRect(),
+    ),
+    composerHeight: row.closest("[data-dragging]")!.getBoundingClientRect()
+      .height,
+    labelWidth: labelBox.width,
     rows: lines.length,
     natural,
     available: row.getBoundingClientRect().width,
@@ -132,3 +142,27 @@ for (const kind of ["plain", "card", "review", "question"]) {
     }
   }
 }
+
+test("working plain chat with one account, Sonnet 5.5 High and Stop stays on one row at 320px", async ({
+  page,
+}) => {
+  async function measureChat(width: number) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(
+      `http://127.0.0.1:${port}/gallery.html?kind=plain&account=0&w=${width}&model=sonnet&working=1#composer-row`,
+    );
+    await expect(
+      page.getByRole("button", { name: "Stop", exact: true }),
+    ).toBeVisible();
+    return page.getByTestId("session-lamp").evaluate(measureRow);
+  }
+
+  const wide = await measureChat(1024);
+  const narrow = await measureChat(320);
+  expect(wide.rows).toBe(1);
+  expect(narrow.rows).toBe(1);
+  expect(narrow.dotVisible).toBe(true);
+  expect(narrow.dotInsideRow).toBe(true);
+  expect(narrow.composerHeight).toBe(wide.composerHeight);
+  expect(narrow.labelWidth).toBeGreaterThanOrEqual(52);
+});
