@@ -35,7 +35,11 @@ import { floorExiting } from "./floor-release.js";
 import { runQueuedChatMove } from "./move-to-chat.js";
 import { runPendingMove } from "./session-account-apply.js";
 import { closeLoopOnDone } from "./supervisor-actions.js";
-import { forgetTurnState, recordTurnEvent } from "./session-turn.js";
+import {
+  forgetTurnState,
+  recordTurnEvent,
+  recordTurnStopped,
+} from "./session-turn.js";
 
 /**
  * Composite key for every per-session throttle/dedup map below (Phase 91, HOOK-01): a card owns
@@ -356,6 +360,18 @@ export async function applyHookEvent(
     !floorExiting(sessionId)
   ) {
     await store.setSessionStateIfSession(cardId, sessionId, "idle");
+  }
+  if (!fromSubagent && event === "SessionStart" && body?.source === "clear") {
+    const current = store
+      .getCard(cardId)
+      ?.sessions?.find((s) => s.id === sessionId);
+    if (
+      current &&
+      (current.state === "working" ||
+        current.state === "idle" ||
+        current.state === undefined)
+    )
+      await recordTurnStopped(cardId, sessionId);
   }
   if (session?.hookRoutedAt == null) {
     await store.markHookRouted(cardId, sessionId, new Date().toISOString());

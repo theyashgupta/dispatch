@@ -1381,3 +1381,24 @@ void test("the queued message hint and the example are not recoverable drafts", 
     assert.equal(inputBoxText(boxed("❯ " + hint)), "");
   }
 });
+
+void test("a stop after /clear skips the three idle samples only for a quiet pane", () => {
+  const before = feed("⏺ Previous reply.\n".repeat(80) + PANE_FOOTER, 3);
+  const previous = { memory: before[2].memory, now: 3 * MINUTE };
+  assert.equal(before[2].state, "idle");
+  assert.deepEqual(
+    feed(idleAfterClear, 3, previous).map((d) => d.state),
+    ["working", "working", "idle"],
+  );
+  const stopped = { ...previous, stopped: true };
+  assert.equal(last(feed(idleAfterClear, 1, stopped)), "idle");
+  for (const sign of [
+    "✻ Waiting for 1 background agents",
+    "esc to interrupt",
+    "✻ Thinking…",
+  ]) {
+    const [sample] = feed(idleAfterClear + "\n" + sign, 1, stopped);
+    assert.equal(sample.state, "working", sign);
+    assert.equal(sample.busy, true, sign);
+  }
+});

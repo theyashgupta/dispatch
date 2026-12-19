@@ -1,3 +1,5 @@
+import { idleAfterClear } from "../../test-support/idle-after-clear.js";
+import { detectState, initialMemory } from "./supervisor-state.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -121,5 +123,32 @@ void test("an invalid timestamp is ignored when the other one is valid", () => {
   assert.deepEqual(
     releaseDue({ ...due, columnSince: undefined, stateSince: undefined }),
     { due: false, reason: "no timestamp" },
+  );
+});
+
+void test("the first quiet sample after /clear permits release when the timer has expired", () => {
+  const detection = detectState({
+    now: NOW,
+    tmuxAlive: true,
+    atShellPrompt: false,
+    paused: null,
+    questionHeld: false,
+    pane: idleAfterClear,
+    contextPercent: null,
+    engineSessionId: null,
+    completion: null,
+    engineOpen: false,
+    slug: null,
+    transcript: null,
+    memory: initialMemory(),
+    stopped: true,
+  });
+  assert.equal(
+    releaseDue({
+      ...due,
+      detectedState: detection.state,
+      busy: detection.busy === true,
+    }).due,
+    true,
   );
 });
