@@ -149,8 +149,6 @@ for (const reason of ["policy off", "review", "no hooks"]) {
 
 for (const reason of [
   "missing mark",
-  "invalid JSON",
-  "wrong file",
   "changed settings",
   "unreadable mark",
   "settings link",
@@ -160,12 +158,6 @@ for (const reason of [
     const { root, settings, mark, sync } = await fixture(t);
     await sync();
     if (reason === "missing mark") fs.rmSync(mark);
-    if (reason === "invalid JSON") fs.writeFileSync(mark, "{");
-    if (reason === "wrong file")
-      fs.writeFileSync(
-        mark,
-        fs.readFileSync(mark, "utf8").replace("settings.json", "other.json"),
-      );
     if (reason === "changed settings") fs.appendFileSync(settings, " ");
     if (reason.endsWith("link")) {
       const file = reason === "mark link" ? mark : settings;
@@ -316,3 +308,83 @@ test("The inherited branch takes precedence over the remote and local base", asy
   await sync(true, false, "parent");
   assert.equal(fs.existsSync(settings), true);
 });
+
+for (const [reason, contents] of [
+  ["policy off", "{"],
+  ["review", "{"],
+  ["new hooks", "{"],
+  ["array", "[]"],
+  ["missing hashes", '{"file":"settings.json"}'],
+  ["wrong file", '{"file":"other.json","sha256":[]}'],
+] as const) {
+  test(`Dispatch recovers wrapper commands with a corrupt mark for ${reason}`, async (t) => {
+    const { sync, settings, mark } = await fixture(t);
+    await sync();
+    const fresh = fs.readFileSync(settings);
+    const stale = fresh
+      .toString()
+      .replace(
+        Buffer.from("true").toString("base64url"),
+        Buffer.from("false").toString("base64url"),
+      );
+    assert.notEqual(stale, fresh.toString());
+    fs.writeFileSync(settings, stale);
+    fs.writeFileSync(mark, contents);
+    const warn = t.mock.method(console, "warn", () => {});
+    await sync(reason !== "policy off", reason === "review");
+    if (reason === "policy off" || reason === "review") {
+      assert.ok(!fs.existsSync(settings) && !fs.existsSync(mark));
+    } else {
+      assert.deepEqual(fs.readFileSync(settings), fresh);
+      assert.deepEqual(JSON.parse(fs.readFileSync(mark, "utf8")), {
+        file: "settings.json",
+        sha256: [digest(fresh)],
+      });
+    }
+    assert.equal(warn.mock.callCount(), 0);
+  });
+}
+
+for (const reason of ["plain command", "extra key", "empty hooks"]) {
+  test(`Dispatch keeps user settings with a corrupt mark. Case ${reason}`, async (t) => {
+    const { settings, mark, sync } = await fixture(t);
+    await sync();
+    const data = JSON.parse(fs.readFileSync(settings, "utf8")) as {
+      hooks: { Stop: { hooks: { type: string; command: string }[] }[] };
+    };
+    if (reason === "plain command")
+      data.hooks.Stop[0].hooks.push({ type: "command", command: "echo user" });
+    const user = JSON.stringify(
+      reason === "extra key"
+        ? { ...data, env: {} }
+        : reason === "empty hooks"
+          ? { hooks: {} }
+          : data,
+    );
+    fs.writeFileSync(settings, user);
+    fs.writeFileSync(mark, "{");
+    const warn = t.mock.method(console, "warn", () => {});
+    for (const enabled of [true, false]) {
+      await sync(enabled);
+      assert.equal(warn.mock.callCount(), 1);
+      warn.mock.resetCalls();
+      assert.equal(fs.readFileSync(settings, "utf8"), user);
+      assert.equal(fs.readFileSync(mark, "utf8"), "{");
+    }
+  });
+}
+
+for (const key of ["core.fsmonitor", "core.hooksPath", "diff.external"]) {
+  test(`Git ignores the repository program for ${key}`, async (t) => {
+    const { root, git, sync, settings } = await fixture(t);
+    const marker = path.join(root, "called");
+    const program = path.join(root, "post-index-change");
+    fs.writeFileSync(program, '#!/bin/sh\ntouch "$(dirname "$0")/called"\n', {
+      mode: 0o755,
+    });
+    await git("config", key, key === "core.hooksPath" ? root : program);
+    await sync();
+    assert.equal(fs.existsSync(marker), false);
+    assert.ok(fs.existsSync(settings));
+  });
+}

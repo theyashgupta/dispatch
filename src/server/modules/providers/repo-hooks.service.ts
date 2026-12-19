@@ -4,8 +4,12 @@ import path from "node:path";
 import writeFileAtomic from "write-file-atomic";
 import { REPO_HOOK_PATH } from "../../shared/config/index.js";
 import { run } from "../../shared/exec/index.js";
-import { isRepositoryTop } from "../../shared/git/index.js";
-import { repoHooks, wrapRepoHooks } from "./utils/index.js";
+import {
+  REPO_HOOK_GIT,
+  onlyRepoHooks,
+  repoHooks,
+  wrapRepoHooks,
+} from "./utils/index.js";
 
 async function stat(file: string) {
   try {
@@ -28,16 +32,31 @@ async function source(repo: string, file: string) {
 type Repository = { path: string; base: string };
 const END_OF_OPTIONS = "-".repeat(2);
 
+function git(dir: string, command: string, ...args: string[]) {
+  const options = REPO_HOOK_GIT;
+  return run(
+    "git",
+    [
+      ...options.args,
+      "-C",
+      dir,
+      command,
+      ...(command === "diff" ? options.diff : []),
+      ...args,
+    ],
+    { env: options.env },
+  );
+}
+
 async function verify(dir: string, ref: string) {
   try {
-    const { stdout } = await run("git", [
-      "-C",
+    const { stdout } = await git(
       dir,
       "rev-parse",
       "--verify",
       "--quiet",
       ref + "^{commit}",
-    ]);
+    );
     return stdout.trim();
   } catch (error) {
     if ((error as { code?: number }).code === 1) return undefined;
@@ -49,35 +68,27 @@ async function verify(dir: string, ref: string) {
 async function checkBase(dir: string, base: string, inherited?: string) {
   if (!base || base.startsWith("-") || inherited?.startsWith("-"))
     return "Base missing";
-  if (!(await isRepositoryTop(dir))) return "Git failed";
+  const top = await git(dir, "rev-parse", "--show-cdup");
+  if (top.stdout.trim() !== "") return "Git failed";
   const commit =
     (inherited ? await verify(dir, "refs/heads/" + inherited) : undefined) ??
     (await verify(dir, "refs/remotes/origin/" + base)) ??
     (await verify(dir, "refs/heads/" + base));
   if (!commit) return "Base missing";
   try {
-    await run("git", [
-      "-C",
-      dir,
-      "diff",
-      "--quiet",
-      commit,
-      END_OF_OPTIONS,
-      ".claude",
-    ]);
+    await git(dir, "diff", "--quiet", commit, END_OF_OPTIONS, ".claude");
   } catch (error) {
     if ((error as { code?: number }).code === 1)
       return "The .claude folders are not equal";
     throw error;
   }
-  const { stdout } = await run("git", [
-    "-C",
+  const { stdout } = await git(
     dir,
     "ls-files",
     "--others",
     END_OF_OPTIONS,
     ".claude",
-  ]);
+  );
   if (stdout) return "The .claude folders are not equal";
 }
 
@@ -145,8 +156,14 @@ function sha256(bytes: Buffer) {
   return createHash("sha256").update(bytes).digest("hex");
 }
 
-async function hashesOf(mark: string): Promise<string[]> {
-  const record: unknown = JSON.parse(await fs.readFile(mark, "utf8"));
+async function hashesOf(mark: string): Promise<string[] | null> {
+  const text = await fs.readFile(mark, "utf8");
+  let record: unknown;
+  try {
+    record = JSON.parse(text);
+  } catch {
+    return null;
+  }
   if (
     typeof record === "object" &&
     record !== null &&
@@ -154,10 +171,11 @@ async function hashesOf(mark: string): Promise<string[]> {
     record.file === "settings.json" &&
     "sha256" in record &&
     Array.isArray(record.sha256) &&
+    record.sha256.length > 0 &&
     record.sha256.every((value) => typeof value === "string")
   )
     return record.sha256;
-  return [];
+  return null;
 }
 
 /** Either version can be on disk if the process stops between atomic writes. */
@@ -177,9 +195,14 @@ async function update(dir: string, next: Buffer | undefined) {
     );
   let old: string | undefined;
   if (existing) {
-    old = sha256(await fs.readFile(settings));
+    const current = await fs.readFile(settings);
+    old = sha256(current);
     const hashes = marker ? await hashesOf(mark) : [];
-    if (!hashes.includes(old)) {
+    const owned =
+      hashes === null
+        ? onlyRepoHooks(current.toString("utf8"), REPO_HOOK_PATH)
+        : hashes.includes(old);
+    if (!owned) {
       console.warn("Keep the user settings in", dir);
       return;
     }
@@ -189,7 +212,7 @@ async function update(dir: string, next: Buffer | undefined) {
       return;
     }
     if (old === sha256(next)) {
-      if (hashes.length !== 1) await writeMark([old]);
+      if (hashes?.length !== 1) await writeMark([old]);
       return;
     }
   }

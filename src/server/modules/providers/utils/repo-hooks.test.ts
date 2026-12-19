@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { repoHooks, wrapRepoHooks } from "./repo-hooks.js";
+import { REPO_HOOK_GIT, repoHooks, wrapRepoHooks } from "./repo-hooks.js";
 
 test("The wrapper keeps the exact commands, order, event, matcher and timeout", () => {
   const commands = [
@@ -43,4 +43,31 @@ test("Invalid settings supply no hooks", () => {
     '{"hooks":{"Stop":1}}',
   ])
     assert.throws(() => repoHooks(source));
+});
+
+test("The Git checks disable repository programs, optional locks and prompts", () => {
+  assert.deepEqual(REPO_HOOK_GIT, {
+    args: [
+      "-c",
+      "core.fsmonitor=false",
+      "-c",
+      "core.hooksPath=/dev/null",
+      "-c",
+      "diff.external=",
+      "-c",
+      "core.pager=cat",
+      "-c",
+      "core.sshCommand=false",
+      "-c",
+      "protocol.ext.allow=never",
+      "-c",
+      "core.attributesFile=/dev/null",
+    ],
+    diff: ["--no-ext-diff", "--no-textconv"],
+    env: {
+      GIT_OPTIONAL_LOCKS: "0",
+      GIT_CONFIG_NOSYSTEM: "1",
+      GIT_TERMINAL_PROMPT: "0",
+    },
+  });
 });
