@@ -446,7 +446,6 @@ void test("a non-active session records and clears its shell while the active se
     markHookRouted: store.markHookRouted.bind(store),
     setClaudeSessionId: store.setClaudeSessionId.bind(store),
     setOutputChanged: store.setOutputChanged.bind(store),
-
     setPendingWork: store.setPendingWork.bind(store),
     applyMarker: store.applyMarker.bind(store),
     flipBack: store.flipBack.bind(store),
