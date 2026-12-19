@@ -1,8 +1,9 @@
+import { createHash } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 import writeFileAtomic from "write-file-atomic";
 import { REPO_HOOK_PATH } from "../../shared/config/index.js";
-import { repoHooks, repoRule, ownedRule } from "./utils/index.js";
+import { repoHooks } from "./utils/index.js";
 
 async function stat(file: string) {
   try {
@@ -24,7 +25,6 @@ async function source(repo: string, file: string) {
 
 async function collect(workspace: string, repos: string[]) {
   const hooks = new Map<string, ReturnType<typeof repoHooks>[string]>();
-  const rules = new Map<string, string>();
   const wrapper = repos.length > 1 ? REPO_HOOK_PATH : undefined;
   for (const name of repos) {
     const dir = path.join(workspace, name);
@@ -34,36 +34,16 @@ async function collect(workspace: string, repos: string[]) {
       const repo = await fs.realpath(dir);
       const config = await source(repo, path.join(repo, ".claude"));
       if (!config) continue;
-      try {
-        const settings = await source(repo, path.join(config, "settings.json"));
-        if (settings && (await fs.stat(settings)).isFile()) {
-          const map = repoHooks(
-            await fs.readFile(settings, "utf8"),
-            dir,
-            wrapper,
-          );
-          for (const [event, groups] of Object.entries(map))
-            hooks.set(event, [...(hooks.get(event) ?? []), ...groups]);
-        }
-      } catch {
-        console.warn("Cannot read repository settings for", name);
-      }
-      const folder = await source(repo, path.join(config, "rules"));
-      if (!folder) continue;
-      for (const entry of await fs.readdir(folder)) {
-        if (!entry.endsWith(".md")) continue;
-        const file = await source(repo, path.join(folder, entry));
-        if (file && (await fs.stat(file)).isFile())
-          rules.set(
-            name + "__" + entry,
-            repoRule(await fs.readFile(file, "utf8"), name),
-          );
-      }
+      const settings = await source(repo, path.join(config, "settings.json"));
+      if (!settings || !(await fs.stat(settings)).isFile()) continue;
+      const map = repoHooks(await fs.readFile(settings, "utf8"), dir, wrapper);
+      for (const [event, groups] of Object.entries(map))
+        hooks.set(event, [...(hooks.get(event) ?? []), ...groups]);
     } catch {
-      console.warn("Cannot read repository files for", name);
+      console.warn("Cannot read repository settings for", name);
     }
   }
-  return { hooks, rules };
+  return hooks;
 }
 
 async function folderReady(dir: string, needed: boolean) {
@@ -77,39 +57,51 @@ async function folderReady(dir: string, needed: boolean) {
   return needed;
 }
 
-function owned(text: string, rule: boolean) {
-  if (rule) return ownedRule(text);
-  try {
-    const settings: unknown = JSON.parse(text);
-    return (
-      typeof settings === "object" &&
-      settings !== null &&
-      "_dispatchOwned" in settings &&
-      settings._dispatchOwned === true
-    );
-  } catch {
-    return false;
-  }
+function sha256(bytes: Buffer) {
+  return createHash("sha256").update(bytes).digest("hex");
 }
 
-async function update(file: string, next: string | undefined, rule: boolean) {
-  try {
-    const existing = await stat(file);
-    if (existing) {
-      const current = existing.isFile()
-        ? await fs.readFile(file, "utf8")
-        : undefined;
-      if (current === undefined || !owned(current, rule)) {
-        if (next !== undefined) console.warn("Skip the user file", file);
-        return;
-      }
-      if (current === next) return;
-      if (next === undefined) await fs.unlink(file);
-    }
-    if (next !== undefined) await writeFileAtomic(file, next);
-  } catch {
-    console.warn("Cannot update", file);
+async function matches(mark: string, current: Buffer) {
+  const record: unknown = JSON.parse(await fs.readFile(mark, "utf8"));
+  return (
+    typeof record === "object" &&
+    record !== null &&
+    "file" in record &&
+    record.file === "settings.json" &&
+    "sha256" in record &&
+    record.sha256 === sha256(current)
+  );
+}
+
+/** Write the mark last so an interrupted update cannot authorize a later overwrite. */
+async function update(dir: string, next: Buffer | undefined) {
+  const settings = path.join(dir, "settings.json");
+  const mark = path.join(dir, ".dispatch-owned");
+  const existing = await stat(settings);
+  const marker = await stat(mark);
+  if ((existing && !existing.isFile()) || (marker && !marker.isFile())) {
+    console.warn("Cannot use the workspace settings or ownership file in", dir);
+    return;
   }
+  if (existing) {
+    const current = await fs.readFile(settings);
+    if (!marker || !(await matches(mark, current))) {
+      console.warn("Keep the user settings in", dir);
+      return;
+    }
+    if (!next) {
+      await fs.unlink(settings);
+      await fs.unlink(mark);
+      return;
+    }
+    if (current.equals(next)) return;
+  }
+  if (!next) return;
+  await writeFileAtomic(settings, next);
+  await writeFileAtomic(
+    mark,
+    JSON.stringify({ file: "settings.json", sha256: sha256(next) }) + "\n",
+  );
 }
 
 /** Review worktrees can contain commands from an untrusted branch. */
@@ -125,30 +117,19 @@ export async function syncRepoHooks(
       enabled && !review
         ? [...new Set(paths.map((p) => path.basename(p)))]
         : [];
-    const { hooks, rules } = await collect(workspace, repos);
+    const hooks = await collect(workspace, repos);
     const dir = path.join(workspace, ".claude");
-    if (!(await folderReady(dir, hooks.size + rules.size > 0))) return;
+    if (!(await folderReady(dir, hooks.size > 0))) return;
     await update(
-      path.join(dir, "settings.json"),
+      dir,
       hooks.size
-        ? JSON.stringify(
-            { _dispatchOwned: true, hooks: Object.fromEntries(hooks) },
-            null,
-            2,
-          ) + "\n"
+        ? Buffer.from(
+            JSON.stringify({ hooks: Object.fromEntries(hooks) }, null, 2) +
+              "\n",
+          )
         : undefined,
-      false,
     );
-    const folder = path.join(dir, "rules");
-    if (!(await folderReady(folder, rules.size > 0))) return;
-    for (const name of new Set([
-      ...(await fs.readdir(folder)),
-      ...rules.keys(),
-    ])) {
-      if (name.endsWith(".md"))
-        await update(path.join(folder, name), rules.get(name), true);
-    }
   } catch {
-    console.warn("Cannot update the workspace hooks and rules.");
+    console.warn("Cannot update the workspace hooks.");
   }
 }

@@ -4,7 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
 import { run } from "../../../shared/exec/index.js";
-import { repoHooks, repoRule } from "./repo-hooks.js";
+import { repoHooks } from "./repo-hooks.js";
 
 test("Commands keep their order, matcher and timeout and use the repository path", () => {
   const repo = "/ws/it's here";
@@ -50,32 +50,6 @@ test("Invalid settings supply no hooks", () => {
     '{"hooks":{"Stop":1}}',
   ])
     assert.throws(() => repoHooks(source, "/repo"));
-});
-
-test("Only the paths in the header get a prefix", () => {
-  const mark = "<!" + "-".repeat(2) + " dispatch-owned " + "-".repeat(2) + ">";
-  const body = "---\npaths:\n  - 'src/**'\n  - test/**\n---\n";
-  assert.equal(
-    repoRule(body + "test/**", "app"),
-    "---\npaths:\n  - 'app/src/**'\n  - app/test/**\n---\n" +
-      mark +
-      "\ntest/**",
-  );
-  assert.equal(repoRule("Text", "app"), mark + "\nText");
-  assert.match(
-    repoRule('---\npaths: ["a/**", "b/**"]\n---\nText', "app"),
-    /\["app\/a\/\*\*", "app\/b\/\*\*"\]/,
-  );
-});
-
-test("A list on several lines keeps the other header fields", () => {
-  const text =
-    '---\npaths: [\n  "src/**",\n  "test/**"\n]\ndescription: Files\n---\nText';
-  assert.ok(
-    repoRule(text, "web").includes(
-      '  "web/src/**",\n  "web/test/**"\n]\ndescription: Files',
-    ),
-  );
 });
 
 for (const [command, expected] of [

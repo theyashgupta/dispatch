@@ -28,11 +28,9 @@ const workspacePath = path.join(env.root, "ws");
 const repo = path.join(workspacePath, "repo");
 const config = path.join(repo, ".claude");
 const probe = path.join(config, "hooks", "probe.mjs");
-const rule = "Use the probe for each source file.";
 
 function writeProbe() {
   fs.mkdirSync(path.dirname(probe), { recursive: true });
-  fs.mkdirSync(path.join(config, "rules"));
   const command = 'node "$CLAUDE_PROJECT_DIR/.claude/hooks/probe.mjs"';
   const group = {
     matcher: "Edit|Write|MultiEdit",
@@ -51,18 +49,10 @@ fs.writeFileSync(process.env.PROBE_OUT, JSON.stringify({
 }));
 `,
   );
-  fs.writeFileSync(
-    path.join(config, "rules", "probe.md"),
-    `---
-paths:
-  - "src/**"
----
-${rule}
-`,
-  );
 }
 
 const output = path.join(workspacePath, ".claude");
+const mark = path.join(output, ".dispatch-owned");
 const settingsFile = path.join(output, "settings.json");
 async function launch(
   mode: "start" | "resume" | "stream" | "plain",
@@ -158,27 +148,13 @@ function commands(): string[] {
   );
 }
 
-function hasRule() {
-  const dir = path.join(workspacePath, ".claude", "rules");
-  return (
-    fs.existsSync(dir) &&
-    fs
-      .readdirSync(dir, { recursive: true, encoding: "utf8" })
-      .some(
-        (name) =>
-          name.endsWith(".md") &&
-          fs.readFileSync(path.join(dir, name), "utf8").includes(rule),
-      )
-  );
-}
-
 for (const mode of ["start", "resume", "stream"] as const) {
   const action = mode === "stream" ? "stream start" : `tmux ${mode}`;
-  void test(`The session can use the repository hook and rule at ${action}`, async () => {
+  void test(`The session can use the repository hook at ${action}`, async () => {
     const { cwd } = await launch(mode);
     assert.equal(cwd, workspacePath);
     assert.ok(commands()[0].includes(probe));
-    assert.ok(hasRule());
+    assert.ok(fs.existsSync(mark));
   });
 }
 
@@ -227,9 +203,8 @@ void test("The policy keeps the same arguments and folder", async () => {
   assert.equal(on.cwd, off.cwd);
 });
 
-void test("Two repositories supply separate rules and commands", async () => {
+void test("Two repositories supply separate commands", async () => {
   await launch("start", true, true);
-  assert.equal(fs.readdirSync(path.join(output, "rules")).length, 2);
   const { run } = await import("../../shared/exec/index.js");
   const hooks = commands();
   assert.equal(hooks.length, 2);
@@ -261,7 +236,7 @@ void test("A stream reads the files again after an account move", async () => {
   assert.equal(moved.accountId, id);
   assert.equal(moved.cwd, workspacePath);
   assert.ok(commands()[0].includes(probe));
-  assert.ok(hasRule());
+  assert.ok(fs.existsSync(mark));
 });
 
 void test("The session starts when the repository has no .claude folder", async () => {
@@ -289,10 +264,10 @@ async function addAccount() {
 
 for (const action of ["terminal resume", "terminal account move"]) {
   for (const enabled of [true, false]) {
-    void test(`A ${action} ${enabled ? "adds" : "removes"} the workspace hooks and rules`, async () => {
+    void test(`A ${action} ${enabled ? "adds" : "removes"} the workspace hooks`, async () => {
       const { cardId, sessionId } = await launch("start", !enabled);
       assert.equal(fs.existsSync(settingsFile), !enabled);
-      assert.equal(hasRule(), !enabled);
+      assert.equal(fs.existsSync(mark), !enabled);
       await store.setBoardPolicy(DEFAULT_BOARD_KEY, {
         ...defaultBoardPolicy(DEFAULT_BOARD_KEY),
         repoHooks: enabled,
@@ -314,7 +289,7 @@ for (const action of ["terminal resume", "terminal account move"]) {
         );
       }
       assert.equal(fs.existsSync(settingsFile), enabled);
-      assert.equal(hasRule(), enabled);
+      assert.equal(fs.existsSync(mark), enabled);
       if (enabled) assert.ok(commands()[0].includes(probe));
     });
   }
