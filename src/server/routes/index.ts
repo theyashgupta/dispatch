@@ -35,6 +35,7 @@ import { meetingsRouter } from "../modules/meetings/index.js";
 import { calendarRouter } from "./calendar.route.js";
 import { workspacesRouter } from "./workspaces.route.js";
 import { askRouter } from "../modules/ask/index.js";
+import { codexRouter } from "../modules/codex/index.js";
 import { systemRouter } from "./system.route.js";
 
 /**
@@ -83,4 +84,5 @@ apiRouter.use(meetingsRouter);
 apiRouter.use(calendarRouter);
 apiRouter.use(workspacesRouter);
 apiRouter.use(askRouter);
+apiRouter.use(codexRouter);
 apiRouter.use(systemRouter);
