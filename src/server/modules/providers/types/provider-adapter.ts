@@ -11,6 +11,7 @@ import type {
 } from "../utils/index.js";
 import type { ProviderAccount } from "./provider-account.js";
 import type { ProviderHistory } from "./provider-history.js";
+import type { ProviderHookPayload } from "./provider-hook-payload.js";
 
 type Runtime = "stream" | "tmux";
 
@@ -36,6 +37,7 @@ export interface ProviderAdapter {
     account: { configDir?: string; external?: boolean },
     cwd: string,
   ) => Promise<void>;
+  ingestHook(raw: unknown): ProviderHookPayload;
   readonly history: ProviderHistory;
   readonly events: (
     line: string,

@@ -5,6 +5,7 @@ import {
   DEFAULT_PROVIDER_ID,
   getProvider,
   permissionCall,
+  type ProviderHookPayload,
 } from "../../modules/providers/index.js";
 import {
   closePermissionWait,
@@ -20,7 +21,6 @@ import {
   toolFinished,
   turnEnded,
   turnStarted,
-  type PendingEntry,
 } from "../../modules/card-status/index.js";
 import type { Session } from "../../../shared/types.js";
 import { boardRepository as store } from "../../store/board-repository.js";
@@ -227,8 +227,6 @@ async function applyPermissionEvent(
   if (ran || turnEnded) await closePermissionWait(cardId, session.id);
 }
 
-type HookBody = Parameters<typeof applyHookEvent>[2];
-
 /**
  * Report the facts of one main session event to the card status module, which owns the column.
  *
@@ -241,7 +239,7 @@ async function reportToCardStatus(
   key: string,
   pauseTool: string | undefined,
   claudeSessionId: string | undefined,
-  body: HookBody,
+  body: ProviderHookPayload,
 ): Promise<void> {
   switch (body?.hook_event_name) {
     case "UserPromptSubmit":
@@ -318,26 +316,9 @@ async function reportToCardStatus(
 export async function applyHookEvent(
   cardId: string,
   sessionId: string,
-  body:
-    | {
-        hook_event_name?: unknown;
-        last_assistant_message?: unknown;
-        session_id?: unknown;
-        tool_name?: unknown;
-        tool_input?: unknown;
-        tool_use_id?: unknown;
-        error?: unknown;
-        transcript_path?: unknown;
-        source?: unknown;
-        agent_id?: unknown;
-        prompt?: unknown;
-        prompt_id?: unknown;
-        stop_hook_active?: unknown;
-        background_tasks?: PendingEntry[];
-        session_crons?: PendingEntry[];
-      }
-    | undefined,
+  rawBody: unknown,
 ): Promise<void> {
+  const body = getProvider(DEFAULT_PROVIDER_ID).ingestHook(rawBody);
   if (getHooksRuntime()?.statusChannel === "pane") return;
   const event = body?.hook_event_name;
   const fromSubagent =

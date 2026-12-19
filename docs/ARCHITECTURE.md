@@ -4199,8 +4199,13 @@ Start is therefore a first start: the workspace is picked again and the branch i
 
 Claude Code hook events are a SECOND transport into the same marker protocol: a per-session hook
 script POSTs `Stop` and `UserPromptSubmit` payloads to the loopback-only `/api/hook/claude` route
-(`routes/hooks.route.ts`), which resolves the per-session token and delegates to
-`services/orchestration/hook-events.ts`. The channel changes the transport, never the contract: the kickoff
+(`routes/hooks.route.ts`), which resolves the per-session token before reading the body.
+The route passes the raw body to `applyHookEvent` in `services/orchestration/hook-events.ts`.
+It first calls the default provider’s `ingestHook`. The Claude adapter parses the payload in
+`modules/providers/utils/claude-hook-payload.ts`, bounds the prompt and pending work lists,
+and warns once if a Stop lacks a string `last_assistant_message`.
+Event handling stays in the orchestration service to avoid a dependency cycle with card status.
+The channel changes the transport, never the contract: the kickoff
 wording and `MARKER_RE` serve both transports. The service reports facts, and the column has one owner, the
 card status module ([Column Transition Specification](#column-transition-specification)).
 

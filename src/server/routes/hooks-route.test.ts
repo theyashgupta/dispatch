@@ -312,3 +312,33 @@ test("POST /hook/claude authenticates each event before applying its body", asyn
     );
   }
 });
+
+test("a wrong token rejects a valid prompt with 401 and leaves the card unchanged", async () => {
+  const before = structuredClone(store.getCard(card.id));
+  const res = await post("wrong", {
+    hook_event_name: "UserPromptSubmit",
+    session_id: "conv-rejected",
+    prompt: "go",
+  });
+  assert.equal(res.status, 401);
+  assert.deepEqual(store.getCard(card.id), before);
+});
+
+test("Stop without last_assistant_message answers 204 and ends the turn", async () => {
+  const { recordedTurnState } =
+    await import("../services/orchestration/session-turn.js");
+  await post(TOKEN, { hook_event_name: "UserPromptSubmit", prompt: "go" });
+  assert.equal(recordedTurnState(card.id, sessionId), "busy");
+  const res = await post(TOKEN, { hook_event_name: "Stop" });
+  assert.equal(res.status, 204);
+  assert.equal(recordedTurnState(card.id, sessionId), "idle");
+});
+
+test("an array body answers 204 without applying its nested event", async () => {
+  const before = store.getCard(card.id)?.claudeSessionId;
+  const res = await post(TOKEN, [
+    { hook_event_name: "SessionStart", session_id: "conv-nested" },
+  ]);
+  assert.equal(res.status, 204);
+  assert.equal(store.getCard(card.id)?.claudeSessionId, before);
+});

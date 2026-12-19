@@ -8,6 +8,7 @@ import {
 import { isolateEnv } from "../../test-support/fixtures.js";
 import { DEFAULT_PROVIDER_ID, getProvider } from "./providers.service.js";
 import {
+  ingestClaudeHook,
   isTranscriptPath,
   isInsideRoot,
   resolveTranscriptPath,
@@ -47,6 +48,7 @@ void test("Claude uses one adapter with exclusive runtime access", () => {
     streamEnv: streamChildEnv,
     spawnStream: spawnClaudeStream,
     prepareAccount: prepareAccountDir,
+    ingestHook: ingestClaudeHook,
     history: {
       isPath: isTranscriptPath,
       isInsideRoot,

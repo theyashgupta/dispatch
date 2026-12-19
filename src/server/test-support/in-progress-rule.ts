@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import type { Column } from "../../shared/types.js";
 import { store } from "../store/board.store.js";
+import type { ProviderHookPayload } from "../modules/providers/index.js";
 import { applyHookEvent } from "../services/orchestration/hook-events.js";
 import { fakeWatchdogDeps, listWorkerIn } from "./fake-watchdog-deps.js";
 import { setPaneStatusSink } from "../adapters/markers/watcher.js";
@@ -15,8 +16,7 @@ import {
   type PendingEntry,
 } from "../modules/card-status/index.js";
 
-export type HookBody = NonNullable<Parameters<typeof applyHookEvent>[2]> &
-  Record<string, unknown>;
+export type HookBody = ProviderHookPayload & Record<string, unknown>;
 
 export interface WatchdogView {
   status?: string;

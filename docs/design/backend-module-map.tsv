@@ -121,6 +121,8 @@ src/server/services/domain/ship-checks.ts	pull-requests	model
 src/server/modules/providers/utils/claude-stream-protocol.ts	sessions	model
 src/server/services/domain/supervisor-plan.ts	supervisor	model
 src/server/services/domain/supervisor-state.ts	supervisor	model
+src/server/modules/providers/types/provider-hook-payload.ts	sessions	model
+src/server/modules/providers/utils/claude-hook-payload.ts	sessions	model
 src/server/modules/providers/utils/claude-transcript-events.ts	sessions	model
 src/server/modules/providers/utils/claude-transcript-turn.ts	sessions	model
 src/server/services/domain/usage-poll-plan.ts	accounts	model
