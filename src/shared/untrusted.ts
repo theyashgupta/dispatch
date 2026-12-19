@@ -3,9 +3,8 @@ const MARKER = /DISPATCH_STATUS:/gi;
 /**
  * Wrap provider text in a code fence the text cannot close, with every status marker disarmed.
  *
- * @remarks The kickoff reaches a Claude session whose pane the marker parser reads, so a PR body or an
- * exception message holding "DISPATCH_STATUS:" could fake a status line; the rewrite breaks the
- * token. The fence is one backtick longer than the longest run inside, so the text stays inside it.
+ * @remarks The kickoff reaches a Claude session whose pane the marker parser reads,
+ * so a PR body or an exception message holding "DISPATCH_STATUS:" could fake a status line.
  */
 export function fenceUntrusted(text: string, cap: number): string {
   let body = text.replace(MARKER, "DISPATCH-STATUS:");

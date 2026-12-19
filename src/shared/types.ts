@@ -1,11 +1,6 @@
 import type { PrMergeInfo } from "./pr-merge.js";
 import type { LimitSource, UsageThresholds } from "./usage-thresholds.js";
 
-/**
- * Board columns in display order, plus the inbox landing zone for newly synced Linear tickets.
- * Inbox is deliberately excluded from `COLUMNS` (the board render list) so widening this union
- * alone can never make Inbox a board column or a drag-drop target.
- */
 export type Column =
   | "todo"
   | "in_progress"
@@ -16,7 +11,6 @@ export type Column =
   | "done"
   | "inbox";
 
-/** The seven columns in board order, for the frontend to iterate. */
 export const COLUMNS: readonly Column[] = [
   "todo",
   "in_progress",
@@ -27,10 +21,6 @@ export const COLUMNS: readonly Column[] = [
   "done",
 ] as const;
 
-/**
- * The fixed board-activity taxonomy — one shared source of truth for the server emitter and the
- * client feed, so a new event kind can only be added by widening this union (never a stray string).
- */
 export type EventType =
   | "sync_in"
   | "move_manual"
@@ -57,7 +47,6 @@ export type EventType =
   | "card_board_moved"
   | "board_deleted";
 
-/** One immutable board-activity log row; append-only; carries no secrets. */
 export interface ActivityEvent {
   id: number;
   cardId: string | null;
@@ -72,10 +61,7 @@ export interface ActivityEvent {
   pausedAt?: string;
 }
 
-/**
- * A pull request detected via `gh pr list` for a card's branch. `ci` is null when the repo has
- * no checks configured — a badge/row then renders no dot at all, rather than a neutral one.
- */
+/** A pull request detected via `gh pr list`. See docs/adr/pr-probes.md. */
 export interface PrInfo {
   number: number;
   url: string;
@@ -83,26 +69,10 @@ export interface PrInfo {
   state: "open" | "merged" | "closed";
   isDraft: boolean;
   ci: "pass" | "fail" | "pending" | null;
-  /**
-   * The workspace repo folder BASENAME this PR was found in, e.g. `"frontend"`: never GitHub's
-   * `nameWithOwner` and never the repo's absolute path. Stamped server-side from
-   * `workspace.repos[i].path`, the only path the server already holds for this card; a basename
-   * is passed rather than the path itself so no absolute path or org name reaches the wire
-   * (T-98-01). The single exception is a card whose own `workspace.repos` holds two folders with
-   * the SAME basename, where the colliding entries alone are qualified with their parent folder
-   * name (`"acme/api"`): without that, the two collapse into one identity and the repo tag is
-   * suppressed in precisely the case it exists to disambiguate. Still a folder name, never an org.
-   * REQUIRED, not optional: every `PrInfo` that reaches the wire names the repo it came from.
-   * NON-SECRET: rides `snapshot()` UNREDACTED like the rest of this interface.
-   */
+  /** The workspace repo folder BASENAME. See docs/adr/pr-probes.md. */
   repo: string;
 }
 
-/**
- * The fixed set of reasons a probe (PR lookup) could not complete this tick.
- * Closed union only — never a free-form string — so a category can never carry raw tool stderr,
- * a repo path, or a branch name across the wire (T-76-01).
- */
 export type ProbeFailureCategory =
   | "gh unavailable"
   | "repo path missing"
@@ -124,14 +94,6 @@ export type ProbeFailureCategory =
  */
 export interface ProbeUnknown {
   category: ProbeFailureCategory;
-  /**
-   * ISO timestamp of the most recent probe attempt for this signal, OPTIONAL. The PR write
-   * path stamps a minute-truncated time when a probe genuinely ran; a skip carries
-   * the prior value forward or omits it, so absence never means "just checked", only that no
-   * fresh probe wrote this record (a negative-cache skip, or a record predating this field).
-   * Required would force a call site to invent a timestamp for a signal it did not stamp, so
-   * optional is deliberate, not an oversight.
-   */
   checkedAt?: string;
 }
 
@@ -180,26 +142,14 @@ export interface CardNotice {
 }
 
 export interface Card {
-  /** Internal card id (can equal issueId in Phase 1). */
   id: string;
   boardKey: BoardKey;
-  /** Linear issue id — the upsert key for the poller. */
   issueId: string;
-  /** Human-readable Linear identifier, e.g. "PROP-123". */
   identifier: string;
   title: string;
   description: string | null;
-  /** Linear issue permalink; optional so pre-Phase-7 cards backfill on the next poll. */
   url?: string;
-  /**
-   * Linear project { id, name }; optional/nullable so pre-Phase-50 cards backfill on the next
-   * poll and a Linear issue with no project renders cleanly.
-   */
   project?: { id: string; name: string } | null;
-  /**
-   * Linear workflow state { id, name, type, color }; optional/nullable so older cards backfill on
-   * the next poll like `project`. WIRE field, rides `snapshot()` unredacted.
-   */
   linearState?: LinearState | null;
   pendingState?: { id: string; at: string } | null;
   team?: LinearTeam;
@@ -208,26 +158,15 @@ export interface Card {
   comments?: LinearComment[];
   commentCount?: number;
   lastCommentId?: string;
-  /** Linear priority integer: 0 none, 1 urgent, 2 high, 3 normal, 4 low. */
   priority: number;
   column: Column;
-  /** ISO timestamp; secondary sort key. */
   updatedAt: string;
   columnSince?: string;
-  /** Set when the issue disappeared from Linear while the card was past To Do. */
   goneFromLinear?: boolean;
-  /**
-   * ISO timestamp stamped by moveCardManual when a card is promoted from Inbox into To Do.
-   * Drives compareTodoOrder's top-of-To-Do tier; absent for cards never promoted. Never cleared
-   * on demote (inert while the card sits back in Inbox — compareTodoOrder only reads it over the
-   * To Do partition) and never cleared on a later session start; simply overwritten with a fresh
-   * timestamp on re-promotion.
-   */
+  /** ISO timestamp stamped by moveCardManual. See docs/adr/inbox-promotion.md. */
   promotedAt?: string;
 
-  /** Per-ticket workspace folder containing the git worktrees. */
   workspacePath?: string;
-  /** Chosen workspace snapshot at start — absolute repo paths so resume/restart/cleanup never re-read the folder registry. */
   workspace?: { folder: string; repos: { path: string; base: string }[] };
   reviewPr?: {
     repo: string;
@@ -237,40 +176,11 @@ export interface Card {
     base: string;
     repoPath?: string;
   };
-  /** Branch name used for the ticket's worktrees. Mirrors the ACTIVE session's own `branch`. */
   branch?: string;
-  /**
-   * Pull request(s) detected for this card's branch across every repo in `card.workspace.repos`
-   * (multi-repo workspaces can legitimately open more than one). MIRROR of the ACTIVE session's own
-   * {@link Session.prs} only — the per-session record is the truth, this flat field is a
-   * projection of it (`ARTIFACT-01`), written only when `resolvedId === card.activeSessionId`.
-   * Group-card-only by construction — member cards never carry this, since session/workspace
-   * fields live exclusively on the group card. NON-SECRET: rides `snapshot()` UNREDACTED like
-   * `hookRoutedAt`/`claudeSessionId`/`cleanupBlocked`. Absent (not `[]`) when no PR is open,
-   * cleared with the other session fields at Done cleanup and whenever a detection pass finds none
-   * for the branch.
-   */
   prs?: PrInfo[];
-  /**
-   * Set when the most recent PR-probe tick for this card's branch FAILED for at least one repo in
-   * `card.workspace.repos`, so `prs` could not be fully trusted this tick. MIRROR of the ACTIVE
-   * session's own {@link Session.prsUnknown} only, same active-session gate as `prs` (`ARTIFACT-01`).
-   * NON-SECRET: rides `snapshot()` UNREDACTED like `prs`/`hookRoutedAt`. Absent means the
-   * last check either succeeded with data or was confirmed genuinely empty — never overloads
-   * `undefined` to mean both "never checked" and "confirmed none". Set on the first failed check,
-   * cleared on the next success, and cleared by every session-teardown path that also clears `prs`.
-   */
   prsUnknown?: ProbeUnknown;
-  /** tmux session name hosting the claude REPL. */
   tmuxSession?: string;
-  /**
-   * Per-session hook-auth secret minted at launch/resume. Persisted (not memory-only) because
-   * sessions deliberately survive backend restarts — a tsx-watch reload rebuilds the in-memory
-   * token registry from this field, so live sessions' hook POSTs keep authenticating. At rest it
-   * is protected by `~/.dispatch` mode 700; cleared (and unregistered) whenever the session
-   * fields are cleared. NEVER serialized to the wire — the store's snapshot() redacts it from
-   * SSE frames and REST reads; only the persisted board.json carries it.
-   */
+  /** Per-session hook-auth secret. See docs/adr/board-secrets.md. */
   hookToken?: string;
   /**
    * ISO timestamp of the session's first authenticated hook event — the per-session latch that
@@ -291,7 +201,6 @@ export interface Card {
    * @see docs/ARCHITECTURE.md#hooks-status-channel
    */
   claudeSessionId?: string;
-  /** Port of the per-session ttyd instance. */
   ttydPort?: number;
   /**
    * All session records this card owns, in creation order. Absent (not `[]`) on a card that has
@@ -303,10 +212,6 @@ export interface Card {
    * @see docs/ARCHITECTURE.md#session-projection-chokepoint
    */
   sessions?: Session[];
-  /**
-   * WIRE-ONLY: the active session's `claudeAccountId`, derived at the `redactCard` chokepoint
-   * from the session record so the detail panel can name the account. Never stored on the card.
-   */
   claudeAccountId?: string;
   pendingClaudeAccountId?: string;
   terminalMove?: TerminalMove;
@@ -330,15 +235,7 @@ export interface Card {
    * @see docs/ARCHITECTURE.md#session-projection-chokepoint
    */
   activeSessionId?: string;
-  /**
-   * Monotonic per-card counter naming the NEXT session's suffix (`-2`, `-3`, ...). Issued values
-   * are never reused and the counter NEVER decrements, because branches are never deleted by any
-   * path (`docs/ARCHITECTURE.md:1656`), so a `sessions.length + 1` derivation would
-   * collide with a dead sibling's surviving branch and `steps.ts` responds to an existing branch
-   * by ATTACHING to it rather than creating it. Absent on every pre-Phase-94 board; consumers read
-   * it as `card.nextSessionOrdinal ?? 2`, so the first-ever "start another" on an existing board
-   * mints ordinal 2.
-   */
+  /** Monotonic per-card counter. See docs/adr/session-fields.md. */
   nextSessionOrdinal?: number;
   /**
    * How many session records this card owns. NON-SECRET: rides `snapshot()`/`redactCard`
@@ -364,67 +261,20 @@ export interface Card {
    */
   sessionSummaries?: SessionSummary[];
   loopProgress?: LoopProgress;
-  /**
-   * Set when the card's `dsp-<identifier>` tmux session is gone — by boot reconcile (session
-   * absent from the live `list-sessions` set after a reboot) AND by the Plan-02 watcher's
-   * runtime dead-session detector (3 consecutive failed captures). Cleared by completeStart on
-   * a successful restart. Drives the "Session lost" card line + Restart affordance.
-   */
   sessionLost?: boolean;
 
-  /**
-   * Normalized dedup key of the last consumed DISPATCH_STATUS marker (`kind + " " + reason`) —
-   * layout-independent so a repaint/rewrap never re-fires. Cleared by the watcher once the
-   * marker text leaves the pane and the card is out of the attention columns, so a genuinely
-   * re-printed identical marker fires again.
-   */
+  /** Normalized dedup key of the last consumed DISPATCH_STATUS marker. See docs/adr/status-marker.md. */
   lastMarker?: string;
-  /** Human-readable status: the marker reason/summary, a reattach note, or absent when cleared. */
   statusReason?: string;
   notice?: CardNotice;
 
-  /** Current provisioning step text while a start saga runs, e.g. "Creating worktrees…". */
   provisioningStep?: string | null;
-  /** Structured start failure; card stays in To Do and renders an error state + Retry. */
   startError?: StartError | null;
-  /** Non-fatal start warning surfaced on the card, e.g. the fetch-fallback notice. */
   startWarning?: string | null;
-  /** ISO timestamp of the last observed ⏺-view divergence for a live session (ATTN-02 unseen-activity dot). */
   outputChangedAt?: string;
-  /**
-   * Non-fatal Done-cleanup failure surfaced like startWarning; absent in the quiet/success state
-   * (LIFE-01). MIRROR of {@link Session.cleanupWarning} for the ACTIVE session only, written by
-   * the same `resolvedId === card.activeSessionId` gate {@link BoardStore.clearHookToken} already
-   * uses — the per-session record is the truth, this flat field is a projection of it.
-   */
   cleanupWarning?: string;
-  /**
-   * Per-repo uncommitted-work refusal recorded when a non-forced Done cleanup preflight finds a
-   * dirty worktree (PRE-01): each entry is the dirty repo's basename plus its porcelain line count.
-   * Present = cleanup was refused with the tmux session, ttyd, and worktrees ALL still alive
-   * (PRE-02); absent = not blocked. NON-SECRET (repo basenames + integer counts only) and rides
-   * `snapshot()` UNREDACTED (like `hookRoutedAt`/`claudeSessionId`, unlike `hookToken`). Cleared at
-   * the start of every fresh cleanup attempt and by finishCleanup. MIRROR of
-   * {@link Session.cleanupBlocked} for the ACTIVE session only — same active-session gate as
-   * `cleanupWarning` above.
-   */
   cleanupBlocked?: { repo: string; count: number }[];
-  /**
-   * Monotonic per-card counter bumped ONLY at the four terminal `cleanupWorkspace` branches
-   * (`recordCleanupBlocked`, `noteCleanupWarning`, `recordCleanupWarning`, `finishCleanup`) — NEVER
-   * cleared or reset by any teardown path, unlike `cleanupWarning`/`cleanupBlocked`/the session
-   * fields, which teardown clears. That permanence across repeated attempts on the SAME card is
-   * exactly what makes it a reliable "a terminal cleanup outcome occurred" signal: a repeated
-   * identical failure leaves `cleanupWarning`'s STRING unchanged, and `clearCleanupBlocked` at
-   * cleanup entry flips `cleanupBlocked` off almost immediately on the force path — so neither field
-   * can drive a reliable busy-state reset, but this counter can. NON-SECRET: rides `snapshot()`
-   * UNREDACTED like `hookRoutedAt`/`cleanupBlocked` (only `hookToken` is redacted). Mirrors
-   * {@link Session.cleanupAttempt}, but — UNLIKE `cleanupWarning`/`cleanupBlocked`/`cleanupDueAt`
-   * — this mirror is deliberately UNGATED: it is bumped on the card regardless of which session
-   * resolved, because it drives the App's cleanup-outcome toast (LOCAL-18) and gating it would
-   * leave a manual attempt unreported when a fan-out resolves a non-active session. At N=1 the resolved
-   * session is always the active one, so the gated and ungated forms are byte-identical.
-   */
+  /** Monotonic per-card counter. See docs/adr/cleanup-outcomes.md. */
   cleanupAttempt?: number;
   /**
    * Epoch-ms deferred-teardown schedule (`LIFE-02`). Set by `moveCardManual` on a genuine Done
@@ -437,16 +287,9 @@ export interface Card {
    * @see docs/ARCHITECTURE.md#cleanup-lifecycle
    */
   cleanupDueAt?: number;
-  /**
-   * Wire-only: a cleanup teardown is in flight for this card (LOCAL-18). Projected by
-   * `snapshot()` from the store's in-flight guard, never persisted; absent when idle.
-   */
   cleaningUp?: true;
-  /** Optional extra direction text captured at Start; reused by Retry and the Phase-3 detail panel. */
   extraDirection?: string | null;
-  /** Structured ttyd (terminal) failure surfaced in the detail panel; null/absent when the terminal is healthy. */
   terminalError?: TerminalError | null;
-  /** Fixed resume-failure copy rendered by the session-lost UI; null/absent when no resume has failed. */
   resumeError?: string | null;
   paused?: {
     at: string;
@@ -457,51 +300,20 @@ export interface Card {
     swapMb?: number;
   } | null;
 
-  /**
-   * Transient wire-visible in-flight flag for a running Sync-to-Linear attempt. Follows the
-   * `isStarting` posture: never persisted as meaningful state across a restart — `hydrateFromParsed`
-   * resets it alongside `terminalError`, since a sync cannot survive a backend restart and a stale
-   * `true` would permanently disable the Sync Linear button.
-   */
   syncing?: boolean;
-  /**
-   * Card-level Sync-to-Linear failure copy, persisted like `resumeError` so the error survives a
-   * reload until cleared by a successful retry. A fixed/service-derived string, NEVER raw claude
-   * stdout (SECURITY — mirrors `startError.stderr`'s no-pane-dump discipline).
-   */
   syncError?: string | null;
   linearError?: string | null;
 
-  /**
-   * Originating ticket source (a registered TicketSource.id — "linear" is the only value today).
-   * Typed as string, not a literal union, because reconcile stamps whatever source id it is handed;
-   * narrowing here would just hide that behind a cast. Absent is treated as `"linear"` everywhere
-   * (the reconcile scoping filter, the CardView marker) so existing board.json cards need no
-   * migration write.
-   */
+  /** Originating ticket source. See docs/adr/card-sync.md. */
   source?: string;
-  /**
-   * The playbook name and inbound value a primary start request carries, saved once the start
-   * is sure to launch so Retry after a failed start and a bare Restart reproduce the original
-   * start instead of degrading to a playbook-less one.
-   */
+  /** The playbook name and inbound value. See docs/adr/start-intent.md. */
   startIntent?: {
     playbook?: string;
     crossSessionInbound?: CrossSessionInbound;
   };
   inboxDismissedAt?: string;
 
-  /**
-   * Group-card-only: ids of member cards, in selection order. Presence (non-empty) is what
-   * `mirrorMemberColumn` fans column writes out to; absent/empty on every ordinary card.
-   */
   memberIds?: string[];
-  /**
-   * Member-only: the owning group card's id. Non-null means this card renders ONLY nested
-   * inside its group (never as a top-level board entry) and is inert to every single-card
-   * action route (`groupedMemberError`, Task 4) — session/workspace fields live exclusively on
-   * the group card.
-   */
   groupId?: string;
   formerIdentifiers?: string[];
 }
@@ -516,64 +328,23 @@ export interface Card {
  */
 export interface Session {
   agentLabel?: string;
-  /**
-   * Opaque `randomUUID()` identity, minted once at record creation. NEVER derived from
-   * `tmuxSession` or any other mutable field, so a tmux session rename or restart can never
-   * collide two sessions onto one identity.
-   */
+  /** Opaque `randomUUID()` identity. See docs/adr/session-fields.md. */
   id: string;
-  /** ISO timestamp the record was minted, owned by the record (not by the card). */
   createdAt: string;
-  /** ISO timestamp of the record's last field mutation, owned by the record. */
   updatedAt: string;
-  /** tmux session name hosting the claude REPL. Mirrored onto `Card.tmuxSession` while active. */
   tmuxSession?: string;
-  /** Port of the per-session ttyd instance. Mirrored onto `Card.ttydPort` while active. */
   ttydPort?: number;
-  /**
-   * The Claude account this session was launched on (`default` or a registry id). Owned by the
-   * session, never projected onto the card's flat fields; a resume relaunches on this account.
-   * NON-SECRET: a uuid, rides `snapshot()` unredacted.
-   */
   claudeAccountId?: string;
   pendingClaudeAccountId?: string;
   terminalMove?: TerminalMove;
   claudeAccountStale?: boolean;
   accountPinned?: boolean;
-  /**
-   * Per-session hook-auth secret. NEVER serialized to the wire — the store's
-   * `redactCard`/`snapshot()` chokepoint strips it from the card AND from every session copy,
-   * matching `Card.hookToken`'s policy exactly.
-   */
+  /** Per-session hook-auth secret. See docs/adr/board-secrets.md. */
   hookToken?: string;
-  /**
-   * The Claude CLI conversation id Resume relaunches with. NON-SECRET by explicit decision: rides
-   * `snapshot()` unredacted, matching `Card.claudeSessionId`.
-   * @remarks Derived, never authored: always the newest {@link ClaudeSession} in `claudeSessions`
-   * by `lastActiveAt` that carries no `missingAt`, or absent when no such node exists. Kept as a
-   * field so every reader (resume, relaunch, wire) stays unchanged.
-   */
   claudeSessionId?: string;
-  /**
-   * Every Claude conversation that ran in this session's pane, oldest first, one node per
-   * hook-reported `session_id`.
-   *
-   * @remarks A `/clear` starts a new conversation and appends a node; nodes are never removed.
-   * Never rides the wire, `redactCard` drops `sessions`.
-   */
   claudeSessions?: ClaudeSession[];
-  /** Per-ticket workspace folder containing the git worktrees. Mirrored onto `Card.workspacePath` while active. */
   workspacePath?: string;
-  /** Chosen workspace snapshot at start — absolute repo paths. Mirrored onto `Card.workspace` while active. */
   workspace?: { folder: string; repos: { path: string; base: string }[] };
-  /**
-   * Branch name used for THIS session's worktrees, the per-session home of {@link Card.branch} —
-   * which is now a MIRROR of the ACTIVE session's value only, written only when
-   * `resolvedId === card.activeSessionId`. Deliberately NOT one of the six flat fields
-   * `setActiveSession` projects onto `Card`, same reasoning as {@link Session.hookRoutedAt}:
-   * routing it through the shared patch would let an unrelated projection write on one session
-   * clobber a sibling's branch.
-   */
   branch?: string;
   /**
    * ISO timestamp of THIS session's first authenticated hook event, same shape and NON-SECRET
@@ -584,13 +355,6 @@ export interface Session {
    * @see docs/ARCHITECTURE.md#hooks-status-channel
    */
   hookRoutedAt?: string;
-  /**
-   * Normalized dedup key of THIS session's last consumed DISPATCH_STATUS marker, same shape and
-   * purpose as {@link Card.lastMarker}. Deliberately NOT one of the six flat fields
-   * `setActiveSession` projects onto `Card` — same reasoning as {@link Session.hookRoutedAt}
-   * above: routing it through the patch would let one session's marker dedup key clobber a
-   * sibling's on any unrelated projection write.
-   */
   lastMarker?: string;
   pendingWork?: {
     description: string;
@@ -608,42 +372,10 @@ export interface Session {
    * @see docs/ARCHITECTURE.md#cleanup-lifecycle
    */
   cleanupDueAt?: number;
-  /**
-   * Non-fatal Done-cleanup failure for THIS session, the per-session home of
-   * {@link Card.cleanupWarning} — which is now a MIRROR of the active session's value only.
-   * Deliberately NOT one of the six flat fields `setActiveSession` projects onto `Card`, same
-   * reasoning as {@link Session.hookRoutedAt}.
-   */
   cleanupWarning?: string;
-  /**
-   * Per-repo uncommitted-work refusal for THIS session, the per-session home of
-   * {@link Card.cleanupBlocked} — which is now a MIRROR of the active session's value only.
-   * Deliberately NOT one of the six flat fields `setActiveSession` projects onto `Card`, same
-   * reasoning as {@link Session.hookRoutedAt}.
-   */
   cleanupBlocked?: { repo: string; count: number }[];
-  /**
-   * Monotonic per-session cleanup-attempt counter, the per-session home of
-   * {@link Card.cleanupAttempt}. Deliberately NOT one of the six flat fields `setActiveSession`
-   * projects onto `Card`, same reasoning as {@link Session.hookRoutedAt}. UNLIKE the other three
-   * cleanup fields, its card mirror is deliberately UNGATED — see {@link Card.cleanupAttempt} for
-   * why.
-   */
   cleanupAttempt?: number;
-  /**
-   * Pull request(s) detected for THIS session's own branch, the per-session home of
-   * {@link Card.prs} — which is now a MIRROR of the active session's value only, written only when
-   * `resolvedId === card.activeSessionId`. Deliberately NOT one of the six flat fields
-   * `setActiveSession` projects onto `Card`, same reasoning as {@link Session.hookRoutedAt}:
-   * routing it through the shared patch would let an unrelated projection write on one session
-   * clobber a sibling's value (`ARTIFACT-01`).
-   */
   prs?: PrInfo[];
-  /**
-   * THIS session's own PR-probe failure category, the per-session home of {@link Card.prsUnknown}.
-   * Deliberately NOT one of the six flat fields `setActiveSession` projects onto `Card`, same
-   * reasoning as {@link Session.hookRoutedAt} (`ARTIFACT-01`).
-   */
   prsUnknown?: ProbeUnknown;
   /**
    * Id of the session THIS one was built on top of. Absent on a session that was not inherited.
@@ -688,13 +420,9 @@ export interface ResumeReplaced {
 }
 
 export interface ClaudeSession {
-  /** The Claude CLI `session_id` from the hook payload. */
   id: string;
-  /** ISO timestamp of the first hook event that named this conversation. */
   createdAt: string;
-  /** ISO timestamp of the latest hook event that named this conversation. */
   lastActiveAt: string;
-  /** ISO timestamp of the resume attempt that found this conversation's file gone. */
   missingAt?: string;
   startedAt?: string;
 }
@@ -709,38 +437,21 @@ export interface ClaudeSession {
  */
 export interface SessionSummary {
   agentLabel?: string;
-  /** Mirrors `Session.id`. */
   id: string;
-  /** 1-indexed position among the card's sessions, sorted by `Session.createdAt` ascending. */
+  /** 1-indexed position among the card's sessions. See docs/adr/session-fields.md. */
   ordinal: number;
-  /** True when `Session.tmuxSession` is absent — this sibling's own terminal is dead. */
   lost: boolean;
-  /** True for the card's active session; computed from `Card.activeSessionId` in the same pick. */
   active: boolean;
   createdAt: string;
   updatedAt: string;
   branch?: string;
-  /** The basename of `Session.workspace.folder`; the full path stays off the wire. */
   workspaceFolder?: string;
   lastMarker?: string;
   terminalMove?: TerminalMove;
-  /** Mirrors `Session.claudeAccountId`; absent for sessions that predate account tagging. */
   claudeAccountId?: string;
   claudeAccountStale?: boolean;
-  /**
-   * Mirrors {@link Session.cleanupBlocked} for THIS session. Absent when this session is not
-   * blocked, the same absent-means-nothing-to-report idiom as `sessionCount`, which stays absent
-   * at N<=1 while `sessionSummaries` is present for every card with a session (LOCAL-39).
-   */
   cleanupBlocked?: { repo: string; count: number }[];
-  /**
-   * Mirrors {@link Session.prs} for THIS session (`ARTIFACT-01`). Absent when this session has no
-   * open PR — same absent-means-nothing-to-report idiom as `cleanupBlocked` above. This is what
-   * makes a non-active session's PRs observable on the wire at all: `Card.prs` only ever mirrors
-   * the active session, so at N>=2 a sibling's own PRs surface exclusively through this array.
-   */
   prs?: PrInfo[];
-  /** Mirrors {@link Session.prsUnknown} for THIS session (`ARTIFACT-01`), same idiom as `prs`. */
   prsUnknown?: ProbeUnknown;
   /**
    * The DISPLAY ordinal of this entry's own parent — the same positional `ordinal` field on this
@@ -762,84 +473,38 @@ export interface SessionSummary {
   transcriptPath?: string;
 }
 
-/**
- * A ttyd (terminal) failure surfaced in the detail panel. Drives the terminal
- * region's error state + Reconnect affordance.
- */
 export interface TerminalError {
-  /** "spawn" = ttyd failed to start / readiness timed out; "died" = process exited while tracked. */
   variant: "spawn" | "died";
-  /** ttyd stderr / diagnostic shown in the panel's mono block. Never contains secrets. */
   stderr?: string;
 }
 
-/**
- * A structured failure from the start saga. Drives the card error heading
- * "Start failed — <step>" and the DetailPanel's full-stderr view.
- */
 export interface StartError {
-  /** The failed saga step name, e.g. "creating worktrees" — drives the card heading. */
   step: string;
-  /** FULL underlying git/tmux stderr (or last-captured pane text); the Card clamps to ~3 lines client-side, the DetailPanel shows all. Never contains secrets. */
   stderr: string;
-  /** Selects the UI-SPEC copy variant for the error. */
   variant?: "config" | "branch-conflict" | "repl-timeout" | "generic";
-  /**
-   * Set when the attempt that failed carried "start another session" intent, so Retry reproduces
-   * that intent instead of silently reattaching to the card's existing (session 1) attempt. A
-   * widening of this ONE existing error channel — not a second error field; no second
-   * `StartError`-typed field exists on `Card` or `Session`.
-   */
+  /** Set when the attempt that failed carried "start another session" intent. See docs/adr/start-intent.md. */
   newSession?: boolean;
 }
 
-/**
- * Session record payload shared by completeStart and attachExistingSession.
- * ttydPort stays absent/null until Phase 3.
- */
 export interface SessionFields {
-  /** Per-ticket workspace folder containing the git worktrees. */
   workspacePath: string;
-  /** Branch name used for the ticket's worktrees. */
   branch: string;
-  /** tmux session name hosting the claude REPL; absent for a stream session. */
   tmuxSession?: string;
-  /** Port of the per-session ttyd instance (Phase 3). */
   ttydPort?: number;
-  /** The Claude account the session launched on; absent means the home login. */
   claudeAccountId?: string;
-  /** True when the user chose the account, so the automatic move never moves the session. */
   accountPinned?: true;
 }
 
-/**
- * Full board state. This exact shape is both the SSE payload and the
- * persisted contents of ~/.dispatch/board.json — but wire copies (SSE frames
- * and REST reads) are redacted at the store's snapshot() chokepoint:
- * `card.hookToken` never leaves the server; only the persisted file carries it.
- */
+/** Full board state. See docs/adr/board-secrets.md. */
 export interface BoardSnapshot {
   cards: Card[];
   boardKey: BoardKey;
   syncedAt: string | null;
-  /** Non-fatal sync problem from the last poll cycle (e.g. truncated pull); null when healthy. */
   syncWarning?: string | null;
-  /**
-   * A network-level poll failure (transport error, not a data/auth error), distinct from
-   * data-age "stale". Non-secret; never carries the Linear key.
-   */
   syncUnreachable?: boolean;
-  /**
-   * Static poll interval (ms) from config, broadcast so the client can compute sync staleness
-   * (`now - syncedAt > 2×pollIntervalMs`). A FLAT field — not a `meta` envelope; `syncedAt`
-   * already carries lastSyncAt. Non-secret; never carries the Linear key.
-   */
   pollIntervalMs?: number;
-  /** Editor availability flags — booleans only, checked once at boot; absolute paths stay backend-only. */
   editors?: { code: boolean; cursor: boolean };
-  /** Registered workspace-folder paths, broadcast so the start modal has a live, fast read. */
   workspaceFolders?: string[];
-  /** Folder used on the last successful start, preselected in the modal; null when none yet. */
   lastUsed?: string | null;
   /**
    * Counts of TOP-LEVEL Done cards (`groupId == null`, matching what `Column` renders), computed
@@ -855,11 +520,7 @@ export interface BoardSnapshot {
   pushoverMissing?: PushoverGap;
 }
 
-/**
- * xterm `ITheme`-compatible named-color set the native terminal client applies. Mirrors
- * `@xterm/xterm`'s `ITheme` shape exactly (not re-exported from the package) so `shared/` stays
- * dependency-free of the xterm package the server never installs.
- */
+/** xterm `ITheme`-compatible named-color set. See docs/adr/terminal-theme.md. */
 export interface TerminalTheme {
   background: string;
   foreground: string;
@@ -885,11 +546,6 @@ export interface TerminalTheme {
   brightWhite: string;
 }
 
-/**
- * The resolved color theme plus the fixed cursor and weight block the native terminal client
- * applies to `Terminal` options, built by `toTerminalTheme`; font family and size come straight
- * from the appearance.
- */
 export interface TerminalThemeResponse {
   theme: TerminalTheme;
   fontWeight: number;
@@ -897,10 +553,6 @@ export interface TerminalThemeResponse {
   cursorBlink: boolean;
 }
 
-/**
- * A git repo surfaced by folder discovery: its absolute path, display name, and
- * detected base branch. The shape the discover/add workspace endpoints return.
- */
 export interface DiscoveredRepo {
   path: string;
   name: string;
@@ -943,10 +595,6 @@ export interface AskRequest {
   history: AskTurn[];
 }
 
-/**
- * A directory entry surfaced by the folder-browser API: absolute path, display
- * name, whether it carries a `.git` marker, and whether its name is a dotfolder.
- */
 export interface DirEntry {
   name: string;
   path: string;
@@ -954,7 +602,6 @@ export interface DirEntry {
   hidden: boolean;
 }
 
-/** The shape GET /api/fs/dirs returns: the resolved current dir, its parent (null at home), and its child dirs. */
 export interface DirListing {
   path: string;
   parent: string | null;
@@ -962,20 +609,15 @@ export interface DirListing {
   readable: boolean;
 }
 
-/**
- * A methodology playbook surfaced by the loader/picker: its display `name` and markdown `body`
- * spliced into the kickoff. Selected by `name`, never a client path.
- */
+/** Selected by `name`, never a client path. See docs/adr/playbook-selection.md. */
 export interface Playbook {
   name: string;
   body: string;
-  /** On-disk filename stem (no `.md`), used ONLY for CRUD addressing — kickoff/picker resolution stays name-keyed. */
   slug?: string;
   when?: string;
   tags?: string[];
 }
 
-/** A playbook file that failed to load, paired with a fixed-vocabulary reason safe to render client-side. */
 export interface InvalidPlaybook {
   name: string;
   reason: string;
@@ -991,22 +633,12 @@ export interface VaultKeySummary {
   usedBy?: string[];
 }
 
-/**
- * Wire shape for `GET /playbooks/picker`: valid playbooks plus malformed ones (with a safe
- * reason) so the StartModal picker can render both, and the currently remembered default so
- * the picker can pre-select it without a second round-trip.
- */
 export interface PlaybookPickerResponse {
   valid: Playbook[];
   invalid: InvalidPlaybook[];
   lastUsed: string | null;
 }
 
-/**
- * Which channel drives card status: `hooks` (hook events only), `pane` (today's pane scraping
- * only), or `auto` (prefer hooks per session, fall back to pane scanning for hook-silent
- * sessions). Boot-static — changing it requires a backend restart.
- */
 export type StatusChannel = "hooks" | "pane" | "auto";
 
 export const CROSS_SESSION_INBOUND_VALUES = [
@@ -1017,15 +649,7 @@ export const CROSS_SESSION_INBOUND_VALUES = [
 export type CrossSessionInbound = (typeof CROSS_SESSION_INBOUND_VALUES)[number];
 export const DEFAULT_CROSS_SESSION_INBOUND: CrossSessionInbound = "accept";
 
-/**
- * Per-binary presence result surfaced by the boot probe and the setup wizard. Shared here
- * so the `/api/setup` route and the web client agree on the shape without either reaching across the
- * server boundary; `hint` is populated only when the binary is absent.
- * @remarks `installable` is true only for the package-manager targets (tmux/ttyd/git) that get the
- * run-on-confirm flow; `claude` is print-only guidance. `command` is the exact human-readable install
- * command (e.g. `brew install ttyd`) — null when the binary is not installable or no package manager
- * was detected, in which case `hint` carries the fallback guidance.
- */
+/** Per-binary presence result. See docs/adr/setup-checks.md. */
 export interface PrerequisiteStatus {
   name: string;
   present: boolean;
@@ -1034,11 +658,6 @@ export interface PrerequisiteStatus {
   command: string | null;
 }
 
-/**
- * The single-source-of-truth preflight snapshot shared by `dispatch doctor`, ordinary boot, and the
- * web setup wizard. Every field is INFORMATIVE: a below-floor Node, missing binary, or
- * unhealthy storage renders a status line but never blocks boot (PRE-01/02/03).
- */
 export interface SetupChecks {
   prerequisites: PrerequisiteStatus[];
   node: PreflightReport["node"];
@@ -1059,12 +678,7 @@ export interface PreflightReport {
 
 export type ConnectionStatus = "connecting" | "connected" | "disconnected";
 
-/**
- * The on-demand Cloudflare Quick Tunnel's status, broadcast on the `tunnel` SSE frame and shared
- * verbatim with the web Remote tab. `code` on the `on` variant is the live in-memory passphrase —
- * runtime-broadcast only, never persisted to disk (matches `remote-auth.ts`'s in-memory-only
- * credential contract).
- */
+/** The on-demand Cloudflare Quick Tunnel's status. See docs/adr/board-secrets.md. */
 export type TunnelState =
   | { status: "off" }
   | { status: "starting" }
@@ -1103,10 +717,6 @@ export type UpdateOutcome = {
     }
 );
 
-/**
- * The single-source-of-truth update-check snapshot shared by `dispatch update`, `dispatch doctor`,
- * the boot-time check loop, and the web update banner.
- */
 export interface UpdateStatus {
   summary?: string | null;
   notesUrl?: string | null;
@@ -1117,7 +727,6 @@ export interface UpdateStatus {
   installMode: "global" | "npx" | "local";
 }
 
-/** Outcome of a `runUpdate()` attempt: the freshly-confirmed on-disk version, or the manual fallback command. */
 export type UpdateRunResult =
   | { ok: true; version: string }
   | { ok: false; command: string };
@@ -1317,7 +926,7 @@ export interface PrDetail {
   merge?: PrMergeInfo;
 }
 
-/** Contents of ~/.dispatch/config.json. */
+/** Contents of ~/.dispatch/config.json. See docs/adr/config-defaults.md. */
 export interface Config {
   linearApiKey: string;
   port?: number;
@@ -1325,7 +934,6 @@ export interface Config {
   repoPaths?: string[];
   baseBranches?: string[];
   workspaceRoot?: string;
-  /** Status-source selection (`hooks | pane | auto`); absent resolves to `auto` at load. */
   statusChannel?: StatusChannel;
   crossSessionInbound?: CrossSessionInbound;
   sources?: {
@@ -1334,35 +942,19 @@ export interface Config {
     meeting?: MeetingSourceConfig;
     calendar?: CalendarSourceConfig;
   };
-  /** On-boot update check; absent or any non-`false` value resolves to on. */
   updateCheck?: boolean;
   updateMode?: UpdateMode;
   linearSyncViaClaude?: boolean;
-  /** The playbook name remembered from the last successful kickoff; absent when never set. */
   lastUsedPlaybook?: string;
-  /**
-   * Whole days a finished card keeps its workspace before automatic cleanup (`LIFE-04`); absent
-   * resolves to {@link DEFAULT_CLEANUP_DELAY_DAYS}. `0` means clean up immediately on Done.
-   */
   cleanupDelayDays?: number;
-  /** Days an archived group survives before the automatic sweep deletes it; absent resolves to {@link DEFAULT_ARCHIVE_RETENTION_DAYS}, `0` means never. */
   archiveRetentionDays?: number;
   chatIdleStopMinutes?: number;
   chatProcessCap?: number;
-  /**
-   * Extra CLI arguments passed to `claude` every time a session starts, resumes, or restarts;
-   * absent resolves to {@link DEFAULT_CLAUDE_ARGS}. An explicit empty string means "no extra
-   * arguments" (Claude's normal permission prompts) rather than falling back to the default.
-   */
+  /** Extra CLI arguments passed to `claude`. See docs/adr/config-defaults.md. */
   claudeArgs?: string;
-  /**
-   * The Claude account new sessions launch on; absent or `default` means the user's own home
-   * login. Added accounts are registry ids under `claude-accounts/`.
-   */
   activeClaudeAccountId?: string;
   claudeAccounts?: Partial<ClaudeAccountsSettings>;
   usageThresholds?: UsageThresholds;
-  /** Terminal appearance chosen in Settings; absent or invalid resolves to the shipped default. */
   terminal?: TerminalAppearance;
   profile?: UserProfile;
   onboardingDone?: boolean;
@@ -1581,26 +1173,15 @@ export interface ChainStateFile {
   loginExpiryNotified: Record<string, string>;
 }
 
-/**
- * The runtime-mutable filter selection for a source. An empty array (or `currentCycle: false`) means
- * the dimension is UNCONSTRAINED — the query-builder omits it entirely rather than sending a
- * match-nothing `in: []`. The default (all empty) reproduces the assigned-to-me / unstarted pull
- * byte-for-byte (FILT-05).
- */
+/** The filter selection for a source. See docs/adr/source-filters.md. */
 export interface SourceFilters {
   assignees: string[];
   projects: string[];
   teams: string[];
   currentCycle: boolean;
-  /** Widens the pull to started (in addition to unstarted) tickets; defaults false to preserve today's unstarted-only scope. */
   includeActive: boolean;
 }
 
-/**
- * The assigned-to-me default injected when a config carries no `filters` block. Every dimension is
- * empty so the builder emits today's exact `viewer.assignedIssues` / `state.type=unstarted` query
- * (FILT-05); consumed by the config loader and the registry live-filters accessor.
- */
 export const DEFAULT_FILTERS: SourceFilters = {
   assignees: [],
   projects: [],
@@ -1609,20 +1190,12 @@ export const DEFAULT_FILTERS: SourceFilters = {
   includeActive: false,
 };
 
-/** Resolved deferred-cleanup delay (days) when `config.cleanupDelayDays` is absent (`LIFE-02`). */
 export const DEFAULT_CLEANUP_DELAY_DAYS = 7;
 
-/** Days an archived group survives before the automatic sweep deletes it (LOCAL-17); 0 means never. */
 export const DEFAULT_ARCHIVE_RETENTION_DAYS = 30;
 
-/** Upper bound for `archiveRetentionDays`, shared by the boot reader, the write route and the settings input. */
 export const ARCHIVE_RETENTION_MAX_DAYS = 365;
 
-/**
- * Resolved `claude` launch arguments when `config.claudeArgs` is absent — the flag Dispatch has
- * always launched with, so an un-migrated config keeps today's exact behavior. Settings ▸ Models
- * lets a user change or clear it (an explicit empty string means no extra arguments).
- */
 export const DEFAULT_CLAUDE_ARGS = "--dangerously-skip-permissions";
 
 export const MAX_ATTACHMENTS = 10;
@@ -1636,32 +1209,17 @@ export const ATTACHMENT_MIME_TYPES = [
   "image/webp",
 ] as const;
 
-/**
- * A filter dimension a source can constrain on. `cycle` is a boolean toggle (no option list); the
- * rest are multi-select id lists. Shared so the settings UI renders only what a source declares in
- * its capability descriptor (SRC-06) without reaching across the server boundary for the type.
- */
 export type FilterDimension = "assignees" | "projects" | "teams" | "cycle";
 
-/** One selectable option for a multi-select dimension: the upstream id plus its human label. */
 export interface FilterOption {
   id: string;
   label: string;
 }
 
-/**
- * A source's static filter surface — the dimensions it supports. The settings UI iterates this to
- * decide which controls to render, so a source never advertises a dimension it cannot query.
- */
 export interface FilterCapabilities {
   dimensions: FilterDimension[];
 }
 
-/**
- * The subset of a source-issue the poller maps onto a card. `description` is nullable (issues can
- * have none); `priority` is the raw Linear integer (RESEARCH assumption A2: 1 urgent .. 4 low,
- * 0 none — verify on first real pull); `updatedAt` is an ISO string used as the To Do tiebreaker.
- */
 export interface SourceIssue {
   id: string;
   identifier: string;
@@ -1670,9 +1228,7 @@ export interface SourceIssue {
   description: string | null;
   priority: number;
   updatedAt: string;
-  /** Linear project { id, name }; null when the issue has no project. */
   project: { id: string; name: string } | null;
-  /** Linear workflow state with its id and Linear's own color; null when the issue has no state. */
   state: LinearState | null;
   team?: LinearTeam;
   cycle?: number;
@@ -1744,26 +1300,16 @@ export interface LinearAssignee {
   name: string;
 }
 
-/** Result of reconciling a Linear poll against the current board. */
 export interface ReconcileResult {
-  /** Cards to create or update in place. */
   upserts: Card[];
-  /** Card ids to remove (issue gone while still in To Do). */
   removeIds: string[];
-  /** Card ids to flag goneFromLinear (issue gone, card past To Do). */
   goneIds: string[];
-  /** Card ids to CLEAR goneFromLinear on (issue reappeared while the card was past To Do). */
   reappearedIds: string[];
 }
 
-/** Where Unwind sends a group's members: To Do by default, or straight out to the Inbox. */
 export type UnwindDestination = "todo" | "inbox";
 
-/**
- * One archived group, the durable record Unwind writes and Restore reads back (LOCAL-17).
- * `card` is the group card exactly as it left the board, every session already marked lost, so
- * Restore re-inserts it whole and the existing Resume affordance brings Claude back.
- */
+/** One archived group. See docs/adr/group-restore.md. */
 export interface ArchivedGroup {
   id: string;
   identifier: string;
@@ -1776,7 +1322,6 @@ export interface ArchivedGroup {
   boardKey?: BoardKey;
 }
 
-/** The wire shape of an archived group: no card snapshot, no session records, no secrets. */
 export interface ArchivedGroupSummary {
   id: string;
   identifier: string;
