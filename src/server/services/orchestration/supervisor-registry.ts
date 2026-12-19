@@ -22,7 +22,7 @@ import {
   permissionDialog,
   type DetectMemory,
   type Detection,
-} from "../domain/supervisor-state.js";
+} from "../../modules/providers/index.js";
 import { promiseCompletes } from "../domain/loop-completion.js";
 import {
   holdsNeedsInput,

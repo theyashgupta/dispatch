@@ -20,7 +20,7 @@ import { accountEnvLine } from "../domain/claude-launch.js";
 import {
   backgroundExitMenu,
   permissionDialog,
-} from "../domain/supervisor-state.js";
+} from "../../modules/providers/index.js";
 import {
   DEFAULT_PROVIDER_ID,
   getProvider,

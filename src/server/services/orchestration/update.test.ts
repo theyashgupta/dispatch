@@ -365,7 +365,7 @@ void test("stored conversations from previous releases", async (t) => {
     async () => {
       const { questionOpen } = await import("../../modules/questions/index.js");
       const { detectState, initialMemory } =
-        await import("../domain/supervisor-state.js");
+        await import("../../modules/providers/index.js");
       const questionHeld = questionOpen("s-18");
       assert.equal(questionHeld, false);
       const pane = fs.readFileSync(

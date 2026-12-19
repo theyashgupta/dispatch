@@ -1,5 +1,8 @@
-import { idleAfterClear } from "../../test-support/idle-after-clear.js";
-import { declineKeys, readMenu } from "./supervisor-plan.js";
+import { idleAfterClear } from "../../../test-support/idle-after-clear.js";
+import {
+  declineKeys,
+  readMenu,
+} from "../../../services/domain/supervisor-plan.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -16,10 +19,10 @@ import {
   paneDialog,
   permissionDialog,
   unsentBoxText,
-} from "./supervisor-state.js";
-import type { SupervisorState } from "../../../shared/types.js";
+} from "./claude-supervisor-state.js";
+import type { SupervisorState } from "../../../../shared/types.js";
 
-const PANES = new URL("../../test-support/fixtures/panes/", import.meta.url);
+const PANES = new URL("../../../test-support/fixtures/panes/", import.meta.url);
 const MINUTE = 60_000;
 
 function pane(name: string): string {

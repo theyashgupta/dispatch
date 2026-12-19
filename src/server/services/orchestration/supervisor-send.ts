@@ -2,12 +2,7 @@ import { withTurnAdmission } from "../../modules/updates/index.js";
 import fsp from "node:fs/promises";
 import path from "node:path";
 import type { Card, Session } from "../../../shared/types.js";
-import {
-  capturePane,
-  hasSession,
-  sendKeys,
-  sendLiteral,
-} from "../../shared/tmux/index.js";
+import { hasSession } from "../../shared/tmux/index.js";
 import { sleep } from "../../shared/exec/index.js";
 import {
   parseTranscriptEntry,
@@ -17,12 +12,6 @@ import {
 } from "../../modules/providers/index.js";
 import { inputLineAt } from "../domain/limit-surface.js";
 import { permissionHeld, questionOpen } from "../../modules/questions/index.js";
-import {
-  inputBoxText,
-  paneBusy,
-  paneReady,
-  permissionDialog,
-} from "../domain/supervisor-state.js";
 import {
   record,
   rootOf,
@@ -65,28 +54,9 @@ const POINTER_OVER = 500;
 const HEAD_BYTES = 64 * 1024;
 const MATCH_CHARS = 80;
 const ECHO_CHARS = 40;
-const CONTROL = /\p{Cc}+/gu;
 
 const normalize = (text: string) => text.replace(/\s+/g, " ").trim();
 const compact = (text: string) => text.replace(/\s+/g, "");
-
-/** A relaunch clears the screen before drawing the prompt. Only the readiness poll can wait through blank rows. */
-export async function captureForInput(
-  target: string,
-  phase: "poll" | "key" = "key",
-): Promise<
-  { pane: string } | { reason: "permission dialog" | "capture failed" }
-> {
-  const pane = await capturePane(target).catch(() => null);
-  if (!pane || (phase === "key" && !pane.trim()))
-    return { reason: "capture failed" };
-  return permissionDialog(pane) ? { reason: "permission dialog" } : { pane };
-}
-
-/** The line `sendConfirmed` types for a text: control characters become a space, then trimmed. */
-export function typedLine(text: string): string {
-  return text.replace(CONTROL, " ").trim();
-}
 
 /** Poll a check until it holds or the time is up; resolves whether it held. */
 export async function waitFor(
@@ -172,6 +142,7 @@ async function deliverLine(
   timing: SendTiming,
   transcriptOf: () => Promise<string | null>,
 ): Promise<SendOutcome> {
+  const terminal = getProvider(DEFAULT_PROVIDER_ID).pane;
   const name = session.tmuxSession;
   const target = `=${name}:`;
   const requestOpen = () =>
@@ -205,19 +176,19 @@ async function deliverLine(
     phase: "poll" | "key" = "key",
     typed = "",
   ): Promise<SendReason | undefined> => {
-    const capture = await captureForInput(target, phase);
+    const capture = await terminal.captureForInput(target, phase);
     if ("reason" in capture) return capture.reason;
     if (requestOpen()) return "question open";
     if (heldForMove()) return "dialog opened";
     const { pane } = capture;
-    if (paneReady(pane, typed)) return undefined;
+    if (terminal.paneReady(pane, typed)) return undefined;
     if (kind !== "user_input" || typed !== "") return "not ready";
     const lines = pane.split("\n");
     if (!lines[inputLineAt(lines)]?.startsWith("❯")) return "not ready";
-    const draft = inputBoxText(pane);
-    if (!draft || !paneReady(pane, draft)) return "not ready";
+    const draft = terminal.inputBoxText(pane);
+    if (!draft || !terminal.paneReady(pane, draft)) return "not ready";
     if (turnStopped(card.id, session.id)) {
-      if (paneBusy(pane)) return "not ready";
+      if (terminal.paneBusy(pane)) return "not ready";
       if (phase === "poll") stoppedDraft ??= draft;
       if (draft === stoppedDraft) return undefined;
     }
@@ -237,17 +208,19 @@ async function deliverLine(
   const pointer = text.length > POINTER_OVER;
   const root = rootOf(card, session);
   if (pointer && root === "") return report("no session root", text);
-  const line = typedLine(pointer ? await pointerLine(root, text, kind) : text);
+  const line = terminal.typedLine(
+    pointer ? await pointerLine(root, text, kind) : text,
+  );
   const needle = pointer
     ? normalize(line)
     : normalize(line).slice(0, MATCH_CHARS);
   const head = compact(line).slice(0, ECHO_CHARS);
   const held = async () => {
-    const capture = await capturePane(target).catch(() => "");
+    const capture = await terminal.capturePane(target).catch(() => "");
     return (
-      paneReady(capture, line) &&
+      terminal.paneReady(capture, line) &&
       head !== "" &&
-      compact(inputBoxText(capture)).includes(head)
+      compact(terminal.inputBoxText(capture)).includes(head)
     );
   };
   const matches = (text: string) => normalize(text).includes(needle);
@@ -309,16 +282,16 @@ async function deliverLine(
   };
   const enterIfReady = async () => {
     if (await beforeKey("key", line)) return false;
-    await sendKeys(target, ["Enter"]);
+    await terminal.sendKeys(target, ["Enter"]);
     return true;
   };
   const beforeClear = await beforeKey();
   if (beforeClear) return report(beforeClear, line);
   clearTurnStopped(card.id, session.id);
-  await sendKeys(target, ["C-u"]);
+  await terminal.sendKeys(target, ["C-u"]);
   const beforeText = await beforeKey();
   if (beforeText) return report(beforeText, line);
-  await sendLiteral(target, line);
+  await terminal.sendLiteral(target, line);
   await sleep(timing.settleMs);
   if (!(await enterIfReady())) return report("dialog opened", line);
 

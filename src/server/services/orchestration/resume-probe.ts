@@ -11,7 +11,7 @@ import {
 } from "../../shared/tmux/index.js";
 import { questionOpen } from "../../modules/questions/index.js";
 import { boardRepository as store } from "../../store/board-repository.js";
-import { paneBusy, paneDialog } from "../domain/supervisor-state.js";
+import { paneBusy, paneDialog } from "../../modules/providers/index.js";
 import { withCardLock } from "./card-lock.js";
 import { endJob } from "./end-job.js";
 import { activeSession } from "./pause-card.js";

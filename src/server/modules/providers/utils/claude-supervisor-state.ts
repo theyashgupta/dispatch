@@ -1,17 +1,20 @@
-import { STALE_MINUTES } from "../../../shared/orchestrator-limits.js";
+import { STALE_MINUTES } from "../../../../shared/orchestrator-limits.js";
 import type {
   Card,
   LoopProgress,
   SupervisorState,
-} from "../../../shared/types.js";
+} from "../../../../shared/types.js";
 import {
   AUTO_CONTINUE,
   inputLineAt,
   PROMPT_HINT,
   parseLimitSurface,
   type LimitSurface,
-} from "./limit-surface.js";
-import { DONE_MARKER, isPromiseLine } from "./loop-completion.js";
+} from "../../../services/domain/limit-surface.js";
+import {
+  DONE_MARKER,
+  isPromiseLine,
+} from "../../../services/domain/loop-completion.js";
 
 export type PromptKind = "dangerous_delete" | "peer_message" | "other";
 

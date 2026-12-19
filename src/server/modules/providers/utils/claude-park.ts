@@ -4,7 +4,7 @@ import {
   paneBusy,
   paneDialog,
   permissionDialog,
-} from "../../../services/domain/supervisor-state.js";
+} from "./claude-supervisor-state.js";
 
 /**
  * Match any known REPL-ready footer, which the trust dialog never renders.

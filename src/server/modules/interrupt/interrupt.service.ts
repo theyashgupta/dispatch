@@ -2,7 +2,7 @@ import { hash } from "node:crypto";
 import type { InterruptResult } from "../../../shared/stream-session.js";
 import type { Card, Session } from "../../../shared/types.js";
 import { capturePane, sendKeys } from "../../shared/tmux/index.js";
-import { permissionDialog } from "../../services/domain/supervisor-state.js";
+import { permissionDialog } from "../providers/index.js";
 import { closePermissionWait, settleCard } from "../card-status/index.js";
 import { dropQuestions } from "../questions/index.js";
 import {

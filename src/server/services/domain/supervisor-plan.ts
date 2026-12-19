@@ -2,7 +2,7 @@ import type {
   SupervisorState,
   SupervisorStateReason,
 } from "../../../shared/types.js";
-import type { Detection, PromptKind } from "./supervisor-state.js";
+import type { Detection, PromptKind } from "../../modules/providers/index.js";
 
 export type ContinueDuty = "restart" | "api_error" | "sleep_cut";
 

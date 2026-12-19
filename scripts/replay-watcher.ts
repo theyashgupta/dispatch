@@ -49,7 +49,7 @@ import {
   type ScanInput,
   type SessionState,
 } from "../src/server/adapters/markers/scan-decision.js";
-import { isRecapOverlay } from "../src/server/adapters/markers/pane-view.js";
+import { isRecapOverlay } from "../src/server/modules/providers/index.js";
 
 const FIXTURE_DIR = join(
   dirname(fileURLToPath(import.meta.url)),

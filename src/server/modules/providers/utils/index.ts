@@ -1,4 +1,26 @@
 export {
+  type PromptKind,
+  type DetectMemory,
+  type DetectInput,
+  type Detection,
+  RULE_LINE,
+  MODE_ROW,
+  promptIsInputRow,
+  paneReady,
+  inputBoxText,
+  unsentBoxText,
+  TRUST_DIALOG,
+  paneDialog,
+  paneTrustDialog,
+  backgroundExitMenu,
+  permissionDialog,
+  limitSurfaceOf,
+  paneBusy,
+  initialMemory,
+  detectState,
+} from "./claude-supervisor-state.js";
+export { captureForInput, typedLine } from "./claude-pane-input.js";
+export {
   ingestClaudeHook,
   type ClaudeHookBody,
 } from "./claude-hook-payload.js";

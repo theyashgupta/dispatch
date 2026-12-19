@@ -2771,7 +2771,7 @@ phase's own plan summaries mis-generalized as "never use `=` for `send-keys`/`ca
 the supervisor types into a running Claude session goes through
 `services/orchestration/supervisor-send.ts#sendConfirmed`. The one exception is the fixed
 `/clear` of the handoff, which writes no transcript entry to confirm; it is typed only after the
-same ready check. The ready check (`supervisor-state.ts#paneReady`) waits up to 60 s for the input
+same ready check. The ready check (`modules/providers/utils/claude-supervisor-state.ts#paneReady`) waits up to 60 s for the input
 box with no `warming up` row and no dialog or menu open under it, because a key typed into a
 dialog would pick a row, and with the prompt line as the input box row, so a box left in bash
 mode does not run the line. The send replaces control characters in the line with spaces, sends
@@ -5579,7 +5579,7 @@ A single PRD loop with a closed engine and no phase headings reads as built and 
 PRD shows phases, the phases decide.
 
 **Session meters.** On each pane capture, on every status channel, the marker watcher parses the
-two status line rows that `~/.claude/statusline.sh` draws (`status-line.ts`). When the meters of a
+two status line rows that `~/.claude/statusline.sh` draws (`shared/tmux/status-line.ts`). When the meters of a
 session change, `setSessionMetersIfSession` writes `contextPercent`, `model`, `cost`, `usage` and
 `metersAt` (the time of the last change) on that session record. `redactCard` copies the active session meters onto the wire
 card and into `sessionSummaries`. A status line of another format gives no meters.
@@ -5615,7 +5615,8 @@ replaced by ->`.
 supervisor uses that capture and adds no second capture loop. The registry
 (`supervisor-registry.ts`) keeps one watcher per tmux session name.
 
-**States.** `supervisor-state.ts` (pure) reads the pane, the transcript tail and the loop
+**States.** The terminal adapter exposes pane readers and tmux input through `getProvider(DEFAULT_PROVIDER_ID).pane`.
+The pure detector in `modules/providers/utils/claude-supervisor-state.ts` reads the pane, the transcript tail and the loop
 progress and gives one of 14 states: `working`, `idle`, `needs_input`, `permission_prompt`,
 `handoff_ready`, `roadmap_complete`, `usage_limit_dialog`, `usage_limit_wait`, `api_error`,
 `stale`, `lost`, `shell_prompt`, `paused` and `frozen`. A dialog state needs two captures that agree, and `idle`
@@ -5808,7 +5809,7 @@ a loop that stopped on `budget` or `usage_stop`. The route refuses the four keyl
 `session-state-refused`. A per card in-memory lock answers 409 `session-busy` for a second send on
 a card. A text whose typed line starts with `!`, `/`, `#`, `&` or `@`, or is empty, answers 400
 `invalid-text`, because Claude Code reads those as input modes. The typed line comes from
-`typedLine` in `supervisor-send.ts`, the same helper that `sendConfirmed` types with, so a leading
+`typedLine` in `modules/providers/utils/claude-pane-input.ts`, the same helper that `sendConfirmed` types with, so a leading
 control character cannot hide the mode key. `sendLiteral` passes the end of options separator
 before the text and puts a backslash before a trailing semicolon. The ready check refuses a pane
 whose input box row is not the prompt line, such as a box left in bash, memory or background mode.

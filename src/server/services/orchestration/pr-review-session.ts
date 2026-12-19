@@ -101,13 +101,8 @@ import {
   worktreeRegistered,
   worktreeRemove,
 } from "../../shared/git/index.js";
-import {
-  capturePane,
-  hasSession,
-  sendKeys,
-  parseStatusLine,
-} from "../../shared/tmux/index.js";
-import { permissionDialog } from "../domain/supervisor-state.js";
+import { capturePane, hasSession, sendKeys } from "../../shared/tmux/index.js";
+import { permissionDialog } from "../../modules/providers/index.js";
 import { killTtyd } from "../../adapters/ttyd.js";
 import { resolveBinaryPath } from "../../shared/binary/index.js";
 import { parseClaudeArgs } from "../domain/claude-args.js";
@@ -715,7 +710,9 @@ async function once<T>(
 async function paneCost(tmuxSession: string): Promise<number | null> {
   const pane = await prReviewTools.capturePane(tmuxSession).catch(() => "");
   if (permissionDialog(pane)) return null;
-  return parseStatusLine(pane)?.cost ?? null;
+  return (
+    getProvider(DEFAULT_PROVIDER_ID).pane.parseStatusLine(pane)?.cost ?? null
+  );
 }
 
 /** The stream session id and transcript key of a review. */

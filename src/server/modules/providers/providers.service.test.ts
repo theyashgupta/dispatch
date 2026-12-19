@@ -1,3 +1,17 @@
+import {
+  isRecapOverlay,
+  stripVolatile,
+  agentOutputView,
+  firstCharClass,
+  diffFingerprint,
+} from "../../adapters/markers/pane-view.js";
+import {
+  statusModel,
+  parseStatusLine,
+  capturePane,
+  sendKeys,
+  sendLiteral,
+} from "../../shared/tmux/index.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { settingsModelOptions } from "../../../shared/session-model.js";
@@ -8,6 +22,20 @@ import {
 import { isolateEnv } from "../../test-support/fixtures.js";
 import { DEFAULT_PROVIDER_ID, getProvider } from "./providers.service.js";
 import {
+  promptIsInputRow,
+  paneReady,
+  inputBoxText,
+  unsentBoxText,
+  paneDialog,
+  paneTrustDialog,
+  backgroundExitMenu,
+  permissionDialog,
+  limitSurfaceOf,
+  paneBusy,
+  initialMemory,
+  detectState,
+  captureForInput,
+  typedLine,
   ingestClaudeHook,
   isTranscriptPath,
   isInsideRoot,
@@ -49,6 +77,32 @@ void test("Claude uses one adapter with exclusive runtime access", () => {
     spawnStream: spawnClaudeStream,
     prepareAccount: prepareAccountDir,
     ingestHook: ingestClaudeHook,
+    pane: {
+      promptIsInputRow,
+      paneReady,
+      inputBoxText,
+      unsentBoxText,
+      paneDialog,
+      paneTrustDialog,
+      backgroundExitMenu,
+      permissionDialog,
+      limitSurfaceOf,
+      paneBusy,
+      initialMemory,
+      detectState,
+      statusModel,
+      parseStatusLine,
+      isRecapOverlay,
+      stripVolatile,
+      agentOutputView,
+      firstCharClass,
+      diffFingerprint,
+      captureForInput,
+      typedLine,
+      capturePane,
+      sendKeys,
+      sendLiteral,
+    },
     history: {
       isPath: isTranscriptPath,
       isInsideRoot,

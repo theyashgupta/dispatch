@@ -223,8 +223,6 @@ src/server/services/domain/ship-checks.test.ts
 src/server/services/domain/ship-checks.ts
 src/server/services/domain/supervisor-plan.test.ts
 src/server/services/domain/supervisor-plan.ts
-src/server/services/domain/supervisor-state.test.ts
-src/server/services/domain/supervisor-state.ts
 src/server/services/domain/turn-usage.test.ts
 src/server/services/domain/turn-usage.ts
 src/server/services/domain/usage-poll-plan.test.ts

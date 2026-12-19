@@ -16,7 +16,7 @@ const { RESUME_PROBE_LINE } = await import("../../../shared/dispatch-lines.js");
 const { paneAtPrompt, paneTerminal, paneTtyCooked } =
   await import("../../shared/tmux/index.js");
 const { actionTools, runActions } = await import("./supervisor-actions.js");
-const { paneReady } = await import("../domain/supervisor-state.js");
+const { paneReady } = await import("../../modules/providers/index.js");
 const { setupSupervisedBoard, startSupervised, stopSupervisedTmux } =
   await import("../../test-support/supervised-session.js");
 const available =

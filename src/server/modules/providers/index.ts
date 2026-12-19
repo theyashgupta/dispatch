@@ -1,3 +1,36 @@
+import { DEFAULT_PROVIDER_ID, getProvider } from "./providers.service.js";
+export const {
+  promptIsInputRow,
+  paneReady,
+  inputBoxText,
+  unsentBoxText,
+  paneDialog,
+  paneTrustDialog,
+  backgroundExitMenu,
+  permissionDialog,
+  limitSurfaceOf,
+  paneBusy,
+  initialMemory,
+  detectState,
+  statusModel,
+  parseStatusLine,
+  isRecapOverlay,
+  stripVolatile,
+  agentOutputView,
+  firstCharClass,
+  diffFingerprint,
+  captureForInput,
+  typedLine,
+} = getProvider(DEFAULT_PROVIDER_ID).pane;
+export {
+  type PromptKind,
+  type DetectMemory,
+  type DetectInput,
+  type Detection,
+  RULE_LINE,
+  MODE_ROW,
+  TRUST_DIALOG,
+} from "./utils/index.js";
 export { chatCommands, clearedFrom } from "./utils/index.js";
 export {
   permissionCall,
@@ -30,7 +63,7 @@ export type {
   ProviderHistory,
   ProviderHookPayload,
 } from "./types/index.js";
-export { DEFAULT_PROVIDER_ID, getProvider } from "./providers.service.js";
+export { DEFAULT_PROVIDER_ID, getProvider };
 export {
   accountDefaultModelArgs,
   groupLaunchArgs,

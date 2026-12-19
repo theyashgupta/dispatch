@@ -1,5 +1,5 @@
 import { idleAfterClear } from "../../test-support/idle-after-clear.js";
-import { detectState, initialMemory } from "./supervisor-state.js";
+import { detectState, initialMemory } from "../../modules/providers/index.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {

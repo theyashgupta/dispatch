@@ -29,7 +29,7 @@ import {
   type SupervisorAction,
 } from "../domain/supervisor-plan.js";
 import { isPrdModel } from "../domain/prd-progress.js";
-import { unsentBoxText } from "../domain/supervisor-state.js";
+import { unsentBoxText } from "../../modules/providers/index.js";
 import { sessionTranscriptPath } from "./supervisor-transcript.js";
 import { withCardLock } from "./card-lock.js";
 import { endJob, type EndJobTools } from "./end-job.js";
