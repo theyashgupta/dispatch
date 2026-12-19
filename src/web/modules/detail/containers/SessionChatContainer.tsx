@@ -124,8 +124,8 @@ export function SessionChatContainer({
 
   return (
     <SessionChat
-      agentLabel={cardAgentLabel(card)}
       {...chat}
+      agentLabel={cardAgentLabel(card)}
       composer={
         chat.composer.enabled
           ? {
