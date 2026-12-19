@@ -7,7 +7,6 @@ import type {
   TrackedRefresh,
 } from "../../shared/types.js";
 
-/** Build a fresh Inbox card for a newly-seen source issue, stamped with its origin source. */
 function newInboxCard(
   issue: SourceIssue,
   sourceId: string,
@@ -24,7 +23,6 @@ function newInboxCard(
   };
 }
 
-/** The fields a poll copies from an issue onto a card in To Do or Inbox, or a grouped card. */
 function issueFields(issue: SourceIssue) {
   return {
     identifier: issue.identifier,
@@ -38,7 +36,6 @@ function issueFields(issue: SourceIssue) {
   };
 }
 
-/** The Linear-owned display fields a poll may refresh on a card in any column. */
 function displayFields(
   issue: SourceIssue,
 ): Pick<Card, "linearState" | "team" | "cycle" | "assignee" | "comments"> {
@@ -56,7 +53,6 @@ const PENDING_TTL_MS = 300_000;
 type HeldDisplay = ReturnType<typeof displayFields> &
   Pick<Card, "pendingState">;
 
-/** Whether a card holds a pushed Linear state younger than five minutes. */
 export function hasFreshPending(card: Card, now: number): boolean {
   return (
     card.pendingState != null &&
@@ -64,12 +60,7 @@ export function hasFreshPending(card: Card, now: number): boolean {
   );
 }
 
-/**
- * The display fields a poll writes, holding a fresh pushed state until Linear reports it.
- *
- * @remarks A fresh pending state keeps the chip against a different incoming state; the matching
- * state or an expired hold clears it and the incoming state applies.
- */
+/** The display fields a poll writes. See docs/adr/card-sync.md. */
 function heldDisplay(card: Card, issue: SourceIssue, now: number): HeldDisplay {
   const fields = displayFields(issue);
   const pending = card.pendingState;
@@ -99,21 +90,15 @@ function displayFieldsChanged(card: Card, next: HeldDisplay): boolean {
   return pick(card) !== pick({ ...card, ...next });
 }
 
-/** Whether a card sits past To Do and Inbox, where a poll refreshes only its display fields. */
 export function isPastTodo(card: Card): boolean {
   return card.column !== "todo" && card.column !== "inbox";
 }
 
-/**
- * Whether a card began as a local card and adopted a Linear issue on Sync to Linear.
- *
- * @remarks Its issue may sit outside the board filter, so absence from the pull never removes it.
- */
+/** Whether a card adopted a Linear issue. See docs/adr/card-sync.md. */
 export function isAdopted(card: Card): boolean {
   return card.id !== card.issueId;
 }
 
-/** CR-01 predicate: a start saga is in flight for the card, or it already carries provisioning/session state from one. Exported so `adoptLinearIdentity`'s poll-race dedup applies the SAME removal guard reconcile does. */
 export function isStartingCard(
   card: Card,
   inFlightStartIds: ReadonlySet<string>,

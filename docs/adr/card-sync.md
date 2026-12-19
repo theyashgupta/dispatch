@@ -9,6 +9,24 @@ A missing issue can have work in progress.
 
 ## Decision
 
+Reconcile all boards of one source inside the queue so a poll cannot undo a move.
+Skip collisions across sources on card IDs and terminal names.
+Only a complete snapshot can show that a card disappeared.
+For cards past To Do, require a missing result from an explicit request by ID.
+Request old Done cards last when the limit applies.
+Keep absent adopted cards because the board filter can exclude them.
+Hold a pushed state until the poll confirms it or the hold expires.
+Log a refresh only when the source fields change.
+
+Screen adopted text for markers at the route because the store cannot import services.
+Keep the local card ID on adoption.
+A poll can create a duplicate before adoption finishes.
+Check ownership again in the queue and release the duplicate's token before removal.
+Refuse adoption if another local card already adopted the issue.
+Keep the duplicate and refuse adoption if it belongs to a group or has passed To Do and Inbox.
+Apply the same rule during start and when the duplicate has session data.
+Removal could break a group or orphan a session.
+
 Accept the source ID from reconciliation.
 Treat an absent source as Linear.
 Use the issue ID for updates.
@@ -16,6 +34,10 @@ Fill missing links, projects and workflow states on the next poll.
 Send the workflow state without redaction.
 Remove missing issues in To Do.
 Flag cards past To Do and clear the flag on return.
+Check and acquire the guard for one card without an intervening wait.
+Let the server own the timeout.
+A disconnect after issue creation must not interrupt adoption.
+Remove the hook token from the response.
 
 ## Consequences
 
@@ -26,4 +48,7 @@ Reset `syncing` on restart so an interrupted sync cannot disable the button.
 Keep a service error until retry succeeds.
 Never use raw Claude output for this error.
 
-Code: `src/shared/types.ts` (`Card.source`, `Card.issueId`, `Card.syncing`, `Card.syncError`, `SourceIssue`, `ReconcileResult`).
+Code: `src/shared/types.ts` (`Card.source`, `Card.issueId`, `Card.syncing`, `Card.syncError`, `SourceIssue`, `ReconcileResult`),
+`src/server/store/board.store.ts` (`syncedFieldsChanged`, `trackedIssueIds`, `adoptLinearIdentity`, `applyIssues`),
+`src/server/store/mapping.ts` (`heldDisplay`, `isAdopted`),
+`src/server/routes/cards.route.ts` (`syncLinearHandler`).

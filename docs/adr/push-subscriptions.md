@@ -17,4 +17,5 @@ Use the single synchronous database handle for eviction and insertion.
 No statement can run between those operations.
 Subscription operations can run outside the persistence queue because they share no rows with card, metadata or event writes.
 
-Code: `src/server/store/board-db.ts` (`addPushSubscription`, `removePushSubscription`, `listPushSubscriptions`).
+Code: `src/server/store/board-db.ts` (`addPushSubscription`, `removePushSubscription`, `listPushSubscriptions`),
+`src/server/store/board.store.ts` (`addPushSubscription`, `removePushSubscription`, `listPushSubscriptions`).

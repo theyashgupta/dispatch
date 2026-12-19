@@ -8,6 +8,10 @@ A retry can attach to an existing session or lose the playbook if the original i
 
 ## Decision
 
+Save workspace paths and directions before the start.
+Retry needs the same inputs even if the registry changes.
+Keep card contents and diagnostic output out of logs.
+
 Save the playbook name and input once launch is certain.
 Reuse extra directions on retry.
 Keep the request for another session in `StartError`.
@@ -21,4 +25,5 @@ A failed start leaves the card in To Do.
 Retry can start another session.
 Retry and a bare restart can use the original playbook.
 
-Code: `src/shared/types.ts` (`Card.startIntent`, `StartError.newSession`, `SessionFields`).
+Code: `src/shared/types.ts` (`Card.startIntent`, `StartError.newSession`, `SessionFields`),
+`src/server/store/board.store.ts` (`setExtraDirection`, `setStartIntent`, `setCardWorkspace`, `setStartError`).

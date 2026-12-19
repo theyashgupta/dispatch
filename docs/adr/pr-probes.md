@@ -32,6 +32,20 @@ Increase the retry delay only when no repository answers and a probe fails.
 Keep previous results for skipped repositories.
 Keep fresh results even when another probe fails.
 Clear session counters when no sessions remain.
+Include closed and merged requests.
+Limit history on reused branches.
+Clear the badge on a successful empty result.
+Keep the last result on a failed lookup.
+Log each failure category once.
+A missing folder and a missing executable can both cause ENOENT.
+Check the folder after a spawn failure.
+GitHub gives the same reply for missing and inaccessible repositories.
+Reserve authentication errors for HTTP 401 or a login instruction.
+Report throttling separately.
+Treat a null rollup as no checks because a head commit can disappear.
+Read status and conclusion for check runs and state for legacy checks.
+Accept only known passing values.
+Give failures priority over pending checks.
 
 ## Consequences
 
@@ -47,4 +61,5 @@ A skip alone cannot trigger a delay or count as a failure.
 
 Code: `src/shared/types.ts` (`PrInfo`, `ProbeFailureCategory`, `ProbeUnknown.checkedAt`, `Card.prs`, `Card.prsUnknown`, `Session.prs`, `Session.prsUnknown`, `SessionSummary.prs`),
 `src/server/adapters/artifact-detect.ts` (`probedSessions`, `repoDisplayNames`, `detectCardArtifacts`, `runArtifactDetection`) and
-`src/server/adapters/gh-reliability.ts` (`tripBreakerIfRateLimited`, `probePrsForBranch`).
+`src/server/adapters/gh-reliability.ts` (`tripBreakerIfRateLimited`, `probePrsForBranch`),
+`src/server/shared/git/gh.ts` (`rollupOf`, `listPrsForBranch`).
