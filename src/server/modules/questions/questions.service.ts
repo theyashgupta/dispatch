@@ -4,16 +4,17 @@ import type {
 } from "../../../shared/stream-session.js";
 import {
   answerDecision,
+  permissionHookReply,
+  readPermissionHook,
   toPendingRequest,
   type AnswerDecision,
   type PendingRequest,
-} from "../../services/domain/stream-protocol.js";
+} from "../providers/index.js";
 import {
   onHookTokenDropped,
   type HookTokenEntry,
 } from "../../services/orchestration/hook-tokens.js";
 import { permissionAccountLabel } from "../../services/orchestration/claude-accounts.js";
-import { permissionHookReply, readPermissionHook } from "../providers/index.js";
 import { getHooksRuntime } from "../../shared/config/index.js";
 import {
   ConflictError,

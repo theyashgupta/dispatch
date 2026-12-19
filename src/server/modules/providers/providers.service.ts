@@ -5,6 +5,11 @@ import {
 } from "../../shared/claude/index.js";
 import type { ProviderAdapter } from "./types/index.js";
 import {
+  answerLine,
+  interruptLine,
+  parseStreamLine,
+  setModelLine,
+  userMessageLine,
   buildClaudeLaunch,
   chatCommands,
   claudeResumeArgs,
@@ -29,6 +34,11 @@ const claude: ProviderAdapter = {
   streamEnv: streamChildEnv,
   spawnStream: spawnClaudeStream,
   prepareAccount: prepareAccountDir,
+  events: parseStreamLine,
+  send: userMessageLine,
+  answer: answerLine,
+  setModel: setModelLine,
+  interrupt: interruptLine,
   detect: claudeBinaryPath,
   account: readClaudeIdentity,
   models: settingsModelOptions,

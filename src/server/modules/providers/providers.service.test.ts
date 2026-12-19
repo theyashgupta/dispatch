@@ -8,6 +8,11 @@ import {
 import { isolateEnv } from "../../test-support/fixtures.js";
 import { DEFAULT_PROVIDER_ID, getProvider } from "./providers.service.js";
 import {
+  answerLine,
+  interruptLine,
+  parseStreamLine,
+  setModelLine,
+  userMessageLine,
   buildClaudeLaunch,
   chatCommands,
   claudeResumeArgs,
@@ -33,6 +38,11 @@ void test("Claude uses one adapter with exclusive runtime access", () => {
     streamEnv: streamChildEnv,
     spawnStream: spawnClaudeStream,
     prepareAccount: prepareAccountDir,
+    events: parseStreamLine,
+    send: userMessageLine,
+    answer: answerLine,
+    setModel: setModelLine,
+    interrupt: interruptLine,
     detect: claudeBinaryPath,
     account: readClaudeIdentity,
     models: settingsModelOptions,

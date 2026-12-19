@@ -1,5 +1,5 @@
 import { usageCostUsd } from "./model-pricing.js";
-import type { StreamFrame } from "./stream-protocol.js";
+import type { StreamFrame } from "../../modules/providers/index.js";
 
 export interface TurnUsage {
   messages: Map<string, { model: string; usage: Record<string, number> }>;

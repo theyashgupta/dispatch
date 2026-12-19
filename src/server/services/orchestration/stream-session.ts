@@ -23,6 +23,15 @@ import {
   foldStreamActivity,
   liveActivityItems,
   newLiveTurn,
+  controlErrorLine,
+  controlRequestLine,
+  requestState,
+  resultState,
+  toPendingRequest,
+  turnCost,
+  type PendingRequest,
+  type StreamFrame,
+  type UserContent,
   type ClaudeStreamProcess,
   type LiveTurn,
   type StreamExit,
@@ -43,21 +52,6 @@ import {
   NotFoundError,
   ValidationError,
 } from "../../shared/errors/index.js";
-import {
-  answerLine,
-  controlErrorLine,
-  controlRequestLine,
-  parseStreamLine,
-  requestState,
-  resultState,
-  setModelLine,
-  toPendingRequest,
-  turnCost,
-  userMessageLine,
-  type PendingRequest,
-  type StreamFrame,
-  type UserContent,
-} from "../domain/stream-protocol.js";
 import { permissionAccountLabel } from "./claude-accounts.js";
 import { readTranscriptFrom } from "../../shared/claude/index.js";
 import { locateTranscript } from "./session-transcript.js";
@@ -525,7 +519,10 @@ function onLine(entry: LiveStream, line: string): void {
   if (entry.stopping || streams.get(entry.sessionId) !== entry) return;
   entry.sawLine = true;
   entry.assistantModel = readAssistantModel(line) ?? entry.assistantModel;
-  const frame = parseStreamLine(line, entry.modelRequests);
+  const frame = getProvider(DEFAULT_PROVIDER_ID).events(
+    line,
+    entry.modelRequests,
+  );
   if (frame === null) return;
   switch (frame.kind) {
     case "control_result":
@@ -817,7 +814,7 @@ function writeMessage(
   entry.files = files;
   notices.delete(entry.sessionId);
   setState(entry, "working");
-  entry.proc.write(userMessageLine(content));
+  entry.proc.write(getProvider(DEFAULT_PROVIDER_ID).send(content));
   return "sent";
 }
 
@@ -954,7 +951,9 @@ export async function setStreamModel(
     if (choice.model !== undefined && choice.model !== entry.model) {
       const requestId = `dispatch-${++controlSeq}`;
       entry.modelRequests.set(requestId, choice.model);
-      entry.proc.write(setModelLine(requestId, choice.model));
+      entry.proc.write(
+        getProvider(DEFAULT_PROVIDER_ID).setModel(requestId, choice.model),
+      );
       persist = choice.effort === undefined ? {} : { effort: choice.effort };
     }
     if (choice.effort !== undefined) {
@@ -1025,7 +1024,9 @@ function interruptNow(
   if (!keep && entry.interrupted) return null;
   entry.interrupted = true;
   const queue = dropHeld(entry, STOP_REASON, keep);
-  entry.proc.write(controlRequestLine(`dispatch-${++controlSeq}`, "interrupt"));
+  entry.proc.write(
+    getProvider(DEFAULT_PROVIDER_ID).interrupt(`dispatch-${++controlSeq}`),
+  );
   settleRequests(entry);
   return { turnText: entry.turnText, files: entry.files, ...queue };
 }
@@ -1042,7 +1043,7 @@ export function answerStream(
     const pending =
       entry?.cardId === cardId ? entry.requests.get(requestId) : undefined;
     if (!entry || !pending) throw new NotFoundError("unknown-request");
-    const line = answerLine(pending, answer);
+    const line = getProvider(DEFAULT_PROVIDER_ID).answer(pending, answer);
     if (line === null) {
       if (pending.view.kind === "permission" && answer.choice !== "answer")
         throw new ConflictError("invalid-answer");
@@ -1147,7 +1148,10 @@ export async function stopStream(
     }
     dropHeld(entry, why ?? "the session stopped");
     for (const pending of entry.requests.values()) {
-      const line = answerLine(pending, { choice: "deny", message: STOP_DENY });
+      const line = getProvider(DEFAULT_PROVIDER_ID).answer(pending, {
+        choice: "deny",
+        message: STOP_DENY,
+      });
       if (line !== null) entry.proc.write(line);
     }
     entry.requests.clear();
