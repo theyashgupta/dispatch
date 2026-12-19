@@ -4,11 +4,6 @@ export interface TtlCache<V> {
   clear(): void;
 }
 
-/**
- * Create a map whose entries expire `ttlMs` after they were set.
- *
- * @remarks An entry is stale at exactly `ttlMs`, so a zero TTL never serves a hit.
- */
 export function createTtlCache<V>(
   ttlMs: number,
   now: () => number = Date.now,

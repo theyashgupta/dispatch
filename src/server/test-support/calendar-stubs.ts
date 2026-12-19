@@ -91,11 +91,9 @@ export interface CalendarStubs {
 }
 
 /**
- * Install the `open` and `osascript` stubs the calendar tests share and return their controls.
+ * Install the `open` and `osascript` stubs.
  *
- * @remarks The osascript stub tells a script apart by the `SCRIPT_MARKER` line the adapter puts at
- * the top of each script, never by script text. The fake helper app holds an executable at
- * `Contents/MacOS/DispatchCalendar`, the file `helperPath` checks.
+ * @remarks The osascript stub tells a script apart by the `SCRIPT_MARKER` line the adapter puts at the top of each script, never by script text.
  */
 export function installCalendarStubs(env: IsolatedEnv): CalendarStubs {
   const stubDir = path.join(env.root, "calendar-stubs");
@@ -160,7 +158,6 @@ export function installCalendarStubs(env: IsolatedEnv): CalendarStubs {
   };
 }
 
-/** The `CalendarReadError` code a promise rejects with, or `resolved` when it does not reject. */
 export async function codeOf(promise: Promise<unknown>): Promise<string> {
   try {
     await promise;

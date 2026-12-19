@@ -37,7 +37,6 @@ after(() => {
   env.cleanup();
 });
 
-/** A started SBX ticket card in Done whose session branch is ahead of `main` with a tree `main` lacks. */
 async function launchedTicket(ws: string = stack.ws): Promise<Card> {
   const t = await store.createLocalCard(SBX, "launched ticket", "");
   await store.setCardLaunch(t.id, { direction: "ship it" });
@@ -71,7 +70,6 @@ async function launchedTicket(ws: string = stack.ws): Promise<Card> {
   return store.getCard(t.id)!;
 }
 
-/** Seed a finished single PRD loop in the session root, outside the worktree, with its engine file still open. */
 function seedFinishedLoop(ws: string = stack.ws, phases: number = 2): string {
   const engine = path.join(ws, ".claude", "ralph-loop.local.md");
   const prd = path.join(ws, "plan", ".planning", "prds", "demo.md");
@@ -96,7 +94,6 @@ function seedFinishedLoop(ws: string = stack.ws, phases: number = 2): string {
   return engine;
 }
 
-/** Write a transcript whose last assistant message ends with the promise and the DONE marker. */
 function seedTranscript(
   name: string = "sess-151",
   text: string = `Both phases are green and the branch is ready.\n<promise>${PROMISE}</promise>\nDISPATCH_STATUS: DONE - ${SLUG} built`,
@@ -128,7 +125,6 @@ async function enableSupervisor(): Promise<void> {
 const sessionOf = (card: Card) =>
   card.sessions!.find((s) => s.id === card.activeSessionId)!;
 
-/** Seed a finished loop and its transcript for a card; resolves the engine file path. */
 async function seedLoop(
   card: Card,
   ws: string,
@@ -144,7 +140,6 @@ async function seedLoop(
   return engine;
 }
 
-/** Feed the registry three pane samples, one minute apart, from `firstTick`. */
 async function sampleThrice(card: Card, firstTick: number = 1): Promise<void> {
   const session = sessionOf(card);
   const pane = fs.readFileSync(
@@ -303,7 +298,6 @@ void test("a failed rename is recorded, leaves the engine open, and is retried o
   assert.equal(fs.existsSync(`${engine}.done`), true);
 });
 
-/** Seeds an engine file whose prompt has no PRD path line, so no phase can vouch for completion. */
 function seedLoopWithoutPrdPath(ws: string): string {
   const engine = path.join(ws, ".claude", "ralph-loop.local.md");
   fs.mkdirSync(path.dirname(engine), { recursive: true });

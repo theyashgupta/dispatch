@@ -138,7 +138,11 @@ test("an invalid owner, repo or number answers 400 before any GitHub call", asyn
   assert.equal(calls.length, 0);
 });
 
-/** Send a GET with the path exactly as given, the way curl does, so dot segments stay encoded. */
+/**
+ * Send a GET with the path exactly as given.
+ *
+ * @remarks Dot segments stay encoded.
+ */
 function rawGet(route: string): Promise<number> {
   const { port } = server.address() as { port: number };
   return new Promise((resolve, reject) => {

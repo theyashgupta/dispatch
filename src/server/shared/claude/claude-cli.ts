@@ -12,16 +12,18 @@ export interface ClaudeIdentity {
 const CLI_TIMEOUT_MS = 20_000;
 
 /**
- * The absolute `claude` path on PATH, or the bare name when `which` finds nothing so the spawn
- * error names the binary.
+ * The absolute `claude` path on PATH.
+ *
+ * @remarks The bare name when `which` finds nothing so the spawn error names the binary.
  */
 export async function claudeBinaryPath(): Promise<string> {
   return (await resolveBinaryPath("claude")) ?? "claude";
 }
 
 /**
- * Ask the Claude CLI who is signed in for a config dir (the home login when `configDir` is
- * omitted). Returns a logged-out identity on any failure so a missing CLI never breaks listing.
+ * Ask the Claude CLI who is signed in.
+ *
+ * @remarks Returns a logged-out identity on any failure so a missing CLI never breaks listing.
  */
 export async function readClaudeIdentity(
   configDir?: string,
@@ -60,8 +62,9 @@ export async function readClaudeIdentity(
 }
 
 /**
- * Sign a config dir out so Claude Code deletes its own keychain item. Best effort: a missing CLI
- * or an already signed-out dir must never block the caller.
+ * Sign a config dir out so Claude Code deletes its own keychain item.
+ *
+ * @remarks A missing CLI or an already signed-out dir must never block the caller.
  */
 export async function logoutClaudeConfigDir(configDir: string): Promise<void> {
   await run(await claudeBinaryPath(), ["auth", "logout"], {

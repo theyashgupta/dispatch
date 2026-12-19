@@ -1,6 +1,5 @@
 import { run } from "./exec.js";
 
-/** Parse `ps -axo pid=,ppid=` text into a map from parent pid to child pids. */
 export function parseProcessTable(text: string): Map<number, number[]> {
   const childrenOf = new Map<number, number[]>();
   for (const line of text.split("\n")) {
@@ -15,7 +14,6 @@ export function parseProcessTable(text: string): Map<number, number[]> {
   return childrenOf;
 }
 
-/** Walk breadth first from the roots: roots first, then each level, every pid once. */
 export function treeOf(
   childrenOf: Map<number, number[]>,
   roots: number[],
@@ -33,7 +31,6 @@ export function treeOf(
   return order;
 }
 
-/** Read the process table, or null when `ps` fails. */
 export async function readProcessTable(): Promise<Map<
   number,
   number[]
@@ -48,7 +45,6 @@ export async function readProcessTable(): Promise<Map<
   }
 }
 
-/** Parse a `ps` elapsed time `[[dd-]hh:]mm:ss` into seconds, or null when it does not match. */
 export function parseEtime(text: string): number | null {
   const m = text.trim().match(/^(?:(?:(\d+)-)?(\d+):)?(\d+):(\d+)$/);
   if (!m) return null;
@@ -61,11 +57,7 @@ export function parseEtime(text: string): number | null {
   );
 }
 
-/**
- * Read the elapsed seconds of each live pid, or null when `ps` fails.
- *
- * @remarks `ps` exits 1 when none of the pids exist, which is an empty map and not a failure.
- */
+/** `ps` exits 1 when none of the pids exist, which is an empty map and not a failure. */
 export async function readElapsed(
   pids: number[],
 ): Promise<Map<number, number> | null> {
@@ -94,7 +86,11 @@ export interface SignalTreeDeps {
   readTable: () => Promise<Map<number, number[]> | null>;
 }
 
-/** Whether a pid may be signalled: never pid 0 or 1, the server, or its parent. */
+/**
+ * Whether a pid may be signalled.
+ *
+ * @remarks Never pid 0 or 1, the server, or its parent.
+ */
 export function signalSafe(pid: number): boolean {
   return pid > 1 && pid !== process.pid && pid !== process.ppid;
 }
@@ -107,9 +103,7 @@ const DEFAULT_DEPS: SignalTreeDeps = {
 /**
  * Send a stop or continue signal to every process under the roots, roots first.
  *
- * @remarks
- * A stop reads the table a second time and signals a process that forked during the first pass.
- * A pid whose signal fails (gone, or not ours) is skipped.
+ * @remarks A stop reads the table a second time and signals a process that forked during the first pass.
  */
 export function signalTree(
   roots: number[],
@@ -120,12 +114,9 @@ export function signalTree(
 }
 
 /**
- * Stop every process two levels or more below the roots: the processes under the pane job.
+ * Stop every process two levels or more below the roots.
  *
- * @remarks
- * The pane shell and its job (the pty shim, or claude in an unwrapped pane) keep running,
- * so the shell never sees a stopped job, never takes the terminal and never leaves the pane tty
- * cooked. Under the shim this stops claude and its tool processes.
+ * @remarks The pane shell and its job keep running, so the shell never sees a stopped job, never takes the terminal and never leaves the pane tty cooked.
  */
 export function stopBelowJob(
   roots: number[],
@@ -175,7 +166,11 @@ async function signalFrom(
   return signalled;
 }
 
-/** Read ancestry and process identity together so a later pid reuse cannot change the snapshot. */
+/**
+ * Read ancestry and process identity together.
+ *
+ * @remarks A later pid reuse cannot change the snapshot.
+ */
 export function parseProcessSnapshot(text: string) {
   const children = new Map<number, number[]>();
   const starts = new Map<number, string>();
@@ -196,7 +191,11 @@ export function parseProcessSnapshot(text: string) {
   return { children, starts, foreground };
 }
 
-/** An elapsed duration changes while the agent exits. The start timestamp stays fixed. */
+/**
+ * An elapsed duration changes while the agent exits.
+ *
+ * @remarks The start timestamp stays fixed.
+ */
 export async function readProcessSnapshot() {
   try {
     const { stdout } = await run(

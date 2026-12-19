@@ -17,11 +17,6 @@ import {
   UpstreamError,
 } from "../shared/errors/index.js";
 
-/**
- * Lines of tmux history one scrollback seed may carry, matching the web client's xterm
- * `scrollback` option: seeding more than the client buffer holds would only evict the seed's own
- * head.
- */
 const SCROLLBACK_SEED_LINES = 10000;
 
 const markdownQuerySchema = z.object(
@@ -29,17 +24,7 @@ const markdownQuerySchema = z.object(
   "invalid-path",
 );
 
-/**
- * Serve the pane's tmux HISTORY (everything above the visible screen) as raw ANSI text.
- *
- * @remarks TERM-05: a freshly attaching web client receives only tmux's redraw of the visible
- * screen, so its local scrollback starts at the attach point. The terminal page fetches this
- * BEFORE opening its WebSocket and writes it into xterm, so touch scrolling reaches content from
- * before the attach. Registered ahead of the wildcard forward below, which would otherwise
- * swallow the path as a static-file lookup. 404 mirrors the proxy's unknown-card behavior; a
- * capture failure is 502 like any other upstream fault, and it WARNS before answering: this is the
- * one endpoint whose client ignores failures by design, so an unlogged 502 here is invisible.
- */
+/** Serve the pane's tmux HISTORY. See docs/adr/terminal-scrollback.md. */
 async function scrollbackHandler(
   req: Request<{ id: string }>,
   res: Response,
@@ -59,12 +44,9 @@ async function scrollbackHandler(
 }
 
 /**
- * Resolve a relative `.md` path Claude printed into the session's workspace, as `{ path }`.
+ * Resolve a relative `.md` path.
  *
- * @remarks The terminal page's plain-text link provider calls this on cmd-click before it opens
- * the viewer, which only accepts absolute paths. 404 covers an unknown session, a non-markdown
- * name, and a file that exists in none of the workspace candidates alike, so the status is never
- * an existence oracle for paths outside the workspace.
+ * @remarks 404 covers an unknown session, a non-markdown name, and a file that exists in none of the workspace candidates alike, so the status is never an existence oracle for paths outside the workspace.
  */
 async function markdownHandler(
   req: Request<{ id: string }>,
@@ -129,9 +111,7 @@ terminalProxyRouter.all("/:id/terminal{/*rest}", (req, res) => {
 /**
  * End a typed error with its status and an empty body.
  *
- * @remarks Every response of this router is bodyless on failure, so `httpErrorHandler`'s JSON body
- * would change the bytes. An untyped error, or one after headers went out, goes to the default
- * handler.
+ * @remarks Every response of this router is bodyless on failure, so `httpErrorHandler`'s JSON body would change the bytes.
  */
 const bodylessErrorHandler: ErrorRequestHandler = (err, _req, res, next) => {
   if (!(err instanceof HttpError) || res.headersSent) {

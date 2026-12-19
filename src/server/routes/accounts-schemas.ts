@@ -11,7 +11,6 @@ import {
 } from "../../shared/account-name.js";
 import { fieldsOf } from "../shared/http/index.js";
 
-/** A registry account id, or the virtual `default` account. */
 export const accountOrDefaultIdSchema = z
   .string("invalid-id")
   .refine(
@@ -19,7 +18,11 @@ export const accountOrDefaultIdSchema = z
     "invalid-id",
   );
 
-/** An added account id; `default` is refused with its own code because it cannot be removed. */
+/**
+ * An added account id.
+ *
+ * @remarks `default` is refused with its own code because it cannot be removed.
+ */
 export const removableAccountIdSchema = accountOrDefaultIdSchema.refine(
   (id) => id !== DEFAULT_CLAUDE_ACCOUNT_ID,
   "default-account",
@@ -36,10 +39,9 @@ export const activeBodySchema = z.object(
 );
 
 /**
- * The `POST /accounts/login` body, where a missing or array body means a fresh account.
+ * The `POST /accounts/login` body.
  *
- * @remarks A present `accountId` must be a registry id, so `default` is refused here, and
- * `managedDefault` only takes `true` and never comes with an `accountId`.
+ * @remarks A missing or array body means a fresh account. A present `accountId` must be a registry id.
  */
 export const loginBodySchema = z.preprocess(
   fieldsOf,
@@ -61,7 +63,6 @@ export const loginBodySchema = z.preprocess(
     ),
 );
 
-/** The `POST /accounts/login/code` body; the code comes out trimmed, one line and at most 512 characters. */
 export const loginCodeBodySchema = z.object(
   {
     code: z
@@ -77,10 +78,9 @@ export const loginCodeBodySchema = z.object(
 );
 
 /**
- * The `PUT /accounts/:id/label` body: a label, or `null` to clear it.
+ * The `PUT /accounts/:id/label` body.
  *
- * @remarks The label is cleaned first, so a label of spaces or control characters clears it. The
- * length check runs on the clean text.
+ * @remarks The label is cleaned first, so a label of spaces or control characters clears it.
  */
 export const labelBodySchema = z.strictObject(
   {

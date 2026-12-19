@@ -3,16 +3,14 @@ import type { SessionActivity } from "../../shared/session-activity.js";
 const current = new Map<string, { json: string; activity: SessionActivity }>();
 const subscribers = new Map<string, Set<(a: SessionActivity) => void>>();
 
-/** The last activity published under `key`, or undefined when none is live. */
 export function currentActivity(key: string): SessionActivity | undefined {
   return current.get(key)?.activity;
 }
 
 /**
- * Carry the `startedAt` of an item that is still live from the previous sample.
+ * Carry the `startedAt` of an item that is still live.
  *
- * @remarks The pane gives the elapsed time in whole seconds, so a start derived from it moves by a
- * second between ticks. Keeping the first value stops the dedupe from seeing a change on each tick.
+ * @remarks The pane gives the elapsed time in whole seconds, so a start derived from it moves by a second between ticks.
  */
 function keepStartedAt(
   next: SessionActivity,
@@ -31,10 +29,9 @@ function keepStartedAt(
 }
 
 /**
- * Publish the activity of a session, or null to clear it.
+ * Publish the activity of a session.
  *
- * @remarks The dedupe compares the items only, since `at` changes on every watcher tick. A clear is
- * sent to subscribers as an empty items list, and it is skipped when nothing was live.
+ * @remarks The dedupe compares the items only, since `at` changes on every watcher tick. A clear is sent to subscribers as an empty items list.
  */
 export function publishActivity(
   key: string,
@@ -54,10 +51,9 @@ export function publishActivity(
 }
 
 /**
- * Publish or clear the activity of a card only when the sample comes from its active session.
+ * Publish or clear the activity of a card.
  *
- * @remarks The hub is keyed by card, so a sibling session of the same card would otherwise overwrite
- * the active one.
+ * @remarks The hub is keyed by card, so a sibling session of the same card would otherwise overwrite the active one.
  */
 export function publishActiveActivity(
   key: string,
@@ -68,7 +64,6 @@ export function publishActiveActivity(
   if (sessionId === activeSessionId) publishActivity(key, activity);
 }
 
-/** Call `fn` on each change under `key`. Returns the unsubscribe function. */
 export function subscribeActivity(
   key: string,
   fn: (activity: SessionActivity) => void,

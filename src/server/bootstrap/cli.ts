@@ -53,8 +53,9 @@ Bare uninstall removes: hook.sh, question-hook.sh, hook-settings.json, hook-sett
 Bare uninstall keeps: config.json, the vault store, playbooks, board data, and any running dsp- sessions.`;
 
 /**
- * Read the package version from the nearest ancestor package.json so `--version` reports the same
- * string whether run from `dist/` or `src/`; walking up (not a hardcoded path) survives both layouts.
+ * Read the package version from the nearest ancestor package.json.
+ *
+ * @remarks Walking up (not a hardcoded path) survives both layouts.
  */
 function readVersion(): string {
   let dir = dirname(fileURLToPath(import.meta.url));
@@ -74,8 +75,9 @@ function readVersion(): string {
 }
 
 /**
- * Best-effort native browser opener. Spawned detached with a URL argv (never a shell string) and
- * every failure swallowed so a headless/CI box or a missing opener never crashes the boot.
+ * Best-effort native browser opener.
+ *
+ * @remarks Spawned detached with a URL argv (never a shell string).
  */
 function openBrowser(url: string): void {
   const cmd =
@@ -92,18 +94,7 @@ function openBrowser(url: string): void {
   } catch {}
 }
 
-/**
- * Read a yes/no confirmation from stdin, resolving a bare Enter to `defaultYes` so the answer always
- * matches the prompt copy the caller printed. Only called on the interactive branch (a real TTY), so
- * it never blocks a pipe/CI run.
- * @remarks `defaultYes` is deliberately explicit at every call site rather than defaulted: an
- * additive install (`[Y/n]`) and a destructive uninstall (`[y/N]`) must never share a default, and a
- * silent default is exactly how a bare Enter would come to mean "yes, destroy it". Ctrl-D (EOF)
- * closes the interface without ever firing `line`, so `close` resolves the same default a bare Enter
- * would — without it the promise never settles and the caller's cancel path never prints. The answer
- * is settled BEFORE `rl.close()` so the close handler loses the race it would otherwise win and
- * overwrite a real answer with the default.
- */
+/** An additive install and a destructive uninstall must never share a default. Ctrl-D (EOF) closes the interface without ever firing `line`. The answer is settled BEFORE `rl.close()` so the close handler loses the race. */
 function confirm(
   promptText: string,
   opts: { defaultYes: boolean },
@@ -128,13 +119,6 @@ function confirm(
   });
 }
 
-/**
- * Render the preflight report and, in an interactive terminal, offer to install each missing
- * installable binary (`[Y/n]`, run on yes). Under a pipe/CI it prints the command and never prompts
- * or spawns (INST-02/03). ALWAYS resolves without a non-zero exit — `doctor` is a diagnostic, not a
- * gate (Pitfall 3): a missing binary, below-floor Node, or unhealthy storage renders a line but the
- * command still succeeds (PRE-03).
- */
 async function doctor(): Promise<void> {
   const report = await probePreflight();
   for (const p of report.binaries) {
@@ -198,16 +182,9 @@ async function doctor(): Promise<void> {
 }
 
 /**
- * Check the registry (always live), then guide the user through updating. Install-mode-aware: npx
- * installs get printed `@latest` guidance (never `npm i -g`, since the npx cache serves stale
- * versions), a local checkout gets dev-checkout guidance, and a global install offers `[Y/n]`
- * default-yes then runs it on confirm — under a pipe/CI it prints the command instead of prompting
- * or spawning. A failed or skipped update resolves with exit 0, mirroring `doctor`'s diagnostic
- * posture: it prints the manual fallback command rather than failing the command itself.
- * @remarks A successful update restarts the service automatically when a plist exists. A failed
- * restart sets `process.exitCode = 1` (the caller exits with it) because the restart path boots
- * the job out before bootstrapping, so a failure leaves the agent down, not merely stale, and a
- * scripted `dispatch update` must not report success over a down service.
+ * Check the registry.
+ *
+ * @remarks A failed restart sets `process.exitCode = 1` because the restart path boots the job out before bootstrapping, so a failure leaves the agent down.
  */
 async function update(): Promise<void> {
   const status = await checkForUpdate({ liveCheck: true });
@@ -280,10 +257,9 @@ async function update(): Promise<void> {
 }
 
 /**
- * Parse a `--port` flag value, exiting 2 with a usage message on anything outside 1-65535.
- * @remarks Shared by the boot path and `service install` so an invalid value can neither reach
- * the listener nor be rendered into the plist, where `KeepAlive` would turn the CLI's own
- * rejection into a respawn loop.
+ * Parse a flag value.
+ *
+ * @remarks An invalid value can neither reach the listener nor be rendered into the plist, where `KeepAlive` would turn the CLI's own rejection into a respawn loop.
  */
 function parsePortFlag(raw: string | undefined): number | undefined {
   if (!raw) return undefined;
@@ -297,10 +273,6 @@ function parsePortFlag(raw: string | undefined): number | undefined {
   return port;
 }
 
-/**
- * Route the `dispatch service <sub>` family to its action and exit with the returned code. Unknown
- * or missing sub-command prints HELP and exits 2, matching the top-level unknown-command style.
- */
 async function service(
   sub: string | undefined,
   values: {
@@ -328,13 +300,9 @@ async function service(
 }
 
 /**
- * Reverse dispatch's own footprint, gated behind the layered consent this command's destructiveness
- * demands: `--dry-run` only ever previews (and WINS over `--yes`, so a scripted dry run can never
- * execute); a no-TTY run without `--yes` REFUSES and changes nothing rather than destroying data it
- * could not confirm; and an interactive run must clear a DEFAULT-NO prompt where a bare Enter
- * cancels. Every branch renders through the one `renderPlan`, so the preview, the confirmation, and
- * the post-run report can never describe a different set than the one acted on, and every branch
- * exits 0 — a nothing-to-do uninstall is a success, not an error.
+ * Reverse dispatch's own footprint.
+ *
+ * @remarks A scripted dry run can never execute. An interactive run must clear a DEFAULT-NO prompt where a bare Enter cancels.
  */
 async function uninstall(values: {
   "dry-run"?: boolean;

@@ -68,12 +68,7 @@ import { parseBoardParam } from "./boards-schemas.js";
 
 export const boardRouter = Router();
 
-/**
- * `GET /api/board` carries the windowed Done page (`BOARD-08`): an absent `doneLimit` defaults to
- * {@link DONE_PAGE_SIZE}, an invalid one 400s rather than clamping silently (`T-82-01`) — unlike
- * `GET /api/stream`, a REST request has no persistent connection to keep alive, so refusing it
- * outright is safe here in a way it is not for SSE.
- */
+/** `GET /api/board` carries the windowed Done page. See docs/adr/board-stream-window.md. */
 function getBoard(req: Request, res: Response): void {
   const { doneLimit = DONE_PAGE_SIZE } = parseOrThrow(
     boardQuerySchema,
@@ -86,13 +81,9 @@ function getBoard(req: Request, res: Response): void {
 boardRouter.get("/board", getBoard);
 
 /**
- * `GET /api/search?q=` answers SCALE-03: the board's windowed wire snapshot deliberately hides
- * cards outside the loaded Done page, so this route scans the FULL live store instead of the
- * client's partial view. `q` is trimmed and length-bounded to `[SEARCH_QUERY_MIN, SEARCH_QUERY_MAX]`
- * BEFORE any scan (`T-82-02`) — a Denial-of-Service control on scan/response cost, NEVER an
- * injection control: the query only ever reaches a plain `String.includes` argument, never SQL, a
- * shell, or a template. No `await`, no try/catch — `store.searchCards` is a synchronous in-memory
- * scan, not a network call.
+ * The board's windowed wire snapshot deliberately hides cards outside the loaded Done page.
+ *
+ * @remarks This route scans the FULL live store. `q` is trimmed and length-bounded to `[SEARCH_QUERY_MIN, SEARCH_QUERY_MAX]` BEFORE any scan.
  */
 function getSearch(req: Request, res: Response): void {
   const { q } = parseOrThrow(searchQuerySchema, req.query);
@@ -153,7 +144,6 @@ boardRouter.delete("/workspace-folders", async (req, res) => {
   res.status(200).json({ ok: true });
 });
 
-/** Throw the 404 `unknown source` when `err` is the gateway's `SourceNotFound`. */
 function throwIfUnknownSource(err: unknown): void {
   if (err instanceof SourceNotFound) throw new NotFoundError("unknown source");
 }

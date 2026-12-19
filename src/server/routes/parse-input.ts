@@ -8,10 +8,9 @@ import {
 import { boardRepository } from "../store/board-repository.js";
 
 /**
- * Rewrite a redirect card id in the path (an identifier or a former identifier) to the card id.
+ * Rewrite a redirect card id in the path to the card id.
  *
- * @remarks Handlers and store mutators key on `card.id`; without this an old link of a moved card
- * would read the card and then write to nothing. An unknown id stays as it is for the handler's 4xx.
+ * @remarks Handlers and store mutators key on `card.id`. Without this an old link of a moved card would read the card and then write to nothing.
  */
 export const canonicalCardParam: RequestParamHandler = (
   req,
@@ -25,11 +24,6 @@ export const canonicalCardParam: RequestParamHandler = (
   next();
 };
 
-/**
- * Parse a board body, turning a schema issue that names a fixed-copy variant into its typed error.
- *
- * @remarks Any other schema issue stays a plain 400 with the issue message as the code.
- */
 export function parseBoardBody<T>(schema: z.ZodType<T>, body: unknown): T {
   const result = schema.safeParse(body);
   if (result.success) return result.data;

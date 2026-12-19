@@ -94,7 +94,11 @@ async function register(id: string) {
 }
 await register(B);
 
-/** Run the route with an already parsed body so no listener or network request is needed. */
+/**
+ * Run the route with an already parsed body.
+ *
+ * @remarks No listener or network request is needed.
+ */
 function post(router: Router, url: string, body: unknown) {
   return new Promise<[number, unknown]>((resolve, reject) => {
     let status = 200;

@@ -94,7 +94,6 @@ const TERMINAL_STATUS: StreamStatus = {
   unsent: null,
 };
 
-/** The card's active stream or terminal session, or the typed 404 or 409. */
 function chatSession(id: string): Session {
   const card = boardRepository.getCard(id);
   if (!card) throw new NotFoundError("unknown-card");
@@ -105,7 +104,6 @@ function chatSession(id: string): Session {
   return session;
 }
 
-/** The card's active stream session, or the typed 404 or 409. */
 function streamSession(id: string): Session {
   const session = chatSession(id);
   if (session.runtime !== "stream") {
