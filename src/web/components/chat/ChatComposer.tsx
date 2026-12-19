@@ -507,6 +507,7 @@ export function ChatComposer({
           <div
             className={cn(
               "flex min-w-0 flex-1 items-center gap-(--space-xs)",
+              paired && "composer-pair",
               (controls !== null || account !== null) && "flex-wrap",
             )}
           >
@@ -522,10 +523,10 @@ export function ChatComposer({
             {status !== null && (
               <span
                 className={cn(
-                  "flex overflow-hidden px-(--space-xs) @max-sm/chat:[&>*>span:last-child]:sr-only",
+                  "flex overflow-hidden @max-sm/chat:[&>*>span:last-child]:sr-only",
                   paired
-                    ? "-ml-4.5 max-w-max min-w-3.5 grow basis-3.5"
-                    : "min-w-0",
+                    ? "-ml-(--composer-reserve) max-w-(--composer-padded) min-w-(--composer-status) grow basis-(--composer-status) @sm/chat:max-w-max @sm/chat:px-(--space-xs)"
+                    : "min-w-0 px-(--space-xs)",
                 )}
               >
                 <SessionLamp

@@ -48,7 +48,7 @@ export function SessionLamp(props: SessionLampProps) {
       className={cn(
         "inline-flex items-center gap-1.5 font-mono text-mono whitespace-nowrap",
         props.compact &&
-          "w-full flex-wrap content-start overflow-hidden @sm/chat:h-lh",
+          "w-full flex-wrap content-start overflow-hidden @max-sm/chat:justify-center @sm/chat:h-lh",
       )}
     >
       {props.compact ? (

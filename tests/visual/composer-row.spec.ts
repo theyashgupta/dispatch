@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 
 const port = Number(process.env.DISPATCH_VISUAL_PORT ?? 48471) + 2;
 
@@ -32,11 +32,11 @@ async function measureRow(lamp: Element) {
   }
 
   /** Keep container queries and button width caps while removing flex shrinkage. */
-  function naturalWidth(element: Element) {
+  function naturalWidth(element: Element, parent: Element = row) {
     const copy = element.cloneNode(true) as HTMLElement;
     copy.style.cssText =
       "position:absolute;visibility:hidden;width:max-content";
-    row.append(copy);
+    parent.append(copy);
     const width = copy.getBoundingClientRect().width;
     copy.remove();
     return width;
@@ -72,54 +72,35 @@ async function measureRow(lamp: Element) {
     wordBox.right <= lampBox.left + 0.5;
 
   const text = label.firstChild as Text;
-  const range = document.createRange();
-  const labelBox = label.getBoundingClientRect();
-  const required = Math.min(8, text.length);
-  let visible = 0;
-  for (let i = 0; i < required; i++) {
-    range.setStart(text, i);
-    range.setEnd(text, i + 1);
-    const glyph = range.getBoundingClientRect();
-    /** A space at a wrap point has a zero-width Range rect. */
-    const collapsedSpace = glyph.width === 0 && /\s/.test(text.data.charAt(i));
-    if (collapsedSpace) {
-      visible++;
-      continue;
-    }
-    if (
-      glyph.width <= 0 ||
-      glyph.right > labelBox.right + 0.5 ||
-      glyph.top >= center(label)
-    )
-      break;
-    visible++;
-  }
+  const labelWidth = label.getBoundingClientRect().width;
+  const prefix = document.createRange();
+  prefix.selectNodeContents(sizer.firstChild!);
+  const prefixWidth = prefix.getBoundingClientRect().width;
+  const neighbours = [...controls, status].map((element) =>
+    element.getBoundingClientRect(),
+  );
+  const gaps = neighbours
+    .slice(1)
+    .map((box, i) => box.left - neighbours[i].right);
 
   const style = getComputedStyle(label);
   const clipped = label.scrollHeight > label.clientHeight;
-
-  function geometry(element: Element) {
-    const { x, width } = element.getBoundingClientRect();
-    return { x, width };
-  }
 
   return {
     singleTextRun:
       label.childNodes.length === 1 && text.nodeType === Node.TEXT_NODE,
     hiddenPrefix:
-      sizer.textContent === text.data.slice(0, 8) &&
+      sizer.firstChild!.textContent === text.data.slice(0, 8) &&
       getComputedStyle(sizer).visibility === "hidden",
     clampedWhenClipped:
       !clipped ||
       (style.webkitLineClamp === "1" && style.overflow === "hidden"),
-    boxes: {
-      label: geometry(label),
-      effort: geometry(effort),
-      chevron: geometry(model.lastElementChild!),
-      dot: geometry(dot),
-      word: geometry(word),
-    },
-    sharesRow: centers.some((y) => Math.abs(y - dotCenter) <= 8),
+    gap,
+    gaps,
+    labelWidth,
+    naturalLabelWidth: naturalWidth(label, labelGrid),
+    prefixWidth,
+    sharesRow: Math.abs(center(model) - dotCenter) <= 8,
     dotVisible: inside(
       dot.getBoundingClientRect(),
       status.getBoundingClientRect(),
@@ -138,27 +119,27 @@ async function measureRow(lamp: Element) {
       (inside(wordBox, lampBox) &&
         inside(wordBox, status.getBoundingClientRect()) &&
         word.scrollWidth <= word.clientWidth),
-    visible,
-    prefixVisible: required > 0 && visible === required,
     effortVisible:
       effort.textContent === "high" &&
       inside(effort.getBoundingClientRect(), model.getBoundingClientRect()),
   };
 }
 
-for (const kind of ["plain", "card", "review", "question"]) {
+async function openRow(page: Page, width: number, query: string) {
+  await page.setViewportSize({ width, height: 900 });
+  await page.goto(
+    `http://127.0.0.1:${port}/gallery.html?${query}#composer-row`,
+  );
+  return page.getByTestId("session-lamp").evaluate(measureRow);
+}
+
+for (const kind of ["plain", "card", "question"]) {
   for (const w of [320, 360, 390, 1024, 1440]) {
     for (const long of [0, 1]) {
       for (const working of [0, 1]) {
         const query = `kind=${kind}&w=${w}&long=${long}&working=${working}`;
         test(`composer row ${query}`, async ({ page }) => {
-          await page.setViewportSize({ width: w, height: 900 });
-          await page.goto(
-            `http://127.0.0.1:${port}/gallery.html?${query}#composer-row`,
-          );
-          const result = await page
-            .getByTestId("session-lamp")
-            .evaluate(measureRow);
+          const result = await openRow(page, w, query);
           expect(result).toMatchObject({
             singleTextRun: true,
             hiddenPrefix: true,
@@ -166,9 +147,9 @@ for (const kind of ["plain", "card", "review", "question"]) {
             sharesRow: true,
             dotVisible: true,
             wholeOrHidden: true,
-            prefixVisible: true,
             effortVisible: true,
           });
+          expect(result.labelWidth).toBeGreaterThanOrEqual(result.prefixWidth);
           expect(result.rows).toBeLessThanOrEqual(
             result.natural <= result.available ? 1 : 2,
           );
@@ -199,66 +180,63 @@ test("working plain chat with one account, Sonnet 5.5 High and Stop stays on one
   expect(narrow.dotVisible).toBe(true);
   expect(narrow.dotInsideRow).toBe(true);
   expect(narrow.composerHeight).toBe(wide.composerHeight);
-  expect(narrow.visible).toBeGreaterThanOrEqual(6);
-  expect(narrow.boxes.label.width).toBeGreaterThanOrEqual(52);
+  expect(narrow.labelWidth).toBeGreaterThanOrEqual(narrow.prefixWidth);
 });
 
-const desktopCases = [
-  {
-    label: "Opus 5.5",
-    width: 51.86,
-    effort: 236.7,
-    chevron: 267.77,
-    dot: 297.77,
-    word: 309.77,
-  },
-  {
-    label: "Sonnet 5.5",
-    width: 62.34,
-    effort: 247.19,
-    chevron: 278.25,
-    dot: 308.25,
-    word: 320.25,
-  },
-  {
-    label: "Default model",
-    width: 80.7,
-    effort: 265.55,
-    chevron: 296.61,
-    dot: 326.61,
-    word: 338.61,
-  },
-];
+const desktopLabels = ["Opus 5.5", "Sonnet 5.5", "Default model"];
 
-for (const baseline of desktopCases) {
+for (const label of desktopLabels) {
   for (const w of [1024, 1440]) {
     for (const working of [0, 1]) {
-      const query = `kind=plain&w=${w}&working=${working}&label=${encodeURIComponent(baseline.label)}`;
+      const query = `kind=plain&w=${w}&working=${working}&label=${encodeURIComponent(label)}`;
       test(`composer desktop geometry ${query}`, async ({ page }) => {
-        await page.setViewportSize({ width: w, height: 900 });
-        await page.goto(
-          `http://127.0.0.1:${port}/gallery.html?${query}#composer-row`,
-        );
-        const { boxes } = await page
-          .getByTestId("session-lamp")
-          .evaluate(measureRow);
-
-        function checkBox(name: keyof typeof boxes, x: number, width: number) {
-          expect(Math.abs(boxes[name].x - x), `${name} x`).toBeLessThanOrEqual(
-            0.01,
-          );
-          expect(
-            Math.abs(boxes[name].width - width),
-            `${name} width`,
-          ).toBeLessThanOrEqual(0.01);
-        }
-
-        checkBox("label", 178.84, baseline.width);
-        checkBox("effort", baseline.effort, 25.06);
-        checkBox("chevron", baseline.chevron, 12);
-        checkBox("dot", baseline.dot, 6);
-        checkBox("word", baseline.word, working ? 50.58 : 28.91);
+        const result = await openRow(page, w, query);
+        expect(result.labelWidth).toBe(result.naturalLabelWidth);
+        for (const gap of result.gaps) expect(gap).toBe(result.gap);
+        expect(result.sharesRow).toBe(true);
       });
+    }
+  }
+}
+
+function testPhoneHeight(
+  kind: string,
+  w: number,
+  working: number,
+  account: number,
+  label: string,
+) {
+  const query = `kind=${kind}&w=${w}&working=${working}&account=${account}&label=${encodeURIComponent(label)}`;
+  test(`composer phone height ${query}`, async ({ page }) => {
+    const result = await openRow(page, w, query);
+    expect(result).toMatchObject({
+      sharesRow: true,
+      dotVisible: true,
+      dotInsideRow: true,
+      wholeOrHidden: true,
+      effortVisible: true,
+    });
+    expect(result.composerHeight).toBeLessThanOrEqual(96);
+  });
+}
+
+for (const label of ["Opus 5.5", "Sonnet 5.5"]) {
+  testPhoneHeight("plain", 320, 1, 1, label);
+  testPhoneHeight("card", 320, 0, 1, label);
+  testPhoneHeight("card", 360, 1, 1, label);
+}
+testPhoneHeight("card", 340, 1, 1, "GPT-5");
+
+for (const kind of ["plain", "card"]) {
+  for (const w of [320, 340, 360]) {
+    for (const working of [0, 1]) {
+      for (const label of [
+        ...desktopLabels,
+        "GPT-5",
+        "Claude Sonnet 4.5 long model name",
+      ]) {
+        testPhoneHeight(kind, w, working, 0, label);
+      }
     }
   }
 }

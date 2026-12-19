@@ -253,15 +253,18 @@ export function ComposerModelControl({
             )
           )}
           {withStatus ? (
-            <span className="grid text-foreground">
+            <span className="grid min-w-0 text-foreground">
               <span className="col-start-1 row-start-1 line-clamp-1 text-left break-all whitespace-normal">
                 {summary.model}
               </span>
               <span
                 aria-hidden="true"
-                className="invisible col-start-1 row-start-1 h-0 min-w-min overflow-hidden whitespace-pre"
+                className="invisible col-start-1 row-start-1 -mr-(--composer-reserve) h-0 min-w-min overflow-hidden whitespace-pre"
               >
                 {summary.model.slice(0, 8)}
+                <span className="inline-block max-w-(--composer-reserve) overflow-hidden">
+                  {summary.model.slice(8)}
+                </span>
               </span>
             </span>
           ) : (
@@ -299,7 +302,9 @@ export function ComposerModelControl({
     </Popover>
   );
   return withStatus ? (
-    <span className="mr-4.5 flex w-min max-w-max grow-100">{picker}</span>
+    <span className="mr-(--composer-reserve) flex w-min max-w-max min-w-0 grow-100">
+      {picker}
+    </span>
   ) : (
     picker
   );
