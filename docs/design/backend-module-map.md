@@ -212,11 +212,12 @@ Each block: files grouped by today's folder (line count, ticket tags), the publi
   - adapters/: terminal-proxy (194), terminal-telemetry (306), ttyd-fingerprint (131), ttyd (468), worktree-processes (162)
   - adapters/markers/: pane-view (148), parse (165), scan-decision (248), watcher (436)
   - bootstrap/: pty-shim-setup (145), reconcile (127)
-  - routes/: hooks.route (70), session-input.route (62) [282], session-model.route (54) [282], session-stream.route (112) [282], session-terminal.route (94) [282], session-transcript.route (159) [282], terminal-proxy.route (144)
+  - routes/: hooks.route (23), session-input.route (62) [282], session-model.route (54) [282], session-stream.route (112) [282], session-terminal.route (94) [282], session-transcript.route (159) [282], terminal-proxy.route (144)
   - services/domain/: claude-args (47), claude-launch (82), cross-session-inbound (38) [284L], resume-target (46)
-  - modules/providers/utils/: claude-transcript-events (696), claude-transcript-turn (64)
+  - modules/providers/types/: provider-hook-payload (3)
+  - modules/providers/utils/: claude-hook-payload (91), claude-transcript-events (696), claude-transcript-turn (64)
   - services/infra/: kickoff (351), session-uploads (79)
-  - services/orchestration/: cleanup-scheduler (154), cleanup (279), done-stop (154), hook-events (356), hook-tokens (84), move-to-chat (227), pause-card (429) [284x], resume-session (284), resume-target (80), run-claude (115), session-input (349), session-model (165), session-transcript (729) [284x], session-turn (142), start-session (501), steps (1174) [282,284x], stream-session (764) [280], stream-terminal (108), supervisor-transcript (33), terminal (121)
+  - services/orchestration/: cleanup-scheduler (154), cleanup (279), done-stop (154), hook-events (461), hook-tokens (84), move-to-chat (227), pause-card (429) [284x], resume-session (284), resume-target (80), run-claude (115), session-input (349), session-model (165), session-transcript (729) [284x], session-turn (142), start-session (501), steps (1174) [282,284x], stream-session (764) [280], stream-terminal (108), supervisor-transcript (33), terminal (121)
   - store/: claude-sessions (89)
 - Public surface (imported by other modules):
   - bootstrap only: terminal-proxy: rejectUpgrade, terminalProxyUpgrade; pty-shim-setup: installPtyShim; reconcile: reconcileSessions; hooks.route: hooksRouter; session-terminal.route: sessionTerminalRouter; terminal-proxy.route: terminalProxyRouter; cleanup-scheduler: startCleanupScheduler; hook-events: reapActivityThrottle; hook-tokens: unregisterHookToken

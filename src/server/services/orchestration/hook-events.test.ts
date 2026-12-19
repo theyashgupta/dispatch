@@ -321,7 +321,7 @@ void test("a subagent AskUserQuestion leaves the card in progress", async () => 
     tool_use_id: "toolu_subagent",
     agent_id: "a0473ff8813982962",
     agent_type: "review-edge-cases",
-  } as Parameters<typeof applyHookEvent>[2]);
+  });
   assert.equal(columnOf(cardId), "in_progress");
   assert.equal(store.getCard(cardId)?.lastMarker, undefined);
 });
@@ -1305,8 +1305,8 @@ const saStopWith = (
   saSend(ids, {
     hook_event_name: "Stop",
     last_assistant_message: text,
-    background_tasks: tasks as PendingEntry[],
-    session_crons: wakes as PendingEntry[],
+    background_tasks: tasks,
+    session_crons: wakes,
   });
 const saSubStop = (ids: saIds, body: Record<string, unknown>) =>
   saSend(ids, { hook_event_name: "SubagentStop", ...body });
@@ -1851,3 +1851,40 @@ for (const prompt of [
     assert.equal(hookViewOf(ref).turn, "running");
   });
 }
+
+void test("PermissionRequest opens a wait for the requested tool", async () => {
+  const { cardId, sessionId } = await cardWithSession("permission-request");
+  await applyHookEvent(cardId, sessionId, {
+    hook_event_name: "PermissionRequest",
+    tool_name: "Edit",
+  });
+  assert.equal(
+    permissionWaitOf(cardId, sessionId)?.reason,
+    "waiting on permission for Edit",
+  );
+});
+
+void test("StopFailure distinguishes a rate limit from other errors", async () => {
+  const { recordedTurnState } = await import("./session-turn.js");
+  const { cardId, sessionId } = await cardWithSession("stop-failure");
+  for (const error of ["rate_limit", "other"]) {
+    await applyHookEvent(cardId, sessionId, {
+      hook_event_name: "StopFailure",
+      error,
+    });
+    assert.equal(
+      recordedTurnState(cardId, sessionId),
+      error === "rate_limit" ? "limit" : "idle",
+    );
+  }
+});
+
+void test("a non-object body leaves a busy turn unchanged", async () => {
+  const { recordedTurnState } = await import("./session-turn.js");
+  const { cardId, sessionId } = await cardWithSession("scalar-body");
+  await applyHookEvent(cardId, sessionId, {
+    hook_event_name: "UserPromptSubmit",
+  });
+  await applyHookEvent(cardId, sessionId, "Stop");
+  assert.equal(recordedTurnState(cardId, sessionId), "busy");
+});

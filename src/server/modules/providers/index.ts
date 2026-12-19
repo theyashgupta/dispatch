@@ -25,7 +25,11 @@ export {
   type StreamActivityEvent,
 } from "./utils/index.js";
 export { readParkActivity, READY, footer } from "./utils/index.js";
-export type { ProviderAccount, ProviderHistory } from "./types/index.js";
+export type {
+  ProviderAccount,
+  ProviderHistory,
+  ProviderHookPayload,
+} from "./types/index.js";
 export { DEFAULT_PROVIDER_ID, getProvider } from "./providers.service.js";
 export {
   accountDefaultModelArgs,

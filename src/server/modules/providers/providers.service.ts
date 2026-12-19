@@ -5,6 +5,7 @@ import {
 } from "../../shared/claude/index.js";
 import type { ProviderAdapter } from "./types/index.js";
 import {
+  ingestClaudeHook,
   isTranscriptPath,
   isInsideRoot,
   resolveTranscriptPath,
@@ -43,6 +44,7 @@ const claude: ProviderAdapter = {
   streamEnv: streamChildEnv,
   spawnStream: spawnClaudeStream,
   prepareAccount: prepareAccountDir,
+  ingestHook: ingestClaudeHook,
   history: {
     isPath: isTranscriptPath,
     isInsideRoot,
