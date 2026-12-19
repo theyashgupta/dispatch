@@ -120,8 +120,9 @@ function toMacEvent(raw: unknown): CalendarEvent | undefined {
 /**
  * Parse a script's JSON answer and return the array under `key` with the whole body.
  *
- * @remarks `calendar-denied` maps through its raw status, and a missing or invalid status is `unknown`;
- * `calendars-missing` keeps its code. Any other error field or shape is `failed`, never the raw text.
+ * @remarks `calendar-denied` maps through its raw status, and a missing or invalid status is
+ * `unknown`. `calendars-missing` keeps its code. Any other error field or shape is `failed`,
+ * never the raw text.
  */
 function scriptAnswer(
   stdout: string,
@@ -221,7 +222,11 @@ function parseMacCalendars(stdout: string): CalendarChoice[] {
 
 type TimeoutCode = "read-timeout" | "prompt-timeout";
 
-/** Map an osascript failure to a code without passing its stderr on; a killed child gives `timeoutCode`. */
+/**
+ * Map an osascript failure to a code without passing its stderr on.
+ *
+ * @remarks A killed child gives `timeoutCode`.
+ */
 export function osascriptError(
   err: unknown,
   timeoutCode: TimeoutCode = "read-timeout",
@@ -263,11 +268,6 @@ async function runScript(
   }
 }
 
-/**
- * Read the Calendar permission state without requesting access.
- *
- * @remarks A killed status read gives `read-timeout`; any other failure is thrown for the caller to map.
- */
 export async function readPermission(
   timeoutMs = READ_TIMEOUT_MS,
 ): Promise<CalendarPermission> {
@@ -288,10 +288,9 @@ export async function readPermission(
 }
 
 /**
- * Ask macOS for full Calendar access and return the permission state once answered or when the wait ends.
+ * Ask macOS for full Calendar access.
  *
- * @remarks The only call that can raise the macOS prompt, and it never throws: a kill or a status still
- * `not-asked` after the wait gives `prompt-timeout`, and any other failure gives `unknown`.
+ * @remarks The only call that can raise the macOS prompt.
  */
 export async function requestCalendarAccess(
   timeoutMs = PROMPT_TIMEOUT_MS,
@@ -343,7 +342,6 @@ export async function readMacEvents(
   return parseMacOutput(await runScript(EVENTS_SCRIPT, [args], timeoutMs));
 }
 
-/** List this Mac's calendars by title, for the settings checklist (U4-03). */
 export async function listMacCalendars(
   timeoutMs = READ_TIMEOUT_MS,
 ): Promise<CalendarChoice[]> {

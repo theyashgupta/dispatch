@@ -7,16 +7,15 @@ import { getOrchestrationConfig } from "../shared/config/index.js";
 const TIMEOUT_MS = 10_000;
 const MAX_BYTES = 20 * 1024 * 1024;
 
-/** The single typed error for every reject/degrade case; the route maps every instance to 502. */
 export class ImageProxyError extends Error {}
 
 /**
- * A backstop against a misreported or absent upstream `Content-Length`: counts real streamed
- * bytes and destroys the pipeline the instant the running total exceeds `maxBytes`, regardless
- * of what any header claimed. Also re-arms an inactivity timer on every chunk so a stalled
- * upstream body (no bytes for `idleMs`) is destroyed instead of pinning the connection
- * indefinitely — the `AbortController` in `fetchLinearImage` cannot cover this window because
- * its signal is only awaited up to header arrival.
+ * A backstop against a misreported or absent upstream `Content-Length`.
+ *
+ * @remarks Also re-arms an inactivity timer on every chunk so a stalled upstream body (no bytes
+ * for `idleMs`) is destroyed instead of pinning the connection indefinitely. The
+ * `AbortController` in `fetchLinearImage` cannot cover this window because its signal is only
+ * awaited up to header arrival.
  */
 function sizeCap(maxBytes: number, idleMs: number): Transform {
   let total = 0;
@@ -47,15 +46,10 @@ function sizeCap(maxBytes: number, idleMs: number): Transform {
 }
 
 /**
- * Fetch a Linear-hosted upload asset with the server-held API key attached and stream it onto
- * `res` with the upstream content type and a private, 1h cache directive.
+ * Fetch a Linear-hosted upload asset with the server-held API key attached.
  *
- * @remarks Auth is the raw-key form used by `postGraphQL` (`Authorization: <key>`, with no scheme
- * prefix) — the key never appears in any thrown message or response byte. The `AbortController`
- * timeout is cleared as soon as the initial `fetch` resolves, so it bounds header-arrival only;
- * `sizeCap` re-arms its own `idleMs` timer on every chunk and destroys the pipeline on stall, so
- * the streaming body carries the same 10s inactivity bound even though the fetch signal can no
- * longer be awaited once `pipeline` has started.
+ * @remarks Auth is the raw-key form used by `postGraphQL` (`Authorization: <key>`, with no
+ * scheme prefix). The key never appears in any thrown message or response byte.
  */
 export async function fetchLinearImage(
   url: string,

@@ -8,7 +8,6 @@ const MARKER_RE =
 
 const LEADING_WRAPPER_RE = /^[*_`~]+(?=\s|$)/;
 
-/** Remove the markdown characters that close a wrapper around the line or the word. */
 function cleanReason(reason: string): string {
   const head = reason.trim().replace(LEADING_WRAPPER_RE, "");
   let end = head.length;
@@ -16,22 +15,9 @@ function cleanReason(reason: string): string {
   return head.slice(0, end).trim();
 }
 
-/**
- * Wrapped-reason continuation boundary: a fresh `⏺` block, or the footer/input-box border
- * (mirrors pane-view.ts's own `[╭┌]?─{3,}` chrome anchor — kept as a local literal rather than an
- * import to avoid coupling parse.ts to pane-view.ts for one shared shape). A blank line also
- * terminates the scan (checked by direct equality below, no regex needed).
- */
 const BULLET_LINE_RE = /^\s*⏺/;
 const CHROME_BORDER_RE = /^\s*[╭┌]?─{3,}/;
 
-/**
- * Kickoff-template placeholder guard, applied as a PREFIX test (not exact equality): the wrapped
- * kickoff echo can pull further template lines into the joined reason (they are neither blank,
- * `⏺`, nor border), so a reason that merely STARTS with the unfilled placeholder is template echo,
- * never agent output. A legitimate reason that contains angle brackets elsewhere (e.g. "need the
- * <API_KEY> value") still fires normally.
- */
 const PLACEHOLDER_PREFIX_RE = /^<one-line (reason|summary)>/;
 
 export interface Marker {
@@ -54,23 +40,16 @@ export function markerKey(m: Marker): string {
   return `${m.kind} ${m.reason}`;
 }
 
-/**
- * Whitespace-collapsed form of a dedup key, for width-invariant comparison. Runs of any
- * whitespace collapse to a single space and the ends are trimmed, so two captures of the SAME
- * logical marker that differ only in incidental spacing normalize to the same string.
- */
 export function normalizeMarkerKey(key: string): string {
   return key.replace(/\s+/g, " ").trim();
 }
 
 /**
- * Fully whitespace-STRIPPED form of a dedup key, for the `sameMarkerKey` comparison only. The
- * emphasis and code characters go too, because a hook text has them and a rendered pane does not. The TUI
- * hard-wraps at column boundaries and may split a WORD across physical lines; the continuation
- * join then inserts a space INSIDE that word (e.g. `configure d`), which whitespace-collapsing
- * cannot undo — two captures of the SAME logical marker at different pane widths would produce
- * keys that are not prefix-related. Removing ALL whitespace makes the comparison immune to where
- * the wrap landed. The spaced form stays the stored/display key; only the comparison strips.
+ * Fully whitespace-STRIPPED form of a dedup key, for the `sameMarkerKey` comparison only.
+ *
+ * @remarks The emphasis and code characters go too, because a hook text has them and a rendered
+ * pane does not. The TUI hard-wraps at column boundaries and may split a WORD across physical
+ * lines. Removing ALL whitespace makes the comparison immune to where the wrap landed.
  */
 function stripMarkerKey(key: string): string {
   return key.replace(/[\s*_`~]+/g, "");

@@ -90,11 +90,12 @@ export interface SearchResult {
 }
 
 /**
- * Send one authenticated GitHub API request and turn every non-2xx answer into a typed error.
+ * Send one authenticated GitHub API request.
  *
- * @remarks The token only ever reaches the Authorization header; error messages carry the status
- * and, for 405/409/422, GitHub's own message text, never a header or a raw body. A network failure
- * propagates as the fetch TypeError so the poll loop reports the board-wide unreachable state.
+ * @remarks The token only ever reaches the Authorization header. Error messages carry the
+ * status and, for 405/409/422, GitHub's own message text, never a header or a raw body. A
+ * network failure propagates as the fetch TypeError so the poll loop reports the board-wide
+ * unreachable state.
  */
 export async function githubRequest(
   token: string,
@@ -137,20 +138,18 @@ export async function githubRequest(
   throw new GitHubRequestError(res.status, message);
 }
 
-/** Split a search result's repository API URL into owner and name. */
 function repoOf(repositoryUrl: string): { owner: string; name: string } | null {
   const m = /\/repos\/([^/]+)\/([^/]+)$/.exec(repositoryUrl);
   return m ? { owner: m[1], name: m[2] } : null;
 }
 
 /**
- * Turn the three search results into GitHub items and decide whether the pull was complete.
+ * Turn the three search results into GitHub items.
  *
- * @remarks Results arrive in category order and a PR an earlier category returned is not repeated,
- * so a review request that also mentions the user stays a review. The pull is partial when any
- * category collected fewer PRs than its total, reports incomplete results, or hides SSO-protected
- * orgs; a partial pull must never resolve items it did not see. An open-PR item with the same id
- * as a `@me` item keeps the `@me` type, category and priority and only adds its state fields.
+ * @remarks Results arrive in category order and a PR an earlier category returned is not
+ * repeated, so a review request that also mentions the user stays a review. A partial pull must
+ * never resolve items it did not see. An open-PR item with the same id as a `@me` item keeps
+ * the `@me` type, category and priority and only adds its state fields.
  */
 export function mergeSearchResults(
   results: readonly SearchResult[],
@@ -276,7 +275,7 @@ async function search(
 /**
  * Read the login behind a token, for the connection card.
  *
- * @remarks Resolves null only when GitHub rejects the token; every other failure throws so an
+ * @remarks Resolves null only when GitHub rejects the token. Every other failure throws so an
  * outage is never reported as a bad token.
  */
 export async function fetchGithubLogin(

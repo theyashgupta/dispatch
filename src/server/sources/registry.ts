@@ -16,7 +16,6 @@ import {
   type MacCalendarReader,
 } from "./calendar/calendar.source.js";
 
-/** The boot-built ticket sources, keyed by id. Empty until buildRegistry() runs at boot. */
 const sources = new Map<string, TicketSource>();
 
 const enabled = new Set<string>();
@@ -48,7 +47,11 @@ export function setGithubReposReader(read: () => Promise<string[]>): void {
 
 let macCalendarReader: MacCalendarReader | undefined;
 
-/** Register the macOS Calendar reader (the osascript adapter); boot calls this before buildRegistry. */
+/**
+ * Register the macOS Calendar reader (the osascript adapter).
+ *
+ * @remarks Boot calls this before buildRegistry.
+ */
 export function setMacCalendarReader(read: MacCalendarReader): void {
   macCalendarReader = read;
 }
@@ -56,10 +59,10 @@ export function setMacCalendarReader(read: MacCalendarReader): void {
 /**
  * Construct every known source from config and record which ones are enabled.
  *
- * @remarks Every source object is built even when disabled, because the filter and options routes
- * need the Linear object with an empty key; only the poll loop consults the enabled set. The Linear
- * filters are read through a live accessor over the SAME `config` object, which the settings
- * writers mutate in place, so a save is visible to the next poll.
+ * @remarks Every source object is built even when disabled, because the filter and options
+ * routes need the Linear object with an empty key. The Linear filters are read through a live
+ * accessor over the SAME `config` object, which the settings writers mutate in place, so a save
+ * is visible to the next poll.
  */
 export function buildRegistry(config: Config): void {
   sources.clear();
@@ -124,12 +127,10 @@ export function isSourceEnabled(id: string): boolean {
   return enabled.has(id);
 }
 
-/** The sources the poll loop should run, in registration order. */
 export function enabledSources(): TicketSource[] {
   return listSources().filter((s) => enabled.has(s.id));
 }
 
-/** The single Linear source; throws if buildRegistry() has not run (a boot-order bug). */
 export function getLinearSource(): TicketSource {
   const linear = getSource("linear");
   if (!linear) {

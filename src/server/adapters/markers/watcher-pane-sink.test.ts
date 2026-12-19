@@ -104,8 +104,7 @@ store.on("activity", (e: { type: string; cardId?: string | null }) => {
 });
 
 /**
- * Start a pane-routed card whose pane shows an old status line, and open a permission dialog on the
- * first sample that shows it.
+ * Start a pane-routed card whose pane shows an old status line.
  *
  * @remarks The sink runs before the size probe of the same scan, so the dialog opens during it.
  */

@@ -60,16 +60,14 @@ export interface RawStatus {
 /**
  * Read one check run as pass, pending or fail.
  *
- * @remarks Pass is an allowlist, as in gh.ts: a completed run whose conclusion is not success,
- * skipped or neutral is a failure, so cancelled, timed out, action required and any unknown value
- * never paint a green check.
+ * @remarks A completed run whose conclusion is not success, skipped or neutral is a failure, so
+ * cancelled, timed out, action required and any unknown value never paint a green check.
  */
 export function classifyCheckRun(run: RawCheckRun): PrCheckState {
   if (run.status !== undefined && run.status !== "completed") return "pending";
   return PASSING_CONCLUSIONS.has(run.conclusion ?? "") ? "pass" : "fail";
 }
 
-/** Read one legacy commit status as pass, pending or fail; anything but success or pending fails. */
 export function classifyStatus(state: string): PrCheckState {
   if (state === "success") return "pass";
   if (state === "pending") return "pending";
@@ -81,7 +79,6 @@ const RANK: Record<PrCheckState, number> = { fail: 0, pending: 1, pass: 2 };
 const webUrl = (url: string | null | undefined) =>
   url && /^https?:\/\//i.test(url) ? url : undefined;
 
-/** Merge check runs and legacy statuses into one list, failing checks first, then by name. */
 export function mergeChecks(
   runs: readonly RawCheckRun[],
   statuses: readonly RawStatus[],
@@ -179,7 +176,6 @@ const CHECKS_MAX = 100;
 const repoPath = (owner: string, repo: string) =>
   `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`;
 
-/** Read a pull request with its first 50 files, every check on its head commit and the merge info. */
 export async function fetchPrDetail(
   token: string,
   owner: string,
@@ -222,7 +218,6 @@ export async function fetchPrDetail(
   );
 }
 
-/** Read whether a pull request is open, closed or merged, with its head commit and author. */
 export async function fetchPrState(
   token: string,
   owner: string,
@@ -268,7 +263,11 @@ async function readPages<T>(token: string, path: string): Promise<T[]> {
   return all;
 }
 
-/** Read every file of a pull request with its patch; a binary or very large file has none. */
+/**
+ * Read every file of a pull request with its patch.
+ *
+ * @remarks A binary or very large file has none.
+ */
 export function fetchPrFiles(
   token: string,
   owner: string,
@@ -291,7 +290,6 @@ export interface ExistingReviewComment {
 
 const COMMENT_MAX = 2000;
 
-/** Read the inline review comments and the non-empty review bodies already on a pull request. */
 export async function fetchReviewComments(
   token: string,
   owner: string,
@@ -398,16 +396,7 @@ interface RawRestComment {
   created_at?: string;
 }
 
-/**
- * Read the review threads of a pull request, each with its comments in thread order.
- *
- * @remarks GraphQL gives the thread state but not the review id of a comment on github.com, so the
- * comment fields come from REST and join on the comment id. GraphQL lists 20 comments of a thread,
- * so each later REST reply to the top comment is added by `created_at`. Paging stops at the REST page
- * limit, so the newest-first cut of the caller sees every thread that REST can join.
- * @throws GitHubRequestError with status 502 when GraphQL answers an `errors` array, or when the
- * top comment of a thread is not in REST, so no thread loses its first comment or goes missing.
- */
+/** Read the review threads of a pull request. See docs/adr/github-review-threads.md. */
 export async function fetchReviewThreads(
   token: string,
   owner: string,
@@ -491,11 +480,7 @@ function toThreadComment(c: RawRestComment): RawThreadComment {
   };
 }
 
-/**
- * Post one reply in a review thread.
- *
- * @remarks GitHub accepts only the id of the top-level comment of the thread, not of a reply.
- */
+/** GitHub accepts only the id of the top-level comment of the thread, not of a reply. */
 export async function postThreadReply(
   token: string,
   owner: string,
@@ -513,7 +498,6 @@ export async function postThreadReply(
   return { id: answer.id ?? 0, url: answer.html_url ?? "" };
 }
 
-/** Post one review, COMMENT or APPROVE as the payload says, and answer its web URL and numeric id. */
 export async function postReview(
   token: string,
   owner: string,

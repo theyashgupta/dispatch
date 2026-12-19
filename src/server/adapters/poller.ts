@@ -29,7 +29,7 @@ const loops = new Map<string, Loop>();
 const resolveListeners: ((sourceId: string) => void)[] = [];
 
 /**
- * Register a listener that runs after a poll marks rows of a source done because the source dropped them.
+ * Register a listener that runs after a poll marks rows of a source done.
  *
  * @remarks A listener that throws is logged and skipped, so the poll still stores its cursors.
  */
@@ -76,11 +76,11 @@ async function fetchTracked(
 /**
  * Run one poll of a source, then reschedule that source's next tick.
  *
- * @remarks The captured `gen` is the race guard: `pollNow` bumps the loop's generation and starts
- * its own poll, so an older in-flight fetch that settles afterwards neither applies its stale
- * result nor reschedules. A poll requested while one is in flight only sets `rerun`, and the
- * in-flight poll runs once more when it settles, so the same source never has two fetches open.
- * An items-only source (the calendar) never writes the board sync status, which reports card sources.
+ * @remarks `pollNow` bumps the loop's generation and starts its own poll, so an older in-flight
+ * fetch that settles afterwards neither applies its stale result nor reschedules. A poll
+ * requested while one is in flight only sets `rerun`, and the in-flight poll runs once more
+ * when it settles, so the same source never has two fetches open. An items-only source (the
+ * calendar) never writes the board sync status, which reports card sources.
  */
 async function pollOnce(loop: Loop): Promise<void> {
   if (loop.stopped) return;
@@ -172,15 +172,7 @@ async function pollOnce(loop: Loop): Promise<void> {
   }
 }
 
-/**
- * Arm a loop's next tick and its wake check, both stamped with its current generation.
- *
- * @remarks A Node timer does not count time while the Mac sleeps, so every `CATCH_UP_MS` the wake
- * check compares the wall clock with the time the last run settled and runs the source at once when
- * the gap is more than two intervals (the backoff while rate-limited). LOCAL-207 limits: at most one
- * fetch in flight per source, as a starting run clears both timers, and at most one catch-up per gap,
- * as the settled run restamps the time. The stamp aborts a tick queued before pollNow bumps it.
- */
+/** A Node timer does not count time while the Mac sleeps. */
 function scheduleNext(loop: Loop, delayMs: number): void {
   const gen = loop.generation;
   const tick = () => {
@@ -195,11 +187,11 @@ function scheduleNext(loop: Loop, delayMs: number): void {
 }
 
 /**
- * Arm the tick after a failed poll: one catch-up run soon, then the regular interval.
+ * Arm the tick after a failed poll.
  *
- * @remarks CPU limit: at most one fetch in flight per source and at most one catch-up run per
- * failure streak, so a source that keeps failing falls back to one poll per interval. The next
- * success clears the streak. A rate limit takes the backoff path instead and never catches up.
+ * @remarks At most one fetch in flight per source and at most one catch-up run per failure
+ * streak, so a source that keeps failing falls back to one poll per interval. A rate limit
+ * takes the backoff path instead and never catches up.
  */
 function scheduleRetry(loop: Loop): void {
   const interval = baseInterval(loop.source);
@@ -314,7 +306,7 @@ export function pollNow(sourceId: string): boolean {
 /**
  * Poll one source now and wait for that fetch up to `waitMs`.
  *
- * @remarks A fetch slower than the wait keeps running; the caller only stops waiting for it.
+ * @remarks A fetch slower than the wait keeps running.
  */
 export async function pollNowAndWait(
   sourceId: string,

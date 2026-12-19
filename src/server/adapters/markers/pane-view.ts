@@ -31,27 +31,7 @@ export function isRecapOverlay(pane: string): boolean {
   return lastRecap !== -1 && lastRecap > lastBullet;
 }
 
-/**
- * Strip the volatile regions from a pane so the flip-back baseline is stable (04-RESEARCH
- * Pattern 4 / Probes 3 & 6): cut the footer — everything from the REPL input box's top border
- * down (the `╭─…` box the TUI draws above the `Fable N │ … ░░ N%` context bar and `⏵⏵ …`
- * mode line) — and filter out any spinner/timer line (an animated glyph `✻ ✽ ✶ ·` at line
- * start — this also catches the completed `✻ Worked for Ns` timer). Anchoring on the border
- * (bottom-up scan, so a box drawn IN the transcript is never matched) tracks the footer's real
- * height: notification rows, tips, plan/permission-mode rows, and auto-compact warnings vary it
- * across versions and states, and a fixed line count would leak volatile rows into the "stable"
- * body (false flip-backs) or drop real transcript tail. The probed drop-5 count remains only as
- * the fallback when no border is visible. The idle pane is byte-stable once these are removed,
- * so only a REAL new agent response changes the result — never idle repaint noise.
- *
- * Border match (BUG-2): this claude version draws the input box's top border as a PLAIN
- * horizontal rule (`─────…`) with NO `╭`/`┌` corner glyph, so the original `/^\s*[╭┌]─/` anchor
- * NEVER matched and the drop-5 fallback was silently always in effect (leaking volatile footer
- * rows into the baseline → false flip-backs). Making the corner optional and requiring a run of
- * box-drawing dashes (`[╭┌]?─{3,}`) matches both the cornered and the plain form. The scan is
- * bottom-up, so the FIRST (lowest) match is the real input-box border; a markdown horizontal rule
- * higher up in the transcript is shadowed by that lower footer border and never wins.
- */
+/** The scan is bottom-up, so the FIRST (lowest) match is the real input-box border. */
 export function stripVolatile(pane: string): string {
   const lines = pane.split("\n");
   let cut = lines.length - 5;
@@ -108,11 +88,6 @@ export function agentOutputView(pane: string): string {
     .join("\n");
 }
 
-/**
- * Coarse first-character CLASS of a line, for the env-gated divergence diagnostic. Returns only a
- * fixed class NAME — never the line's text — so the fingerprint stays content-safe (this module's
- * no-content-logging security rule is load-bearing).
- */
 export function firstCharClass(line: string): string {
   const ch = [...line.replace(/^\s+/, "")][0] ?? "";
   if (ch === "⏺") return "bullet";
@@ -125,10 +100,9 @@ export function firstCharClass(line: string): string {
 }
 
 /**
- * CONTENT-SAFE fingerprint of the diff between two views: counts of added/removed lines bucketed by
- * firstCharClass. Emits ONLY class names and integer counts (e.g. `added[bullet:1] removed[none]`),
- * never any pane text, so it can be logged under AK_WATCH_DEBUG for future field debugging without
- * violating the module's no-pane-content rule.
+ * CONTENT-SAFE fingerprint of the diff between two views.
+ *
+ * @remarks Emits ONLY class names and integer counts, never any pane text.
  */
 export function diffFingerprint(before: string, after: string): string {
   const bLines = before.split("\n");

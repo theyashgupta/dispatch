@@ -26,74 +26,17 @@ import {
 import { ALL_BOARDS } from "../../../shared/board-key.js";
 import { PERMISSION_MARKER_PREFIX } from "../../../shared/marker-key.js";
 
-/**
- * Per-session flip-back state, keyed by tmux session name. In-memory only (NOT persisted) —
- * mirrors ttyd.ts's module-level procs/inFlight maps. `baseline` is the AGENT-OUTPUT VIEW
- * (agentOutputView(): the `⏺`-anchored lines of the stripped body — see § structural discriminator)
- * snapshotted when a NEEDS_INPUT marker fires; a later tick flips the card back once the live
- * agent-output view diverges from it (the agent has produced a NEW assistant/tool block, i.e. it
- * responded). Anchoring on `⏺` blocks — not the whole stripped body — is what makes TUI CHROME
- * repaints (tips, notification rows, timed hints, recap/suggestion variants, rewraps the geometry
- * guard misses) structurally unable to flip a card: chrome never emits a `⏺` block, so it can
- * never change this view (root-cause fix for the open-ended false-flip class; see debug session
- * false-flipback-tui-repaint). `width` is the pane width (columns) at snapshot time: a ttyd client
- * attach resizes the window and hard-rewraps the transcript, changing `⏺`-line TEXT at the new
- * width WITHOUT any agent activity — so a width change invalidates the baseline (re-snapshot, never
- * flip). Within a constant-geometry window `⏺` text is stable, which is the dependency the compare
- * relies on. `height` is tracked alongside `width` because a ttyd DETACH (the Phase-5 sweep-kill of
- * an orphaned client) shrinks the pane height at constant width and reflows the transcript — a
- * width-only guard missed it and false-flipped a still-blocked card. `divergentTicks` counts
- * consecutive ticks the live agent-output view has diverged from `baseline`: flip-back requires TWO
- * in a row (see § 4) so a baseline snapshotted mid-settling can't false-flip on a single transient
- * repaint. It rides inside this entry so it is reset/cleaned automatically whenever the baseline is
- * re-snapshotted or the session is dropped.
- */
 const sessions = new Map<
   string,
   { baseline: string; width: number; height: number; divergentTicks: number }
 >();
 
-/**
- * Per-session baseline of the AGENT-OUTPUT VIEW (agentOutputView()) for the ATTN-02 unseen-activity
- * dot, keyed by tmux session name. In-memory only. DEDICATED — deliberately NOT the flip-back
- * `sessions` map above: that map is deleted on flip-back and Agent Done, and entangling the two
- * would corrupt both state machines. First observation SEEDS only (never fires) so a backend boot
- * doesn't light a dot on every live session; a later divergence re-baselines forward and stamps the
- * card's `outputChangedAt`. Fires on the FIRST divergence (no 2-tick debounce — a false dot is
- * cosmetic and self-heals on the next panel open; the flip-back debounce exists only because a
- * false flip-back is destructive). Reaped alongside the other per-session maps at end of tick.
- */
 const agentViews = new Map<string, string>();
 
-/**
- * Sessions whose capture failure has already been warned about, so a dead/renamed session logs
- * exactly ONCE instead of never (silent freeze) or every 2s (log spam). Cleared on a later
- * successful capture so a session that dies AGAIN warns again. Content-free logging only.
- */
 const warnedCaptures = new Set<string>();
 
-/**
- * Consecutive marker-free ticks observed per session while a card is out of its attention column
- * but still holds a `lastMarker` (BUG-2 / IN-06 hardening). Step 3a clears the dedup key only after
- * TWO consecutive such ticks, so a single transient full-screen repaint (idle recap overlay, a
- * one-off capture hiccup) that momentarily hides the marker can never wipe the key and let it
- * re-fire. Reset the moment a marker reappears or a clear fires. In-memory only.
- */
 const markerFreeTicks = new Map<string, number>();
 
-/**
- * Consecutive `capture-pane` FAILURES observed per session (RESIL-01 runtime dead-session detector).
- * Three in a row (~6s at the 2s tick) means the tmux session is genuinely gone, so that ONE session
- * is marked lost (store.markSessionLost, Phase 91: targets this session's own id, never the card's
- * active pointer) — clearing its `tmuxSession` and dropping it out of `sessionsWithTmux()`. A card
- * with no other live session becomes Restart-able instead of frozen in a silent warn-once state; a
- * card with a live sibling stays untouched, its own capture continuing on its own strike count.
- * The threshold survives the two benign transient cases: a tsx-watch reload kills the whole backend
- * process before 3 failures can accrue, and boot reconcile re-validates a still-live session at
- * startup — so only a REAL mid-run kill reaches 3. Accepted tradeoff: a session wedged (uncapturable)
- * for >6s but eventually recoverable is marked lost, which the user simply Restarts (never destructive
- * to the workspace/branch). Reset to zero on ANY successful capture. In-memory only.
- */
 const captureFailures = new Map<string, number>();
 
 const lastMeters = new Map<string, string>();
@@ -142,7 +85,6 @@ export function setPaneStatusSink(sink: PaneStatusSink | null): void {
   statusSink = sink;
 }
 
-/** Hand one pane to the sink without waiting; a sink failure is logged and never stops the tick. */
 function feedPaneSink(sample: PaneSample): void {
   if (paneSink === null) return;
   const warn = (err: unknown) =>
@@ -155,11 +97,9 @@ function feedPaneSink(sample: PaneSample): void {
 }
 
 /**
- * Parse the pane's status line and write the meters to the session record when they changed.
+ * Parse the pane's status line and write the meters to the session record.
  *
- * @remarks Runs before the channel gate so meters stay current on every status channel. Skips the
- * store call when the parsed meters equal the last ones written for that tmux session; a refused
- * or failed write clears that record so the next tick retries.
+ * @remarks Runs before the channel gate so meters stay current on every status channel.
  */
 export function recordSessionMeters(
   cardId: string,
@@ -392,17 +332,7 @@ export function orphanedSessions(
   );
 }
 
-/**
- * End-of-tick reaping: per-session map cleanup + orphaned-ttyd teardown (Phase-3 review IN-04), now
- * REACHABLE via the runtime dead-session detector in the scan (a mid-run markSessionLost clears
- * that session's own `tmuxSession`, so it drops out of `sessionsWithTmux()`). Called AFTER the scan
- * loop so any markSessionLost from this tick is already reflected: for every tracked session key no
- * longer live, drop its entries from all four per-session maps and tear down its now-orphaned ttyd.
- * `sessionsWithTmux()` (Phase 91) reports every session a card owns, not just the active one, so a
- * sibling's still-live pane is never mistaken for an orphan and reaped alongside a dead one. `killTtyd`
- * is wired HERE (in the shell, never in the store) so the import direction stays acyclic
- * (watcher → ttyd → store).
- */
+/** End-of-tick reaping. See docs/adr/pane-baselines.md. */
 function reapDeadSessions(): void {
   const liveSessions = new Set(
     store
@@ -431,17 +361,10 @@ function reapDeadSessions(): void {
 }
 
 /**
- * Start the fire-and-forget 2s pane watcher (lives beside the Linear poller). Restart re-attach
- * is Phase 5. Loop shape mirrors linear/poller.ts startPoller: an inner `tick` that scans every
- * live SESSION serially (Phase 91: `store.sessionsWithTmux()`, every session a card owns, not
- * only its active projection — a card with N live siblings gets N scans per tick) then reaps dead
- * ones, a `scheduleNext` self-rescheduling `setTimeout` (never a fixed-interval timer that could
- * overlap a long tick) with `timer.unref?.()` so it never pins the process, a per-tick try/catch
- * so one failure never kills the loop, and an immediate first run. `statusChannel` (boot-static,
- * passed as a plain parameter because adapters must not import services' config-holder) threads
- * to the per-session gate in scanSession — it demotes marker/flip-back/dot scanning per channel,
- * while capture-failure dead-session detection and orphaned-ttyd reaping stay unconditional on
- * every channel.
+ * Start the fire-and-forget 2s pane watcher.
+ *
+ * @remarks Capture-failure dead-session detection and orphaned-ttyd reaping stay unconditional
+ * on every channel.
  */
 export function startMarkerWatcher(statusChannel: StatusChannel): void {
   async function tick(): Promise<void> {

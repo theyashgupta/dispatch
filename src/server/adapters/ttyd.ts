@@ -10,39 +10,20 @@ import {
 import { TMUX_SERVER_ARGS } from "../shared/tmux/index.js";
 
 const execFileP = promisify(execFile);
-/**
- * `ps -axww` prints each process's FULL command line, and a leaked pre-2.7.0 ttyd contributes
- * ~140KB of retired theme JSON on its own. Node's 1 MiB `execFile` default is therefore reachable
- * on a machine that has accumulated a handful of them — and the failure is self-reinforcing, since
- * a scan that throws sweeps nothing, which leaks another ttyd, which enlarges the next scan.
- */
 const PS_MAX_BUFFER = 64 * 1024 * 1024;
 
 interface TtydProc {
   child: ChildProcess | null;
   port: number;
-  /** Resolved OS pid for a `child === null` (adopted) entry only — the sole handle `killTtyd` has left to actually terminate a re-adopted process it never spawned. Absent for a normally-spawned entry (`entry.child.kill()` is used instead). */
   pid?: number;
 }
 
-/**
- * Live ttyd processes, keyed by tmux session name ("dsp-<identifier>"). In-memory only. A
- * `child: null` entry means this backend never spawned the process — it was re-adopted at boot
- * from a prior backend's still-running ttyd (ROBU-01) — so there is no `child.on("exit")` wiring
- * for it; its liveness can only be learned by re-probing (see `ensureTtyd`'s adopted-entry branch).
- */
 const procs = new Map<string, TtydProc>();
 
-/**
- * Sessions with a spawn currently in flight, keyed by the same session name. Set SYNCHRONOUSLY
- * before the first await so concurrent callers share one spawn (single-flight; T-03-07).
- */
 const inFlight = new Map<string, Promise<number>>();
 
-/** ttyd writes the kernel-assigned port to STDERR (probe-verified this machine). */
 const PORT_RE = /Listening on port:\s*(\d+)/;
 
-/** Cold first-spawn-per-boot measured ~5s (Pitfall 5) → tolerant 10s cap on both waits. */
 const PORT_PARSE_TIMEOUT_MS = 10_000;
 const READY_TIMEOUT_MS = 10_000;
 const READY_POLL_CADENCE_MS = 100;
@@ -96,14 +77,7 @@ export function ensureTtyd(
   return promise;
 }
 
-/**
- * The tmux session names ttyd currently tracks — either a live tracked process or a spawn still in
- * flight. The watcher folds these into its end-of-tick cleanup `tracked` set so a ttyd whose session
- * has gone session-lost is torn down even when it appears in NONE of the watcher's four per-session
- * maps (WR-02). Because a live entry stays in `procs` across ticks, a spawn that completes AFTER the
- * first cleanup tick is still reported here and killed on the NEXT tick — the sweep is not one-shot.
- * Kept as an export (not a store coupling) so the import direction stays acyclic (watcher → ttyd).
- */
+/** The tmux session names ttyd currently tracks. See docs/adr/ttyd-ownership.md. */
 export function trackedTtydSessions(): string[] {
   return [...procs.keys(), ...inFlight.keys()];
 }
@@ -191,7 +165,7 @@ async function spawnTtyd(session: string, sessionId: string): Promise<number> {
   }
 }
 
-/** Resolve with the port ttyd reports on stderr (see PORT_RE), or reject on timeout/early exit. */
+/** ttyd writes the kernel-assigned port to STDERR. */
 function parsePort(child: ChildProcess): Promise<number> {
   return new Promise((resolve, reject) => {
     let buf = "";
@@ -220,11 +194,7 @@ function parsePort(child: ChildProcess): Promise<number> {
   });
 }
 
-/**
- * Poll the port with net.connect until it accepts a connection (the port line appears slightly
- * before the socket accepts). Server-side because the browser can't probe the cross-origin ttyd
- * port (no CORS). ~100ms cadence, 10s cap.
- */
+/** Poll the port with net.connect until it accepts a connection (the port line appears slightly before the socket accepts). */
 function waitForListening(
   port: number,
   timeoutMs = READY_TIMEOUT_MS,
@@ -247,7 +217,6 @@ function waitForListening(
   });
 }
 
-/** Boot-time adoption probe timeout: an already-running process answers in ms or is dead. */
 const ADOPTION_PROBE_TIMEOUT_MS = 1500;
 
 /**
@@ -357,9 +326,10 @@ export async function adoptAndSweep(
 }
 
 /**
- * Reconcile a tracked ttyd's exit. The tracked-child guard is essential: a stale/replaced child
- * exiting (a re-spawn already took over the slot) must NOT clear a live port or set a died error.
- * Only when the exited child IS the currently tracked one do we clear the port + flag the card.
+ * Reconcile a tracked ttyd's exit.
+ *
+ * @remarks A stale/replaced child exiting (a re-spawn already took over the slot) must NOT
+ * clear a live port or set a died error.
  */
 function onExit(session: string, exitedChild: ChildProcess): void {
   const entry = procs.get(session);
@@ -370,12 +340,10 @@ function onExit(session: string, exitedChild: ChildProcess): void {
 }
 
 /**
- * Tear down the tracked ttyd for `session` (later-phase teardown). Idempotent — no-op if
- * untracked. Deletes the entry BEFORE killing so the child's exit handler sees no tracked
- * entry and does not flag a spurious `died` error (a deliberate kill is teardown, not death).
- * An adopted (`child === null`) entry has no child handle to call — it is torn down via its
- * resolved `pid` instead (ROBU-01), so a re-adopted-then-torn-down session doesn't leak the
- * underlying process past this backend's own lifetime.
+ * Tear down the tracked ttyd for `session`.
+ *
+ * @remarks Deletes the entry BEFORE killing so the child's exit handler sees no tracked entry
+ * and does not flag a spurious `died` error.
  */
 export function killTtyd(session: string): void {
   const entry = procs.get(session);

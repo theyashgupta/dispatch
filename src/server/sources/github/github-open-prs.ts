@@ -5,7 +5,6 @@ export const OPEN_PRS_PAGE = 100;
 
 const SNIPPET_MAX = 280;
 
-/** Build the unread GitHub item that both the `@me` search and the open pull request search return. */
 export function githubItem(input: {
   repo: string;
   number: number;
@@ -138,12 +137,12 @@ function checksOf(state: string | undefined): string {
 }
 
 /**
- * Map a GraphQL search answer to `pr_open` items and say whether the list is incomplete.
+ * Map a GraphQL search answer to `pr_open` items.
  *
- * @remarks An `errors` array or fewer distinct PRs than `issueCount` sets truncated, so a partial
- * answer never resolves items it did not see. With `errors`, the nodes GitHub still returned are
- * mapped and the error messages (never the token or the body) are logged, because one repository
- * the token cannot search must not blank the others silently.
+ * @remarks An `errors` array or fewer distinct PRs than `issueCount` sets truncated, so a
+ * partial answer never resolves items it did not see. With `errors`, the nodes GitHub still
+ * returned are mapped and the error messages (never the token or the body) are logged, because
+ * one repository the token cannot search must not blank the others silently.
  */
 export function mapOpenPrs(
   answer: OpenPrsAnswer,
