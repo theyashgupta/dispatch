@@ -180,11 +180,6 @@
   content-visibility: visible;
 }
 
-textarea.chat-input {
-  interpolate-size: allow-keywords;
-  transition: height var(--motion-input-height) var(--easing-enter);
-}
-
 @utility chat-status-meters {
   gap: inherit;
   scrollbar-width: none;

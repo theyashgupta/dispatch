@@ -251,3 +251,11 @@ void test("the pages that cannot load tokens.css repeat its values", () => {
   assert.equal(manifest.background_color, bg);
   assert.equal(manifest.theme_color, bg);
 });
+
+void test("the composer keeps the textarea transitions and changes height immediately", () => {
+  assert.doesNotMatch(
+    readCss("styles/globals.css"),
+    /textarea\.chat-input\s*\{/,
+  );
+  assert.doesNotMatch(tokensCss, /--motion-input-height/);
+});

@@ -1,21 +1,21 @@
 type Row = { id: string };
 
-/** A live append can include the server copy of a message that already entered. */
+/** The local send stays at the end while live rows arrive before its server copy. */
 function enteringRows(
   previous: readonly Row[] | null,
   next: readonly Row[],
   history = false,
 ): string[] {
   if (previous === null || history) return [];
-  const pending = previous.at(-1)?.id === "pending-send";
-  const prefix = pending ? previous.slice(0, -1) : previous;
+  const before = previous.filter((row) => row.id !== "pending-send");
+  const after = next.filter((row) => row.id !== "pending-send");
   if (
-    next.length <= previous.length ||
-    !prefix.every((row, i) => row.id === next[i]?.id)
+    after.length <= before.length ||
+    after.length - before.length > 3 ||
+    !before.every((row, index) => row.id === after[index].id)
   )
     return [];
-  const added = next.slice(previous.length);
-  return added.length > 3 ? [] : added.map((row) => row.id);
+  return after.slice(before.length).map((row) => row.id);
 }
 
 /** A stream or resize must reach the bottom even during a smooth scroll. */
@@ -28,13 +28,52 @@ export function followBehavior(
   return arrival && !reduced ? "smooth" : "instant";
 }
 
+export type FollowInput =
+  | { type: "wheel" | "touchstart" }
+  | { type: "keydown"; key: string }
+  | { type: "pointerdown"; x: number; width: number };
+
+const SCROLL_KEYS = new Set([
+  "ArrowUp",
+  "ArrowDown",
+  "PageUp",
+  "PageDown",
+  "Home",
+  "End",
+  " ",
+]);
+
+/** The scrollbar can be on either side of the content. */
+export function interruptsFollow(
+  following: boolean,
+  input: FollowInput,
+): boolean {
+  if (!following) return false;
+  if (input.type === "keydown") return SCROLL_KEYS.has(input.key);
+  if (input.type === "pointerdown")
+    return input.x < 0 || input.x >= input.width;
+  return true;
+}
+
+/** A wheel can report lines or pages while scrollBy needs pixels. */
+export function wheelPixels(
+  deltaY: number,
+  deltaMode: number,
+  pageHeight: number,
+): number {
+  if (deltaMode === 1) return deltaY * 16;
+  if (deltaMode === 2) return deltaY * pageHeight;
+  return deltaY;
+}
+
 /** Intermediate scroll events belong to the follow until the reader takes control. */
 export function followState(
   bottom: boolean,
   following: boolean,
   interrupted: boolean,
-): boolean {
-  return following ? !interrupted : bottom;
+) {
+  const moving = following && !interrupted && !bottom;
+  return { following: moving, pinned: bottom || moving };
 }
 
 /** Keep only the visual copy while the old request closes. */
@@ -78,4 +117,13 @@ export function answerAllowed(
   failed: string | undefined,
 ): boolean {
   return answering !== id && (sent !== id || failed === id);
+}
+
+/** Preserve a draft on first open and return focus to a failed request for a retry. */
+export function shouldFocusRequest(
+  closing: boolean,
+  failed: boolean,
+  typing: boolean,
+): boolean {
+  return !closing && (failed || !typing);
 }

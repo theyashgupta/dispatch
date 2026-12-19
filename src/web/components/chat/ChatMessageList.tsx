@@ -27,6 +27,9 @@ import {
 } from "../../../shared/chat-scroll.js";
 import {
   rowMotion,
+  interruptsFollow,
+  wheelPixels,
+  type FollowInput,
   followBehavior,
   followState,
 } from "../../../shared/chat-motion.js";
@@ -89,6 +92,7 @@ export function ChatMessageList({
   const contentRef = useRef<HTMLDivElement>(null);
   const atBottom = useRef(true);
   const jumping = useRef(false);
+  const smoothTarget = useRef<number | null>(null);
   const target = useRef(0);
   const lastTop = useRef(0);
   const anchor = useRef<{ id: string; top: number } | null>(null);
@@ -129,18 +133,44 @@ export function ChatMessageList({
       lastTop.current = el.scrollTop;
       jumping.current =
         behavior === "smooth" && target.current - el.scrollTop > 1;
+      smoothTarget.current = jumping.current ? target.current : null;
       el.scrollTo({ top: target.current, behavior });
     },
     [reduced],
   );
-  const interrupt = () => {
+  const interrupt = useCallback(
+    (input: FollowInput, wheel?: WheelEvent) => {
+      const el = scrollRef.current;
+      if (!el || !interruptsFollow(smoothTarget.current !== null, input))
+        return;
+      el.scrollTo({ top: el.scrollTop, behavior: "instant" });
+      jumping.current = false;
+      smoothTarget.current = null;
+      atBottom.current = false;
+      if (wheel?.cancelable && !wheel.ctrlKey) {
+        const { deltaMode, deltaY } = wheel;
+        if (deltaY !== 0) {
+          wheel.preventDefault();
+          el.scrollBy({
+            top: wheelPixels(deltaY, deltaMode, el.clientHeight),
+            behavior: "instant",
+          });
+        }
+      }
+      lastTop.current = el.scrollTop;
+      atBottom.current = isAtBottom(el);
+      setAwaySeq(atBottom.current ? null : (newestTopSeq(events) ?? -1));
+    },
+    [events],
+  );
+
+  useLayoutEffect(() => {
     const el = scrollRef.current;
-    if (!jumping.current || !el) return;
-    el.scrollTo({ top: el.scrollTop, behavior: "instant" });
-    atBottom.current = followState(isAtBottom(el), jumping.current, true);
-    jumping.current = false;
-    setAwaySeq(newestTopSeq(events) ?? -1);
-  };
+    if (!el) return;
+    const onWheel = (event: WheelEvent) => interrupt({ type: "wheel" }, event);
+    el.addEventListener("wheel", onWheel, { capture: true, passive: false });
+    return () => el.removeEventListener("wheel", onWheel, true);
+  }, [interrupt]);
 
   useLayoutEffect(() => {
     const scroller = scrollRef.current;
@@ -193,29 +223,31 @@ export function ChatMessageList({
     <div className="relative flex min-h-0 flex-1 flex-col">
       <div
         ref={scrollRef}
-        onWheelCapture={interrupt}
-        onTouchStartCapture={interrupt}
-        onPointerDownCapture={interrupt}
-        onKeyDownCapture={(e) => {
-          if (
-            [
-              "ArrowUp",
-              "ArrowDown",
-              "PageUp",
-              "PageDown",
-              "Home",
-              "End",
-              " ",
-            ].includes(e.key)
-          )
-            interrupt();
+        onTouchStartCapture={() => interrupt({ type: "touchstart" })}
+        onPointerDownCapture={(e) => {
+          const el = e.currentTarget;
+          if (e.target !== el || smoothTarget.current === null) return;
+          interrupt({
+            type: "pointerdown",
+            x: e.clientX - el.getBoundingClientRect().left - el.clientLeft,
+            width: el.clientWidth,
+          });
         }}
+        onKeyDownCapture={(e) => interrupt({ type: "keydown", key: e.key })}
         onScroll={(e) => {
           const el = e.currentTarget;
-          if (jumping.current && el.scrollTop < lastTop.current) interrupt();
+          const interrupted = el.scrollTop < lastTop.current;
+          if (
+            interrupted ||
+            (smoothTarget.current !== null &&
+              el.scrollTop >= smoothTarget.current - 1)
+          )
+            smoothTarget.current = null;
           lastTop.current = el.scrollTop;
           const bottom = isAtBottom(el);
-          atBottom.current = followState(bottom, jumping.current, false);
+          const state = followState(bottom, jumping.current, interrupted);
+          jumping.current = state.following;
+          atBottom.current = state.pinned;
           if (bottom) {
             if (awaySeq !== null) setAwaySeq(null);
           } else if (awaySeq === null && !jumping.current) {
@@ -238,6 +270,7 @@ export function ChatMessageList({
           }
         }}
         onScrollEnd={(e) => {
+          smoothTarget.current = null;
           if (!jumping.current) return;
           const el = e.currentTarget;
           jumping.current = false;

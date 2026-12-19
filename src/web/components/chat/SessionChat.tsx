@@ -309,7 +309,7 @@ export function SessionChat({
       ) : (
         <ChatMessageList
           key={sessionId}
-          history={events === transcriptEvents && (history ?? !live)}
+          history={history ?? !live}
           events={events}
           hasOlder={hasOlder}
           loadingOlder={loadingOlder}

@@ -13,6 +13,7 @@ import {
   type StreamAnswer,
   type StreamRequest,
 } from "../../../shared/stream-session.js";
+import { shouldFocusRequest } from "../../../shared/chat-motion.js";
 import type { QuestionItem } from "../../../shared/transcript-events.js";
 import { cn } from "@/lib/utils";
 import { Markdown } from "@/components/markdown/Markdown";
@@ -89,13 +90,15 @@ export function ChatRequestCard({
     if (!pending) sent.current = false;
   }, [pending, error]);
   useEffect(() => {
-    const typing = document.activeElement;
-    if (typing instanceof HTMLTextAreaElement && typing.value !== "") return;
-    panel.current?.focus({ preventScroll: true });
-  }, [request.id]);
+    const active = document.activeElement;
+    const typing = active instanceof HTMLTextAreaElement && active.value !== "";
+    if (shouldFocusRequest(closing, error !== null, typing))
+      panel.current?.focus({ preventScroll: true });
+  }, [request.id, closing, error]);
   const send = (choice: StreamAnswer) => {
-    if (closing || sent.current) return;
+    if (closing || pending || sent.current) return;
     sent.current = true;
+    onLeave();
     onAnswer(choice);
   };
   const questions = request.questions ?? [];
