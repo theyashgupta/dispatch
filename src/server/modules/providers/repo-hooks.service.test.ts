@@ -10,6 +10,7 @@ import {
   commitEmpty,
   worktreeAddNewBranch,
 } from "../../shared/git/index.js";
+import { REPO_HOOK_GIT } from "./utils/index.js";
 import { syncRepoHooks } from "./repo-hooks.service.js";
 
 async function fixture(t: TestContext) {
@@ -299,7 +300,7 @@ for (const change of [
 
 test("The inherited branch takes precedence over the remote and local base", async (t) => {
   const { git, sync, settings } = await fixture(t);
-  await git("branch", "parent", "HEAD");
+  await git("checkout", "-b", "parent", "HEAD");
   await git("update-ref", "refs/remotes/origin/base", "main");
   const warn = t.mock.method(console, "warn", () => {});
   await sync();
@@ -388,3 +389,112 @@ for (const key of ["core.fsmonitor", "core.hooksPath", "diff.external"]) {
     assert.ok(fs.existsSync(settings));
   });
 }
+
+/** Record what Git receives without a test seam in the launch path. */
+function recordGit(t: TestContext, root: string) {
+  const log = path.join(root, "calls");
+  const refs = path.join(root, "refs");
+  const original = process.env.PATH;
+  fs.writeFileSync(
+    path.join(root, "git"),
+    `#!/bin/sh
+dir=$(dirname "$0")
+printf '%s\\0' "$(pwd -P)" "$@" >> "$dir/calls"
+printf '\\n' >> "$dir/calls"
+for arg do
+  if [ "$arg" = for-each-ref ] && [ -f "$dir/refs" ]; then
+    exec cat "$dir/refs"
+  fi
+done
+PATH=\${PATH#*:}
+exec git "$@"
+`,
+    { mode: 0o755 },
+  );
+  process.env.PATH = root + path.delimiter + original;
+  t.after(() => {
+    process.env.PATH = original;
+  });
+  return {
+    refs,
+    calls: () =>
+      fs
+        .readFileSync(log, "utf8")
+        .trimEnd()
+        .split("\n")
+        .map((line) => line.slice(0, -1).split("\0")),
+  };
+}
+
+test("Git receives only fixed arguments and the verified commit in the worktree", async (t) => {
+  const { git, sync, root, repo, entry, settings } = await fixture(t);
+  entry.base = "feature/x;touch-hacked";
+  const inherited = "parent-not-present";
+  await git("branch", entry.base, "HEAD");
+  const { calls } = recordGit(t, root);
+  await sync(true, false, inherited);
+  assert.ok(fs.existsSync(settings));
+  const fixed = new Set<string>([
+    ...REPO_HOOK_GIT.args,
+    ...REPO_HOOK_GIT.diff,
+    "rev-parse",
+    "--show-cdup",
+    "for-each-ref",
+    "--format=%(refname)%09%(objectname)",
+    "refs/heads/",
+    "refs/remotes/origin/",
+    "diff",
+    "--quiet",
+    "-".repeat(2),
+    ".claude",
+    "ls-files",
+    "--others",
+  ]);
+  const recorded = calls();
+  assert.equal(recorded.length, 4);
+  const ids: string[] = [];
+  for (const [cwd, ...args] of recorded) {
+    assert.equal(cwd, fs.realpathSync(repo));
+    for (const arg of args) {
+      for (const value of [path.dirname(repo), repo, entry.base, inherited])
+        assert.ok(!arg.includes(value), arg);
+      if (!fixed.has(arg)) {
+        assert.match(arg, /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/);
+        ids.push(arg);
+      }
+    }
+  }
+  assert.equal(ids.length, 1);
+});
+
+for (const name of ["feat/a b", "x;touch hacked"]) {
+  test(`Git reference lookup treats ${name} as literal text`, async (t) => {
+    const { git, sync, root, repo, entry, settings } = await fixture(t);
+    entry.base = name;
+    const id = (await git("rev-parse", "HEAD")).stdout.trim();
+    await assert.rejects(git("branch", name, "HEAD"));
+    const { refs } = recordGit(t, root);
+    const warn = t.mock.method(console, "warn", () => {});
+    await sync();
+    assert.equal(warn.mock.callCount(), 1);
+    assert.match(warn.mock.calls[0].arguments.join(" "), /Base missing/);
+    assert.equal(fs.existsSync(settings), false);
+    fs.writeFileSync(refs, `refs/heads/${name}\t${id}\n`);
+    await sync();
+    assert.ok(fs.existsSync(settings));
+    assert.equal(warn.mock.callCount(), 1);
+    assert.ok(!fs.existsSync(path.join(repo, "hacked")));
+  });
+}
+
+test("An invalid Git object ID stops the check before diff and gives one warning", async (t) => {
+  const { sync, root, settings } = await fixture(t);
+  const { refs, calls } = recordGit(t, root);
+  fs.writeFileSync(refs, "refs/heads/base\tzzzz\n");
+  const warn = t.mock.method(console, "warn", () => {});
+  await sync();
+  assert.equal(warn.mock.callCount(), 1);
+  assert.match(warn.mock.calls[0].arguments.join(" "), /Git failed/);
+  assert.ok(!fs.existsSync(settings));
+  assert.ok(!calls().some((args) => args.includes("diff")));
+});

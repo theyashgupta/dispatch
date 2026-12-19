@@ -38,30 +38,33 @@ function git(dir: string, command: string, ...args: string[]) {
     "git",
     [
       ...options.args,
-      "-C",
-      dir,
       command,
       ...(command === "diff" ? options.diff : []),
       ...args,
     ],
-    { env: options.env },
+    { cwd: dir, env: options.env },
   );
 }
 
-async function verify(dir: string, ref: string) {
-  try {
-    const { stdout } = await git(
-      dir,
-      "rev-parse",
-      "--verify",
-      "--quiet",
-      ref + "^{commit}",
-    );
-    return stdout.trim();
-  } catch (error) {
-    if ((error as { code?: number }).code === 1) return undefined;
-    throw error;
+/** Match branch names in memory so Git never receives a name from the workspace as an argument. */
+async function baseCommit(dir: string, base: string, inherited?: string) {
+  const { stdout } = await git(
+    dir,
+    "for-each-ref",
+    "--format=%(refname)%09%(objectname)",
+    "refs/heads/",
+    "refs/remotes/origin/",
+  );
+  const refs = new Map<string, string>();
+  for (const line of stdout.split("\n")) {
+    const tab = line.indexOf("\t");
+    if (tab !== -1) refs.set(line.slice(0, tab), line.slice(tab + 1));
   }
+  return (
+    (inherited ? refs.get("refs/heads/" + inherited) : undefined) ??
+    refs.get("refs/remotes/origin/" + base) ??
+    refs.get("refs/heads/" + base)
+  );
 }
 
 /** Use the same branch order as worktree creation without fetching during launch. */
@@ -70,11 +73,9 @@ async function checkBase(dir: string, base: string, inherited?: string) {
     return "Base missing";
   const top = await git(dir, "rev-parse", "--show-cdup");
   if (top.stdout.trim() !== "") return "Git failed";
-  const commit =
-    (inherited ? await verify(dir, "refs/heads/" + inherited) : undefined) ??
-    (await verify(dir, "refs/remotes/origin/" + base)) ??
-    (await verify(dir, "refs/heads/" + base));
-  if (!commit) return "Base missing";
+  const commit = await baseCommit(dir, base, inherited);
+  if (commit === undefined) return "Base missing";
+  if (!/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(commit)) return "Git failed";
   try {
     await git(dir, "diff", "--quiet", commit, END_OF_OPTIONS, ".claude");
   } catch (error) {
