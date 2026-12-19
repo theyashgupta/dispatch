@@ -30,7 +30,7 @@ async function fixture(t: TestContext) {
   await run("git", ["config", "user.email", "test@example.com"], { cwd: main });
   await run("git", ["config", "core.hooksPath", "/dev/null"], { cwd: main });
   await commitEmpty(main);
-  await worktreeAddNewBranch(main, repo, "ticket", "main");
+  await worktreeAddNewBranch(main, "../ws/app", "ticket", "main");
   fs.mkdirSync(src);
   fs.writeFileSync(path.join(src, "probe.sh"), "true");
   fs.writeFileSync(path.join(src, ".gitignore"), "ignored\n");
@@ -377,13 +377,17 @@ for (const reason of ["plain command", "extra key", "empty hooks"]) {
 
 for (const key of ["core.fsmonitor", "core.hooksPath", "diff.external"]) {
   test(`Git ignores the repository program for ${key}`, async (t) => {
-    const { root, git, sync, settings } = await fixture(t);
-    const marker = path.join(root, "called");
-    const program = path.join(root, "post-index-change");
+    const { repo, git, sync, settings } = await fixture(t);
+    const marker = path.join(repo, "called");
+    const program = path.join(repo, "post-index-change");
     fs.writeFileSync(program, '#!/bin/sh\ntouch "$(dirname "$0")/called"\n', {
       mode: 0o755,
     });
-    await git("config", key, key === "core.hooksPath" ? root : program);
+    await git(
+      "config",
+      key,
+      key === "core.hooksPath" ? "." : "./post-index-change",
+    );
     await sync();
     assert.equal(fs.existsSync(marker), false);
     assert.ok(fs.existsSync(settings));
@@ -428,9 +432,10 @@ exec git "$@"
 
 test("Git receives only fixed arguments and the verified commit in the worktree", async (t) => {
   const { git, sync, root, repo, entry, settings } = await fixture(t);
-  entry.base = "feature/x;touch-hacked";
+  const base = "feature/x;touch-hacked";
+  entry.base = base;
   const inherited = "parent-not-present";
-  await git("branch", entry.base, "HEAD");
+  await git("branch", base, "HEAD");
   const { calls } = recordGit(t, root);
   await sync(true, false, inherited);
   assert.ok(fs.existsSync(settings));

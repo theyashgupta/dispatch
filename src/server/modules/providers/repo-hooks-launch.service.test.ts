@@ -238,10 +238,12 @@ void test("Two repositories supply separate commands", async () => {
     });
     const out = path.join(env.root, "probe.json");
     for (const command of hooks) {
-      await run("/bin/sh", ["-c", command], {
+      const script = path.join(env.root, "probe.sh");
+      fs.writeFileSync(script, command);
+      await run("/bin/sh", ["-c", '. "$REPO_HOOK_TEST_SCRIPT"'], {
         input,
         cwd: workspacePath,
-        env: { PROBE_OUT: out },
+        env: { PROBE_OUT: out, REPO_HOOK_TEST_SCRIPT: script },
       });
     }
     assert.deepEqual(JSON.parse(fs.readFileSync(out, "utf8")), {
@@ -341,7 +343,8 @@ void test("An inherited session checks the branch of its stored parent", async (
     sessionId,
   );
   assert.ok(child);
-  await run("git", ["checkout", "-b", card.branch], { cwd: repo });
+  assert.equal(card.branch, "probe-stream");
+  await run("git", ["checkout", "-b", "probe-stream"], { cwd: repo });
   fs.appendFileSync(probe, "\n");
   await run("git", ["add", "-f", ".claude"], { cwd: repo });
   await commitEmpty(repo);
