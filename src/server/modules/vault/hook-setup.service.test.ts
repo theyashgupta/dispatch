@@ -303,3 +303,40 @@ void test("the runner still reports a missing or dangling values file as no vaul
   fs.symlinkSync(path.join(env.root, "no-such-file"), values);
   assert.deepEqual(await runVault(), missing);
 });
+
+test("The hook runs in the repository of the file or folder and in each repository for Stop", async () => {
+  await installHookArtifacts("accept");
+  const [a, b] = ["app", "app-two"].map((name) => path.join(env.root, name));
+  for (const repo of [a, b]) fs.mkdirSync(repo);
+  const script = path.join(env.dispatchDir, "repo-hook.mjs");
+  async function invoke(repo: string, input: string, command = "pwd; cat") {
+    return (
+      await run(process.execPath, [script, repo, "-".repeat(2), command], {
+        input,
+      })
+    ).stdout;
+  }
+  const both = [a, b];
+  for (const [body, expected] of [
+    [{ tool_input: { file_path: path.join(a, "input") }, cwd: b }, [a]],
+    [{ tool_input: { file_path: path.join(b, "input") }, cwd: a }, [b]],
+    [{ tool_input: { notebook_path: path.join(b, "input") } }, [b]],
+    [{ cwd: a }, [a]],
+    [{ hook_event_name: "Stop" }, both],
+    [{ hook_event_name: "Stop", cwd: env.root }, both],
+    [{ tool_name: "Bash", cwd: env.root }, both],
+    [{ tool_name: "Bash", cwd: path.join(a, "src") }, [a]],
+    [{ tool_name: "Bash", cwd: path.dirname(env.root) }, both],
+    ["{", both],
+  ] as const) {
+    const input = typeof body === "string" ? body : JSON.stringify(body);
+    for (const repo of both) {
+      assert.equal(
+        await invoke(repo, input),
+        expected.includes(repo) ? fs.realpathSync(repo) + "\n" + input : "",
+        input,
+      );
+    }
+  }
+  await assert.rejects(invoke(a, "{}", "exit 7"), { code: 7 });
+});

@@ -408,6 +408,7 @@ export async function setBoardPolicy(
     | "swapCeilingMb"
     | "budgetWarnPercent"
     | "sessionRuntime"
+    | "repoHooks"
     | "defaultAccountId"
   > & {
     groupPlaybook?: string | null | undefined;
@@ -416,6 +417,7 @@ export async function setBoardPolicy(
     swapCeilingMb?: number | undefined;
     budgetWarnPercent?: number | undefined;
     sessionRuntime?: BoardPolicy["sessionRuntime"] | undefined;
+    repoHooks?: boolean | undefined;
     defaultAccountId?: string | null | undefined;
   },
 ): Promise<Board> {
@@ -446,6 +448,8 @@ export async function setBoardPolicy(
       policy.memoryFloorMb ?? stored?.memoryFloorMb ?? defaults.memoryFloorMb,
     swapCeilingMb:
       policy.swapCeilingMb ?? stored?.swapCeilingMb ?? defaults.swapCeilingMb,
+    repoHooks:
+      policy.repoHooks ?? stored?.repoHooks ?? defaults.repoHooks ?? false,
     sessionRuntime:
       policy.sessionRuntime ??
       stored?.sessionRuntime ??

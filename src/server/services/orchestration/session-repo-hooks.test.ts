@@ -2,23 +2,26 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import test, { after } from "node:test";
-import { DEFAULT_BOARD_KEY } from "../../../shared/board-key.js";
+import {
+  DEFAULT_BOARD_KEY,
+  defaultBoardPolicy,
+} from "../../../shared/board-key.js";
 import { IDLE_PANE, installFakeTmux } from "../../test-support/fake-tmux.js";
 import { isolateTmuxEnv } from "../../test-support/fixtures.js";
 
 const env = await isolateTmuxEnv();
 const fake = installFakeTmux(env);
 const { store } = await import("../../store/board.store.js");
-const { setHooksRuntime, writeHookSettings } =
-  await import("../../shared/config/index.js");
-const { launchClaude, relaunchStream } = await import("./steps.js");
+const { installHookArtifacts } = await import("../../modules/vault/index.js");
+const { setHooksRuntime } = await import("../../shared/config/index.js");
+const { launchClaude, relaunchStream, steps } = await import("./steps.js");
 after(() => {
   delete process.env.FAKE_TMUX_STATE;
   env.cleanup();
 });
 await store.load();
 setHooksRuntime({ capable: true, port: 1, statusChannel: "auto" });
-await writeHookSettings("accept");
+await installHookArtifacts("accept");
 
 const workspacePath = path.join(env.root, "ws");
 const repo = path.join(workspacePath, "repo");
@@ -58,13 +61,56 @@ ${rule}
   );
 }
 
-async function launch(mode: "start" | "resume" | "stream" | "plain") {
+const output = path.join(workspacePath, ".claude");
+const settingsFile = path.join(output, "settings.json");
+async function launch(
+  mode: "start" | "resume" | "stream" | "plain",
+  enabled = true,
+  multi = false,
+) {
+  await store.setBoardPolicy(DEFAULT_BOARD_KEY, {
+    ...defaultBoardPolicy(DEFAULT_BOARD_KEY),
+    repoHooks: enabled,
+    sessionRuntime: mode === "stream" ? "stream" : "tmux",
+  });
   fs.rmSync(workspacePath, { recursive: true, force: true });
   fs.mkdirSync(repo, { recursive: true });
   if (mode !== "plain") writeProbe();
   const branch = `probe-${mode}`;
   const card = await store.createLocalCard(DEFAULT_BOARD_KEY, branch, "");
+  const repos = [repo];
+  if (multi) {
+    const second = path.join(workspacePath, "second's repo");
+    fs.cpSync(repo, second, { recursive: true });
+    repos.push(second);
+  }
+  await store.setCardWorkspace(card.id, {
+    folder: workspacePath,
+    repos: repos.map((p) => ({ path: p, base: "main" })),
+  });
   const tmuxSession = `dsp-${branch}`;
+  if (mode === "stream") {
+    const ctx = {
+      card,
+      workspacePath,
+      warnings: [],
+      requestedAccountId: "default",
+    } as unknown as import("./steps.js").SagaContext;
+    const start = steps.find((step) => step.name === "starting claude");
+    assert.ok(start);
+    await start.run(ctx);
+    assert.ok(ctx.stream);
+    await store.completeStart(card.id, undefined, {
+      workspacePath,
+      branch,
+      tmuxSession: undefined,
+    });
+    return {
+      ...ctx.stream.launch,
+      cardId: card.id,
+      sessionId: ctx.stream.sessionId,
+    };
+  }
   await store.completeStart(card.id, undefined, {
     workspacePath,
     branch,
@@ -72,11 +118,6 @@ async function launch(mode: "start" | "resume" | "stream" | "plain") {
   });
   const sessionId = store.getCard(card.id)?.activeSessionId;
   assert.ok(sessionId);
-  if (mode === "stream") {
-    await store.setSessionRuntime(card.id, sessionId, "stream");
-    return relaunchStream(card.id, sessionId, undefined);
-  }
-
   fake.reset({
     "at-prompt": "",
     [`dead-once.${tmuxSession}`]: "",
@@ -104,35 +145,16 @@ async function launch(mode: "start" | "resume" | "stream" | "plain") {
   assert.ok(creation);
   const index = creation.indexOf("-c");
   assert.ok(index >= 0 && creation[index + 1]);
-  const variables: Record<string, string> = {};
-  for (const [i, arg] of creation.entries()) {
-    if (arg !== "-e") continue;
-    const entry = creation[i + 1];
-    const split = entry.indexOf("=");
-    variables[entry.slice(0, split)] = entry.slice(split + 1);
-  }
-  return { argv, cwd: creation[index + 1], env: variables };
+  return { cardId: card.id, sessionId, argv, cwd: creation[index + 1] };
 }
 
-function hasHook(argv: readonly string[], cwd: string) {
-  return argv.some((arg, i) => {
-    const value =
-      arg === "--settings"
-        ? argv[i + 1]
-        : arg.startsWith("--settings=")
-          ? arg.slice("--settings=".length)
-          : undefined;
-    if (!value) return false;
-    const json = value.trimStart().startsWith("{")
-      ? value
-      : fs.readFileSync(path.resolve(cwd, value), "utf8");
-    const settings = JSON.parse(json) as {
-      hooks?: { PreToolUse?: { hooks: { command?: string }[] }[] };
-    };
-    return settings.hooks?.PreToolUse?.some((group) =>
-      group.hooks.some((hook) => hook.command?.includes(probe)),
-    );
-  });
+function commands(): string[] {
+  const settings = JSON.parse(fs.readFileSync(settingsFile, "utf8")) as {
+    hooks: { PreToolUse: { hooks: { command: string }[] }[] };
+  };
+  return settings.hooks.PreToolUse.flatMap((group) =>
+    group.hooks.map((h) => h.command),
+  );
 }
 
 function hasRule() {
@@ -151,36 +173,108 @@ function hasRule() {
 
 for (const mode of ["start", "resume", "stream"] as const) {
   const action = mode === "stream" ? "stream start" : `tmux ${mode}`;
-  void test(
-    `The session can use the repository hook and rule at ${action}`,
-    {
-      todo: "The session starts above the repository without its hook and rule.",
-    },
-    async () => {
-      const { argv, cwd } = await launch(mode);
-      const inRepo = cwd === repo || cwd.startsWith(repo + path.sep);
-      const settingsHook = hasHook(argv, cwd);
-      const workspaceRule = hasRule();
-      console.log(
-        JSON.stringify({
-          action,
-          argv,
-          cwd,
-          inRepo,
-          settingsHook,
-          workspaceRule,
-        }),
-      );
-      assert.deepEqual(
-        { hook: inRepo || settingsHook, rule: inRepo || workspaceRule },
-        { hook: true, rule: true },
-        "The session must have access to the repository hook and rule at launch.",
-      );
-    },
-  );
+  void test(`The session can use the repository hook and rule at ${action}`, async () => {
+    const { cwd } = await launch(mode);
+    assert.equal(cwd, workspacePath);
+    assert.ok(commands()[0].includes(probe));
+    assert.ok(hasRule());
+  });
 }
+
+void test("A review card keeps its pull request on resume and gets no files", async () => {
+  const { resumeSession } = await import("./resume-session.js");
+  const { withMemoryFakes } =
+    await import("../../test-support/memory-fixtures.js");
+  const { killTtyd } = await import("../../adapters/ttyd.js");
+  const { cardId, sessionId } = await launch("start", false);
+  const card = store.getCard(cardId);
+  assert.ok(card?.tmuxSession);
+  const name = card.tmuxSession;
+  const reviewPr = {
+    repo: "org/repo",
+    number: 3,
+    head: "feature",
+    base: "main",
+    url: "https://example.com/3",
+  };
+  card.reviewPr = { ...reviewPr };
+  await store.markSessionLost(cardId, sessionId);
+  await store.setBoardPolicy(DEFAULT_BOARD_KEY, {
+    ...defaultBoardPolicy(DEFAULT_BOARD_KEY),
+    repoHooks: true,
+  });
+  fake.reset({ "at-prompt": "", sticky: "", [`dead.${name}`]: "" });
+  try {
+    await withMemoryFakes([2048], () => resumeSession(cardId));
+    assert.deepEqual(store.getCard(cardId)?.reviewPr, reviewPr);
+    assert.match(
+      fs.readFileSync(path.join(fake.state, "calls.log"), "utf8"),
+      /new-session/,
+    );
+    assert.equal(fs.existsSync(output), false);
+  } finally {
+    killTtyd(name);
+  }
+});
+
+void test("The policy keeps the same arguments and folder", async () => {
+  const off = await launch("start", false);
+  assert.equal(fs.existsSync(output), false);
+  const on = await launch("start");
+  assert.deepEqual(on.argv, off.argv);
+  assert.equal(on.cwd, off.cwd);
+});
+
+void test("Two repositories supply separate rules and commands", async () => {
+  await launch("start", true, true);
+  assert.equal(fs.readdirSync(path.join(output, "rules")).length, 2);
+  const { run } = await import("../../shared/exec/index.js");
+  const hooks = commands();
+  assert.equal(hooks.length, 2);
+  for (const projectDir of [repo, path.join(workspacePath, "second's repo")]) {
+    const input = JSON.stringify({
+      tool_input: { file_path: path.join(projectDir, "file") },
+    });
+    const out = path.join(env.root, "probe.json");
+    for (const command of hooks) {
+      await run("/bin/sh", ["-c", command], {
+        input,
+        cwd: workspacePath,
+        env: { PROBE_OUT: out },
+      });
+    }
+    assert.deepEqual(JSON.parse(fs.readFileSync(out, "utf8")), {
+      projectDir,
+      stdin: input,
+    });
+  }
+});
+
+void test("A stream reads the files again after an account move", async () => {
+  const { cardId, sessionId } = await launch("stream");
+  const accounts = await import("./claude-accounts.js");
+  const id = "b2b2b2b2-0000-4000-8000-000000000002";
+  await accounts.upsertAccount({
+    id,
+    email: "test@example.com",
+    orgId: "org",
+    orgName: "Org",
+    subscriptionType: "max",
+    createdAt: "2026-12-01T00:00:00.000Z",
+    lastLoginAt: "2026-12-01T00:00:00.000Z",
+  });
+  await accounts.materializeConfigDir(id);
+  await store.setPendingAccount(cardId, sessionId, id);
+  fs.rmSync(output, { recursive: true, force: true });
+  const moved = await relaunchStream(cardId, sessionId, "probe-id");
+  assert.equal(moved.accountId, id);
+  assert.equal(moved.cwd, workspacePath);
+  assert.ok(commands()[0].includes(probe));
+  assert.ok(hasRule());
+});
 
 void test("The session starts when the repository has no .claude folder", async () => {
   const { argv } = await launch("plain");
   assert.ok(argv.length > 0);
+  assert.equal(fs.existsSync(output), false);
 });

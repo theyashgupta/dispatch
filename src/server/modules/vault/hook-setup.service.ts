@@ -9,6 +9,7 @@ import {
   QUESTION_HOOK_SCRIPT_PATH,
   VAULT_RUN_PATH,
   VAULT_GUARD_PATH,
+  REPO_HOOK_PATH,
   VAULT_VALUES_PATH,
   VAULT_PREVIOUS_PATH,
 } from "../../shared/config/index.js";
@@ -466,6 +467,7 @@ export async function installHookArtifacts(
   await fsp.chmod(VAULT_RUN_PATH, 0o755);
   await writeFileAtomic(VAULT_GUARD_PATH, VAULT_GUARD_SCRIPT, { mode: 0o755 });
   await fsp.chmod(VAULT_GUARD_PATH, 0o755);
+  await writeFileAtomic(REPO_HOOK_PATH, REPO_HOOK_SCRIPT, { mode: 0o644 });
   await writeHookSettings(inbound);
   await ensureVaultScaffold();
 }
@@ -522,3 +524,35 @@ export async function checkHooksCapability(): Promise<HooksCapability> {
     return { capable: false, version: null };
   }
 }
+
+const REPO_HOOK_SCRIPT = `import fs from "node:fs";
+import path from "node:path";
+import { spawnSync } from "node:child_process";
+
+const [repo, , command] = process.argv.slice(2);
+const input = fs.readFileSync(0);
+function inside(root, target) {
+  const relative = path.relative(root, target);
+  return relative !== ".." && !relative.startsWith(".." + path.sep) && !path.isAbsolute(relative);
+}
+
+let body;
+try {
+  body = JSON.parse(input.toString());
+} catch {
+  body = {};
+}
+const { tool_input, cwd } = body ?? {};
+const file = tool_input?.file_path ?? tool_input?.notebook_path;
+if (file != null) {
+  if (!inside(repo, path.resolve(cwd || process.cwd(), file))) process.exit(0);
+} else if (cwd) {
+  const parent = path.dirname(repo);
+  const folder = path.resolve(cwd);
+  if (folder !== parent && inside(parent, folder) && !inside(repo, folder)) process.exit(0);
+}
+const result = spawnSync("/bin/sh", ["-c", command], {
+  cwd: repo, input, stdio: ["pipe", "inherit", "inherit"]
+});
+process.exitCode = result.status ?? 1;
+`;

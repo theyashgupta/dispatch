@@ -1815,6 +1815,7 @@ export interface BoardPolicy {
   memoryFloorMb: number;
   swapCeilingMb: number;
   sessionRuntime: "tmux" | "stream";
+  repoHooks?: boolean;
   defaultAccountId: string | null;
 }
 
