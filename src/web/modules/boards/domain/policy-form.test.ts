@@ -154,6 +154,33 @@ test("a form is dirty when any field differs from the saved values", () => {
   }
 });
 
+test("The policy form omits repository hooks before and after edits to every field", () => {
+  const policy = { ...defaultBoardPolicy(DEFAULT_BOARD_KEY), repoHooks: true };
+  const values = policyFormValues(policy);
+  assert.equal("repoHooks" in values, false);
+  assert.equal("repoHooks" in policyPayload(values), false);
+
+  const edited = edit({
+    concurrencyCap: "4",
+    loopModel: "claude-fable-5-1:max",
+    handoffPercent: "60",
+    handoffHardPercent: "90",
+    usageLimit: "stop",
+    budgetPerGroup: "12.5",
+    budgetWarnPercent: "70",
+    supervisor: "on",
+    groupPlaybook: "Write code directly",
+    crossSessionInbound: "accept",
+    memoryFloorMb: "2048",
+    swapCeilingMb: "4096",
+    sessionRuntime: "stream",
+    defaultAccountId: "0a0a0a0a-0000-4000-8000-000000000001",
+  } satisfies Required<PolicyFormValues>);
+  const body = policyPayload(edited, values);
+  assert.equal(body.defaultAccountId, edited.defaultAccountId);
+  assert.equal("repoHooks" in body, false);
+});
+
 test("the payload holds the thirteen policy fields with numbers, null and the stored model", () => {
   const payload = policyPayload(
     edit({
