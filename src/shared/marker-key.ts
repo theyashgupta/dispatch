@@ -17,26 +17,18 @@
  */
 export const NEEDS_INPUT_MARKER_KIND = "NEEDS_INPUT";
 
-/**
- * Prefix a `markerKey()` result carries when its marker is a pause: the kind literal plus the
- * single space `markerKey` joins on.
- */
 export const NEEDS_INPUT_MARKER_PREFIX = `${NEEDS_INPUT_MARKER_KIND} `;
 
 export const PERMISSION_MARKER_PREFIX = `${NEEDS_INPUT_MARKER_PREFIX}\npermission dialog `;
 
-/** The `Marker.kind` spelling for a done marker. */
 export const DONE_MARKER_KIND = "DONE";
 
-/** Prefix a `markerKey()` result carries when its marker is a done marker. */
 export const DONE_MARKER_PREFIX = `${DONE_MARKER_KIND} `;
 
 /**
- * The single write-time-AND-load-time footgun predicate: a playbook body must never be able to
- * smuggle the status-protocol marker into a kickoff. Both `loadPlaybooks` (skip) and the write
- * path (reject) call this one expression so the two checks can never drift apart. It lives in
- * `shared` so the server guards, the Linear comment validator and the playbook editor all reuse it.
- * Any case counts, because the marker parser reads any case.
+ * A playbook body must never be able to smuggle the status-protocol marker into a kickoff.
+ *
+ * @remarks Any case counts, because the marker parser reads any case.
  */
 export function hasDispatchMarker(body: string): boolean {
   return /DISPATCH_STATUS:/i.test(body);

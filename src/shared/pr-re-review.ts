@@ -54,11 +54,6 @@ export interface EffectiveVerdict {
   byUser: boolean;
 }
 
-/**
- * The verdict of one thread after the choice of the user.
- *
- * @remarks A verdict that the user set needs no proof, because it is the word of the user.
- */
 export function effectiveVerdict(
   threadId: string,
   verdicts: readonly ThreadVerdict[],
@@ -72,10 +67,9 @@ export function effectiveVerdict(
 }
 
 /**
- * The reason Approve is blocked on a re-review, or null when the author handled each comment.
+ * The reason Approve is blocked on a re-review.
  *
- * @remarks Only the threads of Dispatch and of the user block Approve. The threads of bots and
- * other people show in the summary but are the call of the user.
+ * @remarks Only the threads of Dispatch and of the user block Approve. The threads of bots and other people show in the summary but are the call of the user.
  */
 export function reReviewApproveBlock(input: {
   threads: readonly Pick<ReReviewThread, "id" | "origin">[];

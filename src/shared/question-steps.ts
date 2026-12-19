@@ -24,12 +24,6 @@ function without<T>(
   return Object.fromEntries(Object.entries(record).filter(([k]) => k !== key));
 }
 
-/**
- * The draft after a click or number key on an option.
- *
- * @remarks A single-select pick drops a typed answer to the same question, because only one of them
- * can be the answer. A multi-select pick toggles and keeps the typed answer.
- */
 export function pickOption(
   draft: QuestionDraft,
   q: QuestionItem,
@@ -49,7 +43,6 @@ export function pickOption(
   return { ...draft, picks: { ...draft.picks, [q.question]: next } };
 }
 
-/** The draft with a typed answer to one question; a single-select pick of it is dropped. */
 export function setOther(
   draft: QuestionDraft,
   q: QuestionItem,
@@ -66,7 +59,6 @@ export function setOther(
   };
 }
 
-/** Whether a question has a pick or a typed answer, so its step can move on. */
 export function stepReady(draft: QuestionDraft, q: QuestionItem): boolean {
   return (
     (draft.picks[q.question] ?? []).length > 0 ||
@@ -110,23 +102,17 @@ export function advance(
   };
 }
 
-/** The draft one step back, or the same draft on the first step. */
 export function back(draft: QuestionDraft): QuestionDraft {
   return draft.step === 0 ? draft : { ...draft, step: draft.step - 1 };
 }
 
-/**
- * The panel action of a key press, or null when the panel leaves the key alone.
- *
- * @remarks Arrow keys are left to the option group, which moves the focus between options itself.
- */
+/** Arrow keys are left to the option group, which moves the focus between options itself. */
 export function panelKey(key: string, optionCount: number): PanelKey | null {
   if (key === "Enter") return { kind: "send" };
   const index = /^[1-9]$/.test(key) ? Number(key) - 1 : -1;
   return index >= 0 && index < optionCount ? { kind: "pick", index } : null;
 }
 
-/** Why the chat input cannot send its text as the typed answer, or null when it can. */
 export function otherRefusal(text: string, fileCount: number): string | null {
   if (fileCount > 0) return OTHER_FILES_REFUSAL;
   return text.trim().length > STREAM_ANSWER_MAX ? OTHER_LENGTH_REFUSAL : null;

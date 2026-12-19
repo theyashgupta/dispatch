@@ -10,7 +10,6 @@ export type TaskEvent = Extract<ChatEvent, { type: "tool" }> & {
   detail: { kind: "task" };
 };
 
-/** True when an event is a top level Task or Agent call that runs a subagent. */
 export function isSubagentCall(event: ChatEvent): event is TaskEvent {
   return (
     event.type === "tool" &&
@@ -140,11 +139,6 @@ export function subagentStripFrame(
   return { strip, clock };
 }
 
-/**
- * The live summary of the subagents of the newest turn, such as "3 subagents, 2 working", or null.
- *
- * @remarks Null once none of them runs, so the summary only shows while work is in flight.
- */
 export function subagentSummary(
   events: readonly ChatEvent[],
   live: boolean,
@@ -162,18 +156,13 @@ export function subagentSummary(
   return { total, running, label };
 }
 
-/** Milliseconds from an ISO time, or null when it is missing or unreadable. */
 function epoch(iso: string | undefined): number | null {
   if (iso === undefined) return null;
   const ms = Date.parse(iso);
   return Number.isNaN(ms) ? null : ms;
 }
 
-/**
- * How long a subagent ran, or ran so far, in milliseconds, or null when its start or end is unknown.
- *
- * @remarks `agent.endedAt` comes before `result.at`, because a background agent's result lands when it launches.
- */
+/** `agent.endedAt` comes before `result.at`, because a background agent's result lands when it launches. */
 export function subagentElapsedMs(
   event: TaskEvent,
   state: SubagentState,
@@ -187,9 +176,6 @@ export function subagentElapsedMs(
   return start === null || end === null ? null : Math.max(0, end - start);
 }
 
-/**
- * The span of a run of subagents, from the first start to the last end, or null when an end is unknown.
- */
 export function subagentGroupElapsedMs(
   calls: readonly { event: TaskEvent; state: SubagentState }[],
   now: number,
@@ -215,13 +201,11 @@ export const subagentStateWord: Record<SubagentState, string> = {
   failed: "failed",
 };
 
-/** The count and the state counts of a run of subagents, such as "3 subagents · 1 working · 2 done". */
 export function subagentGroupLabel(states: readonly SubagentState[]): string {
   const noun = states.length === 1 ? "subagent" : "subagents";
   return `${String(states.length)} ${noun} · ${subagentStatusLine(states)}`;
 }
 
-/** The state counts of a run of subagents, such as "2 working · 1 done". */
 export function subagentStatusLine(states: readonly SubagentState[]): string {
   return (["running", "done", "failed"] as const)
     .map((state) => [state, states.filter((s) => s === state).length] as const)

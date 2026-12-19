@@ -9,7 +9,6 @@ export function scrollTopAfterResize(
   return pinned ? scrollHeight : scrollTop;
 }
 
-/** The seq of the newest top level event, or null when there is none. */
 export function newestTopSeq(events: readonly ChatEvent[]): number | null {
   for (let i = events.length - 1; i >= 0; i--) {
     if (events[i].parent === undefined) return events[i].seq;

@@ -56,12 +56,6 @@ const CLAUDE = {
 } as const;
 const EFFORT_SET = "effort";
 
-/**
- * The providers the session can run, built from the session model state.
- *
- * @remarks Dispatch runs only Claude Code today, so the list has one provider. A model missing from the
- * options is added under its raw id, so the current model always shows.
- */
 export function pickerProviders(state: SessionModelState): PickerProvider[] {
   const listed = state.options.map((o) => ({ id: o.value, label: o.label }));
   if (state.model !== null && !listed.some((m) => m.id === state.model)) {
@@ -89,12 +83,10 @@ export function pickerProviders(state: SessionModelState): PickerProvider[] {
   return [{ ...CLAUDE, models }];
 }
 
-/** The provider and model the session runs now. */
 export function pickerSelection(state: SessionModelState): PickerSelection {
   return { providerId: CLAUDE.id, modelId: state.model };
 }
 
-/** The trigger text: the model label and the value of its first option set. */
 export function pickerSummary(
   providers: readonly PickerProvider[],
   selection: PickerSelection,
@@ -113,12 +105,6 @@ export function pickerSummary(
   };
 }
 
-/**
- * The session model change a pick asks for, or null when it changes nothing.
- *
- * @remarks Only the Claude provider and its effort set map to a change today; another provider needs its
- * own runtime before it can be picked.
- */
 export function pickToChoice(
   pick: PickerPick,
   state: SessionModelState,
@@ -132,11 +118,7 @@ export function pickToChoice(
   return effort === undefined ? null : { effort: effort.value };
 }
 
-/**
- * True for the picker shortcut, Cmd+Shift+M (Ctrl+Shift+M off macOS).
- *
- * @remarks T3 Code binds the same chord; it does not reach a focused terminal, which runs in its own frame.
- */
+/** It does not reach a focused terminal, which runs in its own frame. */
 export function isPickerShortcut(
   e: Pick<KeyboardEvent, "metaKey" | "ctrlKey" | "shiftKey" | "altKey" | "key">,
 ): boolean {

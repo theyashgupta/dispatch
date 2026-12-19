@@ -122,22 +122,11 @@ export const FLIP_BACK_SOURCES: readonly Column[] = [
  */
 export const MARKER_CONSUMED_SOURCES: readonly Column[] = ["parked"] as const;
 
-/**
- * The subset of {@link FLIP_BACK_SOURCES} whose flip ALSO clears `card.lastMarker`. `needs_input`
- * is deliberately EXCLUDED — flipping out of `needs_input` must stay byte-identical to today
- * (FLOW-05). Read by `board.store.ts#flipBack`.
- */
 export const FLIP_BACK_CLEARS_LAST_MARKER: readonly Column[] = [
   "agent_done",
   "in_review",
 ] as const;
 
-/**
- * Source columns `applyMarker` refuses to move a card out of. `inbox` is the new member this plan
- * adds (an inbox card structurally never carries a `tmuxSession` so no live caller reaches this
- * path today, but the guard must not rely on that accident); To Do and Done are unchanged from
- * today. Read by `board.store.ts#applyMarker`.
- */
 export const APPLY_MARKER_EXCLUDED_SOURCES: readonly Column[] = [
   "todo",
   "done",
@@ -155,9 +144,9 @@ export function blocksAgentDoneManualEntry(to: Column): boolean {
 }
 
 /**
- * `BOARD-07`: To Do -> In Progress is reserved for the start saga (`completeStart` /
- * `attachExistingSession`), which provisions a session; a manual move would park a card in In
- * Progress with none. Read by the same two call sites as {@link blocksAgentDoneManualEntry}.
+ * To Do -> In Progress is reserved for the start saga, which provisions a session.
+ *
+ * @remarks A manual move would park a card in In Progress with none.
  */
 export function blocksTodoToInProgressManualMove(
   from: Column,

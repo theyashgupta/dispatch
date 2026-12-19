@@ -11,7 +11,7 @@ interface SidePanelEscapeInput {
 /**
  * What Escape does on an open side panel.
  *
- * @remarks A docked panel, and an inline panel under an open overlay panel, ignore Escape, so one press closes only the top panel. A key another layer already handled, such as an open menu, does nothing here.
+ * @remarks A docked panel, and an inline panel under an open overlay panel, ignore Escape, so one press closes only the top panel.
  */
 export function sidePanelEscapeAction(
   input: SidePanelEscapeInput,

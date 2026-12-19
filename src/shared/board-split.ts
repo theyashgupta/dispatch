@@ -10,7 +10,7 @@ export type SplitLayout =
 /**
  * Decide whether the board page shows one board or two.
  *
- * @remarks The split shows only on a wide viewport and only for a listed, active board other than the primary. While the board list is loading the answer is single, so a deep link never flashes a pane it may have to drop.
+ * @remarks While the board list is loading the answer is single, so a deep link never flashes a pane it may have to drop.
  */
 export function splitLayout(input: {
   primary: BoardKey;
@@ -28,7 +28,6 @@ export function splitLayout(input: {
   return { mode: "split", secondary: entry.key, dir: input.dir ?? "row" };
 }
 
-/** The first active board, in list order, that differs from the primary. */
 export function firstOtherBoard(
   primary: BoardKey,
   boards: readonly BoardEntry[] | undefined,

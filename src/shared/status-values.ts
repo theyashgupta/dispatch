@@ -39,7 +39,6 @@ export function parseStatusSelection(raw: unknown): StatusId[] {
   return ids;
 }
 
-/** Keep the arrow state and keyboard behavior consistent with the pinned context row. */
 export function canMoveStatusValue(
   selection: readonly StatusId[],
   id: StatusId,
@@ -55,7 +54,6 @@ export function canMoveStatusValue(
   );
 }
 
-/** Keep hidden values and boundary moves from disturbing the saved order. */
 export function moveStatusValue(
   selection: readonly StatusId[],
   id: StatusId,
@@ -69,7 +67,6 @@ export function moveStatusValue(
   return next;
 }
 
-/** Append newly enabled values to preserve the order of existing choices. */
 export function toggleStatusValue(
   selection: readonly StatusId[],
   id: StatusId,

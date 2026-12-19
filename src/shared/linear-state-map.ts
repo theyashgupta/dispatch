@@ -15,7 +15,6 @@ export const MAPPED_COLUMNS: readonly MappedColumn[] = [
   "done",
 ];
 
-/** The reason prefix a failed push writes on its `linear_state_pushed` event. */
 export const LINEAR_PUSH_FAILED_PREFIX = "failed: ";
 
 const DEFAULT_STATE_TYPE: Partial<Record<Column, string>> = {
@@ -26,10 +25,9 @@ const DEFAULT_STATE_TYPE: Partial<Record<Column, string>> = {
 };
 
 /**
- * The Linear state id a board column pushes for one team, or null for "do not sync".
+ * The Linear state id a board column pushes for one team.
  *
- * @remarks An explicit id wins only while it is still one of the team's states; a stale id falls
- * back to the type default, the lowest-position state of that type.
+ * @remarks An explicit id wins only while it is still one of the team's states.
  */
 export function resolveTargetState(
   teamMap: TeamStateMap | undefined,
@@ -47,7 +45,6 @@ export function resolveTargetState(
   return candidates[0]?.id ?? null;
 }
 
-/** Whether a column can push at all for a team, known before the team's states are read. */
 export function columnPushes(
   teamMap: TeamStateMap | undefined,
   column: Column,
@@ -59,7 +56,6 @@ export function columnPushes(
   );
 }
 
-/** Validate a raw state map: team ids to known columns with a non-empty state id or null. */
 export function parseStateMap(
   raw: unknown,
 ): { ok: true; map: LinearStateMap } | { ok: false; error: string } {

@@ -10,10 +10,9 @@ export interface NamedAccount {
 }
 
 /**
- * Mask an email for display: the first two characters of the local part, then `***@` and the domain.
+ * Mask an email for display.
  *
- * @remarks A local part of one or two characters keeps fewer characters, so the mask never prints
- * the whole local part. A string with no `@` is not an email and shows as `***`.
+ * @remarks A local part of one or two characters keeps fewer characters, so the mask never prints the whole local part.
  */
 export function maskEmail(email: string): string {
   const at = email.lastIndexOf("@");
@@ -26,11 +25,9 @@ export function maskEmail(email: string): string {
 const EMAIL_PATTERN = /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g;
 
 /**
- * Replace each email in a stored text with the name of its account, or with its mask when no
- * account has that exact email.
+ * Replace each email in a stored text with the name of its account.
  *
- * @remarks A JSON text is parsed and written again, so a name with a quote cannot break it. A
- * masked email has no character before its `@` that the pattern takes, so it stays as it is.
+ * @remarks A JSON text is parsed and written again, so a name with a quote cannot break it.
  */
 export function maskStoredEmails(
   text: string,
@@ -55,12 +52,9 @@ export function maskStoredEmails(
 }
 
 /**
- * Clean a label typed by a person: control and invisible format characters become spaces, runs
- * of spaces become one, and the ends are trimmed.
+ * Clean a label typed by a person.
  *
- * @remarks Format characters include the bidi overrides, which could make one label look like
- * another account's name.
- * @returns The clean label, or `undefined` when nothing is left.
+ * @remarks Format characters include the bidi overrides, which could make one label look like another account's name.
  */
 export function cleanAccountLabel(raw: string): string | undefined {
   const clean = raw
@@ -71,12 +65,9 @@ export function cleanAccountLabel(raw: string): string | undefined {
 }
 
 /**
- * Give each account its display name: the label, else "Default" for the home login, else the
- * masked email.
+ * Give each account its display name.
  *
- * @remarks Two masked emails or two labels can be the same text. Each name that clashes gets the
- * shortest id prefix, at least four characters, that is unique in its clash group, so the suffix
- * does not change when the list order changes.
+ * @remarks Two masked emails or two labels can be the same text. Each name that clashes gets the shortest id prefix, at least four characters, that is unique in its clash group, so the suffix does not change when the list order changes.
  */
 export function accountDisplayNames(
   accounts: readonly NamedAccount[],

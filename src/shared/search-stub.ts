@@ -1,14 +1,7 @@
 import type { BoardKey, Card } from "./types.js";
 import type { CardSearchResult } from "./search.js";
 
-/**
- * Widens a search hit into a placeholder `Card` so detail opens at once (SCALE-03).
- *
- * @remarks
- * Every non-identity field is filler, so the stub is always paired with `hydrating: true` on
- * `DetailPanel`, which keeps those values out of the DOM. This is the only construction site for a
- * synthetic card.
- */
+/** Widens a search hit into a placeholder `Card` so detail opens at once. See docs/adr/card-search-results.md. */
 export function stubToCard(stub: CardSearchResult, boardKey: BoardKey): Card {
   return {
     id: stub.id,

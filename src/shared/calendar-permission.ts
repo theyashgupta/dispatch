@@ -17,11 +17,6 @@ export function permissionFromStatus(raw: number | null): CalendarPermission {
   return (raw === null ? undefined : BY_STATUS[raw]) ?? "unknown";
 }
 
-/**
- * Map a permission state other than granted to the read error code that reports it.
- *
- * @remarks `denied` keeps the `calendar-denied` code; every other state uses its own name.
- */
 export function permissionErrorCode(
   permission: Exclude<CalendarPermission, "granted">,
 ): CalendarErrorCode {

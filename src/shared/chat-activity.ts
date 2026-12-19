@@ -16,8 +16,7 @@ export interface ActivityView {
 /**
  * The parts of the live activity line for one clock reading.
  *
- * @remarks Quiet counts from the newest of the last transcript event and the last activity frame, so a
- * changing token count keeps a long tool from reading as silent. Minutes round down.
+ * @remarks Quiet counts from the newest of the last transcript event and the last activity frame, so a changing token count keeps a long tool from reading as silent.
  */
 export function activityView(
   activity: SessionActivity | null | undefined,
@@ -42,7 +41,6 @@ export function activityView(
   };
 }
 
-/** The label of a stopped state that replaces the working line, or null for idle and finished. */
 export function stoppedLabel(
   status: { label: string; tone: SessionTone } | null,
 ): string | null {

@@ -1,5 +1,5 @@
 /**
- * Format a KB count as "N KB", "N.N MB" or "N.N GB"; null reads "size unknown".
+ * Format a KB count as "N KB", "N.N MB" or "N.N GB".
  *
  * @remarks The MB branch stops at 1023.95 MB, where one-decimal rounding would print "1024.0 MB".
  */

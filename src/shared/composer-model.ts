@@ -23,8 +23,7 @@ const EFFORT_LABELS: Record<SessionEffort, string> = {
 /**
  * The effort levels the menu offers for the session's model.
  *
- * @remarks A model missing from the options, or no model, offers every level the CLI accepts; levels
- * the CLI does not accept are dropped because the route refuses them.
+ * @remarks Levels the CLI does not accept are dropped because the route refuses them.
  */
 export function modelEfforts(
   state: Pick<SessionModelState, "model" | "options">,
@@ -37,10 +36,9 @@ export function modelEfforts(
 }
 
 /**
- * Why the model control is disabled, or null when a choice can be sent.
+ * Why the model control is disabled.
  *
- * @remarks The composer reason comes first, because a session that takes no message takes no model
- * change either.
+ * @remarks The composer reason comes first, because a session that takes no message takes no model change either.
  */
 export function modelDisabledReason(input: {
   composer: { enabled: true } | { enabled: false; reason: string };
@@ -52,16 +50,14 @@ export function modelDisabledReason(input: {
 }
 
 /**
- * The model lock reason to show as a note under the chat input, or null for no note.
+ * The model lock reason to show as a note under the chat input.
  *
- * @remarks The input is usable under an open request only while a question is open, and then the
- * request reason contradicts the input placeholder. The control keeps the reason in its title.
+ * @remarks The input is usable under an open request only while a question is open, and then the request reason contradicts the input placeholder.
  */
 export function modelLockNote(reason: string | null): string | null {
   return reason === REQUEST_OPEN_REASON ? null : reason;
 }
 
-/** The note shown after the server took a model or effort choice. */
 export function modelResultCopy(result: SessionModelResult): string {
   switch (result) {
     case "applied":
@@ -75,7 +71,6 @@ export function modelResultCopy(result: SessionModelResult): string {
   }
 }
 
-/** The note shown when the server refuses a model or effort choice. */
 export function modelFailureCopy(failure: {
   status: number;
   error: string | null;

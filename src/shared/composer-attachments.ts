@@ -19,7 +19,6 @@ export interface AttachmentAdmission<T extends AttachmentCandidate> {
 
 const CHUNK = 0x8000;
 
-/** A byte count as people read it: "512 B", "12 KB", "1.5 MB". */
 export function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${String(bytes)} B`;
   if (bytes < 1024 * 1024) return `${String(Math.round(bytes / 1024))} KB`;
@@ -28,11 +27,9 @@ export function formatBytes(bytes: number): string {
 }
 
 /**
- * Admit the candidate files that fit beside the held ones, in order, and name each refused file.
+ * Admit the candidate files that fit beside the held ones, in order.
  *
- * @remarks The type comes only from the file bytes through `sniffAttachment`, so a renamed binary is
- * refused, and it is read only for a file inside the size limits. Each accepted file counts toward the
- * limits of the files after it.
+ * @remarks The type comes only from the file bytes through `sniffAttachment`, so a renamed binary is refused, and it is read only for a file inside the size limits. Each accepted file counts toward the limits of the files after it.
  */
 export function admitAttachments<T extends AttachmentCandidate>(
   held: readonly { size: number }[],
@@ -69,17 +66,11 @@ export function admitAttachments<T extends AttachmentCandidate>(
   return { accepted, refusals };
 }
 
-/** The refusal for a file whose bytes could not be read, such as a dropped folder. */
 export function unreadableRefusal(name: string): string {
   return `${name} was not added: it could not be read.`;
 }
 
-/**
- * The base64 text of some bytes.
- *
- * @remarks The bytes go to `btoa` in chunks, because one spread of a 5 MiB array overflows the call
- * stack.
- */
+/** The bytes go to `btoa` in chunks, because one spread of a 5 MiB array overflows the call stack. */
 export function toBase64(bytes: Uint8Array): string {
   let binary = "";
   for (let i = 0; i < bytes.length; i += CHUNK) {
@@ -88,16 +79,11 @@ export function toBase64(bytes: Uint8Array): string {
   return btoa(binary);
 }
 
-/** True when a draft can be sent: some text, or at least one attachment with any text. */
 export function hasSendableContent(text: string, attachments: number): boolean {
   return text.trim() !== "" || attachments > 0;
 }
 
-/**
- * Whether a paste adds its files as attachments or stays a text paste.
- *
- * @remarks Office apps and spreadsheets put an image rendition next to the copied text, with an HTML or RTF form beside the plain text. A Finder file copy carries only plain text (the file name) and the file, and a screenshot carries the file alone.
- */
+/** Office apps and spreadsheets put an image rendition next to the copied text, with an HTML or RTF form beside the plain text. A Finder file copy carries only plain text (the file name) and the file, and a screenshot carries the file alone. */
 export function pasteTakesFiles(
   types: readonly string[],
   plainText: string,

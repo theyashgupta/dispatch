@@ -27,13 +27,6 @@ export const MOVE_FAILED_NOTE: SessionNote = {
   text: "Couldn't move the session.",
 };
 
-/**
- * Name an account for display with the name the server gave it.
- *
- * @remarks
- * An id missing from the list (a removed account) shows as the id itself so the row never blanks,
- * except the Default id, which reads "Default" even when the list has not loaded.
- */
 export function accountName(
   accounts: readonly Pick<ClaudeAccountSummary, "id" | "displayName">[],
   id: string,
@@ -45,7 +38,6 @@ export function accountName(
   return account?.displayName || id;
 }
 
-/** Say where a queued move sends the session, or that it restarts when the target is its own account. */
 export function pendingNote(targetName: string, sameAccount: boolean): string {
   return sameAccount
     ? "Restarts after this turn"
@@ -79,13 +71,9 @@ function listedAccountId(
 }
 
 /**
- * Build what a session surface shows about its account: name, stale flag, continue action and
- * pending move.
+ * Build what a session surface shows about its account.
  *
- * @remarks
- * The account and the pending move come from the live card, because the polled session entry can be
- * a minute old. The entry gives `stale` and `continueAction` only while it names the card's account.
- * An added account has no view until the accounts list loads, so its id never flashes as a name.
+ * @remarks The account and the pending move come from the live card, because the polled session entry can be a minute old.
  */
 export function sessionAccountView(input: {
   sessionId: string | null | undefined;

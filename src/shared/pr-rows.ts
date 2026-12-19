@@ -54,7 +54,6 @@ function avatarOf(value: string | undefined): string {
   return value?.startsWith(AVATAR_HOST_PREFIX) ? value : "";
 }
 
-/** The added and deleted line counts of the item meta, or none when either is missing or not a count. */
 function linesOf(meta: Record<string, string>): Pick<PrRow, "lines"> {
   const count = (value: string | undefined) =>
     value !== undefined && /^\d+$/.test(value) ? Number(value) : null;
@@ -84,7 +83,7 @@ export function prStateText(input: {
 }
 
 /**
- * Parse a GitHub pull request URL into owner, name and number, or null.
+ * Parse a GitHub pull request URL into owner, name and number.
  *
  * @remarks A `.` or `..` owner or name is refused, so the URL cannot change an API path.
  */
@@ -98,7 +97,6 @@ export function parsePrUrl(
   return { owner: m[1], name: m[2], number: Number(m[3]) };
 }
 
-/** The row key a pull request has on this page and in the route. */
 export function prKey(owner: string, name: string, number: number): string {
   return `github:${owner}/${name}#${number}`;
 }
@@ -107,13 +105,12 @@ export function prUrl(owner: string, name: string, number: number): string {
   return `https://github.com/${owner}/${name}/pull/${number}`;
 }
 
-/** The local branch a review worktree holds for a pull request. */
 export function reviewBranch(number: number): string {
   return `review/pr-${number}`;
 }
 
 /**
- * Parse a row key from `prKey` back into owner, name and number, or null.
+ * Parse a row key from `prKey` back into owner, name and number.
  *
  * @remarks A `.` or `..` owner or name is refused, so the key cannot change an API path.
  */
@@ -145,11 +142,7 @@ export function heldPrItems(items: readonly Item[]): Item[] {
 /**
  * Build one row per GitHub item and per open pull request a Dispatch session opened.
  *
- * @remarks A session PR that GitHub also returned merges into the item's row and sets its card,
- * so a PR never shows twice. A done item shows unless it has no holding card or `cards` holds that
- * card as done, so a card on another board keeps its row, and a review card whose item is gone
- * keeps a row of its own. Merged and closed session PRs and items, by `meta.prState`, are left out
- * with no card row for that key, and a URL that is not a github.com pull request is skipped.
+ * @remarks A done item shows unless it has no holding card or `cards` holds that card as done, so a card on another board keeps its row, and a review card whose item is gone keeps a row of its own.
  */
 export function buildPrRows(
   items: readonly Item[],
@@ -274,9 +267,7 @@ export function buildPrRows(
 /**
  * Narrow the rows by every filter that is set.
  *
- * @remarks
- * Mine compares the author with the GitHub login without case, because GitHub logins are
- * case-insensitive. With no known login it keeps no row.
+ * @remarks Mine compares the author with the GitHub login without case, because GitHub logins are case-insensitive.
  */
 export function filterPrRows(
   rows: readonly PrRow[],
@@ -294,12 +285,6 @@ export function filterPrRows(
   );
 }
 
-/**
- * The rows the Pull requests page lists: the open items plus the done items a card holds.
- *
- * @remarks The sidebar and top bar counts call this too, so a count never includes a row the list
- * leaves out.
- */
 export function listedPrRows(
   items: readonly Item[],
   boardItems: readonly Item[],

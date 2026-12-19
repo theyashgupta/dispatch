@@ -18,7 +18,6 @@ const CLOCK_FORMAT: Intl.DateTimeFormatOptions = {
   minute: "2-digit",
 };
 
-/** Format the end of a limit like the account popover's "Limited until" line. */
 function limitClock(at: Date, now: Date): string {
   return at.toDateString() !== now.toDateString()
     ? at.toLocaleString(undefined, { weekday: "short", ...CLOCK_FORMAT })
@@ -45,9 +44,7 @@ function disabledReason(
 /**
  * Turn the account list into the options of an account control, in the given order.
  *
- * @remarks Only a limit from the user's threshold gets a preselect note, because the server swaps a
- * preselected account at its limit for the chain account with the most room only in that case. The
- * server never swaps a pinned account, so `pinnedId` gets no note.
+ * @remarks Only a limit from the user's threshold gets a preselect note, because the server swaps a preselected account at its limit for the chain account with the most room only in that case. The server never swaps a pinned account.
  */
 export function accountOptions(
   accounts: readonly ClaudeAccountSummary[],

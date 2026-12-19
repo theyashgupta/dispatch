@@ -8,7 +8,6 @@ export interface StartRequest {
   playbook?: string;
 }
 
-/** The board card a start request names, for the start rule to check. */
 export function startTarget(
   req: string | StartRequest,
   cards: readonly Card[] | undefined,

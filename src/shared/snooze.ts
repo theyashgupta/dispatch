@@ -19,12 +19,7 @@ function atNine(base: Date, daysAhead: number): Date {
   return d;
 }
 
-/**
- * Resolve a snooze preset to a wake time in local time.
- *
- * @remarks Calendar presets go through local Date setters so a DST change on the way still lands
- * on 09:00 wall-clock. A result at or before `now` is a bug in the preset table, so it throws.
- */
+/** Calendar presets go through local Date setters so a DST change on the way still lands on 09:00 wall-clock. */
 export function snoozeUntil(preset: SnoozePreset, now: Date): Date {
   let until: Date;
   switch (preset) {
@@ -51,8 +46,7 @@ export function snoozeUntil(preset: SnoozePreset, now: Date): Date {
 /**
  * The client twin of the server wake rule for a rendered list.
  *
- * @remarks An expired snooze, or a snoozed row with no time, presents unread before the next
- * server frame, exactly as the server wakes it; a live snooze and a done row stay out of the list.
+ * @remarks An expired snooze, or a snoozed row with no time, presents unread before the next server frame, exactly as the server wakes it.
  */
 export function wakeItems(items: readonly Item[], now: number): Item[] {
   const woken: Item[] = [];

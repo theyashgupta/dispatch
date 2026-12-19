@@ -1,4 +1,3 @@
-/** The idempotency token a synced card's Linear issue carries as its last description line. */
 export function syncToken(cardId: string): string {
   return `dispatch-sync:${cardId}`;
 }

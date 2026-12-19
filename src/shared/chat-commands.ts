@@ -12,7 +12,6 @@ export type CommandResolution =
   | { kind: "run"; item: CommandItem; args: string }
   | { kind: "unsupported"; name: string };
 
-/** The DOM id of a menu row, so the textarea can name the active row in `aria-activedescendant`. */
 export function commandOptionId(menuId: string, index: number): string {
   return `${menuId}-option-${index}`;
 }
@@ -79,11 +78,6 @@ export const BUILTIN_COMMANDS: readonly CommandItem[] = [
 
 const COMMAND = /^\/([A-Za-z0-9][\w:.-]*)(?:\s+([\s\S]*))?$/;
 
-/**
- * The command name and the arguments of a draft, or null when the draft is not a command.
- *
- * @remarks Only a slash at the start counts, so a command in the middle of a text is plain text.
- */
 export function parseCommand(
   text: string,
 ): { name: string; args: string } | null {
@@ -92,12 +86,7 @@ export function parseCommand(
   return { name: match[1] ?? "", args: (match[2] ?? "").trim() };
 }
 
-/**
- * What the chat does with a draft: send it as text, run a listed command, or refuse it.
- *
- * @remarks Default deny: a slash name that is not in `items` is refused, because the CLI sends an
- * unknown command to the model as plain text and a terminal-only command does nothing in chat.
- */
+/** The CLI sends an unknown command to the model as plain text. */
 export function resolveCommand(
   text: string,
   items: readonly CommandItem[],
@@ -111,7 +100,6 @@ export function resolveCommand(
     : { kind: "unsupported", name: parsed.name };
 }
 
-/** The menu rows for a draft that is a bare `/name` prefix, or null when no menu shows. */
 export function commandMenu(
   text: string,
   items: readonly CommandItem[],

@@ -55,14 +55,9 @@ export const KEYLESS_REASONS: Partial<Record<SupervisorState, string>> = {
 };
 
 /**
- * Whether the chat composer can send, or the reason it cannot, from the wire card.
+ * Whether the chat composer can send.
  *
- * @remarks
- * The order mirrors the server's input route: no live session first, because a finished card can
- * still carry its last supervisor state, then the pause, then the keyless states. A stream card
- * is refused only by an open request, and counts `permission_prompt` or `needs_input` as one until
- * the first status poll, because the card update lands before the poll. `question` is the open
- * question of a terminal card.
+ * @remarks No live session first, because a finished card can still carry its last supervisor state. A stream card is refused only by an open request, and counts `permission_prompt` or `needs_input` as one until the first status poll, because the card update lands before the poll.
  */
 export function composerState(
   card: Pick<
@@ -133,12 +128,6 @@ export function composerState(
   return { enabled: true };
 }
 
-/**
- * The client-side refusal for a draft, or null when the draft can be sent as typed.
- *
- * @remarks A slash draft is judged by the command list, so a listed command passes and any other name
- * gets the terminal-only line. The other mode characters keep their fixed refusal.
- */
 export function draftRefusal(
   text: string,
   commands: readonly CommandItem[] = BUILTIN_COMMANDS,
@@ -152,7 +141,6 @@ export function draftRefusal(
   return MODE_CHARACTERS.has(first) ? MODE_TEXT_REASON : null;
 }
 
-/** The copy shown under the composer for a refused or failed send. */
 export function sendFailureCopy(failure: SendFailure): string {
   const why = failure.reason == null ? "" : ` (${failure.reason})`;
   switch (failure.error) {

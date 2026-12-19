@@ -30,7 +30,6 @@ export interface BoardRefusal {
   folders?: string[];
 }
 
-/** The success line for a created board, shown in a toast. */
 export function createdBoardText(board: Pick<Board, "name" | "key">): string {
   return `Created board ${board.name} (${board.key})`;
 }

@@ -1,9 +1,9 @@
 import type { Card } from "./types.js";
 
 /**
- * Whether a card is a ticket waiting in the Inbox: in the Inbox, not dismissed, not a group member.
+ * Whether a card is a ticket waiting in the Inbox.
  *
- * @remarks Exported so the strip badge, the To Do empty state and the Inbox list cannot drift onto two definitions of the same number. A member is excluded because `/move` 409s it via `groupedMemberError`, and this matches `StatusPillSwitcher`.
+ * @remarks A member is excluded because `/move` 409s it via `groupedMemberError`.
  */
 export function isInboxWaiting(card: Card): boolean {
   return (
@@ -13,11 +13,6 @@ export function isInboxWaiting(card: Card): boolean {
   );
 }
 
-/**
- * Whether a card is a dismissed Inbox ticket, shown under Dismissed.
- *
- * @remarks Group members are excluded for the same reason as {@link isInboxWaiting}.
- */
 export function isInboxDismissed(card: Card): boolean {
   return (
     card.column === "inbox" &&
@@ -26,7 +21,6 @@ export function isInboxDismissed(card: Card): boolean {
   );
 }
 
-/** Counts the Inbox rows: cards waiting, group members excluded. */
 export function inboxWaitingCount(cards: readonly Card[]): number {
   return cards.filter(isInboxWaiting).length;
 }

@@ -62,8 +62,8 @@ type Validation =
 
 /**
  * Validate an untrusted terminal appearance object field by field.
- * @remarks Returns the first offending field by name so the Settings UI and the PUT route can
- * point at it; the same ranges the UI controls enforce, so a hand-crafted request cannot exceed them.
+ *
+ * @remarks The same ranges the UI controls enforce, so a hand-crafted request cannot exceed them.
  */
 export function validateTerminalAppearance(input: unknown): Validation {
   if (typeof input !== "object" || input === null || Array.isArray(input)) {
@@ -106,10 +106,9 @@ export function validateTerminalAppearance(input: unknown): Validation {
 }
 
 /**
- * CSS font-family stack: the chosen family first, the bundled Nerd Font next, generic monospace last.
- * @remarks The bundled font always sits in the stack so Claude Code's Nerd glyphs render even
- * when the chosen family is missing on the device or lacks those code points; choosing the
- * generic family keeps it first so the system font, not the bundled one, draws the text.
+ * CSS font-family stack.
+ *
+ * @remarks The bundled font always sits in the stack so Claude Code's Nerd glyphs render even when the chosen family is missing on the device or lacks those code points.
  */
 export function terminalFontStack(fontFamily: string): string {
   return [...new Set([fontFamily, FONT_FAMILY, "monospace"])]
@@ -119,8 +118,8 @@ export function terminalFontStack(fontFamily: string): string {
 
 /**
  * Build the wire theme the terminal client applies from a validated appearance.
- * @remarks The 16 ANSI colors, cursor style, blink and weight are fixed here on purpose; only the
- * six appearance fields are user-editable.
+ *
+ * @remarks Only the six appearance fields are user-editable.
  */
 export function toTerminalTheme(
   appearance: TerminalAppearance,

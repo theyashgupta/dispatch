@@ -13,7 +13,6 @@ export function isBlockerDone(card: Card | undefined): boolean {
   return prs.length > 0 && prs.every((pr) => pr.state === "merged");
 }
 
-/** The ids in `card.blockedBy` whose blocker is not done, in stored order. */
 export function openBlockers(
   card: Pick<Card, "blockedBy">,
   isDone: (id: string) => boolean,
@@ -21,7 +20,6 @@ export function openBlockers(
   return (card.blockedBy ?? []).filter((id) => !isDone(id));
 }
 
-/** The identifier of each id's card, or the id itself when the card is missing. */
 export function blockerIdentifiers(
   ids: readonly string[],
   getCard: (id: string) => Card | undefined,
@@ -30,12 +28,9 @@ export function blockerIdentifiers(
 }
 
 /**
- * The chip for the open blockers of a card, or null when none is open or the card is not in To Do
- * or Inbox.
+ * The chip for the open blockers of a card.
  *
- * @remarks The label names the first open blocker plus ` +N` for the rest. The title names all.
- * Past To Do a blocker no longer matters, and a Done blocker pruned from the board window would
- * read as open.
+ * @remarks Past To Do a blocker no longer matters, and a Done blocker pruned from the board window would read as open.
  */
 export function blockerChip(
   card: Card,
@@ -52,7 +47,6 @@ export function blockerChip(
   };
 }
 
-/** True for a card that can take blockers: not a group and not a group member. */
 export function canBeBlocked(card: Pick<Card, "source" | "groupId">): boolean {
   return card.source !== "group" && card.groupId == null;
 }

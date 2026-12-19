@@ -26,8 +26,7 @@ function moveClause(
 /**
  * Fallback for an `ActivityEvent.type` string that matches no `EventType` member.
  *
- * @remarks
- * A historical row such as `plan_ready` can still sit in board.db's untyped TEXT column. The `never` parameter keeps the exhaustiveness check: a new `EventType` member fails to assign here, so only stale on-disk strings reach this.
+ * @remarks A historical row such as `plan_ready` can still sit in board.db's untyped TEXT column.
  */
 function describeUnknownEvent(type: never): string {
   void type;
@@ -35,10 +34,9 @@ function describeUnknownEvent(type: never): string {
 }
 
 /**
- * Render one `ActivityEvent` as its plain-text verb phrase, with no identifier, timestamp or markup.
+ * Render one `ActivityEvent` as its plain-text verb phrase.
  *
- * @remarks
- * The exhaustive `switch` over `EventType` and `AccountEventType` makes a new event kind a compile error instead of a silent default string. `{from}` and `{to}` resolve through the Title Case `COLUMN_LABELS` and degrade to the bare verb when either column is absent.
+ * @remarks The exhaustive `switch` over `EventType` and `AccountEventType` makes a new event kind a compile error instead of a silent default string.
  */
 export function describeEvent(
   event: Omit<ActivityEvent, "type"> & { type: EventType | AccountEventType },

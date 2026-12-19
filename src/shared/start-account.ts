@@ -30,10 +30,9 @@ const BOARD_DEFAULT_GONE =
   "The board default account is no longer available, so the session started on the global account";
 
 /**
- * The reason a start cannot use an account the user chose, or null when it can.
+ * The reason a start cannot use an account the user chose.
  *
- * @remarks A chosen account never falls through to another one, so a removed, folderless or
- * signed-out choice is refused before the start begins.
+ * @remarks A chosen account never falls through to another one, so a removed, folderless or signed-out choice is refused before the start begins.
  */
 export function choiceRefusal(facts: ChoiceFacts): ChoiceRefusal | null {
   if (!facts.known) return "account-unknown";
@@ -48,12 +47,9 @@ export function choiceRefusal(facts: ChoiceFacts): ChoiceRefusal | null {
 }
 
 /**
- * The account a start uses when the user chose none: the card session's account, then the board
- * default, then the global active account.
+ * The account a start uses when the user chose none.
  *
- * @remarks The session account comes first, so a restart or a new session on a card keeps the
- * account the card runs on. An account that cannot run (removed, folderless or signed out) is
- * skipped with a warning for the card.
+ * @remarks The session account comes first, so a restart or a new session on a card keeps the account the card runs on.
  */
 export function pickStartAccount(input: StartAccountInput): StartAccountPick {
   const { sessionAccount, boardDefault, active, isUsable } = input;

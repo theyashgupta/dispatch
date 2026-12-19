@@ -3,10 +3,9 @@ import { hasDispatchMarker } from "./marker-key.js";
 export const COMMENT_BODY_MAX = 20_000;
 
 /**
- * Why a Linear comment body must not be posted, or null when it may be.
+ * Why a Linear comment body must not be posted.
  *
- * @remarks A body carrying the agent status marker is refused so a posted comment can never be
- * read back as an agent status line.
+ * @remarks A body carrying the agent status marker is refused so a posted comment can never be read back as an agent status line.
  */
 export function validateCommentBody(body: unknown): string | null {
   if (typeof body !== "string" || body.trim() === "") {
