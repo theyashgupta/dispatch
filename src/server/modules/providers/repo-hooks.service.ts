@@ -55,7 +55,7 @@ async function collect(workspace: string, repos: string[]) {
         const file = await source(repo, path.join(folder, entry));
         if (file && (await fs.stat(file)).isFile())
           rules.set(
-            name + "-" + entry,
+            name + "__" + entry,
             repoRule(await fs.readFile(file, "utf8"), name),
           );
       }

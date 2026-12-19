@@ -531,9 +531,18 @@ import { spawnSync } from "node:child_process";
 
 const [repo, , command] = process.argv.slice(2);
 const input = fs.readFileSync(0);
-function inside(root, target) {
-  const relative = path.relative(root, target);
-  return relative !== ".." && !relative.startsWith(".." + path.sep) && !path.isAbsolute(relative);
+function realTarget(target) {
+  const missing = [];
+  for (;;) {
+    try {
+      return path.join(fs.realpathSync(target), ...missing.reverse());
+    } catch (error) {
+      const parent = path.dirname(target);
+      if (error.code !== "ENOENT" || parent === target) return target;
+      missing.push(path.basename(target));
+      target = parent;
+    }
+  }
 }
 
 let body;
@@ -544,12 +553,13 @@ try {
 }
 const { tool_input, cwd } = body ?? {};
 const file = tool_input?.file_path ?? tool_input?.notebook_path;
-if (file != null) {
-  if (!inside(repo, path.resolve(cwd || process.cwd(), file))) process.exit(0);
-} else if (cwd) {
-  const parent = path.dirname(repo);
-  const folder = path.resolve(cwd);
-  if (folder !== parent && inside(parent, folder) && !inside(repo, folder)) process.exit(0);
+if (file != null || cwd) {
+  const root = fs.realpathSync(repo);
+  const target = realTarget(path.resolve(cwd || process.cwd(), file ?? "."));
+  const relative = path.relative(path.dirname(root), target);
+  const [first, child] = relative.split(path.sep);
+  if (first && first !== ".." && first !== path.basename(root) &&
+      (child || fs.statSync(target, { throwIfNoEntry: false })?.isDirectory())) process.exit(0);
 }
 const result = spawnSync("/bin/sh", ["-c", command], {
   cwd: repo, input, stdio: ["pipe", "inherit", "inherit"]

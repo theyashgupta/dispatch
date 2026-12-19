@@ -688,12 +688,13 @@ export interface LaunchClaudeInput {
   launchIntent?: NonNullable<Card["startIntent"]>;
 }
 
-async function syncWorkspace(
+/** Refresh the workspace files before each terminal or stream launch. */
+export async function syncWorkspace(
   card: Card | undefined,
   sessionId: string | undefined,
-  cwd: string,
+  cwd: string | undefined,
 ) {
-  if (!card) return;
+  if (!card || !cwd) return;
   const session = card.sessions?.find(
     (s) => s.id === (sessionId ?? card.activeSessionId),
   );

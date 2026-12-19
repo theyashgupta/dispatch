@@ -69,6 +69,7 @@ import {
   awaitReplReady,
   awaitShellPrompt,
   buildLaunch,
+  syncWorkspace,
   existingHooks,
   READY,
   SHELL_SESSION_ENV,
@@ -425,6 +426,11 @@ async function launchOnAccount(
     canonicalAccountId(session.claudeAccountId) !==
       canonicalAccountId(account.id) &&
     modelUnavailable(account.id, choice?.model);
+  await syncWorkspace(
+    card,
+    session.id,
+    session.workspacePath ?? card.workspacePath,
+  );
   const { argv } = await buildLaunch(
     account,
     getProvider(DEFAULT_PROVIDER_ID).resume(

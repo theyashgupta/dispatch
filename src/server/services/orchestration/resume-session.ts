@@ -29,6 +29,7 @@ import {
   launchClaude,
   awaitReplReady,
   buildLaunch,
+  syncWorkspace,
   existingHooks,
   RESUME_MISSING,
   SHELL_SESSION_ENV,
@@ -500,6 +501,11 @@ async function relaunch(
   if (account == null) return "account";
   await pointShellAt(tmuxSession, account, recorded?.workspacePath);
 
+  await syncWorkspace(
+    card,
+    sessionId,
+    recorded?.workspacePath ?? card.workspacePath,
+  );
   const { argv } = await buildLaunch(
     account,
     getProvider(DEFAULT_PROVIDER_ID).resume(attempted || undefined),

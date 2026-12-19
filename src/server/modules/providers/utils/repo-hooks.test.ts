@@ -1,10 +1,16 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import os from "node:os";
+import { run } from "../../../shared/exec/index.js";
 import { repoHooks, repoRule } from "./repo-hooks.js";
 
 test("Commands keep their order, matcher and timeout and use the repository path", () => {
   const repo = "/ws/it's here";
   const dir = "'/ws/it'\\''s here'";
+  const prefix =
+    "cd " + dir + " || exit 1; export CLAUDE_PROJECT_DIR=" + dir + "; ";
   const group = {
     matcher: "Write",
     hooks: [
@@ -22,16 +28,11 @@ test("Commands keep their order, matcher and timeout and use the repository path
             {
               type: "command",
               timeout: 5,
-              command:
-                "CLAUDE_PROJECT_DIR=" +
-                dir +
-                " node " +
-                dir.slice(0, -1) +
-                "/a'",
+              command: prefix + "node " + dir.slice(0, -1) + "/a'",
             },
             {
               type: "command",
-              command: "CLAUDE_PROJECT_DIR=" + dir + " echo " + dir,
+              command: prefix + "echo " + dir,
             },
           ],
         },
@@ -76,3 +77,33 @@ test("A list on several lines keeps the other header fields", () => {
     ),
   );
 });
+
+for (const [command, expected] of [
+  ['echo "a"$CLAUDE_PROJECT_DIR"/x"', "joined"],
+  [`sh -c 'echo "$CLAUDE_PROJECT_DIR"'`, "nested"],
+  ["if true; then pwd; fi", "folder"],
+  ["( pwd )", "folder"],
+  ["true && printenv CLAUDE_PROJECT_DIR", "environment"],
+  ["pwd", "folder"],
+] as const) {
+  test(`The hook runs this command in the repository: ${command}`, async (t) => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "command-"));
+    t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+    const repo = path.join(
+      fs.realpathSync(root),
+      expected === "joined" ? "$(id)" : "o'brien $(id)",
+    );
+    fs.mkdirSync(repo);
+    const settings = {
+      hooks: { Stop: [{ hooks: [{ type: "command", command }] }] },
+    };
+    const rewritten = repoHooks(JSON.stringify(settings), repo).Stop[0].hooks[0]
+      .command;
+    assert.ok(rewritten);
+    const { stdout } = await run("/bin/sh", ["-c", rewritten], { cwd: root });
+    assert.equal(
+      stdout,
+      (expected === "joined" ? "a" + repo + "/x" : repo) + "\n",
+    );
+  });
+}

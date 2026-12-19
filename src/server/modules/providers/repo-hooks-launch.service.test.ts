@@ -254,19 +254,7 @@ void test("Two repositories supply separate rules and commands", async () => {
 
 void test("A stream reads the files again after an account move", async () => {
   const { cardId, sessionId } = await launch("stream");
-  const accounts =
-    await import("../../services/orchestration/claude-accounts.js");
-  const id = "b2b2b2b2-0000-4000-8000-000000000002";
-  await accounts.upsertAccount({
-    id,
-    email: "test@example.com",
-    orgId: "org",
-    orgName: "Org",
-    subscriptionType: "max",
-    createdAt: "2026-12-01T00:00:00.000Z",
-    lastLoginAt: "2026-12-01T00:00:00.000Z",
-  });
-  await accounts.materializeConfigDir(id);
+  const id = await addAccount();
   await store.setPendingAccount(cardId, sessionId, id);
   fs.rmSync(output, { recursive: true, force: true });
   const moved = await relaunchStream(cardId, sessionId, "probe-id");
@@ -281,3 +269,53 @@ void test("The session starts when the repository has no .claude folder", async 
   assert.ok(argv.length > 0);
   assert.equal(fs.existsSync(output), false);
 });
+
+async function addAccount() {
+  const accounts =
+    await import("../../services/orchestration/claude-accounts.js");
+  const id = "b2b2b2b2-0000-4000-8000-000000000002";
+  await accounts.upsertAccount({
+    id,
+    email: "test@example.com",
+    orgId: "org",
+    orgName: "Org",
+    subscriptionType: "max",
+    createdAt: "2026-12-01T00:00:00.000Z",
+    lastLoginAt: "2026-12-01T00:00:00.000Z",
+  });
+  await accounts.materializeConfigDir(id);
+  return id;
+}
+
+for (const action of ["terminal resume", "terminal account move"]) {
+  for (const enabled of [true, false]) {
+    void test(`A ${action} ${enabled ? "adds" : "removes"} the workspace hooks and rules`, async () => {
+      const { cardId, sessionId } = await launch("start", !enabled);
+      assert.equal(fs.existsSync(settingsFile), !enabled);
+      assert.equal(hasRule(), !enabled);
+      await store.setBoardPolicy(DEFAULT_BOARD_KEY, {
+        ...defaultBoardPolicy(DEFAULT_BOARD_KEY),
+        repoHooks: enabled,
+      });
+      await store.setClaudeSessionId(cardId, sessionId, "conv-1");
+      if (action === "terminal resume") {
+        const { resumeSession } =
+          await import("../../services/orchestration/resume-session.js");
+        await store.setSessionStateIfSession(cardId, sessionId, "released");
+        fake.reset({ "at-prompt": "", sticky: "" });
+        await resumeSession(cardId);
+      } else {
+        const { moveSessionAccount } =
+          await import("../../services/orchestration/session-account-move.js");
+        fake.reset();
+        assert.equal(
+          await moveSessionAccount(cardId, await addAccount()),
+          "moved",
+        );
+      }
+      assert.equal(fs.existsSync(settingsFile), enabled);
+      assert.equal(hasRule(), enabled);
+      if (enabled) assert.ok(commands()[0].includes(probe));
+    });
+  }
+}

@@ -316,11 +316,28 @@ test("The hook runs in the repository of the file or folder and in each reposito
       })
     ).stdout;
   }
+  const alias = path.join(env.root, "alias");
+  fs.symlinkSync(env.root, alias);
+  const existing = path.join(a, "existing");
+  fs.writeFileSync(existing, "");
   const both = [a, b];
   for (const [body, expected] of [
     [{ tool_input: { file_path: path.join(a, "input") }, cwd: b }, [a]],
     [{ tool_input: { file_path: path.join(b, "input") }, cwd: a }, [b]],
     [{ tool_input: { notebook_path: path.join(b, "input") } }, [b]],
+    [{ tool_input: { file_path: path.join(alias, "app", "existing") } }, [a]],
+    [
+      { tool_input: { file_path: path.join(alias, "app", "new", "file") } },
+      [a],
+    ],
+    [{ cwd: path.join(alias, "app-two") }, [b]],
+    [
+      {
+        tool_input: { file_path: path.join(path.dirname(env.root), "outside") },
+        cwd: a,
+      },
+      both,
+    ],
     [{ cwd: a }, [a]],
     [{ hook_event_name: "Stop" }, both],
     [{ hook_event_name: "Stop", cwd: env.root }, both],

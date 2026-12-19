@@ -13,7 +13,7 @@ function fixture(t: TestContext) {
   const src = path.join(repo, ".claude");
   const dest = path.join(ws, ".claude");
   const settings = path.join(dest, "settings.json");
-  const rule = path.join(dest, "rules", "app-a.md");
+  const rule = path.join(dest, "rules", "app__a.md");
   fs.mkdirSync(path.join(src, "rules"), { recursive: true });
   fs.writeFileSync(
     path.join(src, "settings.json"),
@@ -108,4 +108,23 @@ test("A user rule stays in place when the policy changes", async (t) => {
   await sync(false);
   assert.equal(fs.existsSync(settings), false);
   assert.equal(fs.readFileSync(rule, "utf8"), "Keep this rule.");
+});
+
+test("Hyphens in repository and rule names keep the two rules separate", async (t) => {
+  const { dest } = fixture(t);
+  const ws = path.dirname(dest);
+  const repos = ["a", "a-b"].map((name) => path.join(ws, name));
+  for (const [index, repo] of repos.entries()) {
+    const folder = path.join(repo, ".claude", "rules");
+    fs.mkdirSync(folder, { recursive: true });
+    fs.writeFileSync(
+      path.join(folder, index === 0 ? "b-c.md" : "c.md"),
+      path.basename(repo),
+    );
+  }
+  await syncRepoHooks(ws, repos, true, false);
+  assert.deepEqual(fs.readdirSync(path.join(dest, "rules")).sort(), [
+    "a-b__c.md",
+    "a__b-c.md",
+  ]);
 });
