@@ -1256,7 +1256,7 @@ function ComposerRow() {
         state={{ enabled: true }}
         pending={false}
         feedback={null}
-        onSend={async () => false}
+        onSend={() => Promise.resolve(false)}
         requestOpen={question}
         placeholder={question ? "Type your own answer" : undefined}
         status={
