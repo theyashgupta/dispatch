@@ -14,7 +14,8 @@ const fake = installFakeTmux(env);
 const { store } = await import("../../store/board.store.js");
 const { installHookArtifacts } = await import("../../modules/vault/index.js");
 const { setHooksRuntime } = await import("../../shared/config/index.js");
-const { launchClaude, relaunchStream, steps } = await import("./steps.js");
+const { launchClaude, relaunchStream, steps } =
+  await import("../../services/orchestration/steps.js");
 after(() => {
   delete process.env.FAKE_TMUX_STATE;
   env.cleanup();
@@ -95,7 +96,7 @@ async function launch(
       workspacePath,
       warnings: [],
       requestedAccountId: "default",
-    } as unknown as import("./steps.js").SagaContext;
+    } as unknown as import("../../services/orchestration/steps.js").SagaContext;
     const start = steps.find((step) => step.name === "starting claude");
     assert.ok(start);
     await start.run(ctx);
@@ -182,7 +183,8 @@ for (const mode of ["start", "resume", "stream"] as const) {
 }
 
 void test("A review card keeps its pull request on resume and gets no files", async () => {
-  const { resumeSession } = await import("./resume-session.js");
+  const { resumeSession } =
+    await import("../../services/orchestration/resume-session.js");
   const { withMemoryFakes } =
     await import("../../test-support/memory-fixtures.js");
   const { killTtyd } = await import("../../adapters/ttyd.js");
@@ -252,7 +254,8 @@ void test("Two repositories supply separate rules and commands", async () => {
 
 void test("A stream reads the files again after an account move", async () => {
   const { cardId, sessionId } = await launch("stream");
-  const accounts = await import("./claude-accounts.js");
+  const accounts =
+    await import("../../services/orchestration/claude-accounts.js");
   const id = "b2b2b2b2-0000-4000-8000-000000000002";
   await accounts.upsertAccount({
     id,
