@@ -12,7 +12,7 @@ import {
   toPendingRequest,
   turnCost,
   userMessageLine,
-} from "./stream-protocol.js";
+} from "./claude-stream-protocol.js";
 
 const AT = "2026-12-09T00:00:00.000Z";
 

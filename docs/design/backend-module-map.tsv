@@ -4,7 +4,7 @@ src/server/adapters/calendar-helper.ts	sources	adapter
 src/server/adapters/calendar-mac.ts	sources	adapter
 src/server/adapters/claude-cli.ts	shared	adapter
 src/server/adapters/claude-login.ts	accounts	adapter
-src/server/adapters/claude-stream.ts	sessions	adapter
+src/server/modules/providers/utils/claude-stream.ts	sessions	adapter
 src/server/adapters/claude-trust.ts	shared	adapter
 src/server/adapters/claude-usage.ts	shared	adapter
 src/server/adapters/cloudflared.ts	remote	adapter
@@ -118,7 +118,7 @@ src/server/services/domain/resume-target.ts	sessions	model
 src/server/services/domain/review-sandbox.ts	pull-requests	model
 src/server/services/domain/session-release.ts	supervisor	model
 src/server/services/domain/ship-checks.ts	pull-requests	model
-src/server/services/domain/stream-protocol.ts	sessions	model
+src/server/modules/providers/utils/claude-stream-protocol.ts	sessions	model
 src/server/services/domain/supervisor-plan.ts	supervisor	model
 src/server/services/domain/supervisor-state.ts	supervisor	model
 src/server/services/domain/transcript-events.ts	sessions	model

@@ -57,3 +57,22 @@ export {
   type ClaudeStreamProcess,
   type StreamExit,
 } from "./claude-stream.js";
+export {
+  answerDecision,
+  answerLine,
+  controlErrorLine,
+  controlRequestLine,
+  interruptLine,
+  parseStreamLine,
+  requestState,
+  resultState,
+  setModelLine,
+  toPendingRequest,
+  turnCost,
+  userMessageLine,
+  type AnswerDecision,
+  type PendingRequest,
+  type StreamFrame,
+  type UserContent,
+  type UserContentBlock,
+} from "./claude-stream-protocol.js";
