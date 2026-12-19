@@ -11,7 +11,7 @@ import {
   type SessionUsage,
 } from "../../src/shared/session-usage.js";
 import type { StreamStatus } from "../../src/shared/stream-session.js";
-import { createTranscriptMapper } from "../../src/server/services/domain/transcript-events.js";
+import { createTranscriptMapper } from "../../src/server/modules/providers/index.js";
 import { mockAccounts } from "./accounts-fixture.js";
 import { holdOpen } from "./pull-requests-fixture.js";
 

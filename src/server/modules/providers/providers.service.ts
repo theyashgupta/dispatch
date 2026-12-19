@@ -5,6 +5,15 @@ import {
 } from "../../shared/claude/index.js";
 import type { ProviderAdapter } from "./types/index.js";
 import {
+  isTranscriptPath,
+  isInsideRoot,
+  resolveTranscriptPath,
+  readTranscriptFrom,
+  readTranscriptLines,
+  readTranscriptTail,
+  listSubagents,
+  createTranscriptMapper,
+  transcriptTurnEnded,
   answerLine,
   interruptLine,
   parseStreamLine,
@@ -34,6 +43,17 @@ const claude: ProviderAdapter = {
   streamEnv: streamChildEnv,
   spawnStream: spawnClaudeStream,
   prepareAccount: prepareAccountDir,
+  history: {
+    isPath: isTranscriptPath,
+    isInsideRoot,
+    resolvePath: resolveTranscriptPath,
+    readFrom: readTranscriptFrom,
+    readLines: readTranscriptLines,
+    readTail: readTranscriptTail,
+    subagents: listSubagents,
+    mapper: createTranscriptMapper,
+    turnEnded: transcriptTurnEnded,
+  },
   events: parseStreamLine,
   send: userMessageLine,
   answer: answerLine,

@@ -1,3 +1,8 @@
+import {
+  newestJsonl,
+  DEFAULT_PROVIDER_ID,
+  getProvider,
+} from "../../modules/providers/index.js";
 import fsp from "node:fs/promises";
 import path from "node:path";
 import {
@@ -8,7 +13,6 @@ import type { BoardPolicy, Card, Session } from "../../../shared/types.js";
 import { boardRepository as store } from "../../store/board-repository.js";
 import { sleep } from "../../shared/exec/index.js";
 import { capturePane, sendKeys, sendLiteral } from "../../shared/tmux/index.js";
-import { newestJsonl, readTranscriptTail } from "../../shared/claude/index.js";
 import {
   ENGINE_FILE,
   loopFilePath,
@@ -204,7 +208,9 @@ export async function checkHandoffCancel(
     resumed.delete(session.id);
     return;
   }
-  const tail = await readTranscriptTail(after.transcript);
+  const tail = await getProvider(DEFAULT_PROVIDER_ID).history.readTail(
+    after.transcript,
+  );
   if (!tail?.userTexts.some((text) => REQUEST_SIGN.test(text))) return;
   resumed.delete(session.id);
   const result = await sendConfirmed(
@@ -266,7 +272,9 @@ export async function runFreshSession(
     const names = await fsp.readdir(dir).catch(() => [] as string[]);
     for (const name of names) {
       if (!name.endsWith(".jsonl") || known.has(name)) continue;
-      const tail = await readTranscriptTail(path.join(dir, name));
+      const tail = await getProvider(DEFAULT_PROVIDER_ID).history.readTail(
+        path.join(dir, name),
+      );
       if (tail?.userTexts.some((t) => t.startsWith(CLEAR_ENTRY))) return true;
     }
     return false;

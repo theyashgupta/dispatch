@@ -185,7 +185,7 @@ void test(
   { timeout: 10000 },
   async (t) => {
     const { resolveBinaryPath } = await import("../../shared/binary/index.js");
-    const { projectsDirOf } = await import("../../shared/claude/index.js");
+    const { projectsDirOf } = await import("../../modules/providers/index.js");
     const { withMemoryFakes } =
       await import("../../test-support/memory-fixtures.js");
     const bin = await resolveBinaryPath("claude");

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { readTranscriptFrom } from "./transcript.js";
+import { readTranscriptFrom } from "./claude-transcript.js";
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "transcript-read-"));
 after(() => fs.rmSync(dir, { recursive: true, force: true }));

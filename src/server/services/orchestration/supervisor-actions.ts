@@ -1,3 +1,7 @@
+import {
+  DEFAULT_PROVIDER_ID,
+  getProvider,
+} from "../../modules/providers/index.js";
 import fsp from "node:fs/promises";
 import path from "node:path";
 import { DEFAULT_BOARD_KEY } from "../../../shared/board-key.js";
@@ -26,7 +30,6 @@ import {
 } from "../domain/supervisor-plan.js";
 import { isPrdModel } from "../domain/prd-progress.js";
 import { unsentBoxText } from "../domain/supervisor-state.js";
-import { readTranscriptTail } from "../../shared/claude/index.js";
 import { sessionTranscriptPath } from "./supervisor-transcript.js";
 import { withCardLock } from "./card-lock.js";
 import { endJob, type EndJobTools } from "./end-job.js";
@@ -406,7 +409,10 @@ async function defaultUserTexts(
   session: Session,
 ): Promise<string[]> {
   const file = await sessionTranscriptPath(card, session);
-  const tail = file === null ? null : await readTranscriptTail(file);
+  const tail =
+    file === null
+      ? null
+      : await getProvider(DEFAULT_PROVIDER_ID).history.readTail(file);
   return tail?.userTexts ?? [];
 }
 

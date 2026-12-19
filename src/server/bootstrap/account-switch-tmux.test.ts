@@ -658,7 +658,7 @@ for (const queued of [false, true]) {
 async function resumeLost(s: Awaited<ReturnType<typeof start>>) {
   const { resumeSession } =
     await import("../services/orchestration/resume-session.js");
-  const { projectsDirOf } = await import("../shared/claude/index.js");
+  const { projectsDirOf } = await import("../modules/providers/index.js");
   await store.markSessionLost(s.cardId, s.sessionId);
   const dir = projectsDirOf(accountDir(B), s.root);
   fs.mkdirSync(dir, { recursive: true });

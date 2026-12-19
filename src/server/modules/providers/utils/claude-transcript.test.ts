@@ -14,7 +14,7 @@ import {
   readTranscriptLines,
   readTranscriptTail,
   resolveTranscriptPath,
-} from "./transcript.js";
+} from "./claude-transcript.js";
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), "transcript-test-"));
 after(() => fs.rmSync(root, { recursive: true, force: true }));

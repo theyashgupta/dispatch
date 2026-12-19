@@ -9,12 +9,12 @@ import {
   sendLiteral,
 } from "../../shared/tmux/index.js";
 import { sleep } from "../../shared/exec/index.js";
-import { clearedFrom } from "../../modules/providers/index.js";
 import {
   parseTranscriptEntry,
-  readTranscriptFrom,
-  readTranscriptTail,
-} from "../../shared/claude/index.js";
+  DEFAULT_PROVIDER_ID,
+  getProvider,
+  clearedFrom,
+} from "../../modules/providers/index.js";
 import { inputLineAt } from "../domain/limit-surface.js";
 import { permissionHeld, questionOpen } from "../../modules/questions/index.js";
 import {
@@ -253,16 +253,25 @@ async function deliverLine(
   const matches = (text: string) => normalize(text).includes(needle);
   const tailMatches = async (path: string | null) =>
     path !== null &&
-    (await readTranscriptTail(path))?.userTexts.some(matches) === true;
+    (
+      await getProvider(DEFAULT_PROVIDER_ID).history.readTail(path)
+    )?.userTexts.some(matches) === true;
   const file = await transcriptOf();
-  const before = file === null ? null : await readTranscriptFrom(file, 0, 0);
+  const before =
+    file === null
+      ? null
+      : await getProvider(DEFAULT_PROVIDER_ID).history.readFrom(file, 0, 0);
   let offset = before?.size ?? 0;
   let matched = false;
   const appendedMatch = async () => {
     if (file === null || matched) return matched;
     let end = Infinity;
     while (offset < end) {
-      const chunk = await readTranscriptFrom(file, offset, HEAD_BYTES);
+      const chunk = await getProvider(DEFAULT_PROVIDER_ID).history.readFrom(
+        file,
+        offset,
+        HEAD_BYTES,
+      );
       if (!chunk) return false;
       if (before && chunk.ino !== before.ino) return tailMatches(file);
       if (chunk.nextOffset === offset) break;
@@ -284,7 +293,12 @@ async function deliverLine(
     for (const name of (await transcriptNames(clearFile)) ?? []) {
       if (existing.has(name)) continue;
       const next = path.join(path.dirname(clearFile), name);
-      const head = await readTranscriptFrom(next, 0, HEAD_BYTES, HEAD_BYTES);
+      const head = await getProvider(DEFAULT_PROVIDER_ID).history.readFrom(
+        next,
+        0,
+        HEAD_BYTES,
+        HEAD_BYTES,
+      );
       if (
         head?.lines.some((entry) => clearedFrom(entry) === id) &&
         (await tailMatches(next))
