@@ -73,16 +73,8 @@ function setStoredWidth(key: string, px: number | null): void {
   notify(store);
 }
 
-/**
- * Own a side panel width: the persisted store for one storage key, the handle's drag, keys and
- * double click, and the live width the `aside` reads as a CSS variable.
- *
- * @remarks
- * The drag writes `--panel-live-width` on the `aside` directly, so a pointermove never re-renders.
- * A drag appends a full-viewport overlay to the body so `pointerup` never lands inside the terminal
- * iframe; one idempotent teardown removes it on `pointerup`, `pointercancel`, Escape and unmount.
- */
-export function useSidePanelWidth(storageKey: string) {
+/** A page can check if the panel fits before the panel has a measured width. */
+export function useStoredPanelWidth(storageKey: string) {
   const subscribe = useCallback(
     (cb: () => void) => {
       const { listeners } = storeFor(storageKey);
@@ -93,11 +85,24 @@ export function useSidePanelWidth(storageKey: string) {
     },
     [storageKey],
   );
-  const persistedWidth = useSyncExternalStore(
+  return useSyncExternalStore(
     subscribe,
     () => storeFor(storageKey).width,
     () => null,
   );
+}
+
+/**
+ * Own a side panel width: the persisted store for one storage key, the handle's drag, keys and
+ * double click, and the live width the `aside` reads as a CSS variable.
+ *
+ * @remarks
+ * The drag writes `--panel-live-width` on the `aside` directly, so a pointermove never re-renders.
+ * A drag appends a full-viewport overlay to the body so `pointerup` never lands inside the terminal
+ * iframe; one idempotent teardown removes it on `pointerup`, `pointercancel`, Escape and unmount.
+ */
+export function useSidePanelWidth(storageKey: string) {
+  const persistedWidth = useStoredPanelWidth(storageKey);
   const nodeRef = useRef<HTMLElement | null>(null);
   const [node, setNode] = useState<HTMLElement | null>(null);
   const asideRef = useCallback((element: HTMLElement | null) => {

@@ -29,13 +29,13 @@ export function PrReviewSessionPanel({
   children,
 }: PrReviewSessionPanelProps) {
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <div className="@container flex flex-none items-center gap-2 border-b border-border py-2 pr-2 pl-4">
-        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <span className="text-sm font-medium text-foreground">
+    <div className="@container flex min-h-0 flex-1 flex-col">
+      <div className="@container flex flex-none items-center gap-2 border-b border-border py-2 pr-2 pl-4 md:@max-sm:gap-1 md:@max-sm:pl-2">
+        <div className="flex min-w-0 flex-1 flex-col gap-0.5 md:@max-sm:flex-row md:@max-sm:items-center md:@max-sm:gap-2">
+          <span className="shrink-0 text-sm font-medium text-foreground md:@max-sm:text-xs">
             Review chat
           </span>
-          <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
+          <span className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
             <PrStatusDot tone={tone} />
             <span className="min-w-0 truncate" title={status}>
               {status}

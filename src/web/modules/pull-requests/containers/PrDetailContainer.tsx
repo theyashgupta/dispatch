@@ -42,7 +42,7 @@ import {
   useReviewClonesQuery,
   useReviewPlaybooksQuery,
 } from "@/modules/pull-requests/queries/pull-requests-queries";
-import { PrReviewContainer } from "./PrReviewContainer";
+import { PrReviewContainer, type ReviewChatLayout } from "./PrReviewContainer";
 
 interface ReviewStartPicked {
   clonePath: string;
@@ -66,6 +66,7 @@ export type StartDialogSlot = (props: {
 }) => ReactNode;
 
 interface PrDetailContainerProps {
+  chatLayout: ReviewChatLayout;
   row: PrRow;
   login: string | null;
   scopeId: string;
@@ -77,6 +78,7 @@ interface PrDetailContainerProps {
 }
 
 export function PrDetailContainer({
+  chatLayout,
   row,
   login,
   scopeId,
@@ -293,6 +295,7 @@ export function PrDetailContainer({
     return (
       <>
         <PrReviewContainer
+          chatLayout={chatLayout}
           key={run.id}
           session={session}
           run={run}
