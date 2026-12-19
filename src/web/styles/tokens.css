@@ -191,6 +191,9 @@
      ships - see docs/standards/design-contract.md ## Motion. Duration scale and
      the one named curve; loop lengths stay literal. */
   --motion-instant: 80ms;
+  --motion-message: 180ms;
+  --motion-input-height: 120ms;
+  --motion-rise: 6px;
   --motion-fast: 120ms;
   --motion-base: 200ms;
   --motion-slow: 400ms;
@@ -456,6 +459,17 @@ body {
   * {
     transition: none !important;
     animation: none !important;
+  }
+}
+
+@keyframes chat-rise {
+  from {
+    opacity: 0;
+    transform: translateY(var(--motion-rise));
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
   }
 }
 

@@ -116,6 +116,7 @@ export interface TranscriptPage {
 }
 
 export interface TranscriptDelta {
+  replay?: boolean;
   usage?: SessionUsage;
   generation: string;
   rev: number;

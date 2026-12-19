@@ -556,6 +556,7 @@ export function useSessionChat({
       load,
       found: newest?.found ?? false,
       events,
+      history: transcript.data?.liveDelta !== true,
       hasOlder: transcript.hasNextPage,
       loadingOlder: transcript.isFetchingNextPage,
       formatNote: newest === undefined ? null : formatNotice(newest.format),

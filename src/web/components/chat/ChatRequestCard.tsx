@@ -54,6 +54,8 @@ const ICONS: Record<StreamRequest["kind"], LucideIcon> = {
 };
 
 interface ChatRequestCardProps {
+  closing?: boolean;
+  onClosed?: () => void;
   request: StreamRequest;
   pending: boolean;
   error: string | null;
@@ -67,6 +69,8 @@ interface ChatRequestCardProps {
 }
 
 export function ChatRequestCard({
+  closing = false,
+  onClosed,
   request,
   pending,
   error,
@@ -90,7 +94,7 @@ export function ChatRequestCard({
     panel.current?.focus({ preventScroll: true });
   }, [request.id]);
   const send = (choice: StreamAnswer) => {
-    if (sent.current) return;
+    if (closing || sent.current) return;
     sent.current = true;
     onAnswer(choice);
   };
@@ -118,11 +122,21 @@ export function ChatRequestCard({
   return (
     <section
       ref={panel}
+      inert={closing}
+      onAnimationEnd={(e) => {
+        if (
+          closing &&
+          e.target === e.currentTarget &&
+          e.animationName === "modal-fade-out"
+        )
+          onClosed?.();
+      }}
       tabIndex={-1}
       data-request-panel=""
       aria-label={title}
       onKeyDown={(e) => {
         if (
+          closing ||
           e.nativeEvent.isComposing ||
           e.target instanceof HTMLTextAreaElement ||
           e.ctrlKey ||
@@ -145,7 +159,10 @@ export function ChatRequestCard({
           step();
         }
       }}
-      className="flex max-h-112 min-h-0 flex-col gap-(--space-sm) overflow-y-auto rounded-2xl border border-(--col-needs-input) bg-card p-(--space-md) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+      className={cn(
+        closing ? "animate-fade-out" : "animate-chat-rise",
+        "flex max-h-112 min-h-0 flex-col gap-(--space-sm) overflow-y-auto rounded-2xl border border-(--col-needs-input) bg-card p-(--space-md) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
+      )}
     >
       <div className="flex min-w-0 items-start gap-(--space-sm)">
         <Icon

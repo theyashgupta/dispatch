@@ -248,6 +248,34 @@ void test("caches beyond eight without subscribers are evicted oldest first", as
   );
 });
 
+void test("only the first refresh can replay history", async () => {
+  const file = copy("user");
+  const c = card("history", file);
+  const page = await transcriptPage(c, { limit: 10 });
+  const frames: TranscriptFrame[] = [];
+  fs.appendFileSync(
+    file,
+    line({ type: "user", uuid: "past", message: { content: "past" } }),
+  );
+  const stop = subscribeTranscript(
+    c.id,
+    { generation: page.generation, since: page.rev },
+    (frame) => frames.push(frame),
+  );
+  try {
+    await until(() => frames.length === 1);
+    assert.ok(frames[0].kind === "delta" && frames[0].delta.replay);
+    fs.appendFileSync(
+      file,
+      line({ type: "user", uuid: "new", message: { content: "new" } }),
+    );
+    await until(() => frames.length === 2);
+    assert.ok(frames[1].kind === "delta" && !frames[1].delta.replay);
+  } finally {
+    stop();
+  }
+});
+
 void test("a subscriber gets a delta on append, a reset on a new file, and the poller stops on unsubscribe", async () => {
   const file = copy("user");
   const c = card("stream", file);

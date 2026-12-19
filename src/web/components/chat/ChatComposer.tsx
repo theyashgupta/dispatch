@@ -468,7 +468,7 @@ export function ChatComposer({
           rows={1}
           maxLength={SESSION_INPUT_MAX}
           variant="bare"
-          className="max-h-52 min-h-12 resize-none px-(--space-lg) pt-3.5 pb-(--space-sm) text-base leading-relaxed md:text-base"
+          className="chat-input max-h-52 min-h-12 resize-none px-(--space-lg) pt-3.5 pb-(--space-sm) text-base leading-relaxed md:text-base"
         />
         {notes.length > 0 && (
           <div className="flex flex-col gap-(--space-xs) px-(--space-lg) pb-(--space-xs)">

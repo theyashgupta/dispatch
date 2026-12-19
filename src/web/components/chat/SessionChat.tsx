@@ -1,3 +1,5 @@
+import { answerAllowed, requestPanel } from "../../../shared/chat-motion.js";
+import { useMediaQuery } from "@/components/ui/hooks/use-media-query";
 import { sessionAgentLabel } from "../../../shared/server-version.js";
 import {
   useEffect,
@@ -57,6 +59,7 @@ interface SessionChatProps {
   sessionId?: string;
   load: "pending" | "error" | "success";
   found: boolean;
+  history?: boolean;
   events: ChatEvent[];
   hasOlder: boolean;
   loadingOlder: boolean;
@@ -98,6 +101,7 @@ export function SessionChat({
   sessionId,
   load,
   found,
+  history,
   events: transcriptEvents,
   hasOlder,
   loadingOlder,
@@ -163,8 +167,8 @@ export function SessionChat({
   const held =
     request !== null && sentTo === request.id && failedId !== request.id;
   const answerOnce = (id: string, answer: StreamAnswer) => {
-    if (stream === null || stream.answering === id) return;
-    if (sentTo === id && failedId !== id) return;
+    if (!stream || !answerAllowed(id, stream.answering, sentTo, failedId))
+      return;
     setSentTo(id);
     stream.onAnswer(id, answer);
   };
@@ -305,6 +309,7 @@ export function SessionChat({
       ) : (
         <ChatMessageList
           key={sessionId}
+          history={events === transcriptEvents && (history ?? !live)}
           events={events}
           hasOlder={hasOlder}
           loadingOlder={loadingOlder}
@@ -340,17 +345,17 @@ export function SessionChat({
         }}
         className="mx-auto flex min-h-0 w-full max-w-184 flex-col gap-(--space-sm) px-(--space-lg) pt-(--space-sm) pb-(--space-md) @5xl/chat:max-w-6xl"
       >
-        {shown !== null && (
-          <StreamRequests
-            stream={shown}
-            draft={draft}
-            onDraft={(next) => {
-              setRefused(null);
-              if (request !== null) setKept({ id: request.id, draft: next });
-            }}
-            onLeave={focusInput}
-          />
-        )}
+        <StreamRequests
+          key={sessionId}
+          held={held}
+          stream={shown}
+          draft={draft}
+          onDraft={(next) => {
+            setRefused(null);
+            if (request !== null) setKept({ id: request.id, draft: next });
+          }}
+          onLeave={focusInput}
+        />
         {move !== null && <MoveToChatBar {...move} />}
         {notes}
         {notice}
@@ -432,35 +437,55 @@ function leaveRequest(
 }
 
 interface StreamRequestsProps {
-  stream: SessionChatStream;
+  held: boolean;
+  stream: SessionChatStream | null;
   draft: QuestionDraft;
   onDraft: (draft: QuestionDraft) => void;
   onLeave: () => void;
 }
 
 function StreamRequests({
-  stream,
-  draft,
+  held,
+  stream: liveStream,
+  draft: liveDraft,
   onDraft,
   onLeave,
 }: StreamRequestsProps) {
-  const request = stream.requests.at(0);
+  const reduced = useMediaQuery("(prefers-reduced-motion: reduce)");
+  const active = held ? undefined : liveStream?.requests.at(0);
+  const [last, setLast] = useState<{
+    stream: SessionChatStream;
+    draft: QuestionDraft;
+  } | null>(null);
+  const current =
+    active && liveStream ? { stream: liveStream, draft: liveDraft } : null;
+  const { panel, inert } = requestPanel(last, current, reduced);
+  if (
+    current &&
+    (last?.stream.requests[0] !== active || last?.draft !== liveDraft)
+  )
+    setLast(current);
+  if (!panel && last) setLast(null);
+  const stream = panel?.stream;
+  const request = stream?.requests.at(0);
   return (
     <>
-      {stream.notice !== null && (
-        <PanelMutedNotice label={stream.noticeLabel ?? "Interrupted"}>
-          {stream.notice}
+      {liveStream?.notice != null && (
+        <PanelMutedNotice label={liveStream.noticeLabel ?? "Interrupted"}>
+          {liveStream.notice}
         </PanelMutedNotice>
       )}
-      {stream.answerError !== null &&
-        stream.answerError.requestId !== request?.id && (
+      {liveStream?.answerError != null &&
+        liveStream.answerError.requestId !== request?.id && (
           <div role="alert" className="text-sm text-destructive-text">
-            {stream.answerError.text}
+            {liveStream.answerError.text}
           </div>
         )}
-      {request !== undefined && (
+      {request && stream && panel && (
         <ChatRequestCard
           key={request.id}
+          closing={inert}
+          onClosed={() => setLast(null)}
           request={request}
           pending={stream.answering === request.id}
           error={
@@ -469,7 +494,7 @@ function StreamRequests({
               : null
           }
           onAnswer={(answer) => stream.onAnswer(request.id, answer)}
-          draft={draft}
+          draft={panel.draft}
           onDraft={onDraft}
           waiting={stream.requests.length - 1}
           onLeave={onLeave}

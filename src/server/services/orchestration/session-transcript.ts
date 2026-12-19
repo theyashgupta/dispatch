@@ -947,12 +947,15 @@ export function subscribeTranscript(
 ): () => void {
   const cache = cacheOf(cardId);
   const at = { ...cursor };
+  let initial = true;
   const listener = (end?: boolean): void => {
     if (end) {
       send({ kind: "end" });
       return;
     }
     const frame = frameFor(cache, at);
+    if (initial && frame?.kind === "delta") frame.delta.replay = true;
+    initial = false;
     if (frame === null) return;
     at.generation =
       frame.kind === "delta" ? frame.delta.generation : frame.generation;

@@ -68,6 +68,7 @@ const render = (
   renderToStaticMarkup(
     createElement(ChatMessageList, {
       live: true,
+      history: false,
       events,
       hasOlder: false,
       loadingOlder: false,
@@ -342,4 +343,15 @@ void test("a file tool row shows the file type icon and another tool its hue", (
   assert.doesNotMatch(html(bash), /data-file-icon/);
   const failed = { ...read, result: { ...ok, isError: true } };
   assert.doesNotMatch(html(failed), /data-file-icon|--icon-/);
+});
+
+test("all 200 history rows have content and start without motion", () => {
+  const events = Array.from({ length: 200 }, (_, index) =>
+    ev(String(index), { type: "user", text: "Message " + String(index) }),
+  );
+  const html = render(events);
+  assert.equal(html.match(/data-event-id=/g)?.length, 200);
+  assert.doesNotMatch(html, /data-enter=/);
+  for (const event of events)
+    assert.ok(html.includes("Message " + event.id + "<"));
 });
