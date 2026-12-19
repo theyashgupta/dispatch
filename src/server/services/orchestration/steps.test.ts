@@ -20,7 +20,7 @@ fs.writeFileSync(
 const tmux = await import("../../shared/tmux/index.js");
 const { store } = await import("../../store/board.store.js");
 const { launchClaude, setLaunchAccountOf, steps } = await import("./steps.js");
-const { projectsDirOf } = await import("../../shared/claude/index.js");
+const { projectsDirOf } = await import("../../modules/providers/index.js");
 const { setHooksRuntime, setOrchestrationConfig } =
   await import("../../shared/config/index.js");
 const { hookSettingsPath } = await import("../../shared/config/index.js");

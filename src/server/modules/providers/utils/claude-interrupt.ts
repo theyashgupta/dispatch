@@ -7,7 +7,7 @@ import {
   RULE_LINE,
   promptIsInputRow,
 } from "../../../services/domain/supervisor-state.js";
-import { isInterruptMarker } from "../../../services/domain/transcript-turn.js";
+import { isInterruptMarker } from "./claude-transcript-turn.js";
 
 type Json = Record<string, unknown>;
 

@@ -10,9 +10,9 @@ import {
   type ToolResult,
   type TranscriptFormat,
   type UserDecision,
-} from "../../../shared/transcript-events.js";
-import { isInterruptMarker } from "./transcript-turn.js";
-import { shortDuration } from "../../../shared/chat-view.js";
+} from "../../../../shared/transcript-events.js";
+import { isInterruptMarker } from "./claude-transcript-turn.js";
+import { shortDuration } from "../../../../shared/chat-view.js";
 
 const TEXT_MAX = 64 * 1024;
 const RESULT_MAX = 16 * 1024;

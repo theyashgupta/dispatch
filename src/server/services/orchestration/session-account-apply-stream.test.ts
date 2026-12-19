@@ -29,7 +29,7 @@ const stream = await import("./stream-session.js");
 const { applyHookEvent } = await import("./hook-events.js");
 const { sessionModelState } = await import("./session-model.js");
 const { setHooksRuntime } = await import("../../shared/config/index.js");
-const { projectsDirOf } = await import("../../shared/claude/index.js");
+const { projectsDirOf } = await import("../../modules/providers/index.js");
 const { listAccountSessions, listSwitchableSessions, removeAccountAndLogout } =
   await import("./claude-account-ops.js");
 const { writeFakeClaudeStreamBin } =

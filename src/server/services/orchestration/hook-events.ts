@@ -1,7 +1,11 @@
 import { parseCommand } from "../../../shared/chat-commands.js";
 import { RESUMING_TEXT } from "../../../shared/session-park.js";
 import { isResuming } from "./card-lock.js";
-import { permissionCall } from "../../modules/providers/index.js";
+import {
+  DEFAULT_PROVIDER_ID,
+  getProvider,
+  permissionCall,
+} from "../../modules/providers/index.js";
 import {
   closePermissionWait,
   dialogOpened,
@@ -20,7 +24,6 @@ import {
 } from "../../modules/card-status/index.js";
 import type { Session } from "../../../shared/types.js";
 import { boardRepository as store } from "../../store/board-repository.js";
-import { isTranscriptPath } from "../../shared/claude/index.js";
 import { CLAUDE_SESSION_ID } from "../../../shared/claude-session-id.js";
 import {
   getHooksRuntime,
@@ -377,7 +380,7 @@ export async function applyHookEvent(
       );
     else await store.setClaudeSessionId(cardId, sessionId, sid);
   }
-  if (isTranscriptPath(body?.transcript_path)) {
+  if (getProvider(DEFAULT_PROVIDER_ID).history.isPath(body?.transcript_path)) {
     await store.setTranscriptPath(cardId, sessionId, body.transcript_path);
   }
 

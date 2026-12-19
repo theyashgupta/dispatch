@@ -82,7 +82,7 @@ The chat view (`src/web/components/chat/`): `SessionChat` takes events, a compos
 
 "Move to chat" (`move-to-chat.ts`, `MoveToChatBar`, `MoveToChatDialog`): it moves a card session from tmux to the stream runtime. The session stays on the card. It does not make a separate chat. The word "chat" then has two meanings. Decision D6 fixes the label.
 
-`listConversations` (`adapters/transcript.ts`): it lists the Claude conversation files in one project folder of one config dir. Resume uses it to pick a conversation. Important fact: Claude keys a conversation by config dir (account) and by folder. A conversation cannot resume in a different folder or under a different account.
+`listConversations` (`modules/providers/utils/claude-transcript.ts`): it lists the Claude conversation files in one project folder of one config dir. Resume uses it to pick a conversation. Important fact: Claude keys a conversation by config dir (account) and by folder. A conversation cannot resume in a different folder or under a different account.
 
 Other facts:
 
@@ -247,7 +247,7 @@ Reused as they are (imported from the legacy files, as `push` imports legacy ser
 | `setTranscriptOwner`, `ownedTranscriptPage`, `subscribeTranscript`                                                              | `services/orchestration/session-transcript.ts`                          |
 | `streamSendInput`                                                                                                               | `services/orchestration/session-input.ts`                               |
 | `setOwnerStreamModel`, `streamSessionModelState`                                                                                | `services/orchestration/session-model.ts`                               |
-| `resolveTranscriptPath`, `projectsDirOf`                                                                                        | `adapters/transcript.ts`                                                |
+| `resolveTranscriptPath`, `projectsDirOf`                                                                                        | `modules/providers/utils/claude-transcript.ts`                          |
 | `buildClaudeLaunch` (with `hooks: null`), `modelChoiceArgs`, `parseClaudeArgs`                                                  | `services/domain/`                                                      |
 | `resolveLaunchAccount`                                                                                                          | `services/orchestration/claude-accounts.ts` (LOCAL-294 owns the choice) |
 | `createTicket`                                                                                                                  | the cards code                                                          |

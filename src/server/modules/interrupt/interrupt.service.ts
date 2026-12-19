@@ -1,15 +1,10 @@
 import { hash } from "node:crypto";
 import type { InterruptResult } from "../../../shared/stream-session.js";
 import type { Card, Session } from "../../../shared/types.js";
-import {
-  readTranscriptFrom,
-  readTranscriptLines,
-} from "../../shared/claude/index.js";
 import { capturePane, sendKeys } from "../../shared/tmux/index.js";
 import { permissionDialog } from "../../services/domain/supervisor-state.js";
 import { closePermissionWait, settleCard } from "../card-status/index.js";
 import { dropQuestions } from "../questions/index.js";
-import { transcriptTurnEnded } from "../../services/domain/transcript-turn.js";
 import {
   assertKeysAllowed,
   clearChatSend,
@@ -36,6 +31,8 @@ import {
   recordTurnStopped,
 } from "../../services/orchestration/session-turn.js";
 import {
+  DEFAULT_PROVIDER_ID,
+  getProvider,
   claudeTurnWork,
   readInterruptPane,
   restoredDraft,
@@ -84,7 +81,7 @@ async function transcriptLines(
   const where = await locateTranscript(key);
   if (!where?.path) return [];
   const offset = boundary?.path === where.path ? boundary.offset : 0;
-  const tail = await readTranscriptLines(
+  const tail = await getProvider(DEFAULT_PROVIDER_ID).history.readLines(
     where.path,
     offset,
     boundary?.imageBytes,
@@ -213,7 +210,9 @@ function interruptPane(card: Card, session: Session): Promise<InterruptResult> {
       const send = last?.sessionId === session.id ? last : undefined;
       const hook = recordedTurnState(card.id, session.id);
       const path = (await locateTranscript(card.id))?.path;
-      const boundary = path ? await readTranscriptFrom(path, 0, 0) : null;
+      const boundary = path
+        ? await getProvider(DEFAULT_PROVIDER_ID).history.readFrom(path, 0, 0)
+        : null;
       if (heldForMove()) return NOTHING;
       dropQuestions(session.id);
       await sendKeys(pane, ["Escape"]);
@@ -230,7 +229,7 @@ function interruptPane(card: Card, session: Session): Promise<InterruptResult> {
           )
             return true;
           if (path && !boundary) return false;
-          return transcriptTurnEnded(
+          return getProvider(DEFAULT_PROVIDER_ID).history.turnEnded(
             await transcriptLines(
               card.id,
               path && boundary ? { path, offset: boundary.size } : null,
