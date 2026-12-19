@@ -20,7 +20,7 @@ import {
 } from "../domain/loop-progress.js";
 import { isPrdModel, resumeFilePath } from "../domain/prd-progress.js";
 import { permissionHeld, questionOpen } from "../../modules/questions/index.js";
-import { paneBusy, paneReady } from "../domain/supervisor-state.js";
+import { paneBusy, paneReady } from "../../modules/providers/index.js";
 import { readLoopFile } from "./loop-progress-reader.js";
 import {
   giveUp,

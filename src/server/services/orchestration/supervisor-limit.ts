@@ -19,7 +19,7 @@ import {
   paneTrustDialog,
   paneDialog,
   paneBusy,
-} from "../domain/supervisor-state.js";
+} from "../../modules/providers/index.js";
 import { getClaudeAccountsSettings } from "../../shared/config/index.js";
 import { limitMoveCandidates } from "./account-chain.js";
 import { canonicalAccountId } from "./claude-accounts.js";

@@ -10,7 +10,7 @@ import { DEFAULT_BOARD_KEY } from "../../../shared/board-key.js";
 import { isolateEnv } from "../../test-support/fixtures.js";
 import { fakeBoardRepository } from "../../test-support/fake-board-repository.js";
 import { holdTestQuestion } from "../../test-support/held-question.js";
-import { initialMemory } from "../domain/supervisor-state.js";
+import { initialMemory } from "../../modules/providers/index.js";
 import { initialPlanMemory } from "../domain/supervisor-plan.js";
 import type { SupervisorWatcher } from "./supervisor-registry.js";
 

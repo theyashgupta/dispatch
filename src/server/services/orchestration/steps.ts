@@ -43,7 +43,7 @@ import {
 
 export { SHELL_SESSION_ENV };
 import { preSeedTrust } from "../../shared/claude/index.js";
-import { TRUST_DIALOG } from "../domain/supervisor-state.js";
+import { TRUST_DIALOG } from "../../modules/providers/index.js";
 import {
   accountLabel,
   registryDisplayNames,

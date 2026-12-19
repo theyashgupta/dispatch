@@ -9,7 +9,7 @@ import {
 import {
   backgroundExitMenu,
   type Detection,
-} from "../domain/supervisor-state.js";
+} from "../../modules/providers/index.js";
 import { RELEASE_AFTER_MS, releaseDue } from "../domain/session-release.js";
 import { exitHeldForMove, withSessionExit } from "./floor-release.js";
 import { withCardLock } from "./card-lock.js";

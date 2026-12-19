@@ -18,7 +18,7 @@ src/server/adapters/image-proxy.ts	sources	adapter
 src/server/adapters/markers/pane-view.ts	sessions	adapter
 src/server/adapters/markers/parse.ts	sessions	adapter
 src/server/adapters/markers/scan-decision.ts	sessions	adapter
-src/server/adapters/markers/status-line.ts	shared	adapter
+src/server/shared/tmux/status-line.ts	shared	adapter
 src/server/adapters/markers/watcher.ts	sessions	adapter
 src/server/adapters/memory-sampler.ts	memory	adapter
 src/server/adapters/poller.ts	sources	adapter
@@ -120,7 +120,8 @@ src/server/services/domain/session-release.ts	supervisor	model
 src/server/services/domain/ship-checks.ts	pull-requests	model
 src/server/modules/providers/utils/claude-stream-protocol.ts	sessions	model
 src/server/services/domain/supervisor-plan.ts	supervisor	model
-src/server/services/domain/supervisor-state.ts	supervisor	model
+src/server/modules/providers/utils/claude-pane-input.ts	supervisor	adapter
+src/server/modules/providers/utils/claude-supervisor-state.ts	supervisor	model
 src/server/modules/providers/types/provider-hook-payload.ts	sessions	model
 src/server/modules/providers/utils/claude-hook-payload.ts	sessions	model
 src/server/modules/providers/utils/claude-transcript-events.ts	sessions	model

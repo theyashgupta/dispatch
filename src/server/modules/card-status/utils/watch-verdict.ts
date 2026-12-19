@@ -3,7 +3,7 @@ import {
   paneDialog,
   paneReady,
   paneTrustDialog,
-} from "../../../services/domain/supervisor-state.js";
+} from "../../providers/index.js";
 import type { SessionFacts } from "./decide-column.js";
 
 export interface Verdict {

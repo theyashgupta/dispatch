@@ -19,8 +19,7 @@ const { resumeLostAtBoot } =
   await import("../services/orchestration/supervisor-boot.js");
 const { continueText } =
   await import("../services/orchestration/supervisor-record.js");
-const { typedLine } =
-  await import("../services/orchestration/supervisor-send.js");
+const { typedLine } = await import("../modules/providers/index.js");
 const { hasRunningSession } = await import("../../shared/running-group.js");
 const { setupSupervisedBoard, startSupervised, stopSupervisedTmux } =
   await import("../test-support/supervised-session.js");

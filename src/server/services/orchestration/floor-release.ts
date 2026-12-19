@@ -7,7 +7,7 @@ import {
   sendLiteral,
   sessionEnvHas,
 } from "../../shared/tmux/index.js";
-import { backgroundExitMenu } from "../domain/supervisor-state.js";
+import { backgroundExitMenu } from "../../modules/providers/index.js";
 import { floorReleasable } from "../domain/floor-release.js";
 import { withCardLock } from "./card-lock.js";
 import { stopStream, streamBusy, streamStatus } from "./stream-session.js";

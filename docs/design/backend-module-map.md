@@ -254,7 +254,7 @@ Each block: files grouped by today's folder (line count, ticket tags), the publi
 - Files:
   - adapters/: claude-cli (71), claude-trust (102), claude-usage (291), exec (229), gh (234), git (475), process-tree (176), resolve-binary (59), tmux (791) [282]
   - modules/providers/utils/: claude-transcript (386)
-  - adapters/markers/: status-line (42)
+  - shared/tmux/: status-line (60)
   - routes/: error-handler (46), loopback (44), parse-input (34) [282], schema-primitives (76)
   - services/domain/: errors (81)
   - services/infra/: config-holder (547), hook-settings (110), paths (191), ttl-cache (34)
@@ -265,7 +265,7 @@ Each block: files grouped by today's folder (line count, ticket tags), the publi
   - adapters/exec.ts: run, sleep, spawnPiped, runInherit <= accounts,ask,cards,meetings,memory,playbooks,pull-requests,sessions,sources,supervisor,system,vault,workspaces
   - adapters/gh.ts: listPrsForBranch, PrProbeResult, readGhToken <= pull-requests,sources
   - adapters/git.ts: worktreeRemove, worktreePrune, worktreeStatus, branchExists, fetchBase, fetchPullHead, gitCommonDir, revParseVerify, worktreeAddExistingBranch, worktreeAddNewBranch, worktreeRegistered, branchDelete, originUrl, originHeadRef, currentBranch, isMainCheckout, commitEmpty, initMainRepository, isRepositoryTop, fetchPullHeadSha, headSha, mergeBase, resetHardTo, worktreeAddDetached, lastCommitAt <= boards,cards,pull-requests,sessions,workspaces
-  - adapters/markers/status-line.ts: parseStatusLine <= pull-requests,sessions
+  - shared/tmux/status-line.ts: parseStatusLine, statusModel <= pull-requests,sessions
   - adapters/process-tree.ts: readProcessTable, signalSafe, treeOf, readElapsed, signalTree, stopBelowJob, TreeSignal <= sessions,supervisor
   - adapters/resolve-binary.ts: resolveBinaryPath, resolveWithPrefixes <= cards,meetings,playbooks,pull-requests,sessions,sources,supervisor,system,vault
   - adapters/tmux.ts: capturePane, paneSize, TMUX_SERVER_ARGS, panePidsBySession, hasSession, killSession, paneTerminal, sendKeys, sendLiteral, sessionEnvHas, loadBuffer, newSession, paneAtPrompt, paneTtyCooked, pasteBuffer, wrapWithPtyShim, widenNarrowWindow, setSessionEnv, captureHistory, pinMouseOff, pinPaneBorderOff, pinStatusOff, pinWindowSizeToClient, listSessions, ensureHyperlinksTerminalFeature, ensureNoAltScreenOverride <= accounts,bootstrap,memory,pull-requests,sessions,supervisor,system
@@ -316,7 +316,8 @@ Each block: files grouped by today's folder (line count, ticket tags), the publi
 
 - Files:
   - adapters/: power (44)
-  - services/domain/: loop-completion (56) [284L], loop-progress (918) [284L], prd-progress (114) [284L], session-release (65), supervisor-plan (267), supervisor-state (580)
+  - services/domain/: loop-completion (56) [284L], loop-progress (918) [284L], prd-progress (114) [284L], session-release (65), supervisor-plan (267)
+  - modules/providers/utils/: claude-pane-input (22), claude-supervisor-state (659)
   - services/orchestration/: end-job (41), group-cost (29), group-launch (163) [284x], group-title-generate (169), loop-progress-reader (714) [282,284L], orchestration-summary (32), resume-probe (244), session-release (139), supervisor-actions (523), supervisor-boot (131), supervisor-handoff (342), supervisor-limit (408), supervisor-pass (230), supervisor-record (141), supervisor-registry (383), supervisor-send (189)
 - Public surface (imported by other modules):
   - bootstrap only: loop-progress-reader: startLoopProgressReader; resume-probe: probeResume; supervisor-boot: resumeLostAtBoot; supervisor-pass: startSupervisorPass; supervisor-registry: supervisePane, superviseLost
@@ -325,7 +326,8 @@ Each block: files grouped by today's folder (line count, ticket tags), the publi
   - services/orchestration/orchestration-summary.ts: orchestrationSummary <= boards
   - services/orchestration/supervisor-actions.ts: closeLoopOnDone <= sessions
   - services/orchestration/supervisor-record.ts: record, rootOf, markNeedsInput, cardPolicy <= accounts,memory,sessions
-  - services/orchestration/supervisor-send.ts: sendConfirmed, typedLine, SendResult <= sessions
+  - modules/providers/utils/claude-pane-input.ts: captureForInput, typedLine <= sessions
+  - services/orchestration/supervisor-send.ts: sendConfirmed, SendResult <= sessions
 - Calls: accounts 10, boards 3, cards 3, memory 7, playbooks 2, sessions 14, shared 24, store 12, workspaces 1
 
 ### system

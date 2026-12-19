@@ -6,7 +6,7 @@ import {
   MODE_ROW,
   RULE_LINE,
   promptIsInputRow,
-} from "../../../services/domain/supervisor-state.js";
+} from "./claude-supervisor-state.js";
 import { isInterruptMarker } from "./claude-transcript-turn.js";
 
 type Json = Record<string, unknown>;

@@ -1,3 +1,17 @@
+import {
+  isRecapOverlay,
+  stripVolatile,
+  agentOutputView,
+  firstCharClass,
+  diffFingerprint,
+} from "../../adapters/markers/pane-view.js";
+import {
+  statusModel,
+  parseStatusLine,
+  capturePane,
+  sendKeys,
+  sendLiteral,
+} from "../../shared/tmux/index.js";
 import { settingsModelOptions } from "../../../shared/session-model.js";
 import {
   claudeBinaryPath,
@@ -5,6 +19,20 @@ import {
 } from "../../shared/claude/index.js";
 import type { ProviderAdapter } from "./types/index.js";
 import {
+  promptIsInputRow,
+  paneReady,
+  inputBoxText,
+  unsentBoxText,
+  paneDialog,
+  paneTrustDialog,
+  backgroundExitMenu,
+  permissionDialog,
+  limitSurfaceOf,
+  paneBusy,
+  initialMemory,
+  detectState,
+  captureForInput,
+  typedLine,
   ingestClaudeHook,
   isTranscriptPath,
   isInsideRoot,
@@ -45,6 +73,32 @@ const claude: ProviderAdapter = {
   spawnStream: spawnClaudeStream,
   prepareAccount: prepareAccountDir,
   ingestHook: ingestClaudeHook,
+  pane: {
+    promptIsInputRow,
+    paneReady,
+    inputBoxText,
+    unsentBoxText,
+    paneDialog,
+    paneTrustDialog,
+    backgroundExitMenu,
+    permissionDialog,
+    limitSurfaceOf,
+    paneBusy,
+    initialMemory,
+    detectState,
+    statusModel,
+    parseStatusLine,
+    isRecapOverlay,
+    stripVolatile,
+    agentOutputView,
+    firstCharClass,
+    diffFingerprint,
+    captureForInput,
+    typedLine,
+    capturePane,
+    sendKeys,
+    sendLiteral,
+  },
   history: {
     isPath: isTranscriptPath,
     isInsideRoot,

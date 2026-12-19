@@ -4,7 +4,6 @@ import type {
   SessionModelState,
 } from "../../../shared/session-model.js";
 import { footer } from "../../modules/providers/index.js";
-import { statusModel } from "../../shared/tmux/index.js";
 import { KEYLESS_STATES } from "../../../shared/session-input-rules.js";
 import {
   DEFAULT_CLAUDE_ACCOUNT_ID,
@@ -95,7 +94,9 @@ export async function rememberTerminalModel(
   session: Session,
   pane: string,
 ) {
-  const seen = statusModel(footer(pane, 8));
+  const seen = getProvider(DEFAULT_PROVIDER_ID).pane.statusModel(
+    footer(pane, 8),
+  );
   if (!seen) return;
   const matches = (
     accountList(session) ?? getProvider(DEFAULT_PROVIDER_ID).models()

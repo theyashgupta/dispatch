@@ -1,7 +1,35 @@
+import type {
+  isRecapOverlay,
+  stripVolatile,
+  agentOutputView,
+  firstCharClass,
+  diffFingerprint,
+} from "../../../adapters/markers/pane-view.js";
+import type {
+  statusModel,
+  parseStatusLine,
+  capturePane,
+  sendKeys,
+  sendLiteral,
+} from "../../../shared/tmux/index.js";
 import type { CommandItem } from "../../../../shared/chat-commands.js";
 import type { SessionModelOption } from "../../../../shared/session-model.js";
 import type { StreamAnswer } from "../../../../shared/stream-session.js";
 import type {
+  promptIsInputRow,
+  paneReady,
+  inputBoxText,
+  unsentBoxText,
+  paneDialog,
+  paneTrustDialog,
+  backgroundExitMenu,
+  permissionDialog,
+  limitSurfaceOf,
+  paneBusy,
+  initialMemory,
+  detectState,
+  captureForInput,
+  typedLine,
   ClaudeStreamProcess,
   PendingRequest,
   StreamFrame,
@@ -38,6 +66,32 @@ export interface ProviderAdapter {
     cwd: string,
   ) => Promise<void>;
   ingestHook(raw: unknown): ProviderHookPayload;
+  readonly pane: {
+    readonly promptIsInputRow: typeof promptIsInputRow;
+    readonly paneReady: typeof paneReady;
+    readonly inputBoxText: typeof inputBoxText;
+    readonly unsentBoxText: typeof unsentBoxText;
+    readonly paneDialog: typeof paneDialog;
+    readonly paneTrustDialog: typeof paneTrustDialog;
+    readonly backgroundExitMenu: typeof backgroundExitMenu;
+    readonly permissionDialog: typeof permissionDialog;
+    readonly limitSurfaceOf: typeof limitSurfaceOf;
+    readonly paneBusy: typeof paneBusy;
+    readonly initialMemory: typeof initialMemory;
+    readonly detectState: typeof detectState;
+    readonly statusModel: typeof statusModel;
+    readonly parseStatusLine: typeof parseStatusLine;
+    readonly isRecapOverlay: typeof isRecapOverlay;
+    readonly stripVolatile: typeof stripVolatile;
+    readonly agentOutputView: typeof agentOutputView;
+    readonly firstCharClass: typeof firstCharClass;
+    readonly diffFingerprint: typeof diffFingerprint;
+    readonly captureForInput: typeof captureForInput;
+    readonly typedLine: typeof typedLine;
+    readonly capturePane: typeof capturePane;
+    readonly sendKeys: typeof sendKeys;
+    readonly sendLiteral: typeof sendLiteral;
+  };
   readonly history: ProviderHistory;
   readonly events: (
     line: string,

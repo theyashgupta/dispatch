@@ -34,11 +34,9 @@ import type {
   UserContentBlock,
 } from "../../modules/providers/index.js";
 import {
-  captureForInput,
   sendLine,
   type sendConfirmed,
   type SendReason,
-  typedLine,
   type SendResult,
 } from "./supervisor-send.js";
 import { currentTranscriptPath } from "./session-transcript.js";
@@ -170,7 +168,7 @@ async function assertTypable(
   cwd: string,
   runtime: "stream" | "tmux",
 ): Promise<void> {
-  const line = typedLine(text);
+  const line = getProvider(DEFAULT_PROVIDER_ID).pane.typedLine(text);
   if (line === "") {
     throw new ValidationError("invalid-text", {
       reason: "text is empty after control characters are removed",
@@ -368,7 +366,10 @@ export async function checkedInput(
   runtime: "stream" | "tmux" = "stream",
 ): Promise<Attachment[]> {
   const files = decodeAttachments(uploads);
-  if (files.length === 0 || typedLine(text) !== "") {
+  if (
+    files.length === 0 ||
+    getProvider(DEFAULT_PROVIDER_ID).pane.typedLine(text) !== ""
+  ) {
     await assertTypable(text, cwd, runtime);
   }
   return files;
@@ -464,13 +465,15 @@ export async function userSendInput(
         );
       }
       assertKeysAllowed(card, session);
-      const capture = await captureForInput(`=${session.tmuxSession}:`);
+      const capture = await getProvider(
+        DEFAULT_PROVIDER_ID,
+      ).pane.captureForInput(`=${session.tmuxSession}:`);
       if ("reason" in capture) refuseInput(capture.reason);
       const line =
         files.length === 0
           ? text
           : withPaths(
-              typedLine(text),
+              getProvider(DEFAULT_PROVIDER_ID).pane.typedLine(text),
               await saveAll(rootOf(card, session), files),
               " ",
             );
