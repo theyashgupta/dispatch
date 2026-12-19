@@ -213,7 +213,7 @@ Each block: files grouped by today's folder (line count, ticket tags), the publi
   - adapters/markers/: pane-view (148), parse (165), scan-decision (248), watcher (436)
   - bootstrap/: pty-shim-setup (145), reconcile (127)
   - routes/: hooks.route (70), session-input.route (62) [282], session-model.route (54) [282], session-stream.route (112) [282], session-terminal.route (94) [282], session-transcript.route (159) [282], terminal-proxy.route (144)
-  - services/domain/: claude-args (47), claude-launch (82), cross-session-inbound (38) [284L], group-launch (78), resume-target (46)
+  - services/domain/: claude-args (47), claude-launch (82), cross-session-inbound (38) [284L], resume-target (46)
   - modules/providers/utils/: claude-transcript-events (696), claude-transcript-turn (64)
   - services/infra/: kickoff (351), session-uploads (79)
   - services/orchestration/: cleanup-scheduler (154), cleanup (279), done-stop (154), hook-events (356), hook-tokens (84), move-to-chat (227), pause-card (429) [284x], resume-session (284), resume-target (80), run-claude (115), session-input (349), session-model (165), session-transcript (729) [284x], session-turn (142), start-session (501), steps (1174) [282,284x], stream-session (764) [280], stream-terminal (108), supervisor-transcript (33), terminal (121)
@@ -227,8 +227,8 @@ Each block: files grouped by today's folder (line count, ticket tags), the publi
   - routes/session-stream.route.ts: sessionStreamRouter, answerSchema, requestIdSchema <= bootstrap,pull-requests
   - routes/session-transcript.route.ts: sessionTranscriptRouter, pageQuerySchema, serveTranscriptStream <= bootstrap,pull-requests
   - services/domain/claude-args.ts: parseClaudeArgs <= pull-requests
-  - services/domain/claude-launch.ts: hasControlByte, accountEnvLine, buildClaudeLaunch <= accounts,boards,pull-requests
-  - services/domain/group-launch.ts: groupLaunchArgs <= pull-requests
+  - services/domain/claude-launch.ts: hasControlByte, accountEnvLine <= accounts,boards,pull-requests
+  - modules/providers/utils/claude-model-args.ts: groupLaunchArgs <= pull-requests
   - services/infra/kickoff.ts: substitutePlaybookBody <= pull-requests
   - services/orchestration/cleanup.ts: streamTools, dirtyRepos, killSessionProcesses, removeWorkspaceFiles, cleanupWorkspace <= accounts,archive,cards
   - services/orchestration/done-stop.ts: removeOrchestratorCardsOnUpgrade, stopDoneCardsOnUpgrade, stopDoneSession, stopDoneCard, doneStopTools <= bootstrap,cards,pull-requests
@@ -425,7 +425,7 @@ Root causes, in order of reach:
 
 **store/board-db.ts (1,236 lines).** Tables: cards, meta, events, boards (boards and cards); archive (archive); push_subscriptions (push); items (sources); orchestration_events (supervisor). Parts: db core, backup, corruption recovery and migrations (24-812, 1139-1182: platform); schema 842-890; events 1099-1110 (boards); orchestration events 1111-1138 (supervisor); archive 1183-1203; push subscriptions 1204-1236; `probeStorageHealth` 401-419 (system/preflight); `readWorkspaceRegistry` 420-467 (system/uninstall).
 
-**services/orchestration/pr-review-session.ts (2,479 lines).** Module pull-requests, but it rebuilds session logic: launch args and Claude launch 151-304 (sessions: d/claude-args, d/group-launch, d/claude-launch, steps); review worktrees and base 305-499 (shared git, workspaces); records and locks 500-622 (review.store); cost, cap and turn state 623-829 (sessions stream port, accounts usage); chat transport 830-955 (sessions: session-input, session-model, stream-session); findings 956-1016 and 1677-1847 (pull-requests); context, runs, launch, start, clones 1017-1534 (boards, workspaces, playbooks, kickoff); PR state and post 1535-1676, 1848-2018 (sources source-gateway); stop and lost runs 2019-2124; transcript cost recount 2125-2301 (shared transcript); boot resume and tick 2302-2479. It imports 32 files in 8 other modules.
+**services/orchestration/pr-review-session.ts (2,479 lines).** Module pull-requests, but it rebuilds session logic: launch args and Claude launch 151-304 (sessions: d/claude-args, providers/utils/claude-model-args, d/claude-launch, steps); review worktrees and base 305-499 (shared git, workspaces); records and locks 500-622 (review.store); cost, cap and turn state 623-829 (sessions stream port, accounts usage); chat transport 830-955 (sessions: session-input, session-model, stream-session); findings 956-1016 and 1677-1847 (pull-requests); context, runs, launch, start, clones 1017-1534 (boards, workspaces, playbooks, kickoff); PR state and post 1535-1676, 1848-2018 (sources source-gateway); stop and lost runs 2019-2124; transcript cost recount 2125-2301 (shared transcript); boot resume and tick 2302-2479. It imports 32 files in 8 other modules.
 
 **routes/index.ts (78 lines, bootstrap).** Mounts 33 routers of 15 modules in one list. Target: each module exports its router; index only composes.
 

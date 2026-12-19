@@ -102,7 +102,7 @@ src/server/services/domain/claude-launch.ts	sessions	model
 src/server/services/domain/cross-session-inbound.ts	sessions	model
 src/server/services/domain/errors.ts	shared	shared
 src/server/services/domain/floor-release.ts	memory	model
-src/server/services/domain/group-launch.ts	sessions	model
+src/server/modules/providers/utils/claude-model-args.ts	sessions	model
 src/server/services/domain/limit-surface.ts	accounts	model
 src/server/services/domain/login-expiry.ts	accounts	model
 src/server/services/domain/loop-completion.ts	supervisor	model
