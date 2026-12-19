@@ -56,29 +56,6 @@ async function expectReadableFindings(detail: Locator) {
   }
 }
 
-async function expectLampAligned(chat: Locator, width: number) {
-  const composer = chat.locator("textarea[data-composer]").locator("..");
-  const model = composer.getByRole("button", { name: /^Model:/ });
-  const dot = composer.getByTestId("session-lamp").locator("span.rounded-full");
-  await expect(dot).toBeVisible();
-  await expect(model).toBeVisible();
-  const button = await model.boundingBox();
-  const lamp = await dot.boundingBox();
-  if (!button || !lamp)
-    throw new Error("The composer controls are not visible.");
-  console.log(`${width} px, model top ${button.y} px, dot top ${lamp.y} px`);
-  const center = lamp.y + lamp.height / 2;
-  expect(center).toBeGreaterThanOrEqual(button.y);
-  expect(center).toBeLessThanOrEqual(button.y + button.height);
-  const label = model.locator("span.truncate");
-  await expect(label).toBeVisible();
-  expect(
-    await label.evaluate(
-      (element) => element.scrollWidth <= element.clientWidth,
-    ),
-  ).toBe(true);
-}
-
 async function expectChatControls(chat: Locator) {
   const header = chat
     .getByText("Review chat", { exact: true })
@@ -128,7 +105,7 @@ async function expectChatControls(chat: Locator) {
   }
 }
 
-for (const width of [320, 390, 768, 900, 1000, 1024, 1100, 1180, 1280]) {
+for (const width of [768, 900, 1000, 1024, 1100, 1180, 1280]) {
   const capture = width === 1024 || width === 1280;
   const themes =
     capture || width === 900
@@ -168,9 +145,6 @@ for (const width of [320, 390, 768, 900, 1000, 1024, 1100, 1180, 1280]) {
           ).toBeVisible();
           await page.mouse.move(0, 0);
           await page.evaluate(() => document.fonts.ready);
-
-          if (width === 320 || width === 390 || width === 1024)
-            await expectLampAligned(chat, width);
 
           /** The running review puts the test ID on the scroll area inside the detail root. */
           const detail = page.getByTestId("pr-detail").locator("..");

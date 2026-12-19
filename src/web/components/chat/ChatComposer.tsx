@@ -506,10 +506,7 @@ export function ChatComposer({
           <div
             className={cn(
               "flex min-w-0 flex-1 items-center gap-(--space-xs)",
-              (controls !== null ||
-                account !== null ||
-                (model !== null && status !== null)) &&
-                "flex-wrap",
+              (controls !== null || account !== null) && "flex-wrap",
             )}
           >
             <ComposerAttachButton
@@ -518,19 +515,15 @@ export function ChatComposer({
             />
             {controls}
             {account !== null && <ComposerAccountControl account={account} />}
-            {(model !== null || status !== null) && (
-              <div className="flex max-w-full items-center gap-(--space-xs)">
-                {model !== null && <ComposerModelControl model={model} />}
-                {status !== null && (
-                  <span className="flex min-w-0 overflow-hidden px-(--space-xs) @max-sm/chat:[&>*>span:last-child]:sr-only">
-                    <SessionLamp
-                      label={status.label}
-                      tone={status.tone}
-                      pulse={status.tone === "neutral"}
-                    />
-                  </span>
-                )}
-              </div>
+            {model !== null && <ComposerModelControl model={model} />}
+            {status !== null && (
+              <span className="flex min-w-0 overflow-hidden px-(--space-xs) @max-sm/chat:[&>*>span:last-child]:sr-only">
+                <SessionLamp
+                  label={status.label}
+                  tone={status.tone}
+                  pulse={status.tone === "neutral"}
+                />
+              </span>
             )}
             {hint !== null && (
               <span
