@@ -76,3 +76,31 @@ export {
   type UserContent,
   type UserContentBlock,
 } from "./claude-stream-protocol.js";
+export {
+  isTranscriptPath,
+  isInsideRoot,
+  resolveTranscriptPath,
+  readTranscriptFrom,
+  readTranscriptLines,
+  readTranscriptTail,
+  listSubagents,
+  newestJsonl,
+  projectsDirOf,
+  listConversations,
+  keepLastFile,
+  parseTranscriptEntry,
+  type TranscriptTail,
+  type KeptFile,
+  type TranscriptChunk,
+  type SubagentFile,
+  type ParsedEntry,
+} from "./claude-transcript.js";
+export {
+  createTranscriptMapper,
+  type MapperState,
+  type TranscriptMapper,
+} from "./claude-transcript-events.js";
+export {
+  isInterruptMarker,
+  transcriptTurnEnded,
+} from "./claude-transcript-turn.js";

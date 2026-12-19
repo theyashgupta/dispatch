@@ -2,7 +2,7 @@ import { permissionOptions } from "../../src/server/modules/providers/index.js";
 import { expect, test, type Page } from "@playwright/test";
 import type { SessionModelState } from "../../src/shared/session-model.js";
 import { settingsModelOptions } from "../../src/shared/session-model.js";
-import { createTranscriptMapper } from "../../src/server/services/domain/transcript-events.js";
+import { createTranscriptMapper } from "../../src/server/modules/providers/index.js";
 import { mockAccounts } from "./accounts-fixture.js";
 
 const seededPort = Number(process.env.DISPATCH_VISUAL_PORT);

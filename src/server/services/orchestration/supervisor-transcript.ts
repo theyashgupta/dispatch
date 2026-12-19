@@ -1,9 +1,12 @@
 import {
+  DEFAULT_PROVIDER_ID,
+  getProvider,
+} from "../../modules/providers/index.js";
+import {
   DEFAULT_CLAUDE_ACCOUNT_ID,
   type Card,
   type Session,
 } from "../../../shared/types.js";
-import { resolveTranscriptPath } from "../../shared/claude/index.js";
 import { CLAUDE_HOME_DIR } from "../../shared/config/index.js";
 import { accountDir } from "./claude-accounts.js";
 import { rootOf } from "./supervisor-record.js";
@@ -24,7 +27,7 @@ export function sessionTranscriptPath(
   card: Card,
   session: Session,
 ): Promise<string | null> {
-  return resolveTranscriptPath({
+  return getProvider(DEFAULT_PROVIDER_ID).history.resolvePath({
     stored: session.transcriptPath,
     configDir: configDirOf(session),
     cwd: rootOf(card, session),

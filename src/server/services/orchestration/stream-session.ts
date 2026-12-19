@@ -53,7 +53,6 @@ import {
   ValidationError,
 } from "../../shared/errors/index.js";
 import { permissionAccountLabel } from "./claude-accounts.js";
-import { readTranscriptFrom } from "../../shared/claude/index.js";
 import { locateTranscript } from "./session-transcript.js";
 import { cardLocked } from "./card-lock.js";
 
@@ -769,7 +768,9 @@ async function sentFiles(
         );
   if (!data.length && !text.startsWith("Attached files: ")) return null;
   const path = (await locateTranscript(key))?.path ?? null;
-  const before = path ? await readTranscriptFrom(path, 0, 0) : null;
+  const before = path
+    ? await getProvider(DEFAULT_PROVIDER_ID).history.readFrom(path, 0, 0)
+    : null;
   if (path && !before) return null;
   return {
     path,

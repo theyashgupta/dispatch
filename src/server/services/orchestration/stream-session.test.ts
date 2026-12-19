@@ -13,7 +13,7 @@ const { fakeStreamArgv, writeFakeClaudeStream, writeFakeClaudeStreamBin } =
 const stream = await import("./stream-session.js");
 const { transcriptPage } = await import("./session-transcript.js");
 const { CLAUDE_HOME_DIR } = await import("../../shared/config/index.js");
-const { projectsDirOf } = await import("../../shared/claude/index.js");
+const { projectsDirOf } = await import("../../modules/providers/index.js");
 
 await setupSupervisedBoard();
 const script = writeFakeClaudeStream(env.binDir);

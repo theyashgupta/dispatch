@@ -25,7 +25,7 @@ export {
   type StreamActivityEvent,
 } from "./utils/index.js";
 export { readParkActivity, READY, footer } from "./utils/index.js";
-export type { ProviderAccount } from "./types/index.js";
+export type { ProviderAccount, ProviderHistory } from "./types/index.js";
 export { DEFAULT_PROVIDER_ID, getProvider } from "./providers.service.js";
 export {
   accountDefaultModelArgs,
@@ -54,4 +54,21 @@ export {
   type StreamFrame,
   type UserContent,
   type UserContentBlock,
+} from "./utils/index.js";
+export {
+  newestJsonl,
+  projectsDirOf,
+  listConversations,
+  keepLastFile,
+  parseTranscriptEntry,
+  type TranscriptTail,
+  type KeptFile,
+  type TranscriptChunk,
+  type SubagentFile,
+  type ParsedEntry,
+  isInterruptMarker,
+  createTranscriptMapper,
+  transcriptTurnEnded,
+  type MapperState,
+  type TranscriptMapper,
 } from "./utils/index.js";

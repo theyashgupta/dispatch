@@ -17,7 +17,7 @@ const { writeFakeClaudeStreamBin } =
 const { CLAUDE_HOME_DIR, setOrchestrationConfig } =
   await import("../../shared/config/index.js");
 const stream = await import("../../services/orchestration/stream-session.js");
-const { projectsDirOf } = await import("../../shared/claude/index.js");
+const { projectsDirOf } = await import("../providers/index.js");
 const streamSvc = await import("./chat-stream.service.js");
 const accounts =
   await import("../../services/orchestration/claude-accounts.js");

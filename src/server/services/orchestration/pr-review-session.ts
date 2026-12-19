@@ -1,6 +1,8 @@
 import { admitTurn } from "../../modules/updates/index.js";
 import type { CommandItem } from "../../../shared/chat-commands.js";
 import {
+  type KeptFile,
+  keepLastFile,
   DEFAULT_PROVIDER_ID,
   getProvider,
   accountDefaultModelArgs,
@@ -107,12 +109,6 @@ import {
 } from "../../shared/tmux/index.js";
 import { permissionDialog } from "../domain/supervisor-state.js";
 import { killTtyd } from "../../adapters/ttyd.js";
-import {
-  isInsideRoot,
-  type KeptFile,
-  keepLastFile,
-  resolveTranscriptPath,
-} from "../../shared/claude/index.js";
 import { resolveBinaryPath } from "../../shared/binary/index.js";
 import { parseClaudeArgs } from "../domain/claude-args.js";
 import { parseFindingsFile } from "../domain/pr-review-findings.js";
@@ -1342,7 +1338,7 @@ setTranscriptOwner("review", (key) => {
       ...keepLastFile(
         shownFiles,
         session.id,
-        await resolveTranscriptPath({
+        await getProvider(DEFAULT_PROVIDER_ID).history.resolvePath({
           configDir: root,
           cwd: session.worktreePath,
           claudeSessionId: session.claudeSessionId,
@@ -3575,7 +3571,10 @@ const TRANSCRIPT_MAX_BYTES = 64 * 1024 * 1024;
  */
 async function readSessionFile(file: string, root: string): Promise<string> {
   const stat = await fsp.lstat(file);
-  if (!stat.isFile() || !(await isInsideRoot(file, root))) {
+  if (
+    !stat.isFile() ||
+    !(await getProvider(DEFAULT_PROVIDER_ID).history.isInsideRoot(file, root))
+  ) {
     throw new Error(`${file} is not a plain file inside the review config`);
   }
   if (stat.size > TRANSCRIPT_MAX_BYTES) {
@@ -3627,7 +3626,7 @@ async function recountLostTurn(session: PrReviewSession): Promise<void> {
   }
   if (prReviewTools.streamAlive(reviewKey(session.id))) return;
   const root = insideReviews(session.id, "claude-config");
-  const file = await resolveTranscriptPath({
+  const file = await getProvider(DEFAULT_PROVIDER_ID).history.resolvePath({
     configDir: root,
     cwd: session.worktreePath,
     claudeSessionId: session.claudeSessionId,

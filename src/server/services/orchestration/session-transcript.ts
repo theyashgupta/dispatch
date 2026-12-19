@@ -4,7 +4,14 @@ import {
   emptySessionUsage,
   type SessionUsage,
 } from "../../../shared/session-usage.js";
-import { readTranscriptUsage } from "../../modules/providers/index.js";
+import {
+  type MapperState,
+  type TranscriptMapper,
+  type TranscriptChunk,
+  DEFAULT_PROVIDER_ID,
+  getProvider,
+  readTranscriptUsage,
+} from "../../modules/providers/index.js";
 import { randomUUID } from "node:crypto";
 import fsp from "node:fs/promises";
 import nodePath from "node:path";
@@ -16,19 +23,9 @@ import type {
   TranscriptDelta,
   TranscriptPage,
 } from "../../../shared/transcript-events.js";
-import {
-  isInsideRoot,
-  listSubagents,
-  readTranscriptFrom,
-} from "../../shared/claude/index.js";
 import { clearedFrom } from "../../modules/providers/index.js";
 import { boardRepository } from "../../store/board-repository.js";
 import { ConflictError } from "../../shared/errors/index.js";
-import {
-  createTranscriptMapper,
-  type MapperState,
-  type TranscriptMapper,
-} from "../domain/transcript-events.js";
 import { rootOf } from "./supervisor-record.js";
 import { sessionTranscriptPath } from "./supervisor-transcript.js";
 
@@ -62,10 +59,6 @@ interface Mark {
   offset: number;
   state: MapperState;
 }
-
-type TranscriptChunk = NonNullable<
-  Awaited<ReturnType<typeof readTranscriptFrom>>
->;
 
 interface EarlierFile {
   path: string;
@@ -242,7 +235,13 @@ function ownerOf(key: string): TranscriptOwner | undefined {
 
 /** Refuse a file of a rooted owner whose real path is outside the root. */
 async function assertInside(cache: Cache, file: string): Promise<void> {
-  if (cache.root !== null && !(await isInsideRoot(file, cache.root))) {
+  if (
+    cache.root !== null &&
+    !(await getProvider(DEFAULT_PROVIDER_ID).history.isInsideRoot(
+      file,
+      cache.root,
+    ))
+  ) {
     throw new ConflictError("transcript-outside-root", {
       message: "The transcript file is outside the session's folder.",
     });
@@ -275,7 +274,7 @@ function fresh(
     earlier: null as EarlierFile[] | null,
     ino: null as number | null,
     onUnknownType,
-    mapper: createTranscriptMapper({
+    mapper: getProvider(DEFAULT_PROVIDER_ID).history.mapper({
       cwd,
       clearedFrom,
       hidden: hiddenOf(key),
@@ -354,7 +353,12 @@ async function clearedChain(
   const chain: string[] = [];
   const seen = new Set([file]);
   for (let at = file; chain.length < CLEARED_MAX;) {
-    const head = await readTranscriptFrom(at, 0, HEAD_BYTES, HEAD_BYTES);
+    const head = await getProvider(DEFAULT_PROVIDER_ID).history.readFrom(
+      at,
+      0,
+      HEAD_BYTES,
+      HEAD_BYTES,
+    );
     if (head === null || head.nextOffset === 0)
       return at === file ? null : chain;
     const id = head.lines.map(clearedFrom).find((x) => x !== null);
@@ -362,7 +366,14 @@ async function clearedChain(
     const before = nodePath.join(nodePath.dirname(file), `${id}.jsonl`);
     if (seen.has(before)) break;
     seen.add(before);
-    if (cache.root !== null && !(await isInsideRoot(before, cache.root))) break;
+    if (
+      cache.root !== null &&
+      !(await getProvider(DEFAULT_PROVIDER_ID).history.isInsideRoot(
+        before,
+        cache.root,
+      ))
+    )
+      break;
     chain.unshift(before);
     at = before;
   }
@@ -395,7 +406,7 @@ async function loadEarlier(cache: Cache, file: string): Promise<void> {
   let offset = 0;
   let ino: number | null = null;
   for (;;) {
-    const chunk = await readTranscriptFrom(
+    const chunk = await getProvider(DEFAULT_PROVIDER_ID).history.readFrom(
       file,
       offset,
       transcriptTiming.chunkBytes,
@@ -433,7 +444,7 @@ async function loadMain(
     }
   }
   for (;;) {
-    const chunk = await readTranscriptFrom(
+    const chunk = await getProvider(DEFAULT_PROVIDER_ID).history.readFrom(
       path,
       cache.offset,
       transcriptTiming.chunkBytes,
@@ -497,7 +508,12 @@ async function loadAgents(cache: Cache, path: string): Promise<void> {
   if (parents.size === 0) return;
   const files = [...(cache.earlier ?? []).map((f) => f.path), path];
   const agents = await Promise.all(
-    files.map((file) => listSubagents(file, cache.root ?? undefined)),
+    files.map((file) =>
+      getProvider(DEFAULT_PROVIDER_ID).history.subagents(
+        file,
+        cache.root ?? undefined,
+      ),
+    ),
   );
   for (const agent of agents.flat()) {
     const parent = parents.get(agent.toolUseId);
@@ -526,7 +542,7 @@ function freshReader(cache: Cache) {
   return {
     offset: 0,
     ino: null as number | null,
-    mapper: createTranscriptMapper({
+    mapper: getProvider(DEFAULT_PROVIDER_ID).history.mapper({
       cwd: cache.cwd,
       sidechain: true,
       onUnknownType: cache.onUnknownType,
@@ -550,9 +566,15 @@ async function readAgent(
   reader: AgentReader,
   parent: TaskEvent,
 ): Promise<boolean> {
-  if (cache.root !== null && !(await isInsideRoot(reader.path, cache.root)))
+  if (
+    cache.root !== null &&
+    !(await getProvider(DEFAULT_PROVIDER_ID).history.isInsideRoot(
+      reader.path,
+      cache.root,
+    ))
+  )
     return true;
-  let chunk = await readTranscriptFrom(
+  let chunk = await getProvider(DEFAULT_PROVIDER_ID).history.readFrom(
     reader.path,
     reader.offset,
     transcriptTiming.chunkBytes,
@@ -569,7 +591,7 @@ async function readAgent(
     });
     cache.evictedRev = ++cache.rev;
     Object.assign(reader, freshReader(cache));
-    chunk = await readTranscriptFrom(
+    chunk = await getProvider(DEFAULT_PROVIDER_ID).history.readFrom(
       reader.path,
       0,
       transcriptTiming.chunkBytes,
@@ -718,7 +740,7 @@ async function readOlder(
   const mark = [...cache.marks].reverse().find((m) => m.state.seq <= start);
   let index = files.findIndex((f) => f.path === mark?.file);
   if (mark === undefined || index < 0) return [];
-  const mapper = createTranscriptMapper({
+  const mapper = getProvider(DEFAULT_PROVIDER_ID).history.mapper({
     cwd: cache.cwd,
     from: mark.state,
     hidden: hiddenOf(cache.key),
@@ -734,7 +756,7 @@ async function readOlder(
     const { path, ino, end: limit } = files[index];
     await assertInside(cache, path);
     while (offset < limit && mapper.state().seq < stop) {
-      const chunk = await readTranscriptFrom(
+      const chunk = await getProvider(DEFAULT_PROVIDER_ID).history.readFrom(
         path,
         offset,
         transcriptTiming.chunkBytes,

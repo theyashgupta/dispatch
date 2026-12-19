@@ -9,7 +9,7 @@ import { DEFAULT_BOARD_KEY } from "../../../shared/board-key.js";
 const env = isolateEnv();
 const { store } = await import("../../store/board.store.js");
 const { accountDir } = await import("./claude-accounts.js");
-const { projectsDirOf } = await import("../../shared/claude/index.js");
+const { projectsDirOf } = await import("../../modules/providers/index.js");
 const { recordNewestConversation, resolveResumeTarget } =
   await import("./resume-target.js");
 const { setHooksRuntime } = await import("../../shared/config/index.js");
