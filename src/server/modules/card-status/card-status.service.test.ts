@@ -1,11 +1,13 @@
 import test, { afterEach, mock } from "node:test";
 import assert from "node:assert/strict";
+import { fakeBoardRepository } from "../../test-support/fake-board-repository.js";
 import { isolateEnv } from "../../test-support/fixtures.js";
 import { DEFAULT_BOARD_KEY } from "../../../shared/board-key.js";
 import type { PendingEntry } from "./index.js";
 
 isolateEnv();
 const { store } = await import("../../store/board.store.js");
+const { setBoardRepository } = await import("../../store/board-repository.js");
 const { setHooksRuntime } = await import("../../shared/config/index.js");
 const { applyHookEvent } =
   await import("../../services/orchestration/hook-events.js");
@@ -419,13 +421,72 @@ void test("the captured background shell keeps the card until the turn that its 
   for (const event of BACKGROUND_SHELL) {
     await applyHookEvent(ref.cardId, ref.sessionId, event);
     assert.equal(card().column, "in_progress");
+    if (event === BACKGROUND_SHELL[2]) assertStoredShell(stored(card, ref));
     if (event !== BACKGROUND_SHELL.at(-1)) await pass(DELAY);
   }
   assert.equal(seen.reads, 0);
   await pass(DELAY);
   assert.equal(card().column, "needs_input");
+  assert.equal(stored(card, ref), undefined);
   assert.equal(card().statusReason, `${LEAD}: The background shell finished.`);
   assert.equal(notices(), 1);
+});
+
+function assertStoredShell(work: ReturnType<typeof stored>) {
+  assert.equal(work?.description, "Run the suite in background");
+  assert.equal(work?.agents, 0);
+  assert.equal(work?.wakes, 0);
+}
+
+void test("a non-active session records and clears its shell while the active session needs input", async (t) => {
+  wire(["idle"]);
+  const { ref, second, card } = await workingPair("sibling-shell");
+  const repo = fakeBoardRepository({
+    getCard: store.getCard.bind(store),
+    markHookRouted: store.markHookRouted.bind(store),
+    setClaudeSessionId: store.setClaudeSessionId.bind(store),
+    setOutputChanged: store.setOutputChanged.bind(store),
+
+    setPendingWork: store.setPendingWork.bind(store),
+    applyMarker: store.applyMarker.bind(store),
+    flipBack: store.flipBack.bind(store),
+  });
+  setBoardRepository(repo);
+  t.after(() => setBoardRepository(store));
+  const read = () => repo.getCard(ref.cardId);
+  assert.equal(card().activeSessionId, second.sessionId);
+  await turnEnded(second, end(ASK));
+  await pass(DELAY);
+  assert.equal(card().column, "needs_input");
+  assert.equal(stored(read, ref), undefined);
+
+  for (const event of BACKGROUND_SHELL.slice(2)) {
+    await applyHookEvent(ref.cardId, ref.sessionId, event);
+    assert.equal(card().column, "needs_input");
+    if (event === BACKGROUND_SHELL[2]) assertStoredShell(stored(read, ref));
+    else assert.equal(stored(read, ref), undefined);
+    assert.equal(stored(read, second), undefined);
+    await pass(DELAY);
+    assert.equal(card().column, "needs_input");
+  }
+});
+
+void test("a stream session records a shell on Stop and clears it on the wake turn", async () => {
+  wire(["idle"]);
+  const { ref, card } = await startedCard("stream-shell");
+  await store.setSessionRuntime(ref.cardId, ref.sessionId, "stream");
+  for (const event of BACKGROUND_SHELL) {
+    const stop = event.hook_event_name === "Stop";
+    await applyHookEvent(
+      ref.cardId,
+      ref.sessionId,
+      stop ? { ...event, last_assistant_message: DONE } : event,
+    );
+    if (stop) assert.equal(card().column, "agent_done");
+    if (event === BACKGROUND_SHELL[2]) assertStoredShell(stored(card, ref));
+    else assert.equal(stored(card, ref), undefined);
+    await pass(DELAY);
+  }
 });
 
 void test("DONE, then a finished background shell whose turn ends with plain text, gives Needs Input with one notice", async () => {
