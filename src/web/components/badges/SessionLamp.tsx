@@ -20,6 +20,7 @@ type SessionLampProps = (
   prefix?: string;
   count?: number;
   pulse?: boolean;
+  compact?: boolean;
   title?: string;
 };
 
@@ -27,6 +28,16 @@ export function SessionLamp(props: SessionLampProps) {
   const { label, tone } =
     "state" in props ? SESSION_STATES[props.state] : props;
   const { prefix, count, pulse = false } = props;
+  const dot = (
+    <span
+      aria-hidden="true"
+      className={cn(
+        "size-1.5 shrink-0 rounded-full",
+        LAMP_DOT[tone],
+        pulse && "motion-safe:animate-pulse",
+      )}
+    />
+  );
   return (
     <span
       data-testid="session-lamp"
@@ -34,16 +45,17 @@ export function SessionLamp(props: SessionLampProps) {
         props.title ??
         (count === undefined ? label : `${label}, ${count} sessions`)
       }
-      className="inline-flex items-center gap-1.5 font-mono text-mono whitespace-nowrap"
+      className={cn(
+        "inline-flex items-center gap-1.5 font-mono text-mono whitespace-nowrap",
+        props.compact &&
+          "w-full flex-wrap content-start overflow-hidden @sm/chat:h-lh",
+      )}
     >
-      <span
-        aria-hidden="true"
-        className={cn(
-          "size-1.5 shrink-0 rounded-full",
-          LAMP_DOT[tone],
-          pulse && "motion-safe:animate-pulse",
-        )}
-      />
+      {props.compact ? (
+        <span className="flex items-center @sm/chat:h-lh">{dot}</span>
+      ) : (
+        dot
+      )}
       {prefix != null && (
         <span className="text-muted-foreground">{`${prefix} ·`}</span>
       )}

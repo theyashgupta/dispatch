@@ -199,7 +199,15 @@ export function ModelPickerPanel({
   );
 }
 
-export function ComposerModelControl({ model }: { model: ComposerModel }) {
+interface ComposerModelControlProps {
+  model: ComposerModel;
+  withStatus: boolean;
+}
+
+export function ComposerModelControl({
+  model,
+  withStatus,
+}: ComposerModelControlProps) {
   const [open, setOpen] = useState(false);
   const locked = model.disabledReason !== null || model.pending;
   const summary = pickerSummary(model.providers, model.selection);
@@ -223,13 +231,16 @@ export function ComposerModelControl({ model }: { model: ComposerModel }) {
     return () => window.removeEventListener("keydown", onKey);
   }, [locked, model]);
 
-  return (
+  const picker = (
     <Popover open={open && !locked} onOpenChange={change}>
       <PopoverTrigger asChild>
         <Button
           variant="ghost"
           size="sm"
-          className="max-w-48 min-w-0 gap-1.5 text-xs data-[state=open]:bg-accent sm:max-w-56"
+          className={cn(
+            "max-w-48 min-w-0 gap-1.5 text-xs data-[state=open]:bg-accent sm:max-w-56",
+            withStatus && "flex-auto shrink",
+          )}
           disabled={locked}
           aria-label={`Model: ${summary.provider?.label ?? ""} ${summary.model}${summary.option === null ? "" : `, effort ${summary.option}`}`}
           title={model.disabledReason ?? NEXT_TURN_NOTE}
@@ -241,7 +252,14 @@ export function ComposerModelControl({ model }: { model: ComposerModel }) {
               <ProviderIcon icon={summary.provider.icon} className="size-4" />
             )
           )}
-          <span className="min-w-0 truncate text-foreground">
+          <span
+            className={cn(
+              "text-foreground",
+              withStatus
+                ? "line-clamp-1 min-w-13 text-left break-all whitespace-normal"
+                : "min-w-0 truncate",
+            )}
+          >
             {summary.model}
           </span>
           {summary.option !== null && (
@@ -272,5 +290,10 @@ export function ComposerModelControl({ model }: { model: ComposerModel }) {
         />
       </PopoverContent>
     </Popover>
+  );
+  return withStatus ? (
+    <span className="mr-4.5 flex w-min max-w-max grow-100">{picker}</span>
+  ) : (
+    picker
   );
 }

@@ -105,6 +105,7 @@ export function ChatComposer({
   placeholder,
   commands = BUILTIN_COMMANDS,
 }: ChatComposerProps) {
+  const paired = model !== null && status !== null;
   const parkedNotice = state.enabled ? state.parkedNotice : undefined;
   const labels = parkedNotice
     ? { label: "Message session", placeholder: "Write a message" }
@@ -515,10 +516,20 @@ export function ChatComposer({
             />
             {controls}
             {account !== null && <ComposerAccountControl account={account} />}
-            {model !== null && <ComposerModelControl model={model} />}
+            {model !== null && (
+              <ComposerModelControl model={model} withStatus={paired} />
+            )}
             {status !== null && (
-              <span className="flex min-w-0 overflow-hidden px-(--space-xs) @max-sm/chat:[&>*>span:last-child]:sr-only">
+              <span
+                className={cn(
+                  "flex overflow-hidden px-(--space-xs) @max-sm/chat:[&>*>span:last-child]:sr-only",
+                  paired
+                    ? "-ml-4.5 max-w-max min-w-3.5 grow basis-3.5"
+                    : "min-w-0",
+                )}
+              >
                 <SessionLamp
+                  compact={paired}
                   label={status.label}
                   tone={status.tone}
                   pulse={status.tone === "neutral"}

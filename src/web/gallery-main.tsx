@@ -1,3 +1,6 @@
+import { ChatComposer } from "@/components/chat/ChatComposer";
+import { useCssVars } from "@/components/ui/hooks/use-css-vars";
+import { DEFAULT_MODEL_LABEL } from "../shared/composer-model.js";
 import { StaleTabBar } from "@/modules/shell/components/StaleTabBar";
 import { UpdateBanner } from "@/modules/shell/components/UpdateBanner";
 import { UpdatesSection } from "@/modules/settings/components/UpdatesSection";
@@ -1232,6 +1235,79 @@ function UpdateFlow() {
   );
 }
 
+function ComposerRow() {
+  const query = new URLSearchParams(location.search);
+  const kind = query.get("kind") ?? "plain";
+  const question = kind === "question";
+  const working = query.get("working") === "1";
+  const label =
+    query.get("long") === "1"
+      ? "Claude Sonnet 4.5 long model name"
+      : DEFAULT_MODEL_LABEL;
+  const width = Number(query.get("w") ?? 390);
+  const ref = useCssVars({ "--chat-width": `${width}px` });
+  return (
+    <div ref={ref} className="@container/chat w-(--chat-width)">
+      <ChatComposer
+        state={{ enabled: true }}
+        pending={false}
+        feedback={null}
+        onSend={async () => false}
+        requestOpen={question}
+        placeholder={question ? "Type your own answer" : undefined}
+        status={
+          working
+            ? { label: "working", tone: "neutral" }
+            : { label: "idle", tone: "muted" }
+        }
+        stop={working && !question ? { pending: false, onStop: noop } : null}
+        terminal={
+          kind === "card"
+            ? { action: "continue", pending: false, onAction: noop }
+            : null
+        }
+        account={{
+          options: [],
+          selectedId: "default",
+          selectedName: "Default",
+          pending: false,
+          notes: [],
+          onPick: noop,
+        }}
+        model={{
+          providers: [
+            {
+              id: "claude",
+              label: "Claude",
+              icon: "claude",
+              models: [
+                {
+                  id: "sonnet",
+                  label,
+                  optionSets: [
+                    {
+                      id: "effort",
+                      label: "Effort",
+                      value: "high",
+                      choices: [{ value: "high", label: "high" }],
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+          selection: { providerId: "claude", modelId: "sonnet" },
+          pending: false,
+          disabledReason: null,
+          note: null,
+          onOpen: noop,
+          onPick: noop,
+        }}
+      />
+    </div>
+  );
+}
+
 const rootEl = document.getElementById("gallery");
 if (!rootEl) {
   throw new Error("Missing #gallery element");
@@ -1239,6 +1315,12 @@ if (!rootEl) {
 
 createRoot(rootEl).render(
   <StrictMode>
-    {location.hash === "#update-flow" ? <UpdateFlow /> : <Gallery />}
+    {location.hash === "#update-flow" ? (
+      <UpdateFlow />
+    ) : location.hash === "#composer-row" ? (
+      <ComposerRow />
+    ) : (
+      <Gallery />
+    )}
   </StrictMode>,
 );
