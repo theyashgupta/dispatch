@@ -1390,7 +1390,16 @@ void test("a stop after /clear skips the three idle samples only for a quiet pan
     feed(idleAfterClear, 3, previous).map((d) => d.state),
     ["working", "working", "idle"],
   );
-  const stopped = { ...previous, stopped: true };
+  const growth = grownTranscript();
+  const stopped = {
+    ...previous,
+    memory: {
+      ...previous.memory,
+      transcriptSize: growth.memory.transcriptSize,
+    },
+    transcript: growth.transcript,
+    stopped: true,
+  };
   assert.equal(last(feed(idleAfterClear, 1, stopped)), "idle");
   for (const sign of [
     "✻ Waiting for 1 background agents",

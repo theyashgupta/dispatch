@@ -1855,7 +1855,8 @@ for (const prompt of [
 void test("only a main session clear stops the turn until the next prompt", async () => {
   const { idleAfterClear } =
     await import("../../test-support/idle-after-clear.js");
-  const { turnStopped, turnStateOf } = await import("./session-turn.js");
+  const { sessionCleared, turnStopped, turnStateOf } =
+    await import("./session-turn.js");
   const { cardId, sessionId } = await cardWithSession("clear-turn");
   const pane = "⏺ Previous reply.\n".repeat(80) + idleAfterClear;
   const state = () =>
@@ -1871,20 +1872,28 @@ void test("only a main session clear stops the turn until the next prompt", asyn
       ...body,
     });
     assert.equal(turnStopped(cardId, sessionId), false);
+    assert.equal(sessionCleared(cardId, sessionId), false);
     assert.equal(state(), "working");
   }
   await applyHookEvent(cardId, sessionId, {
     hook_event_name: "SessionStart",
     source: "clear",
   });
-  assert.equal(turnStopped(cardId, sessionId), true);
+  assert.equal(turnStopped(cardId, sessionId), false);
+  assert.equal(sessionCleared(cardId, sessionId), true);
   assert.equal(state(), "idle");
   assert.equal(turnStateOf(cardId, sessionId, pane), "idle");
+  await applyHookEvent(cardId, sessionId, {
+    hook_event_name: "UserPromptSubmit",
+    prompt: "/model opus",
+  });
+  assert.equal(sessionCleared(cardId, sessionId), true);
   await applyHookEvent(cardId, sessionId, {
     hook_event_name: "UserPromptSubmit",
     prompt: "Run the tests.",
   });
   assert.equal(turnStopped(cardId, sessionId), false);
+  assert.equal(sessionCleared(cardId, sessionId), false);
 });
 
 void test("a clear during exit keeps the session released", async () => {
@@ -1902,7 +1911,7 @@ void test("a clear during exit keeps the session released", async () => {
 
 for (const state of ["needs_input", "permission_prompt"] as const) {
   void test(`a clear preserves ${state} and leaves the stop mark unset`, async () => {
-    const { turnStopped } = await import("./session-turn.js");
+    const { sessionCleared, turnStopped } = await import("./session-turn.js");
     const { cardId, sessionId } = await cardWithSession(`clear-${state}`);
     await store.setSessionStateIfSession(cardId, sessionId, state);
     await applyHookEvent(cardId, sessionId, {
@@ -1914,5 +1923,6 @@ for (const state of ["needs_input", "permission_prompt"] as const) {
       ?.sessions?.find((s) => s.id === sessionId);
     assert.equal(current?.state, state);
     assert.equal(turnStopped(cardId, sessionId), false);
+    assert.equal(sessionCleared(cardId, sessionId), false);
   });
 }

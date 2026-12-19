@@ -37,8 +37,8 @@ import { runPendingMove } from "./session-account-apply.js";
 import { closeLoopOnDone } from "./supervisor-actions.js";
 import {
   forgetTurnState,
+  recordSessionCleared,
   recordTurnEvent,
-  recordTurnStopped,
 } from "./session-turn.js";
 
 /**
@@ -371,7 +371,7 @@ export async function applyHookEvent(
         current.state === "idle" ||
         current.state === undefined)
     )
-      await recordTurnStopped(cardId, sessionId);
+      await recordSessionCleared(cardId, sessionId);
   }
   if (session?.hookRoutedAt == null) {
     await store.markHookRouted(cardId, sessionId, new Date().toISOString());

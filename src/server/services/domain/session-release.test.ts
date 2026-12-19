@@ -139,8 +139,8 @@ void test("the first quiet sample after /clear permits release when the timer ha
     completion: null,
     engineOpen: false,
     slug: null,
-    transcript: null,
-    memory: initialMemory(),
+    transcript: { size: 120, lastAssistantText: null },
+    memory: { ...initialMemory(), transcriptSize: 100 },
     stopped: true,
   });
   assert.equal(
