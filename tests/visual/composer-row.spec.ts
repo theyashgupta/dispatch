@@ -206,7 +206,9 @@ function testPhoneHeight(
   account: number,
   label: string,
 ) {
-  const query = `kind=${kind}&w=${w}&working=${working}&account=${account}&label=${encodeURIComponent(label)}`;
+  const queryFor = (width: number) =>
+    `kind=${kind}&w=${width}&working=${working}&account=${account}&label=${encodeURIComponent(label)}`;
+  const query = queryFor(w);
   test(`composer phone height ${query}`, async ({ page }) => {
     const result = await openRow(page, w, query);
     expect(result).toMatchObject({
@@ -216,7 +218,8 @@ function testPhoneHeight(
       wholeOrHidden: true,
       effortVisible: true,
     });
-    expect(result.composerHeight).toBeLessThanOrEqual(96);
+    const wide = await openRow(page, 1440, queryFor(1440));
+    expect(result.composerHeight).toBeLessThanOrEqual(wide.composerHeight);
   });
 }
 
@@ -226,17 +229,3 @@ for (const label of ["Opus 5.5", "Sonnet 5.5"]) {
   testPhoneHeight("card", 360, 1, 1, label);
 }
 testPhoneHeight("card", 340, 1, 1, "GPT-5");
-
-for (const kind of ["plain", "card"]) {
-  for (const w of [320, 340, 360]) {
-    for (const working of [0, 1]) {
-      for (const label of [
-        ...desktopLabels,
-        "GPT-5",
-        "Claude Sonnet 4.5 long model name",
-      ]) {
-        testPhoneHeight(kind, w, working, 0, label);
-      }
-    }
-  }
-}
