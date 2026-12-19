@@ -22,6 +22,7 @@ setBoardRepository(
   }),
 );
 const {
+  cardCommands,
   lastChatSend,
   sessionTools,
   streamSendInput,
@@ -118,6 +119,19 @@ function streamCard(session: Partial<Session> = {}, extra: Partial<Card> = {}) {
     extra,
   );
 }
+
+void test("cardCommands uses the active session folder and runtime", async () => {
+  const workspacePath = fs.mkdtempSync(path.join(fakeHome, "project-"));
+  const folder = path.join(workspacePath, ".claude/commands");
+  fs.mkdirSync(folder, { recursive: true });
+  fs.writeFileSync(path.join(folder, "local.md"), "Local");
+
+  const stream = await cardCommands(streamCard({ workspacePath }));
+  const tmux = await cardCommands(cardWith({ workspacePath }));
+  assert.ok(stream.some((c) => c.name === "local"));
+  assert.ok(stream.some((c) => c.name === "context"));
+  assert.ok(!tmux.some((c) => c.name === "context"));
+});
 
 void test("a reply to a stream session is written to the stream: confirmed when sent, queued mid-turn", async () => {
   streamSends.length = 0;

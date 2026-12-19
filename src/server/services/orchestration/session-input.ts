@@ -381,6 +381,15 @@ export function cardCommandRoot(card: Card): string {
   return session ? rootOf(card, session) : (card.workspacePath ?? "");
 }
 
+/** Keep command lookup here because routes must not import the providers module. */
+export async function cardCommands(card: Card) {
+  return chatCommands(
+    cardCommandRoot(card),
+    undefined,
+    isStreamCard(card) ? "stream" : "tmux",
+  );
+}
+
 export interface StreamInputTarget {
   ownerId: string;
   sessionId: string;
