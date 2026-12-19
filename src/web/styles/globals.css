@@ -179,3 +179,14 @@
   gap: inherit;
   scrollbar-width: none;
 }
+
+@utility composer-pair {
+  --composer-dot: --spacing(1.5);
+  --composer-padded: calc(var(--composer-dot) + 2 * var(--space-xs));
+  --composer-status: var(--composer-dot);
+  --composer-reserve: calc(var(--composer-status) + var(--space-xs));
+
+  @container chat (width >= theme(--container-sm)) {
+    --composer-status: var(--composer-padded);
+  }
+}
