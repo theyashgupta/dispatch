@@ -154,6 +154,7 @@ const fixtures: Record<string, string> = {
   "../server/modules/vault/layer-fixture-routes.controller.ts": `import * as t0 from "../../routes/session-input.route.js";\n\nexport const linked = t0;\n`,
   "../server/modules/vault/layer-fixture-green.service.ts": `import * as t0 from "../push/index.js";\n\nexport const linked = t0;\n`,
   "../server/modules/vault/layer-fixture-out.service.ts": `import * as t0 from "../push/push.service.js";\n\nexport const linked = t0;\n`,
+  "../server/routes/layer-fixture-providers.ts": `import * as t0 from "../modules/providers/index.js";\n\nexport const linked = t0;\n`,
   "../server/services/orchestration/layer-fixture-into-module.ts": `import * as t0 from "../../modules/vault/vault.service.js";\n\nexport const linked = t0;\n`,
   "lib/server-shared-import.ts": `import * as t0 from "../../server/shared/config/index.js";\n\nexport const linked = t0;\n`,
   "lib/server-module-import.ts": `import * as t0 from "../../server/modules/vault/index.js";\n\nexport const linked = t0;\n`,
@@ -265,6 +266,9 @@ const DEPCRUISE_FIXTURES: Record<string, string[]> = {
   ],
   "src/server/services/orchestration/layer-fixture-into-module.ts": [
     "legacy-through-module-entry",
+  ],
+  "src/server/routes/layer-fixture-providers.ts": [
+    "providers-not-from-web-or-routes",
   ],
   "src/server/modules/vault/layer-fixture-green.service.ts": [],
 };

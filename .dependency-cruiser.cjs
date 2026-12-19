@@ -93,6 +93,17 @@ module.exports = {
       },
     },
     {
+      name: "providers-not-from-web-or-routes",
+      severity: "error",
+      comment:
+        "Web, shared and route files do not import src/server/modules/providers/. Call a neutral service instead (docs/standards/backend-modules.md).",
+      from: {
+        path: "^src/(web|shared)/|^src/server/routes/",
+        pathNot: "\\.test\\.tsx?$",
+      },
+      to: { path: "^src/server/modules/providers/" },
+    },
+    {
       name: "module-folder-through-index",
       severity: "error",
       comment:
