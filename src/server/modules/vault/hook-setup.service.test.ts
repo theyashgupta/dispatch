@@ -311,9 +311,13 @@ test("The hook runs in the repository of the file or folder and in each reposito
   const script = path.join(env.dispatchDir, "repo-hook.mjs");
   async function invoke(repo: string, input: string, command = "pwd; cat") {
     return (
-      await run(process.execPath, [script, repo, "-".repeat(2), command], {
-        input,
-      })
+      await run(
+        process.execPath,
+        [script, repo, Buffer.from(command).toString("base64url"), "scoped"],
+        {
+          input,
+        },
+      )
     ).stdout;
   }
   const alias = path.join(env.root, "alias");
@@ -356,4 +360,35 @@ test("The hook runs in the repository of the file or folder and in each reposito
     }
   }
   await assert.rejects(invoke(a, "{}", "exit 7"), { code: 7 });
+});
+
+test("An unscoped hook keeps its shell command, folder, environment and error output", async () => {
+  await installHookArtifacts("accept");
+  const repo = path.join(fs.realpathSync(env.root), "o'brien repo");
+  fs.mkdirSync(repo);
+  const script = path.join(env.dispatchDir, "repo-hook.mjs");
+  const input = JSON.stringify({
+    tool_input: { file_path: path.join(env.root, "other", "file") },
+  });
+  const invoke = (command: string) =>
+    run(
+      process.execPath,
+      [script, repo, Buffer.from(command).toString("base64url")],
+      { input, env: { CLAUDE_PROJECT_DIR: "wrong" } },
+    );
+  for (const command of [
+    'echo "$CLAUDE_PROJECT_DIR"; pwd',
+    'echo "${CLAUDE_PROJECT_DIR}"; pwd',
+    `sh -c 'echo "$CLAUDE_PROJECT_DIR"; pwd'`,
+    `bash -c 'echo "$CLAUDE_PROJECT_DIR"; pwd'`,
+    "if true; then printenv CLAUDE_PROJECT_DIR; fi; ( pwd )",
+    "true && printenv CLAUDE_PROJECT_DIR; pwd",
+  ]) {
+    assert.equal((await invoke(command)).stdout, repo + "\n" + repo + "\n");
+  }
+  await assert.rejects(invoke("cat; echo blocked >&2; exit 2"), {
+    code: 2,
+    stderr: "blocked\n",
+    stdout: input,
+  });
 });

@@ -1,44 +1,37 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import fs from "node:fs";
-import path from "node:path";
-import os from "node:os";
-import { run } from "../../../shared/exec/index.js";
-import { repoHooks } from "./repo-hooks.js";
+import { repoHooks, wrapRepoHooks } from "./repo-hooks.js";
 
-test("Commands keep their order, matcher and timeout and use the repository path", () => {
-  const repo = "/ws/it's here";
-  const dir = "'/ws/it'\\''s here'";
-  const prefix =
-    "cd " + dir + " || exit 1; export CLAUDE_PROJECT_DIR=" + dir + "; ";
+test("The wrapper keeps the exact commands, order, event, matcher and timeout", () => {
+  const commands = [
+    'node "$CLAUDE_PROJECT_DIR/a"',
+    "  echo ${CLAUDE_PROJECT_DIR}\n",
+    "echo 'café'",
+  ];
   const group = {
     matcher: "Write",
-    hooks: [
-      { type: "command", timeout: 5, command: 'node "$CLAUDE_PROJECT_DIR/a"' },
-      { type: "command", command: "echo ${CLAUDE_PROJECT_DIR}" },
-    ],
+    hooks: commands.map((command) => ({
+      type: "command",
+      timeout: 5,
+      command,
+    })),
   };
-  assert.deepEqual(
-    repoHooks(JSON.stringify({ hooks: { PreToolUse: [group] } }), repo),
-    {
-      PreToolUse: [
-        {
-          matcher: "Write",
-          hooks: [
-            {
-              type: "command",
-              timeout: 5,
-              command: prefix + "node " + dir.slice(0, -1) + "/a'",
-            },
-            {
-              type: "command",
-              command: prefix + "echo " + dir,
-            },
-          ],
-        },
-      ],
-    },
-  );
+  const hooks = repoHooks(JSON.stringify({ hooks: { PreToolUse: [group] } }));
+  wrapRepoHooks(hooks, "/ws/it's here", "/app's dir/hook.mjs", true);
+  assert.deepEqual(hooks, {
+    PreToolUse: [
+      {
+        ...group,
+        hooks: group.hooks.map((hook) => ({
+          ...hook,
+          command:
+            "node '/app'\\''s dir/hook.mjs' '/ws/it'\\''s here' " +
+            Buffer.from(hook.command).toString("base64url") +
+            " scoped",
+        })),
+      },
+    ],
+  });
 });
 
 test("Invalid settings supply no hooks", () => {
@@ -49,35 +42,5 @@ test("Invalid settings supply no hooks", () => {
     '{"hooks":[]}',
     '{"hooks":{"Stop":1}}',
   ])
-    assert.throws(() => repoHooks(source, "/repo"));
+    assert.throws(() => repoHooks(source));
 });
-
-for (const [command, expected] of [
-  ['echo "a"$CLAUDE_PROJECT_DIR"/x"', "joined"],
-  [`sh -c 'echo "$CLAUDE_PROJECT_DIR"'`, "nested"],
-  ["if true; then pwd; fi", "folder"],
-  ["( pwd )", "folder"],
-  ["true && printenv CLAUDE_PROJECT_DIR", "environment"],
-  ["pwd", "folder"],
-] as const) {
-  test(`The hook runs this command in the repository: ${command}`, async (t) => {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), "command-"));
-    t.after(() => fs.rmSync(root, { recursive: true, force: true }));
-    const repo = path.join(
-      fs.realpathSync(root),
-      expected === "joined" ? "$(id)" : "o'brien $(id)",
-    );
-    fs.mkdirSync(repo);
-    const settings = {
-      hooks: { Stop: [{ hooks: [{ type: "command", command }] }] },
-    };
-    const rewritten = repoHooks(JSON.stringify(settings), repo).Stop[0].hooks[0]
-      .command;
-    assert.ok(rewritten);
-    const { stdout } = await run("/bin/sh", ["-c", rewritten], { cwd: root });
-    assert.equal(
-      stdout,
-      (expected === "joined" ? "a" + repo + "/x" : repo) + "\n",
-    );
-  });
-}

@@ -3,7 +3,9 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import writeFileAtomic from "write-file-atomic";
 import { REPO_HOOK_PATH } from "../../shared/config/index.js";
-import { repoHooks } from "./utils/index.js";
+import { run } from "../../shared/exec/index.js";
+import { isRepositoryTop } from "../../shared/git/index.js";
+import { repoHooks, wrapRepoHooks } from "./utils/index.js";
 
 async function stat(file: string) {
   try {
@@ -23,25 +25,107 @@ async function source(repo: string, file: string) {
   if (real?.startsWith(repo + path.sep)) return real;
 }
 
-async function collect(workspace: string, repos: string[]) {
-  const hooks = new Map<string, ReturnType<typeof repoHooks>[string]>();
-  const wrapper = repos.length > 1 ? REPO_HOOK_PATH : undefined;
-  for (const name of repos) {
+type Repository = { path: string; base: string };
+const END_OF_OPTIONS = "-".repeat(2);
+
+async function verify(dir: string, ref: string) {
+  try {
+    const { stdout } = await run("git", [
+      "-C",
+      dir,
+      "rev-parse",
+      "--verify",
+      "--quiet",
+      ref + "^{commit}",
+    ]);
+    return stdout.trim();
+  } catch (error) {
+    if ((error as { code?: number }).code === 1) return undefined;
+    throw error;
+  }
+}
+
+/** Use the same branch order as worktree creation without fetching during launch. */
+async function checkBase(dir: string, base: string, inherited?: string) {
+  if (!base || base.startsWith("-") || inherited?.startsWith("-"))
+    return "Base missing";
+  if (!(await isRepositoryTop(dir))) return "Git failed";
+  const commit =
+    (inherited ? await verify(dir, "refs/heads/" + inherited) : undefined) ??
+    (await verify(dir, "refs/remotes/origin/" + base)) ??
+    (await verify(dir, "refs/heads/" + base));
+  if (!commit) return "Base missing";
+  try {
+    await run("git", [
+      "-C",
+      dir,
+      "diff",
+      "--quiet",
+      commit,
+      END_OF_OPTIONS,
+      ".claude",
+    ]);
+  } catch (error) {
+    if ((error as { code?: number }).code === 1)
+      return "The .claude folders are not equal";
+    throw error;
+  }
+  const { stdout } = await run("git", [
+    "-C",
+    dir,
+    "ls-files",
+    "--others",
+    END_OF_OPTIONS,
+    ".claude",
+  ]);
+  if (stdout) return "The .claude folders are not equal";
+}
+
+async function collect(
+  workspace: string,
+  repos: Repository[],
+  inherited?: string,
+) {
+  const contributors = new Map<string, ReturnType<typeof repoHooks>>();
+  for (const { path: location, base } of repos) {
+    const name = path.basename(location);
     const dir = path.join(workspace, name);
-    if (path.dirname(dir) !== workspace || name === ".claude") continue;
+    if (
+      path.dirname(dir) !== workspace ||
+      name === ".claude" ||
+      contributors.has(dir)
+    )
+      continue;
     try {
       if (!(await stat(dir))?.isDirectory()) continue;
+      const reason = await checkBase(dir, base, inherited).catch(
+        () => "Git failed",
+      );
+      if (reason) {
+        console.warn(reason + " in", name);
+        continue;
+      }
       const repo = await fs.realpath(dir);
       const config = await source(repo, path.join(repo, ".claude"));
       if (!config) continue;
       const settings = await source(repo, path.join(config, "settings.json"));
       if (!settings || !(await fs.stat(settings)).isFile()) continue;
-      const map = repoHooks(await fs.readFile(settings, "utf8"), dir, wrapper);
-      for (const [event, groups] of Object.entries(map))
-        hooks.set(event, [...(hooks.get(event) ?? []), ...groups]);
+      const map = repoHooks(await fs.readFile(settings, "utf8"));
+      if (
+        Object.values(map).some((groups) =>
+          groups.some((group) => group.hooks.length > 0),
+        )
+      )
+        contributors.set(dir, map);
     } catch {
       console.warn("Cannot read repository settings for", name);
     }
+  }
+  const hooks = new Map<string, ReturnType<typeof repoHooks>[string]>();
+  for (const [dir, map] of contributors) {
+    wrapRepoHooks(map, dir, REPO_HOOK_PATH, contributors.size > 1);
+    for (const [event, groups] of Object.entries(map))
+      hooks.set(event, [...(hooks.get(event) ?? []), ...groups]);
   }
   return hooks;
 }
@@ -61,19 +145,22 @@ function sha256(bytes: Buffer) {
   return createHash("sha256").update(bytes).digest("hex");
 }
 
-async function matches(mark: string, current: Buffer) {
+async function hashesOf(mark: string): Promise<string[]> {
   const record: unknown = JSON.parse(await fs.readFile(mark, "utf8"));
-  return (
+  if (
     typeof record === "object" &&
     record !== null &&
     "file" in record &&
     record.file === "settings.json" &&
     "sha256" in record &&
-    record.sha256 === sha256(current)
-  );
+    Array.isArray(record.sha256) &&
+    record.sha256.every((value) => typeof value === "string")
+  )
+    return record.sha256;
+  return [];
 }
 
-/** Write the mark last so an interrupted update cannot authorize a later overwrite. */
+/** Either version can be on disk if the process stops between atomic writes. */
 async function update(dir: string, next: Buffer | undefined) {
   const settings = path.join(dir, "settings.json");
   const mark = path.join(dir, ".dispatch-owned");
@@ -83,9 +170,16 @@ async function update(dir: string, next: Buffer | undefined) {
     console.warn("Cannot use the workspace settings or ownership file in", dir);
     return;
   }
+  const writeMark = (sha256: string[]) =>
+    writeFileAtomic(
+      mark,
+      JSON.stringify({ file: "settings.json", sha256 }) + "\n",
+    );
+  let old: string | undefined;
   if (existing) {
-    const current = await fs.readFile(settings);
-    if (!marker || !(await matches(mark, current))) {
+    old = sha256(await fs.readFile(settings));
+    const hashes = marker ? await hashesOf(mark) : [];
+    if (!hashes.includes(old)) {
       console.warn("Keep the user settings in", dir);
       return;
     }
@@ -94,30 +188,33 @@ async function update(dir: string, next: Buffer | undefined) {
       await fs.unlink(mark);
       return;
     }
-    if (current.equals(next)) return;
+    if (old === sha256(next)) {
+      if (hashes.length !== 1) await writeMark([old]);
+      return;
+    }
   }
   if (!next) return;
+  const hash = sha256(next);
+  await writeMark(old ? [old, hash] : [hash]);
   await writeFileAtomic(settings, next);
-  await writeFileAtomic(
-    mark,
-    JSON.stringify({ file: "settings.json", sha256: sha256(next) }) + "\n",
-  );
+  await writeMark([hash]);
 }
 
 /** Review worktrees can contain commands from an untrusted branch. */
 export async function syncRepoHooks(
   cwd: string,
-  paths: string[],
+  repos: Repository[],
   enabled: boolean,
   review: boolean,
+  inherited?: string,
 ) {
   try {
     const workspace = path.resolve(cwd);
-    const repos =
-      enabled && !review
-        ? [...new Set(paths.map((p) => path.basename(p)))]
-        : [];
-    const hooks = await collect(workspace, repos);
+    const hooks = await collect(
+      workspace,
+      enabled && !review ? repos : [],
+      inherited,
+    );
     const dir = path.join(workspace, ".claude");
     if (!(await folderReady(dir, hooks.size > 0))) return;
     await update(

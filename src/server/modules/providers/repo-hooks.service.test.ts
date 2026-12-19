@@ -4,9 +4,15 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
+import { run } from "../../shared/exec/index.js";
+import {
+  initMainRepository,
+  commitEmpty,
+  worktreeAddNewBranch,
+} from "../../shared/git/index.js";
 import { syncRepoHooks } from "./repo-hooks.service.js";
 
-function fixture(t: TestContext) {
+async function fixture(t: TestContext) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "repo-hooks-"));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const ws = path.join(root, "ws");
@@ -15,52 +21,124 @@ function fixture(t: TestContext) {
   const dest = path.join(ws, ".claude");
   const settings = path.join(dest, "settings.json");
   const mark = path.join(dest, ".dispatch-owned");
-  fs.mkdirSync(src, { recursive: true });
+  const main = path.join(root, "main");
+  fs.mkdirSync(main);
+  await initMainRepository(main);
+  const git = (...args: string[]) => run("git", args, { cwd: repo });
+  await run("git", ["config", "user.name", "Test"], { cwd: main });
+  await run("git", ["config", "user.email", "test@example.com"], { cwd: main });
+  await run("git", ["config", "core.hooksPath", "/dev/null"], { cwd: main });
+  await commitEmpty(main);
+  await worktreeAddNewBranch(main, repo, "ticket", "main");
+  fs.mkdirSync(src);
+  fs.writeFileSync(path.join(src, "probe.sh"), "true");
+  fs.writeFileSync(path.join(src, ".gitignore"), "ignored\n");
   fs.writeFileSync(
     path.join(src, "settings.json"),
     '{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"true"}]}]}}',
   );
-  const sync = (enabled = true, review = false) =>
-    syncRepoHooks(ws, [repo], enabled, review);
-  return { root, src, dest, mark, settings, sync };
+  async function accept() {
+    await git("add", "-f", ".claude");
+    await commitEmpty(repo);
+    await git("branch", "-f", "base", "HEAD");
+  }
+  await accept();
+  const entry = { path: repo, base: "base" };
+  const sync = (enabled = true, review = false, inherited?: string) =>
+    syncRepoHooks(ws, [entry], enabled, review, inherited);
+  return { root, src, dest, mark, settings, sync, git, entry, accept, repo };
 }
 
-test("Dispatch replaces settings before the mark and hashes the exact bytes", async (t) => {
-  const { settings, mark, sync, src } = fixture(t);
+const digest = (data: Buffer) =>
+  createHash("sha256").update(data).digest("hex");
+
+test("Dispatch writes the mark before the settings and then keeps only the new hash", async (t) => {
+  const { settings, mark, sync, src, accept } = await fixture(t);
   const rename = t.mock.method(fs, "rename");
   for (const command of ["true", "false"]) {
-    const source = path.join(src, "settings.json");
-    fs.writeFileSync(
-      source,
-      fs.readFileSync(source, "utf8").replace("true", command),
-    );
+    if (command === "false") {
+      const source = path.join(src, "settings.json");
+      fs.writeFileSync(
+        source,
+        fs.readFileSync(source, "utf8").replace("true", command),
+      );
+      await accept();
+    }
+    rename.mock.resetCalls();
     await sync();
     const bytes = fs.readFileSync(settings);
     assert.deepEqual(Object.keys(JSON.parse(bytes.toString()) as object), [
       "hooks",
     ]);
-    assert.ok(bytes.includes(command));
+    assert.ok(!bytes.includes("CLAUDE_PROJECT_DIR"));
+    assert.ok(bytes.includes(Buffer.from(command).toString("base64url")));
     assert.deepEqual(JSON.parse(fs.readFileSync(mark, "utf8")), {
       file: "settings.json",
-      sha256: createHash("sha256").update(bytes).digest("hex"),
+      sha256: [digest(bytes)],
     });
     assert.deepEqual(
       rename.mock.calls.map((call) => path.basename(String(call.arguments[1]))),
-      ["settings.json", ".dispatch-owned"],
+      [".dispatch-owned", "settings.json", ".dispatch-owned"],
     );
-    rename.mock.resetCalls();
   }
 });
 
+for (const outcome of ["replace", "remove", "protect"]) {
+  test(`After an interrupted write Dispatch can ${outcome} the settings`, async (t) => {
+    const { dest, settings, mark, sync, src, accept } = await fixture(t);
+    await sync();
+    const old = fs.readFileSync(settings);
+    const source = path.join(src, "settings.json");
+    fs.writeFileSync(
+      source,
+      fs.readFileSync(source, "utf8").replace("true", "false"),
+    );
+    await accept();
+    const warn = t.mock.method(console, "warn", () => {});
+    const io: { rename: (...args: Parameters<typeof fs.rename>) => void } = fs;
+    const rename = t.mock.method(io, "rename");
+    let next: Buffer = Buffer.alloc(0);
+    rename.mock.mockImplementationOnce((temp) => {
+      next = fs.readFileSync(temp);
+      throw new Error("Interrupted settings update.");
+    }, 1);
+    await sync();
+    rename.mock.restore();
+    assert.equal(warn.mock.callCount(), 1);
+    warn.mock.resetCalls();
+    assert.ok(next.length > 0);
+    assert.deepEqual(fs.readFileSync(settings), old);
+    const pending = fs.readFileSync(mark, "utf8");
+    assert.deepEqual(JSON.parse(pending), {
+      file: "settings.json",
+      sha256: [digest(old), digest(next)],
+    });
+    if (outcome === "protect") fs.writeFileSync(settings, "user");
+    await sync(outcome !== "remove");
+    assert.equal(warn.mock.callCount(), outcome === "protect" ? 1 : 0);
+    if (outcome === "remove") assert.deepEqual(fs.readdirSync(dest), []);
+    else if (outcome === "replace") {
+      assert.deepEqual(fs.readFileSync(settings), next);
+      assert.deepEqual(JSON.parse(fs.readFileSync(mark, "utf8")), {
+        file: "settings.json",
+        sha256: [digest(next)],
+      });
+    } else {
+      assert.equal(fs.readFileSync(settings, "utf8"), "user");
+      assert.equal(fs.readFileSync(mark, "utf8"), pending);
+    }
+  });
+}
+
 test("The policy leaves a new workspace alone when it is off", async (t) => {
-  const { dest, sync } = fixture(t);
+  const { dest, sync } = await fixture(t);
   await sync(false);
   assert.equal(fs.existsSync(dest), false);
 });
 
 for (const reason of ["policy off", "review", "no hooks"]) {
   test(`Dispatch removes both owned files for ${reason}`, async (t) => {
-    const { src, settings, mark, sync } = fixture(t);
+    const { src, settings, mark, sync } = await fixture(t);
     await sync();
     assert.ok(fs.existsSync(settings) && fs.existsSync(mark));
     if (reason === "no hooks") fs.rmSync(src, { recursive: true });
@@ -79,7 +157,7 @@ for (const reason of [
   "mark link",
 ]) {
   test(`Dispatch keeps both paths and warns for ${reason}`, async (t) => {
-    const { root, settings, mark, sync } = fixture(t);
+    const { root, settings, mark, sync } = await fixture(t);
     await sync();
     if (reason === "missing mark") fs.rmSync(mark);
     if (reason === "invalid JSON") fs.writeFileSync(mark, "{");
@@ -124,7 +202,7 @@ for (const reason of [
 }
 
 test("The step ignores local settings and links outside the repository", async (t) => {
-  const { root, src, dest, sync } = fixture(t);
+  const { root, src, dest, sync, accept } = await fixture(t);
   const file = path.join(src, "settings.json");
   fs.renameSync(file, path.join(src, "settings.local.json"));
   fs.copyFileSync(
@@ -132,6 +210,7 @@ test("The step ignores local settings and links outside the repository", async (
     path.join(root, "outside"),
   );
   fs.symlinkSync(path.join(root, "outside"), file);
+  await accept();
   await sync();
   assert.equal(fs.existsSync(dest), false);
 });
@@ -142,8 +221,9 @@ for (const [name, source] of [
   ["a hook event without an array", '{"hooks":{"Stop":1}}'],
 ] as const) {
   test(`Settings with ${name} give one warning and no hooks`, async (t) => {
-    const { src, settings, sync } = fixture(t);
+    const { src, settings, sync, accept } = await fixture(t);
     fs.writeFileSync(path.join(src, "settings.json"), source);
+    await accept();
     const warn = t.mock.method(console, "warn", () => {});
     await sync();
     assert.equal(warn.mock.callCount(), 1);
@@ -152,10 +232,87 @@ for (const [name, source] of [
 }
 
 test("A link cannot direct writes outside the workspace", async (t) => {
-  const { root, dest, sync } = fixture(t);
+  const { root, dest, sync } = await fixture(t);
   fs.symlinkSync(root, dest);
   const warn = t.mock.method(console, "warn", () => {});
   await sync();
   assert.equal(warn.mock.callCount(), 1);
-  assert.deepEqual(fs.readdirSync(root), ["ws"]);
+  assert.deepEqual(fs.readdirSync(root).sort(), ["main", "ws"]);
+});
+
+for (const change of [
+  "script",
+  "settings",
+  "staged",
+  "untracked",
+  "ignored",
+  "branch",
+  "deleted",
+  "missing base",
+  "option",
+  "git failure",
+]) {
+  test(`Dispatch removes hooks and warns once after a change to the repository. Case ${change}`, async (t) => {
+    const { src, repo, sync, settings, mark, git, entry } = await fixture(t);
+    await sync();
+    assert.ok(fs.existsSync(settings) && fs.existsSync(mark));
+    const script = path.join(src, "probe.sh");
+    switch (change) {
+      case "script":
+        fs.appendFileSync(script, " ");
+        break;
+      case "settings":
+        fs.appendFileSync(path.join(src, "settings.json"), " ");
+        break;
+      case "staged":
+        fs.appendFileSync(script, " ");
+        await git("add", ".claude");
+        break;
+      case "untracked":
+      case "ignored":
+        fs.writeFileSync(path.join(src, change), "extra");
+        break;
+      case "branch":
+        await git("checkout", "-b", "other");
+        fs.appendFileSync(script, " ");
+        await git("add", ".claude");
+        await commitEmpty(repo);
+        break;
+      case "deleted":
+        fs.rmSync(src, { recursive: true });
+        break;
+      case "missing base":
+        entry.base = "gone";
+        break;
+      case "option":
+        entry.base = "-bad";
+        break;
+      case "git failure":
+        fs.writeFileSync(path.join(repo, ".git"), "invalid");
+        break;
+    }
+    const warn = t.mock.method(console, "warn", () => {});
+    await sync();
+    assert.equal(warn.mock.callCount(), 1);
+    const reason =
+      change === "git failure"
+        ? /git failed/i
+        : change === "missing base" || change === "option"
+          ? /base missing/i
+          : /not equal/i;
+    assert.match(warn.mock.calls[0].arguments.join(" "), reason);
+    assert.ok(!fs.existsSync(settings) && !fs.existsSync(mark));
+  });
+}
+
+test("The inherited branch takes precedence over the remote and local base", async (t) => {
+  const { git, sync, settings } = await fixture(t);
+  await git("branch", "parent", "HEAD");
+  await git("update-ref", "refs/remotes/origin/base", "main");
+  const warn = t.mock.method(console, "warn", () => {});
+  await sync();
+  assert.equal(fs.existsSync(settings), false);
+  assert.equal(warn.mock.callCount(), 1);
+  await sync(true, false, "parent");
+  assert.equal(fs.existsSync(settings), true);
 });

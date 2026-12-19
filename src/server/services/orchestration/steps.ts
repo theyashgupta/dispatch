@@ -701,10 +701,13 @@ export async function syncWorkspace(
   const workspace = session?.workspace ?? card.workspace;
   await syncRepoHooks(
     cwd,
-    workspace?.repos.map((repo) => repo.path) ?? [],
+    workspace?.repos ?? [],
     store.getBoard(card.boardKey ?? DEFAULT_BOARD_KEY)?.policy.repoHooks ===
       true,
     card.reviewPr !== undefined,
+    session?.builtFrom
+      ? card.sessions?.find((parent) => parent.id === session.builtFrom)?.branch
+      : undefined,
   );
 }
 

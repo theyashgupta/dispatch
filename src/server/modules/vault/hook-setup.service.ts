@@ -529,7 +529,8 @@ const REPO_HOOK_SCRIPT = `import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 
-const [repo, , command] = process.argv.slice(2);
+const [repo, encoded, scope] = process.argv.slice(2);
+const command = Buffer.from(encoded, "base64url").toString("utf8");
 const input = fs.readFileSync(0);
 function realTarget(target) {
   const missing = [];
@@ -545,24 +546,26 @@ function realTarget(target) {
   }
 }
 
-let body;
-try {
-  body = JSON.parse(input.toString());
-} catch {
-  body = {};
-}
-const { tool_input, cwd } = body ?? {};
-const file = tool_input?.file_path ?? tool_input?.notebook_path;
-if (file != null || cwd) {
-  const root = fs.realpathSync(repo);
-  const target = realTarget(path.resolve(cwd || process.cwd(), file ?? "."));
-  const relative = path.relative(path.dirname(root), target);
-  const [first, child] = relative.split(path.sep);
-  if (first && first !== ".." && first !== path.basename(root) &&
-      (child || fs.statSync(target, { throwIfNoEntry: false })?.isDirectory())) process.exit(0);
+if (scope === "scoped") {
+  let body;
+  try {
+    body = JSON.parse(input.toString());
+  } catch {
+    body = {};
+  }
+  const { tool_input, cwd } = body ?? {};
+  const file = tool_input?.file_path ?? tool_input?.notebook_path;
+  if (file != null || cwd) {
+    const root = fs.realpathSync(repo);
+    const target = realTarget(path.resolve(cwd || process.cwd(), file ?? "."));
+    const relative = path.relative(path.dirname(root), target);
+    const [first, child] = relative.split(path.sep);
+    if (first && first !== ".." && first !== path.basename(root) &&
+        (child || fs.statSync(target, { throwIfNoEntry: false })?.isDirectory())) process.exit(0);
+  }
 }
 const result = spawnSync("/bin/sh", ["-c", command], {
-  cwd: repo, input, stdio: ["pipe", "inherit", "inherit"]
+  cwd: repo, env: { ...process.env, CLAUDE_PROJECT_DIR: repo }, input, stdio: ["pipe", "inherit", "inherit"]
 });
 process.exitCode = result.status ?? 1;
 `;

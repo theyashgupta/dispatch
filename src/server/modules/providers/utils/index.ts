@@ -130,4 +130,4 @@ export {
   isInterruptMarker,
   transcriptTurnEnded,
 } from "./claude-transcript-turn.js";
-export { repoHooks } from "./repo-hooks.js";
+export { repoHooks, wrapRepoHooks } from "./repo-hooks.js";

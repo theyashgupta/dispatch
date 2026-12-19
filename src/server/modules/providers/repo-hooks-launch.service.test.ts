@@ -11,6 +11,9 @@ import { isolateTmuxEnv } from "../../test-support/fixtures.js";
 
 const env = await isolateTmuxEnv();
 const fake = installFakeTmux(env);
+const { run } = await import("../../shared/exec/index.js");
+const { initMainRepository, commitEmpty } =
+  await import("../../shared/git/index.js");
 const { store } = await import("../../store/board.store.js");
 const { installHookArtifacts } = await import("../../modules/vault/index.js");
 const { setHooksRuntime } = await import("../../shared/config/index.js");
@@ -74,6 +77,13 @@ async function launch(
     const second = path.join(workspacePath, "second's repo");
     fs.cpSync(repo, second, { recursive: true });
     repos.push(second);
+  }
+  for (const cwd of repos) {
+    await initMainRepository(cwd);
+    await run("git", ["config", "user.name", "Test"], { cwd });
+    await run("git", ["config", "user.email", "test@example.com"], { cwd });
+    await run("git", ["add", "-f", "."], { cwd });
+    await commitEmpty(cwd);
   }
   await store.setCardWorkspace(card.id, {
     folder: workspacePath,
@@ -139,7 +149,21 @@ async function launch(
   return { cardId: card.id, sessionId, argv, cwd: creation[index + 1] };
 }
 
+function checkSingleCommand() {
+  const [command] = commands();
+  assert.match(command, /^node .*repo-hook\.mjs/);
+  assert.ok(!command.endsWith(" scoped"));
+  assert.equal(
+    Buffer.from(command.split(" ").at(-1)!, "base64url").toString(),
+    'node "$CLAUDE_PROJECT_DIR/.claude/hooks/probe.mjs"',
+  );
+}
+
 function commands(): string[] {
+  assert.doesNotMatch(
+    fs.readFileSync(settingsFile, "utf8"),
+    /CLAUDE_PROJECT_DIR/,
+  );
   const settings = JSON.parse(fs.readFileSync(settingsFile, "utf8")) as {
     hooks: { PreToolUse: { hooks: { command: string }[] }[] };
   };
@@ -153,7 +177,7 @@ for (const mode of ["start", "resume", "stream"] as const) {
   void test(`The session can use the repository hook at ${action}`, async () => {
     const { cwd } = await launch(mode);
     assert.equal(cwd, workspacePath);
-    assert.ok(commands()[0].includes(probe));
+    checkSingleCommand();
     assert.ok(fs.existsSync(mark));
   });
 }
@@ -205,9 +229,9 @@ void test("The policy keeps the same arguments and folder", async () => {
 
 void test("Two repositories supply separate commands", async () => {
   await launch("start", true, true);
-  const { run } = await import("../../shared/exec/index.js");
   const hooks = commands();
   assert.equal(hooks.length, 2);
+  assert.ok(hooks.every((hook) => hook.endsWith(" scoped")));
   for (const projectDir of [repo, path.join(workspacePath, "second's repo")]) {
     const input = JSON.stringify({
       tool_input: { file_path: path.join(projectDir, "file") },
@@ -235,7 +259,7 @@ void test("A stream reads the files again after an account move", async () => {
   const moved = await relaunchStream(cardId, sessionId, "probe-id");
   assert.equal(moved.accountId, id);
   assert.equal(moved.cwd, workspacePath);
-  assert.ok(commands()[0].includes(probe));
+  checkSingleCommand();
   assert.ok(fs.existsSync(mark));
 });
 
@@ -290,7 +314,38 @@ for (const action of ["terminal resume", "terminal account move"]) {
       }
       assert.equal(fs.existsSync(settingsFile), enabled);
       assert.equal(fs.existsSync(mark), enabled);
-      if (enabled) assert.ok(commands()[0].includes(probe));
+      if (enabled) checkSingleCommand();
     });
   }
 }
+
+void test("Only repositories with trusted hooks count for the path check", async (t) => {
+  const { cardId, sessionId } = await launch("stream", true, true);
+  fs.appendFileSync(probe, " ");
+  const warn = t.mock.method(console, "warn", () => {});
+  await relaunchStream(cardId, sessionId, undefined);
+  assert.equal(warn.mock.callCount(), 1);
+  assert.equal(commands().length, 1);
+  checkSingleCommand();
+});
+
+void test("An inherited session checks the branch of its stored parent", async () => {
+  const { syncWorkspace } =
+    await import("../../services/orchestration/steps.js");
+  const { cardId, sessionId } = await launch("stream");
+  const card = store.getCard(cardId);
+  assert.ok(card?.branch);
+  const child = await store.reserveNewSession(
+    cardId,
+    card.identifier,
+    sessionId,
+  );
+  assert.ok(child);
+  await run("git", ["checkout", "-b", card.branch], { cwd: repo });
+  fs.appendFileSync(probe, "\n");
+  await run("git", ["add", "-f", ".claude"], { cwd: repo });
+  await commitEmpty(repo);
+  fs.rmSync(output, { recursive: true });
+  await syncWorkspace(store.getCard(cardId), child.sessionId, workspacePath);
+  checkSingleCommand();
+});
