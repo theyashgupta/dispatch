@@ -11,6 +11,7 @@ const recorded = new Map<string, SessionTurnState>();
 const paneLimited = new Set<string>();
 const relaunched = new Set<string>();
 const stopped = new Set<string>();
+const cleared = new Set<string>();
 
 const keyOf = (cardId: string, sessionId: string): string =>
   `${cardId}:${sessionId}`;
@@ -61,7 +62,10 @@ export function recordTurnEvent(
   if (next !== undefined) {
     recorded.set(keyOf(cardId, sessionId), next);
     relaunched.delete(keyOf(cardId, sessionId));
-    if (event === "UserPromptSubmit") stopped.delete(keyOf(cardId, sessionId));
+    if (event === "UserPromptSubmit") {
+      clearTurnStopped(cardId, sessionId);
+      clearSessionCleared(cardId, sessionId);
+    }
   }
   if (next === "limit") signalLimit(cardId, sessionId, null);
 }
@@ -90,6 +94,25 @@ export function turnStopped(cardId: string, sessionId: string): boolean {
 /** Drop the stop mark of a session. */
 export function clearTurnStopped(cardId: string, sessionId: string): void {
   stopped.delete(keyOf(cardId, sessionId));
+}
+
+/** A clear confirms an idle turn, but a later draft belongs to the user. */
+export async function recordSessionCleared(
+  cardId: string,
+  sessionId: string,
+): Promise<void> {
+  recordTurnEvent(cardId, sessionId, "Stop", undefined);
+  clearTurnStopped(cardId, sessionId);
+  cleared.add(keyOf(cardId, sessionId));
+  await store.setSessionStateIfSession(cardId, sessionId, "idle");
+}
+
+export function sessionCleared(cardId: string, sessionId: string): boolean {
+  return cleared.has(keyOf(cardId, sessionId));
+}
+
+export function clearSessionCleared(cardId: string, sessionId: string): void {
+  cleared.delete(keyOf(cardId, sessionId));
 }
 
 /** Note that Dispatch relaunched a session's Claude and saw it ready for input. */
@@ -129,7 +152,8 @@ export function forgetTurnState(
   recorded.delete(keyOf(cardId, sessionId));
   paneLimited.delete(keyOf(cardId, sessionId));
   relaunched.delete(keyOf(cardId, sessionId));
-  stopped.delete(keyOf(cardId, sessionId));
+  clearTurnStopped(cardId, sessionId);
+  clearSessionCleared(cardId, sessionId);
 }
 
 /** Read the turn state a Claude pane shows. */

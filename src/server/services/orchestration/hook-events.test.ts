@@ -1851,3 +1851,78 @@ for (const prompt of [
     assert.equal(hookViewOf(ref).turn, "running");
   });
 }
+
+void test("only a main session clear stops the turn until the next prompt", async () => {
+  const { idleAfterClear } =
+    await import("../../test-support/idle-after-clear.js");
+  const { sessionCleared, turnStopped, turnStateOf } =
+    await import("./session-turn.js");
+  const { cardId, sessionId } = await cardWithSession("clear-turn");
+  const pane = "⏺ Previous reply.\n".repeat(80) + idleAfterClear;
+  const state = () =>
+    store.getCard(cardId)?.sessions?.find((s) => s.id === sessionId)?.state;
+  await store.setSessionStateIfSession(cardId, sessionId, "working");
+  for (const body of [
+    { source: "startup" },
+    { source: "resume" },
+    { source: "clear", agent_id: "child" },
+  ]) {
+    await applyHookEvent(cardId, sessionId, {
+      hook_event_name: "SessionStart",
+      ...body,
+    });
+    assert.equal(turnStopped(cardId, sessionId), false);
+    assert.equal(sessionCleared(cardId, sessionId), false);
+    assert.equal(state(), "working");
+  }
+  await applyHookEvent(cardId, sessionId, {
+    hook_event_name: "SessionStart",
+    source: "clear",
+  });
+  assert.equal(turnStopped(cardId, sessionId), false);
+  assert.equal(sessionCleared(cardId, sessionId), true);
+  assert.equal(state(), "idle");
+  assert.equal(turnStateOf(cardId, sessionId, pane), "idle");
+  await applyHookEvent(cardId, sessionId, {
+    hook_event_name: "UserPromptSubmit",
+    prompt: "/model opus",
+  });
+  assert.equal(sessionCleared(cardId, sessionId), true);
+  await applyHookEvent(cardId, sessionId, {
+    hook_event_name: "UserPromptSubmit",
+    prompt: "Run the tests.",
+  });
+  assert.equal(turnStopped(cardId, sessionId), false);
+  assert.equal(sessionCleared(cardId, sessionId), false);
+});
+
+void test("a clear during exit keeps the session released", async () => {
+  const { withSessionExit } = await import("./floor-release.js");
+  const { cardId, sessionId } = await cardWithSession("clear-exit");
+  await store.setSessionStateIfSession(cardId, sessionId, "released");
+  await withSessionExit(sessionId, () =>
+    applyHookEvent(cardId, sessionId, {
+      hook_event_name: "SessionStart",
+      source: "clear",
+    }),
+  );
+  assert.equal(store.getCard(cardId)?.sessions?.[0].state, "released");
+});
+
+for (const state of ["needs_input", "permission_prompt"] as const) {
+  void test(`a clear preserves ${state} and leaves the stop mark unset`, async () => {
+    const { sessionCleared, turnStopped } = await import("./session-turn.js");
+    const { cardId, sessionId } = await cardWithSession(`clear-${state}`);
+    await store.setSessionStateIfSession(cardId, sessionId, state);
+    await applyHookEvent(cardId, sessionId, {
+      hook_event_name: "SessionStart",
+      source: "clear",
+    });
+    const current = store
+      .getCard(cardId)
+      ?.sessions?.find((s) => s.id === sessionId);
+    assert.equal(current?.state, state);
+    assert.equal(turnStopped(cardId, sessionId), false);
+    assert.equal(sessionCleared(cardId, sessionId), false);
+  });
+}
