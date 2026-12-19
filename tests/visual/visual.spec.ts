@@ -1,4 +1,5 @@
 import { permissionOptions } from "../../src/server/modules/providers/index.js";
+import { patchBoardRoute } from "./board-route.js";
 import { expect, test, type Page } from "@playwright/test";
 import type { SessionModelState } from "../../src/shared/session-model.js";
 import { settingsModelOptions } from "../../src/shared/session-model.js";
@@ -64,14 +65,10 @@ const doneSessionRoutes =
     );
     await page.route(
       (url) => url.pathname === "/api/board",
-      async (route) => {
-        const response = await route.fetch();
-        const body = (await response.json()) as {
-          cards: Record<string, unknown>[];
-        };
-        await route.fulfill({
-          response,
-          json: {
+      (route) =>
+        patchBoardRoute(
+          route,
+          (body: { cards: Record<string, unknown>[] }) => ({
             ...body,
             cards: body.cards.map((c) =>
               c.id === DONE_CARD_ID
@@ -90,9 +87,8 @@ const doneSessionRoutes =
                   }
                 : c,
             ),
-          },
-        });
-      },
+          }),
+        ),
     );
   };
 
@@ -165,23 +161,15 @@ async function chatRequestRoutes(page: Page, requests: object[]) {
   );
   await page.route(
     (url) => url.pathname === "/api/board",
-    async (route) => {
-      const response = await route.fetch();
-      const body = (await response.json()) as {
-        cards: Record<string, unknown>[];
-      };
-      await route.fulfill({
-        response,
-        json: {
-          ...body,
-          cards: body.cards.map((c) =>
-            c.id === CHAT_CARD_ID
-              ? { ...c, sessionRuntime: "stream", state: "working" }
-              : c,
-          ),
-        },
-      });
-    },
+    (route) =>
+      patchBoardRoute(route, (body: { cards: Record<string, unknown>[] }) => ({
+        ...body,
+        cards: body.cards.map((c) =>
+          c.id === CHAT_CARD_ID
+            ? { ...c, sessionRuntime: "stream", state: "working" }
+            : c,
+        ),
+      })),
   );
   await page.route(
     (url) => url.pathname === `/api/sessions/${CHAT_CARD_ID}/stream`,
@@ -219,29 +207,21 @@ async function terminalChatRoutes(page: Page, extra: object = {}) {
   );
   await page.route(
     (url) => url.pathname === "/api/board",
-    async (route) => {
-      const response = await route.fetch();
-      const body = (await response.json()) as {
-        cards: Record<string, unknown>[];
-      };
-      await route.fulfill({
-        response,
-        json: {
-          ...body,
-          cards: body.cards.map((c) =>
-            c.id === CHAT_CARD_ID
-              ? {
-                  ...c,
-                  tmuxSession: "dsp-VIS-102",
-                  sessionLost: false,
-                  state: "idle",
-                  ...extra,
-                }
-              : c,
-          ),
-        },
-      });
-    },
+    (route) =>
+      patchBoardRoute(route, (body: { cards: Record<string, unknown>[] }) => ({
+        ...body,
+        cards: body.cards.map((c) =>
+          c.id === CHAT_CARD_ID
+            ? {
+                ...c,
+                tmuxSession: "dsp-VIS-102",
+                sessionLost: false,
+                state: "idle",
+                ...extra,
+              }
+            : c,
+        ),
+      })),
   );
   await page.route(
     (url) => url.pathname === `/api/sessions/${CHAT_CARD_ID}/model`,

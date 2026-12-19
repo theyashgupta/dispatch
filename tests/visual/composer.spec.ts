@@ -1,4 +1,5 @@
 import { permissionOptions } from "../../src/server/modules/providers/index.js";
+import { patchBoardRoute } from "./board-route.js";
 import { expect, test, type Page } from "@playwright/test";
 import type { SessionModelState } from "../../src/shared/session-model.js";
 import type { TranscriptPage } from "../../src/shared/transcript-events.js";
@@ -60,23 +61,15 @@ const boot = async (
   );
   await page.route(
     (u) => u.pathname === "/api/board",
-    async (route) => {
-      const response = await route.fetch();
-      const body = (await response.json()) as {
-        cards: { id: string }[];
-      };
-      await route.fulfill({
-        response,
-        json: {
-          ...body,
-          cards: body.cards.map((card) =>
-            card.id === cardId
-              ? { ...card, sessionRuntime: "stream", state: "idle", ...extra }
-              : card,
-          ),
-        },
-      });
-    },
+    (route) =>
+      patchBoardRoute(route, (body: { cards: { id: string }[] }) => ({
+        ...body,
+        cards: body.cards.map((card) =>
+          card.id === cardId
+            ? { ...card, sessionRuntime: "stream", state: "idle", ...extra }
+            : card,
+        ),
+      })),
   );
   await page.route(
     (u) => u.pathname === `/api/sessions/${cardId}/transcript`,

@@ -1,4 +1,5 @@
 import { expect, type Page } from "@playwright/test";
+import { patchBoardRoute } from "./board-route.js";
 import type {
   BoardSnapshot,
   Item,
@@ -505,17 +506,12 @@ export const stubPullRequests = async (
     (url) => url.pathname === "/api/board",
     async (route) => {
       if (route.request().method() !== "GET") return route.fallback();
-      const response = await route.fetch();
-      const snapshot = (await response.json()) as BoardSnapshot;
-      await route.fulfill({
-        response,
-        json: {
-          ...snapshot,
-          enabledSources: ["github"],
-          syncWarning: null,
-          items,
-        },
-      });
+      return patchBoardRoute(route, (snapshot: BoardSnapshot) => ({
+        ...snapshot,
+        enabledSources: ["github"],
+        syncWarning: null,
+        items,
+      }));
     },
   );
   await page.route("https://avatars.githubusercontent.com/**", (route) =>
