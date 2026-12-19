@@ -1,3 +1,5 @@
+import { sessionAgentLabel } from "../../../../shared/server-version.js";
+import { DEFAULT_AGENT_LABEL } from "../../../../shared/stream-session.js";
 import type { ReactNode } from "react";
 import type { ReviewRun } from "../../../../shared/pr-review.js";
 import { ErrorAlert } from "@/components/ErrorAlert";
@@ -13,6 +15,7 @@ import { PrReviewStage } from "./PrReviewStage";
 import { PrSeverity } from "./PrSeverity";
 
 interface PrReviewRunningProps {
+  agentLabel?: string;
   run: ReviewRun;
   context: ReactNode;
   costLine: string;
@@ -29,6 +32,7 @@ interface PrReviewRunningProps {
 }
 
 export function PrReviewRunning({
+  agentLabel,
   run,
   context,
   costLine,
@@ -43,12 +47,13 @@ export function PrReviewRunning({
   onRunAgain,
   onSkip,
 }: PrReviewRunningProps) {
+  const label = sessionAgentLabel(agentLabel, DEFAULT_AGENT_LABEL);
   const capped = run.status === "capped" && live && !locked;
   const waiting = run.status === "waiting" && live && !locked;
   return (
     <>
       <PrReviewStage
-        title={runningTitle(run)}
+        title={runningTitle(run, label)}
         costLine={`${costLine} · ${run.playbook}`}
         findings={run.findings}
         countText={`Findings · ${run.findings.length} so far`}
@@ -86,7 +91,7 @@ export function PrReviewRunning({
         {waiting && (
           <p className="m-0 text-sm text-muted-foreground">
             {run.error
-              ? "Claude stopped before the review finished. Run the review again to continue."
+              ? `${label} stopped before the review finished. Run the review again to continue.`
               : "The review stopped before it finished. Answer in the chat to continue, or run the review again."}
           </p>
         )}

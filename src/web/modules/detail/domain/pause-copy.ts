@@ -1,3 +1,5 @@
+import { sessionAgentLabel } from "../../../../shared/server-version.js";
+import { DEFAULT_AGENT_LABEL } from "../../../../shared/stream-session.js";
 import {
   hasRunningSession,
   isLoopCard,
@@ -5,6 +7,20 @@ import {
 import type { ActionRefusal } from "../../../../shared/memory-refusal.js";
 import { FROZEN_RELAUNCH_MINUTES } from "../../../../shared/orchestrator-limits.js";
 import type { Card } from "../../../../shared/types.js";
+
+export function cardAgentLabel(card: Card): string {
+  const session =
+    card.sessions?.find((s) => s.id === card.activeSessionId) ??
+    card.sessionSummaries?.find((s) => s.active);
+  return sessionAgentLabel(session?.agentLabel, DEFAULT_AGENT_LABEL);
+}
+
+export function pauseTitle(
+  card: Card,
+  agentLabel = cardAgentLabel(card),
+): string {
+  return `Stop ${agentLabel} and its commands until you resume the loop`;
+}
 
 const NETWORK_COPY = "Couldn't reach the server. Try again.";
 
@@ -37,7 +53,10 @@ export function pausedNote(card: Card): string | null {
 }
 
 /** The status note for a frozen card with its start time, or null when the card is not frozen. */
-export function frozenNote(card: Card): string | null {
+export function frozenNote(
+  card: Card,
+  agentLabel = cardAgentLabel(card),
+): string | null {
   if (card.state !== "frozen" || card.stateSince === undefined) return null;
   const since = new Date(card.stateSince);
   if (Number.isNaN(since.getTime())) return null;
@@ -45,7 +64,7 @@ export function frozenNote(card: Card): string | null {
     hour: "numeric",
     minute: "2-digit",
   });
-  return `Frozen after an idle compaction since ${time}. Dispatch relaunches Claude with resume ${FROZEN_RELAUNCH_MINUTES} minutes after that.`;
+  return `Frozen after an idle compaction since ${time}. Dispatch relaunches ${agentLabel} with resume ${FROZEN_RELAUNCH_MINUTES} minutes after that.`;
 }
 
 /** Which header button the detail panel shows: Resume for a paused card, Pause for a live loop card, else none. */
@@ -60,9 +79,14 @@ export function startAnotherBlockedTitle(card: Card): string | null {
 }
 
 /** Why Run Claude is blocked: a paused loop first, else a session that is working. */
-export function runClaudeBlockedTitle(card: Card): string | null {
+export function runClaudeBlockedTitle(
+  card: Card,
+  agentLabel = cardAgentLabel(card),
+): string | null {
   return (
     startAnotherBlockedTitle(card) ??
-    (card.state === "working" ? "Claude is working in this session" : null)
+    (card.state === "working"
+      ? `${agentLabel} is working in this session`
+      : null)
   );
 }

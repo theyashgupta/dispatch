@@ -283,11 +283,24 @@ void test("a question keeps its header and the option descriptions", () => {
     {
       question: "Which db?",
       options: ["pg", "sqlite"],
+      id: "0",
+      allowOther: true,
+      choices: [
+        { label: "pg", description: "Postgres, the shared server" },
+        { label: "sqlite" },
+      ],
       multiSelect: true,
       header: "Database",
       descriptions: ["Postgres, the shared server", ""],
     },
-    { question: "Bare?", options: ["yes", "no"], multiSelect: false },
+    {
+      question: "Bare?",
+      options: ["yes", "no"],
+      id: "1",
+      allowOther: true,
+      choices: [{ label: "yes" }, { label: "no" }],
+      multiSelect: false,
+    },
   ]);
 });
 
@@ -309,6 +322,9 @@ void test("a question answers by question text and drops unknown keys", () => {
     {
       question: "Which colour?",
       options: ["red", "blue"],
+      id: "0",
+      allowOther: true,
+      choices: [{ label: "red" }, { label: "blue" }],
       multiSelect: false,
       header: "Colour",
     },

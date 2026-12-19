@@ -21,3 +21,8 @@ test("only older processes need the first missing feature", () => {
   }
   assert.equal(restartFeature("4.18.0", "tmux"), null);
 });
+
+test("A caller can select the label for a session with no name", () => {
+  assert.equal(sessionAgentLabel("  ", "Claude"), "Claude");
+  assert.equal(sessionAgentLabel(" Helper ", "Claude"), "Helper");
+});

@@ -357,6 +357,12 @@ void test("AskUserQuestion maps to a question detail with option labels", () => 
       {
         question: "Which database should we use?",
         options: ["Postgres", "SQLite"],
+        id: "0",
+        allowOther: true,
+        choices: [
+          { label: "Postgres", description: "Relational" },
+          { label: "SQLite", description: "File" },
+        ],
         multiSelect: false,
       },
     ],

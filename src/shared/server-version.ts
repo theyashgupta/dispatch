@@ -5,8 +5,11 @@ export const PROCESS_FEATURES = [
 ];
 
 /** Use the launch label saved on the session, including a fallback for legacy records. */
-export function sessionAgentLabel(label: string | undefined): string {
-  return label?.trim() || "Agent";
+export function sessionAgentLabel(
+  label: string | undefined,
+  fallback = "Agent",
+): string {
+  return label?.trim() || fallback;
 }
 
 /** Compare release numbers by major, minor and patch in numeric order. */

@@ -277,6 +277,7 @@ export function redactCard(card: Card): Card {
     return {
       id: s.id,
       ordinal: i + 1,
+      ...(s.agentLabel !== undefined && { agentLabel: s.agentLabel }),
       lost: !sessionAlive(s),
       active: s.id === card.activeSessionId,
       createdAt: s.createdAt,

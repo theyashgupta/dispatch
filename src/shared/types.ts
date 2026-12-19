@@ -708,6 +708,7 @@ export interface ClaudeSession {
  * @see docs/ARCHITECTURE.md#session-projection-chokepoint
  */
 export interface SessionSummary {
+  agentLabel?: string;
   /** Mirrors `Session.id`. */
   id: string;
   /** 1-indexed position among the card's sessions, sorted by `Session.createdAt` ascending. */

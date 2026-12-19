@@ -86,6 +86,7 @@ import {
 } from "@/modules/detail/components/PanelFrame";
 import {
   frozenNote,
+  pauseTitle,
   pauseAction,
   pauseFailureCopy,
   pausedNote,
@@ -646,7 +647,7 @@ export function DetailPanelContainer() {
         disabled={pausePending}
         onClick={() => runPauseChange(pause.mutateAsync({ id: c.id }))}
         aria-label={narrowPanel ? "Pause" : undefined}
-        title="Stop Claude and its commands until you resume the loop"
+        title={pauseTitle(c)}
       >
         <Pause aria-hidden="true" />
         {!narrowPanel && "Pause"}

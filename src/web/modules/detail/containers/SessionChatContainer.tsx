@@ -2,6 +2,7 @@ import { useSessionRestart } from "./use-session-restart.js";
 import { RestartNotice } from "@/modules/detail/components/RestartNotice";
 import { useState, type ReactNode } from "react";
 import { parkedSessionNotice } from "../domain/session-flow";
+import { cardAgentLabel } from "../domain/pause-copy.js";
 import { activeSessionView } from "../../../../shared/active-session.js";
 import { hasLiveSession } from "../../../../shared/stream-session.js";
 import type { Card as CardModel } from "../../../../shared/types.js";
@@ -123,6 +124,7 @@ export function SessionChatContainer({
 
   return (
     <SessionChat
+      agentLabel={cardAgentLabel(card)}
       {...chat}
       composer={
         chat.composer.enabled

@@ -1288,3 +1288,13 @@ void test("a parked missing conversation leaves no fallback across reload", asyn
   await store.setStatusReason(id, "Resuming the session", null);
   assert.equal(store.getCard(id)?.statusReason, "Newer");
 });
+
+void test("The session summary carries the agent label", () => {
+  const wire = redactCard(
+    card(
+      [{ id: "s", createdAt: "", updatedAt: "", agentLabel: "Helper" }],
+      "s",
+    ),
+  );
+  assert.equal(wire.sessionSummaries?.[0]?.agentLabel, "Helper");
+});

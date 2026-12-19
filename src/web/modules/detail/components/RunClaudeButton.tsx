@@ -1,7 +1,10 @@
 import { Play } from "lucide-react";
 import type { Card as CardModel } from "../../../../shared/types.js";
 import { Button } from "@/components/ui/button";
-import { runClaudeBlockedTitle } from "@/modules/detail/domain/pause-copy";
+import {
+  cardAgentLabel,
+  runClaudeBlockedTitle,
+} from "@/modules/detail/domain/pause-copy";
 
 interface RunClaudeButtonProps {
   card: CardModel;
@@ -14,7 +17,9 @@ export function RunClaudeButton({
   onRunClaude,
   iconOnly = false,
 }: RunClaudeButtonProps) {
-  const blocked = runClaudeBlockedTitle(card);
+  const agentLabel = cardAgentLabel(card);
+  const label = `Run ${agentLabel}`;
+  const blocked = runClaudeBlockedTitle(card, agentLabel);
   return (
     <span title={blocked ?? undefined} className="flex">
       <Button
@@ -22,17 +27,13 @@ export function RunClaudeButton({
         size={iconOnly ? "icon-sm" : "sm"}
         disabled={blocked !== null}
         aria-label={
-          blocked
-            ? `Run Claude. ${blocked}`
-            : iconOnly
-              ? "Run Claude"
-              : undefined
+          blocked ? `${label}. ${blocked}` : iconOnly ? label : undefined
         }
-        title={iconOnly && !blocked ? "Run Claude" : undefined}
+        title={iconOnly && !blocked ? label : undefined}
         onClick={() => onRunClaude(card.id)}
       >
         <Play aria-hidden="true" />
-        {!iconOnly && "Run Claude"}
+        {!iconOnly && label}
       </Button>
     </span>
   );

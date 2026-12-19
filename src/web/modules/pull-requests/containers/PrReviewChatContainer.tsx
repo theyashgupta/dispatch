@@ -90,6 +90,7 @@ export function PrReviewChatContainer({
 
   return (
     <SessionChat
+      agentLabel={session.agentLabel}
       {...chat}
       notes={
         cappedAt === run.capUsd && live ? (
