@@ -299,3 +299,51 @@ void test("a proposed account can exclude a model without changing the stored ch
   assert.equal(modelUnavailable("limited", "custom"), true);
   assert.equal(modelUnavailable("unknown", "custom"), false);
 });
+
+void test("a terminal resume fills missing choices from the last launch", async () => {
+  const { terminalLaunchModel } = await import("./session-model.js");
+  const launchModel = { model: "claude-sonnet-5-5", effort: "medium" };
+  const session = terminal({ launchModel }).sessions![0];
+  assert.deepEqual(terminalLaunchModel(session), launchModel);
+  session.modelChoice = { effort: "high" };
+  assert.deepEqual(terminalLaunchModel(session), {
+    ...launchModel,
+    effort: "high",
+  });
+  session.modelChoice = { model: "claude-opus-5-5" };
+  assert.deepEqual(terminalLaunchModel(session), {
+    model: "claude-opus-5-5",
+    effort: "medium",
+  });
+});
+
+void test("a padded pane uses only the session account's exact model label", async () => {
+  const { rememberTerminalModel } = await import("./session-model.js");
+  lists.set("account-pane", CLI);
+  const c = terminal({ claudeAccountId: "account-pane" });
+  const session = c.sessions![0];
+  const before = launched.length;
+  const pane = (label: string) =>
+    "❯ \n  " + label + " · low  │  ░░░░░░░░░░  warming up" + "\n".repeat(12);
+  await rememberTerminalModel(c.id, session, pane("Opus 5.5"));
+  assert.equal(launched.length, before);
+  await rememberTerminalModel(c.id, session, pane("Haiku 5.5"));
+  assert.deepEqual(launched.slice(before), [
+    { model: "claude-haiku-5-5", effort: "low" },
+  ]);
+});
+
+void test("a model without a visible effort updates only the stale composer model", async () => {
+  const { rememberTerminalModel } = await import("./session-model.js");
+  const c = terminal({
+    launchModel: { model: "claude-opus-5-5", effort: "medium" },
+    modelChoice: { model: "claude-sonnet-5-5", effort: "high" },
+  });
+  const before = persisted.length;
+  await rememberTerminalModel(
+    c.id,
+    c.sessions![0],
+    "❯ \n  Opus 5.5  │  ░░░░░░░░░░  warming up",
+  );
+  assert.deepEqual(persisted.slice(before), [{ model: "claude-opus-5-5" }]);
+});

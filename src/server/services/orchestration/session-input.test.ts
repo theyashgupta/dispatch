@@ -615,3 +615,20 @@ void test("a failed read of the card sends no key", async (t) => {
   assert.equal(outcome.result, "unconfirmed");
   assert.doesNotMatch(keyLog(), /send-keys/);
 });
+
+void test("a terminal draft explains how to send again and gets no key", async (t) => {
+  t.after(() => fake.reset());
+  fake.reset({ pane: "──────\n❯ abc\n──────\n  ⏵⏵ bypass permissions on" });
+  t.mock.method(
+    sessionTools,
+    "send",
+    (card: Card, session: Session, text: string, kind: string) =>
+      realSend(card, session, text, kind, { ...fastSend, readyMs: 0 }),
+  );
+  await assert.rejects(userSendInput(cardWith({}), "yes"), {
+    status: 409,
+    code: "session-state-refused",
+    details: { reason: "Send or clear the draft in the terminal first." },
+  });
+  assert.doesNotMatch(keyLog(), /send-keys/);
+});

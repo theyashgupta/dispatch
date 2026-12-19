@@ -709,3 +709,42 @@ void test("a fresh session start types no /clear while a permission is held", as
   assert.match(calls, /capture-pane/);
   assert.doesNotMatch(calls, /send-keys/);
 });
+
+void test("a clear retry waits for the first stale box after C-u to clear", async (t) => {
+  const isolated = isolateEnv();
+  t.after(() => isolated.cleanup());
+  const fake = installFakeTmux(isolated);
+  const empty = "❯ \n? for shortcuts\n";
+  const typed = "❯ /clear\n──────\n? for shortcuts\n";
+  fake.reset({
+    pane: empty,
+    "polling.retry": "",
+    "poll.retry.1": empty,
+    "poll.retry.2": typed,
+    "poll.retry.3": typed,
+    "poll.retry.4": typed,
+    "poll.retry.5": empty,
+  });
+  const { id } = await store.createLocalCard(SBX, "handoff-retry", "");
+  await store.completeStart(id, undefined, {
+    workspacePath: isolated.root,
+    tmuxSession: "retry",
+    branch: "retry",
+  });
+  const transcript = path.join(isolated.root, "conversation.jsonl");
+  fs.writeFileSync(transcript, "");
+  const sessionId = store.getCard(id)!.activeSessionId!;
+  await store.setTranscriptPath(id, sessionId, transcript);
+  await store.setLoopProgress(id, LOOP_PROGRESS);
+  const card = store.getCard(id)!;
+  const session = card.sessions!.find((s) => s.id === sessionId)!;
+  await runFreshSession(card, session, {
+    ...SHORT_TIMING,
+    readyMs: 500,
+    pollMs: 10,
+    clearMs: 0,
+  });
+  const calls = fs.readFileSync(path.join(fake.state, "calls.log"), "utf8");
+  assert.equal(calls.match(/\/clear$/gm)?.length, 2, calls);
+  assert.equal(calls.match(/Enter$/gm)?.length, 2, calls);
+});
