@@ -42,39 +42,41 @@ async function expectReadableFindings(detail: Locator) {
   await expect(messages).toHaveCount(RUNNING.runs[0].findings.length);
   for (const message of await messages.all()) {
     await expect(message).toBeVisible();
-    const readable = await message.evaluate((element) => {
-      const text = element.firstChild;
-      if (!(text instanceof Text) || text.length < 20) return false;
-      const prefix = document.createRange();
-      prefix.setStart(text, 0);
-      prefix.setEnd(text, 20);
-      const box = element.getBoundingClientRect();
-      const lineHeight = parseFloat(getComputedStyle(element).lineHeight);
-      return (
-        box.height > lineHeight &&
-        box.height <= 3 * lineHeight &&
-        Array.from(prefix.getClientRects()).every(
-          (rect) => rect.right <= box.right && rect.bottom <= box.bottom,
-        )
-      );
-    });
-    expect(readable, (await message.textContent()) ?? "").toBe(true);
+    const firstLine =
+      (await message.getAttribute("title"))?.split("\n")[0] ?? "";
+    expect(firstLine.length).toBeGreaterThanOrEqual(20);
+    await expect(message).toHaveText(firstLine);
+    expect(
+      await message.evaluate(
+        (element) =>
+          element.scrollHeight <= element.clientHeight &&
+          element.scrollWidth <= element.clientWidth,
+      ),
+    ).toBe(true);
   }
 }
 
 async function expectLampAligned(chat: Locator, width: number) {
   const composer = chat.locator("textarea[data-composer]").locator("..");
-  const attach = composer.getByRole("button", { name: "Attach files" });
+  const model = composer.getByRole("button", { name: /^Model:/ });
   const dot = composer.getByTestId("session-lamp").locator("span.rounded-full");
   await expect(dot).toBeVisible();
-  const button = await attach.boundingBox();
+  await expect(model).toBeVisible();
+  const button = await model.boundingBox();
   const lamp = await dot.boundingBox();
   if (!button || !lamp)
     throw new Error("The composer controls are not visible.");
-  console.log(`${width} px, attach top ${button.y} px, dot top ${lamp.y} px`);
+  console.log(`${width} px, model top ${button.y} px, dot top ${lamp.y} px`);
+  const center = lamp.y + lamp.height / 2;
+  expect(center).toBeGreaterThanOrEqual(button.y);
+  expect(center).toBeLessThanOrEqual(button.y + button.height);
+  const label = model.locator("span.truncate");
+  await expect(label).toBeVisible();
   expect(
-    Math.abs(button.y + button.height / 2 - (lamp.y + lamp.height / 2)),
-  ).toBeLessThanOrEqual(4);
+    await label.evaluate(
+      (element) => element.scrollWidth <= element.clientWidth,
+    ),
+  ).toBe(true);
 }
 
 async function expectChatControls(chat: Locator) {

@@ -72,3 +72,22 @@ test("a parked draft stays in an enabled composer under the session notice", () 
     assert.doesNotMatch(out, /<textarea[^>]*\sdisabled(?:=|\s|>)/);
   }
 });
+
+test("The model and status share one row when the composer wraps", () => {
+  const out = render("", {
+    model: {
+      providers: [],
+      selection: { providerId: "claude", modelId: "Default model" },
+      disabledReason: null,
+      pending: false,
+      note: null,
+      onOpen: () => undefined,
+      onPick: () => undefined,
+    },
+    status: { label: "Working", tone: "neutral" },
+  });
+  assert.match(
+    out,
+    /<div class="flex [^"]*items-center[^"]*"><button[^>]*aria-label="Model:[^"]*Default model"[^>]*>.*?<\/button><span[^>]*><span data-testid="session-lamp"/,
+  );
+});

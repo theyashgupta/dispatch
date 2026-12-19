@@ -125,7 +125,7 @@ export function PrReviewRunning({
                 </span>
                 <span
                   title={finding.comment}
-                  className="min-w-0 text-muted-foreground @max-sm:line-clamp-3 @max-sm:wrap-anywhere @sm:flex-1 @sm:truncate"
+                  className="min-w-0 text-muted-foreground @max-sm:wrap-anywhere @sm:flex-1 @sm:truncate"
                 >
                   {finding.comment.split("\n")[0]}
                 </span>

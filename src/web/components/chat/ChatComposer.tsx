@@ -333,12 +333,7 @@ export function ChatComposer({
   const terminalOnly = notes.some((n) => n.text === TERMINAL_ONLY_REASON);
 
   return (
-    <div
-      className={cn(
-        "relative flex flex-col gap-(--space-sm)",
-        account !== null && status !== null && "@container/with-account",
-      )}
-    >
+    <div className="relative flex flex-col gap-(--space-sm)">
       {menuOpen && (
         <CommandMenu
           id={menuId}
@@ -511,7 +506,10 @@ export function ChatComposer({
           <div
             className={cn(
               "flex min-w-0 flex-1 items-center gap-(--space-xs)",
-              (controls !== null || account !== null) && "flex-wrap",
+              (controls !== null ||
+                account !== null ||
+                (model !== null && status !== null)) &&
+                "flex-wrap",
             )}
           >
             <ComposerAttachButton
@@ -520,15 +518,19 @@ export function ChatComposer({
             />
             {controls}
             {account !== null && <ComposerAccountControl account={account} />}
-            {model !== null && <ComposerModelControl model={model} />}
-            {status !== null && (
-              <span className="flex min-w-0 overflow-hidden px-(--space-xs) @max-sm/chat:[&>*>span:last-child]:sr-only">
-                <SessionLamp
-                  label={status.label}
-                  tone={status.tone}
-                  pulse={status.tone === "neutral"}
-                />
-              </span>
+            {(model !== null || status !== null) && (
+              <div className="flex max-w-full items-center gap-(--space-xs)">
+                {model !== null && <ComposerModelControl model={model} />}
+                {status !== null && (
+                  <span className="flex min-w-0 overflow-hidden px-(--space-xs) @max-sm/chat:[&>*>span:last-child]:sr-only">
+                    <SessionLamp
+                      label={status.label}
+                      tone={status.tone}
+                      pulse={status.tone === "neutral"}
+                    />
+                  </span>
+                )}
+              </div>
             )}
             {hint !== null && (
               <span

@@ -229,7 +229,7 @@ export function ComposerModelControl({ model }: { model: ComposerModel }) {
         <Button
           variant="ghost"
           size="sm"
-          className="max-w-48 min-w-0 gap-1.5 text-xs data-[state=open]:bg-accent sm:max-w-56 @max-sm/chat:flex-1"
+          className="max-w-48 min-w-0 gap-1.5 text-xs data-[state=open]:bg-accent sm:max-w-56"
           disabled={locked}
           aria-label={`Model: ${summary.provider?.label ?? ""} ${summary.model}${summary.option === null ? "" : `, effort ${summary.option}`}`}
           title={model.disabledReason ?? NEXT_TURN_NOTE}
@@ -245,9 +245,7 @@ export function ComposerModelControl({ model }: { model: ComposerModel }) {
             {summary.model}
           </span>
           {summary.option !== null && (
-            <span className="shrink-0 @max-sm/with-account:hidden">
-              {summary.option}
-            </span>
+            <span className="shrink-0">{summary.option}</span>
           )}
           <ChevronDown aria-hidden="true" />
         </Button>
