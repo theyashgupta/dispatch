@@ -1402,3 +1402,43 @@ void test("a stop after /clear skips the three idle samples only for a quiet pan
     assert.equal(sample.busy, true, sign);
   }
 });
+
+function grownTranscript(): DetectInput {
+  return input({
+    now: MINUTE,
+    pane: idleAfterClear,
+    memory: { ...initialMemory(), transcriptSize: 100, lastGrowthAt: 0 },
+    transcript: { size: 120, lastAssistantText: null },
+  });
+}
+
+void test("transcript growth after /clear leaves a stopped session idle on the first sample", () => {
+  const sample = detectState({ ...grownTranscript(), stopped: true });
+  assert.equal(sample.state, "idle");
+  assert.equal(sample.busy, undefined);
+  assert.equal(sample.memory.lastGrowthAt, MINUTE);
+});
+
+void test("transcript growth without a stop indicates work", () => {
+  const sample = detectState(grownTranscript());
+  assert.equal(sample.state, "working");
+  assert.equal(sample.busy, true);
+  assert.equal(sample.evidence, "transcript: grew since the last sample");
+});
+
+void test("transcript growth with a busy pane indicates work even after a stop", () => {
+  for (const sign of [
+    "✻ Manifesting…",
+    "esc to interrupt",
+    "⎿ Running…",
+    "✻ Waiting for 1 background agents",
+  ]) {
+    const sample = detectState({
+      ...grownTranscript(),
+      stopped: true,
+      pane: idleAfterClear + "\n" + sign,
+    });
+    assert.equal(sample.state, "working", sign);
+    assert.equal(sample.busy, true, sign);
+  }
+});
