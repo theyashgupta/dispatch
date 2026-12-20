@@ -74,7 +74,9 @@ function mustFree(check) {
 /**
  * Take a slot by hard-linking a private file that already holds the pid onto the slot path.
  *
- * @remarks The link fails with EEXIST when the slot exists and never replaces it, and the file already has its content when it appears.
+ * @remarks The link fails with EEXIST when the slot exists and never replaces it, and the file
+ * already has its content when it appears. Callers try it only for a free slot or after a
+ * reclaim, so a held slot costs no temp file.
  */
 function tryTake(slotPath) {
   const tmp = join(lockDir, `.tmp-${process.pid}-${randomUUID()}`);
@@ -298,7 +300,9 @@ function readQueue(owners, now = Date.now()) {
 /**
  * Write the slot holders and the queue to `check-queue.json`.
  *
- * @remarks A second pass writes again when the state changed during the first, which narrows the race where an older snapshot replaces a newer one.
+ * @remarks It is a snapshot, so a pid in it can be gone. A second pass writes again when the
+ * state changed during the first, which narrows the race where an older snapshot replaces a newer
+ * one. A failed write never fails the gate.
  */
 function writeStatus() {
   try {
@@ -376,7 +380,8 @@ function waitLine() {
 /**
  * Send a signal to the child's whole process group.
  *
- * @remarks The child leads its own group, so grandchildren of an npm or sh payload receive the signal too.
+ * @remarks The child leads its own group, so grandchildren of an npm or sh payload receive the
+ * signal too. An error means the group is already gone.
  */
 function forward(signal) {
   try {

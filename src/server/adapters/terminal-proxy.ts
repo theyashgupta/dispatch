@@ -112,7 +112,12 @@ export function terminalProxyUpgrade(
   upgradeForward(req, socket, head, port);
 }
 
-/** `decodeURIComponent` throws on a malformed percent-encoding. */
+/**
+ * `decodeURIComponent` throws on a malformed percent-encoding.
+ *
+ * @remarks Treat that the same as "no id" (resolves to a 404) rather than crashing the
+ * raw-upgrade handler on untrusted input.
+ */
 function decodeSegment(raw: string | undefined): string | null {
   if (raw == null) return null;
   try {

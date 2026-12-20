@@ -24,7 +24,8 @@ function detectSwiftc() {
 /**
  * Return whether the build must exit 1 because the helper binary is missing.
  *
- * @remarks A release cannot ship a package without the helper while a plain build on Linux still passes.
+ * @remarks The `prepublishOnly` script makes a missing binary fatal, so a release cannot ship a
+ * package without the helper while a plain build on Linux still passes.
  */
 export function mustFail(required, binaryExists) {
   return required && !binaryExists;

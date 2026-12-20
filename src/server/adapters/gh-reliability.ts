@@ -111,7 +111,7 @@ async function tripBreakerIfRateLimited(): Promise<void> {
 }
 
 /**
- * The two "do not ask" gates.
+ * The two "do not ask" gates, in order: a live negative-cache entry for this repo, then a standing breaker pause.
  *
  * @remarks Both gates must be re-tested AFTER the semaphore hands out a slot, not only before
  * queueing for one.
@@ -165,8 +165,9 @@ export async function probePrsForBranch(
 /**
  * Evict every negative-cache entry not in `liveRepoPaths`.
  *
- * @remarks T-98-04: prune each tick. A deleted or renamed repo would otherwise leave a permanent entry behind, since
- * nothing else in this module ever visits a path that stopped being probed.
+ * @remarks T-98-04: prune each tick. This cache is keyed by repo path rather than session id. A
+ * deleted or renamed repo would otherwise leave a permanent entry behind, since nothing else in
+ * this module ever visits a path that stopped being probed.
  */
 export function pruneGhReliability(liveRepoPaths: Set<string>): void {
   for (const path of negativeCache.keys()) {

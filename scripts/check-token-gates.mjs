@@ -63,7 +63,8 @@ function motionHits(text) {
 /**
  * Classify one whitespace-separated class token, or return null when it is clean.
  *
- * @remarks A `:` inside brackets or parentheses does not split.
+ * @remarks Only the last variant-free segment is judged, and a `:` inside brackets or parentheses
+ * does not split, so `[x:0px]` stays one utility.
  */
 function classifyClass(token) {
   const stripped = token.replace(/^!/, "").replace(/!$/, "");

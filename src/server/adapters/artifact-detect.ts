@@ -222,11 +222,7 @@ async function runArtifactDetection(): Promise<void> {
   }
 }
 
-/**
- * Start the unconditional artifact-detection loop.
- *
- * @remarks Runs regardless of Linear configuration or health.
- */
+/** Start the unconditional artifact-detection loop. See docs/adr/adapter-timers.md. */
 export function startArtifactDetectionLoop(): void {
   async function tick(): Promise<void> {
     try {

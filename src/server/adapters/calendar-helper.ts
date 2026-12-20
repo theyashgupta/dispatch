@@ -64,7 +64,8 @@ export function parseHelperAnswer(stdout: string): {
 /**
  * The read error code for an answer that is not full access.
  *
- * @remarks Status 3 here means the answer carried an error of its own, so it is `failed`.
+ * @remarks A missing or invalid status is `unknown`. Status 3 here means the answer carried an
+ * error of its own, so it is `failed`.
  */
 export function statusErrorCode(status: number | null): CalendarErrorCode {
   const permission = permissionFromStatus(status);
@@ -135,10 +136,10 @@ async function waitForAnswer(
 /**
  * Run one helper command through Launch Services and return its answer.
  *
- * @remarks `open` makes the helper its own responsible process, which is what gives the
- * Calendar permission its own entry. After `open` exits 0 the answer gets 2 s more. A failed
- * `open` whose stderr says "Unable to block" means the helper had already exited, so its answer
- * file is whole and is read at once.
+ * @remarks `open` makes the helper its own responsible process, which is what gives the Calendar
+ * permission its own entry. After `open` exits 0 the answer gets 2 s more. A failed `open` whose
+ * stderr says "Unable to block" means the helper had already exited, so its answer file is whole
+ * and is read at once, and any other failure fails at once.
  */
 async function runHelper(
   app: string,

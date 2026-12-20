@@ -25,7 +25,13 @@ Share the current scan with concurrent callers.
 Cache deterministic failures by repository path.
 Check the cache and the global rate limit again after a queue slot opens.
 Share concurrent rate checks and delay the next check after a negative result.
+Rate-limited `gh pr list` processes can exit milliseconds apart.
+The first caller clears `rateLimitCheckInFlight` when its check ends.
+Only overlapping calls share that check.
+Wait until `rateLimitRecheckAt` before checking again.
 Do not pause on a failed rate check.
+Ignore a parse failure, a non-finite `remaining` value or a call that throws.
+Limit the pause to `MAX_PAUSE_MS` regardless of the reported reset time.
 Never log the response body or standard error.
 Count actual failures per session.
 Increase the retry delay only when no repository answers and a probe fails.
@@ -58,6 +64,7 @@ Session summaries expose results for other sessions.
 Retained Done sessions consume no probes.
 A failure in one session cannot use another session's retries.
 A skip alone cannot trigger a delay or count as a failure.
+A failed rate check cannot block pull request probes.
 
 Code: `src/shared/types.ts` (`PrInfo`, `ProbeFailureCategory`, `ProbeUnknown.checkedAt`, `Card.prs`, `Card.prsUnknown`, `Session.prs`, `Session.prsUnknown`, `SessionSummary.prs`),
 `src/server/adapters/artifact-detect.ts` (`probedSessions`, `repoDisplayNames`, `detectCardArtifacts`, `runArtifactDetection`) and

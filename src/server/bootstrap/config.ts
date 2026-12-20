@@ -93,7 +93,9 @@ const CONFIG_TEMPLATE = {
 /**
  * Validate the `statusChannel` key.
  *
- * @remarks A hand-edited enum typo must fail loudly.
+ * @remarks Absent resolves to `"auto"`. A present value that is not exactly one of the three
+ * literals throws StartupError naming the field and the allowed values. A hand-edited enum typo
+ * must fail loudly.
  */
 function readStatusChannel(parsed: Record<string, unknown>): StatusChannel {
   const value = parsed.statusChannel;
@@ -114,7 +116,8 @@ function readUpdateMode(value: unknown): UpdateMode {
 /**
  * Read the `crossSessionInbound` key.
  *
- * @remarks An unknown value also resolves to the default, with one warning instead of a `StartupError`, so a typo never blocks boot.
+ * @remarks Absent resolves to the default, `accept`. An unknown value also resolves to the
+ * default, with one warning instead of a `StartupError`, so a typo never blocks boot.
  */
 function readCrossSessionInbound(
   parsed: Record<string, unknown>,
@@ -133,7 +136,8 @@ function readCrossSessionInbound(
 /**
  * Read the `usageThresholds` block.
  *
- * @remarks An invalid block prints one warning instead of a `StartupError`, so a hand edit never blocks boot.
+ * @remarks Absent or invalid resolves to `undefined`, so the defaults apply at read time. An
+ * invalid block prints one warning instead of a `StartupError`, so a hand edit never blocks boot.
  */
 function readUsageThresholds(
   parsed: Record<string, unknown>,
@@ -194,7 +198,8 @@ function readTerminal(parsed: Record<string, unknown>): TerminalAppearance {
 /**
  * Read the `claudeArgs` preference.
  *
- * @remarks Any string is a valid argv source once tokenized.
+ * @remarks Any string is a valid argv source once tokenized, so a present string is always
+ * honored as-is, including an explicit `""` (no extra arguments).
  */
 function readClaudeArgs(parsed: Record<string, unknown>): string {
   return typeof parsed.claudeArgs === "string"
@@ -205,7 +210,8 @@ function readClaudeArgs(parsed: Record<string, unknown>): string {
 /**
  * Read the `activeClaudeAccountId` pointer.
  *
- * @remarks Membership in the registry is checked at launch, not at boot.
+ * @remarks A non-empty string is carried through verbatim, since membership in the registry is
+ * checked at launch, not at boot. Anything else resolves to absent (the home login).
  */
 function readActiveClaudeAccountId(
   parsed: Record<string, unknown>,
@@ -280,7 +286,8 @@ function nestedSource(
 /**
  * Read a non-empty `sources.linear.apiKey`.
  *
- * @remarks Checked FIRST during load so an already-migrated file is detected before the flat key.
+ * @remarks Checked FIRST during load so an already-migrated file is detected before the flat key,
+ * which keeps the boot migration idempotent.
  */
 function readNestedKey(parsed: Record<string, unknown>): string {
   const apiKey = nestedSource(parsed, "linear")?.apiKey;
@@ -290,7 +297,8 @@ function readNestedKey(parsed: Record<string, unknown>): string {
 /**
  * Read a `sources.linear.filters` block.
  *
- * @remarks A config that has `apiKey` but no `filters` still yields the assigned-to-me pull.
+ * @remarks Returns DEFAULT_FILTERS whenever the block is absent or malformed, so a config that
+ * has `apiKey` but no `filters` still yields the assigned-to-me pull.
  */
 function readNestedFilters(parsed: Record<string, unknown>): SourceFilters {
   const filters = nestedSource(parsed, "linear")?.filters;
@@ -357,9 +365,10 @@ function readMeetingSource(
 }
 
 /**
- * Read `sources.calendar`.
+ * Read `sources.calendar`, keeping at most 50 calendar titles of at most 200 characters.
  *
- * @remarks An unknown mode reads as macos, so a hand-edited typo never switches the source to the iCal path, which needs a Vault key the user may not have.
+ * @remarks An unknown mode reads as macos, so a hand-edited typo never switches the source to the
+ * iCal path, which needs a Vault key the user may not have.
  */
 function readCalendarSource(
   parsed: Record<string, unknown>,
@@ -393,7 +402,10 @@ function readCalendarSource(
 /**
  * Build the nested-shape object.
  *
- * @remarks config.json is a user-edited file, so unknown top-level keys are expected and carried forward verbatim. A `filters` block written against a still-flat file must survive re-migration.
+ * @remarks config.json is a user-edited file, so unknown top-level keys are expected and carried
+ * forward verbatim, and any pre-existing `sources` entries are preserved, including keys already
+ * inside `sources.linear`. A `filters` block written against a still-flat file must survive
+ * re-migration, not silently reset the board scope.
  */
 function buildMigratedConfig(
   parsed: Record<string, unknown>,
@@ -425,9 +437,12 @@ function buildMigratedConfig(
 }
 
 /**
- * Load and validate the config.
+ * Load and validate the config, tighten perms to 0o600.
  *
- * @remarks An empty key is a bootable needs-setup signal. The API key value is never logged. JSON parse failures report the error position but never the parser message, because V8 embeds a snippet of the input.
+ * @remarks An empty key is a bootable needs-setup signal. The API key value is never logged
+ * (presence is logged as a boolean only). JSON parse failures report the error position but never
+ * the parser message, because V8 embeds a snippet of the input around the failure point and a
+ * mis-quoted key sits exactly there.
  */
 export function loadConfig(): Config {
   if (!fs.existsSync(CONFIG_PATH)) {

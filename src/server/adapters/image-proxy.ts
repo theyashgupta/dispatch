@@ -12,10 +12,11 @@ export class ImageProxyError extends Error {}
 /**
  * A backstop against a misreported or absent upstream `Content-Length`.
  *
- * @remarks Also re-arms an inactivity timer on every chunk so a stalled upstream body (no bytes
- * for `idleMs`) is destroyed instead of pinning the connection indefinitely. The
- * `AbortController` in `fetchLinearImage` cannot cover this window because its signal is only
- * awaited up to header arrival.
+ * @remarks Counts real streamed bytes and destroys the pipeline the instant the running total
+ * exceeds `maxBytes`, regardless of what any header claimed. Also re-arms an inactivity timer on
+ * every chunk so a stalled upstream body (no bytes for `idleMs`) is destroyed instead of pinning
+ * the connection indefinitely. The `AbortController` in `fetchLinearImage` cannot cover this
+ * window because its signal is only awaited up to header arrival.
  */
 function sizeCap(maxBytes: number, idleMs: number): Transform {
   let total = 0;
@@ -46,10 +47,12 @@ function sizeCap(maxBytes: number, idleMs: number): Transform {
 }
 
 /**
- * Fetch a Linear-hosted upload asset with the server-held API key attached.
+ * Fetch a Linear-hosted upload asset with the server-held API key attached and stream it onto `res` with a private, 1h cache directive.
  *
- * @remarks Auth is the raw-key form used by `postGraphQL` (`Authorization: <key>`, with no
- * scheme prefix). The key never appears in any thrown message or response byte.
+ * @remarks Auth is the raw-key form used by `postGraphQL` (`Authorization: <key>`, with no scheme
+ * prefix). The key never appears in any thrown message or response byte. The `AbortController`
+ * timeout bounds header-arrival only, so `sizeCap` re-arms its own `idleMs` timer on every chunk
+ * and destroys the pipeline on stall.
  */
 export async function fetchLinearImage(
   url: string,

@@ -99,7 +99,9 @@ function feedPaneSink(sample: PaneSample): void {
 /**
  * Parse the pane's status line and write the meters to the session record.
  *
- * @remarks Runs before the channel gate so meters stay current on every status channel.
+ * @remarks Runs before the channel gate so meters stay current on every status channel. Skips the
+ * store call when the parsed meters equal the last ones written for that tmux session. A refused
+ * or failed write clears that record so the next tick retries.
  */
 export function recordSessionMeters(
   cardId: string,
@@ -360,12 +362,7 @@ function reapDeadSessions(): void {
   }
 }
 
-/**
- * Start the fire-and-forget 2s pane watcher.
- *
- * @remarks Capture-failure dead-session detection and orphaned-ttyd reaping stay unconditional
- * on every channel.
- */
+/** Start the fire-and-forget 2s pane watcher. See docs/adr/adapter-timers.md. */
 export function startMarkerWatcher(statusChannel: StatusChannel): void {
   async function tick(): Promise<void> {
     try {

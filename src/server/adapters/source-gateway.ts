@@ -67,7 +67,9 @@ export class SourceNotFound extends Error {
 /**
  * Resolve a source id to its TicketSource.
  *
- * @remarks The eslint boundary forbids routes from reaching into `sources`.
+ * @remarks Only `linear` exists today. Anything else is a SourceNotFound the route turns into a
+ * 404, keeping the not-found decision out of the routes layer. The eslint boundary forbids routes
+ * from reaching into `sources`.
  */
 function resolveSource(sourceId: string): TicketSource {
   if (sourceId !== "linear") {
@@ -155,7 +157,7 @@ export function vaultKeyUsers(
 }
 
 /**
- * Run one calendar read with candidate settings.
+ * Run one calendar read with candidate settings (the error code on failure, null on success).
  *
  * @remarks The read uses a throwaway source, so nothing reaches the store before the user's
  * settings are saved.

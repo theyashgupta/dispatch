@@ -58,9 +58,10 @@ let failing = false;
 let seamLogged = false;
 
 /**
- * Sample the machine memory.
+ * Sample the machine memory, or null off macOS or when a command or a parse fails.
  *
- * @remarks Never throws, so one bad tick cannot stop the sampling timer.
+ * @remarks Never throws, so one bad tick cannot stop the sampling timer. A failure on macOS is
+ * logged once per run of failures, so a broken reader is visible without a line every 15 s.
  */
 export async function readMemory(
   platform: NodeJS.Platform = process.platform,
@@ -84,10 +85,11 @@ export async function readMemory(
 }
 
 /**
- * Read one sample from a JSON file.
+ * Read one sample from a JSON file, or null when the file is missing, too large, not JSON or lacks a field.
  *
  * @remarks A test seam that a scenario sets through `DISPATCH_MEMORY_SAMPLE_FILE` to drive swap
- * on a machine that is not macOS.
+ * on a machine that is not macOS. It is unset in production and logs once per process when used.
+ * Never throws.
  */
 export async function readSampleFile(
   path: string,

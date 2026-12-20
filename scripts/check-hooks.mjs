@@ -217,7 +217,8 @@ const markerDir = mkdtempSync(join(tmpdir(), "dispatch-markers-"));
 /**
  * Run the hook on one payload and return the error list for its fixture.
  *
- * @remarks The deny-once cases share one scratch marker folder, so they run in list order.
+ * @remarks An allowed call must print nothing. The deny-once cases share one scratch marker
+ * folder, so they run in list order.
  */
 function check({ payload, deny, doc = DOC }) {
   const run = spawnSync(process.execPath, [hook], {

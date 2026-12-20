@@ -22,7 +22,8 @@ function labelFor(dir: string): string {
 /**
  * Import one module in a fresh child process with a fake HOME and answer the named export and the child pid.
  *
- * @remarks Both values are fixed at import time, so only a new process shows them.
+ * @remarks Both values are fixed at import time, so only a new process shows them. A blank
+ * variable counts as unset for the rule under test.
  */
 async function exportInChild<T>(
   file: string,
@@ -135,7 +136,7 @@ void test("this test process resolves neither the data folder nor the board db u
 });
 
 /**
- * Run a script that prints the resolved board db path.
+ * Run a script that prints the resolved board db path, with a fake HOME whose `.dispatch/board.db` is a sentinel.
  *
  * @remarks The script lives in a temp folder so the unit glob never collects it, and
  * `NODE_TEST_CONTEXT` is blank so only the run mode itself can mark the child as a test.

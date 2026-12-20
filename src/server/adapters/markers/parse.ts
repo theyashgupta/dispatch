@@ -48,8 +48,9 @@ export function normalizeMarkerKey(key: string): string {
  * Fully whitespace-STRIPPED form of a dedup key, for the `sameMarkerKey` comparison only.
  *
  * @remarks The emphasis and code characters go too, because a hook text has them and a rendered
- * pane does not. The TUI hard-wraps at column boundaries and may split a WORD across physical
- * lines. Removing ALL whitespace makes the comparison immune to where the wrap landed.
+ * pane does not. The TUI hard-wraps at column boundaries and may split a word across physical
+ * lines, so two captures of the same logical marker at different pane widths would produce keys
+ * that are not prefix-related. The spaced form stays the stored/display key.
  */
 function stripMarkerKey(key: string): string {
   return key.replace(/[\s*_`~]+/g, "");

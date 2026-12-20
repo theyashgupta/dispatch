@@ -23,7 +23,9 @@ let connCounter = 0;
 /**
  * Seed {@link bytesWritten} from the sink's existing size.
  *
- * @remarks A restart resumes the cap instead of resetting it.
+ * @remarks A restart resumes the cap instead of resetting it. The single `statSync` this performs
+ * is the only disk read this module ever makes, and it runs only when {@link telemetryOn} is
+ * true.
  */
 function armSink(): void {
   mkdirSync(DISPATCH_DATA_DIR, { recursive: true });
@@ -56,9 +58,9 @@ interface TelemetryRecord {
 }
 
 /**
- * Append one record.
+ * Append one record, swallowing any write failure so telemetry can never break the terminal session it observes.
  *
- * @remarks Telemetry can never break the terminal session it observes.
+ * @remarks Stops appending once {@link FILE_CAP_BYTES} is reached.
  */
 function appendRecord(record: TelemetryRecord): void {
   if (bytesWritten >= FILE_CAP_BYTES) return;
@@ -74,8 +76,10 @@ function appendRecord(record: TelemetryRecord): void {
 /**
  * Header-only WebSocket frame scanner (RFC 6455).
  *
- * @remarks Payload bytes themselves are never read, copied, unmasked, or decoded, only counted,
- * so terminal content cannot reach {@link onFrame}.
+ * @remarks It never allocates a payload-sized buffer, never indexes past the chunk it currently
+ * holds, and a frame it cannot yet parse simply waits for the next chunk rather than throwing
+ * into the data path. Payload bytes themselves are never read, copied, unmasked, or decoded, only
+ * counted, so terminal content cannot reach {@link onFrame} even in principle.
  */
 function createFrameScanner(
   onFrame: (opcode: number, payloadLen: number) => void,

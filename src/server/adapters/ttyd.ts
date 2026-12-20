@@ -194,7 +194,12 @@ function parsePort(child: ChildProcess): Promise<number> {
   });
 }
 
-/** Poll the port with net.connect until it accepts a connection (the port line appears slightly before the socket accepts). */
+/**
+ * Poll the port with net.connect until it accepts a connection.
+ *
+ * @remarks The port line appears slightly before the socket accepts. Server-side because the
+ * browser can't probe the cross-origin ttyd port (no CORS).
+ */
 function waitForListening(
   port: number,
   timeoutMs = READY_TIMEOUT_MS,
@@ -342,8 +347,10 @@ function onExit(session: string, exitedChild: ChildProcess): void {
 /**
  * Tear down the tracked ttyd for `session`.
  *
- * @remarks Deletes the entry BEFORE killing so the child's exit handler sees no tracked entry
- * and does not flag a spurious `died` error.
+ * @remarks Deletes the entry BEFORE killing so the child's exit handler sees no tracked entry and
+ * does not flag a spurious `died` error. An adopted (`child === null`) entry has no child handle
+ * to call. It is torn down via its resolved `pid` instead, so a re-adopted-then-torn-down session
+ * doesn't leak the underlying process past this backend's own lifetime.
  */
 export function killTtyd(session: string): void {
   const entry = procs.get(session);

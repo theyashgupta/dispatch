@@ -39,7 +39,8 @@ function listRootConfigFiles() {
 /**
  * GitHub-flavored heading slug.
  *
- * @remarks Does not handle GitHub's duplicate-heading `-1`/`-2` suffixing.
+ * @remarks Does not handle GitHub's duplicate-heading `-1`/`-2` suffixing. This doc has no
+ * duplicate heading text.
  */
 function slugify(heading) {
   return heading

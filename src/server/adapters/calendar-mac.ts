@@ -290,7 +290,8 @@ export async function readPermission(
 /**
  * Ask macOS for full Calendar access.
  *
- * @remarks The only call that can raise the macOS prompt.
+ * @remarks The only call that can raise the macOS prompt, and it never throws. A kill or a status
+ * still `not-asked` after the wait gives `prompt-timeout`, and any other failure gives `unknown`.
  */
 export async function requestCalendarAccess(
   timeoutMs = PROMPT_TIMEOUT_MS,

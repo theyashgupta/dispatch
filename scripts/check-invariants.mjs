@@ -252,7 +252,9 @@ const PANEL_CONTRACT = [
 /**
  * Report every detail panel and shortcut contract literal that is missing from its file.
  *
- * @remarks The selectors that `scripts/panel-mount-92.mjs` reads have no other committed guard. Whitespace is collapsed before the match, so a prettier reflow never trips it.
+ * @remarks The iframe sandbox and src, the selectors that `scripts/panel-mount-92.mjs` reads, the
+ * shortcut gates and the 200 ms clear have no other committed guard. Whitespace is collapsed
+ * before the match, so a prettier reflow never trips it.
  */
 function checkPanelContract() {
   const squash = (text) => text.replace(/\s+/g, " ");
@@ -416,7 +418,9 @@ function parseSource(file, content) {
 /**
  * Map every named function and method declaration in a parsed file to its full character span.
  *
- * @remarks A parser cannot be confused by a brace in a string.
+ * @remarks An unbalanced `{` inside a string literal or comment in a sanctioned writer's body
+ * would have extended the exempt span past its real closing brace, silently exempting every
+ * method after it. A parser cannot be confused by a brace in a string.
  */
 function declarationSpans(sourceFile) {
   const spans = new Map();
@@ -940,7 +944,8 @@ function report(label, ids) {
 /**
  * Extract the union of labeled IDs present anywhere in src OR in docs/ARCHITECTURE.md.
  *
- * @remarks Some ratified IDs live ONLY in docs.
+ * @remarks Some ratified IDs live only in docs. A src-only scan would silently drop them from any
+ * regenerated baseline and remove them from all future audits.
  */
 function generateBaseline() {
   const present = new Set();

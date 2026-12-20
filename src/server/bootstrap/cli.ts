@@ -53,7 +53,7 @@ Bare uninstall removes: hook.sh, question-hook.sh, hook-settings.json, hook-sett
 Bare uninstall keeps: config.json, the vault store, playbooks, board data, and any running dsp- sessions.`;
 
 /**
- * Read the package version from the nearest ancestor package.json.
+ * Read the package version from the nearest ancestor package.json whether run from `dist/` or `src/`.
  *
  * @remarks Walking up (not a hardcoded path) survives both layouts.
  */
@@ -77,7 +77,8 @@ function readVersion(): string {
 /**
  * Best-effort native browser opener.
  *
- * @remarks Spawned detached with a URL argv (never a shell string).
+ * @remarks Spawned detached with a URL argv (never a shell string) and every failure swallowed so
+ * a headless/CI box or a missing opener never crashes the boot.
  */
 function openBrowser(url: string): void {
   const cmd =
@@ -94,7 +95,7 @@ function openBrowser(url: string): void {
   } catch {}
 }
 
-/** An additive install and a destructive uninstall must never share a default. Ctrl-D (EOF) closes the interface without ever firing `line`. The answer is settled BEFORE `rl.close()` so the close handler loses the race. */
+/** Read a yes/no confirmation from stdin. See docs/adr/uninstall-scope.md. */
 function confirm(
   promptText: string,
   opts: { defaultYes: boolean },
@@ -182,9 +183,14 @@ async function doctor(): Promise<void> {
 }
 
 /**
- * Check the registry.
+ * Check the registry, then guide the user through updating.
  *
- * @remarks A failed restart sets `process.exitCode = 1` because the restart path boots the job out before bootstrapping, so a failure leaves the agent down.
+ * @remarks npx installs get printed `@latest` guidance (never `npm i -g`, since the npx cache
+ * serves stale versions). A global install offers `[Y/n]` default-yes then runs it on confirm
+ * (under a pipe/CI it prints the command instead of prompting or spawning). A failed restart sets
+ * `process.exitCode = 1` because the restart path boots the job out before bootstrapping, so a
+ * failure leaves the agent down and a scripted `dispatch update` must not report success over a
+ * down service.
  */
 async function update(): Promise<void> {
   const status = await checkForUpdate({ liveCheck: true });
@@ -257,9 +263,11 @@ async function update(): Promise<void> {
 }
 
 /**
- * Parse a flag value.
+ * Parse a port flag value.
  *
- * @remarks An invalid value can neither reach the listener nor be rendered into the plist, where `KeepAlive` would turn the CLI's own rejection into a respawn loop.
+ * @remarks Shared by the boot path and `service install` so an invalid value can neither reach
+ * the listener nor be rendered into the plist, where `KeepAlive` would turn the CLI's own
+ * rejection into a respawn loop.
  */
 function parsePortFlag(raw: string | undefined): number | undefined {
   if (!raw) return undefined;
@@ -299,11 +307,7 @@ async function service(
   process.exit(2);
 }
 
-/**
- * Reverse dispatch's own footprint.
- *
- * @remarks A scripted dry run can never execute. An interactive run must clear a DEFAULT-NO prompt where a bare Enter cancels.
- */
+/** Reverse dispatch's own footprint. See docs/adr/uninstall-scope.md. */
 async function uninstall(values: {
   "dry-run"?: boolean;
   purge?: boolean;

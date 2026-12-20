@@ -11,6 +11,15 @@ A worktree can contain uncommitted changes.
 ## Decision
 
 Use one read-only scan for preview, confirmation and execution.
+Use `renderPlan` for the preview, the prompt and the final report.
+Always give a dry run priority over explicit consent.
+Without a terminal, refuse removal unless the caller gave explicit consent.
+Ask for confirmation only in an interactive session.
+Set the default at each call site to match the prompt.
+Use yes for installation and no for removal.
+Ctrl-D closes the interface without a line event.
+Resolve the prompt with its default on close.
+Settle a real answer before calling `rl.close()`.
 Read the worktree registry before removing the database.
 List worktrees for manual removal.
 Keep settings, board data and live sessions unless the user requests a purge.
@@ -33,5 +42,9 @@ Count only successful removals.
 A later scan cannot add unseen processes to the confirmed set.
 The report can still list worktrees after a purge.
 The package remains installed.
+A bare Enter cancels removal.
+The close handler cannot replace a real answer with the default.
+The caller can report cancellation on end of input.
+An uninstall with nothing to remove succeeds.
 
-Code: `src/server/services/orchestration/uninstall.ts` (`scanFootprint`, `renderPlan`, `runUninstall`).
+Code: `src/server/services/orchestration/uninstall.ts` (`scanFootprint`, `renderPlan`, `runUninstall`) and `src/server/bootstrap/cli.ts` (`confirm`, `uninstall`).

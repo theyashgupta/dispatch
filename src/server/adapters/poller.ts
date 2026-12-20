@@ -172,7 +172,14 @@ async function pollOnce(loop: Loop): Promise<void> {
   }
 }
 
-/** A Node timer does not count time while the Mac sleeps. */
+/**
+ * Arm a loop's next tick and its wake check, both stamped with its current generation.
+ *
+ * @remarks A Node timer does not count time while the Mac sleeps, so the wake check compares the
+ * wall clock with the time the last run settled. At most one fetch in flight per source, as a
+ * starting run clears both timers, and at most one catch-up per gap, as the settled run restamps
+ * the time. The stamp aborts a tick queued before pollNow bumps it.
+ */
 function scheduleNext(loop: Loop, delayMs: number): void {
   const gen = loop.generation;
   const tick = () => {
@@ -190,8 +197,8 @@ function scheduleNext(loop: Loop, delayMs: number): void {
  * Arm the tick after a failed poll.
  *
  * @remarks At most one fetch in flight per source and at most one catch-up run per failure
- * streak, so a source that keeps failing falls back to one poll per interval. A rate limit
- * takes the backoff path instead and never catches up.
+ * streak, so a source that keeps failing falls back to one poll per interval. The next success
+ * clears the streak. A rate limit takes the backoff path instead and never catches up.
  */
 function scheduleRetry(loop: Loop): void {
   const interval = baseInterval(loop.source);

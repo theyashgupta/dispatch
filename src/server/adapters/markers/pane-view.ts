@@ -31,7 +31,14 @@ export function isRecapOverlay(pane: string): boolean {
   return lastRecap !== -1 && lastRecap > lastBullet;
 }
 
-/** The scan is bottom-up, so the FIRST (lowest) match is the real input-box border. */
+/**
+ * Strip the volatile regions from a pane so the flip-back baseline is stable.
+ *
+ * @remarks The scan is bottom-up, so a markdown horizontal rule higher up in the transcript is
+ * shadowed by the footer border. Making the corner optional and requiring a run of
+ * box-drawing dashes matches both the cornered and the plain form. A fixed line count would leak
+ * volatile rows into the "stable" body (false flip-backs) or drop real transcript tail.
+ */
 export function stripVolatile(pane: string): string {
   const lines = pane.split("\n");
   let cut = lines.length - 5;
@@ -102,7 +109,8 @@ export function firstCharClass(line: string): string {
 /**
  * CONTENT-SAFE fingerprint of the diff between two views.
  *
- * @remarks Emits ONLY class names and integer counts, never any pane text.
+ * @remarks Emits ONLY class names and integer counts, never any pane text, so it can be logged
+ * under AK_WATCH_DEBUG without violating the module's no-pane-content rule.
  */
 export function diffFingerprint(before: string, after: string): string {
   const bLines = before.split("\n");

@@ -135,7 +135,11 @@ function ns(value: string | undefined): { isNil: () => boolean; js?: string } {
   return value === undefined ? NIL : { isNil: () => false, js: value };
 }
 
-/** A wrapped string gives its text, nil gives undefined. */
+/**
+ * ObjC.unwrap as JXA does it.
+ *
+ * @remarks A wrapped string gives its text, nil gives undefined.
+ */
 function unwrap(value: unknown): unknown {
   if (value === NIL) return undefined;
   if (typeof value === "object" && value !== null && "js" in value) {
