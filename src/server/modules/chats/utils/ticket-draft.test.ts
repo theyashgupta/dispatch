@@ -7,7 +7,6 @@ import { linkedDescription, ticketDraft } from "./ticket-draft.js";
 const CHAT = { title: "Fix the login", folder: "/work/app" };
 
 let seq = 0;
-/** One text event, from a subagent when it has a parent. */
 function ev(type: "user" | "assistant", text: string, parent?: string) {
   seq += 1;
   return {

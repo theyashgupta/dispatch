@@ -16,8 +16,7 @@ const READ_MAX_BYTES = 8 * 1024;
 /**
  * The first 8 KB of a regular file, or null when it is missing, not a regular file, or unreadable.
  *
- * @remarks The menu needs the frontmatter and one line only. A link is never followed, so a project
- * cannot make the menu read a file outside its own folder.
+ * @remarks The menu needs the frontmatter and one line only. A link is never followed, so a project cannot make the menu read a file outside its own folder.
  */
 async function readText(file: string): Promise<string | null> {
   try {
@@ -38,7 +37,6 @@ async function readText(file: string): Promise<string | null> {
   }
 }
 
-/** The entry names of a folder, or none when it is missing. */
 async function names(dir: string): Promise<string[]> {
   try {
     return (await fsp.readdir(dir)).sort();
@@ -47,7 +45,6 @@ async function names(dir: string): Promise<string[]> {
   }
 }
 
-/** The frontmatter fields as raw lines and the body of a markdown file. */
 function split(text: string): { fields: string[]; body: string } {
   const lines = text.replace(/\r\n/g, "\n").split("\n");
   if (lines[0]?.trim() !== "---") return { fields: [], body: text };
@@ -59,7 +56,7 @@ function split(text: string): { fields: string[]; body: string } {
 /**
  * The first line of the `description:` field, also when it is a block scalar.
  *
- * @remarks A full YAML parse is not needed: the menu shows one line.
+ * @remarks A full YAML parse is not needed. The menu shows one line.
  */
 function fieldDescription(fields: string[]): string {
   const at = fields.findIndex((l) => l.startsWith("description:"));
@@ -69,7 +66,6 @@ function fieldDescription(fields: string[]): string {
   return value.replace(/^(["'])(.*)\1$/, "$2");
 }
 
-/** The menu entry of one markdown file, or null when a skill hides itself from the user. */
 function itemOf(
   name: string,
   text: string,
@@ -87,7 +83,6 @@ function itemOf(
   };
 }
 
-/** The items of one `.claude` folder: its command files and its skill folders. */
 async function scan(base: string): Promise<CommandItem[]> {
   const out: CommandItem[] = [];
   for (const file of await names(path.join(base, "commands"))) {
@@ -112,9 +107,7 @@ async function scan(base: string): Promise<CommandItem[]> {
 /**
  * The slash commands a chat offers: the built-in ones, then the user and project commands and skills.
  *
- * @remarks Names come from the folder listing only, never from a request, and a name that a built-in
- * command owns is skipped. The project wins over the user, and a `cwd` that is not absolute scans the
- * user folder only. A tmux card leaves out the commands that open an overlay, because the overlay waits for Escape.
+ * @remarks Names come from the folder listing only, never from a request, and a name that a built-in command owns is skipped. The project wins over the user, and a `cwd` that is not absolute scans the user folder only. A tmux card leaves out the commands that open an overlay, because the overlay waits for Escape.
  */
 export async function chatCommands(
   cwd: string,

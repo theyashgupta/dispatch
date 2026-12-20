@@ -105,9 +105,6 @@ const ID_SHAPE =
 
 const err = (error: string) => JSON.stringify({ error });
 
-/**
- * Set the stub modes and drop the files of the last stub run.
- */
 function stub(mode: string, mcp = "connected"): void {
   fs.writeFileSync(path.join(stubDir, "mode"), mode);
   fs.writeFileSync(path.join(stubDir, "mcp"), mcp);
@@ -117,10 +114,10 @@ function stub(mode: string, mcp = "connected"): void {
 }
 
 /**
- * Send one request and return the status and the exact body text.
+ * It uses `node:http` on a fresh socket, not `fetch`.
  *
- * @remarks It uses `node:http` on a fresh socket, not `fetch`: the fetch pool arms global
- * `setTimeout` timers, and the round tests mock and advance them, which stalls the next request.
+ * @remarks The fetch pool arms global `setTimeout` timers, and the round tests mock and advance
+ * them, which stalls the next request.
  */
 function call(
   method: string,
@@ -175,9 +172,6 @@ async function until(
   return check();
 }
 
-/**
- * Tell if a process id is still running.
- */
 function alive(pid: number): boolean {
   try {
     process.kill(pid, 0);
@@ -188,10 +182,10 @@ function alive(pid: number): boolean {
 }
 
 /**
- * The stub's pid, or 0 while its pid file is missing or not yet written.
+ * The stub writes the file with a shell redirect, so it can exist empty for a moment.
  *
- * @remarks The stub writes the file with a shell redirect, so it can exist empty for a moment;
- * `Number("")` is 0, and `process.kill(0, 0)` probes the whole process group and always succeeds.
+ * @remarks `Number("")` is 0, and `process.kill(0, 0)` probes the whole process group and always
+ * succeeds.
  */
 function stubPid(): number {
   try {
@@ -201,9 +195,6 @@ function stubPid(): number {
   }
 }
 
-/**
- * The count of stub runs that were not a `claude mcp list`.
- */
 function runs(): number {
   const file = path.join(stubDir, "runs.txt");
   return fs.existsSync(file)
@@ -214,24 +205,17 @@ function runs(): number {
 /**
  * The transcript file of one meeting id.
  *
- * @remarks The route stores notes under the sha256 of the meeting id, and a test makes the write
- * fail by putting a folder at that path.
+ * @remarks The route stores notes under the sha256 of the meeting id, and a test makes the write fail by putting a folder at that path.
  */
 function transcriptFile(meetingId: string): string {
   const name = createHash("sha256").update(meetingId).digest("hex");
   return path.join(MEETINGS_DIR, `${name}.txt`);
 }
 
-/**
- * The meeting id that the store holds for a created item.
- */
 function meetingIdOf(itemId: string): string {
   return store.getItem(itemId)?.meta.meetingId ?? "";
 }
 
-/**
- * Read `GET /meetings/granola` and return whether a round runs.
- */
 async function roundRunning(): Promise<boolean> {
   const { text } = await call("GET", "/meetings/granola");
   return (JSON.parse(text) as { running: boolean }).running;
@@ -240,8 +224,7 @@ async function roundRunning(): Promise<boolean> {
 /**
  * Turn the Granola source on or off in the held config only.
  *
- * @remarks A `PUT /meetings/granola` that turns the source on starts a round by itself, so the
- * tests of `startGranolaRound` set the held config directly to see the start that it makes.
+ * @remarks A `PUT /meetings/granola` that turns the source on starts a round by itself, so the tests of `startGranolaRound` set the held config directly to see the start that it makes.
  */
 function holdSource(enabled: boolean): void {
   setOrchestrationConfig({
@@ -250,9 +233,6 @@ function holdSource(enabled: boolean): void {
   });
 }
 
-/**
- * A short label for a request body in a test name.
- */
 function label(body: unknown): string {
   const text = body === undefined ? "no body" : JSON.stringify(body);
   return text.length > 70 ? `${text.slice(0, 70)}...` : text;

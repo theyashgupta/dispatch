@@ -2,11 +2,6 @@ import path from "node:path";
 import { sessionAlive } from "../../../shared/stream-session.js";
 import type { Card, WorktreeRow } from "../../../shared/types.js";
 
-/**
- * Build one inventory row per session record that owns a workspace, across every card.
- *
- * @remarks Sizes and commit times start null; the inventory service fills them from the disk.
- */
 export function buildWorktreeRows(cards: readonly Card[]): WorktreeRow[] {
   const rows: WorktreeRow[] = [];
   for (const card of cards) {

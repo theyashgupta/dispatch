@@ -96,7 +96,6 @@ function isCompleteLine(line: string, slug: string | null): boolean {
   return isPromiseLine(line, slug ?? "") || DONE_MARKER.test(line);
 }
 
-/** Trim a pane line into a one-line evidence string with a source prefix. */
 function evidence(source: string, line: string): string {
   const text = line.trim().replace(/\s+/g, " ");
   return `${source}: ${text.length > EVIDENCE_MAX ? `${text.slice(0, EVIDENCE_MAX)}…` : text}`;
@@ -105,8 +104,7 @@ function evidence(source: string, line: string): string {
 /**
  * Drop user prompt blocks so a marker typed or pasted by a human never counts as agent output.
  *
- * @remarks A block runs from a non-empty `❯` input line to the next agent, spinner or recap line
- * in column 0. User continuation lines are indented, so a glyph inside a prompt never ends it.
+ * @remarks A block runs from a non-empty `❯` input line to the next agent, spinner or recap line in column 0. User continuation lines are indented, so a glyph inside a prompt never ends it.
  */
 function agentLines(lines: readonly string[]): string[] {
   const kept: string[] = [];
@@ -119,7 +117,6 @@ function agentLines(lines: readonly string[]): string[] {
   return kept;
 }
 
-/** Return the lines of the newest `⏺` block, or an empty list when the pane shows none. */
 function lastAgentBlock(lines: readonly string[]): string[] {
   for (let i = lines.length - 1; i >= 0; i--) {
     if (/^⏺/.test(lines[i])) {
@@ -133,8 +130,7 @@ function lastAgentBlock(lines: readonly string[]): string[] {
 /**
  * Classify the dialog under the last input line, if one is open.
  *
- * @remarks The region below the input line is where Claude Code draws dialogs, so a dialog quoted
- * higher up in the conversation never matches. The key covers only the stable rows, not timers.
+ * @remarks The region below the input line is where Claude Code draws dialogs, so a dialog quoted higher up in the conversation never matches. The key covers only the stable rows, not timers.
  */
 function openDialog(region: readonly string[]): Dialog | null {
   const text = region.join("\n");
@@ -196,9 +192,7 @@ function openDialog(region: readonly string[]): Dialog | null {
 /**
  * Whether the input box row is the prompt line at `inputAt`, not a row left in an input mode.
  *
- * @remarks The box row is the first row between the last two rule lines. A capture with no such
- * rules falls back to refusing a row that starts with `!`, `#` or `&` under the prompt line, as
- * a box in bash, memory or background mode draws that character in place of the prompt.
+ * @remarks The box row is the first row between the last two rule lines. A capture with no such rules falls back to refusing a row that starts with `!`, `#` or `&` under the prompt line, as a box in bash, memory or background mode draws that character in place of the prompt.
  */
 export function promptIsInputRow(
   lines: readonly string[],
@@ -212,8 +206,7 @@ export function promptIsInputRow(
 /**
  * The prompt can queue input during a turn, even while the meter says `warming up`.
  *
- * @remarks Protect text already in the box unless it matches the sender's own line.
- * Dialogs and menus block input except for the selected completion of a typed `/clear`.
+ * @remarks Protect text already in the box unless it matches the sender's own line. Dialogs and menus block input except for the selected completion of a typed `/clear`.
  */
 export function paneReady(pane: string, typed = ""): boolean {
   const lines = pane.split("\n");
@@ -243,22 +236,13 @@ export function paneReady(pane: string, typed = ""): boolean {
   );
 }
 
-/**
- * Return the text queued in the input box, or an empty string when the box is empty.
- *
- * @remarks The box ends at the first blank row, status row or rule line under the input line.
- */
+/** The box ends at the first blank row, status row or rule line under the input line. */
 export function inputBoxText(pane: string): string {
   const lines = pane.split("\n");
   return boxTextAt(lines, inputLineAt(lines));
 }
 
-/**
- * Return the input box text that no transcript user entry shows, or null when the box is empty or sent.
- *
- * @remarks Compares the first 40 characters with white space removed, as the send check does for a
- * held line, because the box wraps long lines.
- */
+/** Compares the first 40 characters with white space removed, because the box wraps long lines. */
 export function unsentBoxText(
   pane: string,
   userTexts: readonly string[],
@@ -289,11 +273,9 @@ function boxTextAt(lines: readonly string[], inputAt: number): string {
 }
 
 /**
- * Return the compaction line and the queued box text when the pane shows a session that compacted
- * while idle and holds queued input at 0 percent context, or null.
+ * Return the compaction line and the queued box text when the pane shows a session that compacted while idle and holds queued input at 0 percent context, or null.
  *
- * @remarks An idle compaction on a healthy session leaves an empty input box, so queued text is
- * what tells a frozen session from a healthy one.
+ * @remarks An idle compaction on a healthy session leaves an empty input box, so queued text is what tells a frozen session from a healthy one.
  */
 function frozenSign(
   lines: readonly string[],
@@ -312,14 +294,12 @@ const TRUST_SCAN_LINES = 15;
 export const TRUST_DIALOG =
   /Yes, I trust this folder|Do you trust the files in this folder/;
 
-/** Return the lines under the last input line, or every line of a pane that has no input line. */
 function dialogRegion(pane: string): string[] {
   const lines = pane.split("\n");
   const inputAt = inputLineAt(lines);
   return inputAt >= 0 ? lines.slice(inputAt + 1) : lines;
 }
 
-/** Whether a dialog is open under the last input line, or anywhere in a pane that has no input line. */
 export function paneDialog(pane: string): boolean {
   return openDialog(dialogRegion(pane)) !== null;
 }
@@ -342,7 +322,6 @@ export function backgroundExitMenu(pane: string): boolean {
   return /Background work is running/.test(pane) && !permissionDialog(pane);
 }
 
-/** Whether the open dialog of a pane asks for a permission; null when no dialog is open. */
 export function permissionDialog(pane: string): boolean | null {
   const lines = pane.split("\n");
   const inputAt = inputLineAt(lines);
@@ -356,8 +335,7 @@ export function permissionDialog(pane: string): boolean | null {
 /**
  * Read the usage limit surface below the last input line, the same region `detectState` reads.
  *
- * @remarks A menu counts only with a limit row, so an agent menu with a `Stop` row is never
- * answered as the limit dialog.
+ * @remarks A menu counts only with a limit row, so an agent menu with a `Stop` row is never answered as the limit dialog.
  */
 export function limitSurfaceOf(pane: string): LimitSurface | null {
   if (permissionDialog(pane)) return null;
@@ -367,7 +345,6 @@ export function limitSurfaceOf(pane: string): LimitSurface | null {
   return surface;
 }
 
-/** Whether a pane shows an active turn: a running spinner or tool, a background agent wait, or a busy footer. */
 export function paneBusy(pane: string): boolean {
   const lines = pane.split("\n");
   const inputAt = inputLineAt(lines);
@@ -382,7 +359,6 @@ export function paneBusy(pane: string): boolean {
   );
 }
 
-/** Advance the idle samples: keep one sample per 60 s while the stable body stays equal. */
 function nextSamples(
   samples: DetectMemory["idleSamples"],
   body: string,
@@ -394,12 +370,7 @@ function nextSamples(
   return [...samples, { at: now, body }].slice(-IDLE_SAMPLES);
 }
 
-/**
- * Start the detection memory of one session; the caller keeps one per tmux session.
- *
- * @remarks A stored state passed in after a server restart is held while the pane stays as it
- * was, so a quiet session does not read as `working` until idle is confirmed again.
- */
+/** Start the detection memory of one session. See docs/adr/supervisor-evidence.md. */
 export function initialMemory(
   stored: SupervisorState | null = null,
 ): DetectMemory {
@@ -415,14 +386,7 @@ export function initialMemory(
   };
 }
 
-/**
- * Name the supervisor state of one session from one pane sample and its file sources.
- *
- * @remarks No action state comes from a single text match (U2-06): handoff needs the engine file,
- * completion needs the progress model, a dialog needs two agreeing captures and idle needs three
- * equal samples 60 s apart. A held question is known from its hook, because its pane shows a normal
- * input box. The caller stores the returned memory and passes it to the next call.
- */
+/** Name the supervisor state of one session. See docs/adr/supervisor-evidence.md. */
 export function detectState(input: DetectInput): Detection {
   const { now, memory, transcript } = input;
   const grew =

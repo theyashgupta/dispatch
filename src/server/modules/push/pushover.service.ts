@@ -23,10 +23,9 @@ export async function checkPushover(
 }
 
 /**
- * Check the Pushover values once, log the start line, then re-check every 60 seconds.
+ * The timer is unref'd so it never holds the process open.
  *
- * @remarks The timer is unref'd so it never holds the process open. Only the start check logs; a
- * later check updates the store and stays silent.
+ * @remarks Only the start check logs. A later check updates the store and stays silent.
  */
 export async function startPushoverWatch(
   read?: () => Promise<Record<PushoverName, EnvPresence>>,

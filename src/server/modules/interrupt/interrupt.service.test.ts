@@ -52,7 +52,6 @@ const STOP = (uuid: string): string =>
   user(uuid, [{ type: "text", text: "[Request interrupted by user]" }]);
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2]);
 
-/** Write a transcript for a card's active session and store its path. */
 async function transcript(cardId: string, lines: string[]): Promise<void> {
   const file = path.join(env.root, `${cardId}-${Date.now()}.jsonl`);
   fs.writeFileSync(file, lines.join("\n") + "\n");
@@ -79,7 +78,6 @@ async function interruptTranscript(
   );
 }
 
-/** The user texts the chat view shows for a card. */
 async function shown(cardId: string): Promise<string[]> {
   const page = await transcriptPage(store.getCard(cardId)!, { limit: 50 });
   return page.events.flatMap((e) =>
@@ -87,7 +85,6 @@ async function shown(cardId: string): Promise<string[]> {
   );
 }
 
-/** A card on the stream runtime with a fake process that ran its first turn and is idle. */
 async function streamCard(title: string, turns: unknown[][]) {
   const card = await store.createLocalCard(SBX, title, "");
   await store.completeStart(card.id, undefined, {
@@ -269,7 +266,6 @@ void test("stream: no process, or no running turn, is not stopped", async () => 
   });
 });
 
-/** A tmux card whose pane shows `pane`, and the pane Claude shows after the key. */
 async function tmuxCard(title: string, pane: string, after?: string) {
   const card = await store.createLocalCard(SBX, title, "");
   const name = `dsp-${title}`;
@@ -284,7 +280,6 @@ async function tmuxCard(title: string, pane: string, after?: string) {
   return { id: card.id, name };
 }
 
-/** The count of send-keys calls of one key to a session. */
 function keyCount(name: string, key: string): number {
   const log = fs.readFileSync(path.join(fake.state, "calls.log"), "utf8");
   return log

@@ -11,7 +11,6 @@ const turnSchema = z.object(
   "invalid ask",
 );
 
-/** The `POST /ask` body, checked against `ASK_LIMITS`; the question comes out trimmed. */
 export const askSchema = z.object(
   {
     question: z

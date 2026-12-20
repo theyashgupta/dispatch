@@ -57,14 +57,12 @@ const keyOf = (sessionId: string, requestId: string): string =>
 const holdsOf = (sessionId: string): Hold[] =>
   [...holds.values()].filter((h) => h.sessionId === sessionId);
 
-/** The open hold of a request, or the typed 404. */
 function findHold(sessionId: string, requestId: string): Hold {
   const hold = holds.get(keyOf(sessionId, requestId));
   if (!hold) throw new NotFoundError("unknown-request");
   return hold;
 }
 
-/** End a hold with its one reply. */
 function settle(hold: Hold, reply: HookReply | null): void {
   holds.delete(keyOf(hold.sessionId, hold.pending.view.id));
   hold.reply?.(reply);
@@ -73,8 +71,8 @@ function settle(hold: Hold, reply: HookReply | null): void {
 /**
  * Only an active terminal session can leave a request open on a hook connection.
  *
- * @remarks A stream child loads the same hook settings, but its question already reaches the chat as
- * a control request, so a hold would hide it there.
+ * @remarks A stream child loads the same hook settings, but its question already reaches the chat
+ * as a control request, so a hold would hide it there.
  */
 function holdSession({ cardId, sessionId }: HookTokenEntry) {
   if (getHooksRuntime()?.statusChannel === "pane") return undefined;
@@ -87,13 +85,12 @@ function holdSession({ cardId, sessionId }: HookTokenEntry) {
 const MAX_HOLDS = 16;
 
 /**
- * Hold one question until the chat answers it, and return the function that ends the hold when its
- * connection closes.
+ * Hold one question until the chat answers it, and return the function that ends the hold when its connection closes.
  *
- * @remarks A null reply makes the script exit with no output, so the terminal dialog shows. A second
- * post of the same tool call replaces the first connection, because the script posts again after it
- * lost one. A subagent question, or one past the cap that keeps an agent with the token from holding
- * many sockets, is not held.
+ * @remarks A null reply makes the script exit with no output, so the terminal dialog shows. A
+ * second post of the same tool call replaces the first connection, because the script posts again
+ * after it lost one. A subagent question, or one past the cap that keeps an agent with the token
+ * from holding many sockets, is not held.
  */
 export function holdQuestion(
   from: HookTokenEntry,
@@ -231,12 +228,10 @@ export function finishPermission(sessionId: string, call: string): boolean {
   return false;
 }
 
-/** True while a question of the session waits for an answer from the chat. */
 export function questionOpen(sessionId: string): boolean {
   return holdsOf(sessionId).some((h) => h.pending.view.kind === "question");
 }
 
-/** Add the held requests of a session to its chat status. */
 export function withHeldQuestions(
   sessionId: string,
   status: StreamStatus,
@@ -254,7 +249,6 @@ export function withHeldQuestions(
       };
 }
 
-/** The hook reply for one decision about a question. */
 function hookReply(decision: AnswerDecision): QuestionHookReply {
   return {
     hookSpecificOutput: {
@@ -302,14 +296,12 @@ export async function answerQuestion(
     );
 }
 
-/** End the hold of one request, so the terminal dialog shows it. */
 export function releaseQuestion(sessionId: string, requestId: string): void {
   const hold = findHold(sessionId, requestId);
   if (hold.call) terminal(hold);
   else settle(hold, null);
 }
 
-/** End every hold of a session whose turn or Claude process ended. */
 export function dropQuestions(sessionId: string): void {
   approved.delete(sessionId);
   for (const hold of holdsOf(sessionId)) settle(hold, null);

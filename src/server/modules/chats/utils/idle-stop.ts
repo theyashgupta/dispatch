@@ -4,11 +4,7 @@ export interface LiveChat {
   idleSince: number;
 }
 
-/**
- * The live chats that were idle for at least `idleMs`, the oldest first.
- *
- * @remarks A busy chat has a running turn, an open request, a held message or a send in flight, so it never stops.
- */
+/** The live chats that were idle for at least `idleMs`. See docs/adr/chat-admission.md. */
 export function idleChatsToStop(
   live: readonly LiveChat[],
   now: number,
@@ -20,9 +16,6 @@ export function idleChatsToStop(
     .map((c) => c.id);
 }
 
-/**
- * The live chat that was idle the longest, or undefined when each live chat is busy.
- */
 export function oldestIdleChat(live: readonly LiveChat[]): string | undefined {
   return idleChatsToStop(live, Number.POSITIVE_INFINITY, 0)[0];
 }

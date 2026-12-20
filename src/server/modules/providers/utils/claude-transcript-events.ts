@@ -28,7 +28,6 @@ const DIFF_LINE_MAX = 2 * 1024;
 const TRUNCATED = "\n[truncated]";
 const AGENT_ID = /^[\w-]{1,64}$/;
 
-/** Skip warnings for known bookkeeping types so new types are easy to find. */
 const KNOWN_QUIET_TYPES = new Set([
   "attachment",
   "file-history-snapshot",
@@ -101,33 +100,27 @@ const str = (value: unknown): string =>
 const num = (value: unknown): number | undefined =>
   typeof value === "number" && Number.isFinite(value) ? value : undefined;
 
-/** Cut a text at `max` characters and mark the cut. */
 function cap(text: string, max = TEXT_MAX): string {
   return text.length > max ? text.slice(0, max) + TRUNCATED : text;
 }
 
-/** A string tool input field, cut at the field cap. */
 function field(value: unknown): string {
   return cap(str(value), FIELD_MAX);
 }
 
-/** The first line of a text, trimmed and cut at the summary length. */
 function oneLine(text: string, max = SUMMARY_MAX): string {
   const line = text.trim().split("\n", 1)[0]?.trim() ?? "";
   return line.length > max ? line.slice(0, max - 1) + "…" : line;
 }
 
-/** Join a summary prefix and an argument, or return the prefix alone when the argument is empty. */
 function label(prefix: string, arg: string): string {
   return arg === "" ? prefix : `${prefix} ${arg}`;
 }
 
-/** The lines of a text, where a final newline ends the last line instead of starting an empty one. */
 function textLines(text: string): string[] {
   return text === "" ? [] : text.replace(/\n$/, "").split("\n");
 }
 
-/** Diff lines of a whole old and new text, with the common head and tail kept as context. */
 function linesDiff(oldText: string, newText: string): DiffHunk {
   const a = textLines(oldText);
   const b = textLines(newText);
@@ -152,7 +145,6 @@ function linesDiff(oldText: string, newText: string): DiffHunk {
   };
 }
 
-/** Count the added and removed lines of hunks and cut them at the per-tool line cap. */
 function editDetail(path: string, hunks: DiffHunk[]): EditDetail {
   let added = 0;
   let removed = 0;
@@ -180,7 +172,6 @@ function editDetail(path: string, hunks: DiffHunk[]): EditDetail {
   return { kind: "edit", path, added, removed, hunks: kept, truncated };
 }
 
-/** Read `structuredPatch` hunks from a tool result, or null when there are none. */
 function patchHunks(toolUseResult: unknown): DiffHunk[] | null {
   if (!isObject(toolUseResult)) return null;
   const patch = toolUseResult.structuredPatch;
@@ -192,7 +183,6 @@ function patchHunks(toolUseResult: unknown): DiffHunk[] | null {
   }));
 }
 
-/** The text of a tool result content, with image parts as a placeholder. */
 function resultText(content: unknown): string {
   if (typeof content === "string") return content;
   if (!Array.isArray(content)) return "";
@@ -203,11 +193,10 @@ function resultText(content: unknown): string {
 }
 
 /**
- * The choice a person made on a tool call, from the `permissionDecision` of its result entry.
+ * Only `user_reject` and a `user_temporary` with a `grantScope` are a person's answer.
  *
- * @remarks Only `user_reject` and a `user_temporary` with a `grantScope` are a person's answer; a
- * session rule hit is `user_temporary` without a `grantScope`, and like config, hook, classifier and
- * mode decisions it is automatic and gives no decision.
+ * @remarks A session rule hit is `user_temporary` without a `grantScope`, and it is automatic and
+ * gives no decision.
  */
 function userDecision(value: unknown): UserDecision | undefined {
   if (!isObject(value)) return undefined;
@@ -217,7 +206,6 @@ function userDecision(value: unknown): UserDecision | undefined {
   return value.grantScope === "once" ? "allow_once" : undefined;
 }
 
-/** The subagent run a Task or Agent result reports, or undefined when it names no valid agent. */
 function subagentRun(
   toolUseResult: unknown,
   result: ToolResult,
@@ -234,18 +222,15 @@ function subagentRun(
   };
 }
 
-/** The text of a notice, with the wrapper tags removed and cut short. */
 function noticeText(text: string): string {
   const plain = text.replace(ANSI_SGR, "").replace(WRAPPER_TAGS, "").trim();
   return plain.length > NOTICE_MAX ? plain.slice(0, NOTICE_MAX) + "…" : plain;
 }
 
 /**
- * One notice line per `<task-notification>` block: its summary, a failed or stopped status, and the duration.
+ * Fields are read outside the free `<result>` text, because it can quote tags.
  *
- * @remarks Fields are read outside the free `<result>` text, because it can quote tags: the summary
- * and status before it, the duration from `<usage>` after it. A block without a summary is dropped,
- * so its ids, paths and note never show.
+ * @remarks A block without a summary is dropped, so its ids, paths and note never show.
  */
 function taskNotices(text: string): ChatEventBody[] {
   const blocks = text
@@ -270,16 +255,7 @@ function taskNotices(text: string): ChatEventBody[] {
   });
 }
 
-/**
- * Map one user text to its event bodies: a slash command, notices or a plain message.
- *
- * @remarks Claude Code writes a stop as a user entry "[Request interrupted by user]" (or "... for tool use]"),
- * so it is shown as a notice, not as a message the person typed. A long paste arrives wrapped in a
- * `pasted_content` tag, which is removed so the pasted text and any attached file path show; a
- * message that is only a paste stays a message, whatever the pasted text starts with. A tag block
- * that no rule reads is hidden when it is a notice or when the entry `origin` says no person typed it.
- * @param origin - The entry `origin.kind`, or "" for an entry written before Claude Code recorded it.
- */
+/** Map one user text to its event bodies. See docs/adr/transcript-events.md. */
 function userTextBodies(raw: string, origin: string): ChatEventBody[] {
   if (origin === "task-notification") return taskNotices(raw.trimStart());
   const unwrapped = raw.replace(PASTED, "$2");
@@ -315,7 +291,6 @@ function userTextBodies(raw: string, origin: string): ChatEventBody[] {
   return [{ type: "user", text: cap(text) }];
 }
 
-/** The text of a user message content: a string, or its text parts joined. */
 function messageText(content: unknown): string {
   if (typeof content === "string") return content;
   if (!Array.isArray(content)) return "";
@@ -325,19 +300,7 @@ function messageText(content: unknown): string {
     .join("\n");
 }
 
-/**
- * Build the stateful mapper of one transcript file from its JSONL lines to chat events.
- *
- * @remarks
- * `push` returns the events a line added plus the tool events it changed in place, so a cache can
- * bump the revision of each.
- * `onUnknownType` lets the caller log new top-level types without adding chat rows.
- * `from` resumes at a `state()` taken before a line, so re-reading from that line repeats its seqs.
- * `sidechain` keeps sidechain lines and drops user texts, because a subagent's first prompt repeats
- * the prompt of the Task row. `hidden` holds the uuids of user lines the person took back; such a
- * line and the interrupt marker right after it map to no event.
- * Pending compaction summaries resume with the mapper. The caller supplies `clearedFrom` to keep provider logic outside the domain.
- */
+/** Build the stateful mapper of one transcript file. See docs/adr/transcript-events.md. */
 export function createTranscriptMapper(opts: {
   cwd: string;
   from?: MapperState;
@@ -804,7 +767,6 @@ export function createTranscriptMapper(opts: {
   };
 }
 
-/** True for a user entry whose text is the stop marker. */
 function isMarkerEntry(entry: Json): boolean {
   const content = isObject(entry.message) ? entry.message.content : undefined;
   const text =
@@ -819,12 +781,10 @@ function isMarkerEntry(entry: Json): boolean {
   return isInterruptMarker(text);
 }
 
-/** The one line summary of an edit tool: name, path and line counts. */
 function editSummary(name: string, detail: EditDetail): string {
   return `${label(name, detail.path)} +${detail.added} -${detail.removed}`;
 }
 
-/** The detail of a tool without a dedicated view: its input as JSON, capped. */
 function otherBody(
   name: string,
   input: Json,

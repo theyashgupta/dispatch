@@ -8,10 +8,9 @@ export const PUSHOVER_NAMES = [
 export type PushoverName = (typeof PUSHOVER_NAMES)[number];
 
 /**
- * List the Pushover names that stop a phase notification from being sent.
+ * When every name is unset, notifications are off and nothing is missing.
  *
- * @remarks When every name is unset, notifications are off and nothing is missing. An unset name
- * counts as missing once any other name is declared.
+ * @remarks An unset name counts as missing once any other name is declared.
  */
 export function missingPushover(
   presence: Record<PushoverName, EnvPresence>,
@@ -20,9 +19,6 @@ export function missingPushover(
   return PUSHOVER_NAMES.filter((name) => presence[name] !== "filled");
 }
 
-/**
- * Build the one start-up log line for missing Pushover names, or null when none is missing.
- */
 export function pushoverStartLine(
   missing: readonly PushoverName[],
 ): string | null {

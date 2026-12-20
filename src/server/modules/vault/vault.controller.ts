@@ -51,11 +51,9 @@ import {
 export const vaultRouter = Router();
 
 /**
- * Run a service call and map its failure to a fixed code, with `vault-unreadable` for a vault the
- * process cannot read.
+ * The client must not show an unreadable vault as an empty one, so this failure gets its own code.
  *
- * @remarks The client must not show an unreadable vault as an empty one, so this failure gets its
- * own code. The path stays in the server log.
+ * @remarks The path stays in the server log.
  */
 function orFail<T>(code: string, run: () => Promise<T>): Promise<T> {
   return orFailAny(code, async () => {
@@ -127,9 +125,6 @@ vaultRouter.put("/vault/:name/value", async (req, res) => {
   res.status(200).json({ key: result.key } satisfies VaultKeyResponse);
 });
 
-/**
- * Handler for the two single-key value reads; `read` is the domain reader for one sealed file.
- */
 function readValueRoute(read: typeof readPrevious) {
   return async (req: Request, res: Response) => {
     const name = parseOrThrow(nameSchema, req.params.name);

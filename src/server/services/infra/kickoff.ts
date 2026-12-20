@@ -8,10 +8,6 @@ import {
   VAULT_SCHEMA_PATH,
 } from "../../shared/config/index.js";
 
-/**
- * Describe the workspace layout for any repo count (N ≥ 1): a comma-joined list of `<name>/`
- * folders, phrased so a single repo reads naturally and multiple repos invite Claude to pick.
- */
 function workspaceOrientation(
   repoNames: string[],
   identifier: string,
@@ -40,14 +36,9 @@ function workspaceOrientation(
 }
 
 /**
- * Substitute a playbook body's `{extra}` token with the extra direction, byte-safely: a non-empty
- * direction replaces the token in place; an empty direction DROPS the entire blank-line-delimited
- * block carrying the token and collapses the resulting blank lines. This is what lets code.md's lone
- * `## Extra direction`/`{extra}` block reproduce today's kickoff exactly — present when a direction
- * exists, wholly absent (header included) when it does not (PBK-03). A body missing the token can
- * never swallow a non-empty direction: the legacy `## Extra direction` block is appended after the
- * body instead, so typed direction always reaches the kickoff. The append fires only when the token
- * is absent, so the seeded playbooks (which carry it) keep their byte-exact substitution path.
+ * Substitute a playbook body's `{extra}` token with the extra direction.
+ *
+ * @remarks A non-empty direction replaces the token in place. An empty direction DROPS the entire blank-line-delimited block carrying the token. The `## Extra direction` block is appended after the body only when the token is absent, so typed direction always reaches the kickoff.
  */
 export function substitutePlaybookBody(
   body: string,
@@ -118,19 +109,8 @@ const VAULT_PROTOCOL = [
   `Values are never directly readable, and the runner or a blocked read may refuse. A refusal is the system working as intended, not a bug to work around: name the key to the user and point them at Settings, Vault.`,
 ];
 
-/**
- * A run of line breaks plus the whitespace hugging it, as one flattenable unit. Kept wider than a
- * bare `\n`: a lone `\r`, NEL (U+0085), LS (U+2028) or PS (U+2029) also starts a new rendered line
- * in a terminal, and JavaScript's `\s` covers only some of them (never U+0085), so a `\n`-only
- * pattern lets those through unflattened. `linear-sync.ts#buildPrompt` carries the same class for
- * its own title fencing — the two are deliberate copies, so widen both together.
- */
 const LINE_BREAK_RUN_RE = /[\s\u0085]*[\n\r\u0085\u2028\u2029]+[\s\u0085]*/g;
 
-/**
- * The status-marker token as `adapters/markers/parse.ts` MARKER_RE requires it: the name in any case,
- * followed immediately by its colon. Breaking that colon is what makes the token unparseable.
- */
 const MARKER_TOKEN_RE = /DISPATCH_STATUS:/gi;
 
 /**
@@ -175,22 +155,7 @@ function guardDescription(card: Card, text: string): string {
   return promoted ? fenceUntrusted(defused, Infinity) : defused;
 }
 
-/**
- * The group-arm's ticket slot (Phase 63, KICK-06): Linear members get a `## Tickets` heading with
- * one identifier/title/url bullet each plus ONE batched MCP-read instruction; local members follow
- * with an inlined `## <identifier>: <title>` section and their trimmed description (falling back
- * to the same "(no description provided)" copy the single-card description branch uses). Pure —
- * called only from the `card.source === "group"` branch below, in place of the slim/fat ticket
- * slot; never touches the head line, extra-direction slot, workspace orientation, or the
- * STATUS_PROTOCOL tail (the kickoff sandwich's bread stays untouched).
- *
- * @remarks Both member-title interpolations run through {@link fenceTitle} (`SEC-01`). Without it a
- * title carrying a newline emits its tail as a STANDALONE line inside `## Tickets`, which is both a
- * prompt injection into the operator's own prompt (the highest-trust register the agent has) and a
- * marker spoof: `adapters/markers/parse.ts`'s `MARKER_RE` is line-anchored and scans the whole
- * pane, and the kickoff echo demonstrably reaches that parser. A member's description stays
- * multi-line and goes through {@link guardDescription}, like a single card's.
- */
+/** Both member-title interpolations run through {@link fenceTitle}. See docs/adr/ticket-fields.md. */
 function groupTicketSection(members: Card[]): string[] {
   const linear = members.filter((m) => (m.source ?? "linear") === "linear");
   const local = members.filter((m) => (m.source ?? "linear") !== "linear");

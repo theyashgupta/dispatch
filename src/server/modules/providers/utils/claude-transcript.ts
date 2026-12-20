@@ -11,10 +11,7 @@ export interface TranscriptTail {
   userTexts: string[];
 }
 
-/**
- * Accept a hook-reported transcript path only when it is an absolute, normalized `.jsonl` file
- * two levels under a `projects` folder, the layout Claude Code writes.
- */
+/** Accept a hook-reported transcript path only when it is an absolute, normalized `.jsonl` file two levels under a `projects` folder, the layout Claude Code writes. */
 export function isTranscriptPath(value: unknown): value is string {
   return (
     typeof value === "string" &&
@@ -32,10 +29,10 @@ const isFile = (file: string) =>
   );
 
 /**
- * True when the real path of `file` is `root` or under it; false when either is missing.
+ * True when the real path of `file` is `root` or under it. False when either is missing.
  *
- * @remarks Both sides are resolved, because a link anywhere in the path can lead out of the root and
- * macOS reports `/tmp` as `/private/tmp`.
+ * @remarks Both sides are resolved, because a link anywhere in the path can lead out of the root
+ * and macOS reports `/tmp` as `/private/tmp`.
  */
 export async function isInsideRoot(
   file: string,
@@ -52,7 +49,6 @@ export async function isInsideRoot(
   }
 }
 
-/** The most recently modified `.jsonl` file in a folder, or null when there is none. */
 export async function newestJsonl(dir: string): Promise<string | null> {
   const names = await fsp.readdir(dir).catch(() => []);
   let best: { file: string; mtime: number } | null = null;
@@ -68,20 +64,17 @@ export async function newestJsonl(dir: string): Promise<string | null> {
   return best?.file ?? null;
 }
 
-/** The folder Claude Code keeps the conversation files of one working directory in. */
 export function projectsDirOf(configDir: string, cwd: string): string {
   return path.join(configDir, "projects", cwd.replace(/[^a-zA-Z0-9]/g, "-"));
 }
 
 /**
- * List the conversations in a project folder: the top level `.jsonl` files, each with the time
- * its file was born.
+ * List the conversations in a project folder.
  *
- * @remarks
- * The birth time stands for the start of a conversation because a resumed conversation keeps its
- * file and only moves its modified time. A file system with no birth time reports 0, and the
- * modified time is used instead. Top level `agent-*.jsonl` files are Claude subagent transcripts and
- * are left out because `--resume` refuses them.
+ * @remarks The birth time stands for the start of a conversation because a resumed conversation
+ * keeps its file and only moves its modified time. A file system with no birth time reports 0, and
+ * the modified time is used instead. Top level `agent-*.jsonl` files are Claude subagent
+ * transcripts and are left out because `resume` refuses them.
  */
 export async function listConversations(
   dir: string,
@@ -114,10 +107,9 @@ export async function listConversations(
 }
 
 /**
- * `file` resolved, or null when it is not under `base`.
+ * Synchronous and lexical, so CodeQL reads it as a path sanitizer.
  *
- * @remarks Synchronous and lexical, so CodeQL reads it as a path sanitizer; `isInsideRoot` checks
- * real paths but reads the disk, which CodeQL does not accept.
+ * @remarks `isInsideRoot` checks real paths but reads the disk, which CodeQL does not accept.
  */
 function under(base: string, file: string): string | null {
   const resolved = path.resolve(file);
@@ -125,10 +117,11 @@ function under(base: string, file: string): string | null {
 }
 
 /**
- * Find the transcript file of one session: the stored hook path, else the file named by the
- * Claude session id in the project folder of `cwd`, else the newest `.jsonl` in that folder.
+ * Find the transcript file of one session.
  *
- * @remarks `exact` skips the newest-file fallback, for an owner whose folder keeps the files of
+ * @remarks The stored hook path, else the file named by the Claude session id in the project
+ * folder of `cwd`, else the newest `.jsonl` in that folder.
+ * `exact` skips the newest-file fallback, for an owner whose folder keeps the files of
  * earlier conversations, so a new conversation shows nothing until its own file exists.
  */
 export async function resolveTranscriptPath(input: {
@@ -154,7 +147,6 @@ export async function resolveTranscriptPath(input: {
   return input.exact ? null : newestJsonl(dir);
 }
 
-/** The file that `key` last showed with the session id it belonged to, and when its id first moved on. */
 export interface KeptFile {
   sessionId: string | null;
   file: string;
@@ -166,10 +158,10 @@ const KEEP_GAP_MS = 30_000;
 /**
  * The file that was found, or for a short gap the file that `key` showed before, each with its own session id.
  *
- * @remarks After a `/clear` the new id arrives before its file. Reporting the earlier id with the earlier
- * file keeps the cache from resetting twice, and the pin ends after `KEEP_GAP_MS` so a file that never
- * appears cannot hold the old one. The new file cannot say yet that it comes from a clear, so the time limit
- * stands in for that check.
+ * @remarks After a `/clear` the new id arrives before its file. Reporting the earlier id with the
+ * earlier file keeps the cache from resetting twice, and the pin ends after `KEEP_GAP_MS` so a
+ * file that never appears cannot hold the old one. The new file cannot say yet that it comes from
+ * a clear, so the time limit stands in for that check.
  */
 export function keepLastFile(
   memory: Map<string, KeptFile>,
@@ -209,7 +201,6 @@ function contentText(content: unknown): string | null {
   return texts.length > 0 ? texts.join("\n") : null;
 }
 
-/** Parse one transcript line into a user or assistant text entry. */
 export function parseTranscriptEntry(line: string): ParsedEntry | null {
   let entry: {
     type?: unknown;
@@ -227,12 +218,6 @@ export function parseTranscriptEntry(line: string): ParsedEntry | null {
   return { type, text };
 }
 
-/**
- * Read the last 256 KiB of a file as whole lines.
- *
- * @remarks A tail that starts inside the file drops its partial first line. Resolves null when
- * the file cannot be read.
- */
 async function readTailLines(
   file: string,
   offset = 0,
@@ -261,10 +246,10 @@ async function readTailLines(
 }
 
 /**
- * Read the last lines of a transcript and when it was last written, or null when unreadable.
+ * The offset excludes earlier turns.
  *
- * @remarks The offset excludes earlier turns. Inline images can exceed the usual tail, so a stop
- * can add the encoded size of the images it sent.
+ * @remarks Inline images can exceed the usual tail, so a stop can add the encoded size of the
+ * images it sent.
  */
 export async function readTranscriptLines(
   file: string,
@@ -275,12 +260,7 @@ export async function readTranscriptLines(
   return tail === null ? null : { mtimeMs: tail.mtimeMs, lines: tail.lines };
 }
 
-/**
- * Read the size of a transcript, the text of its last assistant message and its user texts.
- *
- * @remarks Reads the last 256 KiB only, so a long transcript costs one bounded read per sample.
- * Resolves null when the file cannot be read.
- */
+/** Reads the last 256 KiB only, so a long transcript costs one bounded read per sample. */
 export async function readTranscriptTail(
   file: string,
 ): Promise<TranscriptTail | null> {
@@ -309,7 +289,6 @@ const SCAN_BYTES = 1024 * 1024;
 const META_MAX = 64 * 1024;
 const AGENT_ID = /^[\w-]{1,64}$/;
 
-/** The byte offset of the first newline at or after `from`, or null when the file has none yet. */
 async function nextNewline(
   handle: fsp.FileHandle,
   from: number,
@@ -327,12 +306,11 @@ async function nextNewline(
 }
 
 /**
- * Read the complete lines of a file from a byte offset, about `maxBytes` at a time.
+ * Read the complete lines of a file from a byte offset.
  *
- * @remarks
- * The read stops after the last newline byte, so a line still being written stays for the next
- * read. A line longer than `maxBytes` makes the read grow until it ends, up to `lineMax`; a longer
- * complete line is skipped with the offset moved past it, so the reader always makes progress.
+ * @remarks The read stops after the last newline byte, so a line still being written stays for the
+ * next read. A line longer than `maxBytes` makes the read grow until it ends, up to `lineMax`.
+ * A longer complete line is skipped with the offset moved past it, so the reader always makes progress.
  */
 export async function readTranscriptFrom(
   file: string,
@@ -392,9 +370,9 @@ export interface SubagentFile {
 /**
  * List the subagents of a transcript from the `agent-<id>.meta.json` files next to their step files.
  *
- * @remarks
- * Claude Code keeps them in `<transcript without .jsonl>/subagents/`. A meta file with a bad agent
- * id, over 64 KiB, with bad JSON, without a `toolUseId` or, with `root`, outside it is skipped.
+ * @remarks Claude Code keeps them in `<transcript without .jsonl>/subagents/`. A meta file with a
+ * bad agent id, over 64 KiB, with bad JSON, without a `toolUseId` or, with `root`, outside it is
+ * skipped.
  */
 export async function listSubagents(
   transcriptPath: string,

@@ -6,9 +6,6 @@ import {
 import { upsertItems } from "./data/index.js";
 import type { Item } from "../../../shared/types.js";
 
-/**
- * Store the kept drafts of a paste as meeting items dated today.
- */
 export async function createMeetingItems(
   meeting: string,
   notes: string | undefined,

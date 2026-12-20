@@ -2,10 +2,9 @@ import { DONE_MARKER_PREFIX } from "../../../shared/marker-key.js";
 import type { SupervisorState } from "../../../shared/types.js";
 
 /**
- * True when a stored `released` state holds, so the supervisor leaves the session alone.
+ * True when a stored `released` state holds.
  *
  * @remarks Released means Claude exited on purpose, so no detection plans a resume or a group error.
- * The hold ends when a relaunch goes through `runClaude`, or when the pane clearly shows Claude, as after a hand-typed `claude`.
  */
 export function holdsReleased(
   stored: SupervisorState | null,
@@ -38,9 +37,7 @@ export type ReleaseDecision = { due: true } | { due: false; reason: string };
 /**
  * Decide whether a finished loop session must give its Claude process back now.
  *
- * @remarks
- * The clock starts at the later of the move to Agent done and the last state change, so a
- * revived session that goes idle again waits a full period.
+ * @remarks The clock starts at the later of the move to Agent done and the last state change, so a revived session that goes idle again waits a full period.
  */
 export function releaseDue(f: ReleaseFacts): ReleaseDecision {
   const no = (reason: string): ReleaseDecision => ({ due: false, reason });

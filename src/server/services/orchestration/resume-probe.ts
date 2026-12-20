@@ -101,7 +101,8 @@ async function waitIdle(
  *
  * @remarks The symptom is an unconfirmed line while the pane tty is cooked under a non-shell job,
  * which a healthy REPL never shows. A busy pane after the send means a turn began, so the line is
- * never typed twice; a pane with no login shell root always reads as at its prompt, so it is spared.
+ * never typed twice, and a pane with no login shell root always reads as at its prompt, so it is
+ * spared.
  */
 async function attempt(
   cardId: string,
@@ -141,7 +142,6 @@ async function attempt(
   return { kind: "ended", why };
 }
 
-/** Hand the card to the resume action once its job ended, or flag it when claude never left. */
 async function relaunch(
   live: () => Live | undefined,
   why: string,

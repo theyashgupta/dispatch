@@ -17,7 +17,6 @@ const MIN = 60 * S;
 const HOUR = 60 * MIN;
 const MID = () => 0.5;
 
-/** A poll state with `intervalS` seconds as the last base interval. */
 function state(
   intervalS: number | null,
   lastPercent: number | null = null,
@@ -37,7 +36,6 @@ function ok(
   return { kind: "ok", bindingPercent: percent, nextResetAt };
 }
 
-/** Plan the next poll with no jitter, a threshold of 100 and an idle account unless `extra` says otherwise. */
 function plan(
   prev: PollState,
   result: PollResult,
@@ -57,7 +55,6 @@ function delayOf(p: PollPlan): number {
   return p.nextDueAt - NOW;
 }
 
-/** A deterministic pseudo random generator returning values in [0, 1). */
 function mulberry32(seed: number): () => number {
   let a = seed;
   return () => {

@@ -19,9 +19,6 @@ const events: { type: string; reason: string; cardId: string | null }[] = [];
 const cardSessions: { id: string; claudeAccountId?: string }[] = [];
 const sessionWrites: string[] = [];
 
-/**
- * Record an account write against the seeded sessions and apply it to their state.
- */
 function sessionWriter(
   name: string,
   apply?: (sessionId: string, accountId: string) => void,

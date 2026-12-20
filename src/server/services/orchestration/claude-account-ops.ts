@@ -53,7 +53,9 @@ const IDENTITY_TTL_MS = 5 * 60 * 1000;
 let homeIdentityCache: { at: number; identity: ProviderAccount } | null = null;
 
 /**
- * The home login's identity, cached for five minutes because every read spawns the CLI.
+ * The home login's identity, cached for five minutes.
+ *
+ * @remarks Every read spawns the CLI.
  */
 export async function homeIdentity(): Promise<ProviderAccount> {
   if (
@@ -67,18 +69,14 @@ export async function homeIdentity(): Promise<ProviderAccount> {
   return identity;
 }
 
-/**
- * Replace the cached home identity with a fresh read, so the next listing shows it at once.
- */
 export function cacheHomeIdentity(identity: ProviderAccount): void {
   homeIdentityCache = { at: Date.now(), identity };
 }
 
 /**
- * Replace the emails in stored account rows with account names, for rows written before names.
+ * Replace the emails in stored account rows with account names.
  *
- * @remarks It reads the cached home identity and never spawns the CLI, so a cold cache masks the
- * home email instead of naming it. A failed registry read also falls back to the mask.
+ * @remarks It reads the cached home identity and never spawns the CLI, so a cold cache masks the home email instead of naming it. A failed registry read also falls back to the mask.
  */
 export async function maskStoredAccountRows(
   events: ActivityEvent[],
@@ -95,9 +93,6 @@ export async function maskStoredAccountRows(
   );
 }
 
-/**
- * Tell an account row that holds text.
- */
 function isStoredAccountRow(
   event: ActivityEvent,
 ): event is ActivityEvent & { reason: string } {
@@ -113,14 +108,6 @@ export async function listAccountIdentityRows(): Promise<
   return listAccountIdentities(await homeIdentity());
 }
 
-/**
- * List every account in chain order with its usage snapshot and chain fields for `GET /accounts`.
- *
- * @remarks `state`, `buckets`, `limitedUntil` and a limited state's `limitSource` come from the
- * chain state file; an account the controller has not read yet is `unknown` with the buckets of its
- * usage snapshot. A stored `limited` state whose `limitedUntil` passed reads `unknown` with no
- * `limitedUntil` and no `limitSource`.
- */
 export async function listAccountSummaries(): Promise<ClaudeAccountSummary[]> {
   const [accounts, order, chain] = await Promise.all([
     homeIdentity().then(listAccounts),
@@ -169,9 +156,7 @@ export async function listAccountSummaries(): Promise<ClaudeAccountSummary[]> {
 /**
  * Return the code that refuses a manual switch to an account, or null when the switch may go ahead.
  *
- * @remarks
- * It reads the same chain state file as the account listing, so the page and the guard agree. The
- * canonical id makes `default` resolve to the managed default.
+ * @remarks It reads the same chain state file as the account listing, so the page and the guard agree. The canonical id makes `default` resolve to the managed default.
  */
 export async function manualSwitchRefusal(
   id: string,
@@ -183,9 +168,6 @@ export async function manualSwitchRefusal(
   return null;
 }
 
-/**
- * Return the chain settings, exhausted record and history for `GET /api/accounts`, newest move first.
- */
 export async function readChainView(): Promise<ChainView> {
   const chain = await readChainState();
   return {
@@ -196,14 +178,6 @@ export async function readChainView(): Promise<ChainView> {
   };
 }
 
-/**
- * List one entry per live session on every card.
- *
- * @remarks An entry carries the account, a fresh turn state, the stale flag, the queued account and
- * the continue action. A chat session with no terminal open is listed too; a terminal session with
- * no tmux session is lost and not listed. The continue action is offered only when the session runs
- * on another account than the active one and the active account has allowance.
- */
 export async function listAccountSessions(): Promise<AccountSessionEntry[]> {
   const activeId = getActiveAccountId();
   const live: { card: Card; session: Session }[] = [
@@ -241,10 +215,7 @@ export async function listAccountSessions(): Promise<AccountSessionEntry[]> {
 /**
  * List the account and the turn of every session that a header account switch can move.
  *
- * @remarks A session of a Done card counts only while its process is live, as in `switchesWithCard`.
- * A released, lost or legacy card session never moves; the shell marker is absent on a lost
- * session too, so one read covers both. A chat or a review moves only when it has its own account,
- * as in `applyChatAccountChoice` and `applyReviewAccountChoice`.
+ * @remarks A session of a Done card counts only while its process is live, as in `switchesWithCard`. A released, lost or legacy card session never moves, and the shell marker is absent on a lost session too, so one read covers both. A chat or a review moves only when it has its own account, as in `applyChatAccountChoice` and `applyReviewAccountChoice`.
  */
 export async function listSwitchableSessions(
   listed: readonly AccountSessionEntry[],
@@ -285,9 +256,6 @@ export async function listSwitchableSessions(
   ];
 }
 
-/**
- * True when Default can be offered a managed login: none exists and the home login is not held by a record.
- */
 export async function managedDefaultOffered(): Promise<boolean> {
   if (getManagedDefaultId() !== undefined) return false;
   const home = await homeIdentity();
@@ -299,12 +267,7 @@ export async function managedDefaultOffered(): Promise<boolean> {
   );
 }
 
-/**
- * Remove an added account with its dir, registry record, cached usage, queued moves and chain entry.
- *
- * @remarks The dir is signed out first so Claude Code deletes its own keychain item. Removing the
- * managed default first retags its sessions to `default`, which is the home login again.
- */
+/** Remove an added account. See docs/adr/account-folders.md. */
 export async function removeAccountAndLogout(
   id: string,
 ): Promise<{ ok: true } | { ok: false; error: "not-found" }> {

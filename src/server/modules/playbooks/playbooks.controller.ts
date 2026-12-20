@@ -33,23 +33,9 @@ import {
   ValidationError,
 } from "../../shared/errors/index.js";
 
-/**
- * Playbook CRUD + read routes, mounted behind the single app-level gate hoisted in
- * `bootstrap/index.ts` (never a standalone router). Kickoff/picker resolution stays keyed on
- * `Playbook.name` everywhere else in the codebase; the `:slug` route param here is CRUD-only
- * addressing, derived server-side by the service layer, never accepted raw from a client as a
- * filesystem path. Every mutating handler re-validates its own body independently of any
- * client-side check (the route is gated by loopback OR a valid remote session, not trust-gated —
- * any request past the gate can still POST arbitrary JSON) and maps every unexpected throw to
- * a generic 500 with no stack/path/fs-error text. `GET /playbooks/picker` is the one read route
- * with no client input reaching any path operation, so it maps unexpected throws to the same
- * generic-500 discipline without needing per-field validation first — it is the StartModal
- * picker's data source: valid playbooks alongside malformed ones (with a safe reason) plus the
- * remembered default.
- */
 export const playbooksRouter = Router();
 
-/** Map a failed playbook write to the typed error that carries its status. */
+/** Map a failed playbook write to the typed error. See docs/adr/playbook-selection.md. */
 function toHttpError(
   code: Extract<PlaybookWriteResult, { ok: false }>["error"],
 ): HttpError {
@@ -111,14 +97,6 @@ playbooksRouter.delete("/playbooks/:slug", async (req, res) => {
   res.status(200).json({ ok: true } satisfies PlaybookDeleteResponse);
 });
 
-/**
- * Module-level single-flight guard for `POST /playbooks/generate` (mirrors {@link runUpdate}'s
- * in-flight promise): each `claude -p` spawn already runs up to 150s with a 10MB buffer, and the
- * client-side `generating` flag only bounds one editor panel, not the loopback API itself. Rather
- * than sharing the in-flight result across callers (wrong here — each request has its own
- * direction/sourcePaths), a second concurrent call is rejected with 409 so the server never fans
- * out parallel subprocesses.
- */
 let generateInFlight = false;
 
 playbooksRouter.post("/playbooks/generate", async (req, res) => {

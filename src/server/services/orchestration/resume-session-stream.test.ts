@@ -16,7 +16,6 @@ const { reconnectTerminal, resumeSession } =
 await store.load();
 after(() => env.cleanup());
 
-/** A card whose active session runs on the stream runtime, with a terminal fork when `fork` is given. */
 async function streamCard(title: string, fork?: string) {
   const created = await store.createLocalCard(DEFAULT_BOARD_KEY, title, "");
   await store.completeStart(created.id, undefined, {

@@ -52,9 +52,6 @@ for (const id of [EXTERNAL_ID, OTHER_ID]) {
 fs.mkdirSync(accounts.accountDir(OTHER_ID), { recursive: true });
 await store.load();
 
-/**
- * Describe every entry under a dir by relative path: file bytes, link target or dir mode.
- */
 function snapshot(dir: string): Record<string, string> {
   const out: Record<string, string> = {};
   const walk = (rel: string): void => {
@@ -76,9 +73,6 @@ function snapshot(dir: string): Record<string, string> {
 
 const before = snapshot(externalDir);
 
-/**
- * Run a body with `DISPATCH_ACCOUNT_DIRS` set to a value, then restore the external pair.
- */
 function withOverride(value: string, body: () => void): void {
   process.env.DISPATCH_ACCOUNT_DIRS = value;
   try {

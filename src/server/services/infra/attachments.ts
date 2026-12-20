@@ -73,27 +73,16 @@ export function decodeImages(raw: unknown): DecodedImage[] | null {
   return out;
 }
 
-/**
- * Build the markdown block that links each stored image by its relative path.
- *
- * @remarks Empty string for no images, so callers can append unconditionally.
- */
 export function screenshotsSection(names: readonly string[]): string {
   if (names.length === 0) return "";
   const links = names.map((n, i) => `![screenshot ${i + 1}](attachments/${n})`);
   return `\n\n## Screenshots\n\n${links.join("\n\n")}`;
 }
 
-/**
- * List the attachment filenames a description links, in order of appearance.
- */
 export function attachmentLinks(description: string): string[] {
   return [...description.matchAll(ATTACHMENT_LINK_RE)].map((m) => m[1]);
 }
 
-/**
- * Rewrite every relative attachment link in a description to an absolute path under `dir`.
- */
 export function withAbsoluteAttachments(
   description: string,
   dir: string,
@@ -105,11 +94,9 @@ export function withAbsoluteAttachments(
 }
 
 /**
- * Write decoded images into a fresh staging folder and return its path, or null for no images.
+ * Write decoded images into a fresh staging folder.
  *
- * @remarks Runs before the card row is minted so a disk failure never leaves a card whose links
- * point at files that were never written. Same 0o700 folder and 0o600 file modes as the other
- * `~/.dispatch` artifacts.
+ * @remarks Runs before the card row is minted so a disk failure never leaves a card whose links point at files that were never written. Same 0o700 folder and 0o600 file modes as the other `~/.dispatch` artifacts.
  */
 export async function stageAttachments(
   images: readonly DecodedImage[],
@@ -123,14 +110,10 @@ export async function stageAttachments(
   return dir;
 }
 
-/** Remove a staged folder whose card was never minted. */
 export async function discardStaged(staged: string): Promise<void> {
   await fsp.rm(staged, { recursive: true, force: true });
 }
 
-/**
- * Move a staged folder into place as the card's attachment folder.
- */
 export async function commitAttachments(
   staged: string,
   cardId: string,

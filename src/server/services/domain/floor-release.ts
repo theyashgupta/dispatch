@@ -3,9 +3,7 @@ import type { Card, Session } from "../../../shared/types.js";
 /**
  * True when the memory floor may exit Claude in this session of the card.
  *
- * @remarks A card is finished in Agent done or Done, or when its loop engine is closed in any column.
- * An open engine always keeps Claude. A session at `needs_input` waits for an answer. A stream
- * session qualifies only while no terminal is open on it, since its child is stopped, not exited.
+ * @remarks An open engine always keeps Claude. A session at `needs_input` waits for an answer. A stream session qualifies only while no terminal is open on it, since its child is stopped, not exited.
  */
 export function floorReleasable(
   card: Card,

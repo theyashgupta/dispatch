@@ -9,7 +9,6 @@ import {
   type ReviewPayload,
 } from "../../../shared/pr-review-payload.js";
 
-/** The hunks of a unified diff patch, without the "no newline" marker lines. */
 function patchHunks(patch: string): DiffHunk[] {
   const hunks: DiffHunk[] = [];
   for (const text of patch.split("\n")) {
@@ -28,10 +27,9 @@ function patchHunks(patch: string): DiffHunk[] {
 }
 
 /**
- * The right side line numbers of a unified diff patch that GitHub accepts for an inline comment.
+ * The right side line numbers that GitHub accepts for an inline comment.
  *
- * @remarks Added and context lines count, removed lines do not. A file without a patch (binary or
- * too large) has no such line, so every finding on it goes to the review body.
+ * @remarks Added and context lines count, removed lines do not. A file without a patch (binary or too large) has no such line, so every finding on it goes to the review body.
  */
 export function rightSideLines(patch: string | undefined): Set<number> {
   const lines = new Set<number>();
@@ -45,7 +43,6 @@ export function rightSideLines(patch: string | undefined): Set<number> {
   return lines;
 }
 
-/** Advance the old and new line numbers past one diff line. */
 function step(at: { old: number; new: number }, text: string): void {
   if (!text.startsWith("+")) at.old += 1;
   if (!text.startsWith("-")) at.new += 1;
@@ -87,7 +84,6 @@ export function findingHunk(
   return null;
 }
 
-/** The code of a finding from the changed files of the pull request. */
 export function findingCode(
   finding: { file: string; line: number },
   files: readonly { filename: string; patch?: string }[],
@@ -99,7 +95,6 @@ export function findingCode(
     : { kind: "outside-diff" };
 }
 
-/** Split findings into the ones GitHub can anchor inline and the ones that move into the body. */
 export function splitFindings(
   findings: readonly Omit<PostPreviewItem, "inDiff">[],
   files: readonly { filename: string; patch?: string }[],
@@ -116,7 +111,6 @@ export function splitFindings(
   return { inline, body };
 }
 
-/** Build the one review GitHub receives; the event is always COMMENT. */
 export function buildReviewPayload(
   headSha: string,
   split: { inline: PostPreviewItem[]; body: PostPreviewItem[] },

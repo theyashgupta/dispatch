@@ -145,11 +145,7 @@ interface ParsedRoadmap {
 
 let lastRoadmap: { text: string; parsed: ParsedRoadmap } | null = null;
 
-/**
- * Reads the unit blocks of a roadmap file, keeping the first 99.
- *
- * @remarks A block runs from its `### Unit <N>: <title>` heading to the next `##` or `###` heading. The last result is memoized because one read parses the same text twice.
- */
+/** Reads the unit blocks of a roadmap file. See docs/adr/loop-progress.md. */
 export function parseRoadmap(text: string): ParsedRoadmap {
   if (lastRoadmap?.text === text) return lastRoadmap.parsed;
   const units: RoadmapUnit[] = [];
@@ -202,11 +198,7 @@ export function parseRoadmap(text: string): ParsedRoadmap {
   return parsed;
 }
 
-/**
- * Reads the first line and the units table of a progress ledger.
- *
- * @remarks Columns are found by header name because every roadmap session lays the table out differently.
- */
+/** Reads the first line and the units table of a progress ledger. See docs/adr/loop-progress.md. */
 export function parseProgressFile(text: string): ProgressFile {
   const lines = toLines(text);
   const first = lines[0] ?? "";
@@ -259,11 +251,7 @@ export function parseProgressFile(text: string): ProgressFile {
   return { roadmapPath, units, warnings };
 }
 
-/**
- * Lists the `### Phase <N>: <name>` headings of a PRD in file order, keeping the first 99.
- *
- * @remarks Each phase takes the first `- **Retry budget:** <n>` line between its heading and the next heading.
- */
+/** Lists the headings of a PRD in file order. See docs/adr/loop-progress.md. */
 export function parsePhases(text: string): {
   phases: PrdPhase[];
   capped: boolean;
@@ -297,11 +285,7 @@ function isTimestamp(text: string | undefined): boolean {
   return text !== undefined && !Number.isNaN(Date.parse(text));
 }
 
-/**
- * Lists the `gate=pass` lines of a unit state file.
- *
- * @remarks A pass line with an unparseable time is kept with a null time, so a passed phase never reads as pending.
- */
+/** Lists the `gate=pass` lines of a unit state file. See docs/adr/loop-progress.md. */
 export function parseStateLines(text: string): PassLine[] {
   const lines: PassLine[] = [];
   for (const line of toLines(text)) {
@@ -316,9 +300,6 @@ export function parseStateLines(text: string): PassLine[] {
   return lines;
 }
 
-/**
- * Lists the RED attempt lines of a unit attempts file.
- */
 export function parseAttemptLines(text: string): AttemptLine[] {
   const lines: AttemptLine[] = [];
   for (const line of toLines(text)) {
@@ -344,11 +325,6 @@ function frontMatterFences(
   return [fences[0], fences[1]];
 }
 
-/**
- * Reads the front matter of a ralph loop engine file.
- *
- * @remarks A file with fewer than two `---` lines returns a null engine and a reason for the caller to warn with.
- */
 export function parseEngineFile(text: string, closed: boolean): EngineParse {
   const lines = toLines(text);
   const [start, end] = frontMatterFences(lines);
@@ -392,11 +368,6 @@ function closedReasonOf(value: string | undefined): ClosedReason {
     : "manual";
 }
 
-/**
- * Returns the engine text with one `closed_reason` line in its front matter.
- *
- * @remarks Text without a front matter comes back unchanged.
- */
 export function withClosedReason(text: string, reason: CloseReason): string {
   const lines = toLines(text);
   const [start, end] = frontMatterFences(lines);
@@ -412,9 +383,7 @@ export function withClosedReason(text: string, reason: CloseReason): string {
   ].join("\n");
 }
 
-/**
- * Returns the text of a closed engine file that Dispatch writes when the plugin already removed the real one.
- */
+/** Returns the text of a closed engine file. See docs/adr/loop-progress.md. */
 export function closedEngineText(
   slug: string,
   sessionId: string | null,
@@ -432,12 +401,7 @@ export function closedEngineText(
   ].join("\n");
 }
 
-/**
- * Returns the text of an open engine file rebuilt from a progress read.
- *
- * @remarks The reader uses it to keep a loop open after the plugin file vanished without a close. The
- * body names the slug, so the roadmap reader still finds the loop folder among several.
- */
+/** Returns the text of an open engine file. See docs/adr/loop-progress.md. */
 export function openEngineText(engine: LoopEngine, slug: string): string {
   return [
     "---",
@@ -453,9 +417,6 @@ export function openEngineText(engine: LoopEngine, slug: string): string {
   ].join("\n");
 }
 
-/**
- * Returns the relative folder that holds a unit's state and attempts files, or null when the PRD path has no `.planning/` folder.
- */
 export function phaseDir(
   prdPath: string,
   slug: string,
@@ -466,21 +427,14 @@ export function phaseDir(
   return `${prdPath.slice(0, at)}${PLANNING}${slug}-unit-${unit}`;
 }
 
-/** Returns the relative path of one ledger file of a loop slug. */
 export function loopFilePath(slug: string, name: string): string {
   return `.roadmap/${slug}/${name}`;
 }
 
-/**
- * Returns the relative path of the progress ledger of a loop slug.
- */
 export function progressPathOf(slug: string): string {
   return loopFilePath(slug, "progress.md");
 }
 
-/**
- * Returns the message of an error, or a fixed text for a value that is not an error.
- */
 export function reasonOf(error: unknown): string {
   return error instanceof Error ? error.message : "unreadable";
 }
@@ -496,11 +450,6 @@ function phasePaths(
     : { state: `${dir}/state.md`, attempts: `${dir}/attempts.md` };
 }
 
-/**
- * Lists the relative file paths a loop read must fetch for each unit of a roadmap.
- *
- * @remarks A PRD path without `.planning/` yields no phase paths and one warning.
- */
 export function unitFilePaths(
   roadmapText: string,
   slug: string,
@@ -572,11 +521,7 @@ function warnMissing(ctx: ReadContext, path: string): void {
   if (!ctx.refused.has(path)) ctx.warnings.push(`${path}: missing`);
 }
 
-/**
- * Parses one file text, or returns null after a warning when the text cannot be parsed.
- *
- * @remarks A null text adds no warning because the caller decides whether a missing file matters.
- */
+/** Parses one file text. See docs/adr/loop-progress.md. */
 function parseText<T>(
   ctx: ReadContext,
   path: string,
@@ -806,11 +751,7 @@ function capWarnings(warnings: string[]): string[] {
   ];
 }
 
-/**
- * Builds the loop model from the already read texts of one session root.
- *
- * @remarks Each file parses on its own, so one malformed file adds a warning and never blocks the rest. The warning list is capped.
- */
+/** Builds the loop model. See docs/adr/loop-progress.md. */
 export function buildLoopProgress(input: LoopProgressInput): LoopProgress {
   const ctx: ReadContext = {
     warnings: [...input.warnings],
@@ -841,11 +782,7 @@ export function buildLoopProgress(input: LoopProgressInput): LoopProgress {
   };
 }
 
-/**
- * Builds the one-unit loop model of a single PRD from the already read texts of one session root.
- *
- * @remarks A missing state or attempts file adds no warning because a PRD that has not started has neither. The result has no roadmap, so `roadmapFile` is empty. A closed engine with no phase headings reads built, because the loop files cannot vouch and the close was the loop's own finish.
- */
+/** Builds the one-unit loop model of a single PRD. See docs/adr/loop-progress.md. */
 export function buildPrdProgress(input: PrdProgressInput): LoopProgress {
   const ctx: ReadContext = {
     warnings: [...input.warnings],

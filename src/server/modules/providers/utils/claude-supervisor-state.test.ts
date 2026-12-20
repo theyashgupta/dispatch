@@ -55,12 +55,6 @@ function input(over: Partial<DetectInput>): DetectInput {
   };
 }
 
-/**
- * Feed `count` captures of `text` one minute apart and return every detection.
- *
- * @remarks `transcriptSize` maps the capture index to a transcript size, so a test can grow or
- * freeze the transcript between samples.
- */
 function feed(
   text: string,
   count: number,

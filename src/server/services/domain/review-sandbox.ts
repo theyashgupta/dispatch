@@ -18,12 +18,7 @@ const SECRET_DIRS = [
   ".claude/env-vault",
 ];
 
-/**
- * Quote a path as an SBPL string literal, or throw when it holds a control byte.
- *
- * @remarks The profile is built as text, so a quote or backslash in a folder name must not end
- * the literal and add a rule.
- */
+/** Quote a path as an SBPL string literal. See docs/adr/review-isolation.md. */
 export function sbplString(value: string): string {
   if ([...value].some((ch) => ch.charCodeAt(0) < 0x20 || ch === "\x7f")) {
     throw new Error("sandbox path contains a control character");
@@ -37,15 +32,7 @@ const subpaths = (paths: string[]): string =>
 const literals = (paths: string[]): string =>
   paths.map((p) => `(literal ${sbplString(p)})`).join(" ");
 
-/**
- * Build the Seatbelt profile of a review session: HOME and shared temp hidden, writes, mach
- * services, Apple Events and local sockets closed except the named paths and DNS.
- *
- * @remarks The rule is that nothing unsandboxed may act on a path or a request the session chose:
- * Dispatch runs tmux from user-owned `/opt/homebrew/bin` and git in the worktree, the keychain,
- * cfprefsd and Shortcuts daemons act for any caller, and another process's task port reads its
- * memory. Later rules win in SBPL, so the `.git` entries and the writable roots are denied last.
- */
+/** Build the Seatbelt profile of a review session. See docs/adr/review-isolation.md. */
 export function reviewSandboxProfile(paths: ReviewSandboxPaths): string {
   const home = sbplString(paths.home);
   const rules = [
@@ -75,7 +62,7 @@ export function reviewSandboxProfile(paths: ReviewSandboxPaths): string {
   return rules.join("\n") + "\n";
 }
 
-/** Prefix a launch argv with `sandbox-exec` and the profile inline, so no profile file is left to edit. */
+/** Prefix a launch argv with `sandbox-exec`. See docs/adr/review-isolation.md. */
 export function sandboxArgv(
   paths: ReviewSandboxPaths,
   argv: string[],

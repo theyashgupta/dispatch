@@ -1,6 +1,5 @@
 const OWNED_FLAGS = new Set(["--model", "--effort"]);
 
-/** Drop each named flag and its value, in both the `--flag value` and the `--flag=value` form. */
 function withoutFlags(args: string[], names: ReadonlySet<string>): string[] {
   const kept: string[] = [];
   for (let i = 0; i < args.length; i += 1) {
@@ -17,9 +16,8 @@ function withoutFlags(args: string[], names: ReadonlySet<string>): string[] {
 /**
  * Build the Claude arguments of a group loop session from the board policy loop model.
  *
- * @remarks
- * A `null` loop model means the session settings, so the configured arguments stay as they are.
- * Otherwise `--model` and `--effort` leave the configured arguments, so the policy wins over Settings.
+ * @remarks A `null` loop model means the session settings, so the configured arguments stay as
+ * they are. Otherwise the policy wins over Settings.
  */
 export function groupLaunchArgs(input: {
   loopModel: string | null;
@@ -36,9 +34,9 @@ export function groupLaunchArgs(input: {
 }
 
 /**
- * The model and effort a claude argv launches with, from its last `--model` and `--effort` flags.
+ * The model and effort a claude argv launches with, from its last model and effort flags.
  *
- * @remarks A flag left out means the account default, which Dispatch cannot read, so it stays out.
+ * @remarks A flag left out means the account default, which Dispatch cannot read.
  */
 export function launchModelOf(argv: string[]): {
   model?: string;
@@ -55,10 +53,6 @@ export function launchModelOf(argv: string[]): {
   return found;
 }
 
-/**
- * Launch arguments that leave the model to the account default: `--effort` only, and no configured
- * `--model` or `--effort`.
- */
 export function accountDefaultModelArgs(input: {
   effort: string;
   claudeArgs: string[];
@@ -72,8 +66,7 @@ export function accountDefaultModelArgs(input: {
 /**
  * Apply a session's composer model choice to launch arguments.
  *
- * @remarks Only the flag the choice sets leaves both lists, so a model-only choice keeps the
- * configured or policy effort. The choice goes last in the leading arguments.
+ * @remarks Only the flag the choice sets leaves both lists, so a model-only choice keeps the configured or policy effort. The choice goes last in the leading arguments.
  */
 export function modelChoiceArgs(
   args: { leadingArgs: string[]; claudeArgs: string[] },

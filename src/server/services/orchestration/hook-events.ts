@@ -44,34 +44,13 @@ import {
   recordTurnEvent,
 } from "./session-turn.js";
 
-/**
- * Composite key for every per-session throttle/dedup map below (Phase 91, HOOK-01): a card owns
- * N sessions, and one sibling's death must never reap or reset another still-live sibling's
- * throttle window. An authenticated hook event always supplies a real `sessionId` — a hook
- * event never reaches {@link applyHookEvent} without one, since `registerHookToken` refuses to
- * register an orphan session id in the first place. The reap chokepoint may pass `undefined`
- * (a corrupt/pre-entity card `clearHookToken` could not resolve a target for) — the composite
- * key still forms, just with no live entry to ever match it.
- */
+/** Composite key for every per-session throttle/dedup map. See docs/adr/hook-channels.md. */
 function throttleKey(cardId: string, sessionId: string | undefined): string {
   return `${cardId}:${sessionId}`;
 }
 
-/**
- * Composite-keyed ({@link throttleKey}) epoch ms of the last hook-driven activity stamp — the 2s
- * throttle state. Channel policy lives HERE, never in the store (setOutputChanged's JSDoc forbids
- * coalescing there). In-memory only: a backend restart just allows one early stamp, which is
- * harmless. Entries are reaped by reapActivityThrottle when a session's hook channel dies,
- * matching the reaping discipline of the watcher's per-session maps.
- */
 const lastActivityStampMs = new Map<string, number>();
 
-/**
- * The main session events that prove no question waits any more.
- *
- * @remarks An Escape in the terminal can end the turn while the question script still holds its
- * connection, so the connection alone does not prove that the question is open.
- */
 const QUESTION_ENDING_EVENTS = new Set([
   "Stop",
   "StopFailure",
@@ -79,26 +58,9 @@ const QUESTION_ENDING_EVENTS = new Set([
   "SessionStart",
 ]);
 
-/**
- * Minimum ms between hook-driven PostToolUse activity stamps per session. Matches the pane
- * watcher's 2000ms tick, so hook-path dot latency is never worse than the pane path's while a
- * parallel tool-call burst can no longer enqueue several board.json writes + SSE frames per
- * second. Stop is EXEMPT: it fires once per turn (inherently rate-limited) and is the turn's
- * final event, so a throttled Stop would permanently drop the stamp for the turn's actual
- * final output — no later event exists to self-heal it, unlike the leading-edge drops the
- * throttle is designed for.
- */
 const ACTIVITY_THROTTLE_MS = 2000;
 
-/**
- * Drop a session's activity-throttle entry when its hook channel dies. Wired into the store's
- * token-release chokepoint at boot (composed with the token registry unregister), so every
- * session-clearing mutation reaps the entry at the moment it clears the hook fields and the
- * map cannot grow for the process lifetime. A stale entry could never wrongly suppress a
- * future stamp — this is map-hygiene parity with the watcher's per-session maps, not a
- * correctness guard. Composite-keyed ({@link throttleKey}) so a dead sibling's release can never
- * reset a surviving sibling's own throttle window.
- */
+/** Drop a session's activity-throttle entry when its hook channel dies. See docs/adr/hook-channels.md. */
 export function reapActivityThrottle(
   cardId: string,
   sessionId: string | undefined,
@@ -112,28 +74,8 @@ export function reapActivityThrottle(
   turnClosedCalls.delete(key);
 }
 
-/**
- * Composite-keyed ({@link throttleKey}) monotonic counter used ONLY as the fallback discriminator
- * for a synthesized `PreToolUse` marker when the payload carries no usable `tool_use_id` (HOOK-03
- * follow-up): `markerKey` is entirely derived from `Marker.reason`, so a SECOND same-session pause
- * with the identical fixed reason text ("waiting on AskUserQuestion") would dedup against the
- * first pause's still-standing `lastMarker` — `flipBack` deliberately never clears it — and
- * silently never flip the card for a genuinely new, still-blocking pause. Incrementing this per
- * call gives every fallback-path pause a distinct reason/markerKey without touching
- * `board.store.ts`'s dedup guard or `flipBack`'s contract at all. Values carry no meaning beyond
- * distinctness, and distinctness must hold ACROSS channel lifetimes, not just within one: entries
- * are reaped at the token-release chokepoint alongside `lastActivityStampMs`, but a session's
- * `lastMarker` survives every session-clearing mutator, so a counter restarting at a fixed seed
- * would reproduce the dead channel's key on the new channel's first fallback pause and be
- * dedup-swallowed — hence {@link resolvePreToolUseDiscriminator} seeds a fresh entry from
- * `Date.now()`, never `0`.
- */
 const preToolUseSeq = new Map<string, number>();
 
-/**
- * The reviewed transcripts showed no model turn after these four commands.
- * A command without such evidence still starts a turn.
- */
 const LOCAL_COMMANDS = new Set(["clear", "model", "effort", "rename"]);
 
 const MAIN_EVENTS = new Set<unknown>([
@@ -148,17 +90,7 @@ const MAIN_EVENTS = new Set<unknown>([
 const textOf = (value: unknown): string | undefined =>
   typeof value === "string" ? value : undefined;
 
-/**
- * Resolve the per-invocation discriminator a synthesized `PreToolUse` marker's `reason` folds in
- * (HOOK-03 follow-up): the payload's own `tool_use_id` when present and well-formed — validated
- * with the same string-plus-bounded-charset shape as `session_id` below, never trusted blindly —
- * else the next value from the composite-keyed ({@link throttleKey}) {@link preToolUseSeq}
- * fallback, seeded from `Date.now()` on first miss so a fresh hook channel can never reproduce a
- * dead channel's key (see {@link preToolUseSeq}). Either path is distinct per call and across
- * channel lifetimes, which is the only property `dialogOpened` depends on; a
- * retried event carrying the SAME `tool_use_id` deliberately resolves to the SAME discriminator,
- * so the existing `lastMarker` dedup guard still suppresses a true duplicate fire.
- */
+/** Resolve the per-invocation discriminator. See docs/adr/hook-channels.md. */
 function resolvePreToolUseDiscriminator(
   key: string,
   toolUseId: unknown,
@@ -171,12 +103,6 @@ function resolvePreToolUseDiscriminator(
   return `#${next}`;
 }
 
-/**
- * The call of each permission wait that a turn end closed, by {@link throttleKey}.
- *
- * @remarks The run of the call that a dialog waited for, after the turn already ended, is the tail
- * of that dialog and not a new turn.
- */
 const turnClosedCalls = new Map<string, string>();
 
 interface ToolCall {
@@ -185,13 +111,7 @@ interface ToolCall {
   agent_id?: unknown;
 }
 
-/**
- * Open the permission wait of a session, or end one whose dialog the pane never showed.
- *
- * @remarks A chat with no terminal is skipped, because its stream reports the same request and the
- * answer. Only the run of the approved call ends a wait, since a parallel tool can finish while the
- * dialog is open. A subagent counts, because its dialog shows in the main session.
- */
+/** Open the permission wait of a session, or end one whose dialog the pane never showed. See docs/adr/hook-channels.md. */
 async function applyPermissionEvent(
   cardId: string,
   session: Session,
@@ -303,7 +223,7 @@ async function reportToCardStatus(
  * fields (`sessions.find(s => s.id === sessionId)`), never the card's flat mirror, so a sibling
  * that already routed can never suppress this session's own first-event evidence.
  * @remarks Every valid `session_id` is handed to `store.setClaudeSessionId`, which keeps one
- * conversation node per id on the resolved session (LOCAL-13): a `/clear` in the pane starts a new
+ * conversation node per id on the resolved session: a `/clear` in the pane starts a new
  * conversation whose first hook event appends a node, so Resume follows the user to it. A
  * SessionStart event goes to `store.startClaudeSession`, which sets the start order that ranks the
  * nodes; every other event only touches the node.
