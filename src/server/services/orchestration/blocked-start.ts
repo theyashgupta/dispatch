@@ -26,7 +26,6 @@ type Outcome = "started" | "skipped" | "memory-wait" | "cap-wait";
 
 const retryTimers = new Map<BoardKey, NodeJS.Timeout>();
 
-/** Every board repository with its base branch, or the typed 400 when one is missing. */
 function boardRepos(board: Board): { path: string; base: string }[] {
   if (board.repositories.length === 0) throw boardRefusal("no-repositories");
   return board.repositories.map((r) => {
@@ -45,12 +44,6 @@ function stillReady(card: Card | undefined): card is Card {
   );
 }
 
-/**
- * Retry the sweep of a board once after {@link RETRY_MS}, unless a retry is already armed.
- *
- * @remarks ponytail: the timer lives in memory, so a restart drops it and the next Done on the
- * board recovers. A boot sweep would close that gap.
- */
 function armRetry(boardKey: BoardKey): void {
   if (retryTimers.has(boardKey)) return;
   const timer = setTimeout(() => {
@@ -81,14 +74,7 @@ function wait(
   return outcome;
 }
 
-/**
- * Try to start one ready blocked card inside the cap lock.
- *
- * @remarks Prepares the start first, then checks memory and the owner cap, then commits with no
- * await between the checks and the commit, so no other starter can take the slot. Answers
- * `memory-wait` or `cap-wait` when a guard refuses, and `skipped` for a card that is no longer ready
- * or whose start throws.
- */
+/** Try to start one ready blocked card inside the cap lock. See docs/adr/start-capacity.md. */
 async function startOne(boardKey: BoardKey, id: string): Promise<Outcome> {
   return withCapLock(async () => {
     const card = store.getCard(id);
@@ -143,14 +129,7 @@ async function startOne(boardKey: BoardKey, id: string): Promise<Outcome> {
   });
 }
 
-/**
- * Start the ready blocked To Do cards of a board one at a time, in To Do order.
- *
- * @remarks Never throws. A card the memory guard holds back stays in To Do and stops the sweep,
- * because every later card would meet the same refusal. A card its owner cap holds back stays in To
- * Do too, but the sweep goes on, because a later card can have another owner. Either wait arms the
- * retry timer; the next Done tries again.
- */
+/** Start the ready blocked To Do cards of a board one at a time. See docs/adr/start-capacity.md. */
 export async function startUnblockedCards(boardKey: BoardKey): Promise<void> {
   try {
     const ready = store

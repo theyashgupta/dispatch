@@ -4,12 +4,6 @@ import {
   type CrossSessionInbound,
 } from "../../../shared/types.js";
 
-/**
- * Whether a launch is guarded: a Roadmap Loop start.
- *
- * @remarks The name match is a case-insensitive prefix, so "Roadmap Loop (autonomous)" matches and
- * "Roadmap + PRD + Ralph Loop" does not.
- */
 export function isGuardedLaunch(card: Pick<Card, "startIntent">): boolean {
   return /^roadmap loop/i.test(card.startIntent?.playbook?.trim() ?? "");
 }
@@ -19,11 +13,9 @@ function known(value: unknown): CrossSessionInbound | undefined {
 }
 
 /**
- * Pick the inbound value for one launch: the start intent wins, then the board policy (or
- * `refuse`) for a guarded launch, then the config value.
+ * Pick the inbound value for one launch.
  *
- * @remarks The value becomes part of a file name, so an intent or policy outside
- * `CROSS_SESSION_INBOUND_VALUES` counts as unset.
+ * @remarks The value becomes part of a file name, so an intent or policy outside `CROSS_SESSION_INBOUND_VALUES` counts as unset.
  */
 export function resolveCrossSessionInbound(args: {
   intent: CrossSessionInbound | null | undefined;

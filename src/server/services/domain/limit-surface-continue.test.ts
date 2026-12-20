@@ -17,7 +17,6 @@ const ADMIN = "Ask your admin for more usage";
 const UPGRADE = "Upgrade your plan";
 const ALL = [STOP, WAIT, LOWER, CREDITS, FUNDS, ADMIN, UPGRADE];
 
-/** Draw the options menu the way the fake REPL does, pointer on row `cursor`. */
 function menu(options: string[], cursor = 0, title = true): string {
   const rows = options.map(
     (o, i) => ` ${i === cursor ? "❯" : " "} ${i + 1}. ${o}`,
@@ -27,7 +26,6 @@ function menu(options: string[], cursor = 0, title = true): string {
   );
 }
 
-/** Every ordering of `items`. */
 function permutations<T>(items: T[]): T[][] {
   if (items.length <= 1) return [items];
   return items.flatMap((head, i) =>
@@ -38,7 +36,6 @@ function permutations<T>(items: T[]): T[][] {
   );
 }
 
-/** The row Enter lands on after the planned arrows, or `null` when no key is planned. */
 function selected(options: string[], cursor: number): string | null {
   const surface = parseLimitSurface(menu(options, cursor));
   assert.ok(surface?.kind === "b");

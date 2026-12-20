@@ -1,10 +1,9 @@
 const REPO_PART_RE = /^[A-Za-z0-9_.-]+$/;
 
 /**
- * The `OWNER/NAME` that gh's repo option takes for a github.com remote URL, or null for any other.
+ * The `OWNER/NAME` that gh's repo option takes.
  *
- * @remarks An SSH host alias or another host has no gh login under that name, so it gets null and
- * gh resolves the remote itself. `ssh.github.com` is GitHub's SSH over port 443 endpoint.
+ * @remarks An SSH host alias or another host has no gh login under that name, so it gets null and gh resolves the remote itself. `ssh.github.com` is GitHub's SSH over port 443 endpoint.
  */
 export function repoOfRemote(url: string): string | null {
   const trimmed = url.trim();

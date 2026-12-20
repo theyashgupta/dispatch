@@ -55,9 +55,6 @@ const DEFAULT_HOLD = 300;
 const RETRY_AFTER_CAP = 86400;
 const REJECTED = 600;
 
-/**
- * Return the least headroom of the windows: each window's limit percent minus its percent, or null with none.
- */
 export function leastHeadroom(
   windows: readonly { kind: string; percent: number }[],
   limitOf: LimitOf,
@@ -67,10 +64,9 @@ export function leastHeadroom(
 }
 
 /**
- * Return the binding bucket percent on Claude's 100 scale: 100 minus the least headroom, or null with none.
+ * Return the binding bucket percent on Claude's 100 scale.
  *
- * @remarks With every limit at 100 this is the highest percent. Shifting by the binding window's
- * limit lets `planNextPoll` compare it with 100 whatever limit each window kind has.
+ * @remarks Shifting by the binding window's limit lets `planNextPoll` compare it with 100 whatever limit each window kind has.
  */
 export function bindingPercent(
   windows: readonly { kind: string; percent: number }[],
@@ -81,11 +77,9 @@ export function bindingPercent(
 }
 
 /**
- * Plan when an account usage read is due next, from the result of the read that just finished.
+ * Plan when an account usage read is due next.
  *
- * @remarks The design target is at most 20 reads per hour for each account, although the endpoint
- * allows about 28 to 30. The 180 second floor wins over the reset clamp and over jitter, and the
- * floor is 360 seconds inside the hour after a 429. Only an urgent read may go below it.
+ * @remarks The design target is at most 20 reads per hour for each account. The 180 second floor wins over the reset clamp and over jitter, and the floor is 360 seconds inside the hour after a 429. Only an urgent read may go below it.
  */
 export function planNextPoll(prev: PollState, input: PollInput): PollPlan {
   const { now, inUse, thresholdPercent, result, random, scale = 1 } = input;

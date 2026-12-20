@@ -25,9 +25,6 @@ const CHAIN_STATES = new Set([
   "unknown",
 ]);
 
-/**
- * Return a chain state with no accounts, no dwell start, no exhausted record and no moves.
- */
 export function emptyChainState(): ChainStateFile {
   return {
     accounts: {},
@@ -45,11 +42,6 @@ function isRecord(raw: unknown): raw is Record<string, unknown> {
 const isTimeOrNull = (raw: unknown): boolean =>
   raw === null || typeof raw === "string";
 
-/**
- * Keep the account entries with a known state, a bucket list and a string or null `limitedUntil`.
- *
- * @remarks A `limitSource` other than `claude` or `threshold` is dropped from the entry.
- */
 function validAccounts(
   raw: Record<string, unknown>,
 ): ChainStateFile["accounts"] {
@@ -81,10 +73,9 @@ function stringRecord(raw: unknown): Record<string, string> {
 }
 
 /**
- * Read `chain-state.json`, empty when the file is missing, unreadable or not the expected shape.
+ * Read `chain-state.json`.
  *
- * @remarks The file is derived runtime state that the controller rebuilds from usage reads, so a
- * corrupt copy must never throw or stop the boot.
+ * @remarks The file is derived runtime state that the controller rebuilds from usage reads, so a corrupt copy must never throw or stop the boot.
  */
 export async function readChainState(): Promise<ChainStateFile> {
   let parsed: unknown;
@@ -113,9 +104,6 @@ export async function readChainState(): Promise<ChainStateFile> {
   };
 }
 
-/**
- * Write `chain-state.json` atomically at mode 0600, keeping only the last 50 moves.
- */
 export async function writeChainState(state: ChainStateFile): Promise<void> {
   await fsp.mkdir(CLAUDE_ACCOUNTS_DIR, { recursive: true, mode: 0o700 });
   await fsp.chmod(CLAUDE_ACCOUNTS_DIR, 0o700);

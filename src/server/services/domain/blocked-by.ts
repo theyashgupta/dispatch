@@ -19,7 +19,6 @@ const refuse = (code: BlockedByCode, reason: string): BlockedByResult => ({
   reason,
 });
 
-/** The refusal for a card that cannot be blocked, or null when it can. */
 function blockedCardError(card: Blocked): BlockedByResult | null {
   if (card.source === "group") {
     return refuse("invalid-blocked-card", "a group card cannot be blocked");
@@ -30,7 +29,6 @@ function blockedCardError(card: Blocked): BlockedByResult | null {
   return null;
 }
 
-/** The refusal for a card that cannot block, or null when it can. */
 function blockerError(
   blocker: Card | undefined,
   boardKey: BoardKey,
@@ -48,12 +46,6 @@ function blockerError(
   return null;
 }
 
-/**
- * The identifier chain that leads from the blocked card back to itself, or null when none does.
- *
- * @remarks The proposed list stands in for the stored list of the blocked card only. The visited
- * set stops the walk on a cycle that does not include the blocked card.
- */
 function cycleChain(
   card: Blocked,
   ids: string[],
@@ -80,11 +72,9 @@ function cycleChain(
 }
 
 /**
- * Check a proposed blocker list and return the card ids of its blockers without duplicates, or the first refusal.
+ * Check a proposed blocker list.
  *
- * @remarks An identifier or a former identifier of a moved card resolves to its `card.id`, so the
- * self check, the cycle walk and the move guard all see one id per card. Pass `card` for an
- * existing card to also refuse a blocked card that cannot wait and a cycle.
+ * @remarks An identifier or a former identifier of a moved card resolves to its `card.id`, so the self check, the cycle walk and the move guard all see one id per card.
  */
 export function checkBlockers(
   boardKey: BoardKey,
@@ -116,10 +106,7 @@ type Blockable = Pick<Card, "blockedBy">;
 /**
  * True for a never-started To Do card with blockers that are all done and nothing that holds it back.
  *
- * @remarks A group card, a group member, a hidden card and a paused card never qualify. A card that
- * failed to start or already ran a session is left to the user; a session record that only holds a
- * preset workspace is not a run. Whether a session is running now needs the store, so the caller
- * checks that.
+ * @remarks A session record that only holds a preset workspace is not a run.
  */
 export function isReadyBlocked(
   card: Blockable &

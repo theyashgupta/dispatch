@@ -59,16 +59,10 @@ const EMPTY: ClaudeUsageSnapshot = {
   fetchedAt: null,
 };
 
-/**
- * The cached usage for an account, an empty `unavailable` snapshot before the first fetch.
- */
 export function getUsage(id: string): ClaudeUsageSnapshot {
   return cache.get(id) ?? EMPTY;
 }
 
-/**
- * Return the usage windows of a snapshot as chain buckets, keeping only kind, percent and reset.
- */
 export function usageBuckets(usage: ClaudeUsageSnapshot): ChainBucket[] {
   return usage.windows.map(({ kind, percent, resetsAt }) => ({
     kind,
@@ -78,7 +72,7 @@ export function usageBuckets(usage: ClaudeUsageSnapshot): ChainBucket[] {
 }
 
 /**
- * Merge a patch into an account's cached snapshot and return the result.
+ * Merge a patch into an account's cached snapshot.
  *
  * @remarks For `loginExpiresAt`, `null` clears the stored value and `undefined` keeps it.
  */
@@ -109,18 +103,18 @@ type UsageListener = (id: string, snapshot: ClaudeUsageSnapshot) => void;
 const refreshListeners: UsageListener[] = [];
 
 /**
- * Register a listener that runs after every usage refresh of any account, whatever its result.
+ * Register a listener that runs after every usage refresh of any account.
  *
- * @remarks A listener must not throw; it is called outside any try block.
+ * @remarks A listener must not throw. It is called outside any try block.
  */
 export function onUsageRefreshed(listener: UsageListener): void {
   refreshListeners.push(listener);
 }
 
 /**
- * Register a listener that runs after every refresh of the Default account, whatever its result.
+ * Register a listener that runs after every refresh of the Default account.
  *
- * @remarks A listener must not throw; it is called outside any try block.
+ * @remarks A listener must not throw. It is called outside any try block.
  */
 export function onDefaultUsageRefreshed(listener: () => void): void {
   onUsageRefreshed((id) => {
@@ -147,9 +141,6 @@ function earliestFutureReset(
   return times.length > 0 ? Math.min(...times) : null;
 }
 
-/**
- * Return the current limit percent of each window kind: the lower of the user's kind limit and the chain threshold.
- */
 export function usageLimitOf(): LimitOf {
   const thresholds = getUsageThresholds();
   const { thresholdPercent } = getClaudeAccountsSettings();
@@ -189,14 +180,7 @@ function replanAndLog(
   });
 }
 
-/**
- * Fetch one account's usage now, re-plan its next read and log the request.
- *
- * @remarks Inside a hold it returns the cached snapshot with no request, listener call or log line,
- * and a call during a read of the same account shares that read. A 401 or 403 marks the last
- * windows stale, a 429 holds the account and a network failure keeps them as `error`. The token
- * lives only inside this call.
- */
+/** Fetch one account's usage. See docs/adr/account-limits.md. */
 export async function refreshUsage(
   id: string,
   caller: UsageCaller = "poll",
@@ -213,12 +197,7 @@ export async function refreshUsage(
   return snapshot;
 }
 
-/**
- * Tell whether a 401 comes from an access token that only aged out while its refresh token lives.
- *
- * @remarks An idle account's access token lives 8 hours and only a CLI launch renews it, so such a
- * rejection is not a sign of a dead login.
- */
+/** Tell whether a 401 comes from an access token that only aged out. See docs/adr/account-limits.md. */
 function isIdleExpiry(
   accessExpiresAt: number | undefined,
   loginExpiresAt: string | null,
@@ -316,8 +295,7 @@ async function fetchAccountUsage(
 }
 
 /**
- * A user-triggered refresh, limited to one call per account per 30 seconds and refused inside a
- * hold.
+ * A user-triggered refresh.
  *
  * @remarks The 30 second gap is real time and `DISPATCH_USAGE_TIME_SCALE` does not scale it.
  */
@@ -343,11 +321,6 @@ async function pollableIds(): Promise<string[]> {
   return ids;
 }
 
-/**
- * Plan the account that just became active to be read within 300 seconds.
- *
- * @remarks An account inside its post-429 hour or inside a hold keeps its plan.
- */
 function pullActiveForward(now: number): void {
   const active = getActiveAccountId();
   const previous = lastActiveId;
@@ -367,12 +340,6 @@ function pullActiveForward(now: number): void {
   );
 }
 
-/**
- * Refresh, one after another, every account that is due and not held.
- *
- * @remarks An account with no planned time is due, and a held account is skipped by
- * `refreshUsage`. Errors never escape.
- */
 export async function runUsageTick(now = Date.now()): Promise<void> {
   pullActiveForward(now);
   for (const id of await pollableIds()) {
@@ -383,11 +350,9 @@ export async function runUsageTick(now = Date.now()): Promise<void> {
 }
 
 /**
- * Read every account at boot, then every 15 seconds read the accounts that are due.
+ * Read every account at boot.
  *
- * @remarks Each read re-plans its account, so the planned time and not the tick sets the cadence.
- * Ticks never overlap, the boot read included. `DISPATCH_USAGE_TIME_SCALE` divides the tick and
- * every planned interval, for tests.
+ * @remarks Ticks never overlap, the boot read included.
  */
 export function startUsagePollLoop(): () => void {
   const tick = async (): Promise<void> => {
@@ -422,9 +387,6 @@ export function getUsagePlan(id: string): {
   };
 }
 
-/**
- * Drop a removed account's cached usage and limiter state.
- */
 export function forgetUsage(id: string): void {
   cache.delete(id);
   holdUntil.delete(id);

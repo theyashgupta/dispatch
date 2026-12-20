@@ -85,10 +85,9 @@ const settle = () => new Promise((resolve) => setImmediate(resolve));
 const realSetTimeout = setTimeout;
 
 /**
- * Resolve when the session starter has received `count` starts, or reject after 10 seconds.
+ * Resolve when the session starter has received `count` starts.
  *
- * @remarks A retry sweep awaits real file I/O, so a fixed number of event loop turns runs out under
- * load. The deadline uses the `setTimeout` captured before a test mocks it.
+ * @remarks A retry sweep awaits real file I/O, so a fixed number of event loop turns runs out under load.
  */
 function startsReach(count: number): Promise<void> {
   return new Promise((resolve, reject) => {

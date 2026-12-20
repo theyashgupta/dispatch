@@ -40,7 +40,6 @@ interface Fixture {
   names: string[];
 }
 
-/** A card with `count` live sessions, each with a workspace folder holding one file. */
 async function liveCard(title: string, count = 1): Promise<Fixture> {
   const created = await store.createLocalCard(DEFAULT_BOARD_KEY, title, "");
   const dirs: string[] = [];

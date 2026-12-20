@@ -14,12 +14,6 @@ import { actionableCard } from "./card-target.js";
 import { stopDoneCard } from "./done-stop.js";
 import { pushColumnChanges } from "./linear-outbound.js";
 
-/**
- * The 409 copy for an Inbox move the board does not allow, or null when it is legal.
- *
- * @remarks From the Inbox the only legal move is promotion to To Do. Into the Inbox only a To Do
- * card that passes `isDemoteEligible` and has no start in flight may travel.
- */
 function inboxTransitionError(card: Card, column: Column): string | null {
   if (card.column === "inbox" && column !== "todo")
     return "inbox cards can only be promoted to To Do";
@@ -32,10 +26,9 @@ function inboxTransitionError(card: Card, column: Column): string | null {
 }
 
 /**
- * The 409 copy for a pair `isManualMoveAllowed` blocks, or null when the move is allowed.
+ * The 409 copy for a pair `isManualMoveAllowed` blocks.
  *
- * @remarks The fallthrough is a refusal, so a pair added to the blocked set without its own copy
- * still answers 409 instead of a 200 that `moveCardManual` silently ignores.
+ * @remarks The fallthrough is a refusal, so a pair added to the blocked set without its own copy still answers 409 instead of a 200 that `moveCardManual` silently ignores.
  */
 function manualMoveTransitionError(card: Card, column: Column): string | null {
   if (isManualMoveAllowed(card.column, column)) return null;
@@ -47,11 +40,9 @@ function manualMoveTransitionError(card: Card, column: Column): string | null {
 }
 
 /**
- * Move a card to a column by hand under the board's manual move rules and push the change to Linear.
+ * Move a card to a column by hand.
  *
- * @remarks A move into Done stops the card's sessions and starts the cards it unblocks, and neither
- * waits for the move to answer. The column is read before the move because `getCard` returns the
- * live card.
+ * @remarks The column is read before the move because `getCard` returns the live card.
  */
 export async function moveCard(id: string, column: Column): Promise<void> {
   const card = actionableCard(id);

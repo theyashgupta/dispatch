@@ -28,10 +28,7 @@ function gitFailure(err: unknown) {
 /**
  * Make a local git repository for a board and add it to the board.
  *
- * @remarks The repository sits in a subfolder named with the lowercase key, because sessions live
- * in the board folder and a repository at the folder itself would list every session folder as
- * untracked. A subfolder that already holds a repository is added on its current branch (none when
- * HEAD is detached), and a repository with no commit gets an empty one. Nothing touches the network.
+ * @remarks The repository sits in a subfolder named with the lowercase key, because sessions live in the board folder and a repository at the folder itself would list every session folder as untracked.
  */
 export async function initBoardRepository(key: BoardKey): Promise<Board> {
   resolveBoardForCreate(key);

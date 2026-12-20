@@ -30,7 +30,6 @@ const PLUS_FIVE_HOURS = new Date(NOW.getTime() + 5 * HOUR).toISOString();
 
 const flat = (limit: number) => () => limit;
 
-/** A usage window of `kind` at `percent`. */
 function win(
   kind: string,
   percent: number,
@@ -47,7 +46,6 @@ function win(
   };
 }
 
-/** A usage snapshot with `windows`, read at `NOW` unless the status says no read happened. */
 function usage(
   windows: ClaudeUsageWindow[],
   status: ClaudeUsageStatus = "ok",
@@ -484,7 +482,6 @@ const PRIOR_FETCHED = "2026-10-06T10:00:00.000Z";
 const PRIOR_LIMITED_UNTIL = "2026-10-08T07:00:00.000Z";
 const PRIOR = { fetchedAt: PRIOR_FETCHED, limitedUntil: PRIOR_LIMITED_UNTIL };
 
-/** A weekly window at `percent` that started at `periodStart`. */
 function weekly(
   percent: number,
   resetsAt: string | null,
