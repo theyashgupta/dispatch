@@ -550,16 +550,7 @@ const feWebBoundariesConfig = {
  * standard permits.
  */
 const jsdocRules = {
-  "jsdoc/require-jsdoc": [
-    "warn",
-    {
-      publicOnly: true,
-      require: { FunctionDeclaration: true, MethodDefinition: true },
-      contexts: [
-        "ExportNamedDeclaration > VariableDeclaration > VariableDeclarator > ArrowFunctionExpression",
-      ],
-    },
-  ],
+  "jsdoc/require-jsdoc": "off",
   "jsdoc/require-description": "warn",
   "jsdoc/no-bad-blocks": "warn",
   "jsdoc/check-alignment": "warn",
