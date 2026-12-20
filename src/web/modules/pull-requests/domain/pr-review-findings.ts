@@ -12,7 +12,6 @@ export interface SeverityGroup {
 
 export type GroupSelection = "all" | "some" | "none";
 
-/** Split findings into blocker, should fix and nit groups, leaving out empty groups. */
 export function groupBySeverity(
   findings: readonly ReviewFinding[],
 ): SeverityGroup[] {
@@ -22,11 +21,7 @@ export function groupBySeverity(
   })).filter((group) => group.findings.length > 0);
 }
 
-/**
- * The finding ids a group checkbox leaves alone: dismissed, already posted and fixed.
- *
- * @remarks Posting a posted finding again duplicates its comment on GitHub, so bulk select skips it; a single checkbox still can.
- */
+/** Posting a posted finding again duplicates its comment on GitHub, so bulk select skips it. */
 export function bulkSkipIds(
   findings: readonly ReviewFinding[],
   dismissed: ReadonlySet<string>,
@@ -41,7 +36,6 @@ export function bulkSkipIds(
   );
 }
 
-/** The checked state of a group checkbox and the ids its bulk select acts on, leaving out the skipped ids. */
 export function groupSelection(
   ids: readonly string[],
   selected: ReadonlySet<string>,
@@ -54,7 +48,6 @@ export function groupSelection(
   return { state, eligible };
 }
 
-/** The finding id a step to the next or previous finding lands on, over the ids in order. */
 export function nextFindingId(
   ids: readonly string[],
   current: string | null,

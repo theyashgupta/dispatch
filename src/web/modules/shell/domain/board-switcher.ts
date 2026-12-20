@@ -29,14 +29,12 @@ export function switcherItems(
     });
 }
 
-/** The accessible name of an attention badge. */
 export function attentionLabel(n: number): string {
   return n === 1
     ? "1 item needs attention"
     : `${formatCount(n)} items need attention`;
 }
 
-/** The running loop count text of a board row, or null with no loops. */
 export function liveText(loops: number): string | null {
   return loops > 0 ? `${formatCount(loops)} live` : null;
 }

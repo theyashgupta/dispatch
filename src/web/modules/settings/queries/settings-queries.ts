@@ -89,13 +89,7 @@ export function profileQueryOptions() {
   });
 }
 
-/**
- * Read whether this browser holds a push subscription, without prompting.
- *
- * @remarks
- * The query answers a boolean because a `PushSubscription` is a live browser object that does not
- * belong in a cache. The read never registers a worker or asks for permission.
- */
+/** The query answers a boolean because a `PushSubscription` is a live browser object that does not belong in a cache. */
 export function pushSubscriptionQueryOptions() {
   return queryOptions({
     queryKey: settingsKeys.pushSubscription,
@@ -103,13 +97,7 @@ export function pushSubscriptionQueryOptions() {
   });
 }
 
-/**
- * Read a setting, re-reading it on every mount.
- *
- * @remarks
- * Settings shows what the server holds each time it opens, so a cached read from an earlier visit
- * never stands in for it.
- */
+/** Settings shows what the server holds each time it opens, so a cached read from an earlier visit never stands in for it. */
 export function useCleanupDelayQuery() {
   return useQuery({ ...cleanupDelayQueryOptions(), refetchOnMount: "always" });
 }
@@ -147,23 +135,11 @@ export function usePushSubscriptionQuery() {
   });
 }
 
-/**
- * Report what this browser can do about push.
- *
- * @remarks
- * Both answers come from the browser, not the server, so they are plain reads and not queries.
- */
+/** Both answers come from the browser, not the server, so they are plain reads and not queries. */
 export function readPushEnvironment(): { supported: boolean; ios: boolean } {
   return { supported: isPushSupported(), ios: isIOSDevice() };
 }
 
-/**
- * Build the mutation options that save the cleanup delay.
- *
- * @remarks
- * An accepted save writes the saved value into the cache. A refusal (400) resolves `{ ok: false }`
- * and leaves the cache alone.
- */
 export function saveCleanupDelayMutationOptions(queryClient: QueryClient) {
   return {
     mutationFn: (days: number) => saveCleanupDelay(days),
@@ -185,12 +161,7 @@ export function useSaveCleanupDelayMutation() {
   return useMutation(saveCleanupDelayMutationOptions(queryClient));
 }
 
-/**
- * Build the mutation options that save the chat settings.
- *
- * @remarks The server takes both values in one write, so an accepted save writes both into the cache
- * and the other field saves from it next.
- */
+/** The server takes both values in one write, so an accepted save writes both into the cache and the other field saves from it next. */
 export function saveChatSettingsMutationOptions(queryClient: QueryClient) {
   return {
     mutationFn: (settings: ChatSettings) => saveChatSettings(settings),
@@ -210,12 +181,6 @@ export function useSaveChatSettingsMutation() {
   return useMutation(saveChatSettingsMutationOptions(queryClient));
 }
 
-/**
- * Build the mutation options that save the `claude` launch arguments.
- *
- * @remarks
- * An accepted save writes the saved text into the cache. A refusal resolves `{ ok: false }`.
- */
 export function saveClaudeArgsMutationOptions(queryClient: QueryClient) {
   return {
     mutationFn: (claudeArgs: string) => saveClaudeArgs(claudeArgs),
@@ -235,12 +200,6 @@ export function useSaveClaudeArgsMutation() {
   return useMutation(saveClaudeArgsMutationOptions(queryClient));
 }
 
-/**
- * Build the mutation options that save the cross-session messages value.
- *
- * @remarks
- * An accepted save writes the saved value into the cache. A refusal resolves `{ ok: false }`.
- */
 export function saveCrossSessionInboundMutationOptions(
   queryClient: QueryClient,
 ) {
@@ -264,13 +223,6 @@ export function useSaveCrossSessionInboundMutation() {
   return useMutation(saveCrossSessionInboundMutationOptions(queryClient));
 }
 
-/**
- * Build the mutation options that save the terminal appearance.
- *
- * @remarks
- * An accepted save writes the saved appearance into the cache and tells the open terminals through
- * the broadcast channel. A refusal resolves `{ ok: false }` with the server's field-named message.
- */
 export function saveTerminalAppearanceMutationOptions(
   queryClient: QueryClient,
 ) {
@@ -297,13 +249,7 @@ export function useSaveTerminalAppearanceMutation() {
   return useMutation(saveTerminalAppearanceMutationOptions(queryClient));
 }
 
-/**
- * Build the mutation options that save the About you profile.
- *
- * @remarks
- * An accepted save writes the profile the server stored into the cache, because the server
- * normalizes it. A refusal resolves `{ ok: false }` with the field-named message.
- */
+/** An accepted save writes the profile the server stored into the cache, because the server normalizes it. */
 export function saveProfileMutationOptions(queryClient: QueryClient) {
   return {
     mutationFn: (profile: UserProfile) => saveProfile(profile),
@@ -324,12 +270,7 @@ export const enableRemoteMutationOptions = { mutationFn: enableRemote };
 
 export const disableRemoteMutationOptions = { mutationFn: disableRemote };
 
-/**
- * Enable remote access.
- *
- * @remarks
- * The authoritative tunnel state arrives over the stream, not this response.
- */
+/** The authoritative tunnel state arrives over the stream, not this response. */
 export function useEnableRemoteMutation() {
   return useMutation(enableRemoteMutationOptions);
 }
@@ -345,13 +286,7 @@ function rereadPushSubscription(queryClient: QueryClient): Promise<void> {
   });
 }
 
-/**
- * Build the mutation options that subscribe this device to push.
- *
- * @remarks
- * The subscription is re-read whether the attempt worked or not, so the row shows what the
- * browser holds. The attempt never rejects: a failure resolves `{ ok: false }`.
- */
+/** The subscription is re-read whether the attempt worked or not, so the row shows what the browser holds. */
 export function enablePushMutationOptions(queryClient: QueryClient) {
   return {
     mutationFn: () => enablePush(),
@@ -364,13 +299,6 @@ export function useEnablePushMutation() {
   return useMutation(enablePushMutationOptions(queryClient));
 }
 
-/**
- * Build the mutation options that unsubscribe this device from push.
- *
- * @remarks
- * The subscription is re-read whether the attempt worked or not. The attempt resolves `false` on
- * failure instead of rejecting.
- */
 export function disablePushMutationOptions(queryClient: QueryClient) {
   return {
     mutationFn: () => disablePush(),

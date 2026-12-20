@@ -31,13 +31,6 @@ export function replaceStatus(
   return rows.map((r) => (r.name === status.name ? status : r));
 }
 
-/**
- * Describe one prerequisite row for assistive tech.
- *
- * @remarks
- * A missing row says how to fix it: the install command for an installable one, the hint
- * otherwise, with a generic phrase when the server sent neither.
- */
 export function prerequisiteRowLabel(p: PrerequisiteStatus): string {
   const commandText = p.command ?? p.hint;
   if (p.present) return `${p.name} installed`;

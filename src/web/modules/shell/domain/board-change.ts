@@ -5,11 +5,7 @@ interface BoardChangeReaction {
   refetchCard: boolean;
 }
 
-/**
- * What this tab does for a cross-board event: leave a deleted board it shows, or refetch the open card that moved.
- *
- * @remarks The open card is fetched again by id, so the panel follows it to its new board.
- */
+/** The open card is fetched again by id, so the panel follows it to its new board. */
 export function boardChangeReaction(
   event: Pick<ActivityEvent, "type" | "cardId" | "reason">,
   view: {

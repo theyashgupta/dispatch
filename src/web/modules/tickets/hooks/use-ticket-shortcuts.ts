@@ -68,10 +68,7 @@ function runsFor(options: TicketShortcutOptions) {
 /**
  * Run the Tickets page key handlers and the row cursor from one window listener.
  *
- * @remarks
- * The options live in a ref written in a layout effect, so a press right after a render sees the
- * new rows. A row element that is not in the DOM or sits in an inert group counts as hidden, and
- * `scopeId` names the element focus must sit in, body included.
+ * @remarks The options live in a ref written in a layout effect, so a press right after a render sees the new rows.
  */
 export function useTicketShortcuts(options: TicketShortcutOptions): void {
   const optionsRef = useRef(options);

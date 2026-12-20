@@ -19,12 +19,7 @@ interface UndoToastStore {
   dismissToast: () => void;
 }
 
-/**
- * Show the shared undo toast through Sonner, dismiss it after {@link UNDO_TOAST_MS} and run its Undo.
- *
- * @remarks The toast state lives in the app store so any module can show one; only the shell calls
- * this hook, so one timer and one Sonner mirror exist. The timer pauses while an undo is in flight.
- */
+/** Only the shell calls this hook, so one timer and one Sonner mirror exist. */
 export function useUndoToast(store: UndoToastStore): void {
   const state = useAppStore(store, (s) => s.toast);
   const mirrored = useRef(false);

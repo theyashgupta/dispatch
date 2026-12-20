@@ -27,10 +27,7 @@ const clamp = (index: number, count: number) =>
 /**
  * Palette input and highlight state over one index space: filtered commands, then card results.
  *
- * @remarks A new query resets the highlight to the first row and a move clamps it to the row
- * count it is given; the component clamps again at render when the rows change underneath.
- * Entering or leaving a prompt clears the query, so the typed text never carries across modes.
- * Opening in a group limits the commands to that group; leaving a prompt returns to the group it was opened in.
+ * @remarks The component clamps again at render when the rows change underneath. Entering or leaving a prompt clears the query, so the typed text never carries across modes.
  */
 export function paletteReducer(
   state: PaletteState,
@@ -65,7 +62,6 @@ const DEFAULT_COPY = {
   empty: "No matching commands or tickets",
 };
 
-/** The input label, the placeholder and the no-result text for the group the palette shows. */
 export function paletteCopy(group: string | null): typeof DEFAULT_COPY {
   return group === CHATS_GROUP ? CHATS_COPY : DEFAULT_COPY;
 }

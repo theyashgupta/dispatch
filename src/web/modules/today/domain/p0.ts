@@ -75,13 +75,7 @@ function compareEntries(a: TodayEntry, b: TodayEntry): number {
   );
 }
 
-/**
- * Build the ordered Today pool from the board cards.
- *
- * @remarks Cards waiting for input and finished agent results ignore the window because a column
- * move never bumps card.updatedAt (U3-04), so their age says nothing about whether they wait on
- * the user.
- */
+/** Cards waiting for input and finished agent results ignore the window because a column move never bumps card.updatedAt. */
 export function rankToday(
   cards: readonly Card[],
   window: TodayWindow,
@@ -106,7 +100,6 @@ export function rankToday(
 
 export const P0_COUNTS = [3, 4, 5] as const;
 
-/** Clamp a requested pick count to the 3 to 5 range the P0 card offers. */
 export function clampCount(count: number): number {
   return Math.min(5, Math.max(3, Math.trunc(count) || 3));
 }

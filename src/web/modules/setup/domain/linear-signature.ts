@@ -12,8 +12,7 @@ export function linearSignature(c: SourceConnection): string {
 /**
  * Record one Linear connection read.
  *
- * @remarks
- * The first read becomes the baseline and every read becomes the latest.
+ * @remarks The first read becomes the baseline and every read becomes the latest.
  */
 export function noteLinear(seen: LinearSeen, c: SourceConnection): LinearSeen {
   const signature = linearSignature(c);

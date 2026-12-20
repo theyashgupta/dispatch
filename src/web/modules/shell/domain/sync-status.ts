@@ -21,9 +21,6 @@ export interface SyncStatusView {
   dotTitle: string;
 }
 
-/**
- * Format how long ago a sync happened as "Synced just now", "Synced Ns ago" or "Synced Nm ago".
- */
 export function formatSynced(syncedTs: number, now: number): string {
   const seconds = Math.max(0, Math.floor((now - syncedTs) / 1000));
   if (seconds < 5) return "Synced just now";
@@ -32,11 +29,9 @@ export function formatSynced(syncedTs: number, now: number): string {
 }
 
 /**
- * Derive the sidebar sync line, its dot tone and the dot tooltip, or null when there is nothing to show.
+ * Derive the sidebar sync line, its dot tone and the dot tooltip.
  *
- * @remarks Precedence is disconnected, then never synced, then unreachable, then an unparseable
- * timestamp, then stale, then the server warning, then the relative time. With no source enabled the
- * line stays empty unless the stream is disconnected.
+ * @remarks Precedence is disconnected, then never synced, then unreachable, then an unparseable timestamp, then stale, then the server warning, then the relative time.
  */
 export function syncStatusView(input: SyncStatusInput): SyncStatusView | null {
   const {

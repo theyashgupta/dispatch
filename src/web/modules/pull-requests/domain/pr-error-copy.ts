@@ -16,10 +16,7 @@ const PR_ERROR_COPY: Record<string, string> = {
 /**
  * Turn a pull request failure into the sentence the page shows.
  *
- * @remarks
- * An unknown code, including an inherited key like "constructor", reads as unreachable. A single
- * sign-on link replaces the GitHub message; otherwise the GitHub message is appended to the code's
- * sentence.
+ * @remarks An unknown code, including an inherited key like "constructor", reads as unreachable. A single sign-on link replaces the GitHub message.
  */
 export function prFailureText(
   error: string,
@@ -68,9 +65,7 @@ const GITHUB_REFUSALS = new Set(["refused", "not-mergeable", "merge-refused"]);
 /**
  * Turn a failed review action into the sentence the page shows.
  *
- * @remarks The review routes answer a readable message (head moved, PR not open), so it wins over the code.
- * A GitHub refusal carries GitHub's own words, so its sentence comes first. A code without a message
- * never shows raw: it maps to its sentence, else to a plain retry line.
+ * @remarks The review routes answer a readable message (head moved, PR not open), so it wins over the code. A GitHub refusal carries GitHub's own words, so its sentence comes first. A code without a message never shows raw.
  */
 export function reviewFailureText(failure: {
   error: string;
@@ -86,12 +81,7 @@ export function reviewFailureText(failure: {
   return "The review action failed. Try again.";
 }
 
-/**
- * The notice the list shows while GitHub is on for the board but its token does not work, or null.
- *
- * @remarks The board keeps its last rows when a GitHub poll fails, so without this the list reads
- * as up to date. A connection that is still loading shows no notice.
- */
+/** The board keeps its last rows when a GitHub poll fails, so without this the list reads as up to date. */
 export function githubConnectionNotice(
   enabled: boolean,
   connection: SourceConnection | undefined,

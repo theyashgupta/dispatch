@@ -23,7 +23,6 @@ function prPath(owner: string, repo: string, number: number): string {
   return `/api/github/pr/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/${number}`;
 }
 
-/** Read one pull request's detail: GET /api/github/pr/:owner/:repo/:number. */
 export async function getPullRequest(
   owner: string,
   repo: string,
@@ -61,18 +60,13 @@ export async function getGithubRepos(): Promise<
   return { ok: true, repos: result.data.repos };
 }
 
-/** List every pull request review session: GET /api/pr-reviews. Throws on any non-2xx. */
 export async function listPrReviews(): Promise<PrReviewSession[]> {
   const result = await http<PrReviewSession[]>(REVIEWS);
   if (!result.ok) throw httpError("listPrReviews", result);
   return result.data;
 }
 
-/**
- * Read one review session: GET /api/pr-reviews/:id.
- *
- * @remarks A 404 means the pull request has no review yet, so it resolves null instead of throwing.
- */
+/** A 404 means the pull request has no review yet, so it resolves null instead of throwing. */
 export async function getPrReview(id: string): Promise<PrReviewSession | null> {
   const result = await http<PrReviewSession>(
     `${REVIEWS}/${encodeURIComponent(id)}`,
@@ -82,7 +76,6 @@ export async function getPrReview(id: string): Promise<PrReviewSession | null> {
   throw httpError("getPrReview", result);
 }
 
-/** Read the code of each finding of one run: GET /api/pr-reviews/:id/runs/:runId/codes. Throws on any non-2xx. */
 export async function getFindingCodes(
   id: string,
   runId: string,
@@ -94,7 +87,6 @@ export async function getFindingCodes(
   return result.data;
 }
 
-/** Read the review playbooks for a colleague's or an own pull request: GET /api/playbooks/picker?review=. */
 export async function getReviewPlaybooks(
   review: "colleague" | "own",
 ): Promise<PlaybookPickerResponse> {
@@ -105,11 +97,6 @@ export async function getReviewPlaybooks(
   return result.data;
 }
 
-/**
- * Send one review action under /api/pr-reviews and return its body, or the typed failure.
- *
- * @remarks A refused post (409 head moved or PR not open) resolves a failure with the server message.
- */
 export async function sendPrReview<T>(
   path: string,
   method: "POST" | "PUT",
@@ -145,11 +132,7 @@ const MOVE_MESSAGES: Record<string, string> = {
 
 const MOVE_OUTCOMES = ["moved", "same", "queued"] as const;
 
-/**
- * Give the text of a refused account move.
- *
- * @remarks The server message comes first because it names the account; the local copy covers a refusal without one.
- */
+/** The server message comes first because it names the account. */
 function moveRefusal(error: string, body?: unknown): MoveSessionAccountResult {
   const message =
     typeof body === "object" &&
@@ -165,11 +148,7 @@ function moveRefusal(error: string, body?: unknown): MoveSessionAccountResult {
   };
 }
 
-/**
- * Move a review's session onto an account: POST /api/pr-reviews/:id/account.
- *
- * @remarks A refusal, or a 2xx with an outcome this client does not know, resolves `{ ok: false, error, message }` and never throws, so an unknown answer never reads as a move.
- */
+/** A refusal, or a 2xx with an outcome this client does not know, resolves `{ ok: false, error, message }` and never throws, so an unknown answer never reads as a move. */
 export async function moveReviewAccount(
   id: string,
   accountId: string,
@@ -192,7 +171,6 @@ export async function moveReviewAccount(
     : { ok: true, outcome };
 }
 
-/** List the local clones of a repository and the kept choice: GET /api/pr-review-clones?owner=&repo=. Throws on any non-2xx. */
 export async function getReviewClones(
   owner: string,
   repo: string,
