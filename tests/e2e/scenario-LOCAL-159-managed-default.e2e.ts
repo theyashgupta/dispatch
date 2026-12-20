@@ -251,7 +251,7 @@ const loginChangedEvents = async (sb: Sandbox): Promise<AccountEventRow[]> =>
   );
 
 /**
- * Refresh the Default usage.
+ * Refresh the Default usage until the identity check has recorded an `account_login_changed` event.
  *
  * @remarks A 429 `too-soon` reply means a manual refresh ran lately, so the next poll tries again.
  */
@@ -268,7 +268,7 @@ async function waitForLoginChanged(sb: Sandbox): Promise<AccountEventRow> {
 }
 
 /**
- * Run a loop on the managed default.
+ * Run a loop on the managed default, change the home login, and check the loop stays on the managed account.
  *
  * @remarks The first refresh stores the home identity, because the check only reports a change against a stored one.
  */

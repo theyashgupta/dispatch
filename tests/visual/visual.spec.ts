@@ -221,7 +221,7 @@ async function terminalChatRoutes(page: Page, extra: object = {}) {
 }
 
 /**
- * Serve the chat card a transcript of two long pastes.
+ * Serve the chat card a transcript of two long pastes, mapped by the server's own transcript mapper.
  *
  * @remarks The lines carry the `pasted_content` wrapper Claude Code 2.1.341 writes for a long paste.
  */

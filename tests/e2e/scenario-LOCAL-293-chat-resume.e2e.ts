@@ -63,7 +63,7 @@ for (const signal of ["SIGTERM", "SIGINT"]) process.on(signal, () => child.kill(
 const quote = (value: string): string => `'${value.replaceAll("'", `'\\''`)}'`;
 
 /**
- * Point the sandbox `claude` at the stream fake for a stream-json launch.
+ * Point the sandbox `claude` at the stream fake for a stream-json launch, and at the TUI fake for every other call.
  *
  * @remarks The sandbox writes the TUI launcher at each start, so a restart must call this again. The stream fake writes no conversation file, so a pass-through in front of it writes the one the chat page and the resume check read, at the `projectsDirOf` path.
  */

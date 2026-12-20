@@ -337,7 +337,7 @@ async function queuePick(page: Page, base: string) {
 }
 
 /**
- * Open a running chat with a queued pick.
+ * Open a running chat with a queued pick and return the step that ends the turn.
  *
  * @remarks The first idle read can precede the queued move, so the step waits for an idle read that still carries the pending id.
  */

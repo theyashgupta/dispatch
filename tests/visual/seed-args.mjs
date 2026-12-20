@@ -1,7 +1,7 @@
 /**
  * Validate the seed builder arguments.
  *
- * @remarks The port floor of 48400 keeps a run above every live service port.
+ * @remarks The port floor of 48400 keeps a run above every live service port, so a rejection stops the run before any file is written.
  */
 export function parseSeedArgs(argv, env) {
   const [kind, portArg] = argv;

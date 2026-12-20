@@ -98,9 +98,10 @@ async function startCard(
 }
 
 /**
- * Move the workspace folder away under a live session.
+ * Move the workspace folder away under a live session, drop claude to the shell prompt and turn the supervisor on.
  *
- * @remarks The test sends SIGINT to the foreground process group of the pane, as Ctrl-C does, because the e2e files type no key into a pane.
+ * @remarks The folder is renamed, not deleted, so the stored path is missing without a delete. The test sends
+ * SIGINT to the foreground process group of the pane, as Ctrl-C does, because the e2e files type no key into a pane.
  */
 async function runScenario(sb: Sandbox): Promise<void> {
   const { workspace, session } = await startCard(sb);

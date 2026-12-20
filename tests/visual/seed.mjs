@@ -68,7 +68,7 @@ function boot(dir, stdio) {
 }
 
 /**
- * Write a fresh update-check cache.
+ * Write a fresh update-check cache that names this version as the latest.
  *
  * @remarks `GET /api/update` reads the npm registry when the cache is absent, so a release would put the update notice into the screenshots.
  */

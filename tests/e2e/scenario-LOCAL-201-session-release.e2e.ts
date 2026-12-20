@@ -194,7 +194,11 @@ const supervisorActions = async (
       e.data.action === action,
   );
 
-/** Claude runs behind `pty-shim.py` on its own pty, so the pane foreground command reads `Python`, not `node`. */
+/**
+ * List the pids of the pty shim on the pane tty and of its child, the fake claude.
+ *
+ * @remarks Claude runs behind `pty-shim.py` on its own pty, so the pane foreground command reads `Python`, not `node`. The shim and its child end together when Claude exits, and the login shell stays.
+ */
 function claudePids(sb: Sandbox, session: string): number[] {
   const tty = sb
     .tmux(["display-message", "-p", "-t", `=${session}:`, "#{pane_tty}"])
@@ -237,7 +241,7 @@ async function runningLoops(sb: Sandbox): Promise<number> {
 }
 
 /**
- * Send the DONE Stop hook of the loop card.
+ * Send the DONE Stop hook of the loop card and return the later of its two clocks once the card is in Agent done.
  *
  * @remarks The DONE line is also written into the replay file, so the pane of the fake shows it and the capture after the release can find it.
  */

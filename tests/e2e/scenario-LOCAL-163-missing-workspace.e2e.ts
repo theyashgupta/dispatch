@@ -88,9 +88,10 @@ async function startCard(sb: Sandbox): Promise<string> {
 }
 
 /**
- * Move the workspace folder away and boot again.
+ * Start a session, stop the server and its tmux, move the workspace folder away and boot again.
  *
- * @remarks The sandbox puts `HOME` and the fake `claude` under its own root, so a leak cannot reach a real conversation.
+ * @remarks The folder is renamed, not deleted, so the stored path is missing without a delete. The
+ * sandbox puts `HOME` and the fake `claude` under its own root, so a leak cannot reach a real conversation.
  */
 async function runScenario(sandboxes: Sandbox[]): Promise<void> {
   const first = sandboxes[0];

@@ -40,7 +40,7 @@ const model: SessionModelState = {
 };
 
 /**
- * Open the seeded card as an idle stream session.
+ * Open the seeded card as an idle stream session and record every model change it posts.
  *
  * @remarks The catch-all aborts every other write, so nothing reaches the seeded server.
  */
@@ -190,7 +190,7 @@ test("Cmd+Shift+M opens and closes the model picker", async ({ page }) => {
 });
 
 /**
- * Open the seeded card with three accounts.
+ * Open the seeded card with three accounts, two of them named Team.
  *
  * @remarks The accounts route is set before `boot`, so the catch-all passes its GET through to it.
  */

@@ -118,7 +118,7 @@ const REMOVED_ROUTES = new Set([
 const note = makeNote("local-93-parity");
 
 /**
- * Read the page routes of v4.2.0.
+ * Read the page routes of v4.2.0 as hash fragments from its generated route tree.
  *
  * @remarks A route in {@link REMOVED_ROUTES} is skipped: it no longer renders a page.
  */
@@ -148,7 +148,8 @@ function detailOf(method: string, url: URL): string {
 /**
  * Make a seed data folder through the v4.2.0 API.
  *
- * @remarks No session is started, so both copies show the same cards and neither build has a pane to adopt or lose.
+ * @remarks Every column move uses a manual move the v4.2.0 route allows. No session is started, so both
+ * copies show the same cards and neither build has a pane to adopt or lose.
  */
 async function seedOldBuild(seed: Sandbox): Promise<number> {
   for (let n = 1; n <= 8; n++) {
@@ -169,7 +170,12 @@ async function seedOldBuild(seed: Sandbox): Promise<number> {
   return latest + 5 * MINUTE;
 }
 
-/** The event stream never ends, so network idle never comes. */
+/**
+ * Wait until no API request except the event stream has been in flight for one second.
+ *
+ * @remarks The event stream never ends, so network idle never comes. A request that stays open for 30 s
+ * is a failure that names it.
+ */
 async function settle(pending: Set<Request>, route: string): Promise<void> {
   const deadline = Date.now() + 30_000;
   let quietSince = Date.now();
@@ -186,7 +192,7 @@ async function settle(pending: Set<Request>, route: string): Promise<void> {
 /**
  * Take viewport screenshots until two in a row are the same bytes.
  *
- * @remarks A page can still paint a late value after its requests end.
+ * @remarks A page can still paint a late value after its requests end. A page that never settles returns its last shot and the pixel comparison reports it.
  */
 async function stableScreenshot(page: Page): Promise<Buffer> {
   let previous: Buffer | null = null;
@@ -323,7 +329,13 @@ async ({ a, b, allowed }) => {
     }
 `;
 
-/** The page code is the text `PIXEL_SCRIPT`, because the test runner adds a name helper to function bodies that the page does not have. */
+/**
+ * Compare two PNGs pixel by pixel in a browser page.
+ *
+ * @remarks The page code is the text `PIXEL_SCRIPT`, because the test runner adds a name helper to function
+ * bodies that the page does not have. The diff image shows the new screenshot faded, red where a pixel differs outside the allowed box
+ * and blue where it differs inside the box.
+ */
 async function comparePixels(
   page: Page,
   oldPng: Buffer,

@@ -100,7 +100,7 @@ const relaunchCount = async (sb: Sandbox): Promise<number> => {
 };
 
 /**
- * Freeze a session after an idle compaction.
+ * Freeze a session after an idle compaction and check the single relaunch with resume.
  *
  * @remarks The freeze file holds every Enter of the fake, so the typed line stays in the prompt box until a signal ends the fake.
  */

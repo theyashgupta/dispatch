@@ -63,7 +63,12 @@ async function waitForDialogExit(page: Page) {
   await page.waitForTimeout(300);
 }
 
-/** The browser fires the scroll event of a scroll the test sets on the next frame. */
+/**
+ * Wait until the page painted twice.
+ *
+ * @remarks The browser fires the scroll event of a scroll the test sets on the next frame, and a
+ * user never presses Forward in the same frame as a scroll.
+ */
 async function nextFrame(page: Page) {
   await page.evaluate(
     () =>

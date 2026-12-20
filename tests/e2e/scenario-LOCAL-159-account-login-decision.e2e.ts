@@ -87,7 +87,7 @@ interface UsageServer {
 }
 
 /**
- * Serve the usage endpoint on an ephemeral loopback port.
+ * Serve the usage endpoint on an ephemeral loopback port from a mutable answer map, with a 401 for any token the map does not hold.
  *
  * @remarks The Default account token comes from the machine keychain and can reach this server, so the handler reads the authorization header only to pick the answer and never logs or stores a header.
  */
@@ -121,7 +121,7 @@ async function startUsageServer(
 }
 
 /**
- * Write the account registry.
+ * Write the account registry and the config dir of account A with a fake credentials file into the data folder.
  *
  * @remarks Runs before the server boots, so the first usage read already sees the account.
  */
@@ -265,7 +265,7 @@ async function setActive(sb: Sandbox, id: string): Promise<void> {
 }
 
 /**
- * Start the card through the user start route on account A.
+ * Start the card through the user start route on account A, then make Default the account in use.
  *
  * @remarks A user start takes the account in use, so A is made active for the start only. Auto move is off, so the chain never moves the session away from A when A needs a login.
  */
@@ -362,7 +362,7 @@ async function assertLoopOnAccount(
 }
 
 /**
- * Reject account A until it reads needs-login.
+ * Reject account A until it reads needs-login, log it in again through the accounts API, and check the session kept running.
  *
  * @remarks The account notice lives on the Accounts page only, so the evidence is the account state on `GET /api/accounts`.
  */

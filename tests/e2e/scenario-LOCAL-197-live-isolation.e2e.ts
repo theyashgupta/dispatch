@@ -121,7 +121,7 @@ async function startSupervisedCard(sb: Sandbox): Promise<string> {
 }
 
 /**
- * Lose the session of the loop sandbox.
+ * Lose the session of the loop sandbox and check that the live stand-in records nothing for its own card.
  *
  * @remarks Both sandboxes hold card LIS-1 under the same tmux session name. Each data folder gets its own tmux server label, so the live supervisor must not see the loop's lost session.
  */
