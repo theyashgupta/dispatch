@@ -32,7 +32,7 @@ export const forceBodySchema = z.preprocess(
 );
 
 /**
- * Run a shared `{ ok, error }` parser as a schema.
+ * Run a shared `{ ok, error }` parser as a schema, so its messages stay the client error codes.
  *
  * @remarks The field is optional so a missing key reaches `parse` instead of failing in zod.
  */

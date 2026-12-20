@@ -60,7 +60,8 @@ const ISSUE_NODE_FIELDS =
 /**
  * Build the paged board query for the active shape.
  *
- * @remarks User ids are never interpolated into the query text.
+ * @remarks The filter always crosses as the typed `$filter` variable. User ids are never
+ * interpolated into the query text (tampering guard).
  */
 function boardQuery(useViewerScope: boolean): string {
   const connection = `(first: ${PAGE_SIZE}, after: $after, filter: $filter, orderBy: updatedAt) { nodes { ${ISSUE_NODE_FIELDS} } pageInfo { hasNextPage endCursor } }`;
@@ -159,7 +160,9 @@ interface WorkflowData {
  *
  * @remarks Throws the RateLimited sentinel on an HTTP 429 (checked before any body parsing,
  * since a proxy/CDN 429 may not be JSON) or a RATELIMITED GraphQL error so the poll loop can
- * back off. The API key is passed raw in Authorization and never logged.
+ * back off. The API key is passed raw in Authorization and never logged. The filter always
+ * arrives as a typed `$filter` variable, never interpolated (tampering and info-disclosure
+ * guards).
  */
 async function postGraphQL(
   apiKey: string,
@@ -258,7 +261,9 @@ async function fetchPage(
  * Walk the cursor while hasNextPage.
  *
  * @remarks `truncated` is true whenever the last fetched page still reported hasNextPage. The
- * list is then PARTIAL, and absence from it means nothing.
+ * list is then PARTIAL, and absence from it means nothing. Removal/gone decisions must be
+ * skipped that cycle, or every issue beyond the cap would be treated as disappeared and
+ * mass-removed/flagged.
  */
 async function fetchAllIssues(
   apiKey: string,
@@ -333,9 +338,11 @@ function mapComments(nodes: CommentNode[]): LinearComment[] {
 const TRACKED_QUERY = `query Tracked($ids: [ID!]) { issues(first: ${TRACKED_CHUNK}, filter: { id: { in: $ids } }) { nodes { ${ISSUE_NODE_FIELDS} } } }`;
 
 /**
- * Fetch issues by id in chunks.
+ * Fetch issues by id in chunks, for the cards past To Do that the board query no longer returns.
  *
- * @remarks Ids travel only as the `$ids` variable.
+ * @remarks Ids travel only as the `$ids` variable. The store caps the list at {@link
+ * MAX_TRACKED}. A longer list is refused before any request as a guard against a caller that
+ * skips the cap.
  */
 async function fetchIssuesByIds(
   apiKey: string,
@@ -511,11 +518,12 @@ export class LinearSource implements TicketSource {
   }
 
   /**
-   * Create the issue for a synced card.
+   * Create the issue for a synced card, or return the issue that already carries its token.
    *
-   * @remarks The token search runs first. It reads only issues the viewer created, because card
-   * ids repeat across installs, and only an exact token line counts, since `contains` also
-   * matches a longer card id.
+   * @remarks The token search runs first so a retry after an ambiguous failure never duplicates.
+   * It reads only issues the viewer created, because card ids repeat across installs, and only
+   * an exact token line counts, since `contains` also matches a longer card id. The search reads
+   * 50 hits, so more than 49 longer ids sharing the prefix could hide the real one.
    */
   async createIssue(input: NewLinearIssue): Promise<CreatedLinearIssue> {
     const found = await postGraphQL(this.apiKey, FIND_SYNC_QUERY, {

@@ -4,7 +4,10 @@ import { HttpError, InternalError } from "../errors/index.js";
 /**
  * Turn a typed `HttpError` into its status and the `{ error: code, ...details }` body.
  *
- * @remarks The web client reads `body.error` as a string. The second assignment stops a `details` field named `error` from replacing the code without moving the key.
+ * @remarks The body keeps `error` as the first key and as the code string, because the web
+ * client reads `body.error` as a string. A board error puts its UI copy there and its variant in
+ * `code`. The second assignment stops a `details` field named `error` from replacing the code
+ * without moving the key.
  */
 export const httpErrorHandler: ErrorRequestHandler = (err, _req, res, next) => {
   if (!(err instanceof HttpError) || res.headersSent) {

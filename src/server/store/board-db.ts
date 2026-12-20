@@ -34,7 +34,14 @@ const HOUR_MS = 3_600_000;
 
 const MAX_PUSH_SUBSCRIPTIONS = 20;
 
-/** node:sqlite emits the warning once, deferred (nextTick). */
+/**
+ * Swallow ONLY node:sqlite's `ExperimentalWarning` so genuine deprecations still surface.
+ *
+ * @remarks node:sqlite emits the warning once, deferred (nextTick), when this module's `import {
+ * DatabaseSync }` first evaluates. Installing this filter synchronously in the module body
+ * catches that deferred emission. Never use \-\-no-warnings (it hides all warnings for an
+ * interactive tool).
+ */
 function installSqliteWarningFilter(): void {
   const original = process.emit.bind(process);
   const patched = (name: string, ...args: unknown[]): boolean => {
@@ -149,10 +156,12 @@ interface EventRow {
 }
 
 /**
- * The board policy of a stored row.
+ * The board policy of a stored row. Each default key takes its stored value when the row has it.
  *
- * @remarks `key in stored` and not `??`, because `loopModel` and `budgetPerGroup` hold `null`
- * on purpose.
+ * @remarks `key in stored` and not `??`, because `loopModel` and `budgetPerGroup` hold `null` on
+ * purpose. A retired key such as `wakeMinutes` stays out, so it never reaches the API and goes
+ * at the next board write. A stored value that is JSON `null` or an array leaves the defaults
+ * alone.
  */
 function mergedPolicy(row: BoardRow): Board["policy"] {
   const stored: unknown = JSON.parse(row.policy);
@@ -270,7 +279,13 @@ function bak(n: number): string {
   return `${BOARD_DB_PATH}.bak.${n}`;
 }
 
-/** node:sqlite puts the numeric SQLite result code on `errcode`. The string `code` is `"ERR_SQLITE_ERROR"` for ALL sqlite errors. */
+/**
+ * True only for genuine on-disk SQLite corruption, never for an engine/load, permission, disk-full, or busy failure.
+ *
+ * @remarks node:sqlite puts the numeric SQLite result code on `errcode`. The string `code` is
+ * `"ERR_SQLITE_ERROR"` for ALL sqlite errors, so it cannot discriminate. `& 0xff` folds extended
+ * codes to their primary.
+ */
 function isCorruption(err: unknown): boolean {
   const code = (err as { errcode?: number } | null)?.errcode;
   if (typeof code !== "number") return false;
@@ -282,7 +297,9 @@ function isCorruption(err: unknown): boolean {
  * Run fn in one IMMEDIATE transaction.
  *
  * @remarks A re-entrant call runs inline (a nested `BEGIN` would throw). BEGIN IMMEDIATE takes
- * the write lock up front so a failed lock upgrade can't strand a half-applied write.
+ * the write lock up front so a failed lock upgrade can't strand a half-applied write. The
+ * unconditional ROLLBACK on any throw prevents a stranded open txn from blocking every later
+ * write.
  */
 function withTxn<T>(db: DatabaseSync, fn: () => T): T {
   if (db.isTransaction) return fn();

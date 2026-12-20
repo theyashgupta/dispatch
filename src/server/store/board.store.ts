@@ -131,7 +131,8 @@ export function isAwaitingCleanup(card: Card): boolean {
 /**
  * Done-column paging order.
  *
- * @remarks The `id` tiebreak makes a larger `doneLimit` a strict superset of a smaller one.
+ * @remarks The `id` tiebreak makes a larger `doneLimit` a strict superset of a smaller one, so
+ * growing the window can never skip or repeat a row.
  */
 export function compareDoneOrder(a: Card, b: Card): number {
   const aw = isAwaitingCleanup(a);
@@ -1261,7 +1262,8 @@ class BoardStore extends EventEmitter {
   /**
    * Record which sources the registry enabled.
    *
-   * @remarks The Inbox can tell an empty feed from no feed.
+   * @remarks The Inbox can tell an empty feed from no feed. A change is broadcast so open pages
+   * see a source switched on or off at once.
    */
   setEnabledSources(ids: string[]): void {
     const next = [...ids];
@@ -1273,9 +1275,10 @@ class BoardStore extends EventEmitter {
   }
 
   /**
-   * Record the empty Pushover names.
+   * Record the empty Pushover names so every board shows one attention item for them.
    *
-   * @remarks `since` stays while the gap lasts and an unchanged list does not broadcast.
+   * @remarks The gap lives in memory only. `since` stays while the gap lasts and an unchanged
+   * list does not broadcast.
    */
   setPushoverMissing(names: readonly string[], now: Date = new Date()): void {
     const current = this.pushoverGap;
@@ -1342,9 +1345,10 @@ class BoardStore extends EventEmitter {
   }
 
   /**
-   * Synchronous read of a single card.
+   * Synchronous read of a single card. Returns the live Map entry.
    *
-   * @remarks Returns the live Map entry. Callers must NOT mutate it. The caller must act on the
+   * @remarks Callers must NOT mutate it. An id that is no card id resolves through the redirect
+   * index, so an old identifier of a moved card still finds it. The caller must act on the
    * returned `card.id`.
    */
   getCard(id: string): Card | undefined {
@@ -1355,7 +1359,7 @@ class BoardStore extends EventEmitter {
   }
 
   /**
-   * Live, unredacted members of a group card.
+   * Live, unredacted members of a group card, read from the full in-memory set (not the windowed wire snapshot).
    *
    * @remarks Callers must redact each entry before it leaves the process.
    */
@@ -1531,7 +1535,8 @@ class BoardStore extends EventEmitter {
   /**
    * Mark a start saga as in flight.
    *
-   * @remarks MUST be called synchronously (no await between the isStarting check and this).
+   * @remarks MUST be called synchronously (no await between the isStarting check and this) so a
+   * concurrent poll can never see the card as removable before the marker is set.
    */
   beginStart(id: string): void {
     this.inFlightStarts.add(id);
@@ -1549,7 +1554,8 @@ class BoardStore extends EventEmitter {
   /**
    * Mark a cleanup teardown as in flight.
    *
-   * @remarks MUST be called synchronously (no await between the `isCleaningUp` check and this).
+   * @remarks MUST be called synchronously (no await between the `isCleaningUp` check and this)
+   * so a concurrent dispatcher can never see the card as cleanable before the marker is set.
    */
   beginCleanup(id: string): void {
     this.inFlightCleanups.add(id);
@@ -1568,7 +1574,8 @@ class BoardStore extends EventEmitter {
   /**
    * Mark a sync as in flight.
    *
-   * @remarks MUST be called synchronously (no await between the isSyncing check and this).
+   * @remarks MUST be called synchronously (no await between the isSyncing check and this) so a
+   * concurrent request for the SAME card can never race past the guard.
    */
   beginSync(id: string): void {
     this.inFlightSyncs.add(id);
@@ -1611,10 +1618,10 @@ class BoardStore extends EventEmitter {
   }
 
   /**
-   * Dismiss or restore a Linear Inbox card.
+   * Dismiss or restore a Linear Inbox card, stamping the dismissal time inside the queue.
    *
-   * @remarks Setting checks the column inside the queue so a concurrent start cannot stamp a card
-   * that already left the Inbox.
+   * @remarks Setting checks the column inside the queue so a concurrent start cannot stamp a
+   * card that already left the Inbox. Clearing is allowed in any column.
    */
   setInboxDismissed(
     id: string,
@@ -1640,7 +1647,8 @@ class BoardStore extends EventEmitter {
   /**
    * Register a workspace folder.
    *
-   * @remarks The modal treats "add an existing folder" as merely selecting it.
+   * @remarks The modal treats "add an existing folder" as merely selecting it, so a duplicate
+   * must not grow the list or emit a spurious change.
    */
   addWorkspaceFolder(board: BoardKey, path: string): Promise<void> {
     return this.enqueue(() => {
@@ -1944,7 +1952,8 @@ class BoardStore extends EventEmitter {
   /**
    * Clear the tmux name and ttyd port of a stream session after its terminal ended.
    *
-   * @remarks The stream session behind the terminal is still the card's live session.
+   * @remarks Column-preserving and never touches `sessionLost`, because the stream session
+   * behind the terminal is still the card's live session.
    */
   detachSessionTerminal(id: string, sessionId: string): Promise<void> {
     return this.enqueue(() => {
@@ -2021,10 +2030,11 @@ class BoardStore extends EventEmitter {
   }
 
   /**
-   * Pin or unpin a session.
+   * Pin or unpin a session so automatic account moves leave it on its account.
    *
-   * @remarks A pin also drops the session's queued move. `keepPending` keeps it, for a pin that
-   * comes with a user's own move.
+   * @remarks A pin also drops the session's queued move, so a move queued before the pin never
+   * runs. `keepPending` keeps it, for a pin that comes with a user's own move, whose queued
+   * target is the user's choice too.
    */
   setAccountPinned(
     id: string,
@@ -2100,8 +2110,9 @@ class BoardStore extends EventEmitter {
   /**
    * Record the ISO timestamp of the last observed ⏺-view divergence.
    *
-   * @remarks This is a SEPARATE logical event from a column move. Do not coalesce it into the
-   * marker decision.
+   * @remarks This is a SEPARATE logical event from a column move. It does NOT touch `column`, so
+   * it may legitimately fire in the same tick as an applyMarker/flipBack move (two independent
+   * SSE frames). Do not coalesce it into the marker decision.
    */
   setOutputChanged(id: string, iso: string): Promise<void> {
     return this.enqueue(() => {
@@ -2202,7 +2213,8 @@ class BoardStore extends EventEmitter {
   /**
    * Merge a model or effort choice into one session record.
    *
-   * @remarks A field the choice leaves out keeps its stored value.
+   * @remarks Resolves false for an unknown card or session before the queue, like
+   * `setSessionStateIfSession`. A field the choice leaves out keeps its stored value.
    */
   setSessionModelChoice(
     id: string,
@@ -2531,7 +2543,8 @@ class BoardStore extends EventEmitter {
    *
    * @remarks The Done check and the mark are one queued step, so a card that left Done, or a
    * session whose tmux name changed, is refused and the caller must not kill it. Emits no
-   * `session_lost`, so the supervisor does not resume it.
+   * `session_lost`, so the supervisor does not resume it, and keeps `cleanupDueAt` and the
+   * workspace.
    */
   markSessionStopped(
     id: string,
@@ -2561,6 +2574,8 @@ class BoardStore extends EventEmitter {
    * Bring a lost or stopped stream session back as the card's live session.
    *
    * @remarks A stream session has no tmux name to attach, so {@link resumeSession} does not fit.
+   * The next message starts the process lazily with \-\-resume. No-op unless the session runs on
+   * the stream runtime.
    */
   reviveStreamSession(id: string, sessionId: string): Promise<boolean> {
     let revived = false;
@@ -2839,8 +2854,8 @@ class BoardStore extends EventEmitter {
   /**
    * Archived groups whose retention window has elapsed and whose delete is not already blocked.
    *
-   * @remarks A row whose group id is live again is never due: its worktrees belong to a card on
-   * the board.
+   * @remarks `retentionDays` of 0 means never, so it yields nothing. A row whose group id is
+   * live again is never due. Its worktrees belong to a card on the board.
    */
   archiveDueForDelete(
     scope: BoardScope,
@@ -3563,10 +3578,10 @@ class BoardStore extends EventEmitter {
   }
 
   /**
-   * Clear a prior resume-failure notice.
+   * Clear a prior resume-failure notice at the start of a new resume attempt.
    *
-   * @remarks A repeat failure produces a fresh null→set transition the SessionLostSection's effect
-   * can observe.
+   * @remarks A repeat failure produces a fresh null→set transition the SessionLostSection's
+   * effect can observe.
    */
   clearResumeError(id: string): Promise<void> {
     return this.enqueue(() => {
@@ -3638,7 +3653,8 @@ class BoardStore extends EventEmitter {
   /**
    * Clear the pause on a card.
    *
-   * @remarks Check for work in the same mutation so a later move cannot be overwritten.
+   * @remarks The pause time and reason identify the move that this mark owns. Check for work in
+   * the same mutation so a later move cannot be overwritten.
    */
   clearCardPaused(
     id: string,
@@ -4158,7 +4174,9 @@ class BoardStore extends EventEmitter {
   /**
    * The board a new card of `source` lands on.
    *
-   * @remarks An archived board still receives its team's cards, so a restore shows them.
+   * @remarks A Linear card goes to the first board whose `linearTeamKeys` holds the team key,
+   * which is the identifier prefix. Every other case goes to the default board. An archived
+   * board still receives its team's cards, so a restore shows them.
    */
   private boardForNewCard(source: string, identifier: string): BoardKey {
     if (source !== "linear") return DEFAULT_BOARD_KEY;
@@ -4294,7 +4312,7 @@ class BoardStore extends EventEmitter {
   }
 
   /**
-   * Remove every card with `source === "orchestrator"`.
+   * Remove every card with `source === "orchestrator"` on every board and return the removed cards.
    *
    * @remarks The returned cards keep their session records, so the boot step can kill their tmux
    * sessions.
@@ -4639,9 +4657,10 @@ class BoardStore extends EventEmitter {
   }
 
   /**
-   * Record one Linear state push.
+   * Record one Linear state push (the pushed state and its hold on success, the notice on failure).
    *
-   * @remarks One enqueue writes the card fields and the `linear_state_pushed` event together.
+   * @remarks One enqueue writes the card fields and the `linear_state_pushed` event together. A
+   * failure leaves the column, `linearState` and `pendingState` untouched.
    */
   recordLinearPush(
     id: string,
@@ -4678,8 +4697,9 @@ class BoardStore extends EventEmitter {
   /**
    * Record a retry-safe Sync-to-Linear failure.
    *
-   * @remarks Set the `syncError` copy AND clear the in-flight `syncing` flag together. `message`
-   * must never be raw stdout.
+   * @remarks Set the fixed/service-derived `syncError` copy AND clear the in-flight `syncing`
+   * flag together, so the SSE broadcast never carries a torn frame with the error set but the
+   * button still showing "syncing…". `message` must never be raw stdout.
    */
   recordSyncError(id: string, message: string): Promise<void> {
     return this.enqueue(() => {

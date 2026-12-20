@@ -23,7 +23,13 @@ const QUESTION_WAIT_S = 12 * 60 * 60;
 const QUESTION_STATUS =
   "Answer this question in the Dispatch chat, or select Answer in terminal there";
 
-/** The rule keeps a double leading slash, because `VAULT_VALUES_PATH` carries one and a single slash is a silent no-op on the installed CLI. */
+/**
+ * Build the vault deny rule and the Bash vault guard that each Claude session of Dispatch gets.
+ *
+ * @remarks The deny rule covers the Read tool and the guard covers Bash. The rule keeps a double
+ * leading slash, because `VAULT_VALUES_PATH` carries one and a single slash is a silent no-op on
+ * the installed CLI.
+ */
 export function vaultGuardSettings() {
   return {
     permissions: { deny: [`Read(/${VAULT_VALUES_PATH})`] },
@@ -101,9 +107,10 @@ export function hookSettingsJson(inbound: CrossSessionInbound): string {
 }
 
 /**
- * Write one settings file per inbound value.
+ * Write one settings file per inbound value, plus the default file holding the config value.
  *
- * @remarks A launch picks the file of its resolved value, so the default file only serves callers that do not resolve one.
+ * @remarks A launch picks the file of its resolved value, so the default file only serves
+ * callers that do not resolve one.
  */
 export async function writeHookSettings(
   configValue: CrossSessionInbound,

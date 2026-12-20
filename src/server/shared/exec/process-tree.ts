@@ -103,7 +103,8 @@ const DEFAULT_DEPS: SignalTreeDeps = {
 /**
  * Send a stop or continue signal to every process under the roots, roots first.
  *
- * @remarks A stop reads the table a second time and signals a process that forked during the first pass.
+ * @remarks A stop reads the table a second time and signals a process that forked during the
+ * first pass. A pid whose signal fails (gone, or not ours) is skipped.
  */
 export function signalTree(
   roots: number[],
@@ -116,7 +117,9 @@ export function signalTree(
 /**
  * Stop every process two levels or more below the roots.
  *
- * @remarks The pane shell and its job keep running, so the shell never sees a stopped job, never takes the terminal and never leaves the pane tty cooked.
+ * @remarks The pane shell and its job (the pty shim, or claude in an unwrapped pane) keep
+ * running, so the shell never sees a stopped job, never takes the terminal and never leaves the
+ * pane tty cooked. Under the shim this stops claude and its tool processes.
  */
 export function stopBelowJob(
   roots: number[],

@@ -19,7 +19,10 @@ const ORPHAN_STDERR = ["not a git repository", "must be run in a work tree"];
 /**
  * Read-only Done-cleanup preflight probe.
  *
- * @remarks The two verified fragments `not a git repository` / `must be run in a work tree` mark an `orphan`. The caller stats the worktree dir first.
+ * @remarks A dirty worktree can refuse teardown before any destructive step runs. The caller
+ * stats the worktree dir first, so a missing cwd never reaches this probe. The two verified
+ * fragments `not a git repository` / `must be run in a work tree` mark an `orphan` (cleanup
+ * proceeds), and any other stderr is a non-orphan `error`.
  */
 export async function worktreeStatus(
   worktreePath: string,
@@ -136,9 +139,10 @@ export async function commitExists(dir: string, sha: string): Promise<boolean> {
 }
 
 /**
- * Fetch one commit by id from `origin`.
+ * Fetch one commit by id from `origin`, and answer false when the fetch fails.
  *
- * @remarks A commit that a force push removed can be gone from the remote.
+ * @remarks A commit that a force push removed can be gone from the remote, so a failed fetch is
+ * a normal answer and not an error.
  */
 export async function fetchCommit(dir: string, sha: string): Promise<boolean> {
   if (!isSha(sha)) return false;
@@ -237,9 +241,10 @@ export async function revParseVerify(
 }
 
 /**
- * The default branch name from `origin/HEAD`.
+ * The default branch name from `origin/HEAD`, or null.
  *
- * @remarks `origin/HEAD` is frequently unset on local clones.
+ * @remarks `origin/HEAD` is frequently unset on local clones, so a missing symref swallows into
+ * null (never rethrows). The caller owns the fallback order.
  */
 export async function originHeadRef(repoPath: string): Promise<string | null> {
   try {
@@ -256,7 +261,13 @@ export async function originHeadRef(repoPath: string): Promise<string | null> {
   }
 }
 
-/** `git remote get-url` applies `insteadOf` rewrites and would hide the GitHub name of a mirrored remote. */
+/**
+ * The `origin` remote URL of a repository, or null when there is no origin or git fails.
+ *
+ * @remarks Reads the configured URL, not `git remote get-url`, which applies `insteadOf`
+ * rewrites and would hide the GitHub name of a mirrored remote. Any failure swallows into null
+ * so a broken repository is skipped instead of failing the poll.
+ */
 export async function originUrl(repoPath: string): Promise<string | null> {
   try {
     const { stdout } = await run(
@@ -272,7 +283,13 @@ export async function originUrl(repoPath: string): Promise<string | null> {
   }
 }
 
-/** `symbolic-ref` reads `.git/HEAD`'s symbolic target without resolving to a commit, so it works on an unborn HEAD. */
+/**
+ * The currently checked-out branch name.
+ *
+ * @remarks `symbolic-ref` reads `.git/HEAD`'s symbolic target without resolving to a commit, so
+ * it works on an unborn HEAD. On a detached HEAD, the fallback returns the literal string
+ * `"HEAD"`.
+ */
 export async function currentBranch(repoPath: string): Promise<string> {
   try {
     const { stdout } = await run("git", ["symbolic-ref", "--short", "HEAD"], {
@@ -287,7 +304,15 @@ export async function currentBranch(repoPath: string): Promise<string> {
   }
 }
 
-/** Git records worktree paths realpath-resolved, while `worktreePath` is built by `path.join` which does NOT symlink-resolve. */
+/**
+ * True if `worktreePath` is ALREADY registered as a worktree of `repoPath`.
+ *
+ * @remarks Git records worktree paths realpath-resolved, while `worktreePath` is built by
+ * `path.join` which does NOT symlink-resolve. Any user symlink makes a raw string compare miss,
+ * re-running `git worktree add` into the existing path, and failing fatal exit 128.
+ * Realpath-resolve BOTH sides before comparing (falling back to the raw path when it doesn't
+ * exist on disk).
+ */
 export async function worktreeRegistered(
   repoPath: string,
   worktreePath: string,
@@ -346,7 +371,12 @@ export async function worktreeAddDetached(
   );
 }
 
-/** Never `rm -rf` a worktree dir (leaves prunable registrations). */
+/**
+ * Unregisters and deletes the worktree dir.
+ *
+ * @remarks The branch SURVIVES (rollback deletes saga-created branches separately via
+ * branchDelete). Never `rm -rf` a worktree dir (leaves prunable registrations).
+ */
 export async function worktreeRemove(
   repoPath: string,
   worktreePath: string,
@@ -389,9 +419,10 @@ export async function lastCommitAt(
 }
 
 /**
- * The realpath of the git common dir.
+ * The realpath of the git common dir behind the checkout at `dir`, or null when it is not one.
  *
- * @remarks A main checkout and every worktree cut from it report the same common dir.
+ * @remarks A main checkout and every worktree cut from it report the same common dir, so this is
+ * the identity that tells "two repos" apart from "one repo in two folders".
  */
 export async function gitCommonDir(dir: string): Promise<string | null> {
   try {
@@ -444,7 +475,9 @@ export async function initMainRepository(dir: string): Promise<void> {
 /**
  * Add one empty commit in `dir`.
  *
- * @remarks A new repository needs a commit before a worktree can be cut from its branch. Signing and hooks are off, so a signing prompt or a hook cannot fail this local init commit.
+ * @remarks A new repository needs a commit before a worktree can be cut from its branch. The
+ * commit uses the git identity of the user, and git fails when none is set. Signing and hooks
+ * are off, so a signing prompt or a hook cannot fail this local init commit.
  */
 export async function commitEmpty(dir: string): Promise<void> {
   await run(

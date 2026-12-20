@@ -30,9 +30,11 @@ export type PrProbeResult =
   | { ok: false; category: ProbeFailureCategory };
 
 /**
- * Narrow `gh`'s own `state` token.
+ * Narrow `gh`'s own `state` token, reading anything unrecognised as `open`.
  *
- * @remarks A bare cast asserted rather than validated, so an unknown token flowed all the way to `pr-style.ts`.
+ * @remarks A bare cast asserted rather than validated, so an unknown token flowed all the way to
+ * `pr-style.ts`, which falls through to the GREEN open branch (a false green, plus a `NaN` sort
+ * comparison from a rank lookup that returned undefined).
  */
 function stateOf(raw: string): PrInfo["state"] {
   const s = raw.toLowerCase();
@@ -69,7 +71,8 @@ function rollupOf(checks: GhCheckRun[]): "pass" | "fail" | "pending" | null {
 /**
  * The PR(s) `gh pr list` reports for `branch` in `repoPath`. See docs/adr/pr-probes.md.
  *
- * @remarks T-98-01: pass a folder basename as `repo`, so no absolute path reaches the wire.
+ * @remarks A folder basename is passed rather than `repoPath` so no absolute path can reach the
+ * wire.
  */
 export async function listPrsForBranch(
   repoPath: string,
@@ -133,9 +136,10 @@ export async function listPrsForBranch(
 const GH_TOKEN_TIMEOUT_MS = 5_000;
 
 /**
- * Read the gh CLI login token.
+ * Read the gh CLI login token, or null when gh is missing, logged out or prints nothing.
  *
- * @remarks Failures are swallowed without a log because gh's stderr or an exec error could echo the token.
+ * @remarks Failures are swallowed without a log because gh's stderr or an exec error could echo
+ * the token.
  */
 export async function readGhToken(): Promise<string | null> {
   try {

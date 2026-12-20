@@ -124,8 +124,9 @@ export function extractRefs(text: string): string[] {
 /**
  * Turn one calendar event into the item the Calendar page and the Today agenda read.
  *
- * @remarks Only the first 280 characters of the notes reach the item, because invites often
- * carry dial-in codes and private agendas.
+ * @remarks Only the first 280 characters of the notes reach the item. The rest is read for refs
+ * and the join link, then dropped, because invites often carry dial-in codes and private
+ * agendas.
  */
 export function eventToItem(event: CalendarEvent, now: Date): Item {
   const start = new Date(event.start).toISOString();

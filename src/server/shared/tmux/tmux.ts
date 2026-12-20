@@ -135,12 +135,26 @@ export function wrapWithPtyShim(commandArgv: string[]): string[] {
   return [PTY_SHIM_PATH, ...commandArgv];
 }
 
-/** The session-scope pin overrides a later server-global `set -g mouse on` from anyone on the shared server. */
+/**
+ * Pin tmux `mouse off` at session scope for `name`, idempotently.
+ *
+ * @remarks The session-scope pin overrides a later server-global `set -g mouse on` from anyone
+ * on the shared server, which would otherwise make tmux capture the mouse and turn a
+ * web-terminal drag into a copy-mode selection that never reaches the clipboard.
+ */
 export async function pinMouseOff(name: string): Promise<void> {
   await tmux(["set", "-t", name, "mouse", "off"]);
 }
 
-/** Dispatch cancels the alternate screen so the web client keeps local scrollback, but that leaves tmux drawing its status bar on the primary screen's bottom row. */
+/**
+ * Pin tmux `status off` at session scope for `name`.
+ *
+ * @remarks Dispatch cancels the alternate screen so the web client keeps local scrollback, but
+ * that leaves tmux drawing its status bar on the primary screen's bottom row. A scroll then
+ * carries that row up into xterm's scrollback, freezing a green `[session] window` bar in the
+ * middle of long output. The bar is turned off at session scope, which leaves the shared
+ * server's other clients' status bars untouched.
+ */
 export async function pinStatusOff(name: string): Promise<void> {
   await tmux(["set", "-t", name, "status", "off"]);
 }
@@ -170,7 +184,12 @@ const WINDOW_COLUMNS = "200";
 const WINDOW_ROWS = "50";
 const MIN_WINDOW_WIDTH = 120;
 
-/** `resize-window` also sets `window-size manual` on the window, so the second command sets `latest` again. */
+/**
+ * The tmux command list that resizes `target` to 200x50 and gives the size back to the clients.
+ *
+ * @remarks `resize-window` also sets `window-size manual` on the window, so the second command
+ * sets `latest` again. Otherwise the next client to attach would see a clipped 200x50 view.
+ */
 function restoreWindowCommands(target: string): string[] {
   return [
     "resize-window",
@@ -190,7 +209,14 @@ function restoreWindowCommands(target: string): string[] {
   ];
 }
 
-/** `latest` keeps the last client's size and the pane parsers need at least 120 columns. */
+/**
+ * Size session `name`'s window to its latest client, and back to 200x50 when the last client detaches.
+ *
+ * @remarks The ttyd client must show exactly the pane, so the window follows the client, and a
+ * phone may shrink it while attached. The `client-detached` hook restores 200x50 when no client
+ * is left, because `latest` keeps the last client's size and the pane parsers need at least 120
+ * columns.
+ */
 export async function pinWindowSizeToClient(name: string): Promise<void> {
   const window = `=${name}:`;
   const restore = restoreWindowCommands(window).join(" ");
@@ -210,9 +236,10 @@ export async function pinWindowSizeToClient(name: string): Promise<void> {
 }
 
 /**
- * Resize session `name`'s window to 200x50.
+ * Resize session `name`'s window to 200x50 when it is narrower than 120 columns and no client is attached.
  *
- * @remarks An attached client keeps its size, so a phone is not resized under its user.
+ * @remarks An attached client keeps its size, so a phone is not resized under its user. A failed
+ * probe leaves the window as it is for the next caller to try.
  */
 export async function widenNarrowWindow(name: string): Promise<void> {
   const target = `=${name}:`;
@@ -283,7 +310,10 @@ export async function listSessions(): Promise<Set<string>> {
 /**
  * Every live pane's PID, grouped by owning session.
  *
- * @remarks Returns `null`, NOT an empty Map, on any throw. An empty Map would mean "no session owns any pane", which would incorrectly pause every live card.
+ * @remarks A session can hold more than one pane so each session name maps to an array. Returns
+ * `null`, NOT an empty Map, on any throw ("unknown this tick, leave every card's derived state
+ * untouched"). An empty Map would mean "no session owns any pane", which would incorrectly pause
+ * every live card.
  */
 export async function panePidsBySession(): Promise<Map<
   string,
@@ -552,7 +582,13 @@ export async function setSessionEnv(
   );
 }
 
-/** tmux reports the exec'd image (`bash` for macOS `/bin/sh`) while `ps` reports argv0 (`-sh`). */
+/**
+ * The process group of a pane's root process and the process group that owns its terminal.
+ *
+ * @remarks Process names are deliberately not compared. tmux reports the exec'd image (`bash`
+ * for macOS `/bin/sh`) while `ps` reports argv0 (`-sh`), whereas the foreground group is exact
+ * for any program the rc or the user runs.
+ */
 export async function paneTerminal(
   target: string,
 ): Promise<{ pgid: number; tpgid: number } | null> {

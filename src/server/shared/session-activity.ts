@@ -10,7 +10,9 @@ export function currentActivity(key: string): SessionActivity | undefined {
 /**
  * Carry the `startedAt` of an item that is still live.
  *
- * @remarks The pane gives the elapsed time in whole seconds, so a start derived from it moves by a second between ticks.
+ * @remarks The pane gives the elapsed time in whole seconds, so a start derived from it moves by
+ * a second between ticks. Keeping the first value stops the dedupe from seeing a change on each
+ * tick.
  */
 function keepStartedAt(
   next: SessionActivity,
@@ -31,7 +33,8 @@ function keepStartedAt(
 /**
  * Publish the activity of a session.
  *
- * @remarks The dedupe compares the items only, since `at` changes on every watcher tick. A clear is sent to subscribers as an empty items list.
+ * @remarks The dedupe compares the items only, since `at` changes on every watcher tick. A clear
+ * is sent to subscribers as an empty items list, and it is skipped when nothing was live.
  */
 export function publishActivity(
   key: string,
@@ -51,9 +54,10 @@ export function publishActivity(
 }
 
 /**
- * Publish or clear the activity of a card.
+ * Publish or clear the activity of a card only when the sample comes from its active session.
  *
- * @remarks The hub is keyed by card, so a sibling session of the same card would otherwise overwrite the active one.
+ * @remarks The hub is keyed by card, so a sibling session of the same card would otherwise
+ * overwrite the active one.
  */
 export function publishActiveActivity(
   key: string,

@@ -415,7 +415,8 @@ function overlaps(
  * @remarks A feed carries its whole history, so a series that ended before the window must not
  * mark the pull partial, or auto-resolve would stop for good. COUNT ends a series within four
  * times COUNT gaps, where a gap is INTERVAL x the FREQ period or the longer floor its BY parts
- * imply (a leap day recurs every fourth year).
+ * imply (a leap day recurs every fourth year). An unreadable UNTIL or COUNT, or another FREQ,
+ * counts as open.
  */
 function reachesWindow(
   ruleValue: string,

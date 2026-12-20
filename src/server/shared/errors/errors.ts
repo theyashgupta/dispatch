@@ -6,7 +6,8 @@ export class HttpError extends Error {
   /**
    * Build an error that the HTTP error handler turns into a response.
    *
-   * @remarks A board error puts the UI copy in `code` and the variant in `details.code`.
+   * @remarks `message` equals `code`. `details` fields go into the response body beside `error`.
+   * A board error puts the UI copy in `code` and the variant in `details.code`.
    */
   constructor(status: number, code: string, details?: Record<string, unknown>) {
     super(code);
@@ -39,7 +40,8 @@ export class BoardValidationError extends ValidationError {
   /**
    * Build a board refusal.
    *
-   * @remarks `error` carries the copy the form shows as is, and `code` carries the variant a client switches on.
+   * @remarks `error` carries the copy the form shows as is, and `code` carries the variant a
+   * client switches on. A variant with no UI copy uses the variant as the copy.
    */
   constructor(
     variant: string,

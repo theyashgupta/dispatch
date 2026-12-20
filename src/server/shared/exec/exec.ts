@@ -28,7 +28,10 @@ const OWNED_KILL_GRACE_MS = 5_000;
 /**
  * Arm SIGTERM→grace→SIGKILL escalation for one child.
  *
- * @remarks Without this, a child that ignores SIGTERM keeps the promisified `execFile` promise pending forever.
+ * @remarks Without this, a child that ignores SIGTERM keeps the promisified `execFile` promise
+ * pending forever. A caller's single-flight guard then wedges until backend restart. Returns a
+ * disarm callback the caller MUST run on child exit so a normally-exiting child's PID is never
+ * re-signalled.
  */
 function armKillEscalation(
   child: ChildProcess,
@@ -146,9 +149,10 @@ export async function run(
 }
 
 /**
- * Resolves once the child has exited.
+ * Resolves once the child has exited, at once for one that already exited or never spawned.
  *
- * @remarks An abort rejects the exec promise before the child is gone, so escalation timers are released on exit instead.
+ * @remarks An abort rejects the exec promise before the child is gone, so escalation timers are
+ * released on exit instead, which is what lets the SIGKILL reach a child that ignores SIGTERM.
  */
 function childExit(child: ChildProcess): Promise<void> {
   if (
@@ -161,7 +165,13 @@ function childExit(child: ChildProcess): Promise<void> {
   return new Promise((resolve) => child.once("exit", () => resolve()));
 }
 
-/** Pipe writes are asynchronous on macOS/Linux, and a synchronous `process.exit(0)` can discard the pending dump line. */
+/**
+ * Dump every {@link run} call recorded since boot to stderr, then exit.
+ *
+ * @remarks Exits inside the write callback. The harness pipes stderr, pipe writes are
+ * asynchronous on macOS/Linux, and a synchronous `process.exit(0)` can discard the pending dump
+ * line. The harness would then misread a delivery race as dead instrumentation.
+ */
 function registerPerfExecDump(): void {
   process.on("SIGTERM", () => {
     const byCmd: Record<string, { count: number; ms: number }> = {};
@@ -202,9 +212,11 @@ export function runInherit(cmd: string, args: string[]): Promise<number> {
 }
 
 /**
- * Spawn a long-lived argv-only child.
+ * Spawn a long-lived argv-only child. Same no-shell guarantee as {@link run}.
  *
- * @remarks `replaceEnv` makes `env` the whole child environment, for a caller that built it without server-only variables.
+ * @remarks The caller owns the lifetime. `replaceEnv` makes `env` the whole child environment,
+ * for a caller that built it without server-only variables. By default `env` adds to the
+ * inherited environment.
  */
 export function spawnPiped(
   cmd: string,
@@ -259,7 +271,7 @@ function own(child: ChildProcess): void {
 }
 
 /**
- * End each child started with `stopAtShutdown`.
+ * End each child started with `stopAtShutdown` and resolve when all have exited. A later start with the flag throws.
  *
  * @remarks SIGTERM first, then SIGKILL after 5 s, because a claude child can ignore SIGTERM.
  */

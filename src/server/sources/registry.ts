@@ -60,9 +60,9 @@ export function setMacCalendarReader(read: MacCalendarReader): void {
  * Construct every known source from config and record which ones are enabled.
  *
  * @remarks Every source object is built even when disabled, because the filter and options
- * routes need the Linear object with an empty key. The Linear filters are read through a live
- * accessor over the SAME `config` object, which the settings writers mutate in place, so a save
- * is visible to the next poll.
+ * routes need the Linear object with an empty key. Only the poll loop consults the enabled set.
+ * The Linear filters are read through a live accessor over the SAME `config` object, which the
+ * settings writers mutate in place, so a save is visible to the next poll.
  */
 export function buildRegistry(config: Config): void {
   sources.clear();
