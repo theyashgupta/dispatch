@@ -67,7 +67,7 @@ export function permissionWaitOf(
   return permissionWaits.get(key);
 }
 
-/** A dialog after a dialog keeps the first answer. */
+/** What held the card before a permission dialog. A dialog after a dialog keeps the first answer. */
 function heldBefore(
   cardId: string,
   sessionId: string,

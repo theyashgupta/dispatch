@@ -39,7 +39,7 @@ function formatLine(headSha: string): string {
   return `{"version":1,"headSha":"${headSha}","status":"running","summary":"...","threads":[{"threadId":"...","verdict":"handled","reason":"...","proof":{"commit":"<sha>","file":"src/a.ts","lines":[10,14]},"reply":"..."}],"findings":[${FINDING_FORMAT}]}`;
 }
 
-/** A fence of a fixed length would let a comment end the data block and write text that reads as an instruction. */
+/** The fenced text holds comments of other people, so a fence of a fixed length would let a comment end the data block and write text that reads as an instruction. */
 function fence(text: string): string {
   const longest = Math.max(
     0,
@@ -77,10 +77,11 @@ function readSteps(inline: boolean): string[] {
 }
 
 /**
- * Build the kickoff text of a re-review.
+ * One verdict for each open review thread.
  *
- * @remarks With `inline` false the comment text of other people is in the file only. With `inline`
- * true the threads and the diffs go once into one fenced data block, for a call that has no tools.
+ * @remarks With `inline` false the threads stay in the context file and the session runs git, so
+ * the comment text of other people is in the file only. With `inline` true the threads and the
+ * diffs go once into one fenced data block, for a call that has no tools.
  */
 export function buildReReviewPrompt(
   ctx: ReReviewPromptContext,

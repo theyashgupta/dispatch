@@ -7,7 +7,11 @@ export const PUSHOVER_NAMES = [
 
 export type PushoverName = (typeof PUSHOVER_NAMES)[number];
 
-/** When every name is unset, notifications are off and nothing is missing. */
+/**
+ * When every name is unset, notifications are off and nothing is missing.
+ *
+ * @remarks An unset name counts as missing once any other name is declared.
+ */
 export function missingPushover(
   presence: Record<PushoverName, EnvPresence>,
 ): PushoverName[] {

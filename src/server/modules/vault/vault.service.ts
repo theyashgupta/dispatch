@@ -36,7 +36,12 @@ export class VaultUnreadableError extends Error {
 
 const codeOf = (err: unknown) => (err as NodeJS.ErrnoException).code;
 
-/** A write built on an empty read would drop every stored value. */
+/**
+ * Turn a failed read of a vault path into a typed error, where only `ENOENT` means "missing".
+ *
+ * @remarks An unreadable file is not an empty file. A write built on an empty read would drop
+ * every stored value.
+ */
 function unreadable(file: string, err: unknown): VaultUnreadableError {
   return new VaultUnreadableError(file, codeOf(err) ?? "unknown error");
 }
@@ -48,7 +53,11 @@ const SEALED_FILES = [
   VAULT_SCHEMA_PATH,
 ];
 
-/** A read, `write-file-atomic` and `chmod` all follow a link, so a link would take vault content or a mode change out of the vault folder. */
+/**
+ * A read, `write-file-atomic` and `chmod` all follow a link, so a link would take vault content or a mode change out of the vault folder.
+ *
+ * @remarks A dangling link stays missing.
+ */
 async function refuseLink(file: string): Promise<void> {
   const isLink = await fsp.lstat(file).then(
     (stats) => stats.isSymbolicLink(),
@@ -98,7 +107,13 @@ async function readMetadata(): Promise<VaultKeySummary[]> {
   }));
 }
 
-/** Never splits a line on `=`, so no value ever exists as a standalone variable outside the mutator that received it from its caller. */
+/**
+ * Read a sealed env file as raw, unparsed `NAME=value` lines.
+ *
+ * @remarks Never splits a line on `=`, so no value ever exists as a standalone variable outside
+ * the mutator that received it from its caller. A missing file reads as no lines. Any other
+ * failure throws `VaultUnreadableError`.
+ */
 async function readEnvLines(file: string): Promise<string[]> {
   let raw: string;
   try {
@@ -126,7 +141,7 @@ function quoteEnvValue(value: string): string {
   return `'${value.replace(/'/g, "'\\''")}'`;
 }
 
-/** A name containing `=`, whitespace or a newline breaks the one-line `NAME=value` format and the `NAME=` prefix filters. */
+/** A name containing `=`, whitespace or a newline breaks the one-line `NAME=value` format and the `NAME=` prefix filters, so any future non-route caller must hit this wall too. */
 function assertVaultName(name: string): void {
   if (!VAULT_NAME_RE.test(name)) {
     throw new Error("invalid vault key name");
@@ -161,7 +176,7 @@ function serialized<T>(fn: () => Promise<T>): Promise<T> {
   return next;
 }
 
-/** A key's value is never a source for this output. */
+/** Render the Claude-readable schema surface. A key's value is never a source for this output. */
 function serializeSchema(keys: VaultKeySummary[]): string {
   const sorted = [...keys].sort((a, b) => a.name.localeCompare(b.name));
   const lines = sorted.map((key) => {
@@ -239,7 +254,12 @@ export async function listVault(): Promise<VaultListResponse> {
   return { keys, envVaultAvailable };
 }
 
-/** The directory is (re-)created here since a user could delete it between boot and this call. */
+/**
+ * Name collisions are checked by exact match.
+ *
+ * @remarks The name regex is already upper-case-only so a case-folded compare would be dead code.
+ * The directory is (re-)created here since a user could delete it between boot and this call.
+ */
 export async function createKey(input: {
   name: string;
   purpose: string;
@@ -360,7 +380,12 @@ export async function importFromEnvVault(): Promise<ImportResult> {
   return { imported, skipped };
 }
 
-/** `writeStore([], [], [])` is a full overwrite, not a merge, so it runs only when `vault.json`, `values.env` and `schema.keys` are all missing. */
+/**
+ * `writeStore([], [], [])` is a full overwrite, not a merge, so it runs only when `vault.json`, `values.env` and `schema.keys` are all missing.
+ *
+ * @remarks Only `ENOENT` counts as missing. Any other stat error, such as a vault folder the
+ * process cannot search, logs one warning and skips the write.
+ */
 export async function ensureVaultScaffold(): Promise<void> {
   for (const file of [
     VAULT_METADATA_PATH,
@@ -392,7 +417,12 @@ const SEALED_MODES: readonly (readonly [string, number])[] = [
   ...SEALED_FILES.map((file) => [file, 0o600] as const),
 ];
 
-/** A wider mode leaks the values, and a narrower one (a folder at 0600) makes the vault unreadable. */
+/**
+ * A wider mode leaks the values, and a narrower one (a folder at 0600) makes the vault unreadable.
+ *
+ * @remarks It reads the file metadata only, never the content. A failure logs the path and the
+ * error code and never throws.
+ */
 export async function sealVaultModes(): Promise<void> {
   for (const [file, sealed] of SEALED_MODES) {
     try {
@@ -412,7 +442,7 @@ export async function sealVaultModes(): Promise<void> {
   }
 }
 
-/** On a rotate the outgoing `NAME=value` line is moved verbatim from `values.env` into `previous.env`, so exactly one previous value per key ever exists. */
+/** On a rotate the outgoing `NAME=value` line is moved verbatim from `values.env` into `previous.env`, replacing any older line for that name, so exactly one previous value per key ever exists and it never passes through a parsed variable here. */
 export async function setValue(
   name: string,
   value: string,
@@ -533,7 +563,12 @@ export type VaultPreviousResult =
   | { ok: true; value: string }
   | { ok: false; error: "not-found" };
 
-/** No logging, no error text, no metadata. */
+/**
+ * Read one key's value out of a sealed env file, the only path that turns a stored line back into a value.
+ *
+ * @remarks Callers must hand the value straight to the response body and nowhere else. No logging,
+ * no error text, no metadata.
+ */
 async function readStoredValue(
   file: string,
   name: string,
@@ -565,7 +600,7 @@ export const readCurrent = (name: string) =>
 const presenceOf = (raw: string): EnvPresence =>
   raw.trim() !== "" ? "filled" : "empty";
 
-/** The start awaits this check and nothing is written back from it, so an unreadable file must not stop the start. */
+/** The start awaits this check and nothing is written back from it, so an unreadable file only makes a name read as unset and must not stop the start. */
 async function readPresenceLines(file: string): Promise<string[]> {
   try {
     return await readEnvLines(file);
@@ -580,7 +615,7 @@ async function readPresenceLines(file: string): Promise<string[]> {
  *
  * @remarks It answers presence states only and never returns, logs or stores a value. The values
  * file wins with its last line for a name, as the runner sources it over the inherited
- * environment.
+ * environment. Then the process environment decides, so a test with no vault file can set fake values.
  */
 export async function envVaultPresence<N extends string>(
   names: readonly N[],

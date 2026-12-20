@@ -11,7 +11,11 @@ function blocksOf(entry: Json): Json[] {
   return message.content.filter(isObject);
 }
 
-/** The turn end, the chat mapper and the interrupt read all use it. */
+/**
+ * True when a text is the user entry that Claude Code writes when a turn is stopped.
+ *
+ * @remarks The turn end, the chat mapper and the interrupt read all use the one marker check of the server.
+ */
 export function isInterruptMarker(text: string): boolean {
   return INTERRUPT_MARKER.test(text.trim());
 }
@@ -30,7 +34,12 @@ function isInterrupt(entry: Json): boolean {
   );
 }
 
-/** A line that does not parse makes the answer false, so a doubt never reads as idle. */
+/**
+ * The last conversation entry must be an `end_turn` assistant message or the user interrupt marker, with every `tool_use` answered.
+ *
+ * @remarks Sidechain entries belong to subagents and are skipped. A line that does not parse makes
+ * the answer false, so a doubt never reads as idle.
+ */
 export function transcriptTurnEnded(lines: string[]): boolean {
   const open = new Set<string>();
   let last: Json | null = null;

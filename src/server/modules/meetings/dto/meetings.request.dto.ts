@@ -77,7 +77,7 @@ export const draftManyBodySchema = z.object(
   "invalid-meeting",
 );
 
-/** The cross-field checks run in a transform, which zod skips when a field already failed. */
+/** The cross-field checks run in a transform, which zod skips when a field already failed, so a field code always wins over the marker or duplicate code. */
 export const createItemsBodySchema = z
   .object(
     {

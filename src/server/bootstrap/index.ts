@@ -296,7 +296,12 @@ export async function shutdown(
   }
 }
 
-/** The first parser that reads a body wins. The question route parses before its token check, so its limit stays near the 256 KiB input cap. */
+/**
+ * A route with its own body limit gets its parser before the shared 1 MB one, because the first parser that reads a body wins.
+ *
+ * @remarks The question route parses before its token check, so its limit stays near the 256 KiB
+ * input cap.
+ */
 export function mountApi(app: express.Express, router: express.Router): void {
   app.use(serverVersionHeader);
   app.use(remoteAuthRouter);

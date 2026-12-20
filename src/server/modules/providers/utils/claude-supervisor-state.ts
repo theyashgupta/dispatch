@@ -242,7 +242,7 @@ export function inputBoxText(pane: string): string {
   return boxTextAt(lines, inputLineAt(lines));
 }
 
-/** The box wraps long lines. */
+/** Compares the first 40 characters with white space removed, because the box wraps long lines. */
 export function unsentBoxText(
   pane: string,
   userTexts: readonly string[],
@@ -304,7 +304,11 @@ export function paneDialog(pane: string): boolean {
   return openDialog(dialogRegion(pane)) !== null;
 }
 
-/** Trust text in the scrollback above the input line is stale. */
+/**
+ * Whether the trust dialog is open in the region where dialogs are drawn.
+ *
+ * @remarks Trust text in the scrollback above the input line is stale, so it never counts.
+ */
 export function paneTrustDialog(pane: string): boolean {
   const lines = pane.split("\n");
   const inputAt = inputLineAt(lines);

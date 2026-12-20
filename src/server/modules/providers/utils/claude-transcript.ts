@@ -11,7 +11,7 @@ export interface TranscriptTail {
   userTexts: string[];
 }
 
-/** An absolute, normalized `.jsonl` file two levels under a `projects` folder, the layout Claude Code writes. */
+/** Accept a hook-reported transcript path only when it is an absolute, normalized `.jsonl` file two levels under a `projects` folder, the layout Claude Code writes. */
 export function isTranscriptPath(value: unknown): value is string {
   return (
     typeof value === "string" &&
@@ -28,7 +28,12 @@ const isFile = (file: string) =>
     () => false,
   );
 
-/** Both sides are resolved, because a link anywhere in the path can lead out of the root and macOS reports `/tmp` as `/private/tmp`. */
+/**
+ * True when the real path of `file` is `root` or under it. False when either is missing.
+ *
+ * @remarks Both sides are resolved, because a link anywhere in the path can lead out of the root
+ * and macOS reports `/tmp` as `/private/tmp`.
+ */
 export async function isInsideRoot(
   file: string,
   root: string,
@@ -67,8 +72,9 @@ export function projectsDirOf(configDir: string, cwd: string): string {
  * List the conversations in a project folder.
  *
  * @remarks The birth time stands for the start of a conversation because a resumed conversation
- * keeps its file and only moves its modified time. Top level `agent-*.jsonl` files are Claude
- * subagent transcripts and are left out because `resume` refuses them.
+ * keeps its file and only moves its modified time. A file system with no birth time reports 0, and
+ * the modified time is used instead. Top level `agent-*.jsonl` files are Claude subagent
+ * transcripts and are left out because `resume` refuses them.
  */
 export async function listConversations(
   dir: string,
@@ -100,13 +106,24 @@ export async function listConversations(
   return found.filter((entry) => entry !== undefined);
 }
 
-/** Synchronous and lexical, so CodeQL reads it as a path sanitizer. */
+/**
+ * Synchronous and lexical, so CodeQL reads it as a path sanitizer.
+ *
+ * @remarks `isInsideRoot` checks real paths but reads the disk, which CodeQL does not accept.
+ */
 function under(base: string, file: string): string | null {
   const resolved = path.resolve(file);
   return resolved.startsWith(path.resolve(base) + path.sep) ? resolved : null;
 }
 
-/** `exact` skips the newest-file fallback, so a new conversation shows nothing until its own file exists. */
+/**
+ * Find the transcript file of one session.
+ *
+ * @remarks The stored hook path, else the file named by the Claude session id in the project
+ * folder of `cwd`, else the newest `.jsonl` in that folder.
+ * `exact` skips the newest-file fallback, for an owner whose folder keeps the files of
+ * earlier conversations, so a new conversation shows nothing until its own file exists.
+ */
 export async function resolveTranscriptPath(input: {
   stored?: string;
   configDir: string;
@@ -139,11 +156,12 @@ export interface KeptFile {
 const KEEP_GAP_MS = 30_000;
 
 /**
- * The file that was found, or for a short gap the file that `key` showed before.
+ * The file that was found, or for a short gap the file that `key` showed before, each with its own session id.
  *
  * @remarks After a `/clear` the new id arrives before its file. Reporting the earlier id with the
  * earlier file keeps the cache from resetting twice, and the pin ends after `KEEP_GAP_MS` so a
- * file that never appears cannot hold the old one.
+ * file that never appears cannot hold the old one. The new file cannot say yet that it comes from
+ * a clear, so the time limit stands in for that check.
  */
 export function keepLastFile(
   memory: Map<string, KeptFile>,
@@ -227,7 +245,12 @@ async function readTailLines(
   }
 }
 
-/** Inline images can exceed the usual tail, so a stop can add the encoded size of the images it sent. */
+/**
+ * The offset excludes earlier turns.
+ *
+ * @remarks Inline images can exceed the usual tail, so a stop can add the encoded size of the
+ * images it sent.
+ */
 export async function readTranscriptLines(
   file: string,
   offset = 0,
@@ -344,7 +367,13 @@ export interface SubagentFile {
   path: string;
 }
 
-/** List the subagents of a transcript from the `agent-<id>.meta.json` files next to their step files. */
+/**
+ * List the subagents of a transcript from the `agent-<id>.meta.json` files next to their step files.
+ *
+ * @remarks Claude Code keeps them in `<transcript without .jsonl>/subagents/`. A meta file with a
+ * bad agent id, over 64 KiB, with bad JSON, without a `toolUseId` or, with `root`, outside it is
+ * skipped.
+ */
 export async function listSubagents(
   transcriptPath: string,
   root?: string,

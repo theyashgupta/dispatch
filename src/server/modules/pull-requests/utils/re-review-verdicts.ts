@@ -65,7 +65,11 @@ const proofSchema = z.object({
 
 const findingSchema = findingsFileSchema.shape.findings.element;
 
-/** The model often writes a short sha, so a prefix of 7 or more is accepted when it matches exactly one commit of the range. */
+/**
+ * The model often writes a short sha, so a prefix of 7 or more is accepted when it matches exactly one commit of the range.
+ *
+ * @remarks The full sha is stored so the screen and the post never guess.
+ */
 function rangeCommit(
   commit: string,
   range: ReadonlySet<string> | undefined,
@@ -78,7 +82,12 @@ function rangeCommit(
   return hits.length === 1 ? hits[0] : undefined;
 }
 
-/** The Approve rule counts an unproven verdict as not handled. */
+/**
+ * A bad proof never drops the verdict.
+ *
+ * @remarks It only makes the verdict unproven, and the Approve rule counts an unproven verdict as
+ * not handled.
+ */
 function readProof(
   raw: unknown,
   range: ReadonlySet<string> | undefined,
@@ -133,7 +142,12 @@ function readFinding(
   return f;
 }
 
-/** Each bad verdict or finding is dropped alone, so one bad entry never costs the user the others. */
+/**
+ * Each bad verdict or finding is dropped alone, so one bad entry never costs the user the others.
+ *
+ * @remarks Only bad JSON or a bad top level fails the parse. A new finding on a file that the new
+ * commits did not change is dropped, so a re-review stays off old code.
+ */
 export function parseReReviewFile(
   raw: string,
   ctx: ReReviewParseContext,

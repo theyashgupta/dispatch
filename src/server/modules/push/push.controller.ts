@@ -48,7 +48,13 @@ pushRouter.post("/push/unsubscribe", (req, res) => {
 
 pushRouter.use(httpErrorHandler);
 
-/** The stored origin later becomes a `clients.openWindow` deep-link target, so a poisoned `Host` header must never round-trip into a URL. */
+/**
+ * The loopback `Host` header when local, or the tunnel manager's known public host otherwise.
+ *
+ * @remarks Never reads the client-suppliable Origin request header. Fails closed on any value that
+ * is not a bare host[:port]. The stored origin later becomes a `clients.openWindow` deep-link
+ * target, so a poisoned `Host` header must never round-trip into a URL.
+ */
 function deriveOrigin(req: Request): string | null {
   const host = isLocalRequest(req)
     ? (req.headers.host ?? null)

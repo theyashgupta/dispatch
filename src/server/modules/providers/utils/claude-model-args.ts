@@ -14,9 +14,10 @@ function withoutFlags(args: string[], names: ReadonlySet<string>): string[] {
 }
 
 /**
- * Build the Claude arguments of a group loop session.
+ * Build the Claude arguments of a group loop session from the board policy loop model.
  *
- * @remarks A `null` loop model means the session settings.
+ * @remarks A `null` loop model means the session settings, so the configured arguments stay as
+ * they are. Otherwise the policy wins over Settings.
  */
 export function groupLaunchArgs(input: {
   loopModel: string | null;
@@ -33,7 +34,7 @@ export function groupLaunchArgs(input: {
 }
 
 /**
- * The model and effort a claude argv launches with.
+ * The model and effort a claude argv launches with, from its last model and effort flags.
  *
  * @remarks A flag left out means the account default, which Dispatch cannot read.
  */

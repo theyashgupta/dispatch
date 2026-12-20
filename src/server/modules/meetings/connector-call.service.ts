@@ -74,7 +74,11 @@ export function connectorCallArgs(input: {
   ];
 }
 
-/** `MCP_CONNECTION_NONBLOCKING=false` makes the CLI wait for the claude.ai connector list before the first turn. */
+/**
+ * `MCP_CONNECTION_NONBLOCKING=false` makes the CLI wait for the claude.ai connector list before the first turn.
+ *
+ * @remarks Without it a fast start races the fetch and sees no connector tool.
+ */
 export async function runConnectorCall(
   claude: string,
   input: {

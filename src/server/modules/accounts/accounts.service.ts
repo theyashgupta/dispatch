@@ -49,7 +49,8 @@ export async function chosenAccountRefusal(
 /**
  * The typed 409 for an account a session cannot run on.
  *
- * @remarks A launch refuses a removed account that the session already stored, so its copy points to the composer.
+ * @remarks A launch refuses a removed account that the session already stored, so its copy points
+ * to the composer. A pick of an unknown account gets the plain copy.
  */
 async function accountRefusal(
   accountId: string,

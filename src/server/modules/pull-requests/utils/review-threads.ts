@@ -52,7 +52,11 @@ export function dispatchReviewIds(posts: readonly ReviewPost[]): Set<number> {
   return ids;
 }
 
-/** Dispatch posts with the token of the user, so the review id join comes before the login check. */
+/**
+ * Dispatch posts with the token of the user, so the review id join comes before the login check.
+ *
+ * @remarks A failed join shows as the user, which has the same Approve rules.
+ */
 export function threadOrigin(
   first: Pick<ThreadComment, "reviewId" | "author" | "isBot">,
   { login, dispatchIds }: { login: string; dispatchIds: ReadonlySet<number> },
@@ -70,7 +74,11 @@ function ms(iso: string): number {
   return Date.parse(iso);
 }
 
-/** Dispatch replies with the token of the user, so a comment of the user never makes a thread due again. */
+/**
+ * Dispatch replies with the token of the user, so a comment of the user never makes a thread due again.
+ *
+ * @remarks Only an answer of the author or another reviewer does.
+ */
 function lastCommentAt(
   comments: readonly ThreadComment[],
   login: string,
@@ -84,7 +92,11 @@ function lastCommentAt(
     );
 }
 
-/** Over the limit the threads with the newest comments stay, because an old thread that nobody touched is the least likely to have changed. */
+/**
+ * Over the limit the threads with the newest comments stay, because an old thread that nobody touched is the least likely to have changed.
+ *
+ * @remarks The kept threads keep the GitHub order.
+ */
 export function toReReviewThreads(
   input: readonly ThreadInput[],
   { login, posts }: { login: string; posts: readonly ReviewPost[] },
@@ -127,8 +139,8 @@ export function toReReviewThreads(
  * One re-review item for each Dispatch finding that went in a review body.
  *
  * @remarks A body finding has no GitHub thread, so it is checked like a thread with the head of
- * its post as the diff base. Finding ids are unique only in one run, so for a repeated id the
- * latest post wins.
+ * its post as the diff base. The text is the edited comment when the user edited it before the
+ * post. Finding ids are unique only in one run, so for a repeated id the latest post wins.
  */
 export function bodyItems(
   posts: readonly ReviewPost[],
@@ -163,7 +175,11 @@ export function bodyItems(
   return [...items.values()];
 }
 
-/** The start time is used so a comment that came while the run worked makes the thread due again. */
+/**
+ * The start time of the latest finished re-review is used, not the finish time, so a comment that came while the run worked makes the thread due again.
+ *
+ * @remarks A capped run counts, because its verdicts so far are kept.
+ */
 export function lastChecks(
   runs: readonly ReviewRun[],
 ): Map<string, ThreadCheck> {
@@ -190,7 +206,7 @@ export function isDue(
   return ms(thread.lastCommentAt) > ms(check.at);
 }
 
-/** The first comment holds the request and the newest ones hold the answer of the author. */
+/** The first comment holds the request and the newest ones hold the answer of the author, so the middle of a long talk is the part to lose. */
 export function trimComments<T>(list: readonly T[], max = COMMENTS_MAX): T[] {
   if (list.length <= max) return [...list];
   if (max <= 1) return list.slice(0, max);

@@ -25,7 +25,7 @@ export function chatTitle(text: string): string {
 }
 
 /**
- * The title that a rename stores.
+ * The title that a rename stores, or null when the text is empty, has a line break or is over the title maximum.
  *
  * @remarks A rename is refused, not cut, so the person never gets a title that they did not type.
  */

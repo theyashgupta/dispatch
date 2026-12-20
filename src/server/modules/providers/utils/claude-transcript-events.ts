@@ -192,7 +192,12 @@ function resultText(content: unknown): string {
     .join("\n");
 }
 
-/** Only `user_reject` and a `user_temporary` with a `grantScope` are a person's answer. */
+/**
+ * Only `user_reject` and a `user_temporary` with a `grantScope` are a person's answer.
+ *
+ * @remarks A session rule hit is `user_temporary` without a `grantScope`, and it is automatic and
+ * gives no decision.
+ */
 function userDecision(value: unknown): UserDecision | undefined {
   if (!isObject(value)) return undefined;
   if (value.source === "user_reject") return "deny";
@@ -222,7 +227,11 @@ function noticeText(text: string): string {
   return plain.length > NOTICE_MAX ? plain.slice(0, NOTICE_MAX) + "…" : plain;
 }
 
-/** Fields are read outside the free `<result>` text, because it can quote tags. */
+/**
+ * Fields are read outside the free `<result>` text, because it can quote tags.
+ *
+ * @remarks A block without a summary is dropped, so its ids, paths and note never show.
+ */
 function taskNotices(text: string): ChatEventBody[] {
   const blocks = text
     .replace(ANSI_SGR, "")

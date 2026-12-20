@@ -113,7 +113,12 @@ function stub(mode: string, mcp = "connected"): void {
   }
 }
 
-/** The fetch pool arms global `setTimeout` timers, and the round tests mock and advance them, which stalls the next request. */
+/**
+ * It uses `node:http` on a fresh socket, not `fetch`.
+ *
+ * @remarks The fetch pool arms global `setTimeout` timers, and the round tests mock and advance
+ * them, which stalls the next request.
+ */
 function call(
   method: string,
   route: string,
@@ -176,7 +181,12 @@ function alive(pid: number): boolean {
   }
 }
 
-/** The stub writes the file with a shell redirect, so it can exist empty for a moment. */
+/**
+ * The stub writes the file with a shell redirect, so it can exist empty for a moment.
+ *
+ * @remarks `Number("")` is 0, and `process.kill(0, 0)` probes the whole process group and always
+ * succeeds.
+ */
 function stubPid(): number {
   try {
     return Number(fs.readFileSync(path.join(stubDir, "claude.pid"), "utf8"));

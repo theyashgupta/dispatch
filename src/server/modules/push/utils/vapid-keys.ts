@@ -55,11 +55,12 @@ function readAndValidate(): VapidKeyFile {
 }
 
 /**
- * Loads the boot-persisted VAPID keypair.
+ * Loads the boot-persisted VAPID keypair, generating it exactly once on first call. Memoized so every later caller in this process shares one file read.
  *
- * @remarks A silent regenerate invalidates every browser subscription already bound to the old
- * public key with no visible signal. The private half is returned for ES256 VAPID JWT signing and
- * must never be logged.
+ * @remarks Never regenerates on a corrupt or malformed file. Throws instead, since a silent
+ * regenerate invalidates every browser subscription already bound to the old public key with no
+ * visible signal. The private half is returned for ES256 VAPID JWT signing and must never be
+ * logged.
  */
 export function loadOrCreateVapidKeys(): VapidKeys {
   if (cached) return cached;

@@ -106,7 +106,10 @@ function parseSection(body: string): ActionDraft | null {
 /**
  * Parse model output into action drafts.
  *
- * @remarks One malformed item never costs the user the rest. A section carrying the status marker is dropped here, and the create route refuses it again at accept time.
+ * @remarks One malformed item never costs the user the rest, and the run fails only when nothing
+ * valid is left. A duplicate is the same key in the same meeting on the same date, so a recurring
+ * meeting keeps both weeks' items. A section carrying the status marker is dropped here, and the
+ * create route refuses it again at accept time.
  */
 export function parseActionItems(
   stdout: string,

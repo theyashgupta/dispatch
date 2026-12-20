@@ -54,9 +54,9 @@ function split(text: string): { fields: string[]; body: string } {
 }
 
 /**
- * The first line of the `description:` field.
+ * The first line of the `description:` field, also when it is a block scalar.
  *
- * @remarks The menu shows one line.
+ * @remarks A full YAML parse is not needed. The menu shows one line.
  */
 function fieldDescription(fields: string[]): string {
   const at = fields.findIndex((l) => l.startsWith("description:"));

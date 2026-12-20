@@ -152,9 +152,10 @@ function oneLine(text: string): string {
 }
 
 /**
- * Parse one stdout line of the stream-json output.
+ * Parse one stdout line of the stream-json output. Null when it is not a JSON object.
  *
- * @remarks A control response becomes a `control_result` only for an id in `known`.
+ * @remarks Frames that carry no state map to `other`, so a new CLI frame type can never break the
+ * reader. A control response becomes a `control_result` only for an id in `known`.
  */
 export function parseStreamLine(
   line: string,
@@ -252,7 +253,8 @@ export function parseStreamLine(
 /**
  * The model options of an `initialize` response.
  *
- * @remarks The `default` alias names a model that another entry lists again, so it is dropped.
+ * @remarks The `default` alias names a model that another entry lists again, so it is dropped, and
+ * the resolved id is the value because Settings use full ids.
  */
 function modelOptions(raw: unknown[]): SessionModelOption[] {
   const out: SessionModelOption[] = [];
@@ -365,7 +367,7 @@ function kindOf(toolName: string): StreamRequestKind {
 }
 
 /**
- * The questions of an AskUserQuestion input.
+ * The questions of an AskUserQuestion input, with each text cut at the field cap.
  *
  * @remarks `header` and `descriptions` are set only when the input has them, so a request without them keeps the plain shape.
  */
@@ -474,7 +476,7 @@ export type AnswerDecision =
   | { behavior: "deny"; message: string };
 
 /**
- * Decide a pending request from its stored input.
+ * Decide a pending request from its stored input. Null when the choice does not fit the request.
  *
  * @remarks The tool input always comes from the stored request, never from the browser. Answers keep only keys that match a stored question text.
  */

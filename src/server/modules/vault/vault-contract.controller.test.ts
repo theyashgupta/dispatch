@@ -61,7 +61,7 @@ const ok = (value: unknown) => JSON.stringify(value);
 const LONG_NAME = "A".repeat(65);
 const BAD_NAMES = ["lower", "A-B", "1ABC", "a b", LONG_NAME];
 
-/** The two timestamps are the only fields that change from run to run. */
+/** The two timestamps are the only fields that change from run to run, so the rest of the body is compared as exact text, key order included. */
 async function call(
   method: string,
   route: string,

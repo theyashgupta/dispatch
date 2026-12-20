@@ -131,7 +131,12 @@ async function runOnce(): Promise<void> {
   assert.ok(await waitFor(() => !granolaStatus().running));
 }
 
-/** The stub writes the file with a shell redirect, so it can exist empty for a moment. */
+/**
+ * The stub writes the file with a shell redirect, so it can exist empty for a moment.
+ *
+ * @remarks `Number("")` is 0, and `process.kill(0, 0)` probes the whole process group and always
+ * succeeds.
+ */
 function stubPid(): number {
   try {
     return Number(fs.readFileSync(path.join(stubDir, "claude.pid"), "utf8"));

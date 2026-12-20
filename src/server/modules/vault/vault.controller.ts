@@ -50,7 +50,11 @@ import {
  */
 export const vaultRouter = Router();
 
-/** The client must not show an unreadable vault as an empty one, so this failure gets its own code. */
+/**
+ * The client must not show an unreadable vault as an empty one, so this failure gets its own code.
+ *
+ * @remarks The path stays in the server log.
+ */
 function orFail<T>(code: string, run: () => Promise<T>): Promise<T> {
   return orFailAny(code, async () => {
     try {

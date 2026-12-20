@@ -68,7 +68,12 @@ function settle(hold: Hold, reply: HookReply | null): void {
   hold.reply?.(reply);
 }
 
-/** A stream child loads the same hook settings, but its question already reaches the chat as a control request, so a hold would hide it there. */
+/**
+ * Only an active terminal session can leave a request open on a hook connection.
+ *
+ * @remarks A stream child loads the same hook settings, but its question already reaches the chat
+ * as a control request, so a hold would hide it there.
+ */
 function holdSession({ cardId, sessionId }: HookTokenEntry) {
   if (getHooksRuntime()?.statusChannel === "pane") return undefined;
   const session = findActiveSession(cardId, sessionId);
@@ -80,11 +85,12 @@ function holdSession({ cardId, sessionId }: HookTokenEntry) {
 const MAX_HOLDS = 16;
 
 /**
- * Hold one question until the chat answers it.
+ * Hold one question until the chat answers it, and return the function that ends the hold when its connection closes.
  *
- * @remarks A second post of the same tool call replaces the first connection, because the script
- * posts again after it lost one. A subagent question, or one past the cap that keeps an agent with
- * the token from holding many sockets, is not held.
+ * @remarks A null reply makes the script exit with no output, so the terminal dialog shows. A
+ * second post of the same tool call replaces the first connection, because the script posts again
+ * after it lost one. A subagent question, or one past the cap that keeps an agent with the token
+ * from holding many sockets, is not held.
  */
 export function holdQuestion(
   from: HookTokenEntry,

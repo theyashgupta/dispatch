@@ -70,7 +70,13 @@ function signVapidJwt(endpoint: string, privateKeyJwk: JsonWebKey): string {
   return `${signingInput}.${signature.toString("base64url")}`;
 }
 
-/** Generates a FRESH ephemeral P-256 keypair per call, never reused or persisted, for forward secrecy. */
+/**
+ * Generates a FRESH ephemeral P-256 keypair per call, never reused or persisted, for forward secrecy.
+ *
+ * @remarks Named distinctly from the VAPID keypair so the two can never be swapped. The VAPID key
+ * identifies this server to the push service, the ephemeral key encrypts the payload for the
+ * browser.
+ */
 function encryptPayload(sub: PushSubscriptionRow, plaintext: Buffer): Buffer {
   if (plaintext.length + PADDING_DELIMITER.length + 16 > RECORD_SIZE) {
     throw new Error("push payload exceeds the declared record size");
@@ -158,7 +164,12 @@ function deepLinkUrl(
   }
 }
 
-/** A slow service may have accepted the first request, and a blind re-send would notify the user twice. */
+/**
+ * POST once, retrying exactly once on a thrown network error.
+ *
+ * @remarks Never on an HTTP status, and never on a timeout or abort. A slow service may have
+ * accepted the first request, and a blind re-send would notify the user twice.
+ */
 async function postOnce(
   endpoint: string,
   headers: Record<string, string>,

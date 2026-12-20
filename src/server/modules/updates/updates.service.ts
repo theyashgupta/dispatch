@@ -116,7 +116,12 @@ export function admitTurn(): void {
   admissions++;
 }
 
-/** A new chat stores a failed first message, so the hold must come before creating the row. */
+/**
+ * Reserve a send while its record and attachments are prepared.
+ *
+ * @remarks A new chat stores a failed first message, so the hold must come before creating the
+ * row.
+ */
 export async function withTurnAdmission<T>(
   send: () => Promise<T>,
   background = false,

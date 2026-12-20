@@ -17,7 +17,7 @@ const SERVER_ONLY_ENV =
   /^(NODE_ENV|TMUX|TMUX_PANE|CLAUDECODE|CLAUDE_CODE_ENTRYPOINT|CLAUDE_CONFIG_DIR|DISPATCH_.*)$/;
 
 /**
- * The whole env of a stream child.
+ * The server env minus its own variables, plus the launch env.
  *
  * @remarks `PATH` stays the server's, which the service install captured from the user's shell.
  */

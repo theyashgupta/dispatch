@@ -269,7 +269,7 @@ function liveChats(exclude?: string): LiveChat[] {
   return live;
 }
 
-/** A second call joins the stop that runs. */
+/** Stop the process of a chat with no notice. A second call joins the stop that runs. */
 function stopChat(id: string): Promise<void> {
   let pending = stopping.get(id);
   if (!pending) {

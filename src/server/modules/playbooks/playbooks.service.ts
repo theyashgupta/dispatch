@@ -59,9 +59,11 @@ function badReview(p: ParsedPlaybook): boolean {
 }
 
 /**
- * Parse the front matter of a playbook file.
+ * Parse the front matter of a playbook file, or null when the fences are absent or `name` is empty.
  *
- * @remarks A `when` that is empty or longer than {@link PLAYBOOK_WHEN_MAX} is dropped without failing the parse.
+ * @remarks A `when` that is empty or longer than {@link PLAYBOOK_WHEN_MAX} is dropped without
+ * failing the parse. `tags` is a comma separated list, lower cased and deduplicated, and is set
+ * only when it holds at least one tag.
  */
 function parseFrontMatter(raw: string): ParsedPlaybook | null {
   if (!raw.startsWith("---\n")) return null;
@@ -122,7 +124,8 @@ function carriesMarker(p: Playbook): boolean {
 /**
  * Derive an on-disk-safe slug from a display name.
  *
- * @remarks A raw client name string is NEVER passed to `path.join`. A caller's `fallback` must itself be a slug.
+ * @remarks This is the path-traversal defense, since a raw client name string is NEVER passed to
+ * `path.join`. A caller's `fallback` must itself be a slug.
  */
 export function slugify(name: string, fallback = "playbook"): string {
   const slug = name
@@ -133,9 +136,12 @@ export function slugify(name: string, fallback = "playbook"): string {
 }
 
 /**
- * Read every `*.md` playbook fresh from disk.
+ * Read every `*.md` playbook fresh from disk on each call (a user edit lands immediately).
  *
- * @remarks A missing directory yields `[]`, never a throw. A playbook must never smuggle the status-protocol contract into a kickoff.
+ * @remarks A missing directory yields `[]`, never a throw, so a first-run/absent state renders an
+ * empty picker instead of a 500. Any file that fails to parse OR whose body carries the
+ * DISPATCH_STATUS marker is skipped with a content-free warning. A playbook must never smuggle the
+ * status-protocol contract into a kickoff.
  */
 export async function loadPlaybooks(): Promise<ParsedPlaybook[]> {
   let entries: Dirent[];
@@ -433,7 +439,10 @@ async function uniqueSlug(name: string, excludeSlug?: string): Promise<string> {
 /**
  * Create a new playbook file.
  *
- * @remarks The directory is (re-)created here since a user could delete it between boot and this call.
+ * @remarks Name collisions are checked case-insensitively (APFS is case-insensitive, so two
+ * case-variant names would otherwise silently collide on write) BEFORE the footgun check, so a
+ * rejected duplicate never even reaches the DISPATCH_STATUS scan. The directory is (re-)created
+ * here since a user could delete it between boot and this call.
  */
 export async function createPlaybook(
   input: PlaybookWriteInput,

@@ -12,7 +12,7 @@ const pendingField = z
   .catch(undefined);
 
 /**
- * One pending work list of a turn end.
+ * One pending work list of a turn end. Entries over the cap are cut and a malformed list reads as missing.
  *
  * @remarks The command and the prompt of an entry stay out, because they can hold a secret.
  */
@@ -36,7 +36,7 @@ const pendingList = z
   .catch(undefined);
 
 /**
- * The payload fields the hook handler reads.
+ * The payload fields the hook handler reads. Any other body reads as none, so it never fails.
  *
  * @remarks Only the lead of a prompt passes, enough to tell a task notification from a user reply.
  */

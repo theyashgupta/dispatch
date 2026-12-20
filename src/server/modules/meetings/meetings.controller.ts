@@ -43,7 +43,7 @@ export const meetingsRouter = Router();
 
 let draftManyInFlight = false;
 
-/** `req` closes as soon as the body is read, which would abort every run at once. */
+/** The abort listens on `res`, not `req`. `req` closes as soon as the body is read, which would abort every run at once. */
 async function draftManyHandler(req: Request, res: Response): Promise<void> {
   const { meeting, notes, me } = parseOrThrow(draftManyBodySchema, req.body);
   if (draftManyInFlight) throw new ConflictError("generate-in-progress");

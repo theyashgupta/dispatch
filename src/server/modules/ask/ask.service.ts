@@ -98,7 +98,7 @@ export async function stopAskRuns(): Promise<void> {
 }
 
 /**
- * Answer one Ask request from the full board.
+ * Answer one Ask request from every card, every item and the sync meta.
  *
  * @remarks Async so a throw while building the context rejects, which the route's finally needs to clear its single-flight flag.
  */
