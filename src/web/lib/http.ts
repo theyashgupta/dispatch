@@ -30,12 +30,10 @@ function parseJson(text: string): unknown {
   }
 }
 
-/** Builds the Error that an api function throws for a failure result. */
 export function httpError(name: string, failure: ApiFailure): Error {
   return new Error(`${name} failed: ${failure.status} ${failure.statusText}`);
 }
 
-/** Returns the data of a success result, or the raw body of a failure result. */
 export function payload(result: ApiResult<unknown>): unknown {
   return result.ok ? result.data : result.body;
 }
@@ -43,8 +41,7 @@ export function payload(result: ApiResult<unknown>): unknown {
 /**
  * Fetches a URL and returns the status and parsed JSON body as a typed result.
  *
- * @remarks
- * Network failures and aborts reject as fetch does. 4xx and 5xx responses become data, not throws, and so does a 2xx whose non-empty body is not JSON. A body that fails to stream after the headers reads as empty unless the request was aborted. A 401 from the remote access gate reloads the page, because only a page request gets the login page.
+ * @remarks Network failures and aborts reject as fetch does. 4xx and 5xx responses become data, not throws, and so does a 2xx whose non-empty body is not JSON. A 401 from the remote access gate reloads the page, because only a page request gets the login page.
  */
 export async function http<T>(
   url: string,

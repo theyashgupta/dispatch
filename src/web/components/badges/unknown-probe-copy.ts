@@ -1,13 +1,9 @@
 import type { ProbeFailureCategory } from "../../../shared/types.js";
 
 /**
- * The "could not check" PR copy: `label` is the short text, `detail` the category sentence.
+ * The "could not check" PR copy.
  *
- * @remarks
- * `partial` means surviving PR data shows next to this state (one repo answered, another failed),
- * so "PR check incomplete" replaces a bare "PR unknown" that would read as a claim about that PR.
- * The switch has no `default` arm on purpose: a widened `ProbeFailureCategory` then fails `tsc`
- * here instead of rendering a bare "Could not check" with no reason.
+ * @remarks `partial` means surviving PR data shows next to this state (one repo answered, another failed). The switch has no `default` arm on purpose: a widened `ProbeFailureCategory` then fails `tsc` here.
  */
 export function unknownProbeCopy(
   category: ProbeFailureCategory,

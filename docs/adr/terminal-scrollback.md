@@ -28,6 +28,11 @@ Raise the capture limit because Node rejects the whole result above 1 MiB.
 Exclude visible rows because tmux redraws them on attach.
 Register the history route before the wildcard.
 Bound the capture time because the client waits for history before it opens the WebSocket.
+Continue to connect if the history request fails or times out.
+Append one screen of blank rows to the history before the first tmux redraw.
+The redraw starts with `ESC[H ESC[J`.
+Xterm clears the viewport in place without adding its rows to history.
+The blank rows move the newest history above the viewport before that reset.
 Log capture failures because the client ignores them.
 
 ## Consequences
@@ -37,4 +42,5 @@ Other clients with the same terminal type can lose screen restoration on exit.
 New panes on the shared server use more memory until the server exits.
 
 Code: `src/server/routes/terminal-proxy.route.ts` (`scrollbackHandler`),
-`src/server/shared/tmux/tmux.ts` (`ensureNoAltScreenOverride`, `pinPaneBorderOff`, `captureHistory`).
+`src/server/shared/tmux/tmux.ts` (`ensureNoAltScreenOverride`, `pinPaneBorderOff`, `captureHistory`),
+`src/web/terminal-main.ts` (`seedScrollback`, `SEED_FETCH_TIMEOUT_MS`).

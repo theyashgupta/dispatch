@@ -93,13 +93,9 @@ export function useStoredPanelWidth(storageKey: string) {
 }
 
 /**
- * Own a side panel width: the persisted store for one storage key, the handle's drag, keys and
- * double click, and the live width the `aside` reads as a CSS variable.
+ * Own a side panel width.
  *
- * @remarks
- * The drag writes `--panel-live-width` on the `aside` directly, so a pointermove never re-renders.
- * A drag appends a full-viewport overlay to the body so `pointerup` never lands inside the terminal
- * iframe; one idempotent teardown removes it on `pointerup`, `pointercancel`, Escape and unmount.
+ * @remarks The drag writes on the `aside` directly, so a pointermove never re-renders. A drag appends a full-viewport overlay to the body so `pointerup` never lands inside the terminal iframe.
  */
 export function useSidePanelWidth(storageKey: string) {
   const persistedWidth = useStoredPanelWidth(storageKey);
@@ -267,11 +263,6 @@ export function useSidePanelWidth(storageKey: string) {
   };
 }
 
-/**
- * The viewport width in pixels, or a fixed desktop width where no window exists.
- *
- * @remarks Server rendering has no window, and a static render test reads the same fallback.
- */
 function viewportWidthPx(): number {
   return typeof window === "undefined" ? SERVER_VIEWPORT_PX : window.innerWidth;
 }

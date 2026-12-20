@@ -1,10 +1,4 @@
-/**
- * Dispatch service worker (PUSH-09, PUSH-04, PUSH-05). Deliberately registers NO "fetch"
- * listener: its mere presence would route every navigation and sub-resource request through the
- * service worker, the exact failure this requirement exists to prevent. Push payload parsing and
- * notification display, plus notification-click routing back into the app shell, are handled
- * below (Phase 110).
- */
+/** Deliberately registers NO "fetch" listener. See docs/adr/web-notifications.md. */
 
 self.addEventListener("install", () => {
   self.skipWaiting();
@@ -27,12 +21,7 @@ self.addEventListener("push", (event) => {
     ((typeof data.cardId !== "string" || data.cardId === "") &&
       typeof data.url !== "string")
   ) {
-    /**
-     * The subscription is userVisibleOnly, so a push that shows nothing spends the browser's
-     * silent-push budget and can get the permission revoked; show a generic fallback instead.
-     * The fixed tag collapses repeated malformed pushes into one notification, and the empty
-     * cardId plus scope url route its click to the focus/open path instead of a dead end.
-     */
+    /** A push that shows nothing spends the browser's silent-push budget and can get the permission revoked. */
     event.waitUntil(
       self.registration.showNotification("Dispatch", {
         body: "A card needs your input.",
@@ -43,12 +32,7 @@ self.addEventListener("push", (event) => {
     );
     return;
   }
-  /**
-   * `tag: data.cardId` is the PUSH-05 dedup contract: it must stay equal to the card id so this
-   * push and the in-tab `new Notification(..., { tag: card.id })` in
-   * src/web/modules/shell/hooks/use-transition-notifications.ts coalesce into one visible notification when a tab
-   * is open. Changing either tag scheme silently reintroduces double-notify.
-   */
+  /** Changing either tag scheme silently reintroduces double-notify. See docs/adr/web-notifications.md. */
   event.waitUntil(
     self.registration.showNotification(data.title, {
       body: data.body,
@@ -82,7 +66,7 @@ self.addEventListener("notificationclick", (event) => {
         try {
           await existing.focus();
         } catch {
-          // A browser may refuse focus (no user-activation context); still route the card.
+          // A browser may refuse focus (no user-activation context).
         }
         if (hasCard) existing.postMessage({ type: "dsp-open-card", cardId });
       } else if (
