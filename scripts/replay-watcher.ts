@@ -1,43 +1,3 @@
-// Golden-master replay-regression gate for the watcher's decision logic (BE-02 centerpiece). Dev
-// tooling in the same category as check-invariants.mjs: it imports NO test framework, asserts nothing
-// about running-app behavior, lives outside src/ (eslint-ignored, outside knip's project and
-// tsconfig.include — so it draws no lint/deadcode/tsc noise), and asserts purely by process exit code.
-// Run it via tsx (it resolves the `.js`-on-`.ts` ESM specifiers): `tsx scripts/replay-watcher.ts`.
-//
-// It freezes the CURRENT (pre-restructure) watcher decisions so the plan-11-06 internal restructure
-// can be proven byte-identical by a CLOSED-SET decision diff rather than an eyeball read-through. The
-// false-flip class cost four smoke reruns to kill once; only a deterministic, per-commit decision diff
-// catches a silent regression.
-//
-// Mechanism (record-then-check):
-//   --record : replay every scripts/replay-fixtures/<class>.json tick-sequence through the watcher's
-//              per-tick decision surface and write <class>.golden.json = the ordered {decision, next}
-//              records. Commit the golden to freeze current behavior.
-//   --check  : replay the corpus identically and diff each tick's {decision, next} against the
-//              committed golden. Empty diff over all fixtures -> exit 0; any diff -> exit 1.
-//
-// Decision surface: the harness replays through the pure core decideScan (scan-decision.ts) AND the
-// two shell PRE-DECISION guards the watcher applies before it (a To Do card is never scanned; the `※`
-// recap overlay makes the tick a no-op — pane-view.ts isRecapOverlay). Both guards leave every
-// per-session map untouched (next = prev). Modeling them here is what lets the recap/idle guard classes
-// record their true "nothing, maps untouched" arc instead of a false-flip the raw core would produce —
-// so the gate freezes the WATCHER's decisions (guards + core), which is exactly the equivalence BE-02
-// requires. Geometry is threaded through paneNeedsSize exactly like the shell's lazy paneSize fetch:
-// each tick starts as a NaN-geometry probe and the fixture's real width/height substitute in ONLY when
-// paneNeedsSize(probe) says the shell would have probed — so paneNeedsSize is itself part of the
-// frozen surface, and any drift between it and decideScan's geometry-reading branches shows up as a
-// golden diff instead of a silent NaN where real geometry was expected. A null width/height still
-// models a session that vanished mid-tick -> NaN, exactly what the shell passes when paneSize throws.
-//
-// NON-GOAL: the shell's I/O-outcome paths — capture failure (warn-once), the 3-strike dead-session
-// detector (markSessionLost), and end-of-tick reapDeadSessions — are unrepresentable in the fixture
-// schema (they are subprocess/store outcomes, not pane-decision inputs) and are deliberately outside
-// this gate; they are covered by the phase smoke gate, not the golden.
-//
-// SECURITY (T-11-03): a mismatch report prints ONLY the class name, the tick index, the decision KINDS
-// (a fixed enum, never agent text), and the NAMES of the differing `next` fields — never any fixture
-// pane text, marker reason, or baseline value. Content-safe, exactly like the watcher's own diagnostic.
-
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -76,14 +36,16 @@ interface TickRecord {
   next: SessionState;
 }
 
-/** null / missing geometry -> NaN (the sentinel the shell passes when it never fetched geometry, or
- *  when its paneSize probe threw because the session vanished between capture and size). */
+/**
+ * Null / missing geometry -> NaN.
+ *
+ * @remarks The sentinel the shell passes when it never fetched geometry, or when its paneSize probe threw because the session vanished between capture and size.
+ */
 function geometry(value: number | null | undefined): number {
   return value == null ? Number.NaN : value;
 }
 
-/** Replay one fixture's tick sequence, seeding empty SessionState and threading each tick's `next` as
- *  the next tick's `prev` — the watcher's per-tick decision surface (shell guards + pure core). */
+/** Replay one fixture's tick sequence. See docs/adr/watcher-replay.md. */
 function replay(fixture: Fixture): TickRecord[] {
   let prev: SessionState = { markerFreeStreak: 0 };
   const records: TickRecord[] = [];
@@ -91,14 +53,8 @@ function replay(fixture: Fixture): TickRecord[] {
     const pane = tick.pane.join("\n");
     let record: TickRecord;
     if (tick.column === "todo" || isRecapOverlay(pane)) {
-      // Shell pre-decision guards: a To Do card is never scanned, and the `※` recap overlay makes the
-      // tick a no-op. Both leave every per-session map untouched.
       record = { decision: { kind: "nothing" }, next: prev };
     } else {
-      // Mirror the shell's lazy geometry fetch: probe with NaN geometry and substitute the fixture's
-      // real width/height ONLY when paneNeedsSize says the shell would have probed — freezing the
-      // paneNeedsSize/decideScan geometry parity into the golden (drift = NaN where real geometry was
-      // expected = a decision diff, never a silent pass).
       const probe: ScanInput = {
         pane,
         width: Number.NaN,
@@ -120,7 +76,11 @@ function replay(fixture: Fixture): TickRecord[] {
   return records;
 }
 
-/** Deterministic JSON with recursively sorted object keys, so a diff is order-independent. */
+/**
+ * Deterministic JSON with recursively sorted object keys.
+ *
+ * @remarks A diff is order-independent.
+ */
 function canonical(value: unknown): string {
   return JSON.stringify(value, (_key, val) =>
     val && typeof val === "object" && !Array.isArray(val)
@@ -133,7 +93,11 @@ function canonical(value: unknown): string {
   );
 }
 
-/** Sorted list of the top-level `next` field NAMES whose subtree differs (values never emitted). */
+/**
+ * List of the top-level `next` field NAMES whose subtree differs.
+ *
+ * @remarks A mismatch report prints ONLY the class name, the tick index, the decision KINDS and the NAMES of the differing `next` fields, never any fixture pane text, marker reason, or baseline value.
+ */
 function changedNextFields(
   golden: SessionState,
   actual: SessionState,

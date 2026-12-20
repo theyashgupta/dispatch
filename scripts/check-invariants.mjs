@@ -1,34 +1,3 @@
-/**
- * Invariant-home audit gate for the Phase 10 knowledge migration (dev tooling,
- * NOT test code): imports no test framework, asserts nothing about app runtime
- * behavior, and lives outside src/ — the same category as eslint.config.ts.
- *
- * It answers two questions as closed-set arithmetic instead of a read-through:
- *
- * 1. Has every invariant ID in the frozen baseline reached a DURABLE home? A
- *    durable home is an ID appearing inside a JSDoc block (/** ... *\/) in
- *    src/**\/*.{ts,tsx} OR anywhere in docs/ARCHITECTURE.md. An ID sitting only in
- *    a // body/line comment does NOT count as homed — that JSDoc-vs-body-comment
- *    distinction (Pattern 2 in 10-RESEARCH.md) is what keeps the gate meaningful
- *    while the original body comments still exist.
- * 2. Do the scoped fences below (terminal client, panel contract, chokepoints,
- *    attention and status colour single sources) still hold?
- *
- * Modes:
- *   node scripts/check-invariants.mjs               diff + exit 0 iff every leg below is empty
- *   node scripts/check-invariants.mjs --generate-baseline   print sorted labeled IDs (src + docs)
- *
- * The bare `⏺` protocol glyph is DELIBERATELY excluded from ID_RE: it is a
- * marker character, not an invariant ID, and counting it would push the
- * baseline off its frozen count (the RATIFIED token already carries the
- * watcher-discriminator amendment).
- *
- * ID_RE tolerates a letter segment after each numeric segment so
- * letter-suffixed sub-IDs match WHOLE (`T-08b-01` is `T-08b-01`, never a
- * collapsed `T-08`; `T-01-04c` is `T-01-04c`): the T-08a/T-08b family and the
- * T-01-04/T-01-05 sub-controls are distinct invariants, and collapsing them
- * would let a deleted sub-control pass as long as any sibling token survived.
- */
 import { readFileSync, existsSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import ts from "typescript";
@@ -36,48 +5,6 @@ import ts from "typescript";
 const ID_RE =
   /\b(?:PANEL|WR|MARK|TERM|RESIL|REVIEW|ATTN|BUG|IN|ORCH|SYNC|LIFE|MODAL|BOARD|SEC|T)-\d+[a-z]?(?:-\d+[a-z]?)?|\bNEW-\d+|\bRATIFIED\b/g;
 
-/**
- * The ratified size of the frozen baseline. `readBaseline` REJECTS any other
- * size so an accidentally emptied/truncated baseline (or an unratified
- * regeneration) can never silently disarm the gate into `PASS: 0/0`. Bump this
- * ONLY together with a deliberate, human-ratified baseline regeneration.
- * @remarks Moved from 120 to 121 for the deliberate one-ID terminal-fence
- * re-freeze (`NEW-20`) — see docs/ARCHITECTURE.md#design-system-invariants.
- * @remarks Moved from 121 to 122 for the deliberate one-ID session-projection
- * chokepoint re-freeze (`NEW-21`) — see docs/ARCHITECTURE.md#session-projection-chokepoint.
- * @remarks Moved from 122 to 123 for the deliberate one-ID attention single-source
- * re-freeze (`NEW-22`) — see docs/ARCHITECTURE.md#design-system-invariants.
- * @remarks Moved from 123 to 124 for the deliberate one-ID exec-chokepoint perf-record
- * mitigation re-freeze (`T-98-05`), see docs/ARCHITECTURE.md#exec-chokepoint.
- * @remarks Moved from 124 to 125 for the deliberate one-ID `PrInfo.repo` basename
- * mitigation re-freeze (`T-98-01`), cited in `shared/types.ts` and `server/shared/git/gh.ts`.
- * @remarks Moved from 127 to 128 for the deliberate one-ID `PreviewEvidence` basename
- * mitigation re-freeze (`T-99-01`), cited in `shared/types.ts`.
- * @remarks Moved from 128 to 129 for the deliberate one-ID `cwdByPids` argv-only
- * mitigation re-freeze (`T-99-02`), cited in `adapters/dev-server.ts`.
- * @remarks Moved from 129 to 130 for the deliberate one-ID re-parented dev server
- * residual re-freeze (`T-99-12`), see docs/ARCHITECTURE.md#known-residuals.
- * @remarks Moved from 130 to 131 for the deliberate one-ID cleanup-mirror
- * chokepoint re-freeze (`NEW-23`), see docs/ARCHITECTURE.md#cleanup-mirror-chokepoint.
- * @remarks Moved from 131 to 135 for the deliberate four-ID re-freeze ratifying the
- * write-only vault store's guarantees (`T-103-01` through `T-103-04`), see
- * docs/ARCHITECTURE.md#security-threat-model.
- * @remarks Moved from 135 to 139 for the deliberate four-ID re-freeze ratifying the vault
- * page's client-side guarantees (`T-104-01` through `T-104-04`), see
- * docs/ARCHITECTURE.md#security-threat-model.
- * @remarks Moved from 139 to 145 for the deliberate six-ID re-freeze ratifying the runner
- * (`T-105-01`, `T-105-02`), both guard layers (`T-105-03`, `T-105-04`) and the two accepted
- * residuals (`T-105-05`, `T-105-06`), see docs/ARCHITECTURE.md#security-threat-model.
- * @remarks Moved from 145 to 146 for the deliberate one-ID status-colour single-source
- * re-freeze (`NEW-24`), see docs/ARCHITECTURE.md#design-system-invariants.
- * @remarks Moved from 150 to 149 when `NEW-18` (the sync strip token cascades) retired with the
- * strip on 2026-09-23, see docs/ARCHITECTURE.md#app-shell-zones.
- * @remarks Moved from 149 to 145 on 2026-10-07 when `NEW-15`, `NEW-16`, `NEW-17` and `NEW-19`
- * retired for lint rules in eslint.config.ts: `retiredLiteralBan`, `designLiteralBan` and
- * `boardZoneBan`, see docs/ARCHITECTURE.md#design-system-invariants.
- * @remarks Moved from 145 to 142 on 2026-12-01 when `T-99-01`, `T-99-02` and `T-99-12` retired with the
- * dev-server port previews (LOCAL-238).
- */
 const FROZEN_COUNT = 142;
 
 const SRC_DIR = "src";
@@ -108,29 +35,10 @@ const TERMINAL_CLIENT_PATHS = [
 const BOARD_STORE_PATH = join("src", "server", "store", "board.store.ts");
 const CARD_ATTENTION_PATH = join("src", "shared", "card-attention.ts");
 
-/**
- * The three `Card` fields the attention predicate is composed of. An ATTENTION CLAIM is a boolean
- * expression that ORs two or more of them together — "this card needs a human" — and
- * `card-attention.ts` must be the only place one is computed.
- * @remarks Two is the threshold, not three, because a duplication that drops a condition is worse
- * than one that copies all three: it is a predicate that silently disagrees with the shared one.
- */
 const ATTENTION_FIELDS = ["startError", "sessionLost", "cleanupBlocked"];
 
-/**
- * The function that IS the shared predicate. `NEW-22`'s single-definition half asserts no
- * `src/web` file other than {@link CARD_ATTENTION_PATH} declares it.
- */
 const ATTENTION_EXPORTS = ["needsAttention"];
 
-/**
- * The twenty-five `--col-*`/`--prio-*`/`--status-*`/`--src-*` custom-property names `NEW-24` requires present
- * in {@link TOKENS_PATH} with a hex value. Named here rather than derived, so a silently emptied
- * or renamed token is itself a detectable defect, not an empty denylist: the missing-subject
- * sentinel in `checkStatusColorSingleSource` fires per absent name. The hex VALUES themselves are
- * never hardcoded here; they are read from `tokens.css` at run time, so a palette retune cannot
- * leave a stale denylist behind.
- */
 const STATUS_COLOR_PALETTE_TOKENS = [
   "--prio-urgent",
   "--prio-high",
@@ -171,10 +79,6 @@ const CHAT_STREAM_PATH = join(
   "chat-stream.service.ts",
 );
 
-/**
- * The six flat session fields on `Card`. These are a PROJECTION of the card's active session
- * record — derived convenience, not truth.
- */
 const PROJECTION_FIELDS = [
   "tmuxSession",
   "ttydPort",
@@ -184,53 +88,22 @@ const PROJECTION_FIELDS = [
   "workspace",
 ];
 
-/**
- * The two fields whose PAIRING is invariant `NEW-21` itself: a card is never observable with
- * `sessions` set and no `activeSessionId`, and `activeSessionId` never names a session absent from
- * `sessions`. Fencing only {@link PROJECTION_FIELDS} would police the derived convenience while
- * leaving the actual correctness property open to any future writer.
- */
 const ENTITY_FIELDS = ["sessions", "activeSessionId"];
 
 const SESSION_FIELDS = [...PROJECTION_FIELDS, ...ENTITY_FIELDS];
 
-/**
- * The DECLARED writers of the fenced fields, each with the exact subset it is allowed to write.
- * Every other write anywhere in `src/` is a violation. Two properties make this a carve-out rather
- * than a blind spot: each entry is greppable by name, and each carries its own missing-subject
- * sentinel (see {@link checkSessionProjectionChokepoint}) so a rename or deletion FAILS instead of
- * silently widening the exemption to nothing.
- * @remarks `migrateCardsToSessionEntity` and `removeSessionRecord` are each deliberately allowed
- * ONLY {@link ENTITY_FIELDS}. Both contracts say "never writes any projection field"; granting
- * either the six projection fields too would turn a documented promise into an unenforced one.
- * `removeSessionRecord` (Phase 93) owns cleaned-session removal and active-pointer repair,
- * delegating every projection write it needs back to `setActiveSession`.
- */
 const SANCTIONED_WRITERS = [
   { name: "setActiveSession", fields: SESSION_FIELDS },
   { name: "migrateCardsToSessionEntity", fields: ENTITY_FIELDS },
   { name: "removeSessionRecord", fields: ENTITY_FIELDS },
 ];
 
-/**
- * The three Card-mirrors-Session cleanup-lifecycle fields invariant `NEW-23` fences. Unlike
- * {@link SESSION_FIELDS}, these do NOT funnel through one chokepoint (`setActiveSession`): the
- * cleanup lifecycle writes each field from whichever step of teardown, blocking, or restoration it
- * is in, so the sanctioned-writer set below is a set of TEN functions, not three.
- */
 const CLEANUP_MIRROR_FIELDS = [
   "cleanupDueAt",
   "cleanupWarning",
   "cleanupBlocked",
 ];
 
-/**
- * The DECLARED writers of {@link CLEANUP_MIRROR_FIELDS}, each with the exact subset it is allowed
- * to write. Every other write anywhere in `src/` is a violation. Deliberately NOT a reuse of
- * {@link SANCTIONED_WRITERS}: none of `NEW-21`'s three functions writes a cleanup-mirror field, so
- * reusing that list would make {@link checkCleanupMirrorChokepoint} fire on every legitimate
- * existing write site on its first run.
- */
 const CLEANUP_SANCTIONED_WRITERS = [
   { name: "moveCardManual", fields: ["cleanupDueAt"] },
   { name: "recordCleanupWarning", fields: ["cleanupWarning", "cleanupDueAt"] },
@@ -253,13 +126,6 @@ const CLEANUP_SANCTIONED_WRITERS = [
   },
 ];
 
-/**
- * Recursively list matching source files, skipping the built web bundle.
- * @param dir Directory to walk.
- * @param extRe Extension filter; defaults to .ts/.tsx, the shape every code
- * check wants, so only style-aware callers (NEW-24) pass their own.
- * @returns Absolute-from-cwd file paths.
- */
 function walkSrc(dir, extRe = /\.(ts|tsx)$/) {
   const out = [];
   for (const entry of readdirSync(dir)) {
@@ -386,11 +252,7 @@ const PANEL_CONTRACT = [
 /**
  * Report every detail panel and shortcut contract literal that is missing from its file.
  *
- * @remarks PANEL-03 and the Unit 3 parity contracts (iframe sandbox and src, the selectors that
- * `scripts/panel-mount-92.mjs` reads, the shortcut gates, the 200 ms clear)
- * have no other committed guard. Whitespace is collapsed before the match, so a prettier reflow
- * never trips it.
- * @returns One line per missing file or missing literal.
+ * @remarks The selectors that `scripts/panel-mount-92.mjs` reads have no other committed guard. Whitespace is collapsed before the match, so a prettier reflow never trips it.
  */
 function checkPanelContract() {
   const squash = (text) => text.replace(/\s+/g, " ");
@@ -409,17 +271,7 @@ function checkPanelContract() {
   return violations;
 }
 
-/**
- * Every OR-expression in a parsed file that combines two or more distinct {@link ATTENTION_FIELDS}
- * — the shape of an independently-computed attention claim.
- * @remarks Reports only the OUTERMOST operator of a chain: `a || b || c` parses as `(a || b) || c`,
- * so without the parent check one duplication would report twice and the count would read as two
- * separate sites.
- * @remarks `??` counts alongside `||`. It is a strange way to write this predicate, but it is a
- * disjunction, and a rule that a one-character edit escapes is not a fence.
- * @param sourceFile Parsed file.
- * @returns One entry per claim: 1-based line number and the sorted field names it combined.
- */
+/** Every OR-expression that combines two or more distinct {@link ATTENTION_FIELDS}. See docs/adr/attention-checks.md. */
 function attentionClaims(sourceFile) {
   const claims = [];
   const isDisjunction = (node) =>
@@ -544,15 +396,8 @@ function checkAttentionSingleSource() {
 
 /**
  * Parse one `src/` file with the TypeScript compiler's own parser.
- * @remarks This is the ONE leg in this file that parses rather than pattern-matches, and the
- * reason is specific: the chokepoint leg is the only rule here whose subject is a mutation rather
- * than a literal, and a mutation has too many surface forms for a line scan to enumerate — a
- * line-scan predecessor was blind to `Object.assign(card, { … })`, which is the very idiom
- * `setActiveSession` uses internally, so the rule could not see its own house style. `typescript`
- * is already a devDependency (`npm run typecheck`), so this adds no dependency.
- * @param file Path, used for the AST's file name and to pick the TSX scanner.
- * @param content Full file text.
- * @returns The parsed source file, with parent pointers set.
+ *
+ * @remarks A mutation has too many surface forms for a line scan to enumerate.
  */
 function parseSource(file, content) {
   return ts.createSourceFile(
@@ -570,12 +415,8 @@ function parseSource(file, content) {
 
 /**
  * Map every named function and method declaration in a parsed file to its full character span.
- * @remarks Replaces a brace-counting text slice, which had a silent-failure direction: an
- * unbalanced `{` inside a string literal or comment in a sanctioned writer's body would have
- * extended the exempt span PAST its real closing brace, silently exempting every method after it.
- * A parser cannot be confused by a brace in a string.
- * @param sourceFile Parsed file.
- * @returns Map of declaration name to `[start, end]` character offsets.
+ *
+ * @remarks A parser cannot be confused by a brace in a string.
  */
 function declarationSpans(sourceFile) {
   const spans = new Map();
@@ -594,12 +435,9 @@ function declarationSpans(sourceFile) {
 }
 
 /**
- * Is this operator token any form of assignment (`=`, `+=`, `??=`, …)?
- * @remarks The `FirstAssignment`/`LastAssignment` range is a contiguous block in `ts.SyntaxKind`
- * that includes the logical-assignment operators and excludes `==`/`===`/`=>` — the three forms
- * the predecessor regex needed an explicit `(?![=>])` guard to reject.
- * @param kind A `ts.SyntaxKind`.
- * @returns True for assignment operators only.
+ * Is this operator token any form of assignment?
+ *
+ * @remarks The `FirstAssignment`/`LastAssignment` range is a contiguous block in `ts.SyntaxKind` that includes the logical-assignment operators and excludes `==`/`===`/`=>`.
  */
 function isAssignmentToken(kind) {
   return (
@@ -608,30 +446,7 @@ function isAssignmentToken(kind) {
   );
 }
 
-/**
- * Find every write to a fenced session field in a parsed file, across all four mutation forms the
- * rule can see: plain and compound assignment (`card.ttydPort = p`, `card.ttydPort ??= p`),
- * computed member assignment (`card["ttydPort"] = p`), destructuring assignment
- * (`({ ttydPort: card.ttydPort } = fields)`, including array and defaulted forms), and
- * `Object.assign(card, { ttydPort })` with a literal source object. Increment/decrement
- * (`card.ttydPort++`) counts too.
- * @remarks TWO forms are deliberately NOT detected, and neither can be closed without type
- * information this parse-only pass does not have. (1) `Object.assign(card, opaqueVariable)` — the
- * source object's keys are unknown without resolving the variable; flagging every `Object.assign`
- * with a non-literal source would fire on unrelated call sites and train the gate to be ignored.
- * (2) `delete card.hookToken` — `redactCard` legitimately deletes `hookToken` and `sessions` from
- * its own shallow copy on every snapshot, so detecting deletion would be a permanent false
- * positive on the redaction chokepoint itself. Both residues are recorded here rather than left
- * implied, because an undocumented gap reads as coverage.
- * @param sourceFile Parsed file.
- * @param fields The fenced field list to scan for — {@link SESSION_FIELDS} for `NEW-21`,
- * {@link CLEANUP_MIRROR_FIELDS} for `NEW-23` — so the ~70-line AST walk itself is never
- * duplicated for a second field set.
- * @returns One entry per write: 1-based line number, character offset (for the tier-2
- * span-containment check), the receiver's source text (so `ctx.workspacePath` — `SagaContext`'s
- * own unrelated field, not `card.workspacePath` — can be excluded by name), and the fenced field
- * name (so a sanctioned writer can be granted a SUBSET of the fenced fields, not all of them).
- */
+/** Find every write to a fenced session field in a parsed file. See docs/adr/session-write-checks.md. */
 function scanSessionFieldAssignments(sourceFile, fields) {
   const results = [];
   const record = (node, field, receiver) => {
@@ -897,13 +712,6 @@ function checkCleanupMirrorChokepoint() {
   return violations;
 }
 
-/**
- * Parse {@link TOKENS_PATH} for `--col-*`/`--prio-*`/`--status-*` custom-property declarations
- * holding a hex value.
- * @returns A map from declared name to its lowercased hex value, for every such declaration found
- * (not filtered to {@link STATUS_COLOR_PALETTE_TOKENS}, so the caller can still detect a stray
- * unlisted declaration if one is ever added).
- */
 function readStatusColorPalette() {
   const tokens = readFileSync(TOKENS_PATH, "utf8");
   const declRe =
@@ -916,15 +724,6 @@ function readStatusColorPalette() {
   return found;
 }
 
-/**
- * The mechanism half of `NEW-24`: `COLUMN_ACCENT` ({@link COLUMN_META_PATH}) and `PRIORITY_DOT`
- * ({@link PRIORITY_DOT_PATH}) are each fenced as the single definition of "which colour a column or
- * priority renders", asserted still exported and still holding only `var(--col-*)`/`var(--accent)`
- * or `var(--prio-*)` string values. A missing/renamed export is a sentinel violation, not a silent
- * pass: a literal-only fence would pass unchanged against a build that deleted either map and
- * inlined its `var()` strings by hand at every former call site.
- * @returns Violation report lines, one per defect.
- */
 function checkStatusColorMechanism() {
   const violations = [];
 
@@ -994,15 +793,6 @@ function checkStatusColorMechanism() {
   return violations;
 }
 
-/**
- * The source-colour mechanism leg of `NEW-24`: `SOURCE_ACCENT` ({@link SOURCE_ACCENT_PATH}) is the
- * single definition of "which colour a source renders". Three claims: the export exists, every
- * value is `var(--text-muted)` or `var(--src-*)` for a name in {@link STATUS_COLOR_PALETTE_TOKENS}
- * (so a typo cannot silently inherit the parent colour), and no other file under `src/web` except
- * {@link TOKENS_PATH} and `*.test.ts` files references a `--src-` token at all (so the map cannot
- * be bypassed by an inline `var()`). Mirrors `checkStatusColorMechanism` for the first two claims.
- * @returns Violation report lines, one per defect.
- */
 function checkSourceAccentMechanism() {
   const violations = [];
   if (!existsSync(SOURCE_ACCENT_PATH)) {
@@ -1050,30 +840,7 @@ function checkSourceAccentMechanism() {
   return violations;
 }
 
-/**
- * Status-colour single-source fence (`NEW-24`). Its subject is `src/web` with a denylist derived
- * from {@link TOKENS_PATH} at run time, not a fixed literal list.
- * @remarks Asserts the MECHANISM as well as the literal, the same discipline `NEW-22`'s own
- * JSDoc argues for: `COLUMN_ACCENT` (`column-accent.ts`) and `PRIORITY_DOT`
- * (`priority-dot.ts`) are each the single definition of "which colour a column or priority renders",
- * consumed by `ColumnHeader.tsx`, `SearchField.tsx` and `StatusPillSwitcher.tsx` (columns) and `CardView.tsx`
- * itself (priority). A gate that only fenced literals would pass unchanged against a build that
- * deleted either map and inlined its `var()` strings by hand.
- * @remarks All twenty-five {@link STATUS_COLOR_PALETTE_TOKENS} names must be present in `tokens.css`
- * with a hex value; any absent one is a named missing-subject sentinel violation, never a silently
- * shrunk denylist.
- * @remarks The literal scan covers `.ts`/`.tsx`/`.css`/`.html` under `src/web`, since a
- * stylesheet can reintroduce a palette hex just as easily as a component (a `.css`-blind walk
- * passed while `viewer.css` carried `#ef8e3b`). One exemption: {@link TOKENS_PATH} itself, the
- * palette's single legitimate home, which also holds the viewer's syntax-highlight colours.
- * BREAK EVIDENCE for all three legs (literal reintroduction, deleted palette declaration, renamed
- * `COLUMN_ACCENT`) is recorded in
- * `.planning/phases/114-board-density-states-motion-accents/114-MEASUREMENTS.md` under
- * "NEW-24 break legs".
- * @returns Violation report lines: the missing-subject sentinel(s) if the palette or the mechanism
- * subjects are gone or renamed, one per retired literal found in `src/web`, and one per mechanism
- * defect.
- */
+/** Status-colour single-source fence. See docs/adr/theme-contrast.md. */
 function checkStatusColorSingleSource() {
   const violations = [];
 
@@ -1123,10 +890,8 @@ function checkStatusColorSingleSource() {
 
 /**
  * Collect invariant IDs that appear inside JSDoc blocks only.
- * @remarks Toggles an in-block flag on `/**` and `*\/`; body/line `//` comments
- * are never scanned, so an undeleted original body comment is not a false home.
- * @param src File contents.
- * @returns The set of IDs found inside JSDoc blocks.
+ *
+ * @remarks Body/line `//` comments are never scanned, so an undeleted original body comment is not a false home.
  */
 function idsInJsDoc(src) {
   const found = new Set();
@@ -1139,22 +904,11 @@ function idsInJsDoc(src) {
   return found;
 }
 
-/**
- * Collect every invariant ID anywhere in a blob (comments + code).
- * @param text Any text.
- * @returns The set of matched IDs.
- */
 function allIds(text) {
   return new Set(text.match(ID_RE) ?? []);
 }
 
-/**
- * Read the frozen baseline: trimmed, non-empty, non-`#` lines.
- * @returns The baseline ID set.
- * @throws If the baseline file is missing, or if its entry count deviates from
- * `FROZEN_COUNT` — an emptied, truncated, or unratified-regenerated baseline
- * must FAIL the gate loudly, never shrink it into a silent `PASS: 0/0`.
- */
+/** Read the frozen baseline. See docs/adr/invariant-baseline.md. */
 function readBaseline() {
   if (!existsSync(BASELINE_PATH)) {
     throw new Error(`Missing baseline: ${BASELINE_PATH}`);
@@ -1174,33 +928,19 @@ function readBaseline() {
   return set;
 }
 
-/**
- * Compute `a \ b` as a sorted array.
- * @param a Minuend set.
- * @param b Subtrahend set.
- * @returns Sorted members of a not in b.
- */
 function diffSorted(a, b) {
   return [...a].filter((x) => !b.has(x)).sort();
 }
 
-/**
- * Print a labeled, sorted section.
- * @param label Header text.
- * @param ids Sorted ID list.
- */
 function report(label, ids) {
   console.log(`\n${label} (${ids.length}):`);
   if (ids.length) console.log("  " + ids.join("\n  "));
 }
 
 /**
- * Extract the union of labeled IDs present anywhere in src OR in
- * docs/ARCHITECTURE.md.
- * @remarks The docs scan is load-bearing: some ratified IDs (e.g. `NEW-12`,
- * `NEW-13`) live ONLY in docs — a src-only scan would silently drop them from
- * any regenerated baseline and remove them from all future audits.
- * @returns Sorted unique ID list.
+ * Extract the union of labeled IDs present anywhere in src OR in docs/ARCHITECTURE.md.
+ *
+ * @remarks Some ratified IDs live ONLY in docs.
  */
 function generateBaseline() {
   const present = new Set();
@@ -1213,14 +953,6 @@ function generateBaseline() {
   return [...present].sort();
 }
 
-/**
- * Run the invariant-home diff and every scoped fence, then set the process exit code.
- *
- * @remarks Every leg gates the exit, not just MISSING: in a frozen-baseline world an EXTRA (an ID
- * in docs or JSDoc that the baseline does not hold) and an ORPHAN (an ID in src that the baseline
- * does not hold) are always defects. The fences are independent of the ID arithmetic; see each
- * check's own JSDoc for its scope and missing-subject sentinel.
- */
 function run() {
   const home = new Set();
   const present = new Set();

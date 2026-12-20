@@ -43,11 +43,6 @@ const rows = new Map(
     .map(([path, module]) => [path, module]),
 );
 
-/**
- * The module of a file: its TSV row, else the folder name under src/server/modules.
- *
- * @remarks The fallback keeps the map valid while LOCAL-285 moves files into modules/<name>.
- */
 function moduleOf(path) {
   return rows.get(path) ?? path.match(/^src\/server\/modules\/([^/]+)\//)?.[1];
 }
@@ -73,7 +68,6 @@ for (const m of modules) {
   }
 }
 
-/** Tarjan strongly connected components over the module graph. */
 function tarjan(nodes, next) {
   let index = 0;
   const idx = new Map(),
@@ -152,7 +146,6 @@ function printScc(scc) {
   }
 }
 
-/** Breadth-first search for the shortest module cycle through `start`, as a module path. */
 function shortestCycle(start, scc) {
   const prev = new Map([[start, null]]);
   const queue = [start];

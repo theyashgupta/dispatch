@@ -79,9 +79,6 @@ void test("the companion of a file is its .test.ts sibling", () => {
   assert.equal(companionOf("src/a/b-c.ts"), "src/a/b-c.test.ts");
 });
 
-/**
- * Run the script in hook mode with one stdin payload.
- */
 function runHook(input) {
   return spawnSync(process.execPath, [script, "hook"], {
     input,

@@ -6,9 +6,6 @@ import { GATE_EXEMPTIONS, exemptFiles } from "./gate-exemptions.mjs";
 const DISABLE = /\b(?:eslint|oxlint)-disable(?:-next-line|-line)?\b(.*)$/;
 const GUARDED_RULE = /(?:^|[\s,])(?:syntax|local|boundaries)\//;
 
-/**
- * List the problems of the central exemption list: a file that does not exist, an empty reason or a duplicate entry.
- */
 export function checkEntries(exemptions, exists) {
   const problems = [];
   for (const [gate, entries] of Object.entries(exemptions)) {
@@ -31,8 +28,7 @@ export function checkEntries(exemptions, exists) {
 /**
  * List the lines of a file that disable a syntax, local or boundaries rule inline, or disable all rules.
  *
- * @remarks
- * A bare disable comment turns off the guarded rules too, so it fails the same way.
+ * @remarks A bare disable comment turns off the guarded rules too, so it fails the same way.
  */
 export function findInlineDisables(rel, text) {
   return text.split("\n").flatMap((line, index) => {
@@ -46,9 +42,6 @@ export function findInlineDisables(rel, text) {
   });
 }
 
-/**
- * Check the exemption list and the source tree, and return the exit code.
- */
 function main() {
   const problems = checkEntries(GATE_EXEMPTIONS, existsSync);
   const exempt = exemptFiles("inline-disable");

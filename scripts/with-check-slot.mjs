@@ -56,26 +56,17 @@ let seen = { queue: [], owners: new Map() };
 let child = null;
 const stoppedSince = new Map();
 
-/**
- * Parse a positive integer and fall back to the default for any other value.
- */
 function positiveInt(value, fallback) {
   const number = Number(value);
   return Number.isInteger(number) && number > 0 ? number : fallback;
 }
 
-/**
- * Parse an integer of 0 or more and fall back to the default for any other value.
- */
 function nonNegativeInt(value, fallback) {
   if (String(value ?? "").trim() === "") return fallback;
   const number = Number(value);
   return Number.isInteger(number) && number >= 0 ? number : fallback;
 }
 
-/**
- * Tell if a slot must be freed: a stale slot, or a holder that is gone or stopped past the limit.
- */
 function mustFree(check) {
   return check.verdict === "stale" || shouldRelease(check, stoppedLimit);
 }
@@ -83,8 +74,7 @@ function mustFree(check) {
 /**
  * Take a slot by hard-linking a private file that already holds the pid onto the slot path.
  *
- * @remarks
- * The link fails with EEXIST when the slot exists and never replaces it, and the file already has its content when it appears. Callers try it only for a free slot or after a reclaim, so a held slot costs no temp file.
+ * @remarks The link fails with EEXIST when the slot exists and never replaces it, and the file already has its content when it appears.
  */
 function tryTake(slotPath) {
   const tmp = join(lockDir, `.tmp-${process.pid}-${randomUUID()}`);
@@ -100,9 +90,6 @@ function tryTake(slotPath) {
   }
 }
 
-/**
- * Read the token in a guard owner file, or null when the file cannot be read.
- */
 function readToken(path) {
   try {
     return readFileSync(path, "utf8");
@@ -114,8 +101,7 @@ function readToken(path) {
 /**
  * Free a slot whose holder must be freed, under a guard directory that admits one reclaimer at a time.
  *
- * @remarks
- * The guard holds a random token, and the slot is removed only while the guard still holds this caller's token, so a reclaimer whose stale guard was replaced removes nothing. The holder is checked again under the guard and the slot is removed only when the same pid still must be freed, so a slot that was freed and retaken, or a holder that runs again, is kept.
+ * @remarks The guard holds a random token, and the slot is removed only while the guard still holds this caller's token, so a reclaimer whose stale guard was replaced removes nothing. The holder is checked again under the guard and the slot is removed only when the same pid still must be freed, so a slot that was freed and retaken, or a holder that runs again, is kept.
  */
 function reclaim(slotPath, pid) {
   const guard = join(lockDir, ".reclaim");
@@ -155,8 +141,7 @@ function reclaim(slotPath, pid) {
 /**
  * Take a free slot after the first `ahead` open slots and return its path, or null.
  *
- * @remarks
- * The open slots before it are left to the waiters ahead in the queue. Every poll checks each holder, so a stopped holder is released on the first poll after the limit.
+ * @remarks The open slots before it are left to the waiters ahead in the queue. Every poll checks each holder, so a stopped holder is released on the first poll after the limit.
  */
 function tryAcquire(ahead) {
   let open = 0;
@@ -173,9 +158,6 @@ function tryAcquire(ahead) {
   return null;
 }
 
-/**
- * List the pids that hold a slot.
- */
 function holders() {
   const pids = [];
   for (let i = 0; i < slots; i += 1) {
@@ -188,8 +170,7 @@ function holders() {
 /**
  * Remove the queue entry and the held slot of this process, then write the status.
  *
- * @remarks
- * The entry goes first, so no waiter counts a finished holder as a waiter ahead of it. The slot is removed only when its pid file still names this process.
+ * @remarks The entry goes first, so no waiter counts a finished holder as a waiter ahead of it. The slot is removed only when its pid file still names this process.
  */
 function release() {
   dropFile(entryPath);
@@ -202,7 +183,9 @@ function release() {
 }
 
 /**
- * Remove a queue file, and ignore an error so a broken queue never fails the gate or changes its exit.
+ * Remove a queue file, and ignore an error.
+ *
+ * @remarks A broken queue never fails the gate or changes its exit.
  */
 function dropFile(path) {
   try {
@@ -213,7 +196,9 @@ function dropFile(path) {
 }
 
 /**
- * Write a file through a temp file and a rename, so a reader never sees half of it.
+ * Write a file through a temp file and a rename.
+ *
+ * @remarks A reader never sees half of it.
  */
 function writeAtomic(path, text) {
   const tmp = join(lockDir, `.tmp-${process.pid}-${randomUUID()}`);
@@ -224,16 +209,12 @@ function writeAtomic(path, text) {
 /**
  * Give the path of the pass marker of a pid.
  *
- * @remarks
- * The markers are outside `check-queue/`, because an older gate removes each file there that is not a valid entry.
+ * @remarks The markers are outside `check-queue/`, because an older gate removes each file there that is not a valid entry.
  */
 function passPath(pid) {
   return join(passDir, String(pid));
 }
 
-/**
- * Count the times a short step took a slot before the waiter with this pid.
- */
 function passCount(pid) {
   try {
     return statSync(passPath(pid), { throwIfNoEntry: false })?.size ?? 0;
@@ -245,8 +226,7 @@ function passCount(pid) {
 /**
  * Remove the pass file of this process and of each dead pid.
  *
- * @remarks
- * An older copy of the gate never removes its pass file.
+ * @remarks An older copy of the gate never removes its pass file.
  */
 function sweepPasses() {
   dropFile(passPath(process.pid));
@@ -262,8 +242,7 @@ function sweepPasses() {
 /**
  * Add one pass to each long waiter that arrived before this short step.
  *
- * @remarks
- * It runs after the take and before the command starts, so the count is on disk before the slot can be free again.
+ * @remarks It runs after the take and before the command starts, so the count is on disk before the slot can be free again.
  */
 function recordPasses(queue) {
   try {
@@ -281,8 +260,7 @@ function recordPasses(queue) {
 /**
  * Read the queue entries, remove the ones of dead or stale waiters, and return the waiters that hold no slot in take order.
  *
- * @remarks
- * A waiter writes its entry on every poll, so an entry older than 15 s that holds no slot belongs to a stopped waiter, a zombie or a reused pid. A stopped waiter that polls again writes its entry back with its first arrival time and gets its place back. The entry of each pid in `owners` is kept and stored in the map for the status.
+ * @remarks A waiter writes its entry on every poll, so an entry older than 15 s that holds no slot belongs to a stopped waiter, a zombie or a reused pid. A stopped waiter that polls again writes its entry back with its first arrival time and gets its place back.
  */
 function readQueue(owners, now = Date.now()) {
   const queue = [];
@@ -320,8 +298,7 @@ function readQueue(owners, now = Date.now()) {
 /**
  * Write the slot holders and the queue to `check-queue.json`.
  *
- * @remarks
- * It is a snapshot, so a pid in it can be gone. A second pass writes again when the state changed during the first, which narrows the race where an older snapshot replaces a newer one. A failed write never fails the gate.
+ * @remarks A second pass writes again when the state changed during the first, which narrows the race where an older snapshot replaces a newer one.
  */
 function writeStatus() {
   try {
@@ -361,8 +338,7 @@ function writeStatus() {
 /**
  * Register this waiter and count the live waiters ahead of it that hold no slot.
  *
- * @remarks
- * It writes the status on the first poll and after it removes an entry. A queue error gives 0, so a broken queue costs the order but never fails the gate.
+ * @remarks A queue error gives 0, so a broken queue costs the order but never fails the gate.
  */
 function waitersAhead() {
   try {
@@ -383,9 +359,6 @@ function waitersAhead() {
   }
 }
 
-/**
- * Format the wait line: the position of this gate in the queue and each slot holder.
- */
 function waitLine() {
   const { queue, owners } = seen;
   const index = queue.findIndex((item) => item.pid === process.pid);
@@ -403,8 +376,7 @@ function waitLine() {
 /**
  * Send a signal to the child's whole process group.
  *
- * @remarks
- * The child leads its own group, so grandchildren of an npm or sh payload receive the signal too. An error means the group is already gone.
+ * @remarks The child leads its own group, so grandchildren of an npm or sh payload receive the signal too.
  */
 function forward(signal) {
   try {
@@ -414,9 +386,6 @@ function forward(signal) {
   }
 }
 
-/**
- * Run the command with inherited stdio and resolve with the exit code the gate must use.
- */
 function run(childEnv) {
   return new Promise((resolve) => {
     child = spawn(command, args, {

@@ -23,9 +23,24 @@ Mix it with black in the light theme in the proportion for that signal.
 Use source tokens only through `SOURCE_ACCENT`.
 Derive hover and pressed colours from the base surfaces.
 
+Require each palette name and read its hex value from the token file at each run.
+Check the colour maps because inline variable references can bypass a check for hex values.
+Check source token names so a spelling error cannot silently select an inherited colour.
+Scan stylesheets and HTML as well as components.
+
+Check rendered mixes separately because raw token pairs omit them.
+Keep the Lost chip tint on the resting card surface.
+The same tint on the hover surface gave a text contrast ratio of 4.48:1.
+Use destructive text on the danger badge because the status colour falls below the text limit.
+Check column counts as mixed text and source marks as graphics.
+Exclude muted text from soft tints because it does not appear there.
+Keep the residual list empty so every new failure stops the check.
+
 ## Consequences
 
 Changes to base colours propagate to interaction states.
 The status check can read one hex value per signal.
 
-Code: `src/web/styles/tokens.css` (`:root`, `:root[data-theme="light"]`, `::placeholder`).
+Code: `src/web/styles/tokens.css` (`:root`, `:root[data-theme="light"]`, `::placeholder`),
+`scripts/contrast-113.mjs` (`buildDerivedTextPairs`, `checkPairs`),
+`scripts/check-invariants.mjs` (`checkStatusColorSingleSource`, `checkStatusColorMechanism`, `checkSourceAccentMechanism`).

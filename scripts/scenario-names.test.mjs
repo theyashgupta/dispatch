@@ -45,9 +45,6 @@ after(() => {
   for (const dir of scratch) rmSync(dir, { recursive: true, force: true });
 });
 
-/**
- * Run git in a directory with a fixed identity and no signing.
- */
 function git(dir, ...args) {
   return execFileSync(
     "git",
@@ -64,17 +61,11 @@ function git(dir, ...args) {
   );
 }
 
-/**
- * Write a file inside a directory, creating parent folders.
- */
 function put(dir, name, content) {
   mkdirSync(dirname(join(dir, name)), { recursive: true });
   writeFileSync(join(dir, name), content);
 }
 
-/**
- * Make a scratch repo whose first commit adds the alpha scenario, a package script and a doc.
- */
 function initRepo(branch = "main") {
   const dir = mkdtempSync(join(tmpdir(), "scenario-names-test-"));
   scratch.push(dir);
@@ -95,9 +86,6 @@ function initRepo(branch = "main") {
   return dir;
 }
 
-/**
- * Run the script CLI inside a scratch repo.
- */
 function runCli(dir, ...args) {
   return spawnSync(process.execPath, [script, ...args], {
     cwd: dir,

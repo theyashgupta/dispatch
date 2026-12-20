@@ -25,18 +25,12 @@ after(() => {
   for (const dir of scratch) rmSync(dir, { recursive: true, force: true });
 });
 
-/**
- * Make a scratch directory that the `after` hook removes.
- */
 function scratchDir() {
   const dir = mkdtempSync(join(tmpdir(), "check-loop-test-"));
   scratch.push(dir);
   return dir;
 }
 
-/**
- * Run git in a directory with a fixed identity and no signing.
- */
 function git(dir, ...args) {
   return execFileSync(
     "git",
@@ -53,16 +47,10 @@ function git(dir, ...args) {
   );
 }
 
-/**
- * Write a file inside a directory.
- */
 function put(dir, name, content = "x\n") {
   writeFileSync(join(dir, name), content);
 }
 
-/**
- * Make a repo on main with one commit.
- */
 function initRepo(files) {
   const dir = scratchDir();
   git(dir, "init", "-q", "-b", "main");
@@ -72,9 +60,6 @@ function initRepo(files) {
   return dir;
 }
 
-/**
- * Run ESLint `--print-config` and return the parsed config.
- */
 function printConfig(file) {
   const env = { ...process.env };
   delete env.NODE_ENV;

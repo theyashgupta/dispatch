@@ -22,18 +22,12 @@ after(() => {
   for (const dir of scratch) rmSync(dir, { recursive: true, force: true });
 });
 
-/**
- * Make a scratch directory that the `after` hook removes.
- */
 function scratchDir() {
   const dir = mkdtempSync(join(tmpdir(), "check-token-gates-test-"));
   scratch.push(dir);
   return dir;
 }
 
-/**
- * Reduce violations to the kind and match pairs a fixture asserts on.
- */
 function hits(path, text) {
   return scanFile(path, text).map(({ kind, match }) => ({ kind, match }));
 }
@@ -198,9 +192,6 @@ test("reconcile ignores comment and blank lines", () => {
   });
 });
 
-/**
- * Build a scratch repo with one component, an exempt tokens file, an exempt test file and an allowlist.
- */
 function makeTree(component, allowlist) {
   const dir = scratchDir();
   mkdirSync(join(dir, "src/web/styles"), { recursive: true });

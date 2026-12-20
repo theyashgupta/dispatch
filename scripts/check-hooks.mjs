@@ -217,8 +217,7 @@ const markerDir = mkdtempSync(join(tmpdir(), "dispatch-markers-"));
 /**
  * Run the hook on one payload and return the error list for its fixture.
  *
- * @remarks
- * An allowed call must print nothing. The deny-once cases share one scratch marker folder, so they run in list order.
+ * @remarks The deny-once cases share one scratch marker folder, so they run in list order.
  */
 function check({ payload, deny, doc = DOC }) {
   const run = spawnSync(process.execPath, [hook], {
@@ -353,8 +352,7 @@ const stopCases = [
 /**
  * Run the Stop hook in a scratch git repository and return the error list for one case.
  *
- * @remarks
- * The scratch repository has only the npm scripts that the case names, so a guard that does not skip makes the hook exit 2 on the first missing step.
+ * @remarks The scratch repository has only the npm scripts that the case names, so a guard that does not skip makes the hook exit 2 on the first missing step.
  */
 function checkStop({ env, payload, dirty, block, scripts, notice, report }) {
   const dir = mkdtempSync(join(tmpdir(), "dispatch-stop-"));
@@ -399,8 +397,7 @@ function checkStop({ env, payload, dirty, block, scripts, notice, report }) {
 /**
  * Run the formatter hook on a config file, a `.claude/` file and a control source file in a scratch project.
  *
- * @remarks
- * The scratch project links the repo `node_modules`, so the control file proves oxfmt ran and the skipped files prove the skip list.
+ * @remarks The scratch project links the repo `node_modules`, so the control file proves oxfmt ran and the skipped files prove the skip list.
  */
 function checkFormatter() {
   const dir = mkdtempSync(join(tmpdir(), "dispatch-format-"));
@@ -484,8 +481,7 @@ const reminderCases = [
 /**
  * Run the reminder hook on one payload and return the error list for its case.
  *
- * @remarks
- * The cases share the scratch marker folder of the deny-once cases and use their own session ids.
+ * @remarks The cases share the scratch marker folder of the deny-once cases and use their own session ids.
  */
 function checkReminder({ payload, note }) {
   const run = spawnSync(process.execPath, [reminderHook], {

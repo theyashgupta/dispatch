@@ -30,9 +30,6 @@ const LIST_END = '[//]: # "scenario-list:end"';
 const DOC_PATH = "docs/ARCHITECTURE.md";
 const MARKERS_MISSING = `${DOC_PATH}: scenario list markers are missing`;
 
-/**
- * Return the first ticket id that opens a parenthesized group in a commit subject.
- */
 export function ticketOfSubject(subject) {
   return /\(([A-Z][A-Z0-9]*-\d+)[\s,)]/.exec(subject)?.[1];
 }
@@ -50,8 +47,7 @@ export function targetName(fileName, ticket) {
 /**
  * Replace the old scenario labels in string literals with the ticket tag.
  *
- * @remarks
- * Only whole string literals that start with `scenario-<token>` or `s<token>` change, so a path such as `./fixtures/scenario-1/repo.js` stays as it is. A rest that equals `-<slug>` is dropped to avoid a doubled slug. A literal that opens with `scenario <number>` takes the file stem whatever the number is, because a file renamed by hand in the past can carry another number.
+ * @remarks Only whole string literals that start with `scenario-<token>` or `s<token>` change, so a path such as `./fixtures/scenario-1/repo.js` stays as it is. A rest that equals `-<slug>` is dropped to avoid a doubled slug. A literal that opens with `scenario <number>` takes the file stem whatever the number is, because a file renamed by hand in the past can carry another number.
  */
 export function rewriteLabels(source, { token, ticket, slug }) {
   const tag = `${ticket.toLowerCase()}-${slug}`;
@@ -76,8 +72,7 @@ export function parseTicketed(fileName) {
 /**
  * Render the doc list of ticket-based scenario files.
  *
- * @remarks
- * Lines sort by ticket prefix, then ticket number, then slug. Test titles stay out of the list because they carry old numbers.
+ * @remarks Test titles stay out of the list because they carry old numbers.
  */
 export function renderList(names) {
   const rows = names.flatMap((name) => {
@@ -98,8 +93,7 @@ export function renderList(names) {
 /**
  * Put the list between the two scenario list markers of a doc.
  *
- * @remarks
- * Returns undefined when a marker is missing. The block keeps a blank line on each side of the list so that oxfmt does not change it.
+ * @remarks The block keeps a blank line on each side of the list so that oxfmt does not change it.
  */
 export function replaceList(docText, list) {
   const start = docText.indexOf(LIST_START);
@@ -114,8 +108,7 @@ export function replaceList(docText, list) {
 /**
  * Point references to an old scenario file name at the renamed file.
  *
- * @remarks
- * A name in `renamed` (old base name to new base name) maps first. Otherwise a reference changes only when exactly one existing ticket-based file has the same slug. In markdown, the old "Scenario N (path)" lead-in at the start of a line becomes "The scenario in path".
+ * @remarks A name in `renamed` (old base name to new base name) maps first. Otherwise a reference changes only when exactly one existing ticket-based file has the same slug. In markdown, the old "Scenario N (path)" lead-in at the start of a line becomes "The scenario in path".
  */
 export function rewriteReferences(
   text,
@@ -157,8 +150,7 @@ function gitIn(root) {
 /**
  * Search the tracked files for numbered scenario file names and return the raw git grep output.
  *
- * @remarks
- * Git grep exits with status 1 when nothing matches, which gives an empty output. Any other failure, such as a folder that is not a git repo, is rethrown so that a broken scan never reads as zero drift.
+ * @remarks Git grep exits with status 1 when nothing matches, which gives an empty output. Any other failure, such as a folder that is not a git repo, is rethrown so that a broken scan never reads as zero drift.
  */
 function grepNumbered(git, flags) {
   try {
@@ -172,8 +164,7 @@ function grepNumbered(git, flags) {
 /**
  * Rename the numbered scenario files to ticket-based names and fix every reference.
  *
- * @remarks
- * The ticket comes from the oldest commit that added the file, with the branch name as fallback. Any unresolved file aborts the whole run before the first rename. Returns the exit status.
+ * @remarks The ticket comes from the oldest commit that added the file, with the branch name as fallback. Any unresolved file aborts the whole run before the first rename. Returns the exit status.
  */
 export function renameScenarios(root) {
   const git = gitIn(root);
@@ -273,8 +264,7 @@ export function renameScenarios(root) {
 /**
  * Run the repo's oxfmt on the files this run wrote so the output passes the format check.
  *
- * @remarks
- * A longer label can push a line past the print width. An empty file set or a checkout without `node_modules` skips the step.
+ * @remarks A longer label can push a line past the print width.
  */
 function formatFiles(root, files) {
   const oxfmt = join(root, "node_modules", ".bin", "oxfmt");
@@ -288,8 +278,7 @@ function formatFiles(root, files) {
 /**
  * List the numbered scenario names, references and labels and the stale doc list, and change nothing.
  *
- * @remarks
- * The reference scan uses the same git grep and exclusion as the rename run. The label scan covers ticket-based files only and reports only labels that the rename run can rewrite.
+ * @remarks The reference scan uses the same git grep and exclusion as the rename run. The label scan covers ticket-based files only and reports only labels that the rename run can rewrite.
  */
 export function scenarioDrift(root) {
   const git = gitIn(root);

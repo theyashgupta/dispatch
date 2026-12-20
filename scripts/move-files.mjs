@@ -6,12 +6,7 @@ import ts from "typescript";
 /**
  * Move TypeScript files with `git mv` and rewrite every import that names them.
  *
- * @remarks
- * Usage: `node scripts/move-files.mjs <from> <to> [<from> <to> ...]`, paths relative to the
- * repository root. The import rewrite is the TypeScript language service rename (the same edit an
- * editor makes), so a move changes import paths only and no other text. The host reports the new
- * folders as present because `git mv` runs after all edits, and an import of a file that already
- * moved into a folder not yet on disk would otherwise not resolve and keep its old path.
+ * @remarks The host reports the new folders as present because `git mv` runs after all edits, and an import of a file that already moved into a folder not yet on disk would otherwise not resolve and keep its old path.
  */
 function main(args) {
   if (args.length === 0 || args.length % 2 !== 0) {

@@ -27,25 +27,16 @@ after(() => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-/**
- * Write a slot file with the given content into the scratch directory and return its path.
- */
 function slotWith(content) {
   const slot = join(dir, `check-slot-${slotCount++}`);
   writeFileSync(slot, String(content));
   return slot;
 }
 
-/**
- * Build a stateOf function that reads a fake process table.
- */
 function tableOf(table) {
   return (pid) => table[pid] ?? null;
 }
 
-/**
- * Poll until the check returns a truthy value or the timeout passes.
- */
 async function waitFor(check, timeoutMs = 10000) {
   const end = Date.now() + timeoutMs;
   for (;;) {
@@ -250,17 +241,11 @@ test("the release line names the holder pid, state and ages", () => {
   );
 });
 
-/**
- * Build a queue entry that arrived the given seconds after a fixed start.
- */
 function waiter(pid, size, seconds, extra = {}) {
   const arrivedAt = new Date(Date.UTC(2026, 0, 1, 0, 0, seconds)).toISOString();
   return { pid, class: "loop", size, arrivedAt, ...extra };
 }
 
-/**
- * Sort entries in take order and return their pids.
- */
 function takeOrder(...items) {
   return items.sort(byTakeOrder).map((item) => item.pid);
 }

@@ -7,13 +7,7 @@ const SUN_PATH_MAX = 104;
 
 let socketPath;
 
-/**
- * Point every tmux client and child of this process at one private tmux server, and return its socket path.
- *
- * @remarks A tmux client with no `-L`/`-S` takes its server from `$TMUX` before `TMUX_TMPDIR`, so
- * inside a Dispatch session a bare call reaches the live default server. Deleting `TMUX` and
- * setting a fresh `TMUX_TMPDIR` in `process.env` covers spawned children too.
- */
+/** A tmux client with no `-L`/`-S` takes its server from `$TMUX` before `TMUX_TMPDIR`. */
 export function isolateTmux() {
   if (socketPath) return socketPath;
   delete process.env.TMUX;

@@ -8,8 +8,7 @@ const IDENTIFIER = "com.dispatch.calendar-helper";
 /**
  * Return why the calendar helper build is skipped, or null when it should run.
  *
- * @remarks A missing compiler or a non macOS host must not fail `npm run build`, so CI on Linux and
- * Macs without Xcode tools still build the rest of the product.
+ * @remarks A missing compiler or a non macOS host must not fail `npm run build`, so CI on Linux and Macs without Xcode tools still build the rest of the product.
  */
 export function skipReason(platform, hasSwiftc) {
   if (platform !== "darwin") return "not macOS";
@@ -17,7 +16,6 @@ export function skipReason(platform, hasSwiftc) {
   return null;
 }
 
-/** Report whether `swiftc --version` can start; ENOENT means the compiler is absent. */
 function detectSwiftc() {
   const probe = spawnSync("swiftc", ["--version"], { stdio: "ignore" });
   return probe.error === undefined && probe.status === 0;
@@ -26,14 +24,12 @@ function detectSwiftc() {
 /**
  * Return whether the build must exit 1 because the helper binary is missing.
  *
- * @remarks Only `--require` (the `prepublishOnly` script) makes a missing binary fatal, so a release
- * cannot ship a package without the helper while a plain build on Linux still passes.
+ * @remarks A release cannot ship a package without the helper while a plain build on Linux still passes.
  */
 export function mustFail(required, binaryExists) {
   return required && !binaryExists;
 }
 
-/** Run one build step and throw when it fails. */
 function step(cmd, args) {
   const result = spawnSync(cmd, args, { stdio: "inherit" });
   if (result.error !== undefined || result.status !== 0) {
