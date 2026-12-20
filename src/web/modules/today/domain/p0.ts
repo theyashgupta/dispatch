@@ -75,7 +75,12 @@ function compareEntries(a: TodayEntry, b: TodayEntry): number {
   );
 }
 
-/** Cards waiting for input and finished agent results ignore the window because a column move never bumps card.updatedAt. */
+/**
+ * Build the ordered Today pool from the board cards.
+ *
+ * @remarks Cards waiting for input and finished agent results ignore the window because a column move never
+ * bumps card.updatedAt, so their age says nothing about whether they wait on the user.
+ */
 export function rankToday(
   cards: readonly Card[],
   window: TodayWindow,

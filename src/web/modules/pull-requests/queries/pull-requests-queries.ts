@@ -73,7 +73,12 @@ export const prReviewKeys = {
     [...prReviewKeys.allClones, owner, repo] as const,
 };
 
-/** While GitHub still computes the mergeable state, the detail reads again every 5 s, for about a minute at most. */
+/**
+ * Build the query options that read one pull request detail.
+ *
+ * @remarks While GitHub still computes the mergeable state, the detail reads again every 5 s, for about a
+ * minute at most, so a state GitHub never settles does not poll for as long as the tab is open.
+ */
 export function pullRequestQueryOptions(
   owner: string,
   repo: string,
@@ -193,7 +198,9 @@ export function usePrReviewQuery(id: string) {
 /**
  * Build the query options that read the code of each finding of one run.
  *
- * @remarks The key sits outside `pr-reviews`, so a decision does not ask GitHub for the diff again. It holds the finding ids and the latest head.
+ * @remarks The key sits outside `pr-reviews`, so a decision does not ask GitHub for the diff again. It
+ * holds the finding ids and the latest head, so a finding that arrives during the run, or a new commit,
+ * reads the codes again.
  */
 export function prReviewCodesQueryOptions(
   id: string,
@@ -350,7 +357,12 @@ export const prReviewActions = {
 const SYNC_MS = 15_000;
 let lastSync = Number.NEGATIVE_INFINITY;
 
-/** Each poll is one GitHub search, so a pass of Keep presses must not push the poller into its rate limit backoff. */
+/**
+ * Ask the server to poll GitHub now, at most once in 15 s, so a merged or closed pull request leaves the list.
+ *
+ * @remarks Each poll is one GitHub search, so a pass of Keep presses must not push the poller into its rate
+ * limit backoff. A refused poll only waits for the next scheduled one.
+ */
 export function syncGithub(now = Date.now()): boolean {
   if (now - lastSync < SYNC_MS) return false;
   lastSync = now;
@@ -377,7 +389,9 @@ const CLONE_REFUSALS = new Set([
 /**
  * Sync after a review action, and on `pr-not-open` read the session and the detail again at once.
  *
- * @remarks The server stops the session when it refuses with `pr-not-open`, and the session query polls only while a run is active. A clone refusal reads the clone list again, because a folder changed since the briefing read it.
+ * @remarks The server stops the session when it refuses with `pr-not-open`, and the session query polls
+ * only while a run is active, so without this the screen keeps a live session. A clone refusal reads the
+ * clone list again, because a folder changed since the briefing read it.
  */
 async function afterReviewAction(
   client: ReturnType<typeof useQueryClient>,
@@ -398,7 +412,9 @@ async function afterReviewAction(
 /**
  * Drop the cached chat of a review after a start or a stop.
  *
- * @remarks A new session reuses the transcript key and the transcript never goes stale. The stream status stays, since it holds the unsent text.
+ * @remarks A new session reuses the transcript key and the transcript never goes stale, so without this the
+ * chat shows the conversation of the stopped session. The stream status stays, since a stopped session no
+ * longer polls it and it holds the unsent text.
  */
 export function dropReviewChat(
   client: QueryClient,
@@ -415,7 +431,12 @@ export const prReviewSessionMutationOptions = {
     sendPrReview<PrReviewSession>(action.path, action.method, action.body),
 };
 
-/** Run a review action that answers the session, write it into the cache, then refetch the list. */
+/**
+ * Run a review action that answers the session, write it into the cache, then refetch the list.
+ *
+ * @remarks Start, run again, stop, cap, dismiss and comment answer the session, so the detail pane shows
+ * the new state without waiting for the next poll.
+ */
 export function usePrReviewSessionMutation() {
   const client = useQueryClient();
   return useMutation({

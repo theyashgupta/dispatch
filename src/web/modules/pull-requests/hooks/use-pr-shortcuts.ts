@@ -62,7 +62,9 @@ function runsFor(options: PrShortcutOptions) {
 /**
  * Run the Pull requests page key handlers and the row cursor from one window listener.
  *
- * @remarks The options live in a ref written in a layout effect, so a press right after a render sees the new rows. The page body counts only while `ownsBody` is true.
+ * @remarks The options live in a ref written in a layout effect, so a press right after a render sees the
+ * new rows. A row element that is not in the DOM or sits in an inert group counts as hidden, and `scopeId`
+ * names the element focus must sit in. The page body counts only while `ownsBody` is true.
  */
 export function usePrShortcuts(options: PrShortcutOptions): void {
   const optionsRef = useRef(options);

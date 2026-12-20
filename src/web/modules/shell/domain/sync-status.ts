@@ -31,7 +31,9 @@ export function formatSynced(syncedTs: number, now: number): string {
 /**
  * Derive the sidebar sync line, its dot tone and the dot tooltip.
  *
- * @remarks Precedence is disconnected, then never synced, then unreachable, then an unparseable timestamp, then stale, then the server warning, then the relative time.
+ * @remarks Precedence is disconnected, then never synced, then unreachable, then an unparseable timestamp,
+ * then stale, then the server warning, then the relative time. With no source enabled the line stays empty
+ * unless the stream is disconnected.
  */
 export function syncStatusView(input: SyncStatusInput): SyncStatusView | null {
   const {

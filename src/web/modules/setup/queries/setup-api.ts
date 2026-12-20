@@ -13,7 +13,13 @@ export async function markOnboardingDone(): Promise<void> {
   }
 }
 
-/** The server whitelists `target` to tmux, ttyd and git, and the Linear key never crosses this boundary. */
+/**
+ * Run the guided install for one prerequisite.
+ *
+ * @remarks The server whitelists `target` to tmux, ttyd and git, and the Linear key never crosses this
+ * boundary. Resolves `{ ok, command, status }` with the re-probed status on 2xx and throws on any non-2xx
+ * so the component renders its failure state.
+ */
 export async function runPrerequisiteInstall(target: string): Promise<{
   ok: boolean;
   command: string;

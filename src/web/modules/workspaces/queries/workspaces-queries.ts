@@ -20,7 +20,14 @@ export function useOpenWorkspaceEditorMutation() {
   return useMutation(openWorkspaceEditorMutationOptions());
 }
 
-/** The board is fixed for the hook's lifetime, so the caller remounts it with a `key` when the selected board changes. */
+/**
+ * Hold the Workspaces inventory.
+ *
+ * @remarks A board change schedules one fetch after `inventoryRefetchDelay`, and further changes add
+ * nothing until it runs. `refresh()` fetches with `fresh` at once, and a request made during a load is
+ * queued as one follow-up load. The inventory lives in state and the board is fixed for the hook's
+ * lifetime, so the caller remounts it with a `key` when the selected board changes.
+ */
 export function useWorkspaceInventory(
   board: BoardKey,
   boardVersion: unknown,

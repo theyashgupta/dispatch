@@ -28,7 +28,8 @@ export function archiveRetentionQueryOptions() {
 /**
  * Read the archive retention window.
  *
- * @remarks Settings shows what the server holds each time it opens.
+ * @remarks Settings shows what the server holds each time it opens, so a cached read from an earlier visit
+ * never stands in for it.
  */
 export function useArchiveRetentionQuery() {
   return useQuery({

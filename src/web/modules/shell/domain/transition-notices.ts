@@ -45,9 +45,12 @@ export function noticeVisible(state: NoticeState, at: number): NoticeState {
 }
 
 /**
- * Decide which cards of a snapshot need a notice, and return the next state.
+ * The first snapshot after a connect or a board change only seeds.
  *
- * @remarks A card with no columnSince counts as fresh. The server marks a repeated notice, which is silent.
+ * @remarks Only Needs Input and Agent Done notify, and never for a mirrored group member, so a start or a
+ * success never does. A move older than STALE_NOTICE_MS, or made before the tab last became visible, is
+ * history, not news, and a card with no columnSince counts as fresh. The server marks a repeated notice,
+ * which is silent.
  */
 export function noticeSnapshot(
   state: NoticeState,

@@ -27,7 +27,10 @@ const clamp = (index: number, count: number) =>
 /**
  * Palette input and highlight state over one index space: filtered commands, then card results.
  *
- * @remarks The component clamps again at render when the rows change underneath. Entering or leaving a prompt clears the query, so the typed text never carries across modes.
+ * @remarks A new query resets the highlight to the first row and a move clamps it to the row count it is
+ * given, and the component clamps again at render when the rows change underneath. Entering or leaving a
+ * prompt clears the query, so the typed text never carries across modes. Leaving a prompt returns to the
+ * group it was opened in.
  */
 export function paletteReducer(
   state: PaletteState,

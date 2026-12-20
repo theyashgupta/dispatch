@@ -10,9 +10,10 @@ export const activityKeys = {
 const BUFFER_CAP = 200;
 
 /**
- * Union two event lists.
+ * Union two event lists deduped by `id`, newest id first, capped at 200.
  *
- * @remarks On a duplicate id the existing entry wins. Neither arrival order can drop an event.
+ * @remarks On a duplicate id the existing entry wins. The same rule serves the feed fetch and every stream
+ * frame, so neither arrival order can drop an event.
  */
 export function mergeActivity(
   incoming: ActivityEvent[],

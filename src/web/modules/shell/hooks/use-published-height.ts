@@ -3,7 +3,9 @@ import { useEffect } from "react";
 /**
  * Publish an element's measured height as a CSS variable on a target element.
  *
- * @remarks The bottom bar publishes on the document root because toasts and sheets portal to the body.
+ * @remarks The chrome stack publishes on the shell root for the docked detail panel, which falls back until
+ * the first measurement. The bottom bar publishes on the document root because toasts and sheets portal to
+ * the body.
  */
 export function usePublishedHeight(
   el: HTMLElement | null,

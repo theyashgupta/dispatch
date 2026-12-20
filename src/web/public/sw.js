@@ -21,7 +21,14 @@ self.addEventListener("push", (event) => {
     ((typeof data.cardId !== "string" || data.cardId === "") &&
       typeof data.url !== "string")
   ) {
-    /** A push that shows nothing spends the browser's silent-push budget and can get the permission revoked. */
+    /**
+     * Show a generic fallback instead.
+     *
+     * @remarks The subscription is userVisibleOnly, so a push that shows nothing spends the browser's
+     * silent-push budget and can get the permission revoked. The fixed tag collapses repeated malformed
+     * pushes into one notification, and the empty cardId plus scope url route its click to the focus/open
+     * path instead of a dead end.
+     */
     event.waitUntil(
       self.registration.showNotification("Dispatch", {
         body: "A card needs your input.",

@@ -33,7 +33,8 @@ export function useBoardListQuery<T = BoardList>(
 /**
  * Read the board counts.
  *
- * @remarks Only the shell passes `poll`, so one timer runs.
+ * @remarks Only the shell passes `poll`, so one timer runs. A reader that omits it just shares the cached
+ * counts.
  */
 export function useBoardCountsQuery(poll?: boolean) {
   return useQuery(boardCountsQueryOptions(poll));

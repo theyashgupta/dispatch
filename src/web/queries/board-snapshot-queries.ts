@@ -56,7 +56,8 @@ export function boardSnapshotQueryOptions(board: BoardKey, doneLimit: number) {
 /**
  * Read the snapshot of a board at a done limit.
  *
- * @remarks The previous snapshot is kept only when it is of the same board.
+ * @remarks The previous snapshot is kept only when it is of the same board, so a board change never shows
+ * the cards of the board the user left.
  */
 export function useBoardSnapshotQuery(board: BoardKey, doneLimit: number) {
   return useQuery({
@@ -136,7 +137,8 @@ export function shouldPrefetchBoard(
 /**
  * Pick the board to render.
  *
- * @remarks A done-limit change briefly has no data, and showing the last board avoids a blank flash.
+ * @remarks A done-limit change briefly has no data, and showing the last board avoids a blank flash. A
+ * board change drops the previous snapshot, because it shows the cards of another board.
  */
 export function latestBoard(
   current: BoardSnapshot | undefined,

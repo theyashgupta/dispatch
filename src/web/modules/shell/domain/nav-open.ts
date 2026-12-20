@@ -7,7 +7,12 @@ export function viewportNav(width: number): { carousel: boolean } {
   return { carousel: width <= CAROUSEL_MAX_WIDTH };
 }
 
-/** At or below the carousel breakpoint the sidebar is forced closed so the board keeps its width. */
+/**
+ * Decide whether the desktop sidebar is open from the stored choice and the carousel breakpoint.
+ *
+ * @remarks At or below the carousel breakpoint the sidebar is forced closed so the board keeps its width.
+ * Above it the stored choice wins.
+ */
 export function sidebarOpen(stored: NavPreference, carousel: boolean): boolean {
   return carousel ? false : stored === "expanded";
 }

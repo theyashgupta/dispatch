@@ -56,7 +56,8 @@ function splitCommands(split: CommandContext["split"]): Command[] {
 /**
  * The palette commands: card actions, pages, general actions, then the boards.
  *
- * @remarks Card commands come first, only for a selected card and only where it can take them.
+ * @remarks Card commands come first, only for a selected card and only where it can take them. "Go to
+ * Board" always shows. The "Boards" group comes last.
  */
 export function buildCommands(
   ctx: CommandContext,

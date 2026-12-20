@@ -24,7 +24,12 @@ export function routeHasBottomBar(route: Route): boolean {
 const BAR_SCROLL_THRESHOLD = 8;
 const BAR_TOP_ZONE = 64;
 
-/** An upward move that lands at the bottom edge while the bar is hidden is the scroll clamp caused by the bar's own height change. */
+/**
+ * Return the bottom bar state after a scroll container reports a new scroll offset.
+ *
+ * @remarks An upward move that lands at the bottom edge while the bar is hidden is the scroll clamp caused
+ * by the bar's own height change, so it keeps the bar hidden and stops a hide and show loop.
+ */
 export function nextBarState(
   state: BarState,
   top: number,

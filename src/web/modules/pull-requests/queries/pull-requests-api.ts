@@ -132,7 +132,12 @@ const MOVE_MESSAGES: Record<string, string> = {
 
 const MOVE_OUTCOMES = ["moved", "same", "queued"] as const;
 
-/** The server message comes first because it names the account. */
+/**
+ * Give the text of a refused account move.
+ *
+ * @remarks The server message comes first because it names the account. The local copy covers a refusal
+ * without one.
+ */
 function moveRefusal(error: string, body?: unknown): MoveSessionAccountResult {
   const message =
     typeof body === "object" &&

@@ -64,7 +64,13 @@ export function sourceCounts(pool: readonly TodayEntry[]): SourceCount[] {
     );
 }
 
-/** The picks always come from the unfiltered pool, and a filter whose source has left the pool reads as no filter. */
+/**
+ * Derive everything the Today page renders from the ranked pool.
+ *
+ * @remarks The picks always come from the unfiltered pool (the chip filter never touches the P0 card), and
+ * a filter whose source has left the pool reads as no filter, so the list can never be stranded empty
+ * behind a chip that no longer renders.
+ */
 export function buildTodayModel(
   pool: readonly TodayEntry[],
   count: number,
@@ -101,7 +107,12 @@ export function agendaItems(items: readonly Item[], now: Date): Item[] {
     .sort((a, b) => Date.parse(a.meta.start) - Date.parse(b.meta.start));
 }
 
-/** Calendar items stay in the board after the source is turned off. */
+/**
+ * Return the agenda rows to render, empty unless a calendar source is enabled.
+ *
+ * @remarks Calendar items stay in the board after the source is turned off, so the enabled-source check
+ * keeps the agenda hidden until the Calendar source is on again.
+ */
 export function visibleAgenda(
   enabledSources: readonly string[] | undefined,
   items: readonly Item[],
@@ -118,7 +129,8 @@ export function agendaTime(iso: string): string {
 /**
  * Return an event's join link only when it is an http or https URL.
  *
- * @remarks The link is provider data that reaches window.open.
+ * @remarks The link is provider data that reaches window.open. `javascript:` would run in the app's origin,
+ * so it gets no Join button at all.
  */
 export function joinLink(item: Item): string | null {
   const url = item.meta.joinUrl;

@@ -89,7 +89,12 @@ export function profileQueryOptions() {
   });
 }
 
-/** The query answers a boolean because a `PushSubscription` is a live browser object that does not belong in a cache. */
+/**
+ * Read whether this browser holds a push subscription, without prompting.
+ *
+ * @remarks The query answers a boolean because a `PushSubscription` is a live browser object that does not
+ * belong in a cache. The read never registers a worker or asks for permission.
+ */
 export function pushSubscriptionQueryOptions() {
   return queryOptions({
     queryKey: settingsKeys.pushSubscription,
@@ -135,7 +140,11 @@ export function usePushSubscriptionQuery() {
   });
 }
 
-/** Both answers come from the browser, not the server, so they are plain reads and not queries. */
+/**
+ * Report what this browser can do about push.
+ *
+ * @remarks Both answers come from the browser, not the server, so they are plain reads and not queries.
+ */
 export function readPushEnvironment(): { supported: boolean; ios: boolean } {
   return { supported: isPushSupported(), ios: isIOSDevice() };
 }
@@ -249,7 +258,12 @@ export function useSaveTerminalAppearanceMutation() {
   return useMutation(saveTerminalAppearanceMutationOptions(queryClient));
 }
 
-/** An accepted save writes the profile the server stored into the cache, because the server normalizes it. */
+/**
+ * Build the mutation options that save the About you profile.
+ *
+ * @remarks An accepted save writes the profile the server stored into the cache, because the server
+ * normalizes it. A refusal resolves `{ ok: false }` with the field-named message.
+ */
 export function saveProfileMutationOptions(queryClient: QueryClient) {
   return {
     mutationFn: (profile: UserProfile) => saveProfile(profile),
@@ -286,7 +300,12 @@ function rereadPushSubscription(queryClient: QueryClient): Promise<void> {
   });
 }
 
-/** The subscription is re-read whether the attempt worked or not, so the row shows what the browser holds. */
+/**
+ * Build the mutation options that subscribe this device to push.
+ *
+ * @remarks The subscription is re-read whether the attempt worked or not, so the row shows what the browser
+ * holds. The attempt never rejects: a failure resolves `{ ok: false }`.
+ */
 export function enablePushMutationOptions(queryClient: QueryClient) {
   return {
     mutationFn: () => enablePush(),

@@ -185,7 +185,12 @@ export async function saveProfile(
   throw httpError("saveProfile", result);
 }
 
-/** The authoritative status (starting, on, error, binary-missing) arrives over the `tunnel` SSE frame, not this response. */
+/**
+ * Enable remote access.
+ *
+ * @remarks The authoritative status (starting, on, error, binary-missing) arrives over the `tunnel` SSE
+ * frame, not this response. Rejects on non-2xx so the caller can log.
+ */
 export async function enableRemote(): Promise<void> {
   const result = await http("/api/remote/enable", { method: "POST" });
   if (!result.ok) {
@@ -193,7 +198,12 @@ export async function enableRemote(): Promise<void> {
   }
 }
 
-/** The `tunnel` SSE frame carries the resulting `off` state. */
+/**
+ * Disable remote access.
+ *
+ * @remarks The `tunnel` SSE frame carries the resulting `off` state. Rejects on non-2xx so the caller can
+ * log.
+ */
 export async function disableRemote(): Promise<void> {
   const result = await http("/api/remote/disable", { method: "POST" });
   if (!result.ok) {
@@ -201,7 +211,13 @@ export async function disableRemote(): Promise<void> {
   }
 }
 
-/** iPadOS 13 and later send a desktop macOS user agent by default. */
+/**
+ * Detect an iOS device by hardware, not by browser identity.
+ *
+ * @remarks iPadOS 13 and later send a desktop macOS user agent by default, so a plain regex silently
+ * under-detects every iPad. The `MacIntel` + multi-touch clause catches that case. Chrome-on-iOS and
+ * Firefox-on-iOS must take the same branch as Safari.
+ */
 export function isIOSDevice(): boolean {
   const ua = navigator.userAgent;
   if (/iPad|iPhone|iPod/.test(ua)) return true;
@@ -211,7 +227,8 @@ export function isIOSDevice(): boolean {
 /**
  * Read the live push subscription, if any.
  *
- * @remarks It never calls `register()`, requests permission, or calls `subscribe()`.
+ * @remarks This is the read path the UI runs on mount. It never calls `register()`, requests permission, or
+ * calls `subscribe()`.
  */
 export async function readPushSubscription(): Promise<PushSubscription | null> {
   if (!isPushSupported()) return null;
@@ -261,9 +278,11 @@ export async function enablePush(): Promise<PushEnableResult> {
 }
 
 /**
- * Unsubscribe this device from push.
+ * Unsubscribe this device from push, resolving `false` on failure.
  *
- * @remarks Never rejects, because `unsubscribe()` may reject when the push service is unreachable. Permission cannot be revoked programmatically, so it stays granted by design.
+ * @remarks Never rejects, because `unsubscribe()` may reject when the push service is unreachable and a
+ * rejection would strand the caller's pending UI state forever. Permission cannot be revoked
+ * programmatically, so it stays granted by design.
  */
 export async function disablePush(): Promise<boolean> {
   const subscription = await readPushSubscription();
