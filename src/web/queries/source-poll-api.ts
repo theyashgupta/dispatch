@@ -3,7 +3,8 @@ import { http, type ApiResult } from "@/lib/http";
 /**
  * Ask the server to poll one source now.
  *
- * @remarks The poll result arrives over SSE like any scheduled poll.
+ * @remarks Throws on any non-2xx so Sync now can report a refused source. The poll result arrives over
+ * SSE like any scheduled poll. The message is the server's own reason or "server unreachable".
  */
 export async function pollSource(id: string): Promise<void> {
   let result: ApiResult<unknown>;

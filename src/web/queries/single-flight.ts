@@ -7,7 +7,7 @@ type Mutate<TData, TError, TVariables, TOnMutateResult> = (
 ) => void;
 
 /**
- * Wrap a mutation's `mutate`.
+ * Wrap a mutation's `mutate` so a call made while an earlier call is still in flight is dropped.
  *
  * @remarks `isPending` reaches React on a later tick than `mutate()`, so a double click passes a render-time
  * `isPending` guard twice and sends two requests.

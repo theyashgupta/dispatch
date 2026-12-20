@@ -62,7 +62,7 @@ export function postPushSubscription(subscription: PushSubscription) {
 }
 
 /**
- * Re-subscribe on load if the last known state warrants it.
+ * Re-subscribe on load if the last known state warrants it, safe to call on every app mount.
  *
  * @remarks Guards on the marker and the live granted permission, because a marker-only guard would re-subscribe a user
  * who revoked permission outside the app and re-trigger the native prompt on page load. A refused subscribe POST is

@@ -90,7 +90,7 @@ export function useStreamAnswerMutation() {
 }
 
 /**
- * Give one held question back to the terminal.
+ * Give one held question back to the terminal. A refusal resolves as typed data.
  *
  * @remarks It settles after the status is read again, so the chat holds no released question once the Terminal tab
  * stops the poll.
@@ -125,9 +125,9 @@ export function useStreamTerminalMutation() {
 /**
  * Build the query options for the model state of a card session.
  *
- * @remarks The key carries the session and its account, so a session switch never shows another session's model and a
- * move reads the new account's model state. It polls only while the server reports a busy session, so the control
- * unlocks when the turn ends.
+ * @remarks The key carries the session and its account, so a session switch never shows another session's
+ * model and a move, also one queued to the turn end, reads the new account's model state. It polls only
+ * while the server reports a busy session, so the control unlocks when the turn ends.
  */
 export function sessionModelQueryOptions(
   owner: ChatOwner,

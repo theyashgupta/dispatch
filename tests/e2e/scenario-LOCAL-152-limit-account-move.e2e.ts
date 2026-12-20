@@ -74,7 +74,7 @@ interface UsageServer {
 }
 
 /**
- * Serve the usage endpoint on an ephemeral loopback port.
+ * Serve the usage endpoint on an ephemeral loopback port, one answer per fake token and a 401 for any other token.
  *
  * @remarks The Default account token comes from the machine keychain and can reach this server, so the handler reads the authorization header only to pick the answer and never logs or stores a header.
  */
@@ -107,7 +107,7 @@ async function startUsageServer(
 }
 
 /**
- * Write the account registry.
+ * Write the account registry and one config dir with a fake credentials file per account into the data folder.
  *
  * @remarks Runs before the server boots, so the first usage read already sees the accounts. Positions follow the array order after Default at 0.
  */
@@ -224,7 +224,7 @@ async function setActive(sb: Sandbox, id: string): Promise<void> {
 }
 
 /**
- * Start the loop as a user group on `account`.
+ * Start the loop as a user group on `account`, then make B the account in use.
  *
  * @remarks A user start takes the account in use, so the account is set before the start. Auto move is off, so only the supervisor limit path can move it.
  */
@@ -337,9 +337,10 @@ async function finish(
 }
 
 /**
- * Start a user group on account A.
+ * Start a user group on account A, make B the active account, let A answer with the weekly limit stop, and check the loop continues on B.
  *
- * @remarks The session is not on the account in use, so only the supervisor can move it.
+ * @remarks The session is not on the account in use, which is the case the chain controller ignores, so
+ * only the supervisor can move it.
  */
 async function runLimitMove(sb: Sandbox): Promise<void> {
   const repo = await setupBoard(sb);

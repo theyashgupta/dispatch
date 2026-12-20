@@ -6,7 +6,7 @@ export function readyRows(): string[] {
 }
 
 /**
- * The two status rows of a Claude session.
+ * The two status rows of a Claude session at a context percent, in the grammar `parseStatusLine` reads.
  *
  * @remarks The bar has ten cells, so 55 percent fills six.
  */

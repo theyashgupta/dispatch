@@ -72,7 +72,8 @@ interface GenerateGroupTitleVariables {
 /**
  * Build the mutation options that promote a local card to a Linear issue.
  *
- * @remarks The card update arrives over the board stream, so no cache is written.
+ * @remarks A 400 and a 409 resolve as data with the server copy. The card update arrives over the board
+ * stream, so no cache is written.
  */
 export function syncCardToLinearMutationOptions() {
   return {
@@ -112,7 +113,8 @@ export function useCreateLocalTicketMutation(board: BoardKey) {
 /**
  * Build the mutation options that start a card's session.
  *
- * @remarks The card update arrives over the board stream, so no cache is written.
+ * @remarks A 400 and a 409 with a code resolve `{ ok: false }` with the error and variant. Any other
+ * status rejects. The card update arrives over the board stream, so no cache is written.
  */
 export function startCardMutationOptions() {
   return {
@@ -172,7 +174,9 @@ export function useGenerateGroupTitleMutation() {
 /**
  * Build the mutation options that resume a dead In Review session.
  *
- * @remarks The card update arrives over the board stream, so no cache is written.
+ * @remarks A non-2xx resolves `{ ok: false, status }` and a network failure resolves
+ * `{ ok: false, status: null }`, so the caller can tell a 409 from the rest. The card update arrives over
+ * the board stream, so no cache is written.
  */
 export function resumeCardMutationOptions() {
   return {

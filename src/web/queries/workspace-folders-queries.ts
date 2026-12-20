@@ -50,7 +50,8 @@ export function browseDirectoryQueryOptions(path?: string) {
 /**
  * Read the registered workspace folders.
  *
- * @remarks Settings shows the registry as the server holds it each time it opens.
+ * @remarks Settings shows the registry as the server holds it each time it opens, so a cached read from
+ * an earlier visit never stands in for it.
  */
 export function useWorkspaceFoldersQuery(board: BoardKey) {
   return useQuery({
@@ -62,9 +63,9 @@ export function useWorkspaceFoldersQuery(board: BoardKey) {
 /**
  * Read the repos of a registered folder.
  *
- * @remarks Every pick is read fresh, because a repo can vanish from disk between two picks. The key is shared with the
- * workspaces module's discovery. `seeded` skips the read for a folder whose repos a just-finished add put in the
- * cache.
+ * @remarks Every pick is read fresh, because a repo can vanish from disk between two picks. The key is
+ * shared with the workspaces module's discovery, so both read one cache entry. `seeded` skips the read
+ * for a folder whose repos a just-finished add put in the cache.
  */
 export function useDiscoverFolderQuery(
   board: BoardKey,
@@ -81,7 +82,8 @@ export function useDiscoverFolderQuery(
 /**
  * List the child folders of a path for the folder browser.
  *
- * @remarks Every listing is read fresh, because a folder can change between two visits.
+ * @remarks Every listing is read fresh, because a folder can change between two visits and the browser
+ * must never show a stale tree. `path` left out lists the home folder.
  */
 export function useBrowseDirectoryQuery(
   path: string | undefined,

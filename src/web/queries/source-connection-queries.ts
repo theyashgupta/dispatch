@@ -29,7 +29,8 @@ export function sourceConnectionQueryOptions(source: string) {
 /**
  * Read one source's connection.
  *
- * @remarks A card shows the connection as the server reports it now.
+ * @remarks A card shows the connection as the server reports it now, so a cached read from an earlier
+ * visit never stands in for it.
  */
 export function useSourceConnectionQuery(source: string) {
   return useQuery({

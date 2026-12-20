@@ -9,6 +9,7 @@ import { http, httpError } from "@/lib/http";
  * Read the cached update status.
  *
  * @remarks The server serves its 24h-cached registry check, never a fresh network hit per page load.
+ * Throws on any non-2xx so the banner stays hidden on failure.
  */
 export async function getUpdateStatus(): Promise<UpdateStatus> {
   const result = await http<UpdateStatus>("/api/update");

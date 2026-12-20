@@ -2,9 +2,10 @@ import assert from "node:assert/strict";
 import type { Sandbox } from "./sandbox.js";
 
 /**
- * Create one To Do card per member title.
+ * Create one To Do card per member title, then start them as one user group.
  *
  * @remarks Pause, memory pause and session release act only on loop cards, so a scenario for these needs a group.
+ * @returns The group card id and the member ids in title order.
  */
 export async function startUserGroup(
   sb: Sandbox,

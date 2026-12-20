@@ -225,9 +225,10 @@ export function useDocumentVisible(): boolean {
 /**
  * Keep a chat owner's cached transcript current while the chat is on screen.
  *
- * @remarks A session with no live tmux has no stream, so each time its chat comes on screen the pages refetch once,
- * which picks up a tail written while the stream was closed. A review owner object must keep its identity across
- * renders, or the stream reopens.
+ * @remarks A live session streams only while the chat is shown, the first page is loaded and the document
+ * is visible, and reopening resumes from the cached rev. A session with no live tmux has no stream, so
+ * each time its chat comes on screen the pages refetch once, which picks up a tail written while the
+ * stream was closed. A review owner object must keep its identity across renders, or the stream reopens.
  */
 export function useTranscriptStream(
   owner: ChatOwner,

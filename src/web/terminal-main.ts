@@ -38,7 +38,9 @@ const dec = new TextDecoder();
 /**
  * Open a blank tab, null its opener, THEN navigate.
  *
- * @remarks `window.open(url, "_blank")` does not reliably null the opener across browsers. A `window.open` issued after the fetch would fall outside the transient user activation and be popup-blocked.
+ * @remarks `window.open(url, "_blank")` does not reliably null the opener across browsers, which would
+ * let the opened page reach back into this terminal via `window.opener`. A `window.open` issued after the
+ * fetch would fall outside the transient user activation and be popup-blocked.
  */
 function openDetached(target: string | Promise<string | null>): void {
   const win = window.open();
@@ -87,9 +89,10 @@ function activateLink(event: MouseEvent, uri: string): void {
 }
 
 /**
- * Cmd-click on a plain-text `.md` path.
+ * Cmd-click on a plain-text `.md` path, which xterm never links on its own.
  *
- * @remarks A relative path is resolved by the server against the session's workspace before the viewer opens.
+ * @remarks A relative path is resolved by the server against the session's workspace before the viewer
+ * opens.
  */
 function activateMarkdownPath(event: MouseEvent, text: string): void {
   if (!(event.metaKey || event.ctrlKey)) return;
@@ -109,7 +112,12 @@ function activateMarkdownPath(event: MouseEvent, text: string): void {
   );
 }
 
-/** A wide glyph such as Claude Code's `⏺` takes two cells but one string position. */
+/**
+ * Link provider for plain-text markdown paths in a buffer line.
+ *
+ * @remarks A wide glyph such as Claude Code's `⏺` takes two cells but one string position, which would
+ * shift every link range after it by one column.
+ */
 function markdownPathProvider(term: Terminal): ILinkProvider {
   return {
     provideLinks(y, callback) {
@@ -144,7 +152,9 @@ function markdownPathProvider(term: Terminal): ILinkProvider {
 /**
  * Derives the ttyd WebSocket URL from the page's own path.
  *
- * @remarks The same bundle is served unmodified under every card's dynamic `/sessions/:id/terminal/` prefix.
+ * @remarks The same bundle is served unmodified under every card's dynamic `/sessions/:id/terminal/`
+ * prefix. The client never learns `:id` from anywhere but `window.location`. Chooses `wss:` when the page
+ * is `https:` so the tunnel case keeps working.
  */
 function deriveWebSocketUrl(): string {
   const base = window.location.pathname.replace(/\/$/, "");
@@ -152,7 +162,12 @@ function deriveWebSocketUrl(): string {
   return `${scheme}://${window.location.host}${base}/ws`;
 }
 
-/** A single binary frame of bare UTF-8 JSON with NO opcode byte, sent before any other message. */
+/**
+ * Sends the raw ttyd wire-protocol handshake.
+ *
+ * @remarks A single binary frame of bare UTF-8 JSON with NO opcode byte, sent before any other message.
+ * Prefixing it with an opcode or delaying it past other setup desyncs ttyd's init parser.
+ */
 function sendHandshake(ws: WebSocket, term: Terminal): void {
   ws.send(
     enc.encode(
@@ -505,7 +520,13 @@ function attachWheelScroll(term: Terminal): void {
   });
 }
 
-/** `deltaMode: 1` (`DOM_DELTA_LINE`) deliberately bypasses xterm's internal `_wheelPartialScroll` pixel accumulator. */
+/**
+ * Dispatches one discrete wheel tick.
+ *
+ * @remarks `deltaMode: 1` (`DOM_DELTA_LINE`) deliberately bypasses xterm's internal `_wheelPartialScroll`
+ * pixel accumulator so each dispatch produces exactly one mouse report (or exactly one viewport row). The
+ * kinetic loop owns the sub-tick accumulation itself, never xterm.
+ */
 function emitTick(term: Terminal, dir: 1 | -1, x: number, y: number): void {
   term.element?.dispatchEvent(
     new WheelEvent("wheel", {
@@ -728,7 +749,14 @@ const ZOOM = {
 
 const ZOOM_KEY = "dsp.terminal.zoom";
 
-/** Without `allow-same-origin` on the iframe, `localStorage` access throws `SecurityError` rather than returning `null`. */
+/**
+ * Reads the persisted zoom level.
+ *
+ * @remarks A corrupted or hostile stored value can never escape the 60%-140% band. Clamping is preferred
+ * over resetting because it keeps the terminal at the closest sane size rather than silently discarding
+ * the user's persisted preference. Without `allow-same-origin` on the iframe, `localStorage` access
+ * throws `SecurityError` rather than returning `null`, which would take the whole terminal page down.
+ */
 function readZoom(): number {
   try {
     const raw = Number(localStorage.getItem(ZOOM_KEY));

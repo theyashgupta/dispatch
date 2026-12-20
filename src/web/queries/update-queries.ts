@@ -30,7 +30,8 @@ export function updateStatusQueryOptions() {
 /**
  * Read the update status.
  *
- * @remarks Settings checks again each time it opens.
+ * @remarks Settings checks again each time it opens, so a cached read from an earlier visit never stands
+ * in for the server's answer.
  */
 export function useUpdateStatusQuery(watchIdle = false) {
   return useQuery({

@@ -41,7 +41,8 @@ export function useUsageThresholds(): UsageThresholds {
 /**
  * Build the mutation options that save the usage thresholds.
  *
- * @remarks An accepted save writes the saved value into the cache, so every usage display recolours at once.
+ * @remarks An accepted save writes the saved value into the cache, so every usage display recolours at
+ * once. A refusal (400) resolves `{ ok: false }` with the server's message and leaves the cache alone.
  */
 export function saveUsageThresholdsMutationOptions(queryClient: QueryClient) {
   return {

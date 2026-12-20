@@ -185,7 +185,7 @@ interface Held {
 }
 
 /**
- * Stop the server and start a new one.
+ * Stop the server and start a new one on the same data folder and sample file.
  *
  * @remarks Only the server process stops, so the tmux sessions, their stopped processes and the paused marks stay.
  */
@@ -203,7 +203,10 @@ async function restart(held: Held): Promise<Sandbox> {
 /**
  * Drive swap through the sample file.
  *
- * @remarks The three user groups start 2 s apart so `createdAt` orders them. `held.userPaused` names the card that the caller must unpause, and `held.sb` the live sandbox, whatever the outcome.
+ * @remarks The three user groups start 2 s apart so `createdAt` orders them. The only inputs after the
+ * start are HTTP calls, writes to the sample file and server restarts, and no key is typed into a pane.
+ * `held.userPaused` names the card that the caller must unpause, and `held.sb` the live sandbox, whatever
+ * the outcome.
  */
 async function runScenario(held: Held): Promise<void> {
   let sb = held.sb;

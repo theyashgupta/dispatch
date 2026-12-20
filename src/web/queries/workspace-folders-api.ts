@@ -10,6 +10,7 @@ import { http, httpError } from "@/lib/http";
  * List the registered workspace folders.
  *
  * @remarks Read on modal open for the authoritative registry and the last-used folder to preselect.
+ * Throws on any non-2xx so the caller can surface a load failure.
  */
 export async function getWorkspaceFolders(board: BoardKey): Promise<{
   folders: string[];
@@ -27,8 +28,9 @@ export async function getWorkspaceFolders(board: BoardKey): Promise<{
 /**
  * Register and discover a workspace folder.
  *
- * @remarks The server owns all path normalization, validation and discovery, so the client only forwards the typed
- * path.
+ * @remarks The server owns all path normalization, validation and discovery, so the client only forwards
+ * the typed path. A 200 resolves `{ ok: true, repos }`, a 400 resolves `{ ok: false, error }` from the
+ * parsed body for the modal to show verbatim, and anything else throws.
  */
 export async function addWorkspaceFolder(
   board: BoardKey,
@@ -70,7 +72,8 @@ export async function browseDirectory(path?: string): Promise<DirListing> {
 /**
  * Drop a folder from the registry.
  *
- * @remarks The endpoint is idempotent, so a double remove is harmless. The SSE snapshot reconciles.
+ * @remarks The endpoint is idempotent, so a double remove is harmless. Throws on any non-2xx so the
+ * caller can log, and the SSE snapshot reconciles.
  */
 export async function removeWorkspaceFolder(
   board: BoardKey,

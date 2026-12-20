@@ -52,7 +52,8 @@ export function useMoveSessionAccountMutation() {
 /**
  * Move sessions onto accounts one at a time.
  *
- * @remarks Notes are keyed by session, so a result never lands on another card or session.
+ * @remarks Notes are keyed by session, so a result never lands on another card or session. A move started
+ * while another is in flight is dropped and leaves `pending` on the first one.
  */
 export function useSessionAccountMove() {
   const mutation = useMoveSessionAccountMutation();

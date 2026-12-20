@@ -19,9 +19,10 @@ export function chatCommandsQueryOptions(owner: ChatOwner) {
 }
 
 /**
- * The slash commands of a chat owner.
+ * The slash commands of a chat owner, or the built-in list while the read loads or fails.
  *
- * @remarks The fallback keeps the menu and the refusal working when the server list is not there.
+ * @remarks The fallback keeps the menu and the refusal working when the server list is not there, and a
+ * built-in command always has a server answer behind it.
  */
 export function useChatCommands(
   owner: ChatOwner,

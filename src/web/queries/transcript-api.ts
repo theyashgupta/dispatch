@@ -53,7 +53,9 @@ export function transcriptStreamUrl(
 /**
  * Send one message.
  *
- * @remarks `status` is 0 when the request never got an answer. The body has no `attachments` key when none are sent.
+ * @remarks A refusal resolves as typed data with the server's `error` code, `reason` and any `message`.
+ * `status` is 0 when the request never got an answer. The body has no `attachments` key when none are
+ * sent.
  */
 export async function postSessionInput(
   owner: ChatOwner,

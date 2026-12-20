@@ -139,7 +139,7 @@ export async function waitFor<T>(
 }
 
 /**
- * Throw unless `port` is inside this unit's range.
+ * Throw unless `port` is inside this unit's range and not one of the reserved service ports.
  *
  * @remarks Every harness shares this rule, so no scenario can reach a port that a live service owns.
  */
@@ -207,7 +207,9 @@ function processAlive(pid: number): boolean {
 /**
  * Claim the first port in 48931..48939 that is free and not locked by a live test process.
  *
- * @remarks Two spec files run in parallel, so a free port alone is not enough. A release removes only a lock that still holds this pid.
+ * @remarks Two spec files run in parallel, so a free port alone is not enough. Each claim writes a lock
+ * file with the owner pid, and a lock of a dead pid is taken over. A release runs once and removes only a
+ * lock that still holds this pid.
  */
 async function claimPort(): Promise<{ port: number; release: () => void }> {
   fs.mkdirSync(PORT_LOCKS, { recursive: true });
@@ -265,7 +267,7 @@ function runTmux(label: string, args: string[]): string {
 }
 
 /**
- * Throw unless `claude` resolves to the fake launcher.
+ * Throw unless `claude` resolves to the fake launcher with the exact environment the server will get.
  *
  * @remarks Runs before the server starts, so a PATH mistake can never launch the real CLI.
  */
@@ -327,9 +329,12 @@ function waitForExit(child: ChildProcess, ms: number): Promise<boolean> {
 }
 
 /**
- * Start the built server on a sandbox folder.
+ * Start the built server on a sandbox folder with the fake `claude` and the fake `gh` first on its PATH.
  *
- * @remarks By default an older root of the same name is removed after its own tmux server is stopped. `HOME` points into the root so the fake transcripts, the trust file and the hook files never touch the real home folder.
+ * @remarks By default the root is made from nothing under `SANDBOX_ROOT`, and an older root of the same
+ * name is removed after its own tmux server is stopped. `reuseDir` keeps the root and its `dispatch-dir`
+ * and changes only the port in `config.json`. `HOME` points into the root so the fake transcripts, the
+ * trust file and the hook files never touch the real home folder.
  */
 export async function startSandbox(opts: SandboxOptions): Promise<Sandbox> {
   if (!/^[a-z0-9][a-z0-9-]*$/.test(opts.name)) {

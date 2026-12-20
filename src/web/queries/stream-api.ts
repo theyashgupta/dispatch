@@ -26,7 +26,7 @@ export async function getStreamStatus(owner: ChatOwner): Promise<StreamStatus> {
 }
 
 /**
- * Send one stream request to the server.
+ * Send one stream request to the server and resolve a refusal as typed data.
  *
  * @remarks `status` is 0 when the request never got an answer.
  */

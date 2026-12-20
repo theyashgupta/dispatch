@@ -32,7 +32,8 @@ export function clearNeedsConfirm(
 /**
  * The "Clear context" action of one chat owner.
  *
- * @remarks The action is disabled with the composer reason whenever the composer takes no input, which covers an open
+ * @remarks A running turn asks one confirmation first, because the clear waits behind that turn. The
+ * action is disabled with the composer reason whenever the composer takes no input, which covers an open
  * request.
  */
 export function useClearContext({
