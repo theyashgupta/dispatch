@@ -43,7 +43,7 @@ export function fakeChatTable(): Pick<
 /**
  * Build a `BoardRepository` for a unit test.
  *
- * @remarks Symbol keys and `then` read as undefined, so inspecting or awaiting the fake does not throw.
+ * @remarks Every repository member is a method, so an unfaked member reads as a function that throws `fakeBoardRepository: <name> is not faked` when called. Symbol keys and `then` read as undefined, so inspecting or awaiting the fake does not throw.
  */
 export function fakeBoardRepository(
   overrides: Partial<BoardRepository>,

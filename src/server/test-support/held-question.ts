@@ -12,7 +12,7 @@ interface HeldQuestion {
 /**
  * Post one question and resolve once it is held.
  *
- * @remarks The server modules load on the first call, so a test can isolate its environment before. `end` drops the token of the post. It also runs after the test, so a failed test leaves no open connection.
+ * @remarks The server modules load on the first call, so a test can isolate its environment before. `end` drops the token of the post, which ends the hold as a stopped session does. It also runs after the test, so a failed test leaves no open connection.
  */
 export async function holdTestQuestion(
   t: TestContext,

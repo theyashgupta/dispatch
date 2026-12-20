@@ -34,7 +34,13 @@ function lineKind(line: string): DiffLineKind | null {
   }
 }
 
-/** A hunk with both starts at 0 was built from the tool input, where the file line numbers are unknown. */
+/**
+ * The rows of one hunk for the unified view, with old and new line numbers.
+ *
+ * @remarks
+ * A hunk with both starts at 0 was built from the tool input, where the file line numbers are
+ * unknown, so its rows carry no numbers.
+ */
 export function unifiedRows(hunk: DiffHunk): UnifiedRow[] {
   const numbered = hunk.oldStart > 0 || hunk.newStart > 0;
   let oldNo = hunk.oldStart;

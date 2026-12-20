@@ -57,7 +57,7 @@ export const KEYLESS_REASONS: Partial<Record<SupervisorState, string>> = {
 /**
  * Whether the chat composer can send.
  *
- * @remarks No live session first, because a finished card can still carry its last supervisor state. A stream card is refused only by an open request, and counts `permission_prompt` or `needs_input` as one until the first status poll, because the card update lands before the poll.
+ * @remarks The order mirrors the server's input route: no live session first, because a finished card can still carry its last supervisor state, then the pause, then the keyless states. A stream card is refused only by an open request, and counts `permission_prompt` or `needs_input` as one until the first status poll, because the card update lands before the poll. `question` is the open question of a terminal card.
  */
 export function composerState(
   card: Pick<

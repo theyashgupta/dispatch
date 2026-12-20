@@ -38,7 +38,12 @@ export const LOOP_PROGRESS = {
   readAt: "2026-10-06T00:00:00.000Z",
 } satisfies LoopProgress;
 
-/** A stale frame from an earlier fake reads as a ready prompt and keys typed before the new fake draws are lost. */
+/**
+ * Type the shim-wrapped fake claude launch line into a shell pane.
+ *
+ * @remarks Clears the screen first, because a stale frame from an earlier fake reads as a ready
+ * prompt and keys typed before the new fake draws are lost.
+ */
 async function launchFakeClaude(target: string, bin: string): Promise<void> {
   await sendLiteral(target, `clear; ${shellQuote(wrapWithPtyShim([bin]))}`);
   await sendKeys(target, ["Enter"]);

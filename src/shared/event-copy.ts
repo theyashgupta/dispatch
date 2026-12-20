@@ -26,7 +26,7 @@ function moveClause(
 /**
  * Fallback for an `ActivityEvent.type` string that matches no `EventType` member.
  *
- * @remarks A historical row such as `plan_ready` can still sit in board.db's untyped TEXT column.
+ * @remarks A historical row such as `plan_ready` can still sit in board.db's untyped TEXT column. The `never` parameter keeps the exhaustiveness check: a new `EventType` member fails to assign here, so only stale on-disk strings reach this.
  */
 function describeUnknownEvent(type: never): string {
   void type;

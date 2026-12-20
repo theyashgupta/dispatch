@@ -32,13 +32,22 @@ const DECISION_LABEL: Record<UserDecision, string> = {
 const CLI_STOCK_REJECTION =
   "The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file). STOP what you are doing and wait for the user to tell you how to proceed.";
 
-/** The stock sentence is matched whole, so a real note that quotes part of it still shows. */
+/**
+ * The text as a user's note, or null when it is empty after trimming or is the CLI stock rejection.
+ *
+ * @remarks The stock sentence is matched whole, so a real note that quotes part of it still shows.
+ */
 function nonEmpty(text: string | undefined): string | null {
   const trimmed = text?.trim() ?? "";
   return trimmed === "" || trimmed === CLI_STOCK_REJECTION ? null : trimmed;
 }
 
-/** Each question is found by its own known text, so an answer that holds commas or quotes still reads whole up to the closing quote before the next question or the end. */
+/**
+ * The picked answer of each question, read from an AskUserQuestion result.
+ *
+ * @remarks Each question is found by its own known text, so an answer that holds commas or quotes still
+ * reads whole up to the closing quote before the next question or the end. A question not found is left out.
+ */
 export function parseQuestionAnswers(
   text: string,
   questions: readonly QuestionItem[],

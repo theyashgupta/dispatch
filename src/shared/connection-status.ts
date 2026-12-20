@@ -155,7 +155,7 @@ export const CALENDAR_ERROR_COPY: Record<CalendarErrorCode, string> = {
 /**
  * The message for a Calendar permission.
  *
- * @remarks `denied` is the permission name, `calendar-denied` is its error code.
+ * @remarks `denied` is the permission name, `calendar-denied` is its error code. Every other permission shares its code.
  */
 export function calendarPermissionCopy(
   permission: CalendarPermission,
@@ -179,7 +179,7 @@ const CALENDAR_BLOCKING_PERMISSIONS: ReadonlySet<CalendarPermission> = new Set([
 /**
  * Map the Calendar status to the status its connection card shows.
  *
- * @remarks A refused Connect or Load outranks the saved state, so the card shows why the click failed instead of a stale Not connected.
+ * @remarks A refused Connect or Load outranks the saved state, so the card shows why the click failed instead of a stale Not connected. In macOS mode an enabled card shows the permission copy only for not-asked, denied, restricted and write-only. Any other permission falls through to `lastError` and Connected.
  */
 export function calendarCardStatus(
   status: CalendarStatus | null,

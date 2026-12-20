@@ -23,7 +23,7 @@ const EFFORT_LABELS: Record<SessionEffort, string> = {
 /**
  * The effort levels the menu offers for the session's model.
  *
- * @remarks Levels the CLI does not accept are dropped because the route refuses them.
+ * @remarks A model missing from the options, or no model, offers every level the CLI accepts. Levels the CLI does not accept are dropped because the route refuses them.
  */
 export function modelEfforts(
   state: Pick<SessionModelState, "model" | "options">,
@@ -52,7 +52,7 @@ export function modelDisabledReason(input: {
 /**
  * The model lock reason to show as a note under the chat input.
  *
- * @remarks The input is usable under an open request only while a question is open, and then the request reason contradicts the input placeholder.
+ * @remarks The input is usable under an open request only while a question is open, and then the request reason contradicts the input placeholder. The control keeps the reason in its title.
  */
 export function modelLockNote(reason: string | null): string | null {
   return reason === REQUEST_OPEN_REASON ? null : reason;

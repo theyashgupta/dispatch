@@ -14,11 +14,7 @@ export const LIMIT_PANE =
 export const NO_STOP_LIMIT_PANE =
   "What do you want to do?\n\n ❯ 1. Switch to usage credits\n   2. Upgrade your plan\n";
 
-/**
- * State files in the returned `state` directory steer the fakes.
- *
- * @remarks Each key send (not a literal one) moves the first `next.<name>.<n>` file to `pane.<name>`, so a test scripts how a pane answers its keys.
- */
+/** State files in the returned `state` directory steer the fakes. See docs/adr/fake-tmux-state.md. */
 export function installFakeTmux(env: Pick<IsolatedEnv, "root" | "binDir">): {
   state: string;
   reset: (files?: Record<string, string>) => void;

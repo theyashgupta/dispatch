@@ -42,7 +42,7 @@ export interface ComposerAccount {
 /**
  * Build what the composer account control shows for one session.
  *
- * @remarks The control hides with one account or less, except when the session's account was removed. The plain Default id resolves to the list's default account, because the server can list that account under its own id.
+ * @remarks The control hides with one account or less, except when the session's account was removed: then the one account left is the way out. A session with no account id runs on the home login, so it reads as Default. The plain Default id resolves to the list's default account, because the server can list that account under its own id.
  */
 export function composerAccountView(input: {
   accounts: readonly ClaudeAccountSummary[] | undefined;
@@ -111,7 +111,7 @@ export function pickAfterSend(
 /**
  * Give the note for the answer to an account change.
  *
- * @remarks A queued change gives no note, because the card's pending account gives the line and clears it when the move runs.
+ * @remarks A refusal shows the message the request glue gave it, so the copy has one source. A queued change gives no note, because the card's pending account gives the line and clears it when the move runs. A move in chat view stops the process, so its copy names the next message.
  */
 export function accountResultNote(
   result: MoveSessionAccountResult,
@@ -142,7 +142,7 @@ export function accountResultNote(
 /**
  * Give the note of the last account pick while it still fits what the control shows.
  *
- * @remarks A success fits on the picked one, and on the old one only until the control has shown the picked one, so a switch back does not bring an old note back.
+ * @remarks A refusal fits on the account the session had at the pick and on the picked one. A success fits on the picked one, and on the old one only until the control has shown the picked one, so a switch back does not bring an old note back. On any other account a later switch moved the session, so the note would name the wrong account.
  */
 export function shownAccountNote(
   pick: AccountPickNote | null,

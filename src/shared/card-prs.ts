@@ -8,9 +8,9 @@ const STATE_RANK: Record<"open" | "draft" | "merged" | "closed", number> = {
 };
 
 /**
- * Sort rank for one PR.
+ * Sort rank for one PR, falling back to `closed` for a state outside the union.
  *
- * @remarks `board.db` holds rows written before `gh.ts` validated the token, and an undefined rank makes every comparison `NaN`.
+ * @remarks `board.db` holds rows written before `gh.ts` validated the token, and an undefined rank makes every comparison `NaN`, which leaves the whole ordering implementation-defined.
  */
 function rankOf(pr: PrInfo): number {
   if (pr.isDraft) return STATE_RANK.draft;
@@ -20,7 +20,7 @@ function rankOf(pr: PrInfo): number {
 /**
  * Derives a card's full, deduped PR list from data already on the wire.
  *
- * @remarks `card.prs` only mirrors the active session, while sibling sessions' PRs already ride `sessionSummaries[].prs`.
+ * @remarks `card.prs` only mirrors the active session, while sibling sessions' PRs already ride `sessionSummaries[].prs`. Unioning them client-side avoids a server aggregate or a second fetch path that would re-probe `gh` for data the board already has.
  */
 export function cardPrs(card: Card): PrInfo[] {
   const seen = new Set<string>();

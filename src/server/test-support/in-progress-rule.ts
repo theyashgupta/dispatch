@@ -112,7 +112,7 @@ export function endedPane(text: string): string {
 }
 
 /**
- * Run the watchdog two ticks.
+ * Run the watchdog two ticks, 20 s apart, over one session with fake reads built from `view`.
  *
  * @remarks Two ticks are the streak the watchdog needs before it reports a verdict.
  */

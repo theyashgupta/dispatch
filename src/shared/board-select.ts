@@ -21,7 +21,7 @@ function activeBoard(
 /**
  * Resolve the `board` search parameter to the board the app shows.
  *
- * @remarks While the board list is still loading, a parameter that is a valid board key is trusted as given, so a deep link does not wait for the list.
+ * @remarks While the board list is still loading, a parameter that is a valid board key is trusted as given, so a deep link does not wait for the list. Once the list is known, an unknown or archived key falls back to `LOCAL` and names the rejected key for the toast.
  */
 export function selectBoard(
   param: unknown,

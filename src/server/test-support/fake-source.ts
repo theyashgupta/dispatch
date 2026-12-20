@@ -23,7 +23,7 @@ export interface FakeSourceOptions {
 }
 
 /**
- * A TicketSource test double.
+ * A TicketSource test double with a swappable fetch and no network.
  *
  * @remarks `listOptions` and `countMatches` return empty results so a fake can stand in wherever the registry hands a source to a route.
  */

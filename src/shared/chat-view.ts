@@ -83,7 +83,11 @@ export function workingSince(events: readonly ChatEvent[]): string | null {
   return null;
 }
 
-/** The line clamp counts a blank line as a line, so without this the fold can end on one and leave the ellipsis alone. */
+/**
+ * The text a folded user message shows: blank and whitespace only lines removed.
+ *
+ * @remarks The line clamp counts a blank line as a line, so without this the fold can end on one and leave the ellipsis alone.
+ */
 export function foldedUserText(text: string): string {
   return text
     .trimEnd()

@@ -175,7 +175,7 @@ async function tryLateStarts(): Promise<void> {
 }
 
 /**
- * Act as the server for the shutdown test.
+ * Act as the server for the shutdown test: start one child of each owner, then exit on SIGTERM through the server's own child stop.
  *
  * @remarks The stand-in writes `<owner>.pid` for each owner and "ready" to stdout, and on SIGTERM writes the stop time to `stop-ms` before it tries the late starts.
  */

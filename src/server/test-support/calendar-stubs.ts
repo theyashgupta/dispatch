@@ -93,7 +93,7 @@ export interface CalendarStubs {
 /**
  * Install the `open` and `osascript` stubs.
  *
- * @remarks The osascript stub tells a script apart by the `SCRIPT_MARKER` line the adapter puts at the top of each script, never by script text.
+ * @remarks The osascript stub tells a script apart by the `SCRIPT_MARKER` line the adapter puts at the top of each script, never by script text. The fake helper app holds an executable at `Contents/MacOS/DispatchCalendar`, the file `helperPath` checks.
  */
 export function installCalendarStubs(env: IsolatedEnv): CalendarStubs {
   const stubDir = path.join(env.root, "calendar-stubs");

@@ -330,7 +330,7 @@ done
 /**
  * Install a fake `claude` REPL on the isolated PATH.
  *
- * @remarks With `stateDir` it shows the limit surface that `limit-mode` names (`a`, `b`, `b-credits-first`, `b-nostop`).
+ * @remarks It prints the READY footer, exits on SIGINT like the real one, and refuses a `missing-*` id with Claude's own "No conversation found" message. With `stateDir` it shows `esc to interrupt` while `busy` exists or the limit surface that `limit-mode` names (`a`, `b`, `b-credits-first`, `b-nostop`).
  */
 export function writeFakeRepl(
   env: Pick<IsolatedEnv, "binDir">,

@@ -86,7 +86,11 @@ export function parseCommand(
   return { name: match[1] ?? "", args: (match[2] ?? "").trim() };
 }
 
-/** The CLI sends an unknown command to the model as plain text. */
+/**
+ * A slash name that is not in `items` is refused.
+ *
+ * @remarks The CLI sends an unknown command to the model as plain text and a terminal-only command does nothing in chat.
+ */
 export function resolveCommand(
   text: string,
   items: readonly CommandItem[],

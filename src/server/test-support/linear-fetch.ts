@@ -12,7 +12,7 @@ const realFetch = globalThis.fetch;
 /**
  * Replace global fetch with a canned Linear response.
  *
- * @remarks Pair with {@link restoreFetch} in `afterEach`.
+ * @remarks Pair with {@link restoreFetch} in `afterEach`. No request ever leaves the process.
  */
 export function stubLinearFetch(status: number, body: unknown): SentGraphQL[] {
   const sent: SentGraphQL[] = [];
@@ -46,7 +46,7 @@ export function testLinearSource(): LinearSource {
 }
 
 /**
- * Serve queued Linear responses in order.
+ * Serve queued Linear responses in order, passing requests to `passthrough` URLs to the real fetch.
  *
  * @remarks Route tests run their own loopback server, so only non-loopback calls are stubbed.
  */

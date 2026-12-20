@@ -3,9 +3,9 @@ export interface LatestLoader {
 }
 
 /**
- * Runs one load at a time.
+ * Runs one load at a time and folds every request made meanwhile into a single follow-up load.
  *
- * @remarks A queued fresh request stays fresh, so a Refresh click during a slow scan still clears the server caches.
+ * @remarks A request that arrives mid-load is queued, and a queued fresh request stays fresh, so a Refresh click during a slow scan still clears the server caches.
  */
 export function createLatestLoader<T>(
   fetch: (fresh: boolean) => Promise<T>,

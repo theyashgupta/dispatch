@@ -3,7 +3,7 @@ import type { Card } from "./types.js";
 /**
  * Whether a card is a ticket waiting in the Inbox.
  *
- * @remarks A member is excluded because `/move` 409s it via `groupedMemberError`.
+ * @remarks Exported so the strip badge, the To Do empty state and the Inbox list cannot drift onto two definitions of the same number. A member is excluded because `/move` 409s it via `groupedMemberError`.
  */
 export function isInboxWaiting(card: Card): boolean {
   return (

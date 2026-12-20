@@ -244,7 +244,7 @@ function flowItems(
 }
 
 /**
- * The events without the turns that end in "No response requested."
+ * The events without the turns that end in "No response requested.", the reply to a background task notice.
  *
  * @remarks The thinking and empty assistant text right before that reply belong only to it, so they hide too.
  */

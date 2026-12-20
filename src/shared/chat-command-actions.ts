@@ -10,7 +10,7 @@ const EFFORT_HINT = "Name a level, for example /effort high";
 /**
  * What a `/model` or `/effort` draft does.
  *
- * @remarks The picks go through the same mutation as the model menu, so the command and the menu cannot disagree on what is allowed.
+ * @remarks The picks go through the same mutation as the model menu, so the command and the menu cannot disagree on what is allowed. Nothing is sent to the session as text.
  */
 export function clientCommandAction(
   name: string,
