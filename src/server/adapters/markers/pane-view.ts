@@ -34,10 +34,11 @@ export function isRecapOverlay(pane: string): boolean {
 /**
  * Strip the volatile regions from a pane so the flip-back baseline is stable.
  *
- * @remarks The scan is bottom-up, so a markdown horizontal rule higher up in the transcript is
- * shadowed by the footer border. Making the corner optional and requiring a run of
- * box-drawing dashes matches both the cornered and the plain form. A fixed line count would leak
- * volatile rows into the "stable" body (false flip-backs) or drop real transcript tail.
+ * @remarks Cut the footer from the REPL input box's top border down and filter out any spinner/timer line
+ * (this also catches the completed `✻ Worked for Ns` timer). Making the corner optional and requiring a run of
+ * box-drawing dashes matches both the cornered and the plain form in the bottom-up scan.
+ * A fixed line count would leak volatile rows into the "stable" body (false flip-backs)
+ * or drop real transcript tail.
  */
 export function stripVolatile(pane: string): string {
   const lines = pane.split("\n");

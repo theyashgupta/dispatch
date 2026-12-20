@@ -35,12 +35,12 @@ export function editorPath(editor: "code" | "cursor"): string | null {
 }
 
 /**
- * Open `workspacePath` in `editor`. The boot-resolved path can go stale after boot.
+ * Open `workspacePath` in `editor`. Throws if the editor is unavailable.
  *
  * @remarks `workspacePath` is a SINGLE argv element, never interpolated, never a shell string.
- * `code`/`cursor` hand off to the GUI and exit fast, so do NOT hand-spawn a detached process. On
- * a failed spawn we re-resolve the binary ONCE, refresh the module cache (so editorPath() and
- * future requests see reality) and retry a single time with the fresh path.
+ * `code`/`cursor` hand off to the GUI and exit fast, so do NOT hand-spawn a detached process.
+ * The boot-resolved path can go stale after boot, so on a failed spawn we re-resolve the
+ * binary ONCE, refresh the module cache and retry a single time with the fresh path.
  */
 export async function launchEditor(
   editor: "code" | "cursor",

@@ -43,9 +43,11 @@ function xmlEscape(value: string): string {
 }
 
 /**
- * `&amp;` decodes LAST.
+ * Decode the same five XML entities {@link xmlEscape} applies, in the mirror order.
  *
- * @remarks Decoding it first would turn an original literal `&lt;` into `<`.
+ * @remarks `&amp;` decodes LAST. Decoding it first would turn an original literal `&lt;` (already
+ * escaped once to `&amp;lt;`) back into `&lt;` and then, on the next pass, into `<`, corrupting
+ * text that was never meant to become a tag.
  */
 function decodeXmlEntities(value: string): string {
   return value

@@ -19,7 +19,11 @@ export const playbooksKeys = {
   list: ["playbooks", "list"] as const,
 };
 
-/** A cached list would show rows that a write made elsewhere already removed. */
+/**
+ * Read the playbooks fresh on every page open, and drop it once the page closes.
+ *
+ * @remarks A cached list would show rows that a write made elsewhere already removed.
+ */
 export function playbooksQueryOptions() {
   return queryOptions({
     queryKey: playbooksKeys.list,

@@ -68,6 +68,9 @@ export function httpForward(req: Request, res: Response, port: number): void {
  * WS-upgrade forward. See docs/adr/terminal-forwarding.md.
  *
  * @remarks T-72-03: write the raw headers and the buffered head bytes first, in that order.
+ * `UPSTREAM_TIMEOUT_MS` bounds only the wait for the FIRST byte back from ttyd and is cleared
+ * on the first `data` event so an established, merely-idle interactive session is never killed
+ * for silence. Client disconnect (`close`) is wired to abort the upstream leg immediately.
  */
 export function upgradeForward(
   req: IncomingMessage,

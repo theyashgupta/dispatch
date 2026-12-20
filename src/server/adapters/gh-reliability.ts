@@ -62,7 +62,10 @@ interface GhRateLimitBody {
 /**
  * Call `gh api rate_limit` once. See docs/adr/pr-probes.md.
  *
- * @remarks T-98-03: cap the pause by `MAX_PAUSE_MS`, whatever `reset` reports.
+ * @remarks Never throws and never sets a pause on a parse failure, a non-finite `remaining`, or a thrown
+ * call because a misbehaving `gh` must not be able to wedge PR probing (T-98-03).
+ * Cap the pause by `MAX_PAUSE_MS`, whatever `reset` reports.
+ * The response body and any stderr are never logged (T-98-01).
  */
 async function tripBreakerIfRateLimited(): Promise<void> {
   if (Date.now() < pausedUntil) return;

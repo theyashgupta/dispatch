@@ -399,7 +399,9 @@ function checkAttentionSingleSource() {
 /**
  * Parse one `src/` file with the TypeScript compiler's own parser.
  *
- * @remarks A mutation has too many surface forms for a line scan to enumerate.
+ * @remarks The chokepoint leg parses rather than pattern-matches.
+ * A mutation has too many surface forms for a line scan to enumerate.
+ * `Object.assign` is the very idiom `setActiveSession` uses internally.
  */
 function parseSource(file, content) {
   return ts.createSourceFile(

@@ -23,7 +23,11 @@ export const vaultKeys = {
   previous: (name: string) => ["vault", "previous", name] as const,
 };
 
-/** A cached list would show rows that a write made elsewhere already removed. */
+/**
+ * Read the vault keys fresh on every page open, and drop it once the page closes.
+ *
+ * @remarks A cached list would show rows that a write made elsewhere already removed.
+ */
 export function vaultKeysQueryOptions() {
   return queryOptions({
     queryKey: vaultKeys.list,
@@ -64,7 +68,11 @@ export function useVaultPreviousQuery(name: string, enabled: boolean) {
   return useQuery({ ...vaultPreviousQueryOptions(name), enabled });
 }
 
-/** Hiding the value only disables its query while the row stays mounted, so `gcTime: 0` never fires. */
+/**
+ * Return a function that drops a key's previous value from the cache.
+ *
+ * @remarks Hiding the value only disables its query while the row stays mounted, so `gcTime: 0` never fires.
+ */
 export function useForgetVaultPrevious() {
   const queryClient = useQueryClient();
   return (name: string) =>

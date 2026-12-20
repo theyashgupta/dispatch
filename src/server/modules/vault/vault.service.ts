@@ -136,7 +136,13 @@ const readPreviousLines = () => readSealedLines(VAULT_PREVIOUS_PATH);
 const isLineFor = (name: string) => (line: string) =>
   line.startsWith(`${name}=`);
 
-/** An unquoted value containing a space, `$`, backtick or quote would be either unsourceable or a command injection. */
+/**
+ * Wrap `value` as a POSIX single-quoted shell literal.
+ *
+ * @remarks An unquoted value containing a space, `$`, backtick or quote would be either unsourceable
+ * or a command injection. An embedded single quote is escaped by closing the quote, emitting
+ * an escaped quote, then reopening it (`'\''`).
+ */
 function quoteEnvValue(value: string): string {
   return `'${value.replace(/'/g, "'\\''")}'`;
 }

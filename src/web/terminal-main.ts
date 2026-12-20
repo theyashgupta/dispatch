@@ -39,8 +39,9 @@ const dec = new TextDecoder();
  * Open a blank tab, null its opener, THEN navigate.
  *
  * @remarks `window.open(url, "_blank")` does not reliably null the opener across browsers, which would
- * let the opened page reach back into this terminal via `window.opener`. A `window.open` issued after the
- * fetch would fall outside the transient user activation and be popup-blocked.
+ * let the opened page reach back into this terminal via `window.opener`. Accepts a pending target
+ * so a caller can open the tab synchronously inside the click gesture and fill it in after a fetch.
+ * A `window.open` issued after the fetch would fall outside the transient user activation and be popup-blocked.
  */
 function openDetached(target: string | Promise<string | null>): void {
   const win = window.open();
@@ -115,7 +116,8 @@ function activateMarkdownPath(event: MouseEvent, text: string): void {
 /**
  * Link provider for plain-text markdown paths in a buffer line.
  *
- * @remarks A wide glyph such as Claude Code's `⏺` takes two cells but one string position, which would
+ * @remarks Columns are mapped cell by cell rather than from the translated string's index.
+ * A wide glyph such as Claude Code's `⏺` takes two cells but one string position, which would
  * shift every link range after it by one column.
  */
 function markdownPathProvider(term: Terminal): ILinkProvider {
@@ -750,9 +752,10 @@ const ZOOM = {
 const ZOOM_KEY = "dsp.terminal.zoom";
 
 /**
- * Reads the persisted zoom level.
+ * Reads the persisted zoom level. A missing, non-numeric, non-finite, or non-positive value falls back to `1`.
  *
- * @remarks A corrupted or hostile stored value can never escape the 60%-140% band. Clamping is preferred
+ * @remarks Any other value is clamped by snapping to the nearest `ZOOM.steps` entry, so a corrupted
+ * or hostile stored value can never escape the 60%-140% band. Clamping is preferred
  * over resetting because it keeps the terminal at the closest sane size rather than silently discarding
  * the user's persisted preference. Without `allow-same-origin` on the iframe, `localStorage` access
  * throws `SecurityError` rather than returning `null`, which would take the whole terminal page down.
@@ -919,9 +922,11 @@ function attachZoomControl(term: Terminal, fit: FitAddon): void {
 const COPY_ON_SELECT_SETTLE_MS = 150;
 
 /**
- * Copies the native selection to the clipboard once it settles.
+ * Copies the native selection to the clipboard once it settles, long enough to fold one drag's stream of changes into a single clipboard write.
  *
- * @remarks Quiet time after the last selection change before its text is copied, long enough to fold one drag's stream of changes into a single clipboard write. Dispatch pins the mouse to xterm.js, which also puts Claude Code's own drag-to-copy out of reach. The Clipboard API exists only in a secure context (localhost or https), so a plain-http LAN viewer keeps Cmd+C.
+ * @remarks Dispatch pins the mouse to xterm.js, which also puts Claude Code's own drag-to-copy out of reach.
+ * A plain click clears the selection and is skipped, so it never clobbers the clipboard.
+ * The Clipboard API exists only in a secure context (localhost or https), so a plain-http LAN viewer keeps Cmd+C.
  */
 function attachCopyOnSelect(term: Terminal): void {
   let timer: ReturnType<typeof setTimeout> | undefined;
