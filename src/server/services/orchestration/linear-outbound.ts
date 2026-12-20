@@ -43,7 +43,8 @@ let workflowFailedAt: number | undefined;
 /**
  * Run one Linear write for a card.
  *
- * @remarks `write` returns undefined when the source lacks the method, which answers 409.
+ * @remarks `write` returns undefined when the source lacks the method, which answers 409. A
+ * failure stores the fixed copy as `linearError` and a success clears it and polls.
  */
 async function writeLinear(
   cardId: string,
@@ -220,10 +221,10 @@ export async function setLinearState(
 }
 
 /**
- * Check a chosen Linear state against the card's team.
+ * Check a chosen Linear state against the card's team, then push it in order with the card's pushes.
  *
  * @remarks Every refusal happens before the per-card chain, so a refused request never sends a
- * write.
+ * write. A workflow read failure is recorded like any failed push so the card shows the notice.
  */
 export async function moveLinearState(
   cardId: string,
@@ -297,8 +298,9 @@ function chainPush<T>(
 /**
  * Resolve the target state for one card and send it.
  *
- * @remarks A missing target, or one equal to the card's current or pending state, sends nothing and
- * records nothing.
+ * @remarks A missing target, or one equal to the card's current or pending state, sends nothing
+ * and records nothing. Any Linear failure becomes the card notice, and the result carries its
+ * copy.
  */
 async function pushState(
   cardId: string,

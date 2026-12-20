@@ -26,7 +26,8 @@ const INELIGIBLE = "some selected cards are no longer eligible to be grouped";
 /**
  * The reason a card cannot join a new group, or null when it can.
  *
- * @remarks The client selection is a snapshot, so every member is re-checked against the live store.
+ * @remarks The client selection is a snapshot, so every member is re-checked against the live
+ * store. The caller collects every offending id, not only the first.
  */
 function memberIneligibleReason(
   card: Card | undefined,

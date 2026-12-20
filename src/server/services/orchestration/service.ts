@@ -58,9 +58,9 @@ function decodeXmlEntities(value: string): string {
 
 /**
  * Extract the ordered `ProgramArguments` string values from a rendered plist.
- *
  * @remarks This file's plist schema is generated exclusively by {@link buildPlist}, so a narrow
- * scan of its own known shape is enough.
+ * scan of its own known shape is enough. Returns an empty array when the key or its `<array>`
+ * block is missing, which {@link healServicePlist} treats as unconditionally stale.
  */
 function extractProgramArguments(xml: string): string[] {
   const keyIndex = xml.indexOf("<key>ProgramArguments</key>");
@@ -80,8 +80,8 @@ function extractProgramArguments(xml: string): string[] {
 
 /**
  * Extract the `EnvironmentVariables.PATH` value from a rendered plist, undefined when absent.
- *
- * @remarks `PATH` is its only `EnvironmentVariables` key.
+ * @remarks {@link buildPlist} is the only writer of this file, and `PATH` is its only
+ * `EnvironmentVariables` key.
  */
 function extractEnvironmentPath(xml: string): string | undefined {
   const match = /<key>PATH<\/key>\s*<string>([\s\S]*?)<\/string>/.exec(xml);
@@ -271,7 +271,7 @@ function readConfiguredPort(): number | null {
 }
 
 /**
- * Probe whether something is already listening on loopback:`port`.
+ * Probe whether something is already listening on loopback:`port`, so `installService` can warn (never block) about a conflict.
  *
  * @remarks A short timeout keeps this from ever hanging the install command.
  */
@@ -345,7 +345,7 @@ export async function installService(opts: {
   return 0;
 }
 
-/** Reporting "not installed" or "not loaded" is a successful answer. */
+/** Diagnostic status, always exit 0. Reporting "not installed" or "not loaded" is a successful answer. */
 export async function serviceStatus(): Promise<number> {
   const installed = existsSync(SERVICE_PLIST_PATH);
   process.stdout.write(
@@ -394,7 +394,8 @@ export async function restartService(): Promise<number> {
 /**
  * Unload and remove the plist, keeping the logs.
  *
- * @remarks They are diagnostic history.
+ * @remarks They are diagnostic history. A not-loaded agent and an already-absent plist both count
+ * as success, so re-running uninstall never errors.
  */
 export async function uninstallService(): Promise<number> {
   const uid = process.getuid?.();

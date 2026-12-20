@@ -96,9 +96,12 @@ function liveSession(cardId: string, sessionId: string) {
 }
 
 /**
- * Exit Claude in one finished session and mark it `released`.
+ * Exit Claude in one finished session and mark it `released`, or only stop a stream child, or answer false.
  *
- * @remarks A legacy session has no shell under Claude, so it is skipped. The state is written before `/exit` so `send_prompt` refuses in the exit window.
+ * @remarks The tmux session, the pane text, the column and the DONE marker stay. A legacy session
+ * has no shell under Claude, so it is skipped. The state is written before `/exit` so
+ * `send_prompt` refuses in the exit window, and an exit that does not reach the shell in 15 s
+ * restores it.
  */
 async function releaseOne(card: Card, session: Session): Promise<boolean> {
   const tools = floorReleaseTools;

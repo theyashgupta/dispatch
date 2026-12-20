@@ -70,7 +70,13 @@ export function recordTurnEvent(
   if (next === "limit") signalLimit(cardId, sessionId, null);
 }
 
-/** Escape fires no `Stop` hook. */
+/**
+ * Record a turn that ended with no `Stop` hook in the hook state and the card state.
+ *
+ * @remarks Escape fires no `Stop` hook, so the supervisor would need three idle samples 60 s apart
+ * before the card leaves `working`. The stop mark lets it read a pane with no busy sign as idle at
+ * once, until the next send or a busy pane.
+ */
 export async function recordTurnStopped(
   cardId: string,
   sessionId: string,

@@ -27,7 +27,7 @@ function warn(err: unknown): void {
 }
 
 /**
- * Squash merge a pull request at the head the user confirmed.
+ * Squash merge a pull request at the head the user confirmed, then stop its review and take its row off the list.
  *
  * @remarks The server reads the pull request again and refuses a merge GitHub reports as blocked,
  * so an admin token never merges past the branch rules. The head check runs here and again on

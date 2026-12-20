@@ -209,7 +209,7 @@ function refuseAttachment(
 }
 
 /**
- * Decode and type the uploaded attachments.
+ * Decode and type the uploaded attachments, or throw `invalid-attachment` for the first broken rule.
  *
  * @remarks The base64 length is checked before decoding, so an oversize file is never decoded. The
  * type comes from the bytes only.
@@ -321,7 +321,8 @@ const lastSends = new Map<string, ChatSend>();
 /**
  * Keep both the typed text and the delivered line so saved attachment paths stay out of chat.
  *
- * @remarks The offset protects an older identical line when a stopped turn writes nothing.
+ * @remarks Kept in memory only. A ticket prompt or a supervisor send never reaches it. The offset
+ * protects an older identical line when a stopped turn writes nothing.
  */
 export function lastChatSend(ownerId: string): ChatSend | undefined {
   return lastSends.get(ownerId);
@@ -410,7 +411,8 @@ async function sendStreamInput(
 /**
  * Write one reply of the user to a stream session that a card does not own.
  *
- * @remarks `accepts` runs under the owner's busy lock.
+ * @remarks `accepts` runs under the owner's busy lock and throws when the owner cannot take a
+ * message now.
  */
 export async function streamSendInput(
   target: StreamInputTarget,

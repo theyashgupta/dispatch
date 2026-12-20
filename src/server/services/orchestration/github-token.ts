@@ -6,9 +6,11 @@ import { readCurrent } from "../../modules/vault/index.js";
 export const GITHUB_TOKEN_KEY = "GITHUB_TOKEN";
 
 /**
- * Resolve the GitHub token.
+ * Resolve the GitHub token (the Vault value when it is non-empty, else the gh CLI login).
  *
- * @remarks A token that is not printable ASCII resolves to null, because fetch rejects it with an error that quotes the whole header value.
+ * @remarks Read fresh on every call so a Vault edit or a gh re-login applies to the next poll. A
+ * token that is not printable ASCII resolves to null, because fetch rejects it with an error that
+ * quotes the whole header value.
  */
 export async function resolveGithubToken(): Promise<SourceCredential | null> {
   const stored = await readCurrent(GITHUB_TOKEN_KEY).catch(() => null);

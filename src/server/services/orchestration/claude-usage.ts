@@ -295,7 +295,7 @@ async function fetchAccountUsage(
 }
 
 /**
- * A user-triggered refresh.
+ * A user-triggered refresh, limited to one call per account per 30 seconds and refused inside a hold.
  *
  * @remarks The 30 second gap is real time and `DISPATCH_USAGE_TIME_SCALE` does not scale it.
  */
@@ -350,9 +350,11 @@ export async function runUsageTick(now = Date.now()): Promise<void> {
 }
 
 /**
- * Read every account at boot.
+ * Read every account at boot, then every 15 seconds read the accounts that are due.
  *
- * @remarks Ticks never overlap, the boot read included.
+ * @remarks Each read re-plans its account, so the planned time and not the tick sets the cadence.
+ * Ticks never overlap, the boot read included. `DISPATCH_USAGE_TIME_SCALE` divides the tick and
+ * every planned interval, for tests.
  */
 export function startUsagePollLoop(): () => void {
   const tick = async (): Promise<void> => {

@@ -344,7 +344,12 @@ async function launchReviewClaude(input: {
   };
 }
 
-/** Git refuses to fetch into the review branch while that worktree has it checked out. */
+/**
+ * Check out the pull request head in the review worktree and answer the commit it holds.
+ *
+ * @remarks A worktree left by an earlier session is updated in place, because git refuses to
+ * fetch into the review branch while that worktree has it checked out.
+ */
 async function prepareWorktree(
   session: Pick<PrReviewSession, "repoPath" | "worktreePath" | "number">,
 ): Promise<string> {
@@ -830,8 +835,11 @@ const ASKING = new Set<SupervisorState>(["needs_input", "permission_prompt"]);
 /**
  * Keep the last run's status in step with the chat turn.
  *
- * @remarks A turn that starts makes a waiting run `running`, but not a capped run, which only Raise
- * cap reopens. A rate limit event keeps the provisional cost, since the turn can still go on.
+ * @remarks A turn that ends while the findings file is not done, or a question or permission
+ * request from Claude, leaves the run `waiting`, so the person can answer in the chat or run the
+ * review again. A turn that starts makes a waiting run `running`, but not a capped run, which only
+ * Raise cap reopens. A rate limit event keeps the provisional cost, since the turn can still go
+ * on.
  */
 async function reviewTurnState(
   id: string,
@@ -894,7 +902,7 @@ function reviewBusy(id: string): boolean {
 }
 
 /**
- * The account a review runs on now.
+ * The account a review runs on now (the launch account of its live child, else the picked account, else the active account).
  *
  * @remarks The live child comes first because an unpinned review keeps the account it launched on
  * until its child stops, even when the active account changed since.
@@ -918,7 +926,8 @@ export function reviewView(session: PrReviewSession): PrReviewSession {
 /**
  * Pin a review to an account and clear its queued pick.
  *
- * @remarks The default is stored as a chat choice because an empty choice falls back to the run
+ * @remarks `dropModel` also moves a chat or run model the account does not offer to the account
+ * default and keeps the composer note. The default is stored as a chat choice because an empty choice falls back to the run
  * model, which the account does not offer either.
  */
 async function writeAccount(
@@ -974,7 +983,7 @@ async function continueAfterLimit(id: string): Promise<void> {
 }
 
 /**
- * True when a move takes a live child out of its usage limit wait on a run that is still open.
+ * True when a move takes a live child out of its usage limit wait on a run that is still open, so the move ends with the continue prompt.
  *
  * @remarks A capped or failed run gets no prompt, since a continue would start a paid turn that the
  * run does not allow.
@@ -1302,7 +1311,7 @@ export async function reviewCommands(id: string): Promise<CommandItem[]> {
 }
 
 /**
- * Send one chat message of the person to the review.
+ * Send one chat message of the person to the review, with its attachments saved in the worktree.
  *
  * @remarks It holds the Run again lock, so a message never starts a child while Run again moves the
  * worktree, and the new run still starts its child with the full cap.
@@ -1483,7 +1492,7 @@ async function parseRunFile(
 }
 
 /**
- * Read the findings file of a run into its record.
+ * Read the findings file of a run into its record. An invalid file keeps the last valid list.
  *
  * @remarks A re-review keeps the verdicts it carried for the threads that were not due, because the
  * session sees and answers only the due threads.
@@ -1735,7 +1744,7 @@ async function reReviewScope(
 }
 
 /**
- * The run fields of a new re-review.
+ * The run fields of a new re-review (the thread snapshot, and the verdicts of the threads that are not due).
  *
  * @remarks A thread that is not due has no new commit and no new comment since its last check, so
  * its last verdict and the verdict of the user still hold.
@@ -1882,7 +1891,7 @@ function contextComments(
 }
 
 /**
- * Check the diff bases in the worktree at the run head.
+ * Check the diff bases in the worktree at the run head, write `re-review.json` and answer the kickoff.
  *
  * @remarks The comments of other people go in the context file only, so the kickoff names the file
  * and holds no comment text.
@@ -2004,10 +2013,12 @@ async function replaced(id: string, runId: string): Promise<boolean> {
 }
 
 /**
- * Fetch the base of each context repository.
+ * Fetch the base of each context repository and add its detached worktree next to the review worktree.
  *
  * @remarks The planned worktrees are stored on the session before any is made, so stop, the sweep
- * and a failed launch remove each one that exists.
+ * and a failed launch remove each one that exists. A repository with no base ref gets its current
+ * `HEAD`, and a worktree that git cannot add is left out, each with a warning, so the run never
+ * fails for it.
  */
 async function addContextWorktrees(
   session: PrReviewSession,
@@ -2318,7 +2329,7 @@ async function start(
 }
 
 /**
- * The context repositories of a start.
+ * The context repositories of a start, each a repository under a workspace folder of the clone's board.
  *
  * @remarks Each answer path is the discovered path, so the request string never reaches git. The
  * clone itself is refused, by git common dir, because its review worktree already holds it.
@@ -2438,7 +2449,7 @@ function notOpen(state: "merged" | "closed"): ConflictError {
  * Mark the list row of a pull request done once the server learns it is not open.
  *
  * @remarks The poller would do it too, but it removes nothing on a truncated pull or during its
- * rate limit backoff.
+ * rate limit backoff. A failed write only logs, so it never hides the refusal that called it.
  */
 async function resolvePrItem(
   owner: string,
@@ -2741,7 +2752,12 @@ export function dismissFinding(
   });
 }
 
-/** GitHub serves the diff of the current head only. */
+/**
+ * The code of each finding of a run, cut from the pull request diff.
+ *
+ * @remarks GitHub serves the diff of the current head only, so after new commits every code is
+ * unknown rather than lines of another commit.
+ */
 export async function findingCodes(
   id: string,
   runId: string,
@@ -2999,7 +3015,7 @@ async function assertPostable(id: string, preview: PostPreview): Promise<void> {
 }
 
 /**
- * Post the replies and the review of a re-review run.
+ * Post the replies and the review of a re-review run (one reply for each chosen thread, then one review).
  *
  * @remarks Each reply is saved right after GitHub accepts it, and a retry skips each saved thread,
  * so no thread gets a second reply. On the first failed reply it stops and answers the thread ids
@@ -3244,7 +3260,8 @@ export function stopReview(
 /**
  * Stop a review session.
  *
- * @remarks The worktree stays for a user stop so the next start reuses it.
+ * @remarks The worktree stays for a user stop so the next start reuses it. It is removed only when
+ * the pull request merged or closed.
  */
 async function stopHeld(
   id: string,

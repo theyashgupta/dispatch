@@ -10,9 +10,10 @@ export interface EndJobTools {
 }
 
 /**
- * End the foreground job of a pane.
+ * End the foreground job of a pane. Hang it up, then kill it if the shell does not return.
  *
- * @remarks The kill goes out only when the same group still owns the terminal, so a pid reused meanwhile is spared.
+ * @remarks Never signals the shell group, so a pane already at its prompt is left alone. The kill
+ * goes out only when the same group still owns the terminal, so a pid reused meanwhile is spared.
  */
 export async function endJob(
   target: string,

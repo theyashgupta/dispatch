@@ -84,7 +84,7 @@ function toStartError(
 /**
  * Finish a start saga and queue the Linear state push when it moved the card out of To Do.
  *
- * @remarks A start from any other column never pushes.
+ * @remarks The push runs off the saga's path, and a start from any other column never pushes.
  */
 export async function completeStartAndPush(
   cardId: string,
@@ -511,7 +511,7 @@ export async function prepareCardStart(
 }
 
 /**
- * Store the workspace of a prepared start.
+ * Store the workspace of a prepared start, run `beforeStart`, then begin the session start.
  *
  * @remarks A start already in progress for the card is refused before any write, so no caller
  * answers success for a start that did not begin. The `board-deleting` check runs again right

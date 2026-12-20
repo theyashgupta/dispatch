@@ -115,7 +115,7 @@ const MAX_ESCAPES = 3;
 const LIMIT_TAIL_LINES = 15;
 
 /**
- * Poll a pane until `done` holds for a capture.
+ * Poll a pane until `done` holds for a capture. `null` when the wait runs out or a capture fails.
  *
  * @remarks The 10 s bound is overridden by `DISPATCH_LIMIT_CLEAR_MS` so tests need not wait it out.
  */
@@ -149,10 +149,10 @@ async function warnLimitUnknown(
 }
 
 /**
- * Point a live shell at an account.
+ * Point a live shell at an account. Set the session variable, type it into the shell, and seed the workspace trust.
  *
  * @remarks The shell holds the `CLAUDE_CONFIG_DIR` of its creation, so a relaunch in it stays on
- * the old account without this.
+ * the old account without this. The caller decides that the pane is at its prompt.
  */
 export async function pointShellAt(
   tmuxSession: string,
@@ -301,7 +301,14 @@ export async function continueAtLimit(
 
 const composerOf = (pane: string): string => readComposerText(pane) ?? "";
 
-/** Claude reads fast input as a paste and can drop an Enter that follows it at once. Text already in the box is the user's draft. */
+/**
+ * Type `/exit` into an idle Claude and wait until its shell owns the pane.
+ *
+ * @remarks Claude reads fast input as a paste and can drop an Enter that follows it at once, so
+ * Enter waits for the text to settle and goes once more while the box still holds the command. Text
+ * already in the box is the user's draft, so the typed command is erased and nothing is sent. Once
+ * Claude took the command, its exit can need more than 15 s on a loaded machine.
+ */
 async function exitClaude(
   tmuxSession: string,
   seen: MoveSeen,

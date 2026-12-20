@@ -18,7 +18,7 @@ export class GithubNotConnected extends Error {
 }
 
 /**
- * Resolve the token for a pull request call.
+ * Resolve the token for a pull request call, refusing while the GitHub source is disconnected.
  *
  * @remarks Connect is the user's consent to talk to GitHub, so a Vault token or gh login alone is not enough.
  */
@@ -93,9 +93,11 @@ export async function discoverBoardRepos(
 }
 
 /**
- * The local clones of the GitHub repository `repo`.
+ * The local clones of the GitHub repository `repo` on the open boards, one per git repository.
  *
- * @remarks A worktree in a swept folder has the same origin as its clone, so clones are told apart by git common dir and the main checkout wins over a worktree of it.
+ * @remarks The comparison ignores case because GitHub names are case-insensitive. A worktree in a
+ * swept folder has the same origin as its clone, so clones are told apart by git common dir and
+ * the main checkout wins over a worktree of it.
  */
 export async function findClones(repo: string): Promise<BoardClone[]> {
   const wanted = repo.toLowerCase();

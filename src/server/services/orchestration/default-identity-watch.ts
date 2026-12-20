@@ -85,7 +85,8 @@ function loginChangedText(stored: string, read: string): string {
 /**
  * Read the home login fresh and act on a change of its email or organisation.
  *
- * @remarks Checks run one at a time so two overlapping triggers cannot emit the event twice.
+ * @remarks Checks run one at a time so two overlapping triggers cannot emit the event twice. A
+ * failure is logged and never escapes, so a timer or listener cannot crash the server.
  */
 export function checkDefaultIdentity(): Promise<void> {
   const next = chain.then(runCheck).catch((err: unknown) => {

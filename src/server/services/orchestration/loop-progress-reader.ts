@@ -217,9 +217,10 @@ function identifiersOf(card: {
 }
 
 /**
- * Lists the unit file paths index for index with the roadmap slug list.
+ * Lists, per card identifier slug that differs from the roadmap slug, the unit file paths index for index with the roadmap slug list.
  *
- * @remarks A roadmap loop can pass `<identifier>-unit-<N>` to ralph-gate.sh.
+ * @remarks A roadmap loop can pass `<identifier>-unit-<N>` to ralph-gate.sh instead of `<roadmap
+ * slug>-unit-<N>`, so the gate lines land in that folder.
  */
 function cardSlugPaths(
   roadmapText: string,
@@ -274,9 +275,10 @@ async function readEngineText(
 }
 
 /**
- * Finds the newest `.planning/prds/<slug>.md` or `<slug>-*.md`.
+ * Finds the newest `.planning/prds/<slug>.md` or `<slug>-*.md` under the root or one folder below it, trying each slug in order.
  *
- * @remarks A loop with no PRD path still has its PRD and state folder named by the slug.
+ * @remarks A single loop with no PRD path in its engine file still has its PRD and state folder
+ * named by the slug, often inside a repo worktree under the workspace root.
  */
 async function prdBySlug(
   root: string,
@@ -515,7 +517,8 @@ function phaseDirOf(progress: LoopProgress, root: string): string | null {
 /**
  * Returns the current unit state folders under the card identifier slugs.
  *
- * @remarks A gate pass in `<identifier>-unit-<N>` shows within the watch delay.
+ * @remarks Mirrors the `cardSlugPaths` fallback of the roadmap read, so a gate pass in
+ * `<identifier>-unit-<N>` shows within the watch delay.
  */
 function identifierDirsOf(
   progress: LoopProgress,
@@ -608,7 +611,8 @@ function onActivity(event: ActivityEvent): void {
 /**
  * Starts the file watches and the periodic read of every tracked loop card.
  *
- * @remarks Folders that appear later get a watch within one interval.
+ * @remarks The timer also re-syncs the watch set, so folders that appear later get a watch within
+ * one interval.
  */
 export function startLoopProgressReader(
   options: { intervalMs?: number; debounceMs?: number } = {},

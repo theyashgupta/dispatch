@@ -111,8 +111,8 @@ async function paneTurn(
  * Move a card's tmux session to the stream runtime without typing into its pane.
  *
  * @remarks Every refusal runs before the runtime flips. The pane dies before the tmux name is
- * cleared, because a chat message is refused only while the name is set and must not start a second
- * Claude on the conversation.
+ * cleared, because a chat message is refused only while the name is set and must not start a
+ * second Claude on the conversation. A failed kill flips the runtime back.
  */
 export async function moveToChat(
   cardId: string,

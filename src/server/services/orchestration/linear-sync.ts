@@ -100,11 +100,11 @@ function scanObjectEnd(stdout: string, start: number): number {
 }
 
 /**
- * Scan `stdout` forward for the LAST complete top-level JSON object.
+ * Scan `stdout` forward for the LAST complete top-level JSON object, so trailing prose still resolves correctly.
  *
  * @remarks A successful parse jumps the cursor past the object so a nested `{...}` inside it can
- * never shadow its parent. A failed candidate advances one `{` at a time so prose braces before the
- * real payload cannot mask it.
+ * never shadow its parent. A failed candidate advances one `{` at a time so prose braces before
+ * the real payload cannot mask it.
  */
 function findLastJsonObject(stdout: string): Record<string, unknown> | null {
   let last: Record<string, unknown> | null = null;

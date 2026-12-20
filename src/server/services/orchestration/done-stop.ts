@@ -87,7 +87,8 @@ export async function stopDoneSession(cardId: string): Promise<void> {
 /**
  * Stop the live sessions of every Done card once after an upgrade.
  *
- * @remarks The persisted flag keeps a later boot from stopping a session the user restarted.
+ * @remarks The persisted flag keeps a later boot from stopping a session the user restarted. A
+ * card whose stop fails is logged and does not hold back the flag or the other cards.
  */
 export async function stopDoneCardsOnUpgrade(): Promise<void> {
   if (store.getDoneStopApplied()) return;

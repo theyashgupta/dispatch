@@ -22,7 +22,7 @@ export const memoryWaitTools: {
 };
 
 /**
- * Check the board memory.
+ * Check the board memory, and when it is low, release the finished sessions and wait up to 30 seconds for it.
  *
  * @remarks With no session released there is no wait, so a refusal keeps its old timing.
  */
@@ -43,7 +43,7 @@ export async function releaseForMemory(
 }
 
 /**
- * Wait until the board memory check passes.
+ * Wait until the board memory check passes, retrying every 30 seconds for up to 30 minutes.
  *
  * @remarks `onWait` runs once before the first retry so the caller can show the queued state. The
  * finished sessions of the board are released first, through `releaseForMemory`. The helper never

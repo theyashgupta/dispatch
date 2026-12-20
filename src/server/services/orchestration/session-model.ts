@@ -172,11 +172,11 @@ export function streamSessionModelState(
 }
 
 /**
- * Clear the stored model of a session when that account does not offer it.
+ * Clear the stored model of a session that now runs on `accountId` when that account does not offer it, and keep a note for the composer.
  *
- * @remarks An account no child has run on since the service started has no known list, so the
- * choice is kept and the CLI decides. The stored model is cleared before a relaunch builds its
- * argv.
+ * @remarks The effort stays. An account no child has run on since the service started has no known
+ * list, so the choice is kept and the CLI decides. The stored model is cleared before a relaunch
+ * builds its argv, so no model flag of the old account goes out.
  */
 export async function dropUnofferedModel(
   cardId: string,
@@ -235,10 +235,12 @@ export function unofferedModelNote(
 }
 
 /**
- * Put a session on `toId`.
+ * Put a session on `toId`. Drop a model the account lacks, store the account, and record one `account_moved` event.
  *
- * @remarks The store updates the session in place, so the old account is read first. `free` is
- * checked again after each await and right before the write.
+ * @remarks The store updates the session in place, so the old account is read first. A restart of
+ * a stale session on its own account is no change, so it records no event. `free` is checked again
+ * after each await and right before the write, and a false answer writes nothing and returns
+ * false.
  */
 export async function setMovedAccount(
   cardId: string,
@@ -354,7 +356,12 @@ function assertTerminalAccepts(card: Card, session: Session): void {
   }
 }
 
-/** The CLI saves a typed `/model` or `/effort` as the account default for every new session. */
+/**
+ * Store a choice for a terminal session. The launch passes it as CLI flags on the next start or resume.
+ *
+ * @remarks The CLI saves a typed `/model` or `/effort` as the account default for every new
+ * session, so neither is typed.
+ */
 async function switchTerminal(
   card: Card,
   session: Session,

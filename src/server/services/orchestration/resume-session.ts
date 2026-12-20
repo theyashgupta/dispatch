@@ -77,7 +77,13 @@ export function isFolder(dir: string): Promise<boolean> {
   );
 }
 
-/** tmux starts a pane in the home folder when its cwd is missing, and a continued claude there resumes the newest conversation of another session. */
+/**
+ * Refuse the relaunch of a session whose workspace folder is gone, with one `resume_failed` event.
+ *
+ * @remarks tmux starts a pane in the home folder when its cwd is missing, and a continued claude
+ * there resumes the newest conversation of another session. The session goes to `needs_input`
+ * with `resume_failed`, so the card shows the refusal.
+ */
 async function refuseMissingWorkspace(
   cardId: string,
   sessionId: string,
@@ -136,7 +142,13 @@ function assertParkedLaunch(
     throw new Error("No parked conversation");
 }
 
-/** `ensureTerminal` can only respawn ttyd. */
+/**
+ * Reconnect a card's terminal, relaunching the session when its tmux pane is gone.
+ *
+ * @remarks `ensureTerminal` can only respawn ttyd. When the pane itself has vanished, the session
+ * is marked lost and the resume saga relaunches Claude in the same worktree, so one Reconnect
+ * click recovers instead of dead-ending.
+ */
 export async function reconnectTerminal(cardId: string): Promise<void> {
   const card = store.getCard(cardId);
   if (!card?.activeSessionId) return;

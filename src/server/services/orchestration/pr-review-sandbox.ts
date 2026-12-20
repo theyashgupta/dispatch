@@ -120,7 +120,7 @@ export async function prepareReviewConfig(input: {
  * Resolve the paths of the review sandbox profile.
  *
  * @remarks The sandbox matches real paths, not links. Each context worktree and its git common dir
- * are read only.
+ * are read only, so the session reads the other repository at its base branch and changes nothing there.
  */
 export async function reviewSandboxPaths(input: {
   worktree: string;
@@ -160,7 +160,7 @@ export async function reviewSandboxPaths(input: {
 }
 
 /**
- * Wrap a review launch in the sandbox.
+ * Wrap a review launch in the sandbox and add the Claude login token and a private temp dir to its tmux env.
  *
  * @remarks The profile runs once on `/usr/bin/true` first, because a profile error ends the pane at
  * once and takes its message with it.

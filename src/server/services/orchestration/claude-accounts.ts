@@ -358,7 +358,9 @@ function hasPosition(
 /**
  * Order the records of a registry file.
  *
- * @remarks A version 1 file, or a version 2 file where a record lacks a position, is numbered 1..n by creation time with Default at 0, so the order never depends on the array order of the file.
+ * @remarks A version 2 file keeps its stored positions. A version 1 file, or a version 2 file
+ * where a record lacks a position, is numbered 1..n by creation time with Default at 0, so the
+ * order never depends on the array order of the file.
  */
 function orderRecords(
   accounts: ClaudeAccountRecord[],
@@ -462,7 +464,8 @@ async function writeRegistry(accounts: ClaudeAccountRecord[]): Promise<void> {
 /**
  * Persist the last seen Default identity next to the accounts.
  *
- * @remarks Stores the email and organisation id only, never a token.
+ * @remarks Stores the email and organisation id only, never a token. The write is serialized
+ * behind the module mutation chain.
  */
 export function writeDefaultIdentity(identity: DefaultIdentity): Promise<void> {
   return serialized(async () => {
@@ -540,9 +543,10 @@ export function permissionAccountLabel(
 }
 
 /**
- * Name an account for an activity row.
+ * Name an account for an activity row ("Default" for the home login, else its display name).
  *
- * @remarks Never reads a path or a token.
+ * @remarks Falls back to the id for an account the registry no longer lists. Never reads a path or
+ * a token.
  */
 export async function accountLabel(id: string): Promise<string> {
   if (id === DEFAULT_CLAUDE_ACCOUNT_ID) return HOME_LABEL;
@@ -771,7 +775,8 @@ export async function listAccounts(
 /**
  * The full email of each account, for the Settings, Accounts screen only.
  *
- * @remarks A person must see them to tell two accounts with the same masked email apart and label them.
+ * @remarks This is the one answer with full emails. A person must see them to tell two accounts
+ * with the same masked email apart and label them.
  */
 export async function listAccountIdentities(
   homeIdentity: ClaudeIdentity,

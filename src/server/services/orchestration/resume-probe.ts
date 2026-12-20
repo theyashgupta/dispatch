@@ -99,9 +99,10 @@ async function waitIdle(
 /**
  * Type the probe line under the card lock and end the job when the symptom holds.
  *
- * @remarks The symptom is an unconfirmed line while the pane tty is cooked under a non-shell job.
- * A busy pane after the send means a turn began. A pane with no login shell root always reads as
- * at its prompt.
+ * @remarks The symptom is an unconfirmed line while the pane tty is cooked under a non-shell job,
+ * which a healthy REPL never shows. A busy pane after the send means a turn began, so the line is
+ * never typed twice, and a pane with no login shell root always reads as at its prompt, so it is
+ * spared.
  */
 async function attempt(
   cardId: string,

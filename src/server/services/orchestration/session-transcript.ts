@@ -163,7 +163,12 @@ export function setTranscriptOwner(
   owners.set(prefix, resolve);
 }
 
-/** A `/clear` in a stream session gives a new id in the `init` frame before any hook stores the new path. */
+/**
+ * The session with its stored hook path moved to the file of its Claude session id, when that file exists.
+ *
+ * @remarks A `/clear` in a stream session gives a new id in the `init` frame before any hook stores
+ * the new path, and the old file stays, so the stored path alone would keep the old conversation.
+ */
 async function followClear(session: Session): Promise<Session> {
   const { transcriptPath, claudeSessionId } = session;
   if (
