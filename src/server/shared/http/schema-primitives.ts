@@ -2,26 +2,18 @@ import { z } from "zod";
 
 export const MARKER_ERROR = "content contains the DISPATCH_STATUS marker";
 
-/**
- * A body's fields, where a missing, array or primitive body has none.
- *
- * @remarks Used as a `z.preprocess` step, so a bodyless request reads as `{}` and never fails the
- * object check.
- */
 export function fieldsOf(body: unknown): unknown {
   return typeof body === "object" && body !== null && !Array.isArray(body)
     ? body
     : {};
 }
 
-/** Trimmed text of 1 to `max` characters after trimming, with `code` as the issue. */
 export const boundedText = (max: number, code: string) =>
   z
     .string(code)
     .transform((raw) => raw.trim())
     .refine((text) => text !== "" && text.length <= max, code);
 
-/** Digit-only text as a safe integer, with `code` as the issue. */
 export const intText = (code: string) =>
   z
     .string(code)
@@ -29,7 +21,6 @@ export const intText = (code: string) =>
     .transform(Number)
     .refine(Number.isSafeInteger, code);
 
-/** A lenient `{ force }` body that never fails; only a boolean `true` is force. */
 export const forceBodySchema = z.preprocess(
   fieldsOf,
   z.object({
@@ -63,11 +54,9 @@ export function fromResult<T>(
     });
 }
 
-/** A `true` or `false` query value as a boolean, with `code` as the issue for anything else. */
 export const booleanFilter = (code: string) =>
   z.enum(["true", "false"], code).transform((flag) => flag === "true");
 
-/** The zod error map of a strict object: `unknown-field` for an extra key, else `fallback`. */
 export function unknownFieldError(
   fallback = "invalid-body",
 ): (issue: { code: string }) => string {

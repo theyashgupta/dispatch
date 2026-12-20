@@ -234,7 +234,6 @@ void test(
   },
 );
 
-/** Type the kickoff line and wait for the first finished stage. */
 async function kickoff(
   write: (text: string) => void,
   log: string,
@@ -259,7 +258,6 @@ interface LoopOptions {
   ) => Promise<void>;
 }
 
-/** Run the fake with a `loop` scenario and no `--mcp-config`, inside its own working folder. */
 async function runLoop(
   name: string,
   loop: Record<string, unknown>,

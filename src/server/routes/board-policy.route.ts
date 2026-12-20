@@ -16,7 +16,6 @@ import {
 
 export const boardPolicyRouter = Router({ caseSensitive: true });
 
-/** An integer field in a range, refused with `invalid-<field>`. */
 const whole = (field: string, min: number, max: number) =>
   z
     .number(`invalid-${field}`)
@@ -24,12 +23,6 @@ const whole = (field: string, min: number, max: number) =>
     .min(min, `invalid-${field}`)
     .max(max, `invalid-${field}`);
 
-/**
- * The body of a board policy save.
- *
- * @remarks
- * The loop model is checked against the shared list. The number ranges match the policy form and the user guide.
- */
 const policyBodySchema = z
   .strictObject(
     {

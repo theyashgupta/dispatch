@@ -27,23 +27,14 @@ export interface ItemUpsertResult {
 
 const INTERNAL_META_KEYS = new Set(["authorAvatar"]);
 
-/**
- * Present an expired snooze as unread.
- *
- * @remarks The read path never mutates, so this runs on every read and again inside every item
- * mutator, which is what persists the wake on the next write that touches the row.
- */
+/** Present an expired snooze as unread. See docs/adr/item-state.md. */
 export function wakeItem(item: Item, now: string): Item {
   if (item.state !== "snoozed") return item;
   if (item.snoozedUntil !== undefined && item.snoozedUntil > now) return item;
   return withState(item, "unread");
 }
 
-/**
- * A copy of the item in a non-snoozed state, with any snooze time dropped.
- *
- * @remarks It also drops `autoResolved`, so a state someone sets is never revived by a later pull.
- */
+/** A copy of the item in a non-snoozed state. See docs/adr/item-state.md. */
 export function withState(item: Item, state: SettableItemState): Item {
   const next: Item = { ...item, state };
   delete next.snoozedUntil;
@@ -51,13 +42,7 @@ export function withState(item: Item, state: SettableItemState): Item {
   return next;
 }
 
-/**
- * Compute the rows one source poll changes.
- *
- * @remarks An existing row keeps state, snoozedUntil and cardId. A snapshot pull is the source's
- * whole truth, so it replaces meta and revives a row it had auto-resolved; an append pull merges meta.
- * A complete snapshot pull marks the source's missing rows done, except dismissed rows; an append or partial pull never does. A row Dispatch knows merged is final, so a lagging search that lists it changes nothing.
- */
+/** Compute the rows one source poll changes. See docs/adr/item-state.md. */
 export function applyItemUpserts(
   existing: ReadonlyMap<string, Item>,
   incoming: readonly Item[],
@@ -107,7 +92,11 @@ export function applyItemUpserts(
   return { upserts, counts };
 }
 
-/** The wire copy of an item: every field named, so a future field stays off the wire until listed. */
+/**
+ * The wire copy of an item.
+ *
+ * @remarks Every field named, so a future field stays off the wire until listed.
+ */
 export function redactItem(item: Item): Item {
   return {
     id: item.id,
@@ -127,15 +116,7 @@ export function redactItem(item: Item): Item {
   };
 }
 
-/**
- * Build the local Inbox card a promoted item becomes.
- *
- * @remarks The description is the snippet, the source link and one list line per meta pair, so the
- * card keeps everything the connector knew; both caps match the create-ticket route's limits. A
- * context goes last under a Context heading and the rest is cut first, so the context stays whole.
- * Every status marker is disarmed because the kickoff inlines this provider text into a pane the
- * marker parser reads.
- */
+/** Build the local Inbox card a promoted item becomes. See docs/adr/item-state.md. */
 export function buildPromotedCard(
   item: Item,
   boardKey: BoardKey,

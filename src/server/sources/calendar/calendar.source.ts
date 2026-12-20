@@ -41,7 +41,9 @@ const MAX_REDIRECTS = 5;
 const LOOPBACK_HOSTS = new Set(["127.0.0.1", "[::1]", "localhost"]);
 
 /**
- * Parse the iCal URL and allow https, or http to a loopback host when `loopbackHttp` is set.
+ * Parse the iCal URL.
+ *
+ * @remarks Allow https, or http to a loopback host when `loopbackHttp` is set.
  */
 function icalUrl(raw: string, loopbackHttp = true): URL {
   let url: URL;
@@ -64,9 +66,9 @@ function icalUrl(raw: string, loopbackHttp = true): URL {
 /**
  * Download an iCal document with a 30 s deadline, stopping at 5 MB.
  *
- * @remarks Redirects are followed by hand so every hop passes the https rule, and a loopback http hop
- * only when the configured URL is itself loopback, so a remote feed cannot aim Dispatch at a local
- * service. Every failure becomes a code: the URL is a secret and never reaches an error or a log.
+ * @remarks Redirects are followed by hand so every hop passes the https rule, and a loopback
+ * http hop only when the configured URL is itself loopback, so a remote feed cannot aim
+ * Dispatch at a local service. The URL is a secret and never reaches an error or a log.
  */
 async function fetchIcal(url: URL): Promise<string> {
   const signal = AbortSignal.timeout(ICAL_TIMEOUT_MS);
@@ -118,12 +120,6 @@ async function fetchIcal(url: URL): Promise<string> {
   return text;
 }
 
-/**
- * The calendar snapshot source: events from one hour ago to 48 hours ahead, as items.
- *
- * @remarks Sources may import only sources and shared, so the macOS reader and the Vault resolver
- * arrive as injected lookups (R-18). The last read's outcome stays in memory for the status route.
- */
 export class CalendarSource implements TicketSource {
   readonly id = "calendar";
   readonly kind = "snapshot" as const;
@@ -132,7 +128,12 @@ export class CalendarSource implements TicketSource {
   readonly capabilities: FilterCapabilities = { dimensions: [] };
   status: CalendarSourceStatus = {};
 
-  /** Build the source over live settings, injected readers and a clock the tests can pin. */
+  /**
+   * Build the source over live settings, injected readers and a clock the tests can pin.
+   *
+   * @remarks Sources may import only sources and shared, so the macOS reader and the Vault
+   * resolver arrive as injected lookups.
+   */
   constructor(
     private readonly settings: () => CalendarSourceConfig,
     private readonly readers: CalendarReaders,
@@ -140,12 +141,10 @@ export class CalendarSource implements TicketSource {
     private readonly now: () => Date = () => new Date(),
   ) {}
 
-  /** No filter dimensions: every event in the window is listed. */
   listOptions(): Promise<{ options: FilterOption[]; truncated: boolean }> {
     return Promise.resolve({ options: [], truncated: false });
   }
 
-  /** No filter dimensions, so there is nothing to count. */
   countMatches(): Promise<{ count: number; more: boolean }> {
     return Promise.resolve({ count: 0, more: false });
   }
@@ -168,9 +167,9 @@ export class CalendarSource implements TicketSource {
   }
 
   /**
-   * Read the window and map it to items, recording the outcome for the status route.
+   * Read the window and map it to items.
    *
-   * @remarks A failure is rethrown as its code so the poller keeps the last good items (U4-08).
+   * @remarks A failure is rethrown as its code so the poller keeps the last good items.
    */
   async fetch(): Promise<{
     issues: SourceIssue[];

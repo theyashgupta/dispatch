@@ -36,7 +36,6 @@ after(async () => {
   env.cleanup();
 });
 
-/** Call the API and return the status and parsed body. */
 async function call(
   route: string,
   method: "GET" | "POST" = "POST",
@@ -57,7 +56,6 @@ async function call(
   };
 }
 
-/** A card whose active session is a stream session running the fake with `turns`. */
 async function streamCard(title: string, turns: unknown[][]) {
   const card = await store.createLocalCard(SBX, title, "");
   await store.completeStart(card.id, undefined, {
@@ -204,7 +202,6 @@ void test("an unknown card is 404, a card with no session is 409, a tmux card wi
   });
 });
 
-/** A card whose active session runs in a tmux pane. */
 async function tmuxCard(title: string) {
   const card = await store.createLocalCard(SBX, title, "");
   await store.completeStart(card.id, undefined, {

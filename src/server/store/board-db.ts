@@ -28,7 +28,6 @@ export const BOARD_DB_PATH = path.join(DISPATCH_DATA_DIR, "board.db");
 
 export const STORE_SCHEMA_VERSION = 3;
 
-/** Hardcoded snapshot-backup slot count (`.bak.1` .. `.bak.5`); no config surface (BAK-01). */
 export const BACKUP_SLOTS = 5;
 
 const HOUR_MS = 3_600_000;
@@ -36,14 +35,12 @@ const HOUR_MS = 3_600_000;
 const MAX_PUSH_SUBSCRIPTIONS = 20;
 
 /**
- * Swallow ONLY node:sqlite's `ExperimentalWarning` — never any other warning — so normal
- * boot/CLI output stays clean while genuine deprecations still surface.
- * @remarks node:sqlite emits the warning once, deferred (nextTick), when this module's
- * `import { DatabaseSync }` first evaluates; installing this filter synchronously in the
- * module body catches that deferred emission. Never use `--no-warnings` (it hides all
- * warnings for an interactive tool). The store import is lazy, so DB-free paths
- * (`dispatch --help`, keyless setup) never load this module and never emit the warning.
- * @see https://github.com/nodejs/node/issues/58611
+ * Swallow ONLY node:sqlite's `ExperimentalWarning` so genuine deprecations still surface.
+ *
+ * @remarks node:sqlite emits the warning once, deferred (nextTick), when this module's `import {
+ * DatabaseSync }` first evaluates. Installing this filter synchronously in the module body
+ * catches that deferred emission. Never use `--no-warnings` (it hides all warnings for an
+ * interactive tool).
  */
 function installSqliteWarningFilter(): void {
   const original = process.emit.bind(process);
@@ -64,38 +61,13 @@ function installSqliteWarningFilter(): void {
 
 installSqliteWarningFilter();
 
-/**
- * The non-card board fields the store persists alongside the cards — the exact
- * subset `persistSnapshot()` writes today (`syncWarning`/`pollIntervalMs`/`editors`
- * stay in-memory-only, as they did in board.json). Serialized as one JSON blob into
- * the single `meta` row so the schema never churns as these fields evolve.
- */
 export interface BoardMeta {
   syncedAt: string | null;
   workspaceFolders: string[];
   lastUsed: string | null;
-  /**
-   * Minted-at-accept counter for `LOCAL-<n>` ticket identifiers (Phase 61), incremented inside
-   * the store's single-writer enqueue queue so concurrent local-card creates can never collide.
-   * Optional — defaults to 0 at hydrate time, matching the `syncedAt`/`workspaceFolders`/`lastUsed`
-   * precedent; no migration machinery needed for a legacy meta row that predates this field.
-   */
   localTicketCounter?: number;
-  /**
-   * Minted-at-create counter for `GROUP-<n>` identifiers (Phase 63), incremented inside
-   * `createGroupCard`'s enqueue mutator. SEPARATE from `localTicketCounter` (Claude's Discretion,
-   * 63-CONTEXT.md) — a shared counter would only interleave the two id spaces cosmetically.
-   * Optional — defaults to 0 at hydrate time, matching `localTicketCounter`'s precedent.
-   */
   groupTicketCounter?: number;
   identifierCounters?: Record<string, number>;
-  /**
-   * Version counter for the store's boot-time schema migrations, written once by the
-   * session-entity migration pass (Phase 90). Optional — defaults to `0` on a legacy row that
-   * predates it, matching the `localTicketCounter`/`groupTicketCounter` precedent. This is the
-   * idempotency gate a later boot reads back to no-op: once persisted at the current migration's
-   * target version, the migration pass never runs again against the same database.
-   */
   schemaVersion?: number;
   sourceCursors?: Record<string, SourceCursor>;
   doneStopApplied?: boolean;
@@ -135,7 +107,6 @@ export interface BoardDb {
     cardId: string | null,
     limit: number,
   ): ActivityEvent[];
-  /** Activity events of one board with `id > sinceId`, oldest first. */
   listEventsSince(
     board: BoardKey,
     cardId: string | null,
@@ -152,87 +123,26 @@ export interface BoardDb {
     board: BoardKey,
     limit: number,
   ): OrchestrationEvent[];
-  /** Write or replace one archived group row (LOCAL-17); the row id is the group card id. */
   upsertArchive(row: ArchivedGroup): void;
-  /** Drop one archived group row; false when no row had that id. */
   deleteArchive(id: string): boolean;
-  /** One archived group by id, or undefined. */
   getArchive(id: string): ArchivedGroup | undefined;
-  /** Every archived group, newest first. */
   listArchive(): ArchivedGroup[];
-  /**
-   * Fold a WAL-consistent snapshot into the rotating `.bak.N` chain, throttled to once per hour
-   * unless `force` is set. Never throws — a failure is logged once and the primary write proceeds
-   * unaffected.
-   * @remarks `force` exists so a one-time migration can fold a genuine pre-migration snapshot into
-   * the rotating chain without waiting out the hourly throttle; it skips ONLY the elapsed check —
-   * the `VACUUM INTO` and slot rotation stay identical, and the never-throw contract is unchanged.
-   */
+  /** Fold a WAL-consistent snapshot into the rotating `.bak.N` chain. See docs/adr/board-restore.md. */
   backupTick(force?: boolean): Promise<void>;
-  /**
-   * Take the one-off, never-rotated pre-migration copy of `board.db` at `${BOARD_DB_PATH}.pre-v3`.
-   * Best-effort and NEVER throws, mirroring `backupTick`'s contract, so a snapshot failure can never
-   * fail boot.
-   * @remarks Guarded by an `existsSync` check on the TARGET so a second boot can never overwrite a
-   * legitimate pre-migration snapshot with an already-migrated database. The rotating five-slot
-   * `.bak.N` chain is not sufficient on its own for this purpose: five boots can age a
-   * pre-migration snapshot out of the chain, while this file is deliberately never rotated away.
-   * @remarks Written with `VACUUM INTO`, the same WAL-aware mechanism `backupTick` uses — NOT a
-   * raw `copyFileSync` of the main database file. In WAL mode the main file is only part of the
-   * database; committed transactions can still be sitting in `board.db-wal`, which a file copy
-   * omits. The boot-time `wal_checkpoint(TRUNCATE)` is not a sufficient guarantee on its own: it
-   * runs before `busy_timeout` is set, so with the default timeout of zero any concurrent reader
-   * makes it return `busy=1`, and its result row is discarded by `db.exec`. This is the one
-   * artifact the migration's whole reversibility story rests on, so it must not be able to become
-   * a silently partial database. `VACUUM INTO` also refuses to write an existing target, which
-   * preserves the `existsSync` guard's intent a second time over.
-   */
+  /** Take the one-off, never-rotated pre-migration copy of `board.db`. See docs/adr/board-restore.md. */
   snapshotPreV3(): void;
-  /**
-   * Upsert a subscription row, keyed by `endpoint`. A re-subscribe from the same device refreshes
-   * `p256dh`/`auth`/`origin` AND `created_at` in place rather than accumulating a duplicate row,
-   * so `created_at` means "last subscribed at" and eviction targets the least-recently-subscribed
-   * device, not the first device ever registered.
-   * @returns Whether the row was stored. For a NEW endpoint an at-or-over-cap table evicts
-   * exactly as many oldest `created_at` rows as the insert needs (an existing endpoint never
-   * evicts), so a permanently-failing endpoint (never pruned by the 404/410 rule) cannot wedge
-   * the {@link MAX_PUSH_SUBSCRIPTIONS} cap forever; `false` survives only as a defensive signal.
-   * @remarks Safe outside the `persist` write queue: `push_subscriptions` shares no rows with the
-   * card/meta/event write path, and the evict + upsert pair runs back-to-back on the process's
-   * single synchronous `DatabaseSync` handle (`busy_timeout = 5000`), so no other statement can
-   * interleave between them.
-   */
+  /** Upsert a subscription row, keyed by `endpoint`. See docs/adr/push-subscriptions.md. */
   addPushSubscription(sub: PushSubscriptionRow): boolean;
-  /**
-   * Delete a subscription row by endpoint.
-   * @returns Whether a row was actually deleted, so the caller can answer honestly instead of
-   * always claiming success.
-   * @remarks Safe outside the `persist` write queue for the same reasons as
-   * {@link BoardDb.addPushSubscription}.
-   */
+  /** Delete a subscription row by endpoint. See docs/adr/push-subscriptions.md. */
   removePushSubscription(endpoint: string): boolean;
-  /**
-   * All subscription rows, for the send-time fan-out.
-   * @remarks Safe outside the `persist` write queue for the same reasons as
-   * {@link BoardDb.addPushSubscription}.
-   */
+  /** All subscription rows, for the send-time fan-out. See docs/adr/push-subscriptions.md. */
   listPushSubscriptions(): PushSubscriptionRow[];
-  /** Every chat row, in no set order. */
   listChats(): ChatRow[];
-  /** One chat row by id, or undefined. */
   getChat(id: string): ChatRow | undefined;
-  /** Write or replace one chat row. */
   putChat(row: ChatRow): void;
-  /** Delete one chat row; a missing id is no error. */
   deleteChat(id: string): void;
 }
 
-/**
- * Raw `events` row shape (snake_case columns) before the read-path snake→camel map.
- * @remarks `listEvents` reads rows via a `... as unknown as EventRow[]` double cast because
- * node:sqlite's `.all()` returns a structurally-incompatible index-signature type that TypeScript
- * will not narrow to `EventRow` with a single `as`; the double cast is intentional, not a shortcut.
- */
 interface EventRow {
   id: number;
   card_id: string | null;
@@ -246,11 +156,12 @@ interface EventRow {
 }
 
 /**
- * The board policy of a stored row: each default key takes its stored value when the row has it.
+ * The board policy of a stored row. Each default key takes its stored value when the row has it.
  *
  * @remarks `key in stored` and not `??`, because `loopModel` and `budgetPerGroup` hold `null` on
- * purpose. A retired key such as `wakeMinutes` stays out, so it never reaches the API and goes at
- * the next board write. A stored value that is JSON `null` or an array leaves the defaults alone.
+ * purpose. A retired key such as `wakeMinutes` stays out, so it never reaches the API and goes
+ * at the next board write. A stored value that is JSON `null` or an array leaves the defaults
+ * alone.
  */
 function mergedPolicy(row: BoardRow): Board["policy"] {
   const stored: unknown = JSON.parse(row.policy);
@@ -331,7 +242,6 @@ interface BoardRow {
   archived: number;
 }
 
-/** A `push_subscriptions` row, keyed by endpoint (PUSH-09). */
 export interface PushSubscriptionRow {
   endpoint: string;
   p256dh: string;
@@ -365,18 +275,16 @@ export interface ChatRow {
   lastMessageAt: string;
 }
 
-/** Slot path for the Nth snapshot backup in the `.bak.N` chain. */
 function bak(n: number): string {
   return `${BOARD_DB_PATH}.bak.${n}`;
 }
 
 /**
- * True only for genuine on-disk SQLite corruption — never for an engine/load, permission,
- * disk-full, or busy failure. node:sqlite puts the numeric SQLite result code on `errcode`;
- * the string `code` is `"ERR_SQLITE_ERROR"` for ALL sqlite errors, so it cannot discriminate.
- * @remarks 11 = SQLITE_CORRUPT, 26 = SQLITE_NOTADB; `& 0xff` folds extended codes (e.g.
- * SQLITE_CORRUPT_VTAB) to their primary. The `constants` export does not expose these.
- * @see https://sqlite.org/rescode.html
+ * True only for genuine on-disk SQLite corruption, never for an engine/load, permission, disk-full, or busy failure.
+ *
+ * @remarks node:sqlite puts the numeric SQLite result code on `errcode`. The string `code` is
+ * `"ERR_SQLITE_ERROR"` for ALL sqlite errors, so it cannot discriminate. `& 0xff` folds extended
+ * codes to their primary.
  */
 function isCorruption(err: unknown): boolean {
   const code = (err as { errcode?: number } | null)?.errcode;
@@ -386,12 +294,12 @@ function isCorruption(err: unknown): boolean {
 }
 
 /**
- * Run fn in one IMMEDIATE transaction; commit on success, roll back and rethrow on failure —
- * the automatic-rollback guarantee the previous native engine's transaction wrapper gave. A re-entrant call
- * runs inline (a nested `BEGIN` would throw), matching the store's single-writer serialization.
- * @remarks BEGIN IMMEDIATE takes the write lock up front so a failed lock upgrade can't strand
- * a half-applied write; the unconditional ROLLBACK on any throw prevents a stranded open txn
- * from blocking every later write.
+ * Run fn in one IMMEDIATE transaction.
+ *
+ * @remarks A re-entrant call runs inline (a nested `BEGIN` would throw). BEGIN IMMEDIATE takes
+ * the write lock up front so a failed lock upgrade can't strand a half-applied write. The
+ * unconditional ROLLBACK on any throw prevents a stranded open txn from blocking every later
+ * write.
  */
 function withTxn<T>(db: DatabaseSync, fn: () => T): T {
   if (db.isTransaction) return fn();
@@ -408,12 +316,7 @@ function withTxn<T>(db: DatabaseSync, fn: () => T): T {
   }
 }
 
-/**
- * Does a backup candidate open as a structurally-sound SQLite database? Opened read-only
- * so probing a slot never mutates it, and gated on PRAGMA integrity_check so page-level
- * damage a bare open would miss is caught before the slot is adopted (STORE-04). A missing
- * slot (errcode 14) or a corrupt slot (integrity_check throws 11/26) is caught → returns false.
- */
+/** Does a backup candidate open as a structurally-sound SQLite database? See docs/adr/board-recovery.md. */
 function opensClean(candidate: string): boolean {
   let probe: DatabaseSync | undefined;
   try {
@@ -431,33 +334,13 @@ function opensClean(candidate: string): boolean {
   }
 }
 
-/**
- * Read-only storage-health probe for the preflight report (PRE-02). A missing `board.db` (fresh
- * install, before the store is ever loaded) counts as HEALTHY; otherwise the primary is opened
- * read-only via `opensClean` (DatabaseSync `{ readOnly: true }` + `PRAGMA integrity_check`).
- * @remarks Deliberately NEVER calls `connect()`, `openBoardDb()`, or `quarantineAndRecover()`: a
- * health probe must never rename, delete, or otherwise mutate `board.db` (Pitfall 4). `dispatch
- * doctor` and boot both call this without ever loading the store.
- */
+/** Read-only storage-health probe for the preflight report. See docs/adr/board-recovery.md. */
 export function probeStorageHealth(): { ok: boolean; path: string } {
   if (!fs.existsSync(BOARD_DB_PATH)) return { ok: true, path: BOARD_DB_PATH };
   return { ok: opensClean(BOARD_DB_PATH), path: BOARD_DB_PATH };
 }
 
-/**
- * The per-ticket workspace registry as `uninstall` reads it: every card's workspace folder plus the
- * source repos its worktrees were cut from. Returned RAW (never joined into worktree paths) because
- * that join lives in `services/domain/workspace-paths.ts` and store→services is a boundary violation — the
- * services caller owns the join.
- * @remarks Read-only by construction and tolerant to `[]` on a WHOLE-STORE failure (absent db,
- * missing `cards` table, unreadable file): this feeds the idempotent uninstall re-run, where a
- * half-removed footprint is a normal state, not an error. A PER-ROW failure (malformed JSON, a repo
- * entry with no `path`) skips only that row — discarding the whole list over one bad card would hide
- * every other card's worktrees from the uninstall report and orphan them exactly as this function
- * exists to prevent. NEVER calls `openBoardDb()` — that mkdirs `~/.dispatch` and CREATES board.db,
- * so a `--dry-run` on a clean box would materialize the very directory it claims not to touch.
- * Mirrors `probeStorageHealth`'s existsSync-guard + `{ readOnly: true }` discipline (Pitfall 4).
- */
+/** The per-ticket workspace registry as `uninstall` reads it. See docs/adr/board-recovery.md. */
 export function readWorkspaceRegistry(): {
   workspacePath: string;
   repoPaths: string[];
@@ -496,16 +379,7 @@ export function readWorkspaceRegistry(): {
   }
 }
 
-/**
- * Quarantine an unopenable/corrupt primary and recover from the newest clean snapshot
- * (STORE-04). Renames the bad primary to `board.db.corrupt` and removes its stale WAL
- * sidecars (so they cannot poison the restored copy), then walks `.bak.1`..`.bak.5`
- * newest-first, copying back the first slot that opens clean and logging a LOUD warning
- * naming the exact file used — a recovery is never silent. When the primary and every
- * slot fail, a fresh empty database is opened (also with a warning), so a corrupt file
- * can never crash boot (STORE-04 DoS mitigation). Reached ONLY on genuine corruption —
- * `connect()`'s classifier fails loud on every non-corruption open error and never calls this.
- */
+/** Quarantine an unopenable/corrupt primary and recover from the newest clean snapshot. See docs/adr/board-recovery.md. */
 function quarantineAndRecover(cause: unknown): DatabaseSync {
   console.warn(
     `[store] board.db failed to open cleanly (${(cause as Error).message}), quarantining and walking the backup chain.`,
@@ -541,18 +415,7 @@ function quarantineAndRecover(cause: unknown): DatabaseSync {
   return new DatabaseSync(BOARD_DB_PATH);
 }
 
-/**
- * Open the primary and classify any open failure: genuine corruption (a thrown errcode 11/26
- * or a non-`ok` integrity_check row) self-heals via quarantineAndRecover, while EVERY other
- * failure (engine/load, EACCES, disk full, CANTOPEN, busy, unexpected JS error) throws a loud,
- * actionable Error and touches NOTHING — no rename, no slot walk, no delete of board.db or any
- * backup (SAFE-02/SAFE-03, the v1.7 data-loss fix). A MISSING primary on a fresh install is not
- * corruption — `new DatabaseSync` creates it and the empty db's integrity_check returns "ok".
- * @remarks `new DatabaseSync` opens lazily (does not throw on garbage), so integrity_check is
- * the FIRST file-touching op inside the guard — the errcode-throw it raises IS the corruption
- * signal. A plain Error (not StartupError) is thrown because a store→bootstrap import is
- * DAG-illegal; the bootstrap `main().catch` already prints thrown errors loud with a stack.
- */
+/** Open the primary and classify any open failure. See docs/adr/board-recovery.md. */
 function connect(): DatabaseSync {
   let db: DatabaseSync | undefined;
   try {
@@ -585,11 +448,7 @@ function connect(): DatabaseSync {
   }
 }
 
-/**
- * Rebuild a BoardMeta from a loosely-typed parsed snapshot (import path), applying the
- * same defaulting hydrateFromParsed uses so an absent or malformed field lands as the
- * store's neutral value rather than propagating `undefined` into the meta blob.
- */
+/** Rebuild a BoardMeta from a loosely-typed parsed snapshot. See docs/adr/board-metadata.md. */
 function toMeta(parsed: Partial<BoardSnapshot>): BoardMeta {
   return {
     syncedAt: typeof parsed.syncedAt === "string" ? parsed.syncedAt : null,
@@ -709,15 +568,7 @@ function boardsMigrationDue(db: DatabaseSync): boolean {
   );
 }
 
-/**
- * Make `board.db.pre-v3` hold the same board as the fresh pre-boards copy.
- *
- * @remarks The 4.2 refusal message tells the user to restore `pre-v3`, and an older `pre-v3` from
- * the session-entity migration would roll the board back by months. The first older file is moved
- * aside, never deleted; a later one is this function's own earlier copy. Best effort like
- * `snapshotPreV3`: a failure is logged and the migration goes on, because the real rollback copy
- * is already on disk.
- */
+/** Make `board.db.pre-v3` hold the same board as the fresh pre-boards copy. See docs/adr/board-restore.md. */
 function pointLegacyRestoreAtCopy(copyPath: string): void {
   const legacy = copyPath.replace(/\.pre-boards$/, ".pre-v3");
   if (legacy === copyPath) return;
@@ -737,16 +588,7 @@ function pointLegacyRestoreAtCopy(copyPath: string): void {
   }
 }
 
-/**
- * Move a version 2 board onto the boards schema: every card, event and archive row goes to the
- * default board `LOCAL` (LOCAL-85, U1-06, U1-07).
- *
- * @remarks The copy at `copyPath` is written first. An existing copy is kept only when the
- * `boards` table exists, because then a pre-guard build re-ran the migration and the old copy is
- * the true pre-migration board. A failed copy or a failed transaction throws, so the server does
- * not start on a half-known state; the rollback leaves every table as it was.
- * @returns Whether the migration ran.
- */
+/** Move a version 2 board onto the boards schema. See docs/adr/board-restore.md. */
 export function migrateToBoards(
   db: DatabaseSync,
   copyPath: string,

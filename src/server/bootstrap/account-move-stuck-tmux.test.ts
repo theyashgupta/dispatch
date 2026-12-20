@@ -48,7 +48,6 @@ fs.mkdirSync(accountDir(TEAM), { recursive: true, mode: 0o700 });
 const CONV = "00000000-0000-4000-8000-00000000b0e1";
 const REAL_TMUX = { skip: !env.canRunRealTmux, timeout: 120_000 };
 
-/** Start a stub session in a shell pane whose footer names the account it runs on. */
 async function startOnDefault(
   title: string,
   extra: Record<string, unknown>,
@@ -84,7 +83,6 @@ async function startOnDefault(
   return s;
 }
 
-/** The argv of each stub launch that resumed a conversation. */
 function resumes(): string[][] {
   return (readJsonl(argvFile) as unknown as string[][]).filter((argv) =>
     argv.includes("--resume"),
@@ -273,7 +271,6 @@ void test(
   },
 );
 
-/** Move a stub session whose resume shows the dialog of another account and check the copy row got the one Enter. */
 async function assertCopied(
   title: string,
   ownerDialog: Record<string, unknown>,

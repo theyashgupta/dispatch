@@ -3,14 +3,8 @@ import os from "node:os";
 import path from "node:path";
 import writeFileAtomic from "write-file-atomic";
 
-/** Bounded retries when a concurrent writer overwrites our entry between our write and re-read. */
 const MAX_SEED_ATTEMPTS = 5;
 
-/**
- * In-process serialization lock: chains every preSeedTrust body so two starts in this process
- * cannot read-modify-write `~/.claude.json` concurrently. Errors are swallowed into the chain so
- * one failed seed can never wedge the next (mirrors boardStore's mutation queue discipline).
- */
 let seedQueue: Promise<unknown> = Promise.resolve();
 function withSeedLock<T>(fn: () => Promise<T>): Promise<T> {
   const run = seedQueue.then(fn, fn);
@@ -21,7 +15,6 @@ function withSeedLock<T>(fn: () => Promise<T>): Promise<T> {
   return run;
 }
 
-/** The probe-verified seed for a brand-new project entry (02-RESEARCH § seed shape). */
 function freshSeed(): Record<string, unknown> {
   return {
     allowedTools: [],
@@ -40,7 +33,6 @@ function isPlainObject(v: unknown): v is Record<string, unknown> {
   return typeof v === "object" && v !== null && !Array.isArray(v);
 }
 
-/** The `.claude.json` that Claude Code reads for an account config dir, else the home file. */
 function claudeJsonOf(configDir?: string): string {
   return configDir
     ? path.join(configDir, ".claude.json")
@@ -48,8 +40,7 @@ function claudeJsonOf(configDir?: string): string {
 }
 
 /**
- * True when `.claude.json` already has `hasTrustDialogAccepted: true` for `workspacePath`, the
- * same exact key that {@link preSeedTrust} writes. Never throws.
+ * True when `.claude.json` already has `hasTrustDialogAccepted: true` for `workspacePath`. Never throws.
  *
  * @remarks A parent folder that is trusted does not count, so a miss asks the person one time
  * more than Claude Code would, and never trusts a folder silently.
@@ -71,10 +62,11 @@ export async function hasAcceptedTrust(
 }
 
 /**
- * Pre-seed `hasTrustDialogAccepted: true` for `workspacePath` (exact absolute path, no
- * trailing slash) in the `.claude.json` Claude Code will read: the one inside `configDir` for an
- * added account, else the home file. Returns true only if the write is verified by re-read;
- * returns false (without writing) on any read/parse failure. Never throws.
+ * Pre-seed `hasTrustDialogAccepted: true` for `workspacePath` (exact absolute path, no trailing slash) in the `.claude.json` inside `configDir` for an added account, else the home file.
+ *
+ * @remarks Two starts in this process cannot read-modify-write `~/.claude.json` concurrently.
+ * Returns true only if the write is verified by re-read. Returns false (without writing) on any
+ * read/parse failure.
  */
 export function preSeedTrust(
   workspacePath: string,

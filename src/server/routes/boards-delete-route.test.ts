@@ -37,7 +37,6 @@ async function call(method: string, url: string, body?: unknown) {
   };
 }
 
-/** Make an archived board with one card whose stopped session owns a plain folder; return the folder. */
 async function archivedBoardWithFolder(value: string): Promise<string> {
   const k = parseBoardKey(value) as BoardKey;
   await store.createBoard({

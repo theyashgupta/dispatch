@@ -526,12 +526,6 @@ export interface BoardRepository {
 
 let current: BoardRepository = store;
 
-/**
- * Swap the repository that `boardRepository` forwards to.
- *
- * @remarks
- * Bootstrap calls this once with the real store as the composition root; tests call it with a fake.
- */
 export function setBoardRepository(repo: BoardRepository): void {
   current = repo;
 }
@@ -539,9 +533,7 @@ export function setBoardRepository(repo: BoardRepository): void {
 /**
  * Build a repository that forwards every member read to the current target.
  *
- * @remarks
- * The default target is the real store, so code and tests that never call the setter keep today's
- * behaviour. Function members are bound to the current target so `this` is the target and the
+ * @remarks Function members are bound to the current target so `this` is the target and the
  * private members of `BoardStore` keep working.
  */
 function forwardingRepository(): BoardRepository {

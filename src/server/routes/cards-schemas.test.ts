@@ -18,7 +18,11 @@ import {
   unwindBodySchema,
 } from "./cards-schemas.js";
 
-/** The object without its undefined fields, since a caught field may be present as undefined. */
+/**
+ * The object without its undefined fields.
+ *
+ * @remarks A caught field may be present as undefined.
+ */
 function defined(value: object): object {
   return Object.fromEntries(
     Object.entries(value).filter(([, v]) => v !== undefined),

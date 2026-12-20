@@ -38,7 +38,6 @@ after(() => {
   env.cleanup();
 });
 
-/** Register a card whose active session reads a temp copy of a fixture. */
 function card(id: string, fixture: string): { card: Card; file: string } {
   const file = path.join(env.root, `${id}.jsonl`);
   fs.copyFileSync(new URL(`${fixture}.jsonl`, FIXTURES), file);
@@ -55,7 +54,6 @@ function card(id: string, fixture: string): { card: Card; file: string } {
   return { card: c, file };
 }
 
-/** GET a route and parse the JSON body. */
 async function get(route: string, headers: Record<string, string> = {}) {
   const res = await fetch(`${base}${route}`, { headers });
   return {
@@ -70,7 +68,6 @@ interface Frame {
   data?: string;
 }
 
-/** Open an SSE stream and collect its frames until `close` is called. */
 async function stream(route: string, headers: Record<string, string> = {}) {
   const abort = new AbortController();
   const res = await fetch(`${base}${route}`, { headers, signal: abort.signal });
@@ -106,7 +103,6 @@ async function stream(route: string, headers: Record<string, string> = {}) {
   };
 }
 
-/** Wait until `check` returns true, failing after two seconds. */
 async function until(check: () => boolean): Promise<void> {
   for (let i = 0; i < 400 && !check(); i++)
     await new Promise((r) => setTimeout(r, 5));

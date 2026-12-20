@@ -34,7 +34,6 @@ export const PROMPT: RuleStep = {
   event: { hook_event_name: "UserPromptSubmit" },
 };
 
-/** Wire the pane watcher to the card status module, as the server boot does. */
 export function wirePaneStatus(): void {
   setPaneStatusSink({
     markerSeen: paneMarkerSeen,
@@ -44,10 +43,9 @@ export function wirePaneStatus(): void {
 }
 
 /**
- * Wire the idle check to a fake session list that answers at once, and return its stop function.
+ * Wire the idle check to a fake session list.
  *
- * @remarks `answers` gives one status for each read and repeats the last one. A null answer is a
- * read that failed or found no entry.
+ * @remarks `answers` gives one status for each read and repeats the last one. A null answer is a read that failed or found no entry.
  */
 export function fakeSessionList(
   answers: readonly (string | null)[] = ["idle"],
@@ -66,13 +64,11 @@ export function fakeSessionList(
   });
 }
 
-/** Wait until an idle check with no delay has run and its move is in the store. */
 export async function idleCheckSettled(): Promise<void> {
   await new Promise((resolve) => setTimeout(resolve, 5));
   await store.clearNotice("no-such-card");
 }
 
-/** One main-session Stop event with the documented pending work lists, empty unless given. */
 export function stopStep(
   text: string,
   pending: {
@@ -93,7 +89,6 @@ export function stopStep(
   };
 }
 
-/** One entry of the documented `background_tasks` list for a task that still runs. */
 export function runningTask(
   type: "shell" | "subagent" | "monitor",
 ): Record<string, string> {
@@ -112,7 +107,6 @@ export const ARMED_WAKE = {
   prompt: "look at the build again",
 };
 
-/** A pane whose turn ended with `text`, with no busy sign and no background work on it. */
 export function endedPane(text: string): string {
   return `⏺ ${text}\n✻ Worked for 6s · done 4:01 AM\n❯ \n  Opus 5.5 · high  │  ██░░░░░░░░   17%  174k/1.0M\n`;
 }
@@ -120,7 +114,7 @@ export function endedPane(text: string): string {
 /**
  * Run the watchdog two ticks, 20 s apart, over one session with fake reads built from `view`.
  *
- * @remarks Two ticks are the streak the watchdog needs before it reports a verdict, as the real timer gives.
+ * @remarks Two ticks are the streak the watchdog needs before it reports a verdict.
  */
 export async function watchdogTwice(
   ids: { cardId: string; sessionId: string },
@@ -150,12 +144,11 @@ export async function watchdogTwice(
   await runWatchdogTick(memory, deps, 20_000);
 }
 
-/** The live column of a card, or undefined for an unknown card. */
 export const columnOf = (cardId: string): Column | undefined =>
   store.getCard(cardId)?.column;
 
 /**
- * Play hook events and user drags on a live session, and check each `expect` step on the way.
+ * Play hook events and user drags on a live session.
  *
  * @remarks The idle check of a turn end settles before the next step, as it does when a person reads.
  */
@@ -174,9 +167,9 @@ export async function playSteps(
 }
 
 /**
- * Assert the one rule of In progress for the final column of a card.
+ * Assert the one rule of In progress.
  *
- * @remarks The fixed `In progress rule` prefix tells a rule failure from a setup failure in the test output.
+ * @remarks The fixed `In progress rule` prefix tells a rule failure from a setup failure.
  */
 export function assertRule(cardId: string, works: boolean): void {
   const column = columnOf(cardId);

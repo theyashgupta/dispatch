@@ -21,7 +21,6 @@ after(() => {
   env.cleanup();
 });
 
-/** Post a raw JSON body and answer the status and the parsed answer. */
 async function post(body: string) {
   const res = await fetch(url, {
     method: "POST",

@@ -19,7 +19,11 @@ const calendarTitleSchema = z
     "invalid-calendars",
   );
 
-/** The `PUT /calendar/settings` body; the first wrong field among mode, calendars and enabled names the error. */
+/**
+ * The `PUT /calendar/settings` body.
+ *
+ * @remarks The first wrong field among mode, calendars and enabled names the error.
+ */
 const settingsSchema = z.object(
   {
     mode: z.enum(["macos", "ical"], "invalid-mode").optional(),
@@ -32,9 +36,6 @@ const settingsSchema = z.object(
   "invalid-body",
 );
 
-/**
- * Log a failed calendar request's first error line and build the fixed-code 500 for it.
- */
 function failure(route: string, code: string, err: unknown): InternalError {
   console.warn(
     `[calendar/${route}] failed:`,

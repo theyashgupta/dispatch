@@ -24,24 +24,7 @@ import {
   ValidationError,
 } from "../shared/errors/index.js";
 
-/**
- * First-run onboarding surface behind the shared `/api` loopback guard.
- *
- * @remarks GET `/setup` never returns the key itself — `needsKey` is derived from its presence — so a
- * first-run browser can read the status and live prerequisite checklist plus the informative
- * `node`/`storage` lines from the one shared preflight model (the same source `dispatch doctor`
- * renders) without leaking the secret. POST `/setup` is test-before-persist: a live `viewer { id }`
- * check runs BEFORE the key touches disk, so a rejected (400) or unreachable (502) key is never
- * written and can never land the user on a broken empty board. Persist + source rebuild + poller
- * start happen only on a verified key; a 409 short-circuits when a key already exists so a live key is
- * never overwritten and the poller is never double-started. The key is never logged or echoed back.
- * POST `/setup/install` drives the SAME shared `runInstall` non-interactively (request/response, never
- * streamed, never privilege-escalating): `target` is whitelist-validated against `installArgv` (tmux/ttyd/git only)
- * and mapped to a server-side constant argv — request input never reaches a shell — with a 400 for a
- * non-installable target and a generic 500 (no stack) on an unexpected throw; the 200 body carries the
- * freshly re-probed status so the setup screen can flip the row. POST `/setup/onboarding-done` records
- * that the setup wizard was closed (204, idempotent) so it never opens on its own again.
- */
+/** The key is never logged or echoed back. See docs/adr/setup-checks.md. */
 export const setupRouter = Router();
 
 const installSchema = z.object(

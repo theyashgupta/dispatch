@@ -52,10 +52,6 @@ import { CONFIG_PATH, DISPATCH_DIR } from "../shared/config/index.js";
 const DEFAULT_PORT = 4700;
 const DEFAULT_WORKSPACE_ROOT = path.join(os.homedir(), "dispatch-workspaces");
 
-/**
- * First-run template. Uses "//" keys as inline documentation (valid JSON, ignored on load)
- * so a user can read the guidance and still have the file parse cleanly after editing.
- */
 const CONFIG_TEMPLATE = {
   "//": "Dispatch config. Add your Linear API key in the browser first-run setup (or here). This file is kept at mode 0600 (owner read/write only).",
   "// linearApiKey":
@@ -95,9 +91,11 @@ const CONFIG_TEMPLATE = {
 };
 
 /**
- * Validate the `statusChannel` key: absent resolves to `"auto"`; a present value that is not
- * exactly one of the three literals throws StartupError naming the field and the allowed values
- * (approved validation contract — a hand-edited enum typo must fail loudly, not silently default).
+ * Validate the `statusChannel` key.
+ *
+ * @remarks Absent resolves to `"auto"`. A present value that is not exactly one of the three
+ * literals throws StartupError naming the field and the allowed values. A hand-edited enum typo
+ * must fail loudly.
  */
 function readStatusChannel(parsed: Record<string, unknown>): StatusChannel {
   const value = parsed.statusChannel;
@@ -116,10 +114,10 @@ function readUpdateMode(value: unknown): UpdateMode {
 }
 
 /**
- * Read the `crossSessionInbound` key: absent resolves to the default, `accept`.
+ * Read the `crossSessionInbound` key.
  *
- * @remarks An unknown value also resolves to the default, with one warning instead of a
- * `StartupError`, so a typo never blocks boot.
+ * @remarks Absent resolves to the default, `accept`. An unknown value also resolves to the
+ * default, with one warning instead of a `StartupError`, so a typo never blocks boot.
  */
 function readCrossSessionInbound(
   parsed: Record<string, unknown>,
@@ -136,9 +134,10 @@ function readCrossSessionInbound(
 }
 
 /**
- * Read the `usageThresholds` block: absent or invalid resolves to `undefined`, so the defaults apply at read time.
+ * Read the `usageThresholds` block.
  *
- * @remarks An invalid block prints one warning instead of a `StartupError`, so a hand edit never blocks boot.
+ * @remarks Absent or invalid resolves to `undefined`, so the defaults apply at read time. An
+ * invalid block prints one warning instead of a `StartupError`, so a hand edit never blocks boot.
  */
 function readUsageThresholds(
   parsed: Record<string, unknown>,
@@ -152,21 +151,10 @@ function readUsageThresholds(
   return undefined;
 }
 
-/**
- * Read the `updateCheck` opt-out: absent or any non-`false` value resolves to `true`.
- * @remarks Deliberately does NOT throw `StartupError` the way {@link readStatusChannel} does for an
- * invalid enum literal — `updateCheck` is a plain boolean preference, not a closed set of routing
- * literals, so a malformed/truthy-but-wrong value safely coerces to the default-on behavior rather
- * than blocking boot; only an explicit `false` disables the check.
- */
 function readUpdateCheck(parsed: Record<string, unknown>): boolean {
   return parsed.updateCheck === false ? false : true;
 }
 
-/**
- * Read a whole-days preference in `[0, max]`, tolerantly defaulting anything else to `fallback`
- * (`LIFE-04` posture: boot never blocks on a hand-edited value; the write routes are the strict side).
- */
 function readWholeDays(
   parsed: Record<string, unknown>,
   key: "cleanupDelayDays" | "archiveRetentionDays",
@@ -182,7 +170,6 @@ function readWholeDays(
     : fallback;
 }
 
-/** Read a whole number in `[min, max]`, tolerantly defaulting anything else to `fallback`, as {@link readWholeDays}. */
 function readWholeInRange(
   value: unknown,
   range: { min: number; max: number },
@@ -196,7 +183,6 @@ function readWholeInRange(
     : fallback;
 }
 
-/** Read the About you profile tolerantly: a malformed or empty profile loads as absent. */
 function readProfile(parsed: Record<string, unknown>): UserProfile | undefined {
   const result = parseProfile(parsed.profile);
   return result.ok && Object.keys(result.value).length > 0
@@ -204,21 +190,16 @@ function readProfile(parsed: Record<string, unknown>): UserProfile | undefined {
     : undefined;
 }
 
-/**
- * Read the `terminal` appearance block: absent, partial, or invalid resolves to the shipped
- * default, same tolerance posture as {@link readWholeDays}.
- */
 function readTerminal(parsed: Record<string, unknown>): TerminalAppearance {
   const result = validateTerminalAppearance(parsed.terminal);
   return result.ok ? result.value : DEFAULT_TERMINAL_APPEARANCE;
 }
 
 /**
- * Read the `claudeArgs` preference: a plain string preference, absent or any non-string value
- * resolves to {@link DEFAULT_CLAUDE_ARGS}. Unlike {@link readWholeDays} there is no range
- * to reject — any string is a valid argv source once tokenized — so a present string is always
- * honored as-is, including an explicit `""` (no extra arguments), same posture as
- * {@link readLastUsedPlaybook} / {@link readUpdateCheck}.
+ * Read the `claudeArgs` preference.
+ *
+ * @remarks Any string is a valid argv source once tokenized, so a present string is always
+ * honored as-is, including an explicit `""` (no extra arguments).
  */
 function readClaudeArgs(parsed: Record<string, unknown>): string {
   return typeof parsed.claudeArgs === "string"
@@ -227,9 +208,10 @@ function readClaudeArgs(parsed: Record<string, unknown>): string {
 }
 
 /**
- * Read the `activeClaudeAccountId` pointer: a non-empty string is carried through verbatim, since
- * membership in the registry is checked at launch, not at boot; anything else resolves to absent
- * (the home login).
+ * Read the `activeClaudeAccountId` pointer.
+ *
+ * @remarks A non-empty string is carried through verbatim, since membership in the registry is
+ * checked at launch, not at boot. Anything else resolves to absent (the home login).
  */
 function readActiveClaudeAccountId(
   parsed: Record<string, unknown>,
@@ -241,11 +223,9 @@ function readActiveClaudeAccountId(
 }
 
 /**
- * Read the `claudeAccounts` settings block, keeping only keys of the right type.
+ * Read the `claudeAccounts` settings block.
  *
  * @remarks An absent or wrong-typed key is left out, so it resolves to its default at read time.
- * A number out of range is clamped to the bounds the settings route enforces, and a hysteresis at
- * or above the threshold is clamped to one below it.
  */
 function readClaudeAccounts(
   parsed: Record<string, unknown>,
@@ -278,10 +258,9 @@ function readClaudeAccounts(
 }
 
 /**
- * Read the remembered kickoff-picker default: a plain string preference, absent or any
- * non-string value resolves to `undefined` (no `StartupError` — mirrors {@link readUpdateCheck},
- * never a closed enum like `statusChannel`). A name that no longer resolves to a valid playbook
- * is not caught here — the picker's fallback cascade handles that at read time.
+ * Read the remembered kickoff-picker default.
+ *
+ * @remarks A name that no longer resolves to a valid playbook is not caught here. The picker's fallback cascade handles that at read time.
  */
 function readLastUsedPlaybook(
   parsed: Record<string, unknown>,
@@ -291,12 +270,6 @@ function readLastUsedPlaybook(
     : undefined;
 }
 
-/**
- * Read the well-formed `sources.<id>` object from a parsed config.
- *
- * @remarks Returns undefined when `sources` or `sources.<id>` is absent, null, an array or not
- * an object, so each caller applies its own fallback.
- */
 function nestedSource(
   parsed: Record<string, unknown>,
   id: string,
@@ -311,7 +284,7 @@ function nestedSource(
 }
 
 /**
- * Read a non-empty `sources.linear.apiKey`, or "" when absent or blank.
+ * Read a non-empty `sources.linear.apiKey`.
  *
  * @remarks Checked FIRST during load so an already-migrated file is detected before the flat key,
  * which keeps the boot migration idempotent.
@@ -322,10 +295,10 @@ function readNestedKey(parsed: Record<string, unknown>): string {
 }
 
 /**
- * Read a `sources.linear.filters` block, coerced to a well-formed SourceFilters.
+ * Read a `sources.linear.filters` block.
  *
- * @remarks Returns DEFAULT_FILTERS whenever the block is absent or malformed, so a config that has
- * `apiKey` but no `filters` still yields the assigned-to-me pull.
+ * @remarks Returns DEFAULT_FILTERS whenever the block is absent or malformed, so a config that
+ * has `apiKey` but no `filters` still yields the assigned-to-me pull.
  */
 function readNestedFilters(parsed: Record<string, unknown>): SourceFilters {
   const filters = nestedSource(parsed, "linear")?.filters;
@@ -359,12 +332,6 @@ function readNestedStateMap(
   return undefined;
 }
 
-/**
- * Read the optional `enabled` and `pollIntervalMs` fields of `sources.<id>`.
- *
- * @remarks A non-boolean `enabled` and a non-positive or non-finite interval are dropped, so the
- * resolved config falls back to the source's default and the global interval.
- */
 function readNestedSourceSettings(
   parsed: Record<string, unknown>,
   id: string,
@@ -382,9 +349,6 @@ function readNestedSourceSettings(
   return out;
 }
 
-/**
- * Read `sources.meeting`, dropping a non-boolean `enabled` and an unlisted `windowHours`.
- */
 function readMeetingSource(
   parsed: Record<string, unknown>,
 ): MeetingSourceConfig {
@@ -436,13 +400,12 @@ function readCalendarSource(
 }
 
 /**
- * Build the nested-shape object for the flat→nested boot migration. config.json is a user-edited
- * file, so unknown top-level keys are expected and carried forward verbatim, and any pre-existing
- * `sources` entries are preserved — including keys already inside `sources.linear` (a `filters`
- * block written against a still-flat file must survive re-migration, not silently reset the board
- * scope); the migration only rewrites what it owns — the flat `linearApiKey` becomes
- * `sources.linear.apiKey`, and the retired `repoPaths`/`baseBranches` keys plus the first-run
- * template's "//" doc keys (guidance written for the pre-migration shape) are dropped deliberately.
+ * Build the nested-shape object.
+ *
+ * @remarks config.json is a user-edited file, so unknown top-level keys are expected and carried
+ * forward verbatim, and any pre-existing `sources` entries are preserved, including keys already
+ * inside `sources.linear`. A `filters` block written against a still-flat file must survive
+ * re-migration, not silently reset the board scope.
  */
 function buildMigratedConfig(
   parsed: Record<string, unknown>,
@@ -474,15 +437,12 @@ function buildMigratedConfig(
 }
 
 /**
- * Load and validate the config, or bootstrap it into a needs-setup state.
- * - Missing file: create the dir (0o700), write the 0o600 template, print guidance, then fall
- *   through to parse it so an empty key boots into first-run setup rather than exiting.
- * - Existing file: parse, apply defaults for port/pollIntervalMs, tighten perms to 0o600. An empty
- *   key is a bootable needs-setup signal (linearApiKey ""), NOT a fatal error; retired
- *   repoPaths/baseBranches keys are ignored with a one-line notice when still present on disk.
- * The API key value is never logged (presence is logged as a boolean only) — JSON parse failures
- * report the error position but never the parser message, because V8 embeds a snippet of the input
- * around the failure point and a mis-quoted key sits exactly there.
+ * Load and validate the config, tighten perms to 0o600.
+ *
+ * @remarks An empty key is a bootable needs-setup signal. The API key value is never logged
+ * (presence is logged as a boolean only). JSON parse failures report the error position but never
+ * the parser message, because V8 embeds a snippet of the input around the failure point and a
+ * mis-quoted key sits exactly there.
  */
 export function loadConfig(): Config {
   if (!fs.existsSync(CONFIG_PATH)) {

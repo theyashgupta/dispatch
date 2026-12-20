@@ -101,9 +101,7 @@ const TURN_STATES: ReadonlySet<string | undefined> = new Set([
 /**
  * Set every stream session that was mid-turn at the last shutdown to `idle` with `turn_lost`.
  *
- * @remarks The stream child dies with Dispatch, so its turn and any open request are gone. Nothing
- * is spawned here: the next message starts the process with `--resume`. A session with its
- * terminal still open is skipped, because that state belongs to the live tmux Claude.
+ * @remarks The stream child dies with Dispatch, so its turn and any open request are gone. A session with its terminal still open is skipped, because that state belongs to the live tmux Claude.
  */
 export async function markStreamTurnsLost(): Promise<number> {
   let marked = 0;

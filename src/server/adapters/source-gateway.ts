@@ -57,11 +57,6 @@ export {
   setMacCalendarReader,
 } from "../sources/registry.js";
 
-/**
- * Thrown when a route asks for a source id the registry does not serve. It lives in the adapters
- * layer so routes can map it to a 404 without importing `sources` directly — the eslint boundary
- * forbids routes from reaching into `sources`, so this gateway is the only seam between them.
- */
 export class SourceNotFound extends Error {
   constructor(sourceId: string) {
     super(`unknown source: ${sourceId}`);
@@ -70,8 +65,11 @@ export class SourceNotFound extends Error {
 }
 
 /**
- * Resolve a source id to its TicketSource. Only `linear` exists today; anything else is a
- * SourceNotFound the route turns into a 404, keeping the not-found decision out of the routes layer.
+ * Resolve a source id to its TicketSource.
+ *
+ * @remarks Only `linear` exists today. Anything else is a SourceNotFound the route turns into a
+ * 404, keeping the not-found decision out of the routes layer. The eslint boundary forbids routes
+ * from reaching into `sources`.
  */
 function resolveSource(sourceId: string): TicketSource {
   if (sourceId !== "linear") {
@@ -80,12 +78,10 @@ function resolveSource(sourceId: string): TicketSource {
   return getLinearSource();
 }
 
-/** The source's static filter surface — the dimensions the settings UI is allowed to render. */
 export function getSourceCapabilities(sourceId: string): FilterCapabilities {
   return resolveSource(sourceId).capabilities;
 }
 
-/** Live workspace options for a multi-select dimension (users/teams/projects), fetched on demand. */
 export function listSourceOptions(
   sourceId: string,
   dimension: Exclude<FilterDimension, "cycle">,
@@ -93,7 +89,6 @@ export function listSourceOptions(
   return resolveSource(sourceId).listOptions(dimension);
 }
 
-/** Match count for a candidate filter set, routed through the poll's own builder (preview == reality). */
 export function countSourceMatches(
   sourceId: string,
   filters: SourceFilters,
@@ -101,15 +96,10 @@ export function countSourceMatches(
   return resolveSource(sourceId).countMatches(filters);
 }
 
-/**
- * Rebuild the source registry from a (now key-carrying) config — the seam the first-run setup route
- * uses to swap the keyless registry for one that can poll, without importing `sources` directly.
- */
 export function rebuildSources(config: Config): void {
   buildRegistry(config);
 }
 
-/** Live Linear key check for the setup route (viewer query); the only seam routes may reach it through. */
 export function testLinearConnection(apiKey: string): Promise<boolean> {
   return testImpl(apiKey);
 }
@@ -139,7 +129,6 @@ export function checkGithubToken(
   return fetchGithubLogin(token);
 }
 
-/** Read one pull request's detail with a GitHub token. */
 export function fetchGithubPr(
   token: string,
   owner: string,
@@ -149,12 +138,10 @@ export function fetchGithubPr(
   return fetchPrDetail(token, owner, repo, number);
 }
 
-/** The source when it is registered and enabled, for services that write to it. */
 export function enabledSource(sourceId: string): TicketSource | undefined {
   return isSourceEnabled(sourceId) ? getSource(sourceId) : undefined;
 }
 
-/** Whether a source id is registered and enabled, for routes that must answer 404 or 409. */
 export function sourceState(
   sourceId: string,
 ): "enabled" | "disabled" | "unknown" {
@@ -162,7 +149,6 @@ export function sourceState(
   return isSourceEnabled(sourceId) ? "enabled" : "disabled";
 }
 
-/** Ids of the sources that declare a vault key name, for the Vault page's "Used by" line. */
 export function vaultKeyUsers(
   name: string,
   sources: readonly TicketSource[] = listSources(),
@@ -171,10 +157,10 @@ export function vaultKeyUsers(
 }
 
 /**
- * Run one calendar read with candidate settings; the error code on failure, null on success.
+ * Run one calendar read with candidate settings (the error code on failure, null on success).
  *
  * @remarks The read uses a throwaway source, so nothing reaches the store before the user's
- * settings are saved (U4-09).
+ * settings are saved.
  */
 export async function testCalendarRead(
   settings: CalendarSourceConfig,
@@ -187,7 +173,6 @@ export async function testCalendarRead(
   }
 }
 
-/** The registered calendar source's last read outcome, empty before its first read. */
 export function calendarReadStatus(): CalendarSourceStatus {
   const source = getSource("calendar");
   return source instanceof CalendarSource ? source.status : {};

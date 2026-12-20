@@ -236,10 +236,10 @@ function parseRule(value: string, zone: Zone): Rule | undefined {
 /**
  * Wall-clock starts of a DAILY or WEEKLY series from DTSTART up to `to`.
  *
- * @remarks Stepping wall-clock dates keeps a 10:00 meeting at 10:00 local across a DST change. After
- * the first period the series jumps whole periods to just before the window, counting the skipped
- * instances against COUNT, so a meeting that began years ago fits inside the 1000-iteration cap;
- * hitting the cap anyway reports `capped` so the pull is marked partial.
+ * @remarks Stepping wall-clock dates keeps a 10:00 meeting at 10:00 local across a DST change.
+ * After the first period the series jumps whole periods to just before the window, counting the
+ * skipped instances against COUNT, so a meeting that began years ago fits inside the
+ * 1000-iteration cap. Hitting the cap anyway reports `capped` so the pull is marked partial.
  */
 function expand(
   start: Stamp,
@@ -412,10 +412,11 @@ function overlaps(
 /**
  * Whether a series the parser skips could have an instance that reaches [from, to).
  *
- * @remarks A feed carries its whole history, so a series that ended before the window must not mark
- * the pull partial, or auto-resolve would stop for good. COUNT ends a series within four times COUNT
- * gaps, where a gap is INTERVAL x the FREQ period or the longer floor its BY parts imply (a leap day
- * recurs every fourth year); an unreadable UNTIL or COUNT, or another FREQ, counts as open.
+ * @remarks A feed carries its whole history, so a series that ended before the window must not
+ * mark the pull partial, or auto-resolve would stop for good. COUNT ends a series within four
+ * times COUNT gaps, where a gap is INTERVAL x the FREQ period or the longer floor its BY parts
+ * imply (a leap day recurs every fourth year). An unreadable UNTIL or COUNT, or another FREQ,
+ * counts as open.
  */
 function reachesWindow(
   ruleValue: string,
@@ -436,9 +437,6 @@ function reachesWindow(
   return startMs + 4 * count * gapDays * DAY_MS >= from;
 }
 
-/**
- * The longest gap in days a rule's BY parts alone can put between two occurrences.
- */
 function byPartFloorDays(parts: ReadonlyMap<string, string>): number {
   if (["BYMONTH", "BYYEARDAY", "BYWEEKNO"].some((k) => parts.has(k)))
     return 366;
@@ -455,9 +453,10 @@ function byPartFloorDays(parts: ReadonlyMap<string, string>): number {
 /**
  * Read the events of an iCalendar document that overlap [from, to), expanding DAILY and WEEKLY rules.
  *
- * @remarks Any other recurrence (MONTHLY, BYMONTHDAY, a numbered BYDAY) or an RDATE is not expanded;
- * it reports partial only when it can reach the window, so the poller never auto-resolves items it
- * could not read. A VEVENT without a UID is skipped, since its item id would collide.
+ * @remarks Any other recurrence (MONTHLY, BYMONTHDAY, a numbered BYDAY) or an RDATE is not
+ * expanded. It reports partial only when it can reach the window, so the poller never
+ * auto-resolves items it could not read. A VEVENT without a UID is skipped, since its item id
+ * would collide.
  */
 export function parseIcs(
   icsText: string,

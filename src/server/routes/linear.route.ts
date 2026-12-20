@@ -18,7 +18,6 @@ import { HttpError } from "../shared/errors/index.js";
 
 export const linearRouter = Router();
 
-/** Run the shared `parseStateMap` as a schema so its messages stay the client error codes. */
 const stateMapSchema = fromResult((input) => {
   const result = parseStateMap(input);
   return result.ok ? { ok: true, value: result.map } : result;

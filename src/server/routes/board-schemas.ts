@@ -24,10 +24,9 @@ const CLAUDE_ARGS_MAX = 4000;
 const CLAUDE_ARGS_CODE = `claude arguments must be a string of ${CLAUDE_ARGS_MAX} characters or fewer with no control characters`;
 
 /**
- * Check an untrusted filter body has exactly the `SourceFilters` fields with the right types.
+ * Check an untrusted filter body.
  *
- * @remarks An unknown key is refused, so an unknown dimension can never be persisted to config or
- * forwarded to Linear.
+ * @remarks An unknown key is refused, so an unknown dimension can never be persisted to config or forwarded to Linear.
  */
 function isValidFilters(x: unknown): x is SourceFilters {
   if (typeof x !== "object" || x === null || Array.isArray(x)) return false;
@@ -51,16 +50,18 @@ function isValidFilters(x: unknown): x is SourceFilters {
   );
 }
 
-/** Whole days in `[0, max]` (`LIFE-04`), with `code` as the issue. */
 const wholeDaysSchema = (max: number, code: string) =>
   z.number(code).refine((n) => Number.isInteger(n) && n >= 0 && n <= max, code);
 
-/** A non-blank path, kept untrimmed for `expandPath`. */
+/**
+ * A non-blank path.
+ *
+ * @remarks Kept untrimmed for `expandPath`.
+ */
 const requiredPathSchema = z
   .string(PATH_REQUIRED)
   .refine((raw) => raw.trim() !== "", PATH_REQUIRED);
 
-/** The `GET /board` query; an absent `doneLimit` stays undefined for the route's default. */
 export const boardQuerySchema = z.object(
   {
     doneLimit: z
@@ -78,7 +79,6 @@ export const boardQuerySchema = z.object(
   DONE_LIMIT_CODE,
 );
 
-/** The `GET /search` query; `q` comes out trimmed and bounded in UTF-16 units. */
 export const searchQuerySchema = z.object(
   {
     q: z
@@ -92,13 +92,16 @@ export const searchQuerySchema = z.object(
   Q_REQUIRED,
 );
 
-/** The workspace folder add and remove bodies and the discover query. */
 export const workspacePathSchema = z.object(
   { path: requiredPathSchema },
   PATH_REQUIRED,
 );
 
-/** The `GET /fs/dirs` query; an absent path means the home folder. */
+/**
+ * The `GET /fs/dirs` query.
+ *
+ * @remarks An absent path means the home folder.
+ */
 export const dirsQuerySchema = z.object(
   { path: z.string("invalid path").optional() },
   "invalid path",
@@ -137,16 +140,14 @@ export const archiveRetentionBodySchema = z.object(
   RETENTION_CODE,
 );
 
-/** The `PUT /config/terminal` body, normalized by `validateTerminalAppearance` with its own message. */
 export const terminalBodySchema = fromResult(validateTerminalAppearance);
 
 export const usageThresholdsBodySchema = fromResult(validateUsageThresholds);
 
 /**
- * The `PUT /config/claude-args` body (Settings ▸ Models).
+ * The `PUT /config/claude-args` body.
  *
- * @remarks Bounded length only: any string tokenizes into a valid argv (`parseClaudeArgs`), including
- * empty.
+ * @remarks Any string tokenizes into a valid argv (`parseClaudeArgs`), including empty.
  */
 export const claudeArgsBodySchema = z.object(
   {
@@ -160,7 +161,6 @@ export const claudeArgsBodySchema = z.object(
   CLAUDE_ARGS_CODE,
 );
 
-/** The `PUT /config/cross-session-inbound` body. */
 export const crossSessionInboundBodySchema = z.object(
   {
     crossSessionInbound: z.enum(
