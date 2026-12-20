@@ -13,7 +13,6 @@ export interface PlanSession extends SessionRef {
   legacy: boolean;
 }
 
-/** The turn state of a chat-view session, which has no pane: its stored state and its process decide. */
 export function chatTurnState(
   state: SupervisorState | undefined,
   busy: boolean,
@@ -44,9 +43,8 @@ interface SessionPlan {
 /**
  * Plan which running sessions an account switch moves now, queues, or leaves alone.
  *
- * @remarks A session on the target, a lost session and a legacy session are
- * skipped under every other choice. An `unknown` turn reads as busy, because Claude must never be
- * stopped at an unproven safe point.
+ * @remarks An `unknown` turn reads as busy, because Claude must never be stopped at an unproven
+ * safe point.
  */
 export function planApply(
   sessions: readonly PlanSession[],

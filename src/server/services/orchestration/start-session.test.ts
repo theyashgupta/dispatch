@@ -28,7 +28,6 @@ after(() => env.cleanup());
 
 const config = { workspaceRoot: env.root } as Config;
 
-/** An In progress card of one runtime whose only session is lost, so Restart runs the start steps. */
 async function lostCard(title: string, runtime: "tmux" | "stream") {
   const board = store.getBoard(DEFAULT_BOARD_KEY);
   assert.ok(board);

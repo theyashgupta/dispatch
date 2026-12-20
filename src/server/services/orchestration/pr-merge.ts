@@ -27,7 +27,7 @@ function warn(err: unknown): void {
 }
 
 /**
- * Squash merge a pull request at the head the user confirmed, then stop its review and take its row off the list.
+ * Squash merge a pull request at the head the user confirmed.
  *
  * @remarks The server reads the pull request again and refuses a merge GitHub reports as blocked,
  * so an admin token never merges past the branch rules. The head check runs here and again on
@@ -70,7 +70,7 @@ async function mergeHeld(
 const merging = new Map<string, { sha: string; promise: Promise<void> }>();
 
 /**
- * Squash merge a pull request once, however many requests ask for it at the same time.
+ * Squash merge a pull request once.
  *
  * @remarks A second request for the same pull request and head while a merge runs joins that merge,
  * so a double click or a second tab sends one merge to GitHub. A request for another head gets the

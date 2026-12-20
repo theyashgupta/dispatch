@@ -72,7 +72,6 @@ const HANGUP_GRACE_SECONDS = 2;
 
 type LiveSession = Session & { tmuxSession: string };
 
-/** The card's active session when it has a tmux session, else undefined. */
 export function activeSession(card: Card): LiveSession | undefined {
   const session = card.sessions?.find((s) => s.id === card.activeSessionId);
   return session?.tmuxSession ? (session as LiveSession) : undefined;
@@ -87,7 +86,6 @@ function pausable(card: Card): { session: LiveSession } | { reason: string } {
   return session ? { session } : { reason: NO_LIVE_SESSION };
 }
 
-/** The reason a card cannot be paused, or null when it can. */
 export function pauseRefusal(card: Card): string | null {
   const result = pausable(card);
   return "reason" in result ? result.reason : null;
@@ -104,14 +102,7 @@ async function panePidsOf(tmuxSession: string): Promise<number[] | undefined> {
   return pids && pids.length > 0 ? pids : undefined;
 }
 
-/**
- * Continue every process of a tmux session so a kill can run on it.
- *
- * @remarks Stopped processes ignore SIGHUP and SIGTERM until continued. The live tree is
- * continued first, then the stored pids of any card paused in this session, which reaches children
- * that were reparented to pid 1. Never throws: a missing pane list or a failed signal must not
- * block the kill that follows.
- */
+/** Continue every process of a tmux session so a kill can run on it. See docs/adr/pause-signals.md. */
 export async function continueSession(tmuxSession: string): Promise<void> {
   await continueLive(tmuxSession);
   continueStored(tmuxSession);
@@ -139,12 +130,7 @@ function continueStored(tmuxSession: string): void {
   }
 }
 
-/**
- * SIGCONT each pid of a paused mark whose session ended, so they can exit.
- *
- * @remarks A stopped process outlives its tmux session as an orphan holding memory. Every signal
- * error (ESRCH for an exited pid, EPERM for a reused one) is ignored.
- */
+/** SIGCONT each pid of a paused mark whose session ended. See docs/adr/pause-signals.md. */
 export function continueOrphans(pids: number[]): void {
   for (const pid of pids) {
     if (!signalSafe(pid)) continue;
@@ -156,12 +142,7 @@ export function continueOrphans(pids: number[]): void {
   }
 }
 
-/**
- * Continue the pids a store write released from a paused mark, then hang up the ones that outlived it.
- *
- * @remarks A continued orphan exits only if a hangup was pending, so a pid that started before the
- * pause gets SIGHUP. A younger pid is a reused pid and is left alone. Never throws.
- */
+/** Continue the pids a store write released from a paused mark. See docs/adr/pause-signals.md. */
 export async function releasePausedPids(event: ActivityEvent): Promise<void> {
   const { pausedPids, pausedAt } = event;
   if (!pausedPids) return;
@@ -195,7 +176,6 @@ export function onPausedPidsReleased(event: ActivityEvent): void {
   void releasePausedPids(event);
 }
 
-/** Read the holder pid of each `check-slot-N` file in the lock folder. */
 function slotHolders(dir: string): number[] {
   let names: string[];
   try {
@@ -219,7 +199,6 @@ function slotHolders(dir: string): number[] {
  * Refuse a pause while a process in the pane tree holds a check slot.
  *
  * @remarks A stopped holder keeps its slot, so every other gate and ship check waits behind it.
- * A failed process read does not refuse: the signal step then fails on its own.
  */
 async function assertNoSlotHolder(tmuxSession: string): Promise<void> {
   const pids = await panePidsOf(tmuxSession);
@@ -243,13 +222,7 @@ function assertPausable(card: Card): LiveSession {
   return result.session;
 }
 
-/**
- * Stop the processes under the pane job of a loop card's session and mark the card paused.
- *
- * @remarks Runs under the card lock and writes the mark before it signals, so a session that dies
- * mid-pause releases the mark's pids through the store event. A signal that fails or stops
- * nothing removes the mark.
- */
+/** Stop the processes under the pane job of a loop card's session and mark the card paused. See docs/adr/pause-signals.md. */
 export async function pauseCard(
   cardId: string,
   opts: { by: PausedBy; reason: string; swapMb?: number },
@@ -325,7 +298,6 @@ async function pollTerminal(
   return { terminal, met: false };
 }
 
-/** Refuse an unpause while a process other than the shell or the paused job owns the pane terminal. */
 async function assertTerminalFree(
   tmuxSession: string,
   pids: number[],
@@ -343,13 +315,7 @@ async function assertTerminalFree(
     throw new ConflictError("unpause-incomplete", { reason: OTHER_OWNER });
 }
 
-/**
- * Bring claude back to the foreground of a pane when the shell took the terminal.
- *
- * @remarks The job is the first child of the pane shell, `pids[1]` of the mark; with fewer pids it
- * is any non-shell owner. Nothing is typed when the job owns the terminal, and another owner (a
- * command typed while paused) keeps the mark. A gone pane needs nothing.
- */
+/** Bring claude back to the foreground of a pane when the shell took the terminal. See docs/adr/pause-signals.md. */
 async function foreground(tmuxSession: string, pids: number[]): Promise<void> {
   const target = `=${tmuxSession}:`;
   const jobPgid: number | undefined = pids[1];
@@ -388,14 +354,7 @@ async function foreground(tmuxSession: string, pids: number[]): Promise<void> {
   });
 }
 
-/**
- * Continue every process of a paused card's session and clear the mark.
- *
- * @remarks Runs under the card lock and continues the stored pids first, so unpause works when `ps`
- * or tmux fails. The mark clears even when the pane is gone. A whole-tree mark, whose first pid is
- * the pane shell, also gets the terminal check, `fg` and a `resumed` event for the resume probe,
- * because only that pause can leave the pane tty cooked.
- */
+/** Continue every process of a paused card's session and clear the mark. See docs/adr/pause-signals.md. */
 export async function unpauseCard(
   cardId: string,
   opts: { reason: string },

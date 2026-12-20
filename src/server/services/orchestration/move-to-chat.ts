@@ -39,7 +39,6 @@ const queued = new Map<string, { cardId: string; sessionId: string }>();
 
 const keyOf = (cardId: string, sessionId: string) => `${cardId}:${sessionId}`;
 
-/** Whether a session waits for its turn end to move to chat. */
 export function isChatMoveQueued(cardId: string, sessionId: string): boolean {
   return queued.has(keyOf(cardId, sessionId));
 }
@@ -48,7 +47,6 @@ function activeSession(card: Card): Session | undefined {
   return card.sessions?.find((s) => s.id === card.activeSessionId);
 }
 
-/** The reason a card's active session cannot move to chat, or null; the pane is not read. */
 export function staticRefusal(card: Card): MoveRefusal | null {
   const session = activeSession(card);
   const name = session?.tmuxSession;
@@ -67,7 +65,6 @@ export function staticRefusal(card: Card): MoveRefusal | null {
   return null;
 }
 
-/** True when the session's transcript shows an ended turn and has been quiet long enough. */
 async function transcriptConfirmsIdle(
   cardId: string,
   sessionId: string,
@@ -114,9 +111,8 @@ async function paneTurn(
  * Move a card's tmux session to the stream runtime without typing into its pane.
  *
  * @remarks Every refusal runs before the runtime flips. The pane dies before the tmux name is
- * cleared, because a chat message is refused only while the name is set and must not start a
- * second Claude on the conversation; a failed kill flips the runtime back. The next message starts
- * the stream child lazily with `--resume <claudeSessionId>`.
+ * cleared, because a chat message is refused only while the name is set and must not start a second
+ * Claude on the conversation.
  */
 export async function moveToChat(
   cardId: string,
@@ -159,12 +155,6 @@ export async function moveToChat(
   throw new ConflictError(outcome === "busy" ? "move-card-busy" : outcome);
 }
 
-/**
- * Run a queued move once the session's turn ended; a refusal other than a running turn drops it.
- *
- * @remarks ponytail: the queue lives in memory, so a Dispatch restart drops it; persist it on the
- * session if users miss queued moves.
- */
 export async function runQueuedChatMove(
   cardId: string,
   sessionId: string,
@@ -197,7 +187,6 @@ export async function sweepQueuedChatMoves(): Promise<void> {
   }
 }
 
-/** The idle terminal sessions of a board that can move to chat now. */
 export async function chatMoveCandidates(
   boardKey: BoardKey,
 ): Promise<{ cardId: string; title: string }[]> {

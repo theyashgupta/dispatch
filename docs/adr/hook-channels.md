@@ -13,6 +13,9 @@ A marker can survive token removal.
 Pass tokens to the session only through the tmux environment.
 Never log them or put them in arguments or settings.
 Persist a token on its session before registration.
+Revoke the previous token at launch only for the active session.
+A reserved sibling has no previous token.
+The card mirror holds the live sibling's token.
 Restore the registry from session records at boot.
 Remove the old token on replacement.
 Reject a session outside the card to prevent reports on its active sibling.
@@ -39,4 +42,5 @@ A sibling keeps its own activity window.
 A new pause can change the card even when the previous marker remains.
 
 Code: `src/server/services/orchestration/hook-events.ts` (`throttleKey`, `reapActivityThrottle`, `resolvePreToolUseDiscriminator`, `applyPermissionEvent`),
+`src/server/services/orchestration/steps.ts` (`mintHooks`),
 `src/server/services/orchestration/hook-tokens.ts` (`onHookTokenDropped`, `newHookTokenValue`, `registerHookToken`, `unregisterHookToken`).

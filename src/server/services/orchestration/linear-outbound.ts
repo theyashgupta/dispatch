@@ -41,10 +41,9 @@ const WORKFLOW_FAILURE_MEMORY_MS = 60_000;
 let workflowFailedAt: number | undefined;
 
 /**
- * Run one Linear write for a card and record its outcome on the card.
+ * Run one Linear write for a card.
  *
- * @remarks `write` returns undefined when the source lacks the method, which answers 409; a
- * failure stores the fixed copy as `linearError` and a success clears it and polls.
+ * @remarks `write` returns undefined when the source lacks the method, which answers 409.
  */
 async function writeLinear(
   cardId: string,
@@ -74,7 +73,6 @@ async function writeLinear(
   return { ok: true };
 }
 
-/** Post a comment on a Linear card and refresh the board through a poll. */
 export function postComment(
   cardId: string,
   body: string,
@@ -85,7 +83,6 @@ export function postComment(
   );
 }
 
-/** Assign a Linear card's issue to the viewer and refresh the board through a poll. */
 export function assignToMe(
   cardId: string,
   deps: OutboundDeps = LIVE,
@@ -126,7 +123,6 @@ export async function getWorkflow(
   }
 }
 
-/** Remember that a workflow read just failed, so a caller can skip the next reads for 60 s. */
 export function noteWorkflowFailure(deps: OutboundDeps = LIVE): void {
   workflowFailedAt = deps.now();
 }
@@ -144,7 +140,6 @@ export function workflowFailedRecently(deps: OutboundDeps = LIVE): boolean {
   return deps.now() - workflowFailedAt < WORKFLOW_FAILURE_MEMORY_MS;
 }
 
-/** Drop the cached workflow and the failure memory so the next read fetches it again. */
 export function invalidateWorkflow(): void {
   workflowCache = undefined;
   workflowFailedAt = undefined;
@@ -157,7 +152,6 @@ export interface ColumnSnapshot {
 
 const pushChains = new Map<string, Promise<void>>();
 
-/** Record a failed state push as the card notice and event, and answer the failure. */
 async function recordPushFailure(
   cardId: string,
   fromCol: Column,
@@ -183,7 +177,6 @@ export function snapshotColumns(cardId: string): ColumnSnapshot[] {
   });
 }
 
-/** The column changes since a snapshot, read from the live cards. */
 export function columnChangesSince(
   before: readonly ColumnSnapshot[],
 ): ColumnChange[] {
@@ -227,10 +220,10 @@ export async function setLinearState(
 }
 
 /**
- * Check a chosen Linear state against the card's team, then push it in order with the card's pushes.
+ * Check a chosen Linear state against the card's team.
  *
  * @remarks Every refusal happens before the per-card chain, so a refused request never sends a
- * write; a workflow read failure is recorded like any failed push so the card shows the notice.
+ * write.
  */
 export async function moveLinearState(
   cardId: string,
@@ -302,10 +295,10 @@ function chainPush<T>(
 }
 
 /**
- * Resolve the target state for one card and send it, recording the outcome on the card.
+ * Resolve the target state for one card and send it.
  *
- * @remarks A missing target, or one equal to the card's current or pending state, sends nothing
- * and records nothing; any Linear failure becomes the card notice, and the result carries its copy.
+ * @remarks A missing target, or one equal to the card's current or pending state, sends nothing and
+ * records nothing.
  */
 async function pushState(
   cardId: string,

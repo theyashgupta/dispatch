@@ -39,7 +39,6 @@ const workspace = path.join(env.root, "ws");
 fs.mkdirSync(workspace);
 await store.load();
 
-/** A card in tmux session `dsp-<title>` on `accountId` whose pane shows `pane`. */
 async function sessionCard(title: string, accountId: string, pane: string) {
   const created = await store.createLocalCard(DEFAULT_BOARD_KEY, title, "");
   await store.completeStart(created.id, undefined, {
@@ -52,7 +51,6 @@ async function sessionCard(title: string, accountId: string, pane: string) {
   return created.id;
 }
 
-/** Fill the active (Default) account's usage cache from a loopback server that answers `body`. */
 async function seedDefaultUsage(body: unknown): Promise<void> {
   const server = http.createServer((_req, res) => {
     res.writeHead(200, { "content-type": "application/json" });
@@ -77,7 +75,6 @@ const idleOnA = await sessionCard(
 );
 const busyOnA = await sessionCard("ca-busy-a", ACCOUNT_A, BUSY_PANE);
 
-/** The continue action of each test card, keyed by card id. */
 async function actions(): Promise<Record<string, string | undefined>> {
   const out: Record<string, string | undefined> = {};
   for (const e of await listAccountSessions()) out[e.cardId] = e.continueAction;

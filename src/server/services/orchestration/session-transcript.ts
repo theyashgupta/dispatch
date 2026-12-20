@@ -121,12 +121,7 @@ function hiddenOf(key: string): Set<string> {
   return ids;
 }
 
-/**
- * Hide one user line of a transcript from the chat view, because the person took its text back.
- *
- * @remarks The cache is read again from the start under a new generation, so open views reset and
- * drop the line. Only the view changes: the file, and the model context, keep the line.
- */
+/** Hide one user line of a transcript from the chat view. See docs/adr/transcript-window.md. */
 export function retractTranscriptLine(key: string, lineId: string): void {
   hiddenOf(key).add(lineId);
   const cache = caches.get(key);
@@ -134,7 +129,6 @@ export function retractTranscriptLine(key: string, lineId: string): void {
     Object.assign(cache, fresh(key, cache.path, cache.sessionId, cache.cwd));
 }
 
-/** The transcript file and session of a key, or undefined when its owner is gone. */
 export function locateTranscript(
   key: string,
 ): Promise<TranscriptLocation> | undefined {
@@ -169,12 +163,7 @@ export function setTranscriptOwner(
   owners.set(prefix, resolve);
 }
 
-/**
- * The session with its stored hook path moved to the file of its Claude session id, when that file exists.
- *
- * @remarks A `/clear` in a stream session gives a new id in the `init` frame before any hook stores
- * the new path, and the old file stays, so the stored path alone would keep the old conversation.
- */
+/** A `/clear` in a stream session gives a new id in the `init` frame before any hook stores the new path. */
 async function followClear(session: Session): Promise<Session> {
   const { transcriptPath, claudeSessionId } = session;
   if (
@@ -202,7 +191,6 @@ export async function currentTranscriptPath(
   return sessionTranscriptPath(card, await followClear(session));
 }
 
-/** The transcript owner of a card: the file of its active session. */
 function cardOwner(card: Card): TranscriptOwner {
   return {
     live: hasLiveSession(card),
@@ -248,7 +236,6 @@ async function assertInside(cache: Cache, file: string): Promise<void> {
   }
 }
 
-/** The empty file state of a cache pointed at a file and session, with a new generation. */
 function fresh(
   key: string,
   path: string | null,
@@ -288,12 +275,7 @@ function fresh(
   };
 }
 
-/**
- * The cache of a card, moved to the most recent end, with the oldest unwatched caches evicted.
- *
- * @remarks A cache with a stream subscriber is never evicted, so the map can exceed the cap while
- * more than eight cards are watched.
- */
+/** The cache of a card. See docs/adr/transcript-window.md. */
 function cacheOf(cardId: string): Cache {
   let cache = caches.get(cardId);
   if (cache) caches.delete(cardId);
@@ -315,7 +297,6 @@ function cacheOf(cardId: string): Cache {
   return cache;
 }
 
-/** Read the new lines of the owner's transcript and of its subagents into its cache. */
 async function load(
   cache: Cache,
   owner: TranscriptOwner | undefined,
@@ -339,13 +320,7 @@ async function load(
   trim(cache);
 }
 
-/**
- * The files a chain of `/clear` runs left before `file`, oldest first, or null while `file` has no complete line.
- *
- * @remarks Each step reads the `derived-from` line in the head of a file and takes the file named by
- * its checked id in the same folder, so no path from a file is opened. The walk stops after
- * `CLEARED_MAX` files, at a file seen before, and at a file outside a rooted owner's folder.
- */
+/** The files a chain of `/clear` runs left before `file`. See docs/adr/transcript-window.md. */
 async function clearedChain(
   cache: Cache,
   file: string,
@@ -380,7 +355,6 @@ async function clearedChain(
   return chain;
 }
 
-/** Map the lines of one chunk of `file` into the cache, with a re-read mark every `markEvery` events. */
 function pushLines(cache: Cache, file: string, chunk: TranscriptChunk): void {
   for (const [i, line] of chunk.lines.entries()) {
     const state = cache.mapper.state();
@@ -396,12 +370,7 @@ function pushLines(cache: Cache, file: string, chunk: TranscriptChunk): void {
   trim(cache);
 }
 
-/**
- * Read a whole earlier file of the chain into the cache, and keep its size and inode for re-reads.
- *
- * @remarks An earlier file belongs to a conversation that no process writes any more, so it is read
- * once per generation and never polled.
- */
+/** Read a whole earlier file of the chain into the cache. See docs/adr/transcript-window.md. */
 async function loadEarlier(cache: Cache, file: string): Promise<void> {
   let offset = 0;
   let ino: number | null = null;
@@ -422,12 +391,7 @@ async function loadEarlier(cache: Cache, file: string): Promise<void> {
   if (ino !== null) cache.earlier?.push({ path: file, ino, end: offset });
 }
 
-/**
- * Read the new complete lines of the main transcript into the cache, 4 MiB at a time.
- *
- * @remarks Before the first line, the files of earlier conversations that a `/clear` left are read
- * through the same mapper, so their events come first with unique ids and seqs.
- */
+/** Read the new complete lines of the main transcript into the cache. See docs/adr/transcript-window.md. */
 async function loadMain(
   cache: Cache,
   path: string,
@@ -485,14 +449,7 @@ async function loadMain(
   }
 }
 
-/**
- * Read the steps of each subagent whose Task or Agent call is in the window, and update its run state.
- *
- * @remarks
- * A reader is dropped when its call leaves the window, and at 64 readers a new agent is not followed.
- * A reader whose meta file said finished before a read that reached the end has its whole file, so
- * it is not read again.
- */
+/** Read the steps of each subagent whose Task or Agent call is in the window. See docs/adr/transcript-window.md. */
 async function loadAgents(cache: Cache, path: string): Promise<void> {
   const parents = new Map<string, TaskEvent>();
   for (const event of cache.events) {
@@ -537,7 +494,6 @@ async function loadAgents(cache: Cache, path: string): Promise<void> {
   }
 }
 
-/** The read position of a subagent reader at the start of its file. */
 function freshReader(cache: Cache) {
   return {
     offset: 0,
@@ -553,13 +509,7 @@ function freshReader(cache: Cache) {
   };
 }
 
-/**
- * Read one chunk of new lines of a subagent file into the cache as steps of its parent call.
- *
- * @remarks One chunk per load bounds the work a huge agent file adds before `trim`. A file that
- * shrank or was replaced drops the agent's steps and raises `evictedRev`, so every client resets.
- * @returns True when no complete line is left after the read.
- */
+/** Read one chunk of new lines of a subagent file into the cache as steps of its parent call. See docs/adr/transcript-window.md. */
 async function readAgent(
   cache: Cache,
   agentId: string,
@@ -608,13 +558,7 @@ async function readAgent(
   return !advanced || reader.offset >= chunk.size;
 }
 
-/**
- * Put a subagent event in the cache right after its parent's other steps, with the parent's seq.
- *
- * @remarks The event object is the one the subagent mapper keeps, so a later result changes it in
- * place; its id is prefixed only the first time. Past `agentSteps` the oldest step leaves the window,
- * and a later result for it is ignored.
- */
+/** Put a subagent event in the cache right after its parent's other steps. See docs/adr/transcript-window.md. */
 function addStep(
   cache: Cache,
   agentId: string,
@@ -648,8 +592,8 @@ function addStep(
 /**
  * Set the run state of a subagent on its parent call, and bump the parent's rev when it changed.
  *
- * @remarks An error result fails the run; a finished meta file or a result that is not a
- * background launch ends it. `endedAt` is the time of its last step, else of the result.
+ * @remarks An error result fails the run. A finished meta file or a result that is not a background
+ * launch ends it. `endedAt` is the time of its last step, else of the result.
  */
 function settle(
   cache: Cache,
@@ -683,24 +627,14 @@ function settle(
   cache.revs.set(parent.id, ++cache.rev);
 }
 
-/**
- * Record a re-read point, dropping every other older mark once the list is full.
- *
- * @remarks Thinning keeps the first mark, so any seq stays reachable while the gap between marks grows.
- */
+/** Record a re-read point. See docs/adr/transcript-window.md. */
 function addMark(cache: Cache, mark: Mark): void {
   cache.marks.push(mark);
   if (cache.marks.length > transcriptLimits.marksMax)
     cache.marks = cache.marks.filter((_, i) => i % 2 === 0);
 }
 
-/**
- * Drop the oldest events of a cache beyond the window cap.
- *
- * @remarks The cut never splits a call from its subagent steps, so every event at or after `floor`
- * stays in the cache. It also stops before the newest top level event, so the window keeps that event
- * and its steps and is never empty.
- */
+/** Drop the oldest events of a cache beyond the window cap. See docs/adr/transcript-window.md. */
 function trim(cache: Cache): void {
   let over = cache.events.length - transcriptLimits.windowEvents;
   if (over <= 0) return;
@@ -720,13 +654,7 @@ function trim(cache: Cache): void {
   cache.floor = cache.events[0]?.seq ?? evicted[evicted.length - 1].seq + 1;
 }
 
-/**
- * Re-read the events with a seq in `[start, end)` from the file, from the last mark at or before `start`.
- *
- * @remarks
- * Reading goes on for `resultSlack` events past `end`, so a tool result written after its call still
- * attaches. It stops at the offset the cache has read, or when the file is replaced.
- */
+/** Re-read the events with a seq in `[start, end)`. See docs/adr/transcript-window.md. */
 async function readOlder(
   cache: Cache,
   start: number,
@@ -776,7 +704,6 @@ async function readOlder(
   return [...found.values()].sort((a, b) => a.seq - b.seq);
 }
 
-/** Bring a cache up to date, sharing one read between concurrent callers. */
 async function refresh(
   key: string,
   owner: TranscriptOwner | undefined,
@@ -789,11 +716,7 @@ async function refresh(
   return cache;
 }
 
-/**
- * The delta of a cache after a cursor, a reset when the cursor cannot be served, or null when nothing changed.
- *
- * @remarks A cursor behind an event the window evicted gets a reset, because its delta would have a hole.
- */
+/** The delta of a cache after a cursor. See docs/adr/transcript-window.md. */
 function frameFor(
   cache: Cache,
   cursor: TranscriptCursor,
@@ -815,14 +738,7 @@ function frameFor(
   };
 }
 
-/**
- * The last `limit` chat events of the card's active session before the seq `before`.
- *
- * @remarks
- * `found` is false, with no events, when the card has no active session or no transcript. A page
- * older than the cached window is re-read from the file, without subagent steps, and the rest comes
- * from the cache.
- */
+/** The last `limit` chat events of the card's active session before the seq `before`. See docs/adr/transcript-window.md. */
 export function transcriptPage(
   card: Card,
   opts: { before?: number; limit: number },
@@ -843,7 +759,6 @@ export function ownedTranscriptPage(
   return pageOf(key, ownerOf(key), opts);
 }
 
-/** The page of one cache key and its owner. */
 async function pageOf(
   key: string,
   owner: TranscriptOwner | undefined,
@@ -932,14 +847,7 @@ async function tick(cardId: string, cache: Cache, poll: object): Promise<void> {
   );
 }
 
-/**
- * Follow a card's transcript from a cursor, calling `send` with each delta or reset frame.
- *
- * @remarks
- * One poller runs per card while it has subscribers, and it stops with the last unsubscribe. After
- * a reset the cursor moves to the new generation at its current rev, so the stream keeps going and
- * the client refetches the page.
- */
+/** Follow a card's transcript from a cursor. See docs/adr/transcript-window.md. */
 export function subscribeTranscript(
   cardId: string,
   cursor: TranscriptCursor,

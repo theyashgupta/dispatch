@@ -87,7 +87,6 @@ function refuseInput(reason: SendReason): never {
   });
 }
 
-/** The card's active session when it is a live stream session or has a tmux session, or the typed 409. */
 function liveSession(card: Card): Session {
   const session = card.sessions?.find((s) => s.id === card.activeSessionId);
   const live =
@@ -197,7 +196,6 @@ async function assertTypable(
   }
 }
 
-/** Throw the typed 400 for an attachment that breaks a rule, naming the file and the rule. */
 function refuseAttachment(
   rule: AttachmentRule,
   reason: string,
@@ -211,10 +209,10 @@ function refuseAttachment(
 }
 
 /**
- * Decode and type the uploaded attachments, or throw `invalid-attachment` for the first broken rule.
+ * Decode and type the uploaded attachments.
  *
  * @remarks The base64 length is checked before decoding, so an oversize file is never decoded. The
- * type comes from the bytes only; the name is never read for it.
+ * type comes from the bytes only.
  */
 export function decodeAttachments(
   uploads: SessionAttachmentUpload[],
@@ -262,7 +260,6 @@ export function decodeAttachments(
   return out;
 }
 
-/** Save attachments into the uploads folder under `root`, as the typed 409 when it cannot. */
 async function saveAll(root: string, files: Attachment[]): Promise<string[]> {
   if (files.length === 0) return [];
   try {
@@ -275,7 +272,6 @@ async function saveAll(root: string, files: Attachment[]): Promise<string[]> {
   }
 }
 
-/** The message text with the saved file paths named after it. */
 function withPaths(text: string, paths: string[], gap: string): string {
   if (paths.length === 0) return text;
   const files = `Attached files: ${paths.join(", ")}`;
@@ -325,15 +321,12 @@ const lastSends = new Map<string, ChatSend>();
 /**
  * Keep both the typed text and the delivered line so saved attachment paths stay out of chat.
  *
- * @remarks Kept in memory only. A ticket prompt or a supervisor send never reaches it. A stream
- * session keeps the typed text on its own messages instead. The offset protects an older identical
- * line when a stopped turn writes nothing.
+ * @remarks The offset protects an older identical line when a stopped turn writes nothing.
  */
 export function lastChatSend(ownerId: string): ChatSend | undefined {
   return lastSends.get(ownerId);
 }
 
-/** Forget the last chat send of an owner, once its text went back to the composer. */
 export function clearChatSend(ownerId: string): void {
   lastSends.delete(ownerId);
 }
@@ -375,7 +368,6 @@ export async function checkedInput(
   return files;
 }
 
-/** The folder of the active session of a card, where its project commands live. */
 export function cardCommandRoot(card: Card): string {
   const session = card.sessions?.find((s) => s.id === card.activeSessionId);
   return session ? rootOf(card, session) : (card.workspacePath ?? "");
@@ -416,9 +408,9 @@ async function sendStreamInput(
 }
 
 /**
- * Write one reply of the user to a stream session that a card does not own, such as a review chat.
+ * Write one reply of the user to a stream session that a card does not own.
  *
- * @remarks `accepts` runs under the owner's busy lock and throws when the owner cannot take a message now.
+ * @remarks `accepts` runs under the owner's busy lock.
  */
 export async function streamSendInput(
   target: StreamInputTarget,
@@ -504,7 +496,6 @@ export async function userSendInput(
   });
 }
 
-/** Report card input still being delivered to a session. */
 export function cardInputBusy(): boolean {
   return busyCards.size > 0;
 }

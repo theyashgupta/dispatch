@@ -15,23 +15,9 @@ import { detectInstallMode } from "./update.js";
 
 const DEFAULT_PORT = 4700;
 
-/**
- * Wall-clock bound per `launchctl` subprocess in {@link reloadService}.
- * @remarks The retry COUNT there is bounded, but a wedged launchd would otherwise hang the whole
- * reload forever; on expiry `execFile` SIGTERMs and rejects, which the loop already reads as a
- * failed attempt.
- */
 const LAUNCHCTL_TIMEOUT_MS = 5000;
 
-/**
- * Resolve the absolute path to the running copy's built `cli.js`, walking up from this module's own
- * `import.meta.url` (never `process.argv[1]`, which reflects the unresolved npm bin symlink, not the
- * real on-disk location — the same reasoning `detectInstallMode`/`readVersion` already rely on).
- * @remarks The plist's `ProgramArguments` must hold an absolute path launchd can exec directly,
- * independent of the dev-vs-dist layout: from a global npm install this walk finds the package root
- * a few levels up; a hardcoded relative or dev-only path would silently break the moment this file
- * moves between `src/` and `dist/`.
- */
+/** Resolve the absolute path to the running copy's built `cli.js`. See docs/adr/install-location.md. */
 export function resolveCliEntry(): string {
   let dir = dirname(fileURLToPath(import.meta.url));
   for (let i = 0; i < 6; i++) {
@@ -57,10 +43,9 @@ function xmlEscape(value: string): string {
 }
 
 /**
- * Decode the same five XML entities {@link xmlEscape} applies, in the mirror order.
- * @remarks `&amp;` decodes LAST: decoding it first would turn an original literal `&lt;` (already
- * escaped once to `&amp;lt;`) back into `&lt;` and then, on the next pass, into `<`, corrupting text
- * that was never meant to become a tag.
+ * `&amp;` decodes LAST.
+ *
+ * @remarks Decoding it first would turn an original literal `&lt;` into `<`.
  */
 function decodeXmlEntities(value: string): string {
   return value
@@ -73,10 +58,9 @@ function decodeXmlEntities(value: string): string {
 
 /**
  * Extract the ordered `ProgramArguments` string values from a rendered plist.
- * @remarks No XML parser: this file's plist schema is generated exclusively by {@link buildPlist},
- * so a narrow scan of its own known shape is enough, and pulling in a general parser for a
- * self-controlled, narrow-schema file would be overkill. Returns an empty array when the key or
- * its `<array>` block is missing, which {@link healServicePlist} treats as unconditionally stale.
+ *
+ * @remarks This file's plist schema is generated exclusively by {@link buildPlist}, so a narrow
+ * scan of its own known shape is enough.
  */
 function extractProgramArguments(xml: string): string[] {
   const keyIndex = xml.indexOf("<key>ProgramArguments</key>");
@@ -96,23 +80,15 @@ function extractProgramArguments(xml: string): string[] {
 
 /**
  * Extract the `EnvironmentVariables.PATH` value from a rendered plist, undefined when absent.
- * @remarks Same narrow self-schema scan as {@link extractProgramArguments}: {@link buildPlist} is
- * the only writer of this file, and `PATH` is its only `EnvironmentVariables` key.
+ *
+ * @remarks `PATH` is its only `EnvironmentVariables` key.
  */
 function extractEnvironmentPath(xml: string): string | undefined {
   const match = /<key>PATH<\/key>\s*<string>([\s\S]*?)<\/string>/.exec(xml);
   return match ? decodeXmlEntities(match[1]) : undefined;
 }
 
-/**
- * Render the launchd plist XML. A pure function — no filesystem/process access — so `--print` can
- * render it with zero side effects and `installService` can write the exact string it renders.
- * @remarks Every interpolated value is XML-escaped: the captured `PATH` and filesystem paths
- * routinely contain `&`, and an unescaped value would hand launchd a malformed (or attacker-shaped)
- * plist. `EnvironmentVariables.PATH` is the load-bearing entry — launchd's own default environment
- * cannot find `tmux`/`ttyd`/`git`/`claude` on `$PATH`, so the service would boot into a broken
- * preflight without it.
- */
+/** Render the launchd plist XML. See docs/adr/service-reload.md. */
 export function buildPlist(opts: {
   cliEntry: string;
   nodePath: string;
@@ -156,16 +132,7 @@ ${programArguments}
 `;
 }
 
-/**
- * Bootout then bootstrap the agent so launchd re-reads the on-disk plist, reporting success only
- * when `launchctl print` confirms the job is loaded afterwards.
- * @remarks `bootout` returns before launchd has finished tearing the job down, so the unload is
- * polled to completion first; a `bootstrap` that lands inside that window fails with EIO or
- * "already loaded" and leaves the job unloaded. `bootstrap`'s exit code is known to lie in both
- * directions, so only the post-condition (`print` succeeds after a confirmed unload) counts as
- * success. When the poll expires, `bootstrap` is still attempted, but since `print` cannot tell
- * the old job from a new one, a loaded job then counts only when `bootstrap` itself exited 0.
- */
+/** Bootout then bootstrap the agent. See docs/adr/service-reload.md. */
 async function reloadService(): Promise<boolean> {
   const uid = process.getuid?.();
   const target = `gui/${uid}/${SERVICE_LABEL}`;
@@ -239,28 +206,7 @@ async function reloadService(): Promise<boolean> {
   );
 }
 
-/**
- * Compare the on-disk plist's `ProgramArguments` against what {@link resolveCliEntry} returns right
- * now, and rewrite it through {@link buildPlist} when they differ.
- * @remarks Only entries 0 and 1 (`nodePath`, `cliEntry`) are compared, since `EnvironmentVariables.PATH`
- * legitimately differs between a launchd-started and a shell-started process, so comparing it would
- * rewrite the plist on every call. The existing plist's `--port` entry (if any) and its
- * `EnvironmentVariables.PATH` are preserved rather than re-derived, so a no-port install never gains
- * one on its first heal and a heal run from a minimal shell never replaces the PATH launchd needs
- * to find `tmux`/`ttyd`/`git`/`claude`. A resolved `cliEntry` that does not exist on disk (a
- * checkout with no `dist/` built, or the walk's fallback path) is never written and is reported as
- * `"unrepairable"` so {@link restartService} can refuse instead of reloading a stale plist:
- * installing a broken entry is worse than leaving a stale one that at least points at a build
- * that once ran.
- * File-only on purpose: the boot-time caller runs inside the very agent a re-bootstrap would tear
- * down (the self-inflicted `KeepAlive` failure mode), so launchd's in-memory job is left alone and
- * only {@link restartService} reloads it. Refuses under npx like `installService` does (an npx
- * cache copy resolves a cliEntry npm will prune), and the boot caller additionally gates on a
- * packaged install (`isPackagedInstall`) and passes `repointNode: false`, so a dev checkout never
- * heals implicitly and a `dispatch` run under a different node (nvm switch) never repoints the
- * LaunchAgent's node at itself, which an `nvm uninstall` would later brick; only the explicit
- * `service restart`/`service install` may change the node.
- */
+/** Compare the on-disk plist's `ProgramArguments`. See docs/adr/service-reload.md. */
 export async function healServicePlist(
   opts: { repointNode?: boolean } = {},
 ): Promise<"not-installed" | "unchanged" | "unrepairable" | "rewritten"> {
@@ -314,7 +260,6 @@ export async function healServicePlist(
   return "rewritten";
 }
 
-/** Tolerant `config.json` port read, mirroring update.ts's `readCache` posture — never throws. */
 function readConfiguredPort(): number | null {
   try {
     const raw = readFileSync(CONFIG_PATH, "utf8");
@@ -326,9 +271,9 @@ function readConfiguredPort(): number | null {
 }
 
 /**
- * Probe whether something is already listening on loopback:`port`, so `installService` can warn
- * (never block) about a conflict — most commonly a manually-launched `dispatch` left running from
- * before the service takes over. A short timeout keeps this from ever hanging the install command.
+ * Probe whether something is already listening on loopback:`port`.
+ *
+ * @remarks A short timeout keeps this from ever hanging the install command.
  */
 function probePortInUse(port: number): Promise<boolean> {
   return new Promise((resolve) => {
@@ -343,13 +288,7 @@ function probePortInUse(port: number): Promise<boolean> {
   });
 }
 
-/**
- * Install (or reinstall) the `dispatch` LaunchAgent. `print: true` renders the plist to stdout with
- * zero side effects — no darwin/install-mode gate applies to it, since nothing is touched.
- * @remarks Reinstall is idempotent: `launchctl bootout` is attempted and its failure (nothing
- * loaded yet) is swallowed before `bootstrap`, so re-running install after an edit or an upgrade
- * never errors on "already loaded".
- */
+/** Install (or reinstall) the `dispatch` LaunchAgent. See docs/adr/service-reload.md. */
 export async function installService(opts: {
   port?: number;
   print?: boolean;
@@ -406,10 +345,7 @@ export async function installService(opts: {
   return 0;
 }
 
-/**
- * Diagnostic status, always exit 0 (mirrors `doctor`'s posture) — reporting "not installed" or "not
- * loaded" is a successful answer, not a failure.
- */
+/** Reporting "not installed" or "not loaded" is a successful answer. */
 export async function serviceStatus(): Promise<number> {
   const installed = existsSync(SERVICE_PLIST_PATH);
   process.stdout.write(
@@ -435,15 +371,7 @@ export async function serviceStatus(): Promise<number> {
   return 0;
 }
 
-/**
- * Hard-restart the agent through a bootout/bootstrap pair. Fails with a friendly hint when nothing
- * is installed.
- * @remarks Always re-bootstraps instead of `kickstart`: launchd does not re-read the plist file on
- * `kickstart`, and a file-only boot heal may already have freshened the file while launchd still
- * holds the stale `ProgramArguments` in memory, so the file's own freshness is no signal of whether
- * a reload is pending. Re-bootstrapping unconditionally costs the same as a kickstart and makes the
- * on-disk arguments the ones that take effect.
- */
+/** Hard-restart the agent through a bootout/bootstrap pair. See docs/adr/service-reload.md. */
 export async function restartService(): Promise<number> {
   if (!existsSync(SERVICE_PLIST_PATH)) {
     process.stdout.write(
@@ -464,9 +392,9 @@ export async function restartService(): Promise<number> {
 }
 
 /**
- * Unload and remove the plist, keeping the logs (they are diagnostic history, not part of the
- * installed footprint). Idempotent — a not-loaded agent and an already-absent plist both count as
- * success, so re-running uninstall never errors.
+ * Unload and remove the plist, keeping the logs.
+ *
+ * @remarks They are diagnostic history.
  */
 export async function uninstallService(): Promise<number> {
   const uid = process.getuid?.();

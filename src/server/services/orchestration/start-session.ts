@@ -50,14 +50,13 @@ import { waitForMemory } from "./memory-wait.js";
 
 const MEMORY_STEP = "checking memory";
 
-/** Milliseconds after which a transient reattach statusReason is cleared (shared with resume). */
 export const REATTACH_STATUS_CLEAR_MS = 5000;
 
 /**
  * Map any thrown saga error to the structured StartError the card renders. Never leaks config.
- * @remarks `newSession` (Phase 94) rides every error this saga produces, not just
- * `StartStepError`s, so Retry reproduces "start another session" intent regardless of which step
- * failed.
+ *
+ * @remarks `newSession` rides every error this saga produces, so Retry reproduces "start another
+ * session" intent regardless of which step failed.
  */
 function toStartError(
   err: unknown,
@@ -85,7 +84,7 @@ function toStartError(
 /**
  * Finish a start saga and queue the Linear state push when it moved the card out of To Do.
  *
- * @remarks The push runs off the saga's path; a start from any other column never pushes (R-30).
+ * @remarks A start from any other column never pushes.
  */
 export async function completeStartAndPush(
   cardId: string,
@@ -434,12 +433,12 @@ async function activeSessionRuns(card: Card): Promise<boolean> {
 }
 
 /**
- * Run every check of a card start and answer what the commit needs, writing nothing.
+ * Run every check of a card start and answer what the commit needs.
  *
  * @remarks The start dialog route and the blocked start both call it, so the two paths cannot
- * drift. A paused card is refused (`card-paused`) because a new session would orphan
- * its stopped processes. A chosen account that cannot run is refused here, so the start never
- * falls through to another account.
+ * drift. A paused card is refused (`card-paused`) because a new session would orphan its stopped
+ * processes. A chosen account that cannot run is refused here, so the start never falls through to
+ * another account.
  */
 export async function prepareCardStart(
   id: string,
@@ -512,7 +511,7 @@ export async function prepareCardStart(
 }
 
 /**
- * Store the workspace of a prepared start, run `beforeStart`, then begin the session start.
+ * Store the workspace of a prepared start.
  *
  * @remarks A start already in progress for the card is refused before any write, so no caller
  * answers success for a start that did not begin. The `board-deleting` check runs again right
@@ -555,7 +554,6 @@ function bodyWorkspace(
   return board.repositories.length === 0 ? workspace : undefined;
 }
 
-/** Run every start check, then store the workspace and begin the session, for the start dialog route. */
 export async function startCardFromDialog(
   id: string,
   input: CardStartInput,
