@@ -19,12 +19,7 @@ const CARD = "WNM-1";
 
 const note = makeNote(NAME);
 
-/**
- * Commit a package with one local `file:` dependency and its lock file to the sample repo.
- *
- * @remarks `npm ci` with no dependency at all creates no `node_modules`, so the local dependency
- * is the smallest lock that proves the install ran, and it needs no network.
- */
+/** `npm ci` with no dependency at all creates no `node_modules`, so the local dependency is the smallest lock that proves the install ran. */
 function addPackage(repo: string, home: string): void {
   fs.mkdirSync(path.join(repo, "local-dep"));
   fs.writeFileSync(

@@ -139,11 +139,6 @@ async function setupBoard(sb: Sandbox): Promise<string> {
   return sample.repo;
 }
 
-/**
- * Write the replay file of the card and return the transcript path it appends to.
- *
- * @remarks The card answers every prompt with one normal reply and never stops at a limit.
- */
 function writeScenarios(sb: Sandbox): { loop: string } {
   const loopDir = path.join(sb.home, ".claude", "projects", "lam");
   fs.mkdirSync(loopDir, { recursive: true });
@@ -161,7 +156,6 @@ function writeScenarios(sb: Sandbox): { loop: string } {
   return { loop };
 }
 
-/** Start the card through the user start route, on the account in use. */
 async function startLoop(sb: Sandbox, repo: string): Promise<Card> {
   const started = await sb.api("POST", `/api/cards/${CARD}/start`, {
     folder: sb.workspaces,
@@ -180,7 +174,6 @@ async function startLoop(sb: Sandbox, repo: string): Promise<Card> {
   );
 }
 
-/** Read the account of the active session of the card from the board. */
 const sessionRow = async (sb: Sandbox): Promise<SessionRow | undefined> => {
   const card = await cardOf(sb, BOARD, CARD);
   if (card === undefined) return undefined;
@@ -215,7 +208,6 @@ async function waitForLoginState(
   );
 }
 
-/** Move the home login under a managed account through the fake `claude auth login` and return its id. */
 async function loginManagedDefault(sb: Sandbox): Promise<string> {
   const started = await sb.api("POST", "/api/accounts/login", {
     managedDefault: true,
@@ -232,7 +224,6 @@ async function loginManagedDefault(sb: Sandbox): Promise<string> {
   return id;
 }
 
-/** Check the loop session row and its tmux environment both name the managed account. */
 async function assertLoopOnManaged(
   sb: Sandbox,
   tmuxSession: string,
@@ -260,7 +251,7 @@ const loginChangedEvents = async (sb: Sandbox): Promise<AccountEventRow[]> =>
   );
 
 /**
- * Refresh the Default usage until the identity check has recorded an `account_login_changed` event.
+ * Refresh the Default usage.
  *
  * @remarks A 429 `too-soon` reply means a manual refresh ran lately, so the next poll tries again.
  */
@@ -277,7 +268,7 @@ async function waitForLoginChanged(sb: Sandbox): Promise<AccountEventRow> {
 }
 
 /**
- * Run a loop on the managed default, change the home login, and check the loop stays on the managed account.
+ * Run a loop on the managed default.
  *
  * @remarks The first refresh stores the home identity, because the check only reports a change against a stored one.
  */

@@ -35,7 +35,7 @@ const TMUX_MISSING =
 const note = makeNote("local-110-memory-pause");
 
 /**
- * Write the sample file the server reads every 15 s, through a rename so a read never sees half a file.
+ * Write the sample file through a rename so a read never sees half a file.
  *
  * @remarks Only swap moves between calls. The free memory stays far above the floor, so no start is refused.
  */
@@ -55,7 +55,6 @@ function writeSwap(swapUsedMb: number): void {
   note(`swap set to ${swapUsedMb} MB`);
 }
 
-/** Read the sample the server holds, or null before its first reading. */
 async function serverSample(
   sb: Sandbox,
 ): Promise<{ at: string; swapUsedMb: number } | null> {
@@ -96,7 +95,6 @@ async function waitForReadings(
   }
 }
 
-/** Return the `ps` state letters of `pid`, or an empty string when the process is gone. */
 function stateOf(pid: number): string {
   return spawnSync("ps", ["-o", "stat=", "-p", String(pid)], {
     encoding: "utf8",
@@ -117,7 +115,6 @@ function governorRows(
   );
 }
 
-/** Read the pause mark of one card, or undefined when it is not paused. */
 async function pausedOf(
   sb: Sandbox,
   id: string,
@@ -125,7 +122,6 @@ async function pausedOf(
   return (await cardOf(sb, BOARD, id))?.paused ?? undefined;
 }
 
-/** Create the board with the cap and the memory policy. */
 async function setup(sb: Sandbox, sample: SampleRepo): Promise<void> {
   fs.writeFileSync(
     path.join(sb.scenarios, "default.json"),
@@ -157,11 +153,6 @@ async function setup(sb: Sandbox, sample: SampleRepo): Promise<void> {
   assert.equal(policy.status, 200);
 }
 
-/**
- * Start loop `n` as a user group of two To Do tickets and wait for its live session.
- *
- * @returns The group card id.
- */
 async function startLoop(
   sb: Sandbox,
   sample: SampleRepo,
@@ -194,7 +185,7 @@ interface Held {
 }
 
 /**
- * Stop the server and start a new one on the same data folder and sample file.
+ * Stop the server and start a new one.
  *
  * @remarks Only the server process stops, so the tmux sessions, their stopped processes and the paused marks stay.
  */
@@ -210,11 +201,9 @@ async function restart(held: Held): Promise<Sandbox> {
 }
 
 /**
- * Drive swap through the sample file and check that the governor pauses the newest loop, holds, and resumes it.
+ * Drive swap through the sample file.
  *
- * @remarks The three user groups start 2 s apart so `createdAt` orders them. The only inputs after the start are HTTP
- * calls, writes to the sample file and server restarts, and no key is typed into a pane. `held.userPaused` names
- * the card that the caller must unpause, and `held.sb` the live sandbox, whatever the outcome.
+ * @remarks The three user groups start 2 s apart so `createdAt` orders them. `held.userPaused` names the card that the caller must unpause, and `held.sb` the live sandbox, whatever the outcome.
  */
 async function runScenario(held: Held): Promise<void> {
   let sb = held.sb;

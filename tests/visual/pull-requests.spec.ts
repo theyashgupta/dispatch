@@ -913,7 +913,7 @@ for (const layout of BRIEFING_LAYOUTS) {
 }
 
 /**
- * List the overflowing titles, cut buttons and sideways scroll of the All table.
+ * List the overflowing titles, cut buttons and sideways scroll.
  *
  * @remarks It waits for the web fonts first, because a fallback font has other widths.
  */

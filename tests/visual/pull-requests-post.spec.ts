@@ -28,11 +28,9 @@ const REVIEW_URL =
   "https://github.com/visual/app/pull/12#pullrequestreview-777";
 
 /**
- * Open the detail of visual/app#12 with a session that the post route updates.
+ * Open the detail of visual/app#12.
  *
- * @remarks The post route records each request body, so a test counts the posts that reach the server.
- * It answers after 300 ms, so a second click lands while the first post is in flight. A test that
- * asserts on the in-flight state gives `hold`, and the route answers only when that promise resolves.
+ * @remarks It answers after 300 ms, so a second click lands while the first post is in flight.
  */
 async function openDetail(
   page: Page,
@@ -90,9 +88,7 @@ async function openDetail(
   return posts;
 }
 
-/**
- * Read the review session again, as a focus does once its 2 s stale time passed.
- */
+/** Read the review session again, as a focus does once its 2 s stale time passed. */
 async function refetchSession(page: Page) {
   await page.clock.fastForward(3_000);
   await page.evaluate(() =>
@@ -366,10 +362,9 @@ const FORTY_PREVIEW: PostPreview = {
 };
 
 /**
- * Scroll the comment list box to its end and report whether the last item shows in full.
+ * Scroll the comment list box to its end.
  *
- * @remarks It probes the top and bottom edge of the item with `elementFromPoint`, so an item that an
- * outer scroll box clips counts as hidden.
+ * @remarks It probes the top and bottom edge of the item with `elementFromPoint`, so an item that an outer scroll box clips counts as hidden.
  */
 function lastItemShown(page: Page) {
   return page

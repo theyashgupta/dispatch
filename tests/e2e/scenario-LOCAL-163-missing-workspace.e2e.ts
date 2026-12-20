@@ -31,7 +31,6 @@ const launches = (): number =>
         .filter((l) => l !== "").length
     : 0;
 
-/** Answer the board policy body with the supervisor on or off. */
 const policy = (supervisor: "on" | "off") => ({
   concurrencyCap: 2,
   loopModel: "claude-sonnet-5-5:high",
@@ -43,7 +42,6 @@ const policy = (supervisor: "on" | "off") => ({
   groupPlaybook: null,
 });
 
-/** Start one card on a sample repo and answer its workspace path once its tmux session is live. */
 async function startCard(sb: Sandbox): Promise<string> {
   const sample = makeSampleRepo(sb.root, sb.home);
   fs.writeFileSync(
@@ -90,10 +88,9 @@ async function startCard(sb: Sandbox): Promise<string> {
 }
 
 /**
- * Start a session, stop the server and its tmux, move the workspace folder away and boot again.
+ * Move the workspace folder away and boot again.
  *
- * @remarks The folder is renamed, not deleted, so the stored path is missing without a delete. The
- * sandbox puts `HOME` and the fake `claude` under its own root, so a leak cannot reach a real conversation.
+ * @remarks The sandbox puts `HOME` and the fake `claude` under its own root, so a leak cannot reach a real conversation.
  */
 async function runScenario(sandboxes: Sandbox[]): Promise<void> {
   const first = sandboxes[0];

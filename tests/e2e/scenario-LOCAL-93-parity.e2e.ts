@@ -96,12 +96,6 @@ interface RouteRow {
   verdict: string;
 }
 
-/**
- * Decide one route: requests must match, and pixels may differ only on an attributed route or by at most 32 pixels.
- *
- * @remarks A listed route records its pixel count and never fails on it; an unlisted route fails above
- * {@link UNLISTED_PIXEL_LIMIT}. Any extra or missing request fails every route.
- */
 function judgeRoute(
   route: string,
   differing: number,
@@ -124,7 +118,7 @@ const REMOVED_ROUTES = new Set([
 const note = makeNote("local-93-parity");
 
 /**
- * Read the page routes of v4.2.0 as hash fragments from its generated route tree.
+ * Read the page routes of v4.2.0.
  *
  * @remarks A route in {@link REMOVED_ROUTES} is skipped: it no longer renders a page.
  */
@@ -142,10 +136,8 @@ function oldRoutes(): string[] {
     .sort();
 }
 
-/** Build the request key used for comparison: the method and the path, with no query. */
 const keyOf = (method: string, url: URL): string => `${method} ${url.pathname}`;
 
-/** Build the request key with its sorted query values, and show a time value as `<time>`. */
 function detailOf(method: string, url: URL): string {
   const params = [...url.searchParams.entries()]
     .map(([k, v]) => `${k}=${TIMESTAMP_VALUE.test(v) ? "<time>" : v}`)
@@ -154,10 +146,9 @@ function detailOf(method: string, url: URL): string {
 }
 
 /**
- * Make a seed data folder through the v4.2.0 API: cards in To Do, Needs input, In review, Done and Parked.
+ * Make a seed data folder through the v4.2.0 API.
  *
- * @remarks Every column move uses a manual move the v4.2.0 route allows. No session is started, so both
- * copies show the same cards and neither build has a pane to adopt or lose.
+ * @remarks No session is started, so both copies show the same cards and neither build has a pane to adopt or lose.
  */
 async function seedOldBuild(seed: Sandbox): Promise<number> {
   for (let n = 1; n <= 8; n++) {
@@ -178,12 +169,7 @@ async function seedOldBuild(seed: Sandbox): Promise<number> {
   return latest + 5 * MINUTE;
 }
 
-/**
- * Wait until no API request except the event stream has been in flight for one second.
- *
- * @remarks The event stream never ends, so network idle never comes. A request that stays open for 30 s
- * is a failure that names it.
- */
+/** The event stream never ends, so network idle never comes. */
 async function settle(pending: Set<Request>, route: string): Promise<void> {
   const deadline = Date.now() + 30_000;
   let quietSince = Date.now();
@@ -198,11 +184,9 @@ async function settle(pending: Set<Request>, route: string): Promise<void> {
 }
 
 /**
- * Take viewport screenshots until two in a row are the same bytes, and return the last.
+ * Take viewport screenshots until two in a row are the same bytes.
  *
- * @remarks A page can still paint a late value after its requests end, most of all when two servers and a
- * browser share one machine. Ten tries with 300 ms between them is the limit; a page that never settles
- * returns its last shot and the pixel comparison reports it.
+ * @remarks A page can still paint a late value after its requests end.
  */
 async function stableScreenshot(page: Page): Promise<Buffer> {
   let previous: Buffer | null = null;
@@ -223,7 +207,6 @@ async function stableScreenshot(page: Page): Promise<Buffer> {
   return shot;
 }
 
-/** Load one route on one build with a fixed clock and record its API requests and a screenshot. */
 async function loadRoute(
   page: Page,
   baseUrl: string,
@@ -340,13 +323,7 @@ async ({ a, b, allowed }) => {
     }
 `;
 
-/**
- * Compare two PNGs pixel by pixel in a browser page and render a diff image.
- *
- * @remarks The page code is the text `PIXEL_SCRIPT`, because the test runner adds a name helper to function
- * bodies that the page does not have. The diff image shows the new screenshot faded, red where a pixel differs outside the allowed box
- * and blue where it differs inside the box.
- */
+/** The page code is the text `PIXEL_SCRIPT`, because the test runner adds a name helper to function bodies that the page does not have. */
 async function comparePixels(
   page: Page,
   oldPng: Buffer,
@@ -388,7 +365,6 @@ function diffRequests(
 
 const slug = (route: string): string => route.replace(/^\//, "");
 
-/** Write the parity report: one table row per route, then the request detail of the routes that differ. */
 function writeReport(rows: RouteRow[], box: Box | null, now: number): void {
   const list = (items: string[]): string =>
     items.length === 0 ? "none" : items.join("<br>");
@@ -565,7 +541,6 @@ void test(
   },
 );
 
-/** Draw a white 40 by 40 PNG with one black pixel at each of `dots` in the page. */
 async function dotsPng(page: Page, dots: [number, number][]): Promise<Buffer> {
   const url = await page.evaluate<string>(
     `(() => {

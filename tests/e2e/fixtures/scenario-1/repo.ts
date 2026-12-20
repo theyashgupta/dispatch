@@ -26,10 +26,9 @@ export function git(cwd: string, home: string, args: string[]): string {
 }
 
 /**
- * Make a local repository with one commit on `main` and a bare `origin` it pushed to.
+ * Make a local repository.
  *
- * @remarks The repository ignores the loop folders, so the worktree of a group stays clean while
- * the fake claude writes its loop files there.
+ * @remarks The repository ignores the loop folders, so the worktree of a group stays clean while the fake claude writes its loop files there.
  */
 export function makeSampleRepo(root: string, home: string): SampleRepo {
   const name = "sample-app";
@@ -54,7 +53,6 @@ export function makeSampleRepo(root: string, home: string): SampleRepo {
   return { repo, bare, name };
 }
 
-/** Add a branch off `main` that holds one new file, without checking it out in the main checkout. */
 export function addUnitBranch(
   sample: SampleRepo,
   home: string,

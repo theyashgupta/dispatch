@@ -9,7 +9,6 @@ import type { ChatSummary } from "../../src/shared/chats.js";
 import { mockAccounts } from "./accounts-fixture.js";
 import { at, holdOpen, now, seeded } from "./pull-requests-fixture.js";
 
-/** Chats that need attention stay visible beyond the recent chat limit. */
 const chats: ChatSummary[] = Array.from({ length: 30 }, (_, i) => ({
   id: `aaaaaaaa-0000-4000-8000-${String(i + 1).padStart(12, "0")}`,
   title: `Review change ${i + 1}`,
@@ -60,6 +59,7 @@ async function checkRail(page: Page, status: Locator) {
   }
 }
 
+/** Chats that need attention stay visible beyond the recent chat limit. */
 async function disconnectSidebar(
   page: Page,
   width: number,

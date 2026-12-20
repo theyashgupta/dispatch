@@ -1,12 +1,6 @@
 import type { Route } from "@playwright/test";
 
-/**
- * Fulfills a board route with the real response, patched by `patch`.
- *
- * @remarks When the page closes during the request, the response is disposed and the
- * read throws. Nobody reads the response then, so only that case is ignored. Every
- * other error still fails the test.
- */
+/** When the page closes during the request, the response is disposed and the read throws. */
 export const patchBoardRoute = async <T>(
   route: Route,
   patch: (body: T) => unknown,

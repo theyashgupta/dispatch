@@ -28,9 +28,6 @@ const usageWindow = (
   periodEnd: iso(end),
 });
 
-/**
- * Build an ok usage snapshot with a session and a weekly window at the given percents.
- */
 export const okUsage = (
   now: number,
   session: number,
@@ -115,9 +112,6 @@ export function accountsBody(now: number, count = 3) {
   };
 }
 
-/**
- * Serve GET /api/accounts from `accountsBody` and pass every other method through.
- */
 export function mockAccounts(page: Page, now: number, count = 3) {
   return page.route("**/api/accounts", (route) =>
     route.request().method() === "GET"

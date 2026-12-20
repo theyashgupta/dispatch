@@ -146,7 +146,6 @@ for (const width of [768, 900, 1000, 1024, 1100, 1180, 1280]) {
           await page.mouse.move(0, 0);
           await page.evaluate(() => document.fonts.ready);
 
-          /** The running review puts the test ID on the scroll area inside the detail root. */
           const detail = page.getByTestId("pr-detail").locator("..");
           await expect(detail).toHaveCount(1);
           const listWidth = (await list.count())

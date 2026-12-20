@@ -6,7 +6,7 @@ const cardId = "v-prog";
 const longKey = "PLATFORM-12345";
 
 /**
- * Open the seeded card with a long key and a long state name, at the given panel width.
+ * Open the seeded card with a long key and a long state name.
  *
  * @remarks The catch-all aborts every write, so nothing reaches the seeded server.
  */
@@ -49,7 +49,6 @@ const boot = async (page: Page, panelWidth?: number) => {
   await page.evaluate(() => document.fonts.ready);
 };
 
-/** Measure the identity row: the key, the state chip, the title and the first control after it. */
 const identityRow = (page: Page) =>
   page
     .locator("h1[title]")

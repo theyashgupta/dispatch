@@ -74,10 +74,9 @@ interface UsageServer {
 }
 
 /**
- * Serve the usage endpoint on an ephemeral loopback port, one answer per fake token and a 401 for any other token.
+ * Serve the usage endpoint on an ephemeral loopback port.
  *
- * @remarks The Default account token comes from the machine keychain and can reach this server, so the handler reads the
- * authorization header only to pick the answer and never logs or stores a header.
+ * @remarks The Default account token comes from the machine keychain and can reach this server, so the handler reads the authorization header only to pick the answer and never logs or stores a header.
  */
 async function startUsageServer(
   answers: Record<string, UsageLimit[]>,
@@ -108,7 +107,7 @@ async function startUsageServer(
 }
 
 /**
- * Write the account registry and one config dir with a fake credentials file per account into the data folder.
+ * Write the account registry.
  *
  * @remarks Runs before the server boots, so the first usage read already sees the accounts. Positions follow the array order after Default at 0.
  */
@@ -193,10 +192,9 @@ async function setupBoard(sb: Sandbox): Promise<string> {
 }
 
 /**
- * Write the replay file of the group card and return the path of the transcript it appends to.
+ * Write the replay file of the group card.
  *
- * @remarks The loop card answers every prompt with the synthetic limit stop under account A and with a normal
- * reply under any other account. Both runs append to one transcript file, as a resumed conversation does.
+ * @remarks The loop card answers every prompt with the synthetic limit stop under account A and with a normal reply under any other account. Both runs append to one transcript file, as a resumed conversation does.
  */
 function writeScenarios(sb: Sandbox): { loop: string } {
   const loopDir = path.join(sb.home, ".claude", "projects", "lam");
@@ -226,10 +224,9 @@ async function setActive(sb: Sandbox, id: string): Promise<void> {
 }
 
 /**
- * Start the loop as a user group on `account`, then make B the account in use.
+ * Start the loop as a user group on `account`.
  *
- * @remarks A user start takes the account in use, so the account is set before the start. Auto move
- * is off, so the chain never moves the session; only the supervisor limit path can move it.
+ * @remarks A user start takes the account in use, so the account is set before the start. Auto move is off, so only the supervisor limit path can move it.
  */
 async function startLoopOnAccount(
   sb: Sandbox,
@@ -280,7 +277,6 @@ const readTranscript = (file: string): TranscriptRow[] =>
       };
     });
 
-/** Read the account of the active session of the loop card from the board. */
 const sessionRow = async (sb: Sandbox): Promise<SessionRow | undefined> => {
   const card = await cardOf(sb, BOARD, CARD);
   if (card === undefined) return undefined;
@@ -291,7 +287,6 @@ const sessionRow = async (sb: Sandbox): Promise<SessionRow | undefined> => {
   };
 };
 
-/** Read one account from `GET /api/accounts`. */
 const accountRow = async (
   sb: Sandbox,
   id: string,
@@ -342,9 +337,9 @@ async function finish(
 }
 
 /**
- * Start a user group on account A, make B the active account, let A answer with the weekly limit stop, and check the loop continues on B.
+ * Start a user group on account A.
  *
- * @remarks The session is not on the account in use, which is the case the chain controller ignores, so only the supervisor can move it.
+ * @remarks The session is not on the account in use, so only the supervisor can move it.
  */
 async function runLimitMove(sb: Sandbox): Promise<void> {
   const repo = await setupBoard(sb);
@@ -427,9 +422,6 @@ async function runLimitMove(sb: Sandbox): Promise<void> {
   assert.equal(continued, true);
 }
 
-/**
- * Seed an account that the chain holds as limited for five more days, refresh it while its usage reads 13 percent, and check the accounts API stops calling it limited.
- */
 async function runLimitedFlag(sb: Sandbox): Promise<void> {
   await setupBoard(sb);
 
@@ -470,11 +462,6 @@ async function runLimitedFlag(sb: Sandbox): Promise<void> {
   );
 }
 
-/**
- * Start a user group on account A, make B the active account, let A answer with the weekly limit stop, and check that B above the headroom line leaves the loop waiting on A.
- *
- * @remarks The wait must show on the board as usage_limit_wait and no prompt may reach the fake after the limit text.
- */
 async function runNoHeadroom(sb: Sandbox): Promise<void> {
   const repo = await setupBoard(sb);
   const transcripts = writeScenarios(sb);

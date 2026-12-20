@@ -40,7 +40,7 @@ const model: SessionModelState = {
 };
 
 /**
- * Open the seeded card as an idle stream session and record every model change it posts.
+ * Open the seeded card as an idle stream session.
  *
  * @remarks The catch-all aborts every other write, so nothing reaches the seeded server.
  */
@@ -190,7 +190,7 @@ test("Cmd+Shift+M opens and closes the model picker", async ({ page }) => {
 });
 
 /**
- * Open the seeded card with three accounts, two of them named Team, and record each account change.
+ * Open the seeded card with three accounts.
  *
  * @remarks The accounts route is set before `boot`, so the catch-all passes its GET through to it.
  */
@@ -328,7 +328,6 @@ const longList: SessionModelState = {
   })),
 };
 
-/** Measure the picker body row, its two columns and the footer, in CSS pixels. */
 const pickerBox = (page: Page) =>
   page.locator('[data-slot="popover-content"]').evaluate((content) => {
     const list = content.querySelector("[cmdk-list]");
@@ -390,7 +389,6 @@ test.describe("at phone width", () => {
 const PNG_1PX =
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
 
-/** Fire a paste on the composer with the given clipboard text forms and an optional PNG file. */
 const paste = (page: Page, forms: Record<string, string>, withImage: boolean) =>
   page.getByRole("textbox", { name: "Message Claude" }).evaluate(
     (el, [png, f, image]) => {
@@ -449,7 +447,7 @@ test("pasting spreadsheet cells keeps the text and adds no chip of their own", a
 });
 
 /**
- * Hold every send open until `release` is called with the reply, and count the sends.
+ * Hold every send open until `release` is called.
  *
  * @remarks A terminal send waits seconds for the pane and the transcript, so a held reply is the real timing.
  */

@@ -49,7 +49,7 @@ function writeLowSwap(): void {
 }
 
 /**
- * Post a hook event to the server with the hook token of one tmux session.
+ * Post a hook event to the server.
  *
  * @remarks The token is read from the tmux session environment, the same place the hook script of a real session reads it.
  */
@@ -101,7 +101,6 @@ async function setup(sb: Sandbox): Promise<string> {
   return sample.repo;
 }
 
-/** Writes the replay file of the group card, whose fake Claude ends on `/exit`. */
 function writeScenario(sb: Sandbox): string {
   const card = path.join(sb.scenarios, `${CARD}.json`);
   fs.writeFileSync(
@@ -111,7 +110,6 @@ function writeScenario(sb: Sandbox): string {
   return card;
 }
 
-/** Start the loop card as a user group of two To Do tickets. */
 async function startCard(sb: Sandbox, repo: string): Promise<Card> {
   const group = await startUserGroup(sb, BOARD, {
     title: "Build the LOCAL-201 feature",
@@ -196,11 +194,7 @@ const supervisorActions = async (
       e.data.action === action,
   );
 
-/**
- * List the pids of the pty shim on the pane tty and of its child, the fake claude.
- *
- * @remarks Claude runs behind `pty-shim.py` on its own pty, so the pane foreground command reads `Python`, not `node`. The shim and its child end together when Claude exits, and the login shell stays.
- */
+/** Claude runs behind `pty-shim.py` on its own pty, so the pane foreground command reads `Python`, not `node`. */
 function claudePids(sb: Sandbox, session: string): number[] {
   const tty = sb
     .tmux(["display-message", "-p", "-t", `=${session}:`, "#{pane_tty}"])
@@ -243,7 +237,7 @@ async function runningLoops(sb: Sandbox): Promise<number> {
 }
 
 /**
- * Send the DONE Stop hook of the loop card and return the later of its two clocks once the card is in Agent done.
+ * Send the DONE Stop hook of the loop card.
  *
  * @remarks The DONE line is also written into the replay file, so the pane of the fake shows it and the capture after the release can find it.
  */
@@ -300,11 +294,6 @@ async function finishCard(
   return { since: Math.max(...stamps), pids };
 }
 
-/**
- * Check the release of a finished loop card: the row, the state, the exited process, the kept pane, the running count and the quiet minute after.
- *
- * @remarks The process check lists the processes on the pane tty with `ps`. The fake claude script is in the list while it runs and gone after `/exit`, and the login shell stays.
- */
 async function assertReleased(
   sb: Sandbox,
   session: string,
@@ -373,11 +362,6 @@ async function assertReleased(
   note("still released after 60 s, no resume row");
 }
 
-/**
- * Run one launched loop card from an open engine to a released session.
- *
- * @remarks The only inputs are the user group route, the Stop hook, a transcript file and the engine file.
- */
 async function runScenario(sb: Sandbox): Promise<void> {
   const repo = await setup(sb);
   const scenarioFile = writeScenario(sb);

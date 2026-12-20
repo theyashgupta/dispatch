@@ -6,9 +6,6 @@ const multiBoard = `http://127.0.0.1:${Number(process.env.DISPATCH_VISUAL_PORT) 
 const now = Date.parse(process.env.DISPATCH_VISUAL_NOW ?? "");
 const IN_USE_ID = "3f8c2a91-6b4e-4d2a-9c1f-7e5b8a0d4c62";
 
-/**
- * Build a GET /api/accounts body where `default` is idle, a UUID account is in use and one is signed out.
- */
 function boardAccountsBody() {
   const base = {
     orgName: "",
@@ -50,9 +47,6 @@ function boardAccountsBody() {
   return { ...accountsBody(now), activeId: IN_USE_ID, accounts };
 }
 
-/**
- * Open the ORC board settings with the mocked accounts and wait until the splash is gone.
- */
 async function openSettings(page: Page, body: object = boardAccountsBody()) {
   await page.clock.install({ time: now });
   await page.clock.setFixedTime(now);

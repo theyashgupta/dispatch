@@ -104,7 +104,6 @@ test("Move in terminal submits the selected session and opens Terminal", async (
   await terminal(page);
 });
 
-/** Server coverage in supervisor-send.test.ts ("a stale session cannot send through a waiting terminal move") and interrupt.service.test.ts ("tmux: stop while a terminal move is waiting"). */
 async function recordWaitingWrites(page: Page) {
   const writes: string[] = [];
   await page.route("**/*", (route) => {
@@ -338,7 +337,7 @@ async function queuePick(page: Page, base: string) {
 }
 
 /**
- * Open a running chat with a queued pick and return the step that ends the turn.
+ * Open a running chat with a queued pick.
  *
  * @remarks The first idle read can precede the queued move, so the step waits for an idle read that still carries the pending id.
  */

@@ -51,7 +51,6 @@ function writeLowSwap(): void {
   );
 }
 
-/** Answer the board policy body with the supervisor on. */
 const policy = () => ({
   concurrencyCap: 2,
   loopModel: "claude-sonnet-5-5:high",
@@ -63,7 +62,6 @@ const policy = () => ({
   groupPlaybook: null,
 });
 
-/** Post one hook event for a session with the hook token of its tmux environment. */
 async function postHook(
   sb: Sandbox,
   session: string,
@@ -102,7 +100,7 @@ const relaunchCount = async (sb: Sandbox): Promise<number> => {
 };
 
 /**
- * Freeze a session after an idle compaction and check the single relaunch with resume.
+ * Freeze a session after an idle compaction.
  *
  * @remarks The freeze file holds every Enter of the fake, so the typed line stays in the prompt box until a signal ends the fake.
  */

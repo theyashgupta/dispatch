@@ -4,7 +4,6 @@ import path from "node:path";
 import type { Card } from "../../../src/shared/types.js";
 import type { OrchestrationEventRow, Sandbox } from "./sandbox.js";
 
-/** Read a JSON-lines file into objects, or return an empty list when the file does not exist. */
 export const readJsonl = (file: string): Record<string, unknown>[] =>
   fs.existsSync(file)
     ? fs
@@ -14,7 +13,6 @@ export const readJsonl = (file: string): Record<string, unknown>[] =>
         .map((line) => JSON.parse(line) as Record<string, unknown>)
     : [];
 
-/** Fetch one card of the board from the board API, or undefined when the board has no such card. */
 export async function cardOf(
   sb: Sandbox,
   board: string,
@@ -28,7 +26,6 @@ export async function cardOf(
   return res.body.cards.find((c) => c.id === id);
 }
 
-/** Write every orchestration event of the board to the run log file, one line each. */
 export async function writeRunLog(
   sb: Sandbox,
   board: string,

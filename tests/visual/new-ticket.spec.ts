@@ -4,7 +4,7 @@ const port = Number(process.env.DISPATCH_VISUAL_PORT);
 const multiBoard = `http://127.0.0.1:${port + 3}`;
 
 /**
- * Stub the draft and create calls and return the boards that the create calls named.
+ * Stub the draft and create calls.
  *
  * @remarks The draft stub keeps the real Claude CLI out of the run, and every other write aborts so the seeded boards stay unchanged.
  */

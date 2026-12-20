@@ -95,7 +95,6 @@ const MODEL: SessionModelState = {
   busy: false,
 };
 
-/** Serve the chat list, and the open chat with its fixture transcript and one open approval request. */
 async function chatRoutes(
   page: Page,
   chats: readonly ChatSummary[] = CHATS,
@@ -153,7 +152,6 @@ const SCRATCH_TITLE = "Draft the release notes for the export fix";
 const PICKED_TITLE = "Plan the migration of the settings table";
 const FLAKY_TITLE = "Review the flaky upload test";
 
-/** One chat of the history seed, idle in the picked folder `/work/app` unless `extra` says otherwise. */
 function historyChat(
   n: number,
   title: string,
@@ -197,13 +195,7 @@ const MANY: ChatSummary[] = Array.from({ length: 200 }, (_, i) =>
   historyChat(100 + i, `Chat ${i + 1} about the sync worker`, 30 + i * 180),
 );
 
-/**
- * Serve the chat routes with `chats` as the list and 3 scratch files, and record each chat write.
- *
- * @remarks The writes change the served list and detail like the server does, so a refetch after a
- * write cannot bring back a deleted row or an old pin. The write handler is registered after the
- * catch-all, because the last registered route runs first and the catch-all aborts every write.
- */
+/** The writes change the served list and detail like the server does, so a refetch after a write cannot bring back a deleted row or an old pin. The write handler is registered after the catch-all, because the last registered route runs first and the catch-all aborts every write. */
 async function historyRoutes(
   page: Page,
   chats: readonly ChatSummary[],
@@ -266,7 +258,6 @@ async function historyRoutes(
   return writes;
 }
 
-/** Open the mobile navigation sheet below 768 px, and return the primary navigation. */
 async function openNav(page: Page) {
   if ((page.viewportSize()?.width ?? 0) < 768) {
     await page.getByRole("button", { name: "Open navigation" }).click();
@@ -274,14 +265,12 @@ async function openNav(page: Page) {
   return page.getByRole("navigation", { name: "Primary" });
 }
 
-/** Open the row menu of one sidebar chat with the pointer. */
 async function openRowMenu(page: Page, title: string) {
   const nav = await openNav(page);
   await nav.getByRole("button", { name: `Actions for ${title}` }).click();
   await expect(page.getByRole("menuitem", { name: "Rename" })).toBeVisible();
 }
 
-/** Open the delete dialog of one sidebar chat and wait for its full text. */
 async function openDelete(page: Page, title: string, text: string) {
   await openRowMenu(page, title);
   await page.getByRole("menuitem", { name: "Delete" }).click();
@@ -290,7 +279,6 @@ async function openDelete(page: Page, title: string, text: string) {
   ).toBeVisible();
 }
 
-/** Open the palette from the "Search chats" row and type a query. */
 async function searchChats(page: Page, query: string) {
   const nav = await openNav(page);
   await nav.getByRole("button", { name: "Search chats" }).click();
@@ -299,7 +287,6 @@ async function searchChats(page: Page, query: string) {
   await input.fill(query);
 }
 
-/** Fail when the document scrolls sideways. */
 async function expectNoSideScroll(page: Page) {
   expect(
     await page.evaluate(
@@ -310,7 +297,6 @@ async function expectNoSideScroll(page: Page) {
   ).toBe(true);
 }
 
-/** Press Tab until `target` has the focus, with no pointer. */
 async function tabTo(page: Page, target: Locator) {
   for (let i = 0; i < 200; i += 1) {
     await page.keyboard.press("Tab");
@@ -1295,12 +1281,7 @@ const LINKED_CHATS: ChatSummary[] = [
   { ...CHATS[2], ticketIds: [TODO_CARD] },
 ];
 
-/**
- * Serve the chat routes with the card links, the ticket draft and the ticket create, and record each write.
- *
- * @remarks The event stream stays open, because an aborted stream shows "Disconnected, reconnecting" after a
- * timer. The routes are registered after the catch-all, because the last registered route runs first.
- */
+/** The event stream stays open, because an aborted stream shows "Disconnected, reconnecting" after a timer. The routes are registered after the catch-all, because the last registered route runs first. */
 async function linkRoutes(page: Page, detail: ChatDetail = DETAIL) {
   const writes: { path: string; body: unknown }[] = [];
   await chatRoutes(page, LINKED_CHATS);
@@ -1349,7 +1330,6 @@ async function linkRoutes(page: Page, detail: ChatDetail = DETAIL) {
   return writes;
 }
 
-/** Open the header menu of the open chat and choose Make a ticket, then wait for the draft. */
 async function openMakeTicket(page: Page) {
   await page.getByRole("button", { name: "Chat actions" }).click();
   await page.getByRole("menuitem", { name: "Make a ticket" }).click();
@@ -1359,7 +1339,6 @@ async function openMakeTicket(page: Page) {
   return dialog;
 }
 
-/** Wait until the open card panel shows the title of the card. */
 async function expectCardPanel(page: Page, title: string) {
   await expect(
     page.getByRole("heading", { level: 1, name: title, exact: true }),

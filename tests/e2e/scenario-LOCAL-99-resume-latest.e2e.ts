@@ -28,7 +28,7 @@ const NEW_ID = "22222222-2222-4222-8222-222222222222";
 const note = makeNote("local-99-resume-latest");
 
 /**
- * Post one hook event the way a real session does, with the token read from the tmux session environment.
+ * Post one hook event the way a real session does.
  *
  * @remarks A hook is the only way a fake session reports its transcript file or its end of turn.
  */
@@ -70,7 +70,6 @@ function resumedIdOf(argv: string[]): string {
   return argv.includes("--continue") ? "continue" : "none";
 }
 
-/** Report a session start for `id` by hook and write the one-line transcript file it names. */
 async function startSessionRecord(
   sb: Sandbox,
   session: string,
@@ -92,7 +91,7 @@ async function startSessionRecord(
 }
 
 /**
- * Start a card on a sample repo and wait until it shows a live tmux session and an active session id.
+ * Start a card on a sample repo.
  *
  * @remarks The supervisor is off because it resumes a lost session by itself, which would race the explicit Resume call.
  */
@@ -154,7 +153,6 @@ async function startCard(sb: Sandbox): Promise<string> {
   return live.tmuxSession ?? "";
 }
 
-/** Clear the conversation, let the old one send a late Stop, kill the tmux server and resume the card. */
 async function runScenario(sb: Sandbox): Promise<void> {
   const session = await startCard(sb);
   const card = await cardOf(sb, BOARD, CARD);

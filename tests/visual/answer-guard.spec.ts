@@ -14,7 +14,7 @@ const ANSWERS = [
 ];
 
 /**
- * Posts every answer shape to every answer route from the page and returns the statuses.
+ * Posts every answer shape to every answer route.
  *
  * @remarks The request ids do not exist, so a request that passes the guard ends in a 404 or 409.
  */

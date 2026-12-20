@@ -159,8 +159,7 @@ async function panelRoutes(page: Page, request: StreamRequest | null) {
 /**
  * Wait until the sidebar footer is one row before a screenshot.
  *
- * @remarks The status line shows "Disconnected, reconnecting" for a short window after load,
- * which makes the footer one row taller (LOCAL-344). The chip is only in the layout above 390.
+ * @remarks The status line shows "Disconnected, reconnecting" for a short window after load, which makes the footer one row taller. The chip is only in the layout above 390.
  */
 async function footerSettled(
   page: Page,

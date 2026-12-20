@@ -33,7 +33,6 @@ const launches = (): number =>
         .filter((l) => l !== "").length
     : 0;
 
-/** Answer the board policy body with the supervisor on or off. */
 const policy = (supervisor: "on" | "off") => ({
   concurrencyCap: 2,
   loopModel: "claude-sonnet-5-5:high",
@@ -45,7 +44,6 @@ const policy = (supervisor: "on" | "off") => ({
   groupPlaybook: null,
 });
 
-/** Start one card on a sample repo and answer its workspace path and tmux session once the session is live. */
 async function startCard(
   sb: Sandbox,
 ): Promise<{ workspace: string; session: string }> {
@@ -100,10 +98,9 @@ async function startCard(
 }
 
 /**
- * Move the workspace folder away under a live session, drop claude to the shell prompt and turn the supervisor on.
+ * Move the workspace folder away under a live session.
  *
- * @remarks The folder is renamed, not deleted, so the stored path is missing without a delete. The test sends
- * SIGINT to the foreground process group of the pane, as Ctrl-C does, because the e2e files type no key into a pane.
+ * @remarks The test sends SIGINT to the foreground process group of the pane, as Ctrl-C does, because the e2e files type no key into a pane.
  */
 async function runScenario(sb: Sandbox): Promise<void> {
   const { workspace, session } = await startCard(sb);
