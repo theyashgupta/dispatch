@@ -10,11 +10,9 @@ export const activityKeys = {
 const BUFFER_CAP = 200;
 
 /**
- * Union two event lists deduped by `id`, newest id first, capped at 200.
+ * Union two event lists.
  *
- * @remarks
- * On a duplicate id the existing entry wins. The same rule serves the feed fetch and every stream
- * frame, so neither arrival order can drop an event.
+ * @remarks On a duplicate id the existing entry wins. Neither arrival order can drop an event.
  */
 export function mergeActivity(
   incoming: ActivityEvent[],
@@ -41,7 +39,7 @@ export function activityFeedQueryOptions(board: BoardKey) {
 /**
  * Read the activity feed of a board.
  *
- * @remarks The detail panel is the reader of the feed. `refetchOnMount: false` keeps a remount from refetching a cache the stream already keeps current.
+ * @remarks `refetchOnMount: false` keeps a remount from refetching a cache the stream already keeps current.
  */
 export function useActivityFeedQuery(
   board: BoardKey,

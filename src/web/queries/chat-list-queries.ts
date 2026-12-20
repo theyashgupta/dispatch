@@ -17,10 +17,10 @@ const CHANGING: ReadonlySet<SupervisorState> = new Set([
 ]);
 
 /**
- * Build the query options that list the chats, polled every 2 s while one works or waits for the user.
+ * Build the query options that list the chats.
  *
- * @remarks The sidebar mounts this read on every page, so a failed read retries once and the list stays
- * hidden instead of retrying in a loop.
+ * @remarks The sidebar mounts this read on every page, so a failed read retries once and the list stays hidden instead
+ * of retrying in a loop.
  */
 export function chatListQueryOptions() {
   return queryOptions({
@@ -36,7 +36,6 @@ export function chatListQueryOptions() {
   });
 }
 
-/** Read the chats list. */
 export function useChatListQuery() {
   return useQuery(chatListQueryOptions());
 }

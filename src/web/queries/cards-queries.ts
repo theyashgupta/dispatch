@@ -72,7 +72,7 @@ interface GenerateGroupTitleVariables {
 /**
  * Build the mutation options that promote a local card to a Linear issue.
  *
- * @remarks A 400 and a 409 resolve as data with the server copy; the card update arrives over the board stream, so no cache is written.
+ * @remarks The card update arrives over the board stream, so no cache is written.
  */
 export function syncCardToLinearMutationOptions() {
   return {
@@ -81,11 +81,6 @@ export function syncCardToLinearMutationOptions() {
   };
 }
 
-/**
- * Build the mutation options that draft a ticket from a direction.
- *
- * @remarks A refusal resolves `{ ok: false }`; an abort or network failure rejects so the caller can tell a user abort from the rest.
- */
 export function generateTicketDraftMutationOptions() {
   return {
     gcTime: 0,
@@ -94,7 +89,6 @@ export function generateTicketDraftMutationOptions() {
   };
 }
 
-/** Build the mutation options that persist a reviewed ticket draft as a local card. */
 export function createLocalTicketMutationOptions(board: BoardKey) {
   return {
     gcTime: 0,
@@ -118,7 +112,7 @@ export function useCreateLocalTicketMutation(board: BoardKey) {
 /**
  * Build the mutation options that start a card's session.
  *
- * @remarks A 400 and a 409 with a code resolve `{ ok: false }` with the error and variant; any other status rejects. The card update arrives over the board stream, so no cache is written.
+ * @remarks The card update arrives over the board stream, so no cache is written.
  */
 export function startCardMutationOptions() {
   return {
@@ -145,11 +139,6 @@ export function startCardMutationOptions() {
   };
 }
 
-/**
- * Build the mutation options that create and start a group.
- *
- * @remarks A 400 and a 409 resolve `{ ok: false }` with the server's variant, an account refusal code or the ineligible ids; any other status rejects.
- */
 export function startGroupMutationOptions(board: BoardKey) {
   return {
     mutationFn: (input: StartGroupVariables) => startGroup(board, input),
@@ -159,7 +148,7 @@ export function startGroupMutationOptions(board: BoardKey) {
 /**
  * Build the mutation options that generate a group title phrase.
  *
- * @remarks A refusal resolves `{ ok: false }`; an abort or network failure rejects so the caller can tell a user abort from the rest.
+ * @remarks An abort or network failure rejects so the caller can tell a user abort from the rest.
  */
 export function generateGroupTitleMutationOptions() {
   return {
@@ -183,10 +172,7 @@ export function useGenerateGroupTitleMutation() {
 /**
  * Build the mutation options that resume a dead In Review session.
  *
- * @remarks
- * A non-2xx resolves `{ ok: false, status }` and a network failure resolves
- * `{ ok: false, status: null }`, so the caller can tell a 409 from the rest. The card update
- * arrives over the board stream, so no cache is written.
+ * @remarks The card update arrives over the board stream, so no cache is written.
  */
 export function resumeCardMutationOptions() {
   return {
@@ -197,8 +183,7 @@ export function resumeCardMutationOptions() {
 /**
  * Build the mutation options that stop the live session of a Done card.
  *
- * @remarks
- * Resolves like the resume options. The card update arrives over the board stream, so no cache is written.
+ * @remarks The card update arrives over the board stream, so no cache is written.
  */
 export function stopSessionMutationOptions() {
   return {
@@ -213,8 +198,7 @@ export const cardsKeys = {
 /**
  * Build the query options that read which conversation Resume will open.
  *
- * @remarks
- * `enabled` is false while the Resume button is hidden, so the folder is read only when needed.
+ * @remarks `enabled` is false while the Resume button is hidden, so the folder is read only when needed.
  */
 export function resumeTargetQueryOptions(id: string, enabled = true) {
   return queryOptions({
@@ -224,12 +208,10 @@ export function resumeTargetQueryOptions(id: string, enabled = true) {
   });
 }
 
-/** Read which conversation Resume will open for a card, only while `enabled`. */
 export function useResumeTargetQuery(id: string, enabled: boolean) {
   return useQuery(resumeTargetQueryOptions(id, enabled));
 }
 
-/** Resume a dead In Review session, then drop the cached resume target. */
 export function useResumeCardMutation() {
   const queryClient = useQueryClient();
   return useMutation({
@@ -278,12 +260,12 @@ function unpauseCardMutationOptions() {
   };
 }
 
-/** Pause a loop card; the card update arrives over the board stream, so no cache is written. */
+/** Pause a loop card. The card update arrives over the board stream, so no cache is written. */
 export function usePauseCardMutation() {
   return useMutation(pauseCardMutationOptions());
 }
 
-/** Unpause a paused loop card; the card update arrives over the board stream, so no cache is written. */
+/** Unpause a paused loop card. The card update arrives over the board stream, so no cache is written. */
 export function useUnpauseCardMutation() {
   return useMutation(unpauseCardMutationOptions());
 }

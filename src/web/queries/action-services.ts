@@ -10,7 +10,6 @@ import { moveCard, setCardInboxDismissed } from "./cards-api.js";
 import { promoteItem, setItemState, snoozeItem } from "./item-actions-api.js";
 import { pollSource } from "./source-poll-api.js";
 
-/** Build the item action API with `promoteItem` bound to a board. */
 export function actionApi(board: BoardKey): ActionApi {
   return {
     promoteItem: (id, context) => promoteItem(board, id, context),
@@ -30,10 +29,9 @@ export function copyText(text: string): Promise<void> {
 }
 
 /**
- * Build the services an item action runs with: the API calls plus the shell's toast, start and ask hooks.
+ * Build the services an item action runs with.
  *
- * @remarks One builder serves the Inbox and Calendar pages, so every page runs an action
- * with the same calls and copy.
+ * @remarks One builder serves the Inbox and Calendar pages, so every page runs an action with the same calls and copy.
  */
 export function actionServices(deps: {
   board: BoardKey;

@@ -26,11 +26,9 @@ export function archiveRetentionQueryOptions() {
 }
 
 /**
- * Read the archive retention window, re-reading it on every mount.
+ * Read the archive retention window.
  *
- * @remarks
- * Settings shows what the server holds each time it opens, so a cached read from an earlier visit
- * never stands in for it.
+ * @remarks Settings shows what the server holds each time it opens.
  */
 export function useArchiveRetentionQuery() {
   return useQuery({
@@ -39,13 +37,6 @@ export function useArchiveRetentionQuery() {
   });
 }
 
-/**
- * Build the mutation options that save the archive retention window.
- *
- * @remarks
- * An accepted save writes the saved value into the cache. A refusal (400) resolves
- * `{ ok: false }` with the server's message and leaves the cache alone.
- */
 export function saveArchiveRetentionMutationOptions(queryClient: QueryClient) {
   return {
     mutationFn: saveArchiveRetention,
@@ -67,9 +58,6 @@ export function useSaveArchiveRetentionMutation() {
   return useMutation(saveArchiveRetentionMutationOptions(queryClient));
 }
 
-/**
- * Pick the retention form's save error: the server's message on a refusal, a fixed line on a failed request.
- */
 export function retentionSaveErrorText(
   result: Awaited<ReturnType<typeof saveArchiveRetention>> | undefined,
   failed: boolean,
@@ -79,10 +67,9 @@ export function retentionSaveErrorText(
 }
 
 /**
- * Hold the archive retention form: the draft, its parse, and the save with its error text.
+ * Hold the archive retention form.
  *
- * @remarks
- * The draft follows the server read until the first edit.
+ * @remarks The draft follows the server read until the first edit.
  */
 export function useArchiveRetentionDraft(onSaved?: () => void) {
   const query = useArchiveRetentionQuery();

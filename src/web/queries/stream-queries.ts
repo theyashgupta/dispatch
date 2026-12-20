@@ -45,7 +45,7 @@ export const modelKeys = {
 };
 
 /**
- * Build the query options for a card session's stream status, polled while enabled.
+ * Build the query options for a card session's stream status.
  *
  * @remarks The key carries the session, so a session switch never shows another session's requests.
  */
@@ -58,7 +58,6 @@ export function streamStatusQueryOptions(owner: ChatOwner, sessionId: string) {
   });
 }
 
-/** Poll the stream status of a live stream card or an asking terminal card while its chat is shown on a visible page. */
 export function useStreamStatusQuery(
   card: Pick<Card, "id"> & Parameters<typeof streamPollEnabled>[0],
   shown: boolean,
@@ -72,14 +71,12 @@ export function useStreamStatusQuery(
   });
 }
 
-/** Refetch every cached stream status of the card after an action changed it. */
 export function useRefreshStreamStatus() {
   const queryClient = useQueryClient();
   return (owner: ChatOwner) =>
     queryClient.invalidateQueries({ queryKey: streamKeys.card(owner) });
 }
 
-/** Answer one open request; a refusal resolves as typed data. */
 export function useStreamAnswerMutation() {
   const invalidate = useRefreshStreamStatus();
   return useMutation({
@@ -93,10 +90,10 @@ export function useStreamAnswerMutation() {
 }
 
 /**
- * Give one held question back to the terminal; a refusal resolves as typed data.
+ * Give one held question back to the terminal.
  *
- * @remarks It settles after the status is read again, so the chat holds no released question once the
- * Terminal tab stops the poll.
+ * @remarks It settles after the status is read again, so the chat holds no released question once the Terminal tab
+ * stops the poll.
  */
 export function useStreamReleaseMutation() {
   const invalidate = useRefreshStreamStatus();
@@ -107,7 +104,6 @@ export function useStreamReleaseMutation() {
   });
 }
 
-/** Stop the running turn of a stream card. */
 export function useStreamInterruptMutation() {
   const invalidate = useRefreshStreamStatus();
   return useMutation({
@@ -117,7 +113,6 @@ export function useStreamInterruptMutation() {
   });
 }
 
-/** Open the terminal of a stream card, or close it and return to chat. */
 export function useStreamTerminalMutation() {
   const invalidate = useRefreshStreamStatus();
   return useMutation({
@@ -130,9 +125,9 @@ export function useStreamTerminalMutation() {
 /**
  * Build the query options for the model state of a card session.
  *
- * @remarks The key carries the session and its account, so a session switch never shows another
- * session's model and a move, also one queued to the turn end, reads the new account's model state.
- * It polls only while the server reports a busy session, so the control unlocks when the turn ends.
+ * @remarks The key carries the session and its account, so a session switch never shows another session's model and a
+ * move reads the new account's model state. It polls only while the server reports a busy session, so the control
+ * unlocks when the turn ends.
  */
 export function sessionModelQueryOptions(
   owner: ChatOwner,
@@ -152,8 +147,8 @@ export function sessionModelQueryOptions(
 /**
  * Whether the model state of a chat owner's session can be read.
  *
- * @remarks A card route answers for a stopped session too, from the stored choice, so a model drop
- * note reaches a stopped card session. A review or chat owner still needs a live session.
+ * @remarks A card route answers for a stopped session too, from the stored choice, so a model drop note reaches a
+ * stopped card session. A review or chat owner still needs a live session.
  */
 export function canReadSessionModel(
   card: Parameters<typeof hasLiveSession>[0],
@@ -165,7 +160,6 @@ export function canReadSessionModel(
   );
 }
 
-/** Read the model state of a chat owner's session while its chat is shown on a visible page. */
 export function useSessionModelQuery(
   card: Pick<
     Card,
@@ -190,14 +184,12 @@ export function useSessionModelQuery(
   });
 }
 
-/** Refetch every cached model state of the card. */
 export function useRefreshSessionModel() {
   const queryClient = useQueryClient();
   return (owner: ChatOwner) =>
     queryClient.invalidateQueries({ queryKey: modelKeys.card(owner) });
 }
 
-/** Choose the model or effort of a card session's next turn; a refusal resolves as typed data. */
 export function useSessionModelMutation() {
   const invalidate = useRefreshSessionModel();
   return useMutation({

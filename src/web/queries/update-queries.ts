@@ -28,11 +28,9 @@ export function updateStatusQueryOptions() {
 }
 
 /**
- * Read the update status, re-reading it on every mount.
+ * Read the update status.
  *
- * @remarks
- * Settings checks again each time it opens, so a cached read from an earlier visit never stands in
- * for the server's answer.
+ * @remarks Settings checks again each time it opens.
  */
 export function useUpdateStatusQuery(watchIdle = false) {
   return useQuery({
@@ -46,17 +44,14 @@ export const runUpdateMutationOptions = {
   mutationFn: runUpdate,
 };
 
-/** Run the update: resolves the legacy `UpdateRunResult` and rejects only on a non-2xx. */
 export function useRunUpdateMutation() {
   return useMutation(runUpdateMutationOptions);
 }
 
-/** Subscribe the shell to changes from either HTTP or the board stream. */
 export function useStaleVersion() {
   return useSyncExternalStore(subscribeVersion, staleVersion, staleVersion);
 }
 
-/** Recheck service availability each time settings opens. */
 export function updateSettingsQueryOptions() {
   return queryOptions({
     queryKey: updateKeys.settings,
@@ -65,7 +60,6 @@ export function updateSettingsQueryOptions() {
   });
 }
 
-/** Share the update preference between settings and the banner. */
 export function useUpdateSettingsQuery() {
   return useQuery(updateSettingsQueryOptions());
 }
@@ -84,7 +78,6 @@ export function saveUpdateSettingsOptions(client: QueryClient) {
   };
 }
 
-/** Publish a saved preference to both the banner and the settings panel. */
 export function useSaveUpdateSettings() {
   return useMutation(saveUpdateSettingsOptions(useQueryClient()));
 }

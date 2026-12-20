@@ -14,7 +14,6 @@ export type SendInputResult =
 
 export type ChatOwner = string | { reviewId: string } | { chatId: string };
 
-/** The base path of a chat owner's session routes: a card id, a pull request review or a chat. */
 export function sessionPath(owner: ChatOwner): string {
   if (typeof owner === "string") {
     return `/api/sessions/${encodeURIComponent(owner)}`;
@@ -25,11 +24,10 @@ export function sessionPath(owner: ChatOwner): string {
 }
 
 /**
- * One page of a chat owner's transcript: GET <owner path>/transcript.
+ * One page of a chat owner's transcript.
  *
- * @remarks
- * With no `before` the server answers the newest page. A card with no transcript yet answers 200
- * with `found: false`; any non-2xx throws.
+ * @remarks With no `before` the server answers the newest page. A card with no transcript yet answers 200 with `found:
+ * false`.
  */
 export async function getTranscriptPage(
   owner: ChatOwner,
@@ -53,11 +51,9 @@ export function transcriptStreamUrl(
 }
 
 /**
- * Send one message, with any attachments, to a chat owner's claude: POST <owner path>/input.
+ * Send one message.
  *
- * @remarks
- * A refusal resolves as typed data with the server's `error` code, `reason` and any `message`. `status` is 0
- * when the request never got an answer. The body has no `attachments` key when none are sent.
+ * @remarks `status` is 0 when the request never got an answer. The body has no `attachments` key when none are sent.
  */
 export async function postSessionInput(
   owner: ChatOwner,

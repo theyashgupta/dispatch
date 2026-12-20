@@ -36,9 +36,10 @@ interface StreamSource {
 export const transcriptStreamTiming = { resetRetryMs: 5_000 };
 
 /**
- * The key prefix of a chat owner: under the card detail for a card, under its own root for a review or a chat.
+ * The key prefix of a chat owner.
  *
- * @remarks A review or chat key sits outside `pr-reviews` and `chats`, so a list poll or action never refetches the transcript.
+ * @remarks A review or chat key sits outside `pr-reviews` and `chats`, so a list poll or action never refetches the
+ * transcript.
  */
 export function chatOwnerKey(owner: ChatOwner) {
   if (typeof owner === "string") return ["detail", "card", owner] as const;
@@ -52,12 +53,10 @@ export const transcriptKeys = {
     [...chatOwnerKey(owner), "transcript", sessionId] as const,
 };
 
-/** The cache key of the last live activity frame of a chat owner's session. */
 export function transcriptActivityKey(owner: ChatOwner, sessionId: string) {
   return [...chatOwnerKey(owner), "activity", sessionId] as const;
 }
 
-/** Read the last live activity frame of a session, or null when the stream has none. */
 export function useTranscriptActivity(
   owner: ChatOwner,
   sessionId: string | undefined,
@@ -72,12 +71,10 @@ export function useTranscriptActivity(
 }
 
 /**
- * Build the infinite query options for a card session's transcript, newest page first.
+ * Build the infinite query options for a card session's transcript.
  *
- * @remarks
- * `pages[0]` is the newest page and each next page is older, so a refetch walks from the newest
- * page through `getNextPageParam` and rebuilds every loaded page. The live stream keeps the cache
- * current, so the data never goes stale on a timer.
+ * @remarks `pages[0]` is the newest page and each next page is older, so a refetch walks from the newest page through
+ * `getNextPageParam`. The live stream keeps the cache current, so the data never goes stale on a timer.
  */
 export function transcriptQueryOptions(owner: ChatOwner, sessionId: string) {
   return infiniteQueryOptions({
@@ -90,7 +87,6 @@ export function transcriptQueryOptions(owner: ChatOwner, sessionId: string) {
   });
 }
 
-/** Read the loaded transcript pages of a card's active session. */
 export function useTranscriptQuery(
   owner: ChatOwner,
   sessionId: string | undefined,
@@ -109,16 +105,7 @@ export interface ConnectTranscriptStreamOptions {
   eventSource?: new (url: string) => StreamSource;
 }
 
-/**
- * Open the transcript stream of a card session and merge every delta into the cached pages.
- *
- * @remarks
- * The stream starts from the generation and rev of the cached newest page, read at open time. A
- * `reset` frame or a delta of another generation closes it, refetches the pages and reopens from the
- * new cursor, retrying every few seconds while that refetch fails. An `end` frame closes it for good. A page fetch that settles writes
- * the pages it read at its start, dropping deltas merged meanwhile, so the stream then reopens from the
- * restored rev and the server replays them.
- */
+/** Open the transcript stream of a card session. See docs/adr/transcript-replay.md. */
 export function connectTranscriptStream(
   options: ConnectTranscriptStreamOptions,
 ): () => void {
@@ -222,18 +209,15 @@ export function connectTranscriptStream(
   };
 }
 
-/** Subscribe to document visibility changes. */
 function subscribeVisibility(onChange: () => void): () => void {
   document.addEventListener("visibilitychange", onChange);
   return () => document.removeEventListener("visibilitychange", onChange);
 }
 
-/** Whether the document is visible now. */
 function documentVisible(): boolean {
   return document.visibilityState === "visible";
 }
 
-/** Whether the document is visible, re-rendering on each visibility change. */
 export function useDocumentVisible(): boolean {
   return useSyncExternalStore(subscribeVisibility, documentVisible, () => true);
 }
@@ -241,11 +225,9 @@ export function useDocumentVisible(): boolean {
 /**
  * Keep a chat owner's cached transcript current while the chat is on screen.
  *
- * @remarks
- * A live session streams only while the chat is shown, the first page is loaded and the document is
- * visible, and reopening resumes from the cached rev. A session with no live tmux has no stream, so
- * each time its chat comes on screen the pages refetch once, which picks up a tail written while the
- * stream was closed. A review owner object must keep its identity across renders, or the stream reopens.
+ * @remarks A session with no live tmux has no stream, so each time its chat comes on screen the pages refetch once,
+ * which picks up a tail written while the stream was closed. A review owner object must keep its identity across
+ * renders, or the stream reopens.
  */
 export function useTranscriptStream(
   owner: ChatOwner,
@@ -272,7 +254,6 @@ export function useTranscriptStream(
   }, [refreshing, owner, sessionId, queryClient]);
 }
 
-/** Send one message, with any attachments, to a card's running claude; a refusal resolves as typed data. */
 export function useSendInputMutation() {
   return useMutation({
     mutationFn: ({

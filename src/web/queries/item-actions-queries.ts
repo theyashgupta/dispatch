@@ -25,13 +25,7 @@ export const snoozeItemMutationOptions = {
   mutationFn: (vars: SnoozeVars) => snoozeItem(vars.itemId, vars.until),
 };
 
-/**
- * Promote an item to an Inbox card, optionally with a context block.
- *
- * @remarks
- * A refusal rejects with the server's reason. Callbacks passed here also run after the caller
- * unmounts, which callbacks passed to `mutate()` do not.
- */
+/** Callbacks passed here also run after the caller unmounts, which callbacks passed to `mutate()` do not. */
 export function usePromoteItemMutation(
   board: BoardKey,
   callbacks?: Callbacks<{ card: Card }, { itemId: string; context?: string }>,
@@ -39,7 +33,6 @@ export function usePromoteItemMutation(
   return useMutation({ ...promoteItemMutationOptions(board), ...callbacks });
 }
 
-/** Set an item's state. A refusal rejects with the server's reason. */
 export function useSetItemStateMutation() {
   return useMutation(setItemStateMutationOptions);
 }
@@ -47,9 +40,7 @@ export function useSetItemStateMutation() {
 /**
  * Snooze an item until an ISO time.
  *
- * @remarks
- * A refusal rejects with the server's reason. `TVars` lets a caller carry extra variables, such as
- * the preset, into its callbacks.
+ * @remarks `TVars` lets a caller carry extra variables, such as the preset, into its callbacks.
  */
 export function useSnoozeItemMutation<TVars extends SnoozeVars = SnoozeVars>(
   callbacks?: Callbacks<void, TVars>,
