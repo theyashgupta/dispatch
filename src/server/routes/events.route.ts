@@ -30,9 +30,9 @@ const querySchema = z.object(
 );
 
 /**
- * REST event log at GET /api/events.
+ * REST event log at GET /api/events, newest-first, `?cardId=` scoped, `?limit=` clamped to [1,1000].
  *
- * @remarks With `?since=<id>` it answers the rows after that id, oldest first. A bodyless GET never reaches the shared body-parser JSON-400 middleware.
+ * @remarks With `?since=<id>` it answers the rows after that id, oldest first. A bodyless GET never reaches the shared body-parser JSON-400 middleware, so the query is validated in-route and rejected with a clean JSON 400 BEFORE any store/DB call. A malformed query can never fall through to a raw node:sqlite error rendered as an HTML 500.
  */
 async function listEventsHandler(req: Request, res: Response): Promise<void> {
   const {

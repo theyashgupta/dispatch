@@ -17,7 +17,7 @@ const CHECK_COMMAND_MAX = 500;
 /**
  * True when `ref` follows the git ref name rules that matter for a base branch.
  *
- * @remarks It refuses a leading dash (an option for git).
+ * @remarks A subset of `git check-ref-format`. It refuses a leading dash (an option for git), control bytes, spaces, the characters `~^:?*[\`, `..`, `@{`, an empty or dot-led component and a `.lock` suffix.
  */
 export function isGitRefName(ref: string): boolean {
   if (ref === "" || ref === "@" || ref.length > 255) return false;
@@ -38,16 +38,16 @@ export function isGitRefName(ref: string): boolean {
 /**
  * True when `text` holds a control byte or a newline.
  *
- * @remarks `hasControlByte` lets a newline through for shell arguments.
+ * @remarks `hasControlByte` lets a newline through for shell arguments. A path or a check command never needs one.
  */
 function hasControlOrNewline(text: string): boolean {
   return hasControlByte(text) || text.includes("\n");
 }
 
 /**
- * True when `raw` is an absolute path below the root.
+ * True when `raw` is an absolute path below the root, with no `.` or `..` segment, a doubled slash or control byte.
  *
- * @remarks `/` is refused because it would make the whole disk a viewer root. The check runs before any file system call, because a relative path would resolve against the server's working folder.
+ * @remarks A trailing slash is tolerated, and `/` is refused because it would make the whole disk a viewer root. The check runs before any file system call, because a relative path would resolve against the server's working folder.
  */
 function isCleanAbsolutePath(raw: string): boolean {
   if (hasControlOrNewline(raw) || !path.isAbsolute(raw)) return false;
@@ -102,7 +102,7 @@ const linearTeamKeysSchema = z
 /**
  * The `POST /boards` body.
  *
- * @remarks The key rule and the name check stay in the service, so one place decides them.
+ * @remarks A schema message is a board variant (`missing-name`, `folder-missing`, `reserved-key`) or a plain error code. Only `name` is required. The key rule and the name check stay in the service, so one place decides them.
  */
 export const createBoardBodySchema = z.preprocess(
   fieldsOf,
@@ -166,7 +166,7 @@ export const moveBoardBodySchema = z.preprocess(
 /**
  * Parse the optional `board` query parameter.
  *
- * @remarks An absent one returns undefined, which the resolver reads as the default board.
+ * @remarks A malformed or repeated `board` throws the typed `invalid-board` 400. An absent one returns undefined, which the resolver reads as the default board.
  */
 export function parseBoardParam(query: unknown): BoardKey | undefined {
   const parsed = boardParamSchema.safeParse(query);

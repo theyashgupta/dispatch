@@ -18,7 +18,7 @@ export function shellQuote(tokens: string[]): string {
 /**
  * Build the shell line that points a running shell at an account config dir.
  *
- * @remarks The folder is quoted by {@link shellQuote}, so a control byte throws instead of reaching the line editor.
+ * @remarks An undefined `configDir` points the shell back at the home login. The folder is quoted by {@link shellQuote}, so a control byte throws instead of reaching the line editor.
  */
 export function accountEnvLine(configDir: string | undefined): string {
   return configDir === undefined

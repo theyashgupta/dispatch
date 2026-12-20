@@ -38,7 +38,7 @@ function workspaceOrientation(
 /**
  * Substitute a playbook body's `{extra}` token with the extra direction.
  *
- * @remarks A body missing the token can never swallow a non-empty direction.
+ * @remarks A non-empty direction replaces the token in place. An empty direction DROPS the entire blank-line-delimited block carrying the token. The `## Extra direction` block is appended after the body only when the token is absent, so typed direction always reaches the kickoff.
  */
 export function substitutePlaybookBody(
   body: string,

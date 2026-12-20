@@ -144,7 +144,7 @@ function enqueue<T>(task: () => Promise<T>): Promise<T> {
 }
 
 /**
- * Mark the account in use as a manual pick.
+ * Mark the account in use as a manual pick, which ends the dwell and stops a boot return.
  *
  * @remarks Call it inside `runInChainQueue`. It does not queue itself.
  */
@@ -197,7 +197,12 @@ function cancel(key: string): void {
   timers.delete(key);
 }
 
-/** A delay is capped at 24 days, since `setTimeout` fires at once past 2^31 ms. */
+/**
+ * Arm the timer `key` to run `task` in the queue at `at`, replacing any timer of that key.
+ *
+ * @remarks A delay is capped at 24 days, since `setTimeout` fires at once past 2^31 ms. An early
+ * fire arms again. A task that throws runs again 15 minutes later unless it armed its own timer.
+ */
 function schedule(key: string, at: number, task: () => Promise<void>): void {
   cancel(key);
   const fire = (): void => {
@@ -274,7 +279,7 @@ function entryWithState(
 /**
  * Recompute which registry accounts hold the home login.
  *
- * @remarks Call it inside the queue.
+ * @remarks Call it inside the queue. A newly shadowed account gets `shadowed-by-home` and loses its return timer. An account that stopped matching goes back to `unknown`, so the next read derives its state.
  */
 async function refreshShadows(): Promise<void> {
   const active = getActiveAccountId();
@@ -311,7 +316,7 @@ async function refreshShadows(): Promise<void> {
 /**
  * Take the home login in and shadow each registry account that holds the same login.
  *
- * @remarks Before the chain starts it only stores the identity, since the boot reads it itself.
+ * @remarks Before the chain starts it only stores the identity, since the boot reads it itself. A failure is logged by the queue and never reaches the caller, so the identity watch keeps going.
  */
 export function noteHomeIdentity(
   identity: DefaultIdentity | undefined,

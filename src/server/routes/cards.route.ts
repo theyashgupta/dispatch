@@ -109,11 +109,7 @@ cardsRouter.post("/cards/:id/move-board", async (req, res) => {
   res.status(200).json({ card: redactCard(card) });
 });
 
-/**
- * A single-card fetch for a search result outside the loaded window.
- *
- * @remarks The `members` array in the response routes through that same single sanctioned redaction site as `card`. Every entry passes through {@link redactCard}.
- */
+/** A single-card fetch for a search result outside the loaded window. See docs/adr/card-search-results.md. */
 function getCardById(req: Request<{ id: string }>, res: Response): void {
   const { id } = req.params;
   const card = store.getCard(id);
@@ -444,9 +440,9 @@ async function runCleanupFanOut(id: string, force: boolean): Promise<void> {
 }
 
 /**
- * Create a group card from To Do members.
+ * Create a group card from To Do members and start its session.
  *
- * @remarks The 202 body passes the card through {@link redactCard}, never the live `Map` entry, so no session `hookToken` reaches the wire.
+ * @remarks The 202 body passes the card through {@link redactCard}, never the live `Map` entry, so no session `hookToken` reaches the wire. The service owns every guard and their order.
  */
 async function createGroupHandler(req: Request, res: Response): Promise<void> {
   const { title, memberIds, playbook, extraDirection, workspace, accountId } =

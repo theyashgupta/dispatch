@@ -121,7 +121,7 @@ const err = (code: string) => JSON.stringify({ error: code });
 let crafted = 0;
 
 /**
- * Serve a hand-built card.
+ * Serve a hand-built card for one id through a `store.getCard` stub.
  *
  * @remarks The live store cannot reach these states without a real session.
  */

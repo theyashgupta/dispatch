@@ -1,7 +1,7 @@
 /**
- * Split a user-entered CLI-arguments string into argv tokens.
+ * Split a user-entered CLI-arguments string into argv tokens for spawning `claude`, honoring single/double-quoted segments so a flag value containing spaces survives as one token.
  *
- * @remarks This is whitespace/quote tokenizing only, never shell interpretation. An unmatched quote is tolerated because a launch must never hard-fail on a stray quote typed into Settings.
+ * @remarks This is whitespace/quote tokenizing only, never shell interpretation, and control bytes are rejected by `claude-launch.ts#shellQuote` and at the Settings route. The tokens are later single-quoted by `claude-launch.ts#shellQuote` before being typed into the login shell, so no globbing, `$VAR` expansion, or `;`/`&&` chaining can occur. An unmatched quote is tolerated because a launch must never hard-fail on a stray quote typed into Settings.
  */
 export function parseClaudeArgs(raw: string): string[] {
   const tokens: string[] = [];

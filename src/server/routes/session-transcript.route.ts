@@ -99,9 +99,9 @@ function guardedWrite(res: Response, payload: string): boolean {
 }
 
 /**
- * Write a frame to a stream.
+ * Write a frame to a stream and report whether the stream stays open.
  *
- * @remarks A client still holding more than `bufferBytes` unsent from earlier frames is dropped, and its EventSource reconnects with Last-Event-ID, which resyncs it from its cursor.
+ * @remarks An end frame closes the stream. A client still holding more than `bufferBytes` unsent from earlier frames is dropped, and its EventSource reconnects with Last-Event-ID, which resyncs it from its cursor.
  */
 function sendFrame(res: Response, frame: TranscriptFrame): boolean {
   if (!guardedWrite(res, sseFrame(frame))) return false;

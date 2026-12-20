@@ -44,9 +44,9 @@ async function scrollbackHandler(
 }
 
 /**
- * Resolve a relative `.md` path.
+ * Resolve a relative `.md` path Claude printed into the session's workspace, as `{ path }`.
  *
- * @remarks 404 covers an unknown session, a non-markdown name, and a file that exists in none of the workspace candidates alike, so the status is never an existence oracle for paths outside the workspace.
+ * @remarks The terminal page's plain-text link provider calls this on cmd-click before it opens the viewer, which only accepts absolute paths. 404 covers an unknown session, a non-markdown name, and a file that exists in none of the workspace candidates alike, so the status is never an existence oracle for paths outside the workspace.
  */
 async function markdownHandler(
   req: Request<{ id: string }>,
@@ -111,7 +111,7 @@ terminalProxyRouter.all("/:id/terminal{/*rest}", (req, res) => {
 /**
  * End a typed error with its status and an empty body.
  *
- * @remarks Every response of this router is bodyless on failure, so `httpErrorHandler`'s JSON body would change the bytes.
+ * @remarks Every response of this router is bodyless on failure, so `httpErrorHandler`'s JSON body would change the bytes. An untyped error, or one after headers went out, goes to the default handler.
  */
 const bodylessErrorHandler: ErrorRequestHandler = (err, _req, res, next) => {
   if (!(err instanceof HttpError) || res.headersSent) {

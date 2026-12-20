@@ -257,9 +257,9 @@ async function applySettings(
 let applying: Promise<unknown> = Promise.resolve();
 
 /**
- * Save calendar settings.
+ * Save calendar settings. When the result is enabled, one test read must pass first.
  *
- * @remarks Applies run one at a time, so two quick saves cannot interleave their test reads and config writes.
+ * @remarks A failed test read writes nothing. Applies run one at a time, so two quick saves cannot interleave their test reads and config writes.
  */
 export function applyCalendarSettings(
   patch: CalendarSettingsPatch,

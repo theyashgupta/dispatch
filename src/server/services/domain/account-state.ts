@@ -37,7 +37,7 @@ export function isTokenReadFailed(usage: ClaudeUsageSnapshot): boolean {
 /**
  * Tell whether a registry account holds the same login as the home `~/.claude` login.
  *
- * @remarks A missing id on either side is not a match, since a wrong shadow hides a live account from the chain.
+ * @remarks The emails must match and both organisation ids must be non-empty and equal. A missing id on either side is not a match, since a wrong shadow hides a live account from the chain.
  */
 export function isShadowOfHome(
   record: { email: string; orgId: string },
@@ -81,7 +81,13 @@ export function nextRejectedReads(
     : (prior ?? 0);
 }
 
-/** The CLI prints only a local clock time. The last match wins because the newest surface is lowest in the pane. */
+/**
+ * Read the reset time a limit surface prints, as the next such local clock time after `now`.
+ *
+ * @remarks The CLI prints only a local clock time such as `10:40am`, so a time at or before `now`
+ * means the same time tomorrow. The last match wins because the newest surface is lowest in the
+ * pane. `shortly` or no surface gives `null`.
+ */
 export function parseSurfaceResetAt(pane: string, now: Date): string | null {
   const match = [...pane.matchAll(SURFACE_TIME)].at(-1);
   if (!match) return null;
@@ -95,7 +101,13 @@ export function parseSurfaceResetAt(pane: string, now: Date): string | null {
   return at.toISOString();
 }
 
-/** The CLI leaves the surface on screen after its reset, and its clock time then parses as tomorrow. */
+/**
+ * Tell whether a limit surface on screen belongs to a reset that has already passed.
+ *
+ * @remarks The CLI leaves the surface on screen after its reset, and its clock time then parses as
+ * tomorrow. The surface is stale when that time passed within the last 5 hours and a good read
+ * taken after it shows every bucket below its limit percent.
+ */
 export function isStaleSurface(
   pane: string,
   usage: ClaudeUsageSnapshot,

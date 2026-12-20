@@ -209,7 +209,12 @@ const MONTHS = "jan feb mar apr may jun jul aug sep oct nov dec".split(" ");
 const RESET_TIME =
   /(?:resets|automatically at)\s+(?:([A-Z][a-z]{2})\s+(\d{1,2}),?\s+(?:at\s+)?)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b/i;
 
-/** A time with no date that is already past today means tomorrow. A dated time more than a day in the past means next year. */
+/**
+ * Read the limit reset time from a pane in local time, or null when no reset time is shown.
+ *
+ * @remarks A time with no date that is already past today means tomorrow. A dated time more than
+ * a day in the past means next year.
+ */
 export function parseResetAt(pane: string, now: number): number | null {
   const m = RESET_TIME.exec(pane);
   if (m === null) return null;

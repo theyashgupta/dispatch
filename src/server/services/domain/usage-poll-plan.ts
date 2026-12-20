@@ -64,7 +64,7 @@ export function leastHeadroom(
 }
 
 /**
- * Return the binding bucket percent on Claude's 100 scale.
+ * Return the binding bucket percent on Claude's 100 scale, 100 minus the least headroom, or null with none.
  *
  * @remarks Shifting by the binding window's limit lets `planNextPoll` compare it with 100 whatever limit each window kind has.
  */

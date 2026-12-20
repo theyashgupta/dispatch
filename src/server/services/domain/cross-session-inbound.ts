@@ -13,7 +13,7 @@ function known(value: unknown): CrossSessionInbound | undefined {
 }
 
 /**
- * Pick the inbound value for one launch.
+ * Pick the inbound value for one launch. The start intent wins, then the board policy (or `refuse`) for a guarded launch, then the config value.
  *
  * @remarks The value becomes part of a file name, so an intent or policy outside `CROSS_SESSION_INBOUND_VALUES` counts as unset.
  */

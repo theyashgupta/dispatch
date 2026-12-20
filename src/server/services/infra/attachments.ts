@@ -96,7 +96,7 @@ export function withAbsoluteAttachments(
 /**
  * Write decoded images into a fresh staging folder.
  *
- * @remarks Runs before the card row is minted so a disk failure never leaves a card whose links point at files that were never written.
+ * @remarks Runs before the card row is minted so a disk failure never leaves a card whose links point at files that were never written. Same 0o700 folder and 0o600 file modes as the other `~/.dispatch` artifacts.
  */
 export async function stageAttachments(
   images: readonly DecodedImage[],

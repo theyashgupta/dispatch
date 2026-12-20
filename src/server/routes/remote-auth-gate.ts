@@ -113,7 +113,7 @@ function attemptCode(req: Request, code: string): CodeAttemptResult {
 /**
  * Set the signed session cookie against the currently-live token.
  *
- * @remarks `secure: true` is a hardcoded literal. A spoofed `X-Forwarded-Proto` on a direct loopback request must never flip this.
+ * @remarks `secure: true` is a hardcoded literal, never derived from `req.secure`/`trust proxy`. A spoofed `X-Forwarded-Proto` on a direct loopback request must never flip this.
  */
 function setSessionCookie(res: Response): void {
   const token = getCurrentToken();
@@ -129,7 +129,7 @@ function setSessionCookie(res: Response): void {
 /**
  * Self-contained, server-rendered code-entry page.
  *
- * @remarks Feature-off and wrong-code render the identical page. Nothing here discloses whether remote access is enabled.
+ * @remarks It renders with zero external requests, as it may be the only page a blocked remote client ever sees. Feature-off and wrong-code render the identical page. Nothing here discloses whether remote access is enabled.
  */
 function codeEntryPageHtml(errorMessage?: string): string {
   const errorBlock = errorMessage

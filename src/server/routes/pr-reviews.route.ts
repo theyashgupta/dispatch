@@ -201,7 +201,7 @@ const accountBodySchema = z.strictObject(
 /**
  * The post and preview body.
  *
- * @remarks No finding is valid only for an approval.
+ * @remarks No finding is valid only for an approval. The service refuses an empty COMMENT.
  */
 const postSchema = z.strictObject(
   {
@@ -255,7 +255,7 @@ const commentSchema = z.strictObject(
 export const prReviewsRouter = Router();
 
 /**
- * Parse a review body.
+ * Parse a review body like `parseOrThrow`, but keep the code `invalid review` and answer a rule's text as `message`.
  *
  * @remarks The page shows `message` as is, so a refusal names the rule instead of the bare code.
  */

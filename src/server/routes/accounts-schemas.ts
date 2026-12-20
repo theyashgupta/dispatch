@@ -41,7 +41,7 @@ export const activeBodySchema = z.object(
 /**
  * The `POST /accounts/login` body.
  *
- * @remarks A missing or array body means a fresh account. A present `accountId` must be a registry id.
+ * @remarks A missing or array body means a fresh account. A present `accountId` must be a registry id, so `default` is refused here, and `managedDefault` only takes `true` and never comes with an `accountId`.
  */
 export const loginBodySchema = z.preprocess(
   fieldsOf,
@@ -78,9 +78,9 @@ export const loginCodeBodySchema = z.object(
 );
 
 /**
- * The `PUT /accounts/:id/label` body.
+ * The `PUT /accounts/:id/label` body, a label, or `null` to clear it.
  *
- * @remarks The label is cleaned first, so a label of spaces or control characters clears it.
+ * @remarks The label is cleaned first, so a label of spaces or control characters clears it. The length check runs on the clean text.
  */
 export const labelBodySchema = z.strictObject(
   {

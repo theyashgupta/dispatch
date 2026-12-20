@@ -73,7 +73,7 @@ function stringRecord(raw: unknown): Record<string, string> {
 }
 
 /**
- * Read `chain-state.json`.
+ * Read `chain-state.json`, empty when the file is missing, unreadable or not the expected shape.
  *
  * @remarks The file is derived runtime state that the controller rebuilds from usage reads, so a corrupt copy must never throw or stop the boot.
  */

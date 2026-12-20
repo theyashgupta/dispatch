@@ -80,11 +80,7 @@ function getBoard(req: Request, res: Response): void {
 
 boardRouter.get("/board", getBoard);
 
-/**
- * The board's windowed wire snapshot deliberately hides cards outside the loaded Done page.
- *
- * @remarks This route scans the FULL live store. `q` is trimmed and length-bounded to `[SEARCH_QUERY_MIN, SEARCH_QUERY_MAX]` BEFORE any scan.
- */
+/** Scan the FULL live store. See docs/adr/card-search-results.md. */
 function getSearch(req: Request, res: Response): void {
   const { q } = parseOrThrow(searchQuerySchema, req.query);
   const { key } = resolveBoard(parseBoardParam(req.query));

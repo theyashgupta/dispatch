@@ -29,7 +29,7 @@ function patchHunks(patch: string): DiffHunk[] {
 /**
  * The right side line numbers that GitHub accepts for an inline comment.
  *
- * @remarks A file without a patch (binary or too large) has no such line, so every finding on it goes to the review body.
+ * @remarks Added and context lines count, removed lines do not. A file without a patch (binary or too large) has no such line, so every finding on it goes to the review body.
  */
 export function rightSideLines(patch: string | undefined): Set<number> {
   const lines = new Set<number>();

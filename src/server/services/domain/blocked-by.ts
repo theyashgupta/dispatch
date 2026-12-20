@@ -74,7 +74,7 @@ function cycleChain(
 /**
  * Check a proposed blocker list.
  *
- * @remarks An identifier or a former identifier of a moved card resolves to its `card.id`, so the self check, the cycle walk and the move guard all see one id per card.
+ * @remarks An identifier or a former identifier of a moved card resolves to its `card.id`, so the self check, the cycle walk and the move guard all see one id per card. Pass `card` for an existing card to also refuse a blocked card that cannot wait and a cycle.
  */
 export function checkBlockers(
   boardKey: BoardKey,
@@ -106,7 +106,7 @@ type Blockable = Pick<Card, "blockedBy">;
 /**
  * True for a never-started To Do card with blockers that are all done and nothing that holds it back.
  *
- * @remarks A session record that only holds a preset workspace is not a run.
+ * @remarks A card that failed to start or already ran a session is left to the user. A session record that only holds a preset workspace is not a run. Whether a session is running now needs the store, so the caller checks that.
  */
 export function isReadyBlocked(
   card: Blockable &

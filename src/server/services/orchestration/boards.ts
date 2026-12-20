@@ -105,7 +105,7 @@ export function boardRefusal(
 /**
  * Resolve the optional board of a request to a copy of its board.
  *
- * @remarks The copy keeps a caller from changing the live store entry.
+ * @remarks Absent means the default board, and an unknown key throws the typed 404 `unknown-board`. An archived board resolves, so reads work, and a create goes through {@link resolveBoardForCreate}. The copy keeps a caller from changing the live store entry.
  */
 export function resolveBoard(key: BoardKey | undefined): Board {
   const board = store.getBoard(key ?? DEFAULT_BOARD_KEY);
@@ -128,7 +128,7 @@ export function resolveBoardForCreate(key: BoardKey | undefined): Board {
 /**
  * Turn the store's create refusal into the typed error of the same cause.
  *
- * @remarks The store throws `BoardUnavailableError` when a board is archived or gone between the resolve and the write.
+ * @remarks The store throws `BoardUnavailableError` when a board is archived or gone between the resolve and the write. Any other error comes back unchanged for the caller to throw.
  */
 export function mapBoardUnavailable(err: unknown): unknown {
   if (!(err instanceof BoardUnavailableError)) return err;
@@ -187,7 +187,7 @@ interface CardListFilters {
 /**
  * The cards of one board that match the filters.
  *
- * @remarks Each card passes through `redactCard`, so no `hookToken` or session record leaves.
+ * @remarks Each card passes through `redactCard`, so no `hookToken` or session record leaves. A missing filter matches every card. `total` counts the matches.
  */
 export function listBoardCards(
   board: BoardKey,
@@ -302,7 +302,7 @@ function viewOf(board: Board): Board {
 /**
  * The Linear team keys, from the workflow read the Linear routes share.
  *
- * @remarks A failed read answers null with one log line and is remembered for 60 s, so a list or create never waits on a dead Linear twice.
+ * @remarks Answers null when Linear is off, with no log line. A failed read answers null with one log line and is remembered for 60 s, so a list or create never waits on a dead Linear twice. A cached workflow wins over that memory, so a Linear that recovered is used at once.
  */
 async function readLinearTeamKeys(): Promise<string[] | null> {
   if (workflowFailedRecently()) return null;
@@ -344,7 +344,7 @@ export function getBoard(key: BoardKey): Board {
 /**
  * Store a board policy.
  *
- * @remarks An omitted `groupPlaybook`, `crossSessionInbound`, `memoryFloorMb`, `swapCeilingMb`, `budgetWarnPercent`, `sessionRuntime` or `defaultAccountId` keeps the stored value, and an explicit null clears the playbook, the inbound value or the default account.
+ * @remarks An omitted `groupPlaybook`, `crossSessionInbound`, `memoryFloorMb`, `swapCeilingMb`, `budgetWarnPercent`, `sessionRuntime` or `defaultAccountId` keeps the stored value, and an explicit null clears the playbook, the inbound value or the default account. A default account that is not registered is refused, so the board never saves a pointer that is gone at once.
  */
 export async function setBoardPolicy(
   key: BoardKey,

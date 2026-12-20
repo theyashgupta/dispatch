@@ -76,7 +76,7 @@ export function cacheHomeIdentity(identity: ProviderAccount): void {
 /**
  * Replace the emails in stored account rows with account names.
  *
- * @remarks It reads the cached home identity and never spawns the CLI, so a cold cache masks the home email instead of naming it.
+ * @remarks It reads the cached home identity and never spawns the CLI, so a cold cache masks the home email instead of naming it. A failed registry read also falls back to the mask.
  */
 export async function maskStoredAccountRows(
   events: ActivityEvent[],
@@ -156,7 +156,7 @@ export async function listAccountSummaries(): Promise<ClaudeAccountSummary[]> {
 /**
  * Return the code that refuses a manual switch to an account, or null when the switch may go ahead.
  *
- * @remarks It reads the same chain state file as the account listing, so the page and the guard agree.
+ * @remarks It reads the same chain state file as the account listing, so the page and the guard agree. The canonical id makes `default` resolve to the managed default.
  */
 export async function manualSwitchRefusal(
   id: string,
@@ -215,7 +215,7 @@ export async function listAccountSessions(): Promise<AccountSessionEntry[]> {
 /**
  * List the account and the turn of every session that a header account switch can move.
  *
- * @remarks A released, lost or legacy card session never moves. The shell marker is absent on a lost session too.
+ * @remarks A session of a Done card counts only while its process is live, as in `switchesWithCard`. A released, lost or legacy card session never moves, and the shell marker is absent on a lost session too, so one read covers both. A chat or a review moves only when it has its own account, as in `applyChatAccountChoice` and `applyReviewAccountChoice`.
  */
 export async function listSwitchableSessions(
   listed: readonly AccountSessionEntry[],

@@ -1,7 +1,7 @@
 import type { ResumeTarget } from "../../../shared/types.js";
 
 /**
- * Choose what Resume launches.
+ * Choose the newest conversation on disk, else the stored one, else a bare continue.
  *
  * @remarks The files on disk are the truth, so an id that has no file is never returned. A file replaces the stored conversation only when it was born after that conversation started.
  */

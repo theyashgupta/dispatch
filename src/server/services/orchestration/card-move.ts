@@ -42,7 +42,7 @@ function manualMoveTransitionError(card: Card, column: Column): string | null {
 /**
  * Move a card to a column by hand.
  *
- * @remarks The column is read before the move because `getCard` returns the live card.
+ * @remarks A move into Done stops the card's sessions and starts the cards it unblocks, and neither waits for the move to answer. The column is read before the move because `getCard` returns the live card.
  */
 export async function moveCard(id: string, column: Column): Promise<void> {
   const card = actionableCard(id);

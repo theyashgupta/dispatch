@@ -109,9 +109,9 @@ export const moveBodySchema = z.object(
 );
 
 /**
- * The `POST /cards/:id/start` body.
+ * The `POST /cards/:id/start` body. Every field is optional and a wrong type reads as absent.
  *
- * @remarks A start must never run on another account than the one the user chose.
+ * @remarks The exceptions are `crossSessionInbound` and `accountId`. A value outside the known list or a malformed account id answers 400, because a start must never run on another account than the one the user chose.
  */
 export const startBodySchema = z
   .preprocess(
@@ -186,7 +186,7 @@ export const openEditorBodySchema = z.object(
 );
 
 /**
- * The `POST /cards/group` body.
+ * The `POST /cards/group` body. The title, then the member ids, fail in that order.
  *
  * @remarks The workspace is not required here, because the route checks eligibility, config and the playbook before it answers a missing workspace.
  */
@@ -234,7 +234,7 @@ export const groupTitleBodySchema = z.object(
 );
 
 /**
- * The `POST /cards` body.
+ * The `POST /cards` body, with the description returned as `fullDescription` plus screenshot links.
  *
  * @remarks The marker, image and full-length checks run in a transform, which zod skips when a field already failed, so the title and description codes always win.
  */
@@ -293,7 +293,7 @@ export const syncBodySchema = z
   );
 
 /**
- * The `GET /cards` filters.
+ * The `GET /cards` filters, each optional. A repeated value fails with its own code.
  *
  * @remarks A `source` is any text, so an unknown source returns an empty list rather than an error.
  */

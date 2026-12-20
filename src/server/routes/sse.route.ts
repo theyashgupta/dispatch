@@ -54,14 +54,23 @@ function memoryFrame(memory: SystemMemory): string {
   return `event: memory\ndata: ${JSON.stringify(memory)}\n\n`;
 }
 
-/** The socket can be torn down a tick BEFORE the req "close" handler runs. */
+/**
+ * Write to a client only if its response stream is still alive.
+ *
+ * @remarks The socket can be torn down a tick BEFORE the req "close" handler runs. A write in that window emits a stream 'error' (ERR_STREAM_DESTROYED) that would crash the process if unhandled. Returns whether the client is still usable so callers can drop dead ones.
+ */
 function safeWrite(res: Response, payload: string): boolean {
   if (res.destroyed || res.writableEnded) return false;
   res.write(payload);
   return true;
 }
 
-/** An `EventSource` retries a rejected connect forever. */
+/**
+ * Pick the board a stream client follows from its `board` query parameter.
+ *
+ * @remarks Never throws. An absent, malformed, unknown or archived key falls back to the default
+ * board, because an `EventSource` retries a rejected connect forever.
+ */
 function streamBoard(query: unknown): BoardKey {
   const parsed = boardParamSchema.safeParse(query);
   const key = parsed.success ? parsed.data.board : undefined;

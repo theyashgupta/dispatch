@@ -12,7 +12,7 @@ export function cardLocked(cardId: string): boolean {
 /**
  * Resolve once no one holds the card lock, or after `cardLockTiming.waitMs`.
  *
- * @remarks A start in flight and a pause are not waited for, since they can last for minutes.
+ * @remarks A start in flight and a pause are not waited for, since they can last for minutes. The caller still handles `busy`, because the wait can run out.
  */
 export async function cardLockFree(cardId: string): Promise<void> {
   const deadline = Date.now() + cardLockTiming.waitMs;
@@ -21,7 +21,11 @@ export async function cardLockFree(cardId: string): Promise<void> {
   }
 }
 
-/** Run Claude and the account move share it because two overlapping `send-keys -l` interleave on one shell line, and a paused pane must never receive typed input. */
+/**
+ * Run `fn` under the card lock, or return `busy` while a start, relaunch, move or pause holds it or the card is paused.
+ *
+ * @remarks Run Claude and the account move share it because two overlapping `send-keys -l` interleave on one shell line, and a paused pane must never receive typed input. Only pause and unpause pass `allowPaused`.
+ */
 export async function withCardLock<T>(
   cardId: string,
   fn: () => Promise<T>,

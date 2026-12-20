@@ -8,9 +8,9 @@ import {
 import { boardRepository } from "../store/board-repository.js";
 
 /**
- * Rewrite a redirect card id in the path to the card id.
+ * Rewrite a redirect card id in the path (an identifier or a former identifier) to the card id.
  *
- * @remarks Handlers and store mutators key on `card.id`. Without this an old link of a moved card would read the card and then write to nothing.
+ * @remarks Handlers and store mutators key on `card.id`. Without this an old link of a moved card would read the card and then write to nothing. An unknown id stays as it is for the handler's 4xx.
  */
 export const canonicalCardParam: RequestParamHandler = (
   req,

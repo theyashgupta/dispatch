@@ -39,9 +39,9 @@ export const snoozeBodySchema = z.object(
 );
 
 /**
- * The `POST /items/:id/promote` body.
+ * The `POST /items/:id/promote` body, where a missing or array body means no context.
  *
- * @remarks Promote has always accepted a bodyless request.
+ * @remarks The preprocess keeps an absent or array body from failing the object check.
  */
 export const promoteBodySchema = z.preprocess(
   fieldsOf,

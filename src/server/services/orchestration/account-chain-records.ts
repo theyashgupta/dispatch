@@ -51,7 +51,7 @@ const TRIGGER_OF: Record<string, ChainTrigger> = {
 /**
  * Record one activity event and send one push notification for a chain event.
  *
- * @remarks The record and the push settle apart, so a failed push never hides the event.
+ * @remarks A move's reason is the `buildChainReason` text, so the feed and the push read the same facts. An exhausted event carries the earliest reset or no reason. The record and the push settle apart, so a failed push never hides the event.
  */
 export async function recordChainEvent(
   event: ChainEvent,
