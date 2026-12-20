@@ -19,13 +19,6 @@ const SWITCH_REFUSALS = new Map([
   ],
 ]);
 
-/**
- * Make an account the one new sessions launch on: PUT /api/accounts/active.
- *
- * @remarks
- * `applyToRunning` picks which running sessions follow. A success reports how many moved now,
- * how many wait for the end of their turn and how many the server skipped.
- */
 export async function setActiveAccount(
   id: string,
   applyToRunning: ApplyChoice,
@@ -56,10 +49,9 @@ export async function setActiveAccount(
 }
 
 /**
- * Read the full email of each account: GET /api/accounts/identities.
+ * Read the full email of each account.
  *
- * @remarks Only the Settings, Accounts screen calls it. A failure reads as no emails, so the rows
- * keep their display names.
+ * @remarks Only the Settings, Accounts screen calls it.
  */
 export async function getAccountIdentities(): Promise<ClaudeAccountIdentity[]> {
   const result = await http<{ accounts: ClaudeAccountIdentity[] }>(
@@ -68,9 +60,6 @@ export async function getAccountIdentities(): Promise<ClaudeAccountIdentity[]> {
   return result.ok ? result.data.accounts : [];
 }
 
-/**
- * Set or clear the label of an account: PUT /api/accounts/:id/label.
- */
 export async function setAccountLabel(
   id: string,
   label: string | null,
@@ -91,11 +80,9 @@ export async function setAccountLabel(
 }
 
 /**
- * Fetch an account's usage now: POST /api/accounts/:id/usage/refresh.
+ * Fetch an account's usage now.
  *
- * @remarks
- * A 429 means the 30 second limiter refused, which the caller shows as a wait notice rather than
- * an error.
+ * @remarks A 429 means the 30 second limiter refused, which the caller shows as a wait notice rather than an error.
  */
 export async function refreshAccountUsage(
   id: string,
@@ -118,10 +105,9 @@ export async function refreshAccountUsage(
 }
 
 /**
- * Start a Claude login for a new, repaired or managed Default account: POST /api/accounts/login.
+ * Start a Claude login for a new, repaired or managed Default account.
  *
- * @remarks
- * A 409 means one is already running, unless its code is `managed-exists`.
+ * @remarks A 409 means one is already running, unless its code is `managed-exists`.
  */
 export async function startLogin(
   target: { accountId?: string; managedDefault?: true } = {},
@@ -163,9 +149,6 @@ export async function startLogin(
   return { ok: false, error: "Couldn't start the Claude login." };
 }
 
-/**
- * Fetch the login state machine's current view: GET /api/accounts/login.
- */
 export async function getLoginState(): Promise<ClaudeLoginView> {
   const result = await http<ClaudeLoginView>("/api/accounts/login");
   if (!result.ok) {
@@ -174,9 +157,6 @@ export async function getLoginState(): Promise<ClaudeLoginView> {
   return result.data;
 }
 
-/**
- * Hand the pasted sign-in code to the waiting CLI: POST /api/accounts/login/code.
- */
 export async function submitLoginCode(
   code: string,
 ): Promise<{ ok: true } | { ok: false; error: string }> {
@@ -195,9 +175,6 @@ export async function submitLoginCode(
   return { ok: false, error: "Couldn't submit the code." };
 }
 
-/**
- * Abort an in-flight login or clear a finished one: DELETE /api/accounts/login.
- */
 export async function cancelLogin(): Promise<void> {
   await http("/api/accounts/login", { method: "DELETE" }).catch(
     () => undefined,
@@ -205,10 +182,9 @@ export async function cancelLogin(): Promise<void> {
 }
 
 /**
- * Remove an added account: DELETE /api/accounts/:id.
+ * Remove an added account.
  *
- * @remarks
- * The default account cannot be removed.
+ * @remarks The default account cannot be removed.
  */
 export async function removeAccount(
   id: string,
@@ -227,11 +203,9 @@ export async function removeAccount(
 }
 
 /**
- * Save the full chain order: PUT /api/accounts/chain/order.
+ * Save the full chain order.
  *
- * @remarks
- * The body always carries every account id once. A 400 means the list no longer matches the
- * registered accounts.
+ * @remarks The body always carries every account id once. A 400 means the list no longer matches the registered accounts.
  */
 export async function setChainOrder(
   order: string[],
@@ -251,12 +225,6 @@ export async function setChainOrder(
   return { ok: false, error: "Couldn't save the account order." };
 }
 
-/**
- * Save part of the chain settings: PUT /api/accounts/chain/settings.
- *
- * @remarks
- * A 400 means a value was out of range.
- */
 export async function setChainSettings(
   patch: Partial<ClaudeAccountsSettings>,
 ): Promise<
@@ -278,10 +246,9 @@ export async function setChainSettings(
 }
 
 /**
- * Move to the next eligible account now: POST /api/accounts/chain/switch-now.
+ * Move to the next eligible account now.
  *
- * @remarks
- * A 409 with the code `no-eligible-account` means every other account is limited or signed out.
+ * @remarks A 409 with the code `no-eligible-account` means every other account is limited or signed out.
  */
 export async function switchNow(): Promise<
   { ok: true; to: string } | { ok: false; error: string }
@@ -300,10 +267,9 @@ export async function switchNow(): Promise<
 }
 
 /**
- * Pin a session to its account or release it: PUT /api/cards/:id/session/account-pin.
+ * Pin a session to its account or release it.
  *
- * @remarks
- * A pinned session stays on its account when the chain moves.
+ * @remarks A pinned session stays on its account when the chain moves.
  */
 export async function setSessionPin(
   cardId: string,

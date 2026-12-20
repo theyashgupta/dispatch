@@ -3,10 +3,9 @@ import type { TicketDraft } from "../../../../shared/chats.js";
 import type { BoardKey } from "../../../../shared/types.js";
 
 /**
- * The board a new ticket goes to: the chosen board while it is open, else the default board.
+ * The board a new ticket goes to.
  *
- * @remarks The choice can be the last board of the session, which can be archived since. An unread
- * board list keeps the choice, so the first render does not fall back.
+ * @remarks The choice can be the last board of the session, which can be archived since. An unread board list keeps the choice, so the first render does not fall back.
  */
 export function ticketBoard(
   chosen: BoardKey,
@@ -21,8 +20,7 @@ export function ticketBoard(
 /**
  * The dialog fields after the chat draft loads.
  *
- * @remarks An edit before the draft loads keeps the typed field and fills only the blank ones, so
- * the draft is never lost and the person's text is never overwritten.
+ * @remarks An edit before the draft loads keeps the typed field and fills only the blank ones, so the draft is never lost and the person's text is never overwritten.
  */
 export function draftFields(
   current: TicketDraft,

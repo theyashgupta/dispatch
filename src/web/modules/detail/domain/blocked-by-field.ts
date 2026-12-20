@@ -11,7 +11,6 @@ export interface BlockerRow extends BlockerOption {
   open: boolean;
 }
 
-/** One row per stored blocker; a blocker missing from the board shows as open. */
 export function blockerRows(card: Card, cards: readonly Card[]): BlockerRow[] {
   const byId = new Map(cards.map((c) => [c.id, c]));
   return (card.blockedBy ?? []).map((id) => {
@@ -25,7 +24,6 @@ export function blockerRows(card: Card, cards: readonly Card[]): BlockerRow[] {
   });
 }
 
-/** Cards that can still be added as a blocker of `card`. */
 export function blockerOptions(
   card: Card,
   cards: readonly Card[],
@@ -36,7 +34,11 @@ export function blockerOptions(
     .map(({ id, identifier, title }) => ({ id, identifier, title }));
 }
 
-/** User-facing text for a refused blocker update; status 0 means the server never answered. */
+/**
+ * User-facing text for a refused blocker update.
+ *
+ * @remarks Status 0 means the server never answered.
+ */
 export function blockedByErrorCopy(failure: {
   status: number;
   error: string | null;

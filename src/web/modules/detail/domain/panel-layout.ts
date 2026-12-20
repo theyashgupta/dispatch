@@ -1,4 +1,3 @@
-/** The remembered maximize choice from storage: only a stored `true` maximizes. */
 export function parseExpandedPreference(raw: unknown): boolean {
   return raw === true;
 }
@@ -20,7 +19,7 @@ export function panelExpanded(input: {
 }
 
 /**
- * Whether the chat chrome folds into two rows: the identity line and the tab line with the session tools.
+ * Whether the chat chrome folds into two rows.
  *
  * @remarks Every size folds, the overlay panel included, so no panel stacks more than two rows above the conversation.
  */

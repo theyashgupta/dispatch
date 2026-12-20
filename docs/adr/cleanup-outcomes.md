@@ -61,6 +61,13 @@ Prune last and keep branches.
 Treat a missing worktree as clean.
 Treat a failed status probe as an error.
 
+A stale frame can arrive before cleanup starts.
+Wait for a change to `cleanupAttempt` and for `cleaningUp` to clear.
+The first signal proves an outcome.
+The second covers all sessions.
+One dirty session blocks cleanup of the card.
+Give the block priority over a warning because confirmation discards uncommitted work.
+
 ## Consequences
 
 The client can reset its busy state and show the result for any session.
@@ -71,4 +78,6 @@ Clear the block at the next attempt or on completion.
 Code: `src/shared/types.ts` (`Card.cleanupAttempt`, `Card.cleanupBlocked`, `Card.cleanupWarning`, `Card.cleaningUp`, `Session.cleanupAttempt`),
 `src/server/store/board.store.ts` (`setCleanupDelayDays`, `isCleaningUp`, `endCleanup`, `sessionsDueForCleanup`, `moveCardManual`, `recordCleanupWarning`, `finishCleanup`, `stalePrunableSessions`, `pruneStaleWarnedSessions`, `recordCleanupBlocked`, `clearCleanupDue`, `restoreCleanupDue`, `noteCleanupWarning`),
 `src/server/routes/cards.route.ts` (`runCleanupFanOut`),
-`src/server/services/orchestration/cleanup-scheduler.ts` (`runDueCleanups`).
+`src/server/services/orchestration/cleanup-scheduler.ts` (`runDueCleanups`),
+`src/web/modules/card-actions/domain/cleanup-feedback.ts` (`cleanupAttemptEnded`, `cleanupOutcomeCopy`),
+`src/web/modules/card-actions/domain/cleanup-plan.ts` (`cleanupPlan`).

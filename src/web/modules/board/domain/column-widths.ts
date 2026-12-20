@@ -8,12 +8,10 @@ export const COLUMN_WIDTH_STEP = 20;
 
 const DRAG_THRESHOLD_PX = 3;
 
-/** Clamp a column width in pixels into the 220 to 480 range every resize path shares. */
 export function clampColumnWidth(px: number): number {
   return Math.min(COLUMN_WIDTH_MAX, Math.max(COLUMN_WIDTH_MIN, px));
 }
 
-/** True when a resize pointer travelled far enough to count as a drag rather than a click. */
 export function isWidthDrag(deltaPx: number): boolean {
   return Math.abs(deltaPx) > DRAG_THRESHOLD_PX;
 }
@@ -21,9 +19,7 @@ export function isWidthDrag(deltaPx: number): boolean {
 /**
  * Read the saved width map from its raw storage string.
  *
- * @remarks
- * Keeps every finite number under any key and does not clamp: stored values are clamped where they
- * are used, so one malformed entry never discards the rest of the map.
+ * @remarks Stored values are clamped where they are used, so one malformed entry never discards the rest of the map.
  */
 export function parseColumnWidths(raw: string | null): ColumnWidthsMap {
   try {

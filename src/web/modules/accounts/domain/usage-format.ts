@@ -20,8 +20,9 @@ const KIND_ORDER: Record<string, number> = {
 };
 
 /**
- * Pick the window closest to its limit: highest percent, session first on ties, so the chip always
- * names the number that will bite first.
+ * Pick the window closest to its limit.
+ *
+ * @remarks Highest percent, session first on ties.
  */
 export function tightestWindow(
   windows: ClaudeUsageWindow[],
@@ -40,9 +41,6 @@ export function tightestWindow(
   return best;
 }
 
-/**
- * Map a percent to a colour tone: calm below the warning percent, warning below critical, critical from there.
- */
 export function toneFor(
   percent: number,
   thresholds: UsageThresholds = DEFAULT_USAGE_THRESHOLDS,
@@ -50,10 +48,6 @@ export function toneFor(
   return toneForPercent(percent, thresholds);
 }
 
-/**
- * Format a human countdown to a reset instant: "2h 10m", "3d 4h", "45m", or "soon" once it has passed.
- * Return null when the reset time is unknown.
- */
 export function formatReset(
   resetsAt: string | null,
   now: number = Date.now(),
@@ -93,10 +87,9 @@ export interface Pacing {
 }
 
 /**
- * Return the instant a snapshot's percentages were measured, the only honest anchor for elapsed time.
+ * Return the instant a snapshot's percentages were measured.
  *
- * @remarks Null for any snapshot that is not `ok`, so stale windows never grow a pace that drifts
- * optimistic as the data ages.
+ * @remarks Null for any snapshot that is not `ok`, so stale windows never grow a pace that drifts optimistic as the data ages.
  */
 export function pacedAtFor(usage: ClaudeUsageSnapshot): number | null {
   if (usage.status !== "ok" || !usage.fetchedAt) return null;
@@ -107,10 +100,7 @@ export function pacedAtFor(usage: ClaudeUsageSnapshot): number | null {
 /**
  * Compare a window's used percent with the share of its period elapsed at `now`.
  *
- * @remarks Exhaustion is a linear projection from the period start, capped at the period end.
- * Under 1% elapsed there is no projection and the state is On track, so a fresh period never
- * reads as a problem; a fully used window is always Will run out whatever the ratio says.
- * @returns Null when the window has no usable period or its period has already ended.
+ * @remarks Under 1% elapsed there is no projection and the state is On track, so a fresh period never reads as a problem.
  */
 export function pacingFor(
   usageWindow: ClaudeUsageWindow,
@@ -157,9 +147,6 @@ export function pacingFor(
   };
 }
 
-/**
- * Return the one line of copy for a usage snapshot that is not plain numbers, or null when it is `ok`.
- */
 export function statusCopy(usage: ClaudeUsageSnapshot): string | null {
   switch (usage.status) {
     case "ok":
@@ -175,9 +162,6 @@ export function statusCopy(usage: ClaudeUsageSnapshot): string | null {
   }
 }
 
-/**
- * Build the Accounts page's one usage line: every window with its percent and reset, or the status copy.
- */
 export function usageLine(
   usage: ClaudeUsageSnapshot,
   now: number = Date.now(),
@@ -203,19 +187,11 @@ export interface ChipState {
 
 const COMPACT_PERCENT_MAX = 99;
 
-/**
- * Shorten a percent for the collapsed rail chip: the whole number up to 99, then "99+".
- */
 export function compactPercent(percent: number): string {
   const whole = Math.round(percent);
   return whole > COMPACT_PERCENT_MAX ? `${COMPACT_PERCENT_MAX}+` : `${whole}`;
 }
 
-/**
- * Compute what the header chip shows for the active account: the tightest window's percent, or the status copy.
- *
- * @remarks A status state has no compact label, so the collapsed rail chip shows only the dot.
- */
 export function chipState(
   usage: ClaudeUsageSnapshot,
   thresholds: UsageThresholds = DEFAULT_USAGE_THRESHOLDS,
@@ -252,11 +228,9 @@ const CLOCK_FORMAT: Intl.DateTimeFormatOptions = {
 };
 
 /**
- * Pick the one status line under the popover bars: login, limit, usage status, then worst pace.
+ * Pick the one status line under the popover bars.
  *
  * @remarks A limit set by the user's threshold says so, because Claude itself would still accept work.
- *
- * @returns Null when there is nothing to say.
  */
 export function accountStateLine(
   account: ClaudeAccountSummary,
@@ -323,11 +297,6 @@ interface LoginExpiryView {
   tone: "warning" | "neutral";
 }
 
-/**
- * Describe when an account's login expires, warning once it is 3 days away or past.
- *
- * @returns Null when the expiry is absent or not a date.
- */
 export function loginExpiryView(
   loginExpiresAt: string | undefined,
   now: number,

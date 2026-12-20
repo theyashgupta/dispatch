@@ -46,11 +46,7 @@ export function canStart(input: {
   );
 }
 
-/**
- * Build the request that starts one card.
- *
- * @remarks A session to build on is sent only for a new session on a card that has an active one. The account key is left out when none is chosen, so the server applies its own precedence.
- */
+/** Build the request that starts one card. See docs/adr/start-account-choice.md. */
 export function buildStartCardRequest(input: {
   cardId: string;
   extraDirection: string;
@@ -81,7 +77,6 @@ export interface ReviewStartPick {
   accountId?: string;
 }
 
-/** Build what the review start dialog sends: the pull request's clone, the other ticked repos, and the account key only when one is chosen. */
 export function buildReviewStartPick(input: {
   clonePath: string;
   chosen: RepoChoice[];
@@ -94,7 +89,6 @@ export function buildReviewStartPick(input: {
   };
 }
 
-/** Build the request that creates and starts a group, with the account key only when one is chosen. */
 export function buildStartGroupRequest(input: {
   title: string;
   memberIds: string[];

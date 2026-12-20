@@ -38,13 +38,7 @@ function loginPollInterval(view: ClaudeLoginView | undefined): number | false {
     : LOGIN_POLL_MS;
 }
 
-/**
- * Read the login state, polling every second until the login is done or has failed.
- *
- * @remarks
- * A view that is not yet loaded, idle, starting, awaiting a code or finishing keeps polling. The
- * view is dropped once no dialog reads it, so the next login never opens on an earlier run's view.
- */
+/** Read the login state. See docs/adr/login-lifetime.md. */
 export function loginStateQueryOptions() {
   return queryOptions({
     queryKey: accountsKeys.login,
@@ -55,22 +49,13 @@ export function loginStateQueryOptions() {
   });
 }
 
-/**
- * Read the login state once `enabled` is set.
- *
- * @remarks
- * The add account dialog enables it only after its own start is answered, so a previous run's
- * finished view can never answer first and flash as this run's result.
- */
+/** Read the login state once `enabled` is set. See docs/adr/login-lifetime.md. */
 export function useLoginStateQuery(enabled: boolean) {
   return useQuery({ ...loginStateQueryOptions(), enabled });
 }
 
 const identitiesKey = [...accountsKeys.all, "identities"] as const;
 
-/**
- * Read the full email of each account, for the Settings, Accounts screen only.
- */
 export function accountIdentitiesQueryOptions() {
   return queryOptions({
     queryKey: identitiesKey,
@@ -85,8 +70,7 @@ export function useAccountIdentitiesQuery() {
 /**
  * Build the mutation options that set or clear an account label.
  *
- * @remarks The list is read again after an accepted label, because the server rebuilds every
- * display name when one label changes.
+ * @remarks The list is read again after an accepted label, because the server rebuilds every display name when one label changes.
  */
 export function setAccountLabelMutationOptions(queryClient: QueryClient) {
   return {
@@ -102,11 +86,6 @@ export function useSetAccountLabelMutation() {
   return useMutation(setAccountLabelMutationOptions(queryClient));
 }
 
-/**
- * Mark the account list and the Settings email list stale.
- *
- * @remarks A new login adds a row to both, so both read again.
- */
 function invalidateAccounts(queryClient: QueryClient) {
   return Promise.all([
     queryClient.invalidateQueries({ queryKey: accountsKeys.list }),
@@ -115,10 +94,9 @@ function invalidateAccounts(queryClient: QueryClient) {
 }
 
 /**
- * Mark everything that shows the active account stale: the accounts, the chats and the reviews.
+ * Mark everything that shows the active account stale.
  *
- * @remarks A chat or a review with no picked account runs on the active account, and its read does
- * not poll while it is idle.
+ * @remarks A chat or a review with no picked account runs on the active account, and its read does not poll while it is idle.
  */
 function invalidateActiveAccount(queryClient: QueryClient) {
   return Promise.all([
@@ -132,14 +110,6 @@ function invalidateLogin(queryClient: QueryClient) {
   return queryClient.invalidateQueries({ queryKey: accountsKeys.login });
 }
 
-/**
- * Build the mutation options that make an account the active one.
- *
- * @remarks
- * The list is marked stale after the call whether it was accepted or refused, as the header
- * popover always reloaded. A refusal resolves `{ ok: false, error }`. `applyToRunning` rides in the
- * body and a success resolves the moved, queued and skipped counts.
- */
 export function setActiveAccountMutationOptions(queryClient: QueryClient) {
   return {
     mutationFn: (vars: { id: string; applyToRunning: ApplyChoice }) =>
@@ -156,9 +126,7 @@ export function useSetActiveAccountMutation() {
 /**
  * Build the mutation options that fetch an account's usage now.
  *
- * @remarks
- * The list is marked stale after the call whether it was accepted or refused, so a rate-limit
- * refusal still shows the latest snapshot. A refusal resolves `{ ok: false, error }`.
+ * @remarks The list is marked stale after the call whether it was accepted or refused, so a rate-limit refusal still shows the latest snapshot.
  */
 export function refreshAccountUsageMutationOptions(queryClient: QueryClient) {
   return {
@@ -172,13 +140,7 @@ export function useRefreshAccountUsageMutation() {
   return useMutation(refreshAccountUsageMutationOptions(queryClient));
 }
 
-/**
- * Build the mutation options that start a Claude login.
- *
- * @remarks
- * An accepted start marks the login state stale so the poll reads the new run, not an earlier
- * one. A refusal resolves `{ ok: false, error }`, with `inFlight` set when one is already running.
- */
+/** Build the mutation options that start a Claude login. See docs/adr/login-lifetime.md. */
 export function startLoginMutationOptions(queryClient: QueryClient) {
   return {
     mutationKey: accountsKeys.start,
@@ -190,13 +152,7 @@ export function startLoginMutationOptions(queryClient: QueryClient) {
   };
 }
 
-/**
- * Count the login starts still waiting for an answer, every call included.
- *
- * @remarks
- * A component can fire a second start before the first answers (React runs effects twice in
- * development); a per-call callback reports only the latest, so the count comes from the cache.
- */
+/** A component can fire a second start before the first answers (React runs effects twice in development). A per-call callback reports only the latest. */
 export function usePendingLoginStarts() {
   return useIsMutating({ mutationKey: accountsKeys.start });
 }
@@ -206,13 +162,6 @@ export function useStartLoginMutation() {
   return useMutation(startLoginMutationOptions(queryClient));
 }
 
-/**
- * Build the mutation options that hand the pasted code to the waiting CLI.
- *
- * @remarks
- * An accepted code marks the login state stale so the next read shows the finishing step. A
- * refusal resolves `{ ok: false, error }` and leaves the cache alone.
- */
 export function submitLoginCodeMutationOptions(queryClient: QueryClient) {
   return {
     mutationFn: (code: string) => submitLoginCode(code),
@@ -228,13 +177,7 @@ export function useSubmitLoginCodeMutation() {
   return useMutation(submitLoginCodeMutationOptions(queryClient));
 }
 
-/**
- * Build the mutation options that cancel or clear a login.
- *
- * @remarks
- * The login state is marked stale so a later open never shows the cancelled run. The call never
- * rejects: a failure is swallowed.
- */
+/** Build the mutation options that cancel or clear a login. See docs/adr/login-lifetime.md. */
 export function cancelLoginMutationOptions(queryClient: QueryClient) {
   return {
     mutationFn: () => cancelLogin(),
@@ -247,13 +190,6 @@ export function useCancelLoginMutation() {
   return useMutation(cancelLoginMutationOptions(queryClient));
 }
 
-/**
- * Build the mutation options that remove an added account.
- *
- * @remarks
- * A removal marks the list stale so the account leaves it. A refusal resolves
- * `{ ok: false, error }` and leaves the cache alone.
- */
 export function removeAccountMutationOptions(queryClient: QueryClient) {
   return {
     mutationFn: (id: string) => removeAccount(id),
@@ -271,9 +207,7 @@ export function useRemoveAccountMutation() {
 /**
  * Build the mutation options that save the chain order.
  *
- * @remarks
- * The list is marked stale after the call whether it was accepted or refused, so a refusal over a
- * changed account list shows the current order. A refusal resolves `{ ok: false, error }`.
+ * @remarks The list is marked stale after the call whether it was accepted or refused, so a refusal over a changed account list shows the current order.
  */
 export function setChainOrderMutationOptions(queryClient: QueryClient) {
   return {
@@ -282,19 +216,11 @@ export function setChainOrderMutationOptions(queryClient: QueryClient) {
   };
 }
 
-/** Save the chain order and reread the account list after any answer. */
 export function useSetChainOrderMutation() {
   const queryClient = useQueryClient();
   return useMutation(setChainOrderMutationOptions(queryClient));
 }
 
-/**
- * Build the mutation options that save part of the chain settings.
- *
- * @remarks
- * An accepted save marks the list stale so the chain settings reread. A refusal resolves
- * `{ ok: false, error }` and leaves the cache alone.
- */
 export function setChainSettingsMutationOptions(queryClient: QueryClient) {
   return {
     mutationFn: (patch: Partial<ClaudeAccountsSettings>) =>
@@ -305,19 +231,11 @@ export function setChainSettingsMutationOptions(queryClient: QueryClient) {
   };
 }
 
-/** Save part of the chain settings and reread the account list after an accepted save. */
 export function useSetChainSettingsMutation() {
   const queryClient = useQueryClient();
   return useMutation(setChainSettingsMutationOptions(queryClient));
 }
 
-/**
- * Build the mutation options that move to the next eligible account now.
- *
- * @remarks
- * The list is marked stale after the call whether it was accepted or refused. A refusal resolves
- * `{ ok: false, error }`, with a readable line when no account is eligible.
- */
 export function switchNowMutationOptions(queryClient: QueryClient) {
   return {
     mutationFn: () => switchNow(),
@@ -325,7 +243,6 @@ export function switchNowMutationOptions(queryClient: QueryClient) {
   };
 }
 
-/** Move to the next eligible account now and reread the account list after any answer. */
 export function useSwitchNowMutation() {
   const queryClient = useQueryClient();
   return useMutation(switchNowMutationOptions(queryClient));
@@ -334,9 +251,7 @@ export function useSwitchNowMutation() {
 /**
  * Build the mutation options that pin a session to its account or release it.
  *
- * @remarks
- * The list carries each session's pin, so it is marked stale after the call whether it was
- * accepted or refused. A refusal resolves `{ ok: false, error }`.
+ * @remarks The list carries each session's pin, so it is marked stale after the call whether it was accepted or refused.
  */
 export function setSessionPinMutationOptions(queryClient: QueryClient) {
   return {
@@ -349,7 +264,6 @@ export function setSessionPinMutationOptions(queryClient: QueryClient) {
   };
 }
 
-/** Pin a session to its account or release it, then reread the account list. */
 export function useSetSessionPinMutation() {
   const queryClient = useQueryClient();
   return useMutation(setSessionPinMutationOptions(queryClient));

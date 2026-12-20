@@ -2,11 +2,9 @@ import { formatAge } from "../../../../shared/format-age.js";
 import type { Card } from "../../../../shared/types.js";
 
 /**
- * The card line that names the background work an In Progress card waits on, or null.
+ * The card line that names the background work an In Progress card waits on.
  *
- * @remarks
- * Only In Progress cards show it: the line explains why a quiet session still counts as working. The
- * work of the active session counts, because a sibling session does not hold the column.
+ * @remarks The work of the active session counts, because a sibling session does not hold the column.
  */
 export function pendingWorkLine(
   card: Pick<Card, "column" | "sessions" | "activeSessionId">,

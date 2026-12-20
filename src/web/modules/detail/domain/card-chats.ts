@@ -1,7 +1,6 @@
 import type { ChatSummary } from "../../../../shared/chats.js";
 import { pageLocation } from "../../../../shared/route.js";
 
-/** The chats a card lists: the chats made from it and the chats it was made from, newest first. */
 export function linkedChats<
   C extends Pick<ChatSummary, "fromCardId" | "ticketIds" | "lastMessageAt">,
 >(chats: readonly C[], cardId: string): C[] {

@@ -4,7 +4,6 @@ import {
   parkRefusalText,
 } from "../../../../shared/session-park.js";
 
-/** Keep the server's explanation when the client does not yet know a refusal code. */
 export function parkFailureCopy(
   result: ActionRefusal,
   action: "park" | "resume" = "park",

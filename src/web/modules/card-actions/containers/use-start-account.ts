@@ -17,11 +17,7 @@ export interface StartAccount {
   refresh: () => void;
 }
 
-/**
- * Own the account choice of a start dialog.
- *
- * @remarks The pick drops back to null during render when its option turns disabled or leaves the list, so the preselect shows again without an effect, and a note names the dropped account so the change is not silent. With `review`, the preselect follows the review launch rule, which has no board default.
- */
+/** Own the account choice of a start dialog. See docs/adr/start-account-choice.md. */
 export function useStartAccount(
   board: BoardKey,
   cardAccount: string | undefined,

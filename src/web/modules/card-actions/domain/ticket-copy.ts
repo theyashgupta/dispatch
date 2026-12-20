@@ -7,18 +7,12 @@ export const CHAT_GONE = "chat-gone";
 export const DRAFT_FAILED_COPY =
   "Couldn't read the chat. Write the ticket here.";
 
-/** The notice of a failed ticket draft read of a chat. */
 export function draftFailedCopy(error: Error): string {
   return error.message === CHAT_GONE
     ? acceptErrorCopy(CHAT_GONE)
     : DRAFT_FAILED_COPY;
 }
 
-/**
- * Map the error code of a refused ticket save to the copy the dialog shows.
- *
- * @remarks Any code that is not a known validation code, including no code, reads as a network failure.
- */
 export function acceptErrorCopy(error: string | null): string {
   switch (error) {
     case "invalid-title":

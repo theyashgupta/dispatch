@@ -13,11 +13,9 @@ import { http, type ApiResult, httpError } from "@/lib/http";
 export type LinearOptionDimension = "assignees" | "projects" | "teams";
 
 /**
- * Read the Linear source's persisted filters plus its capability descriptor: GET /api/sources/linear/filters.
+ * Read the Linear source's persisted filters plus its capability descriptor.
  *
- * @remarks
- * The apiKey never crosses this boundary, so the route returns only `{ filters, capabilities }`.
- * Throws on any non-2xx so the modal can surface a load failure.
+ * @remarks The apiKey never crosses this boundary, so the route returns only `{ filters, capabilities }`.
  */
 export async function getLinearFilters(): Promise<{
   filters: SourceFilters;
@@ -34,12 +32,9 @@ export async function getLinearFilters(): Promise<{
 }
 
 /**
- * List the live workspace options for one multi-select dimension: GET /api/sources/linear/options?dimension=.
+ * List the live workspace options for one multi-select dimension.
  *
- * @remarks
- * Resolves the `options` array plus a `truncated` flag, true when the source capped the list at
- * its first page. Throws on any non-2xx, including the 502 upstream failure, so the modal shows
- * its per-dimension load-failure line.
+ * @remarks Resolves the `options` array plus a `truncated` flag, true when the source capped the list at its first page.
  */
 export async function getLinearOptions(
   dimension: LinearOptionDimension,
@@ -58,11 +53,9 @@ export async function getLinearOptions(
 }
 
 /**
- * Count the tickets a draft filter would match: POST /api/sources/linear/preview.
+ * Count the tickets a draft filter would match.
  *
- * @remarks
- * Advisory only and must never block Save, so any failure resolves to `null`, the preview-
- * unavailable sentinel, instead of rejecting. A 2xx resolves `{ count, more }`.
+ * @remarks Advisory only and must never block Save, so any failure resolves to `null`.
  */
 export async function previewLinearFilters(
   filters: SourceFilters,
@@ -85,13 +78,6 @@ export async function previewLinearFilters(
   }
 }
 
-/**
- * Persist the Linear source's filter draft: PUT /api/sources/linear/filters.
- *
- * @remarks
- * A 200 resolves `{ ok: true }`, a 400 resolves `{ ok: false, error }` from the parsed body for
- * the modal to show verbatim, and any other status throws.
- */
 export async function saveLinearFilters(
   filters: SourceFilters,
 ): Promise<{ ok: true } | { ok: false; error: string }> {
@@ -109,12 +95,6 @@ export async function saveLinearFilters(
   throw httpError("saveLinearFilters", result);
 }
 
-/**
- * Read the saved column-to-state map: GET /api/config/linear-state-map.
- *
- * @remarks
- * Throws on any non-2xx.
- */
 export async function getLinearStateMap(): Promise<LinearStateMap> {
   const result = await http<{ stateMap: LinearStateMap }>(
     "/api/config/linear-state-map",
@@ -125,7 +105,6 @@ export async function getLinearStateMap(): Promise<LinearStateMap> {
   return result.data.stateMap;
 }
 
-/** Save the whole column-to-state map: PUT /api/config/linear-state-map. */
 export async function saveLinearStateMap(
   stateMap: LinearStateMap,
 ): Promise<{ ok: true } | { ok: false; error: string }> {
@@ -165,12 +144,6 @@ function calendarResult<T>(
   return { ok: true, value: read(result.data) };
 }
 
-/**
- * List this Mac's calendars: POST /api/calendar/calendars with no body.
- *
- * @remarks
- * A 409 carries the read's error code, which the card shows, and other failures throw.
- */
 export async function listCalendars(): Promise<
   CalendarResult<CalendarChoice[]>
 > {
@@ -181,11 +154,9 @@ export async function listCalendars(): Promise<
 }
 
 /**
- * Save Calendar settings: PUT /api/calendar/settings.
+ * Save Calendar settings.
  *
- * @remarks
- * Enabling runs one test read on the server, so a 409 carries its error code and nothing was
- * saved.
+ * @remarks Enabling runs one test read on the server, so a 409 carries its error code and nothing was saved.
  */
 export async function putCalendarSettings(
   patch: CalendarSettingsPatch,
@@ -201,11 +172,9 @@ export async function putCalendarSettings(
 }
 
 /**
- * Check the Calendar permission: POST /api/calendar/access/check with no body.
+ * Check the Calendar permission.
  *
- * @remarks
- * The server answers the status after the check, which can take up to 125 s while the prompt waits
- * for an answer.
+ * @remarks The server answers the status after the check, which can take up to 125 s while the prompt waits for an answer.
  */
 export async function checkCalendarAccess(): Promise<
   CalendarResult<CalendarStatus>

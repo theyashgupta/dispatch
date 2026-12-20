@@ -71,9 +71,9 @@ export function moreMenuItems(
 }
 
 /**
- * Why Move to board is off for a card, or null when the card can move.
+ * Why Move to board is off for a card.
  *
- * @remarks The server stays the final check: it also refuses a card that other cards are blocked by.
+ * @remarks The server also refuses a card that other cards are blocked by.
  */
 export function moveBoardBlock(
   card: Pick<Card, "source" | "groupId" | "provisioningStep" | "blockedBy">,
@@ -93,7 +93,6 @@ export function moveBoardBlock(
   return null;
 }
 
-/** The open boards a card can move to: every board that is not archived and not the card's board. */
 export function moveBoardTargets<B extends { key: string; archived: boolean }>(
   boards: readonly B[],
   current: string,
@@ -102,10 +101,9 @@ export function moveBoardTargets<B extends { key: string; archived: boolean }>(
 }
 
 /**
- * The "Moved from" line of a moved card, oldest id first, or null for a card that never moved.
+ * The "Moved from" line of a moved card, oldest id first.
  *
- * @remarks A session started before the move keeps its tmux name, folder and branch, and the
- * folder name is the branch name, so the line names them for a card whose folder has an old name.
+ * @remarks A session started before the move keeps its tmux name, folder and branch, and the folder name is the branch name, so the line names them for a card whose folder has an old name.
  */
 export function movedFromText(
   card: Pick<Card, "formerIdentifiers" | "identifier" | "workspacePath">,
@@ -123,7 +121,6 @@ export function movedFromText(
   return `${moved} The session, folder and branch keep the name ${kept}.`;
 }
 
-/** Whether a Done card still holds a session or workspace for Clean up now to remove. */
 export function awaitsCleanup(
   card: Pick<Card, "column" | "tmuxSession" | "workspacePath">,
 ): boolean {
@@ -134,7 +131,7 @@ export function awaitsCleanup(
 }
 
 /**
- * Whether the header shows Start: a To Do card with a start handler and no start error.
+ * Whether the header shows Start.
  *
  * @remarks A card with a start error offers Retry in its error block, so the view keeps one start action.
  */
@@ -145,7 +142,6 @@ export function showStartButton(
   return card.column === "todo" && card.startError == null && hasHandler;
 }
 
-/** Whether the start error block offers Retry: an error and no start in flight. */
 export function showStartRetry(
   card: Pick<Card, "startError" | "provisioningStep">,
 ): boolean {

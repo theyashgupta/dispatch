@@ -28,12 +28,7 @@ export type AskAction =
 
 let controller: AbortController | null = null;
 
-/**
- * Build the options of the conversation cache entry.
- *
- * @remarks
- * The entry never fetches: the server keeps no conversation, so `runAskAction` writes it and it lives until a reload. The query function only returns what the cache holds.
- */
+/** Build the options of the conversation cache entry. See docs/adr/ask-turns.md. */
 export function askConversationQueryOptions() {
   return queryOptions({
     queryKey: askKeys.conversation,
@@ -84,12 +79,7 @@ function cancel(client: QueryClient): void {
   dispatch(client, { type: "cancel" });
 }
 
-/**
- * Apply one conversation action to the cache entry through the reducer.
- *
- * @remarks
- * A send resolves after the answer or failure is written. Cancel and clear abort the one in-flight request, so its late reply is dropped.
- */
+/** Apply one conversation action to the cache entry through the reducer. See docs/adr/ask-turns.md. */
 export async function runAskAction(
   client: QueryClient,
   action: AskAction,

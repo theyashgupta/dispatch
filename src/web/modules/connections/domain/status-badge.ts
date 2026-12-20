@@ -16,7 +16,6 @@ const NEUTRAL_LABEL: Record<
   off: "Off",
 };
 
-/** Map a card status to the badge tone and text its header shows. */
 export function statusBadgeState(status: SourceCardStatus): StatusBadgeState {
   if (status.kind === "connected") {
     return status.account

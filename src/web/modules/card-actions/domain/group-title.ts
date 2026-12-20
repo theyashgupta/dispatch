@@ -38,7 +38,7 @@ function truncatePhrase(phrase: string, max: number): string {
 /**
  * Return the shared Linear project name of the members, or the empty string when they do not share one.
  *
- * @remarks Never joins the identifiers, because the bracketed suffix already names every member. Collapses whitespace so a line break cannot make the displayed input value differ from the submitted one.
+ * @remarks Collapses whitespace so a line break cannot make the displayed input value differ from the submitted one.
  */
 function deterministicPhrase(members: Card[]): string {
   if (members.length === 0) return "";
@@ -55,7 +55,7 @@ function deterministicPhrase(members: Card[]): string {
 /**
  * Append the bracketed count and identifier suffix to a phrase, which may be empty.
  *
- * @remarks Falls back to `phrase [N tickets]` once the full suffix passes `TITLE_WITH_IDS_BUDGET`. The phrase is cut at `PHRASE_CHAR_BUDGET` because it also bounds the fallback phrase, which no generation clamp touches.
+ * @remarks The phrase is cut at `PHRASE_CHAR_BUDGET` because it also bounds the fallback phrase, which no generation clamp touches.
  */
 export function composeGroupTitle(phrase: string, members: Card[]): string {
   const bounded = truncatePhrase(phrase.trim(), PHRASE_CHAR_BUDGET);
@@ -68,7 +68,7 @@ export function composeGroupTitle(phrase: string, members: Card[]): string {
 }
 
 /**
- * Return the client-only default group title: the shared project name when every member has the same project, with the bracketed suffix.
+ * Return the client-only default group title.
  *
  * @remarks This is the permanent title whenever generation fails or never lands, so it has to stand on its own.
  */
