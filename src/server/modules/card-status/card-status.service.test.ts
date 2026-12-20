@@ -469,6 +469,47 @@ void test("a non-active session records and clears its shell while the active se
   }
 });
 
+void test("the card stays in progress after the active session reports DONE until the other session's shell wake turn ends", async (t) => {
+  wire(["idle"]);
+  const { ref, second, card } = await workingPair("shell-before-done");
+  const repo = fakeBoardRepository({
+    getCard: store.getCard.bind(store),
+    markHookRouted: store.markHookRouted.bind(store),
+    setClaudeSessionId: store.setClaudeSessionId.bind(store),
+    setOutputChanged: store.setOutputChanged.bind(store),
+    setPendingWork: store.setPendingWork.bind(store),
+    applyMarker: store.applyMarker.bind(store),
+    flipBack: store.flipBack.bind(store),
+  });
+  setBoardRepository(repo);
+  t.after(() => setBoardRepository(store));
+  const read = () => repo.getCard(ref.cardId);
+  assert.equal(card().activeSessionId, second.sessionId);
+
+  for (const event of BACKGROUND_SHELL.slice(0, 3)) {
+    await applyHookEvent(ref.cardId, ref.sessionId, event);
+  }
+  assert.equal(card().column, "in_progress");
+  assertStoredShell(stored(read, ref));
+
+  await turnEnded(second, end(DONE));
+  assert.equal(card().column, "in_progress");
+  assertStoredShell(stored(read, ref));
+  await pass(DELAY);
+  await pass(DELAY);
+  assert.equal(card().column, "in_progress");
+
+  const [wake, wakeStop] = BACKGROUND_SHELL.slice(3);
+  await applyHookEvent(ref.cardId, ref.sessionId, wake);
+  assert.equal(card().column, "in_progress");
+  await applyHookEvent(ref.cardId, ref.sessionId, {
+    ...wakeStop,
+    last_assistant_message: DONE,
+  });
+  assert.equal(card().column, "agent_done");
+  assert.equal(stored(read, ref), undefined);
+});
+
 void test("a stream session records a shell on Stop and clears it on the wake turn", async () => {
   wire(["idle"]);
   const { ref, card } = await startedCard("stream-shell");
