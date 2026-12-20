@@ -16,8 +16,19 @@ Require three equal samples 60 seconds apart for idle.
 Keep the detection memory for the next call.
 Hold the stored state after restart while the pane stays the same.
 
+Require a DONE line before closing a completed roadmap.
+Work can continue after the promise.
+Prompt once per unit and phase.
+Request input on the next stop.
+Relaunch once after a freeze in that phase.
+After a second freeze, wait for manual retry.
+Release a failed resume on activity or a confirmed idle prompt.
+A frozen sample releases only a `supervisor_gave_up` hold.
+Release a budget hold only on session loss or a shell prompt.
+
 ## Consequences
 
 A quiet session need not show work while the idle check runs again.
 
-Code: `src/server/modules/providers/utils/claude-supervisor-state.ts` (`detectState`, `initialMemory`).
+Code: `src/server/modules/providers/utils/claude-supervisor-state.ts` (`detectState`, `initialMemory`),
+`src/server/services/domain/supervisor-plan.ts` (`holdsNeedsInput`, `planActions`, `planFrozenRelaunch`).

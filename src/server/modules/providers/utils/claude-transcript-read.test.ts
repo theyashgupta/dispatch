@@ -8,7 +8,6 @@ import { readTranscriptFrom } from "./claude-transcript.js";
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "transcript-read-"));
 after(() => fs.rmSync(dir, { recursive: true, force: true }));
 
-/** Write a temp file and return its path. */
 function file(name: string, content: string | Buffer): string {
   const p = path.join(dir, name);
   fs.writeFileSync(p, content);

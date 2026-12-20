@@ -35,17 +35,11 @@ const SAVE_EVERY = 10;
 
 const FINDING_FORMAT = `{"id":"f1","file":"src/a.ts","line":12,"severity":"blocker","comment":"text for the author","reason":"why it is a problem","state":"open"}`;
 
-/** The exact JSON line the session copies for the output. */
 function formatLine(headSha: string): string {
   return `{"version":1,"headSha":"${headSha}","status":"running","summary":"...","threads":[{"threadId":"...","verdict":"handled","reason":"...","proof":{"commit":"<sha>","file":"src/a.ts","lines":[10,14]},"reply":"..."}],"findings":[${FINDING_FORMAT}]}`;
 }
 
-/**
- * Wrap text in a code fence that no backtick run inside the text can close.
- *
- * @remarks The fenced text holds comments of other people, so a fence of a fixed length would let a
- * comment end the data block and write text that reads as an instruction.
- */
+/** A fence of a fixed length would let a comment end the data block and write text that reads as an instruction. */
 function fence(text: string): string {
   const longest = Math.max(
     0,
@@ -55,7 +49,6 @@ function fence(text: string): string {
   return `${mark}json\n${text}\n${mark}`;
 }
 
-/** The fenced data block of the inline mode: threads, diffs and changed files. */
 function inlineData(ctx: ReReviewPromptContext): string {
   const threads = (ctx.threads ?? []).map((t) => ({
     ...t,
@@ -69,7 +62,6 @@ function inlineData(ctx: ReReviewPromptContext): string {
   return fence(JSON.stringify(data, null, 2));
 }
 
-/** The steps that find the change for one thread, which differ by mode. */
 function readSteps(inline: boolean): string[] {
   if (inline) {
     return [
@@ -85,11 +77,10 @@ function readSteps(inline: boolean): string[] {
 }
 
 /**
- * Build the kickoff text of a re-review: one verdict for each open review thread.
+ * Build the kickoff text of a re-review.
  *
- * @remarks With `inline` false the threads stay in the context file and the session runs git, so the
- * comment text of other people is in the file only. With `inline` true the threads and the diffs go
- * once into one fenced data block, for a call that has no tools.
+ * @remarks With `inline` false the comment text of other people is in the file only. With `inline`
+ * true the threads and the diffs go once into one fenced data block, for a call that has no tools.
  */
 export function buildReReviewPrompt(
   ctx: ReReviewPromptContext,

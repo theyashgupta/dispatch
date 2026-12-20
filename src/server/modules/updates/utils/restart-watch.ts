@@ -23,7 +23,6 @@ interface RestartMarker {
   bootedAt?: string;
 }
 
-/** Read the restart target shared by the old server, the new server and the watcher. */
 export function readMarker(): RestartMarker | null {
   try {
     const marker = JSON.parse(
@@ -43,7 +42,6 @@ export function readMarker(): RestartMarker | null {
 
 const releaseVersion = /^\d+\.\d+\.\d+$/;
 
-/** Reinstall a validated release and report whether npm succeeded. */
 export async function restoreVersion(version: string): Promise<boolean> {
   if (!releaseVersion.test(version)) return false;
   try {

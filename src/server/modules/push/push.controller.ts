@@ -48,14 +48,7 @@ pushRouter.post("/push/unsubscribe", (req, res) => {
 
 pushRouter.use(httpErrorHandler);
 
-/**
- * Derive the trustworthy server-side origin for a request: the loopback `Host` header when local,
- * or the tunnel manager's known public host otherwise. Never reads the client-suppliable Origin
- * request header.
- * @remarks Fails closed on any value that is not a bare host[:port]: the stored origin later
- * becomes a `clients.openWindow` deep-link target, so a poisoned `Host` header must never
- * round-trip into a URL.
- */
+/** The stored origin later becomes a `clients.openWindow` deep-link target, so a poisoned `Host` header must never round-trip into a URL. */
 function deriveOrigin(req: Request): string | null {
   const host = isLocalRequest(req)
     ? (req.headers.host ?? null)
@@ -69,12 +62,6 @@ function deriveOrigin(req: Request): string | null {
   return host;
 }
 
-/**
- * Answer `GET /push/public-key`.
- *
- * @remarks Each handler answers a fixed error code on an unexpected throw and logs the message to
- * stderr only, so no stack, path or filesystem-error text reaches the wire.
- */
 export function getPublicKey(): PublicKeyResponse {
   try {
     return { publicKey: readPublicKey() };
@@ -84,9 +71,7 @@ export function getPublicKey(): PublicKeyResponse {
   }
 }
 
-/**
- * Answer `POST /push/subscribe` with the origin derived from the request, never from its body.
- */
+/** Answer `POST /push/subscribe` with the origin derived from the request, never from its body. */
 export function postSubscribe(
   input: z.infer<typeof subscribeSchema>,
   req: Request,
@@ -105,9 +90,6 @@ export function postSubscribe(
   return { ok: true };
 }
 
-/**
- * Answer `POST /push/unsubscribe`.
- */
 export function postUnsubscribe(
   input: z.infer<typeof unsubscribeSchema>,
 ): UnsubscribeResponse {

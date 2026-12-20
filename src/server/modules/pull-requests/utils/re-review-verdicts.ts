@@ -65,12 +65,7 @@ const proofSchema = z.object({
 
 const findingSchema = findingsFileSchema.shape.findings.element;
 
-/**
- * The full sha of the range that a proof commit names, or undefined when it names none.
- *
- * @remarks The model often writes a short sha, so a prefix of 7 or more is accepted when it matches
- * exactly one commit of the range. The full sha is stored so the screen and the post never guess.
- */
+/** The model often writes a short sha, so a prefix of 7 or more is accepted when it matches exactly one commit of the range. */
 function rangeCommit(
   commit: string,
   range: ReadonlySet<string> | undefined,
@@ -83,12 +78,7 @@ function rangeCommit(
   return hits.length === 1 ? hits[0] : undefined;
 }
 
-/**
- * The checked proof of one verdict.
- *
- * @remarks A bad proof never drops the verdict. It only makes the verdict unproven, and the Approve
- * rule counts an unproven verdict as not handled.
- */
+/** The Approve rule counts an unproven verdict as not handled. */
 function readProof(
   raw: unknown,
   range: ReadonlySet<string> | undefined,
@@ -108,7 +98,6 @@ function readProof(
   return Object.keys(proof).length > 0 ? proof : undefined;
 }
 
-/** One checked verdict, or null when a rule drops it. */
 function readVerdict(
   raw: unknown,
   ctx: ReReviewParseContext,
@@ -132,7 +121,6 @@ function readVerdict(
   return out;
 }
 
-/** One checked new finding, or null when a rule drops it. */
 function readFinding(
   raw: unknown,
   ctx: ReReviewParseContext,
@@ -145,13 +133,7 @@ function readFinding(
   return f;
 }
 
-/**
- * Parse the output file of a re-review run and keep only what the rules accept.
- *
- * @remarks Each bad verdict or finding is dropped alone, so one bad entry never costs the user the
- * others; only bad JSON or a bad top level fails the parse. A new finding on a file that the new
- * commits did not change is dropped, so a re-review stays off old code.
- */
+/** Each bad verdict or finding is dropped alone, so one bad entry never costs the user the others. */
 export function parseReReviewFile(
   raw: string,
   ctx: ReReviewParseContext,

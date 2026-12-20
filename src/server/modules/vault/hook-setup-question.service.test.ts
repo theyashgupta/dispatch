@@ -129,7 +129,6 @@ async function listen(
   return { port: (server.address() as AddressInfo).port, stop };
 }
 
-/** The real question route on a port of its own. */
 function dispatchServer(t: TestContext, port = 0) {
   const app = express();
   app.use("/api", express.json(), questionsRouter);
@@ -291,7 +290,6 @@ for (const [label, status, body] of [
   });
 }
 
-/** The process ids of a script and of every process under it. */
 async function tree(pid: number): Promise<number[]> {
   const { stdout } = await run("pgrep", ["-P", String(pid)]).catch(() => ({
     stdout: "",

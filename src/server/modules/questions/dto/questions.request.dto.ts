@@ -8,12 +8,7 @@ const fitsInput = (v: unknown) =>
   Buffer.byteLength(JSON.stringify(v)) <= TOOL_INPUT_MAX;
 const invalidInput = { error: "invalid-tool-input" } as const;
 
-/**
- * The PreToolUse payload of one AskUserQuestion call.
- *
- * @remarks The question limits match what the chat can show and answer in full. A larger question
- * is refused, so the script stays silent and the terminal dialog shows it.
- */
+/** The question limits match what the chat can show and answer in full. */
 const question = z.object({
   hook_event_name: z.literal("PreToolUse").optional(),
   tool_name: z.literal("AskUserQuestion", { error: "invalid-tool-name" }),

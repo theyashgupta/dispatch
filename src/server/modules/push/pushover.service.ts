@@ -8,11 +8,7 @@ import {
 } from "./utils/index.js";
 import { envVaultPresence } from "../vault/index.js";
 
-/**
- * Read the Pushover presence states and tell the store which names are empty.
- *
- * @remarks It makes no network call and never holds a value, only presence states.
- */
+/** It makes no network call and never holds a value, only presence states. */
 export async function checkPushover(
   read: () => Promise<Record<PushoverName, EnvPresence>> = () =>
     envVaultPresence(PUSHOVER_NAMES),
@@ -22,12 +18,7 @@ export async function checkPushover(
   return missing;
 }
 
-/**
- * Check the Pushover values once, log the start line, then re-check every 60 seconds.
- *
- * @remarks The timer is unref'd so it never holds the process open. Only the start check logs; a
- * later check updates the store and stays silent.
- */
+/** The timer is unref'd so it never holds the process open. */
 export async function startPushoverWatch(
   read?: () => Promise<Record<PushoverName, EnvPresence>>,
 ): Promise<void> {

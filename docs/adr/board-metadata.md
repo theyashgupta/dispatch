@@ -27,10 +27,23 @@ Default missing counters to zero.
 Allocate local and group IDs separately inside the store queue.
 Record the migration version so a later boot can skip completed work.
 
+Allow parent folders on the default board.
+Require a Git entry on other boards.
+Check fields in form order before writing.
+Check the name, explicit key, workspace root, session folder and repositories first.
+Then check board keys, Linear team keys and team keys on other boards.
+For a derived key, retry up to three times on a conflict.
+Allow an explicit key to use an existing default folder.
+Create the folder just before the store write.
+On refusal remove only the folder from this attempt.
+Skip an unchanged default session folder because it can be a fallback that does not yet exist.
+Check a new repository separately so a stale entry cannot block it.
+
 ## Consequences
 
 Concurrent creates cannot allocate the same local ID.
 New metadata fields do not require new columns.
 
 Code: `src/server/store/board-db.ts` (`toMeta`),
-`src/server/store/board.store.ts` (`seedIdentifierCounters`, `groupPrefix`, `rebuildAliases`, `createBoard`, `updateBoard`, `moveCardToBoard`, `deleteBoard`).
+`src/server/store/board.store.ts` (`seedIdentifierCounters`, `groupPrefix`, `rebuildAliases`, `createBoard`, `updateBoard`, `moveCardToBoard`, `deleteBoard`),
+`src/server/services/orchestration/boards.ts` (`viewOf`, `isBoardRepository`, `createBoard`, `updateBoard`).

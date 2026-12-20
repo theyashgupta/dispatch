@@ -48,6 +48,19 @@ Process sessions in sequence.
 Read the card and sessions again before each attempt because the card can leave Done or the scheduler can remove a session.
 Handle each failure separately.
 
+Run automatic cleanup in sequence to limit disk and subprocess load.
+Use the card guard across sibling sessions.
+Check the session again after clearing its deadline because another cleanup can remove it.
+Do not force automatic cleanup.
+A dirty refusal ends the attempt without a retry.
+The minute interval matches the smallest visible countdown.
+Limit the test override to a minimum of 250 ms to prevent continuous scans.
+Stop ttyd before tmux.
+Remove worktrees before the workspace folder.
+Prune last and keep branches.
+Treat a missing worktree as clean.
+Treat a failed status probe as an error.
+
 ## Consequences
 
 The client can reset its busy state and show the result for any session.
@@ -57,4 +70,5 @@ Clear the block at the next attempt or on completion.
 
 Code: `src/shared/types.ts` (`Card.cleanupAttempt`, `Card.cleanupBlocked`, `Card.cleanupWarning`, `Card.cleaningUp`, `Session.cleanupAttempt`),
 `src/server/store/board.store.ts` (`setCleanupDelayDays`, `isCleaningUp`, `endCleanup`, `sessionsDueForCleanup`, `moveCardManual`, `recordCleanupWarning`, `finishCleanup`, `stalePrunableSessions`, `pruneStaleWarnedSessions`, `recordCleanupBlocked`, `clearCleanupDue`, `restoreCleanupDue`, `noteCleanupWarning`),
-`src/server/routes/cards.route.ts` (`runCleanupFanOut`).
+`src/server/routes/cards.route.ts` (`runCleanupFanOut`),
+`src/server/services/orchestration/cleanup-scheduler.ts` (`runDueCleanups`).
