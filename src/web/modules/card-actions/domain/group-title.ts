@@ -68,7 +68,7 @@ export function composeGroupTitle(phrase: string, members: Card[]): string {
 }
 
 /**
- * Return the client-only default group title: the shared project name when every member has the same project, with the bracketed suffix.
+ * Return the client-only default group title.
  *
  * @remarks This is the permanent title whenever generation fails or never lands, so it has to stand on its own.
  */

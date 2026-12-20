@@ -39,7 +39,9 @@ function clock(date: Date): string {
 }
 
 /**
- * Group calendar events from one hour ago to 48 hours ahead by local day, in start order.
+ * Group calendar events from one hour ago to 48 hours ahead.
+ *
+ * @remarks By local day, in start order.
  */
 export function agendaDays(items: readonly Item[], now: Date): AgendaDay[] {
   const from = now.getTime() - HOUR;
@@ -76,8 +78,7 @@ export function agendaDays(items: readonly Item[], now: Date): AgendaDay[] {
 /**
  * Return "Now" while a timed event runs, "In <n> min" when it starts within 15 minutes, else nothing.
  *
- * @remarks An all-day event gets no label: it is "in progress" all day, which would bury the
- * meetings that actually start soon.
+ * @remarks An all-day event is "in progress" all day, which would bury the meetings that actually start soon.
  */
 export function soonLabel(item: Item, now: Date): string | undefined {
   if (item.meta.allDay === "true") return undefined;
@@ -91,7 +92,6 @@ export function soonLabel(item: Item, now: Date): string | undefined {
   return undefined;
 }
 
-/** Return the row's time: "HH:MM to HH:MM" in local 24-hour time, or "All day". */
 export function timeRange(item: Item): string {
   if (item.meta.allDay === "true") return "All day";
   return `${clock(new Date(item.meta.start))} to ${clock(new Date(item.meta.end))}`;
@@ -105,7 +105,6 @@ function oneLine(text: string): string {
   return text.replace(LINE_BREAK_RUN_RE, " ");
 }
 
-/** Build the prepare ticket's title on one line, marker-safe and cut to 300 characters. */
 export function prepareTitle(item: Item): string {
   const head = unmarked(oneLine(`Prepare: ${item.title}`)).slice(0, TITLE_MAX);
   return /[\uD800-\uDBFF]$/.test(head) ? head.slice(0, -1) : head;
@@ -114,9 +113,7 @@ export function prepareTitle(item: Item): string {
 /**
  * Build the prepare ticket's description from the time, link, refs and brief.
  *
- * @remarks Only the refs extracted on the server reach the prompt, never the invite notes, because
- * invite text is untrusted. The title, calendar name, join link and card titles are flattened to one
- * line so they cannot add prompt lines, and every status marker in the prompt is rewritten.
+ * @remarks Only the refs extracted on the server reach the prompt, never the invite notes, because invite text is untrusted. The title, calendar name, join link and card titles are flattened to one line so they cannot add prompt lines, and every status marker in the prompt is rewritten.
  */
 export function preparePrompt(item: Item, cards: readonly Card[]): string {
   const start = new Date(item.meta.start);

@@ -28,9 +28,6 @@ export function subscribeClock(listener: () => void): () => void {
   };
 }
 
-/**
- * Read the time of the latest shared tick.
- */
 export function readClock(): number {
   return now;
 }

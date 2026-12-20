@@ -10,7 +10,6 @@ export interface SelectOption {
 
 export const SESSION_SETTINGS = "session-settings";
 
-/** The options of the Loop model select: Session settings, then each model with the effort `high` or `max`. */
 export function loopModelOptions(): SelectOption[] {
   return [
     { value: SESSION_SETTINGS, label: "Session settings" },
@@ -23,12 +22,10 @@ export function loopModelOptions(): SelectOption[] {
   ];
 }
 
-/** Turn the stored loop model into the value of the select. */
 export function loopModelValue(stored: string | null): string {
   return stored ?? SESSION_SETTINGS;
 }
 
-/** Turn the value of the loop model select into the stored loop model. */
 export function storedLoopModel(value: string): string | null {
   return value === SESSION_SETTINGS ? null : value;
 }

@@ -28,11 +28,6 @@ export function linearStateMatchesColumn(
   }
 }
 
-/**
- * The source every card on the board shares, or null when the sources differ or the board is empty.
- *
- * @remarks Cards of that source drop their source tile; on a mixed board every tile stays.
- */
 export function commonSource(
   cards: readonly Pick<Card, "source">[],
 ): string | null {
@@ -44,7 +39,6 @@ export function commonSource(
     : null;
 }
 
-/** The column's title-case label in sentence case ("Needs input"). */
 export function columnLabelSentence(column: Column): string {
   const label = COLUMN_LABELS[column];
   return label.charAt(0) + label.slice(1).toLowerCase();

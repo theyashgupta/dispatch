@@ -31,9 +31,7 @@ function isFresh(card: Card, cutoff: number): boolean {
   return Number.isNaN(since) || since >= cutoff;
 }
 
-/**
- * Clear the seeded board when the connection is not connected, so the next snapshot seeds again.
- */
+/** Clear the seeded board when the connection is not connected, so the next snapshot seeds again. */
 export function noticeConnection(
   state: NoticeState,
   status: ConnectionStatus,
@@ -41,20 +39,18 @@ export function noticeConnection(
   return status === "connected" ? state : { ...state, seeded: null };
 }
 
-/**
- * Record when the tab became visible, so moves made before it count as a missed backlog.
- */
+/** Record when the tab became visible, so moves made before it count as a missed backlog. */
 export function noticeVisible(state: NoticeState, at: number): NoticeState {
   return { ...state, visibleSince: at };
 }
 
 /**
- * Decide which cards of a snapshot need a notice, and return the next state.
+ * The first snapshot after a connect or a board change only seeds.
  *
- * @remarks ATTN-01: the first snapshot after a connect or a board change only seeds. Only Needs Input
- * and Agent Done notify, and never for a mirrored group member, so a start or a success never does.
- * A move older than STALE_NOTICE_MS, or made before the tab last became visible, is history, not
- * news; a card with no columnSince counts as fresh. The server marks a repeated notice, which is silent.
+ * @remarks Only Needs Input and Agent Done notify, and never for a mirrored group member, so a start or a
+ * success never does. A move older than STALE_NOTICE_MS, or made before the tab last became visible, is
+ * history, not news, and a card with no columnSince counts as fresh. The server marks a repeated notice,
+ * which is silent.
  */
 export function noticeSnapshot(
   state: NoticeState,

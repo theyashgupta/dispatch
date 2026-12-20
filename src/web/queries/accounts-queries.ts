@@ -13,14 +13,11 @@ export const accountsKeys = {
 export const ACCOUNTS_REFETCH_MS = 60_000;
 
 /**
- * Read the accounts, refetching every minute and whenever the tab regains focus.
+ * Read the accounts.
  *
- * @remarks
- * The poll reads the local API, which serves the server's cached usage, so it costs nothing
- * against the usage budget. Focus always refetches and a new observer never does, so the page and
- * the chip read as often as the one legacy hook did, whatever the shared 30 s staleTime says.
- * A read that finds another active account marks the chats and the reviews stale, because the server
- * can switch on its own and an idle chat does not poll.
+ * @remarks The poll reads the local API, which serves the server's cached usage, so it costs nothing against the usage
+ * budget. Focus always refetches and a new observer never does. A read that finds another active account marks the
+ * chats and the reviews stale, because the server can switch on its own and an idle chat does not poll.
  */
 export function accountsQueryOptions() {
   return queryOptions({
@@ -41,7 +38,6 @@ export function accountsQueryOptions() {
   });
 }
 
-/** Read the accounts list with the shared polling options. */
 export function useAccountsQuery() {
   return useQuery(accountsQueryOptions());
 }

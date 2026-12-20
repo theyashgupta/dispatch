@@ -23,7 +23,6 @@ async function postItem<T = unknown>(
   return result.data;
 }
 
-/** Set an item's state; a refused change (unknown or promoted) rejects with the server's reason. */
 export async function setItemState(
   id: string,
   state: SettableItemState,
@@ -31,12 +30,12 @@ export async function setItemState(
   await postItem(id, "state", { state });
 }
 
-/** Snooze an item until an ISO time; a refused snooze rejects with the server's reason. */
+/** Snooze an item until an ISO time. A refused snooze rejects with the server's reason. */
 export async function snoozeItem(id: string, until: string): Promise<void> {
   await postItem(id, "snooze", { until });
 }
 
-/** Promote an item to a local Inbox card, optionally with a context block; repeats return the same card. */
+/** Promote an item to a local Inbox card, optionally with a context block. Repeats return the same card. */
 export async function promoteItem(
   board: BoardKey,
   id: string,

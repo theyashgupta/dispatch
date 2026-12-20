@@ -6,12 +6,6 @@ import type {
 } from "../../shared/types.js";
 import { http, httpError } from "@/lib/http";
 
-/**
- * Fetch every Claude account with its usage snapshot plus the active pointer: GET /api/accounts.
- *
- * @remarks
- * Throws on any non-2xx.
- */
 export async function getAccounts(): Promise<{
   activeId: string;
   accounts: ClaudeAccountSummary[];

@@ -8,7 +8,6 @@ import type {
   MappedColumn,
 } from "../../../../shared/types.js";
 
-/** Every team's six columns resolved against the saved map, so defaults show as chosen. */
 export function resolvedMap(
   workflow: LinearWorkflow,
   saved: LinearStateMap,
@@ -27,10 +26,9 @@ export function resolvedMap(
 }
 
 /**
- * The draft the state map rows show: the resolved map with the user's edits on top.
+ * The draft the state map rows show.
  *
- * @remarks Save writes every team's six columns explicitly (U4-11), so the defaults the user saw
- * become the stored choice.
+ * @remarks Save writes every team's six columns explicitly, so the defaults the user saw become the stored choice.
  */
 export function stateMapDraft(
   workflow: LinearWorkflow,
@@ -45,7 +43,6 @@ export function stateMapDraft(
   );
 }
 
-/** Record one choice in the edits; an empty value means "Do not sync". */
 export function chooseState(
   edits: LinearStateMap,
   teamId: string,
@@ -60,12 +57,10 @@ export function chooseState(
 
 export const NO_SYNC_VALUE = "__no-sync__";
 
-/** The select value for a stored choice; a missing or null choice reads as "Do not sync". */
 export function selectValueFor(choice: string | null | undefined): string {
   return choice ? choice : NO_SYNC_VALUE;
 }
 
-/** The choice a select value stands for, in the form `chooseState` takes. */
 export function choiceFromSelectValue(value: string): string {
   return value === NO_SYNC_VALUE ? "" : value;
 }

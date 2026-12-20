@@ -14,9 +14,6 @@ function readPreference(): NavPreference {
   }
 }
 
-/**
- * Read and store the sidebar's expanded or collapsed choice under `dsp.nav`, expanded by default.
- */
 export function useNavPreference(): {
   preference: NavPreference;
   setPreference: (next: NavPreference) => void;

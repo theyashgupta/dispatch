@@ -21,13 +21,7 @@ interface MoveCardVariables {
   column: Column;
 }
 
-/**
- * Build the mutation options that move a card with an optimistic cache write.
- *
- * @remarks
- * `onMutate` stays synchronous so the write renders in the same commit as the drop. An awaited
- * cancel defers it past that commit and the card flashes in its old column.
- */
+/** Build the mutation options that move a card with an optimistic cache write. See docs/adr/card-move-animation.md. */
 export function moveCardMutationOptions(queryClient: QueryClient) {
   return {
     mutationFn: ({ id, column }: MoveCardVariables) => moveCard(id, column),
@@ -95,9 +89,7 @@ let groupMoveGeneration = 0;
 /**
  * Build the mutation options that move several cards to one column with compensation.
  *
- * @remarks
- * The moves arrive planned by the caller and are never re-planned from the cache, because an older
- * snapshot entry can still hold a stale column for a card.
+ * @remarks The moves arrive planned by the caller and are never re-planned from the cache, because an older snapshot entry can still hold a stale column for a card.
  */
 export function groupMoveMutationOptions(queryClient: QueryClient) {
   function writeCards(update: (cards: Card[]) => Card[]) {
@@ -186,7 +178,6 @@ export function groupMoveMutationOptions(queryClient: QueryClient) {
   };
 }
 
-/** Move several cards to one column with compensation on failure. */
 export function useGroupMoveMutation() {
   const queryClient = useQueryClient();
   return useMutation(groupMoveMutationOptions(queryClient));

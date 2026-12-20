@@ -41,11 +41,7 @@ export interface CommandContext {
   split?: { open: boolean; available: boolean; toggle: () => void };
 }
 
-/**
- * The one split-view command, or none when the board page cannot split.
- *
- * @remarks The Command type has no disabled state, so a closed split with no other board to open shows no entry.
- */
+/** The Command type has no disabled state, so a closed split with no other board to open shows no entry. */
 function splitCommands(split: CommandContext["split"]): Command[] {
   if (split === undefined || (!split.open && !split.available)) return [];
   return [
@@ -60,7 +56,8 @@ function splitCommands(split: CommandContext["split"]): Command[] {
 /**
  * The palette commands: card actions, pages, general actions, then the boards.
  *
- * @remarks Card commands come first, only for a selected card and only where it can take them. "Go to Board" always shows. The "Boards" group comes last.
+ * @remarks Card commands come first, only for a selected card and only where it can take them. "Go to
+ * Board" always shows. The "Boards" group comes last.
  */
 export function buildCommands(
   ctx: CommandContext,
@@ -167,7 +164,6 @@ export function filterCommands(
   return commands.filter((c) => c.label.toLowerCase().includes(q));
 }
 
-/** One "Chats" command for each chat, labelled with the chat title. */
 export function chatCommands(
   chats: readonly { id: string; title: string }[],
   openChat: (id: string) => void,
@@ -180,11 +176,7 @@ export function chatCommands(
   }));
 }
 
-/**
- * The commands the palette lists for its group and query.
- *
- * @remarks Chat commands show on an empty query only inside the Chats group, so a long chat history does not flood the default palette.
- */
+/** Chat commands show on an empty query only inside the Chats group, so a long chat history does not flood the default palette. */
 export function visibleCommands(
   commands: readonly Command[],
   group: string | null,

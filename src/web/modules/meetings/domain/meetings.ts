@@ -1,6 +1,5 @@
 import type { Item } from "../../../../shared/types.js";
 
-/** Return the notice shown after the meeting notes flow creates or updates Inbox items. */
 export function meetingNotice(result: {
   created: number;
   updated: number;
@@ -61,12 +60,7 @@ export function meetingGroups(items: readonly Item[]): MeetingGroup[] {
   });
 }
 
-/**
- * Return the first non-blank line of a meeting item's snippet body, for the list row.
- *
- * @remarks Line 1 is the "From <meeting> on <date>." header the server writes, which the group
- * header already shows.
- */
+/** Line 1 is the "From <meeting> on <date>." header the server writes, which the group header already shows. */
 export function snippetBodyLine(snippet: string): string {
   const lines = snippet.split("\n").slice(1);
   return lines.find((line) => line.trim() !== "")?.trim() ?? "";

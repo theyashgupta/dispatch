@@ -12,9 +12,9 @@ function applyVars(
 }
 
 /**
- * Set CSS custom properties on an element and return a stable ref callback for it.
+ * Set CSS custom properties on an element.
  *
- * @remarks Layout values that arrive as data, such as node positions, reach Tailwind classes through variables, because the JSX `style` prop is banned. The callback keeps one identity, so React does not detach and attach the ref on every render. An `undefined` value removes the property.
+ * @remarks Layout values that arrive as data reach Tailwind classes through variables, because the JSX `style` prop is banned. The callback keeps one identity, so React does not detach and attach the ref on every render. An `undefined` value removes the property.
  */
 export function useCssVars(
   vars: Record<string, string | undefined>,

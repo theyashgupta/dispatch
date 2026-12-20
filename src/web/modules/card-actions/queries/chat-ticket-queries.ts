@@ -30,7 +30,6 @@ export function ticketDraftQueryOptions(id: string | null) {
   });
 }
 
-/** Read the ticket draft of a chat. */
 export function useTicketDraftQuery(id: string | null) {
   return useQuery(ticketDraftQueryOptions(id));
 }
@@ -57,7 +56,6 @@ export function makeTicketMutationOptions(queryClient: QueryClient) {
   };
 }
 
-/** Make a card from a chat. */
 export function useMakeTicketMutation() {
   return useMutation(makeTicketMutationOptions(useQueryClient()));
 }

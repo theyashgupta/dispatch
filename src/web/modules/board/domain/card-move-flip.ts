@@ -13,14 +13,7 @@ export const FLIP_STALE_MS = 100;
 
 export const MAX_TRACKED_CARDS = 300;
 
-/**
- * The translate that inverts a card's cross-column move, or null when no flip plays.
- *
- * @remarks
- * A move records and plays inside one React commit, so a suppression mark or stored rect older
- * than `FLIP_STALE_MS` is not part of the current move. `readNext` is lazy so a skipped flip never
- * forces a layout read.
- */
+/** The translate that inverts a card's cross-column move. See docs/adr/card-move-animation.md. */
 export function cardMoveFlipDelta(
   prev: FlipRect | undefined,
   suppressedAt: number | undefined,

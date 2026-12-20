@@ -52,7 +52,6 @@ export const EMPTY_FORM: BoardFormValues = {
   linearTeamKeys: "",
 };
 
-/** Split a comma list of Linear team keys into trimmed, upper-case, unique keys. */
 export function parseTeamKeys(text: string): string[] {
   const keys = text
     .split(",")
@@ -61,7 +60,6 @@ export function parseTeamKeys(text: string): string[] {
   return [...new Set(keys)];
 }
 
-/** The keys a new board cannot take: every board key and every known Linear team key. */
 export function takenKeySet(
   boards: readonly Pick<Board, "key">[],
   knownLinearTeamKeys: readonly string[],
@@ -69,7 +67,6 @@ export function takenKeySet(
   return new Set([...boards.map((board) => board.key), ...knownLinearTeamKeys]);
 }
 
-/** The key the server derives for a name, or null for a blank name or when no key is free. */
 export function previewKey(
   name: string,
   takenKeys: ReadonlySet<string>,
@@ -77,7 +74,6 @@ export function previewKey(
   return name.trim() === "" ? null : deriveBoardKey(name, takenKeys);
 }
 
-/** The folder a board gets when the folder field stays empty, or "" when there is no root or key. */
 export function folderPlaceholder(
   root: string | null | undefined,
   key: string,
@@ -124,7 +120,6 @@ export function checkBoardForm(
   return errors;
 }
 
-/** The repository inputs of the filled rows: path only for the default board, else with branch and check command. */
 export function repositoryInputs(
   values: Pick<BoardFormValues, "repositories">,
   isDefault: boolean,
@@ -179,7 +174,6 @@ export function removeRepository<
   };
 }
 
-/** The POST body of a valid create form, with each optional field present only when filled. */
 export function toCreateInput(values: BoardFormValues): CreateBoardInput {
   const input: CreateBoardInput = { name: values.name.trim() };
   const key = values.key.trim();
@@ -200,9 +194,6 @@ interface RefusalFieldError {
   path?: string;
 }
 
-/**
- * Map a create refusal to the form field it belongs to.
- */
 export function refusalFieldError(refusal: BoardRefusal): RefusalFieldError {
   const message = refusal.error;
   switch (refusal.code) {
@@ -226,9 +217,6 @@ export function refusalFieldError(refusal: BoardRefusal): RefusalFieldError {
   }
 }
 
-/**
- * Place a create refusal on the form: field errors, or the form-level text when it has no field.
- */
 export function refusalErrors(
   refusal: BoardRefusal,
   values: BoardFormValues,
@@ -264,12 +252,6 @@ export function refusalErrors(
   }
 }
 
-/**
- * The errors the create form shows.
- *
- * @remarks Refusals always show. The checked errors show after a submit attempt, or the key error alone
- * after the key field lost focus, and never while the form is hidden (submitting or done).
- */
 export function visibleErrors(
   found: BoardFormErrors,
   refused: BoardFormErrors,
@@ -284,7 +266,6 @@ export function visibleErrors(
   return { ...shown, ...refused };
 }
 
-/** Join a failure prefix and a message, with one closing period. */
 export function failureText(prefix: string, message: string): string {
   return `${prefix}: ${message.replace(/\.$/, "")}.`;
 }

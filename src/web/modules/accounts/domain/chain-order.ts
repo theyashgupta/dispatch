@@ -1,8 +1,7 @@
 /**
  * Move one id of the chain order from index `from` to index `to`.
  *
- * @remarks The result always holds every id of `ids` exactly once, so the server never gets a
- * partial list. A move onto the same slot or out of range returns the order unchanged.
+ * @remarks The result always holds every id of `ids` exactly once, so the server never gets a partial list.
  */
 export function moveChainOrder(
   ids: readonly string[],

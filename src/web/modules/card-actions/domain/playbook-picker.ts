@@ -5,7 +5,11 @@ const SEED_SLUG_ORDER = ["superpowers", "gsd", "write-code-directly"];
 
 const WRITE_CODE_DIRECTLY_NAME = "Write code directly";
 
-/** Return the seeded playbooks that are present, in the fixed seed order. */
+/**
+ * Return the seeded playbooks that are present.
+ *
+ * @remarks In the fixed seed order.
+ */
 export function orderSeedRows(valid: readonly Playbook[]): Playbook[] {
   const bySlug = new Map(valid.map((p) => [p.slug, p]));
   const rows: Playbook[] = [];
@@ -16,7 +20,6 @@ export function orderSeedRows(valid: readonly Playbook[]): Playbook[] {
   return rows;
 }
 
-/** Split the valid playbooks into the seed rows and the rest, both in picker order. */
 export function splitPlaybooks(valid: readonly Playbook[]): {
   seedRows: Playbook[];
   restRows: Playbook[];
@@ -59,7 +62,6 @@ export function initialPlaybook(
   return [...seedRows, ...restRows][0]?.name ?? null;
 }
 
-/** Return the chosen playbook while it is still valid, else the initial one. */
 export function resolvePlaybook(
   valid: readonly Playbook[],
   lastUsed: string | null,

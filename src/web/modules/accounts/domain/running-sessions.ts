@@ -7,7 +7,6 @@ const TURN_LABELS: Record<SessionTurnState, string> = {
   unknown: "Unknown",
 };
 
-/** Name a turn state in words for a session row. */
 export function turnLabel(turn: SessionTurnState): string {
   return TURN_LABELS[turn];
 }

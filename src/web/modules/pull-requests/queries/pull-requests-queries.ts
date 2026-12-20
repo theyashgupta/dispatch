@@ -74,10 +74,10 @@ export const prReviewKeys = {
 };
 
 /**
- * Build the query options that read one pull request detail, refetched on mount once the data is 2 s old.
+ * Build the query options that read one pull request detail.
  *
- * @remarks While GitHub still computes the mergeable state, the detail reads again every 5 s, for
- * about a minute at most, so a state GitHub never settles does not poll for as long as the tab is open.
+ * @remarks While GitHub still computes the mergeable state, the detail reads again every 5 s, for about a
+ * minute at most, so a state GitHub never settles does not poll for as long as the tab is open.
  */
 export function pullRequestQueryOptions(
   owner: string,
@@ -103,7 +103,6 @@ export function pullRequestQueryOptions(
   });
 }
 
-/** Subscribe a container to one pull request detail. */
 export function usePullRequestQuery(
   owner: string,
   repo: string,
@@ -147,11 +146,7 @@ export function useGithubReposQuery() {
   return useQuery(githubReposQueryOptions());
 }
 
-/**
- * Build the query options that list the review sessions, polled every 2 s while a run is starting, running or waiting.
- *
- * @remarks A focus reads the list again once it is 2 s old, so a change made in another tab shows.
- */
+/** A focus reads the list again once it is 2 s old, so a change made in another tab shows. */
 export function prReviewsQueryOptions() {
   return queryOptions({
     queryKey: prReviewKeys.list,
@@ -163,7 +158,6 @@ export function prReviewsQueryOptions() {
   });
 }
 
-/** Read the review sessions list. */
 export function usePrReviewsQuery() {
   return useQuery(prReviewsQueryOptions());
 }
@@ -171,21 +165,15 @@ export function usePrReviewsQuery() {
 const RECHECK_POLL_MS = 60_000;
 const recheckSince = new Map<string, number>();
 
-/**
- * Keep one review session polled for 60 s after a recheck.
- *
- * @remarks The session writes the rechecked finding after the call answers and its run stays
- * finished, so `pollsRun` alone never reads the new finding state.
- */
+/** The session writes the rechecked finding after the call answers and its run stays finished, so `pollsRun` alone never reads the new finding state. */
 export function pollAfterRecheck(id: string, now = Date.now()): void {
   recheckSince.set(id, now);
 }
 
 /**
- * Build the query options that read one review session, polled every 2 s while `pollsRun` holds for its last run or a recheck is pending.
+ * Build the query options that read one review session.
  *
- * @remarks A live review with a queued account change polls too, because the change runs after the
- * turn ended, so the read at the turn end is too early. A focus reads the session again once it is 2 s old, so a decision made in another tab shows.
+ * @remarks A live review with a queued account change polls too, because the change runs after the turn ended, so the read at the turn end is too early. A focus reads the session again once it is 2 s old, so a decision made in another tab shows.
  */
 export function prReviewQueryOptions(id: string) {
   return queryOptions({
@@ -203,7 +191,6 @@ export function prReviewQueryOptions(id: string) {
   });
 }
 
-/** Read one review session; null when the pull request has no review yet. */
 export function usePrReviewQuery(id: string) {
   return useQuery(prReviewQueryOptions(id));
 }
@@ -211,7 +198,9 @@ export function usePrReviewQuery(id: string) {
 /**
  * Build the query options that read the code of each finding of one run.
  *
- * @remarks The key sits outside `pr-reviews`, so a decision does not ask GitHub for the diff again. It holds the finding ids and the latest head, so a finding that arrives during the run, or a new commit, reads the codes again.
+ * @remarks The key sits outside `pr-reviews`, so a decision does not ask GitHub for the diff again. It
+ * holds the finding ids and the latest head, so a finding that arrives during the run, or a new commit,
+ * reads the codes again.
  */
 export function prReviewCodesQueryOptions(
   id: string,
@@ -227,7 +216,6 @@ export function prReviewCodesQueryOptions(
   });
 }
 
-/** Read the code of each finding of one run, once the run has findings. */
 export function usePrReviewCodesQuery(
   id: string,
   runId: string,
@@ -240,14 +228,12 @@ export function usePrReviewCodesQuery(
   });
 }
 
-/** Refetch one review session now, such as after a chat message turns its waiting run to running. */
 export function useRefreshPrReview() {
   const client = useQueryClient();
   return (id: string) =>
     client.invalidateQueries({ queryKey: prReviewKeys.session(id) });
 }
 
-/** Build the query options that read the review playbooks for a colleague's or an own pull request. */
 export function reviewPlaybooksQueryOptions(review: "colleague" | "own") {
   return queryOptions({
     queryKey: prReviewKeys.playbooks(review),
@@ -255,12 +241,10 @@ export function reviewPlaybooksQueryOptions(review: "colleague" | "own") {
   });
 }
 
-/** Read the review playbooks for a colleague's or an own pull request. */
 export function useReviewPlaybooksQuery(review: "colleague" | "own") {
   return useQuery(reviewPlaybooksQueryOptions(review));
 }
 
-/** Build the query options that list the local clones of a repository and the kept choice. */
 export function reviewClonesQueryOptions(owner: string, repo: string) {
   return queryOptions({
     queryKey: prReviewKeys.clones(owner, repo),
@@ -268,7 +252,6 @@ export function reviewClonesQueryOptions(owner: string, repo: string) {
   });
 }
 
-/** Read the local clones of a repository and the kept choice, idle while `enabled` is false. */
 export function useReviewClonesQuery(
   owner: string,
   repo: string,
@@ -377,8 +360,8 @@ let lastSync = Number.NEGATIVE_INFINITY;
 /**
  * Ask the server to poll GitHub now, at most once in 15 s, so a merged or closed pull request leaves the list.
  *
- * @remarks Each poll is one GitHub search, so a pass of Keep presses must not push the poller
- * into its rate limit backoff. A refused poll only waits for the next scheduled one.
+ * @remarks Each poll is one GitHub search, so a pass of Keep presses must not push the poller into its rate
+ * limit backoff. A refused poll only waits for the next scheduled one.
  */
 export function syncGithub(now = Date.now()): boolean {
   if (now - lastSync < SYNC_MS) return false;
@@ -387,7 +370,6 @@ export function syncGithub(now = Date.now()): boolean {
   return true;
 }
 
-/** Sync GitHub each time the window gets focus back. */
 export function useGithubSyncOnFocus(enabled: boolean) {
   useEffect(() => {
     if (!enabled) return;
@@ -407,9 +389,9 @@ const CLONE_REFUSALS = new Set([
 /**
  * Sync after a review action, and on `pr-not-open` read the session and the detail again at once.
  *
- * @remarks The server stops the session when it refuses with `pr-not-open`, and the session query
- * polls only while a run is active, so without this the screen keeps a live session. A clone
- * refusal reads the clone list again, because a folder changed since the briefing read it.
+ * @remarks The server stops the session when it refuses with `pr-not-open`, and the session query polls
+ * only while a run is active, so without this the screen keeps a live session. A clone refusal reads the
+ * clone list again, because a folder changed since the briefing read it.
  */
 async function afterReviewAction(
   client: ReturnType<typeof useQueryClient>,
@@ -430,9 +412,9 @@ async function afterReviewAction(
 /**
  * Drop the cached chat of a review after a start or a stop.
  *
- * @remarks A new session reuses the transcript key and the transcript never goes stale, so without
- * this the chat shows the conversation of the stopped session. The stream status stays, since a
- * stopped session no longer polls it and it holds the unsent text.
+ * @remarks A new session reuses the transcript key and the transcript never goes stale, so without this the
+ * chat shows the conversation of the stopped session. The stream status stays, since a stopped session no
+ * longer polls it and it holds the unsent text.
  */
 export function dropReviewChat(
   client: QueryClient,
@@ -452,8 +434,8 @@ export const prReviewSessionMutationOptions = {
 /**
  * Run a review action that answers the session, write it into the cache, then refetch the list.
  *
- * @remarks Start, run again, stop, cap, dismiss and comment answer the session, so the detail pane
- * shows the new state without waiting for the next poll.
+ * @remarks Start, run again, stop, cap, dismiss and comment answer the session, so the detail pane shows
+ * the new state without waiting for the next poll.
  */
 export function usePrReviewSessionMutation() {
   const client = useQueryClient();
@@ -484,11 +466,7 @@ export function usePrReviewCallMutation<T>() {
   });
 }
 
-/**
- * Build the mutation options that move a review's session onto an account.
- *
- * @remarks The review answer carries the account and the pending account, and the model state depends on the account, so both read again after the call settles, also after a refusal.
- */
+/** The review answer carries the account and the pending account, and the model state depends on the account, so both read again after the call settles, also after a refusal. */
 export function moveReviewAccountMutationOptions(client: QueryClient) {
   return {
     mutationFn: (vars: { id: string; accountId: string }) =>
@@ -507,7 +485,6 @@ export function moveReviewAccountMutationOptions(client: QueryClient) {
   };
 }
 
-/** Move a review's session onto an account. */
 export function useMoveReviewAccountMutation() {
   const client = useQueryClient();
   return useMutation(moveReviewAccountMutationOptions(client));

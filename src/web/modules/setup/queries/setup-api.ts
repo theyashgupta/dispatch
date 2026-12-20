@@ -2,10 +2,9 @@ import type { PrerequisiteStatus } from "../../../../shared/types.js";
 import { http, httpError } from "@/lib/http";
 
 /**
- * Mark the setup wizard done: POST /api/setup/onboarding-done.
+ * Mark the setup wizard done.
  *
- * @remarks
- * Throws on any non-2xx so the caller can log it, and the wizard closes either way.
+ * @remarks Throws on any non-2xx so the caller can log it, and the wizard closes either way.
  */
 export async function markOnboardingDone(): Promise<void> {
   const result = await http("/api/setup/onboarding-done", { method: "POST" });
@@ -15,12 +14,11 @@ export async function markOnboardingDone(): Promise<void> {
 }
 
 /**
- * Run the guided install for one prerequisite: POST /api/setup/install { target }.
+ * Run the guided install for one prerequisite.
  *
- * @remarks
- * The server whitelists `target` to tmux, ttyd and git, and the Linear key never crosses this
- * boundary. Resolves `{ ok, command, status }` with the re-probed status on 2xx and throws on any
- * non-2xx so the component renders its failure state.
+ * @remarks The server whitelists `target` to tmux, ttyd and git, and the Linear key never crosses this
+ * boundary. Resolves `{ ok, command, status }` with the re-probed status on 2xx and throws on any non-2xx
+ * so the component renders its failure state.
  */
 export async function runPrerequisiteInstall(target: string): Promise<{
   ok: boolean;

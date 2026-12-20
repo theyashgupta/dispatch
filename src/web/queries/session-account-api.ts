@@ -27,13 +27,11 @@ function refusal(
 }
 
 /**
- * Move a card's session onto an account: POST /api/cards/:id/session/account.
+ * Move a card's session onto an account.
  *
- * @remarks
- * A refusal, or a 2xx with an outcome this client does not know (`unconfirmed`), resolves
- * `{ ok: false, error, message }` and never throws, so an unknown answer never reads as a move.
- * 202 means the session is busy and moves when its turn ends. The restart of a stale session is
- * the same call with the session's own account id.
+ * @remarks A refusal, or a 2xx with an outcome this client does not know (`unconfirmed`), resolves `{ ok: false,
+ * error, message }`, so an unknown answer never reads as a move. 202 means the session is busy and moves when its turn
+ * ends. The restart of a stale session is the same call with the session's own account id.
  */
 export async function moveSessionAccount(
   cardId: string,

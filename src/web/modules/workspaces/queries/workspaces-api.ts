@@ -7,7 +7,7 @@ import { http, httpError } from "@/lib/http";
 
 const WORKSPACES_TIMEOUT_MS = 60_000;
 
-/** Read the Workspaces inventory; `fresh` drops the server's inventory caches first. */
+/** `fresh` drops the server's inventory caches first. */
 export async function getWorkspaces(
   board: BoardKey,
   fresh: boolean,

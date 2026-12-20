@@ -9,11 +9,6 @@ import {
   type BoardRequestResult,
 } from "@/queries/board-create-api";
 
-/**
- * Move a card to another board: POST /api/cards/:id/move-board.
- *
- * @remarks A refusal and a network failure resolve as `ok: false` with the server copy in `error`.
- */
 export async function moveCardToBoard(
   id: string,
   board: BoardKey,
@@ -29,11 +24,9 @@ export async function moveCardToBoard(
 }
 
 /**
- * Ensure a ttyd terminal for a card's live session: POST /api/cards/:id/terminal.
+ * Ensure a ttyd terminal for a card's live session.
  *
- * @remarks
- * The backend spawns or reuses ttyd single-flight and answers 202, and the SSE snapshot carries
- * the outcome, so there is no response body to parse. Throws on any non-2xx.
+ * @remarks The backend spawns or reuses ttyd single-flight and answers 202, and the SSE snapshot carries the outcome, so there is no response body to parse. Throws on any non-2xx.
  */
 export async function ensureTerminal(id: string): Promise<void> {
   const result = await http(`/api/cards/${encodeURIComponent(id)}/terminal`, {
@@ -46,11 +39,9 @@ export async function ensureTerminal(id: string): Promise<void> {
 }
 
 /**
- * Relaunch claude inside a card's live shell session: POST /api/cards/:id/run-claude.
+ * Relaunch claude inside a card's live shell session.
  *
- * @remarks
- * Answers 202 with no body, since the terminal itself shows the launch. A 409 means the pane is
- * not at its shell prompt and the server typed nothing, and any non-2xx throws.
+ * @remarks Answers 202 with no body, since the terminal itself shows the launch. A 409 means the pane is not at its shell prompt and the server typed nothing, and any non-2xx throws.
  */
 export async function runClaude(id: string): Promise<void> {
   const result = await http(`/api/cards/${encodeURIComponent(id)}/run-claude`, {
@@ -63,10 +54,9 @@ export async function runClaude(id: string): Promise<void> {
 }
 
 /**
- * The stored Linear comments of a card, oldest first: GET /api/cards/:id/comments.
+ * The stored Linear comments of a card.
  *
- * @remarks
- * Throws on any non-2xx.
+ * @remarks Oldest first.
  */
 export async function getCardComments(id: string): Promise<LinearComment[]> {
   const result = await http<{ comments: LinearComment[] }>(
@@ -85,9 +75,7 @@ type LinearActionResult =
 /**
  * POST a Linear action for a card and keep a failure as typed data.
  *
- * @remarks
- * A JSON body and its Content-Type go out only when `body` is given; assign-me sends neither.
- * `status` is 0 when the request never got an answer.
+ * @remarks A JSON body and its Content-Type go out only when `body` is given. `assign-me` sends neither. `status` is 0 when the request never got an answer.
  */
 async function linearAction(
   id: string,
@@ -113,11 +101,9 @@ async function linearAction(
 }
 
 /**
- * Post a Linear comment: POST /api/cards/:id/comment.
+ * Post a Linear comment.
  *
- * @remarks
- * A 502 also sets the card's `linearError`, which arrives over SSE; `error` carries the
- * server's fixed copy, or null when the request never got an answer.
+ * @remarks A 502 also sets the card's `linearError`, which arrives over SSE. `error` carries the server's fixed copy, or null when the request never got an answer.
  */
 export function postCardComment(
   id: string,
@@ -126,12 +112,10 @@ export function postCardComment(
   return linearAction(id, "comment", { body });
 }
 
-/** Assign a Linear card to the viewer: POST /api/cards/:id/assign-me. */
 export function assignCardToMe(id: string): Promise<LinearActionResult> {
   return linearAction(id, "assign-me");
 }
 
-/** Move a Linear card to one of its team's states: POST /api/cards/:id/linear-state. */
 export function setCardLinearState(
   id: string,
   stateId: string,
@@ -144,11 +128,9 @@ type SetBlockedByResult =
   | { ok: false; status: number; error: string | null; reason: string | null };
 
 /**
- * Replace a card's blockers: PUT /api/cards/:id/blocked-by.
+ * Replace a card's blockers.
  *
- * @remarks
- * A refusal resolves as typed data, with the server's `reason` read from the failure body.
- * `status` is 0 when the request never got an answer.
+ * @remarks A refusal resolves as typed data, with the server's `reason` read from the failure body. `status` is 0 when the request never got an answer.
  */
 export async function setCardBlockedBy(
   id: string,
@@ -176,7 +158,6 @@ export async function setCardBlockedBy(
   }
 }
 
-/** Ask the server to resume the active conversation on its current account. */
 export function restartSession(id: string) {
   return boardRequest<{ ok: true }>(
     `/api/cards/${encodeURIComponent(id)}/restart-session`,

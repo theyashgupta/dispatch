@@ -2,13 +2,6 @@ const MINUTE_MS = 60_000;
 const HOUR_MS = 60 * MINUTE_MS;
 const DAY_MS = 24 * HOUR_MS;
 
-/**
- * Format the time left until an ISO instant as "2 h 14 min" or "3 d 4 h".
- *
- * @remarks
- * Returns null for a missing, unreadable or past instant. Under a minute reads "under a minute".
- * A zero smaller unit is left out.
- */
 export function formatTimeLeft(
   until: string | null,
   now: number,
@@ -28,7 +21,6 @@ export function formatTimeLeft(
   return `${minutes} min`;
 }
 
-/** Format the reset countdown of a limited account, or null when there is nothing to count. */
 export function formatCountdown(
   limitedUntil: string | null,
   now: number,

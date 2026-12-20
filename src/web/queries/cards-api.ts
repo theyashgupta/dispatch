@@ -13,10 +13,9 @@ import { http, httpError } from "@/lib/http";
 export class MoveRefusal extends Error {}
 
 /**
- * Move a card to a column: POST /api/cards/:id/move.
+ * Move a card to a column.
  *
- * @remarks
- * The SSE snapshot reconciles the authoritative state, so callers treat it as fire-and-forget.
+ * @remarks The SSE snapshot reconciles the authoritative state, so callers treat it as fire-and-forget.
  * Rejects on non-2xx so callers can log or roll back.
  */
 export async function moveCard(id: string, column: Column): Promise<void> {
@@ -32,7 +31,6 @@ export async function moveCard(id: string, column: Column): Promise<void> {
   }
 }
 
-/** Set or clear a card's Inbox dismissal: POST /api/cards/:id/inbox-dismiss. */
 export async function setCardInboxDismissed(
   id: string,
   dismissed: boolean,
@@ -51,13 +49,12 @@ export async function setCardInboxDismissed(
 }
 
 /**
- * Persist a reviewed ticket draft: POST /api/cards.
+ * Persist a reviewed ticket draft.
  *
- * @remarks
- * The server mints the `LOCAL-<n>` identifier and re-validates title and description including the
- * DISPATCH_STATUS footgun guard, so the client's draft is never trusted. A 201 resolves the
- * created `Card`, a validation 400 resolves the parsed `{ error }` code, and network failures and
- * every other status resolve `{ ok: false, error: null }`.
+ * @remarks The server re-validates title and description including the DISPATCH_STATUS guard, so the
+ * client's draft is never trusted. A 201 resolves the created `Card`, a validation 400 resolves the
+ * parsed `{ error }` code, and network failures and every other status resolve
+ * `{ ok: false, error: null }`.
  */
 export async function createLocalTicket(
   board: BoardKey,
@@ -102,14 +99,13 @@ export type StartResult =
   | { ok: false; error: string; variant?: string };
 
 /**
- * Starts a card's session: POST /api/cards/:id/start.
+ * Starts a card's session.
  *
- * @remarks
- * A 202 resolves `{ ok: true }`, a 400 resolves its error and `config` or `playbook` variant, a
- * 409 `memory-pressure` resolves variant `memory` with the reason, a 409 account refusal resolves
- * its code with variant `account`, another 409 with a code resolves that code, and any other status throws. Each optional argument reaches the
- * body only when the caller supplies it (`newSession` only when `true`), so the request stays
- * byte-identical for callers that do not opt in.
+ * @remarks A 202 resolves `{ ok: true }`, a 400 resolves its error and `config` or `playbook` variant, a
+ * 409 `memory-pressure` resolves variant `memory` with the reason, a 409 account refusal resolves its
+ * code with variant `account`, another 409 with a code resolves that code, and any other status throws.
+ * Each optional argument reaches the body only when the caller supplies it (`newSession` only when `true`
+ * ), so the request stays byte-identical for callers that do not opt in.
  */
 export async function startCard(
   id: string,
@@ -174,14 +170,6 @@ export type StartGroupResult =
       ineligibleIds?: string[];
     };
 
-/**
- * Creates and starts a multi-ticket group in one request: POST /api/cards/group.
- *
- * @remarks
- * A 202 carries the new `card`, a 400 resolves its `config` or `playbook` variant, and a 409
- * resolves variant `memory` with the reason, variant `account` with an account refusal code, or the
- * `ineligibleIds` the server rejected. Any other 409 resolves its error without a variant, and any other status throws.
- */
 export async function startGroup(
   board: BoardKey,
   input: {
@@ -252,11 +240,10 @@ export async function startGroup(
 }
 
 /**
- * Promote a local card to a Linear issue: POST /api/cards/:id/sync-linear.
+ * Promote a local card to a Linear issue.
  *
- * @remarks
- * 200 carries the adopted card; 400 and 409 carry renderable copy; any other failure
- * answers `error: null`, and the card's `syncError` arrives over SSE.
+ * @remarks 400 and 409 carry renderable copy. Any other failure answers `error: null`, and the card's
+ * `syncError` arrives over SSE.
  */
 export async function syncCardToLinear(
   id: string,
@@ -282,11 +269,10 @@ export async function syncCardToLinear(
 }
 
 /**
- * Generate a local ticket draft via headless `claude -p`: POST /api/cards/draft.
+ * Generate a local ticket draft.
  *
- * @remarks
- * Non-OK statuses (400, 409, 502) resolve `{ ok: false }`. An abort or network failure rejects and
- * is deliberately not caught here, so the caller can tell a user abort (`AbortError`) from every
+ * @remarks Non-OK statuses (400, 409, 502) resolve `{ ok: false }`. An abort or network failure rejects
+ * and is deliberately not caught here, so the caller can tell a user abort (`AbortError`) from every
  * other failure.
  */
 export async function generateTicketDraft(
@@ -313,13 +299,6 @@ export async function generateTicketDraft(
   };
 }
 
-/**
- * Generate a group card title phrase via headless `claude -p`: POST /api/cards/group-title.
- *
- * @remarks
- * Non-OK statuses (400, 409, 502) resolve `{ ok: false }`, and an abort or network failure rejects
- * for the caller's catch, like `generateTicketDraft`.
- */
 export async function generateGroupTitle(
   memberIds: string[],
   signal: AbortSignal,
@@ -337,12 +316,11 @@ export async function generateGroupTitle(
 }
 
 /**
- * Offer a Done card's workspace cleanup: POST /api/cards/:id/cleanup.
+ * Offer a Done card's workspace cleanup.
  *
- * @remarks
- * The client sends only the card id and a `force` flag, because every path and session is server-
- * derived. `force: true` bypasses the dirty-worktree preflight and discards uncommitted work
- * (PRE-02). Throws on any non-2xx.
+ * @remarks The client sends only the card id and a `force` flag, because every path and session is
+ * server-derived. `force: true` bypasses the dirty-worktree preflight and discards uncommitted work.
+ * Throws on any non-2xx.
  */
 export async function cleanupCard(id: string, force = false): Promise<void> {
   const result = await http(`/api/cards/${encodeURIComponent(id)}/cleanup`, {
@@ -355,13 +333,6 @@ export async function cleanupCard(id: string, force = false): Promise<void> {
   }
 }
 
-/**
- * Reset a started ticket: POST /api/cards/:id/reset.
- *
- * @remarks
- * A 200 means the card is back in the Inbox. Any JSON error body is returned as a refusal with the
- * server's reason, and a response without one throws.
- */
 export async function resetCard(
   id: string,
 ): Promise<{ ok: true } | { ok: false; status: number; error: string }> {
@@ -418,11 +389,10 @@ async function postCardAction(
 }
 
 /**
- * Resume a dead In Review session: POST /api/cards/:id/resume.
+ * Resume a dead In Review session.
  *
- * @remarks
- * Resolves `{ ok: true }` on 2xx and `{ ok: false, status }` on a non-2xx so the caller can tell a
- * 409 conflict from other failures, with `status` null on a network failure. A JSON body adds its
+ * @remarks Resolves `{ ok: true }` on 2xx and `{ ok: false, status }` on a non-2xx so the caller can tell
+ * a 409 conflict from other failures, with `status` null on a network failure. A JSON body adds its
  * `error` code and `reason`. The client sends only the card id, because the worktree path is
  * server-owned.
  */
@@ -431,10 +401,10 @@ export function resumeCard(id: string): Promise<ResumeResult> {
 }
 
 /**
- * Stop the live session of a Done card: POST /api/cards/:id/stop-session.
+ * Stop the live session of a Done card.
  *
- * @remarks
- * Resolves like `resumeCard`: a 409 (the card is not in Done, or has no live session) carries its status, and a network failure has a null status. The stop keeps every file.
+ * @remarks A 409 (the card is not in Done, or has no live session) carries its status, and a network
+ * failure has a null status. The stop keeps every file.
  */
 export function stopSession(id: string): Promise<ResumeResult> {
   return postCardAction(id, "stop-session");
@@ -450,27 +420,19 @@ export function parkSession(id: string): Promise<ResumeResult> {
   return postCardAction(id, "session/park");
 }
 
-/**
- * Pause a loop card: POST /api/cards/:id/pause.
- *
- * @remarks
- * Resolves like `resumeCard`: a refusal carries its status, `error` code and `reason`, and a network failure has a null status.
- */
 export function pauseCard(id: string): Promise<ResumeResult> {
   return postCardAction(id, "pause");
 }
 
-/** Unpause a paused loop card: POST /api/cards/:id/unpause, resolving like `pauseCard`. */
 export function unpauseCard(id: string): Promise<ResumeResult> {
   return postCardAction(id, "unpause");
 }
 
 /**
- * Fetch a single card by id: GET /api/cards/:id.
+ * Fetch a single card by id.
  *
- * @remarks
- * Resolves `null` on a 400 (unknown id), so a card that has gone away reads distinctly from a
- * network failure, which still throws.
+ * @remarks Resolves `null` on a 400 (unknown id), so a card that has gone away reads distinctly from a network
+ * failure, which still throws.
  */
 export async function getCard(
   id: string,
@@ -488,10 +450,9 @@ export async function getCard(
 }
 
 /**
- * Read which conversation Resume will open: GET /api/cards/:id/resume-target.
+ * Read which conversation Resume will open.
  *
- * @remarks
- * A 404 (unknown card) or 409 (no session) throws, so the caller shows the error line.
+ * @remarks A 404 (unknown card) or 409 (no session) throws, so the caller shows the error line.
  */
 export async function getResumeTarget(id: string): Promise<ResumeTarget> {
   const result = await http<ResumeTarget>(
@@ -504,10 +465,9 @@ export async function getResumeTarget(id: string): Promise<ResumeTarget> {
 }
 
 /**
- * Unwind a group: POST /api/cards/:id/unwind with the members' destination.
+ * Unwind a group.
  *
- * @remarks
- * `id` may be the group card or any member. A 200 gives the redacted archive summary, a 400, 404
+ * @remarks `id` may be the group card or any member. A 200 gives the redacted archive summary, a 400, 404
  * or 409 gives the server's reason, and any other status throws.
  */
 export async function unwindGroup(
@@ -539,12 +499,11 @@ export async function unwindGroup(
 }
 
 /**
- * Move a card's active pointer to a sibling session: POST /api/cards/:id/session.
+ * Move a card's active pointer to a sibling session.
  *
- * @remarks
- * The store's single-writer switch runs server-side and the SSE snapshot carries the outcome, so
- * there is no response body to parse. The switcher's optimistic highlight is local state
- * reconciled by the next broadcast, and this call does not drive it. Throws on any non-2xx.
+ * @remarks The store's single-writer switch runs server-side and the SSE snapshot carries the outcome, so
+ * there is no response body to parse. The switcher's optimistic highlight is local state reconciled by
+ * the next broadcast, and this call does not drive it. Throws on any non-2xx.
  */
 export async function switchSession(
   cardId: string,
@@ -564,11 +523,10 @@ export async function switchSession(
 }
 
 /**
- * Open a card's workspace folder in VS Code or Cursor: POST /api/cards/:id/open-editor.
+ * Open a card's workspace folder in VS Code or Cursor.
  *
- * @remarks
- * Sends only the `editor` discriminant, because the server reads the path from
- * `card.workspacePath`, never from the client. Answers 204 and throws on any non-2xx.
+ * @remarks Sends only the `editor` discriminant, because the server reads the path from `card.workspacePath`, never
+ * from the client.
  */
 export async function openEditor(
   id: string,

@@ -1,11 +1,9 @@
 import { useEffect } from "react";
 
 /**
- * Publish the space from the top of an element to the window bottom as `--toast-clearance`.
+ * Publish the space from the top of an element to the window bottom.
  *
- * @remarks The shell lifts its bottom toasts by this value, so a toast lands above the review action
- * bar. The sticky bar does not move on scroll, so only size changes of the bar and of the scroll
- * content are observed.
+ * @remarks The shell lifts its bottom toasts by this value, so a toast lands above the review action bar. The sticky bar does not move on scroll, so only size changes of the bar and of the scroll content are observed.
  */
 export function useToastClearance(el: HTMLElement | null): void {
   useEffect(() => {

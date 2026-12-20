@@ -35,7 +35,6 @@ type SessionFlowCard = Pick<
 
 export { parkedSessionNotice } from "../../../../shared/session-park.js";
 
-/** A parked terminal can reopen only its saved conversation. */
 export function canRunInTerminal(
   card: Pick<
     Card,
@@ -56,7 +55,6 @@ export function showsParkedLamp(
   return isParked(card) && hasLiveSession(card);
 }
 
-/** Whether the card's active session is no longer live, the one lost test for the panel and the flow row. */
 export function isActiveSessionLost(
   card: Pick<
     Card,
@@ -69,8 +67,7 @@ export function isActiveSessionLost(
 /**
  * Where a card's session sits on the item, agent, terminal, result row, and in what state.
  *
- * @remarks Start errors, provisioning, a stopped Done session and a lost session are read before the column, so a lost
- * session never reads as working whatever column it was left in.
+ * @remarks Start errors, provisioning, a stopped Done session and a lost session are read before the column, so a lost session never reads as working whatever column it was left in.
  */
 export function sessionFlowStage(card: SessionFlowCard): {
   stage: SessionFlowStageId;
@@ -111,10 +108,9 @@ const STAGE_TONE: Record<SessionFlowState, SessionTone> = {
 };
 
 /**
- * The lamp of the session row: the flow stage and state, or for a chat card the chat status.
+ * The lamp of the session row.
  *
- * @remarks A chat card reads its lamp from the same source as the chat footer, because the column
- * lags the stream state, so a stopped turn would still read working.
+ * @remarks A chat card reads its lamp from the same source as the chat footer, because the column lags the stream state, so a stopped turn would still read working.
  */
 export function sessionFlowLamp(
   card: SessionFlowCard &
@@ -139,7 +135,6 @@ export function sessionFlowLamp(
   };
 }
 
-/** Whether the panel shows the session row: the card has a session or a start attempt. */
 export function hasSessionFlow(
   card: Pick<
     Card,
@@ -159,7 +154,6 @@ export function hasSessionFlow(
   );
 }
 
-/** Whether the card's active session has a live terminal to show. */
 export function terminalReady(
   card: Pick<Card, "terminalError" | "ttydPort" | "activeSessionId">,
 ): boolean {

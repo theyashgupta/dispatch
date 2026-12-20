@@ -6,8 +6,7 @@ import {
 /**
  * Pick the image files out of a clipboard paste, and nothing else.
  *
- * @remarks Only the four formats the server stores are kept, so a paste can never produce a
- * thumbnail the request would later reject. Text-only pastes yield an empty list.
+ * @remarks Only the four formats the server stores are kept, so a paste can never produce a thumbnail the request would later reject.
  */
 export function imageFilesFromClipboard(
   items: DataTransferItemList | null,
@@ -23,9 +22,6 @@ export function imageFilesFromClipboard(
   return files;
 }
 
-/**
- * Decide how many incoming images fit under the cap and whether any were dropped.
- */
 export function reserveRoom(
   used: number,
   incoming: number,

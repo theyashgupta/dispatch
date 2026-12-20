@@ -22,9 +22,7 @@ export const playbooksKeys = {
 /**
  * Read the playbooks fresh on every page open, and drop it once the page closes.
  *
- * @remarks
- * The legacy page read on mount and showed nothing until the read answered; a cached list would show
- * rows that a write made elsewhere (an unwind, an undo, another tab) already removed.
+ * @remarks A cached list would show rows that a write made elsewhere already removed.
  */
 export function playbooksQueryOptions() {
   return queryOptions({
@@ -38,13 +36,6 @@ export function usePlaybooksQuery() {
   return useQuery(playbooksQueryOptions());
 }
 
-/**
- * Build the mutation options that create a playbook.
- *
- * @remarks
- * A created playbook marks the list stale so it reloads. A `name-exists` or `footgun` refusal
- * resolves `{ ok: false }` and leaves the cache alone.
- */
 export function createPlaybookMutationOptions(queryClient: QueryClient) {
   return {
     mutationFn: createPlaybook,
@@ -61,13 +52,6 @@ export function useCreatePlaybookMutation() {
   return useMutation(createPlaybookMutationOptions(queryClient));
 }
 
-/**
- * Build the mutation options that rename or edit a playbook.
- *
- * @remarks
- * A saved edit marks the list stale so it reloads. A refusal resolves `{ ok: false }` and leaves
- * the cache alone.
- */
 export function updatePlaybookMutationOptions(queryClient: QueryClient) {
   return {
     mutationFn: (vars: { slug: string; input: PlaybookWriteInput }) =>
@@ -85,12 +69,6 @@ export function useUpdatePlaybookMutation() {
   return useMutation(updatePlaybookMutationOptions(queryClient));
 }
 
-/**
- * Build the mutation options that delete a playbook.
- *
- * @remarks
- * A delete marks the list stale so it reloads. A refused delete resolves `{ ok: false }`.
- */
 export function deletePlaybookMutationOptions(queryClient: QueryClient) {
   return {
     mutationFn: deletePlaybook,
@@ -107,12 +85,6 @@ export function useDeletePlaybookMutation() {
   return useMutation(deletePlaybookMutationOptions(queryClient));
 }
 
-/**
- * Build the mutation options that draft a playbook.
- *
- * @remarks
- * A draft is text for the editor, so it never touches the cache. A failure resolves `{ ok: false }`.
- */
 export const generatePlaybookDraftMutationOptions = {
   mutationFn: generatePlaybookDraft,
 };

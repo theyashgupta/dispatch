@@ -6,9 +6,6 @@ export type AskResult =
   | { ok: true; answer: string }
   | { ok: false; error: AskErrorKind };
 
-/**
- * Ask Claude a question about the board; an abort rejects with the fetch AbortError.
- */
 export async function askQuestion(
   question: string,
   history: AskTurn[],

@@ -1,4 +1,3 @@
-/** Resolves with the promise value, or undefined once the timer wins. */
 export function withTimeout<T>(
   promise: Promise<T>,
   ms: number,

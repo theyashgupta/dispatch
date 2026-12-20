@@ -10,8 +10,7 @@ const paintToken = /^((?:[^\s:]+:)*)!?outline(?:-\d+)?!?$/;
 /**
  * Lists class string literals whose keyboard outline never paints.
  *
- * @remarks
- * Tailwind v4 `outline-none` and `outline-hidden` set the Tailwind outline-style variable to none, and an outline
+ * @remarks Tailwind v4 `outline-none` and `outline-hidden` set the Tailwind outline-style variable to none, and an outline
  * width utility reads that variable, so the width applies with no visible style. Each paint
  * token needs an exact `<variant>outline-solid` token in the same literal, including when
  * the class string spans several lines.
@@ -47,10 +46,9 @@ const focusShadowToken =
   /^(?:[^\s:]+:)*!?focus(?:-visible)?:!?shadow-(?!none!?$)/;
 
 /**
- * Lists class tokens in `components/ui` that paint focus with a ring or a box-shadow.
+ * Lists class tokens that paint focus with a ring or a box-shadow.
  *
- * @remarks
- * The design system draws keyboard focus with an outline only. A shadcn add ships ring
+ * @remarks The design system draws keyboard focus with an outline only. A shadcn add ships ring
  * utilities and `focus-visible:shadow-*` by default, so this scan stops them from returning.
  */
 function ringFocusTokens(): string[] {

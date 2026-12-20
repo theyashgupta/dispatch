@@ -4,10 +4,9 @@ import { http, httpError } from "@/lib/http";
 export type VaultMutationResult = { ok: true } | { ok: false; error: string };
 
 /**
- * List every vault key plus env-vault import detectability: GET /api/vault.
+ * List every vault key plus env-vault import detectability.
  *
- * @remarks
- * Throws on any non-2xx. Never carries a value, since `VaultKeySummary` has none.
+ * @remarks Never carries a value, since `VaultKeySummary` has none.
  */
 export async function getVaultKeys(): Promise<{
   keys: VaultKeySummary[];
@@ -24,11 +23,9 @@ export async function getVaultKeys(): Promise<{
 }
 
 /**
- * Import keys from the standalone `~/.claude/env-vault`: POST /api/vault/import, no body.
+ * Import keys from the standalone `~/.claude/env-vault`.
  *
- * @remarks
- * Skips any name already present in Dispatch's store. Returns names and counts only, since
- * `ImportResult` has no value field.
+ * @remarks Skips any name already present in Dispatch's store. Returns names and counts only, since `ImportResult` has no value field.
  */
 export async function importFromEnvVault(): Promise<
   | { ok: true; imported: string[]; skipped: string[] }
@@ -48,9 +45,6 @@ export async function importFromEnvVault(): Promise<
   return { ok: false, error: result.error ?? "generic" };
 }
 
-/**
- * Send a JSON body and map the response to a vault mutation result.
- */
 async function send(
   url: string,
   method: "POST" | "PUT" | "PATCH",
@@ -68,12 +62,9 @@ async function send(
 }
 
 /**
- * Create a vault key: POST /api/vault.
+ * Create a vault key.
  *
- * @remarks
- * The body carries only `name` and `purpose`, never `value`, because creation never takes a value.
- * The server's error string (`invalid-name`, `name-exists`, `invalid-purpose`, `vault-write-
- * failed`) passes through verbatim so the add form's copy table can key off it.
+ * @remarks The body carries only `name` and `purpose`, never `value`, because creation never takes a value. The server's error string passes through verbatim so the add form's copy table can key off it.
  */
 export async function addVaultKey(input: {
   name: string;
@@ -118,25 +109,20 @@ async function readVaultValue(
 }
 
 /**
- * Read a key's current value: GET /api/vault/:name/value.
+ * Read a key's current value.
  *
- * @remarks
- * Called only when the rotate editor opens for a filled key, never on list load.
+ * @remarks Called only when the rotate editor opens for a filled key, never on list load.
  */
 export const getVaultValue = (name: string) => readVaultValue(name, "value");
 
 /**
- * Read the value a key held before its latest rotate: GET /api/vault/:name/previous.
+ * Read the value a key held before its latest rotate.
  *
- * @remarks
- * Called only on an explicit reveal click, never on list load.
+ * @remarks Called only on an explicit reveal click, never on list load.
  */
 export const getVaultPrevious = (name: string) =>
   readVaultValue(name, "previous");
 
-/**
- * Edit a key's purpose: PATCH /api/vault/:name.
- */
 export async function editVaultPurpose(
   name: string,
   purpose: string,
@@ -145,10 +131,9 @@ export async function editVaultPurpose(
 }
 
 /**
- * Delete a vault key: DELETE /api/vault/:name.
+ * Delete a vault key.
  *
- * @remarks
- * Resolves a bare `{ ok }`, because the delete confirm has one shared failure notice.
+ * @remarks Resolves a bare `{ ok }`, because the delete confirm has one shared failure notice.
  */
 export async function deleteVaultKey(name: string): Promise<{ ok: boolean }> {
   const result = await http(`/api/vault/${encodeURIComponent(name)}`, {
