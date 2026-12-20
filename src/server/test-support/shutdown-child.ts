@@ -30,12 +30,15 @@ exec /bin/sleep 60
 let askUrl = "";
 let reviewNumber = 0;
 
-/** The pid files of every stub child started so far. */
 function stubPids(): string[] {
   return fs.readdirSync(dir).filter((f) => /^claude-\d+\.pid$/.test(f));
 }
 
-/** A stream launch whose child ignores SIGTERM and stdin EOF, so only SIGKILL ends it. */
+/**
+ * A stream launch whose child ignores SIGTERM and stdin EOF.
+ *
+ * @remarks Only SIGKILL ends it.
+ */
 function stubbornLaunch() {
   return {
     argv: [
@@ -48,7 +51,6 @@ function stubbornLaunch() {
   };
 }
 
-/** Start a card stream session whose child is a stub. */
 async function startCardStream(): Promise<void> {
   const card = await store.createLocalCard(SBX, "shutdown", "");
   await store.completeStart(card.id, undefined, {
@@ -62,7 +64,6 @@ async function startCardStream(): Promise<void> {
   await startStream(card.id, sessionId, stubbornLaunch(), "hello");
 }
 
-/** Stub the GitHub and worktree steps of a review, so its only real step is the stream child. */
 function stubReviewTools(): void {
   const playbooks = path.join(process.env.DISPATCH_DIR ?? "", "playbooks");
   fs.mkdirSync(playbooks, { recursive: true });
@@ -96,7 +97,6 @@ function stubReviewTools(): void {
   });
 }
 
-/** Mount the Ask router on a small server and keep its url. */
 function startAskServer(): Promise<void> {
   const app = express();
   app.use("/api", express.json(), askRouter);
@@ -146,7 +146,6 @@ const OWNERS: Record<string, () => Promise<unknown>> = {
     }),
 };
 
-/** Start one child of an owner, wait for its stub pid, and record it as `<owner>.pid`. */
 async function startOwner(owner: string): Promise<void> {
   const before = new Set(stubPids());
   void OWNERS[owner]?.().catch(() => {});
@@ -159,10 +158,9 @@ async function startOwner(owner: string): Promise<void> {
 }
 
 /**
- * Try each owner again after the stop, and write how many stub children started to `late.json`.
+ * Try each owner again after the stop.
  *
- * @remarks The count is the proof: each owner started a child before the stop, so a late start that
- * spawns nothing was refused. The starts are not awaited, since one that is not refused never ends.
+ * @remarks Each owner started a child before the stop, so a late start that spawns nothing was refused. The starts are not awaited, since one that is not refused never ends.
  */
 async function tryLateStarts(): Promise<void> {
   const before = stubPids().length;
@@ -177,11 +175,9 @@ async function tryLateStarts(): Promise<void> {
 }
 
 /**
- * Act as the server for the shutdown test: start one child of each owner, then exit on SIGTERM
- * through the server's own child stop.
+ * Act as the server for the shutdown test.
  *
- * @remarks Each child ignores SIGTERM. The stand-in writes `<owner>.pid` for each owner and "ready"
- * to stdout, and on SIGTERM writes the stop time to `stop-ms` before it tries the late starts.
+ * @remarks The stand-in writes `<owner>.pid` for each owner and "ready" to stdout, and on SIGTERM writes the stop time to `stop-ms` before it tries the late starts.
  */
 async function main(): Promise<void> {
   fs.writeFileSync(claudePath, STUB_CLAUDE, { mode: 0o755 });

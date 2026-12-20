@@ -10,9 +10,9 @@ export interface SentGraphQL {
 const realFetch = globalThis.fetch;
 
 /**
- * Replace global fetch with a canned Linear response and record every GraphQL body sent.
+ * Replace global fetch with a canned Linear response.
  *
- * @remarks Pair with {@link restoreFetch} in `afterEach`; no request ever leaves the process.
+ * @remarks Pair with {@link restoreFetch} in `afterEach`.
  */
 export function stubLinearFetch(status: number, body: unknown): SentGraphQL[] {
   const sent: SentGraphQL[] = [];
@@ -28,12 +28,10 @@ export function stubLinearFetch(status: number, body: unknown): SentGraphQL[] {
   return sent;
 }
 
-/** Put the real global fetch back after {@link stubLinearFetch}. */
 export function restoreFetch(): void {
   globalThis.fetch = realFetch;
 }
 
-/** Read a recorded GraphQL response body from `src/server/sources/linear/fixtures/`. */
 export function linearFixture(name: string): unknown {
   return JSON.parse(
     readFileSync(
@@ -43,13 +41,12 @@ export function linearFixture(name: string): unknown {
   );
 }
 
-/** A LinearSource with a fake key and the default filters, for request-shape tests. */
 export function testLinearSource(): LinearSource {
   return new LinearSource("fake-key", () => DEFAULT_FILTERS, 60_000);
 }
 
 /**
- * Serve queued Linear responses in order, passing requests to `passthrough` URLs to the real fetch.
+ * Serve queued Linear responses in order.
  *
  * @remarks Route tests run their own loopback server, so only non-loopback calls are stubbed.
  */

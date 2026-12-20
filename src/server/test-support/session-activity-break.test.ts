@@ -31,8 +31,9 @@ async function until(done: () => boolean, ms = 8000): Promise<void> {
 }
 
 /**
- * The pane poller of the watcher in miniature: the same parse and publish calls, driven by the test
- * because a tick of the real watcher needs a card, a store and a status sink.
+ * The pane poller of the watcher in miniature.
+ *
+ * @remarks A tick of the real watcher needs a card, a store and a status sink.
  */
 function poll(name: string, key: string): () => void {
   let stopped = false;

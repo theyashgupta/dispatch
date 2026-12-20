@@ -6,9 +6,9 @@ import { DEFAULT_BOARD_KEY } from "../../shared/board-key.js";
 let n = 0;
 
 /**
- * Mint two local tickets, group them, and complete a start with a fake session so a test has a
- * group card in `in_progress` whose members mirror it. `workspacePath` defaults to a path that
- * does not exist, which every teardown helper treats as already clean.
+ * Mint two local tickets, group them, and complete a start with a fake session.
+ *
+ * @remarks `workspacePath` defaults to a path that does not exist, which every teardown helper treats as already clean.
  */
 export async function startedGroup(
   store: typeof StoreType,

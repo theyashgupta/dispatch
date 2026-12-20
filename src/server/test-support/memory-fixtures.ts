@@ -27,7 +27,6 @@ export function recordMemory(freeMb: number, swapUsedMb: number): void {
   recordSample(memorySample({ freeMb, swapUsedMb }));
 }
 
-/** Build a supported, fresh memory reading with the given free memory and swap use. */
 export function memoryReading(freeMb: number, swapUsedMb = 1000): SystemMemory {
   return {
     supported: true,
@@ -37,7 +36,7 @@ export function memoryReading(freeMb: number, swapUsedMb = 1000): SystemMemory {
 }
 
 /**
- * Run `run` with the memory wait tools replaced by a scripted reader and a fake clock.
+ * Run `run` with a scripted reader and a fake clock.
  *
  * @remarks A number reads as that many free MB. The last reading repeats once the list runs out.
  */

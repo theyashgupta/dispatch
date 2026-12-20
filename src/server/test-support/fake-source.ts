@@ -23,10 +23,9 @@ export interface FakeSourceOptions {
 }
 
 /**
- * A TicketSource test double with a swappable fetch and no network.
+ * A TicketSource test double.
  *
- * @remarks `listOptions` and `countMatches` return empty results so a fake can stand in wherever
- * the registry hands a source to a route.
+ * @remarks `listOptions` and `countMatches` return empty results so a fake can stand in wherever the registry hands a source to a route.
  */
 export function makeFakeSource(opts: FakeSourceOptions): TicketSource {
   return {
@@ -63,7 +62,11 @@ export function issue(
   };
 }
 
-/** A test item; the id follows the `<source>:<key>` shape from the extra's source or "fake". */
+/**
+ * A test item.
+ *
+ * @remarks The id follows the `<source>:<key>` shape.
+ */
 export function fakeItem(key: string, extra: Partial<Item> = {}): Item {
   const source = extra.source ?? "fake";
   return {

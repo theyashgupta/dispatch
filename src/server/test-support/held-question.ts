@@ -10,11 +10,9 @@ interface HeldQuestion {
 }
 
 /**
- * Post one question for a session as the hook script does, and resolve once it is held.
+ * Post one question and resolve once it is held.
  *
- * @remarks The server modules load on the first call, so a test can isolate its environment before.
- * `end` drops the token of the post, which ends the hold as a stopped session does. It also runs
- * after the test, so a failed test leaves no open connection.
+ * @remarks The server modules load on the first call, so a test can isolate its environment before. `end` drops the token of the post. It also runs after the test, so a failed test leaves no open connection.
  */
 export async function holdTestQuestion(
   t: TestContext,
@@ -87,7 +85,11 @@ export const permissionPost = {
   ],
 } as const;
 
-/** Use the hook callback directly so a test can order a completion and a second post precisely. */
+/**
+ * Use the hook callback directly.
+ *
+ * @remarks A test can order a completion and a second post precisely.
+ */
 export async function holdTestPermission(
   t: TestContext,
   cardId: string,
