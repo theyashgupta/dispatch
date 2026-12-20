@@ -4,17 +4,13 @@ import path from "node:path";
 import writeFileAtomic from "write-file-atomic";
 import { MEETINGS_DIR } from "../../shared/config/index.js";
 
-/**
- * The transcript file of one meeting, named by a hash so no request text ever reaches a path.
- */
+/** The transcript file of one meeting, named by a hash so no request text ever reaches a path. */
 export function transcriptPath(meetingId: string): string {
   const name = createHash("sha256").update(meetingId).digest("hex");
   return path.join(MEETINGS_DIR, `${name}.txt`);
 }
 
-/**
- * Store a meeting's pasted notes, replacing any earlier copy, readable by the owner only.
- */
+/** Store a meeting's pasted notes, replacing any earlier copy, readable by the owner only. */
 export async function writeTranscript(
   meetingId: string,
   text: string,
@@ -24,9 +20,6 @@ export async function writeTranscript(
   await writeFileAtomic(transcriptPath(meetingId), text, { mode: 0o600 });
 }
 
-/**
- * A meeting's stored notes, or null when none were stored.
- */
 export async function readTranscript(
   meetingId: string,
 ): Promise<string | null> {

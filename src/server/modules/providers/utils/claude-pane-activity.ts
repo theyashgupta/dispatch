@@ -83,9 +83,7 @@ function toolItem(
 /**
  * Read the live activity (spinner word, model work, running tool) from the plain text of a pane.
  *
- * @remarks Returns null when the pane shows no spinner and no running tool. The region read ends
- * above the input box, so a draft in the composer never hides the rows above it. The elapsed time
- * is not parsed, the client counts it.
+ * @remarks Returns null when the pane shows no spinner and no running tool. The region read ends above the input box, so a draft in the composer never hides the rows above it. The elapsed time is not parsed, the client counts it.
  */
 export function readPaneActivity(
   pane: string,

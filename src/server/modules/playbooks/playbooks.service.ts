@@ -10,7 +10,6 @@ import type { ReviewPlaybookCase } from "../../../shared/pr-review.js";
 
 const PLAYBOOKS_DIR = path.join(DISPATCH_DIR, "playbooks");
 
-/** Input shape for create/update: front-matter fields plus the raw markdown body. */
 export type PlaybookWriteInput = {
   name: string;
   body: string;
@@ -18,7 +17,6 @@ export type PlaybookWriteInput = {
 
 const PLAYBOOK_WHEN_MAX = 300;
 
-/** Result union for create/update/delete — callers map each `error` to the appropriate HTTP status. */
 export type PlaybookWriteResult =
   | { ok: true; playbook: Playbook }
   | { ok: false; error: "name-exists" | "footgun" | "not-found" };
@@ -56,18 +54,14 @@ const REVIEW_CASES: readonly string[] = ["colleague", "own", "both"];
 
 const INVALID_REVIEW = "invalid review value, use colleague, own or both";
 
-/** True when the playbook declares a `review` value outside colleague, own and both. */
 function badReview(p: ParsedPlaybook): boolean {
   return p.review !== undefined && !REVIEW_CASES.includes(p.review);
 }
 
 /**
- * Parse the front matter of a playbook file, or null when the fences are absent or `name` is empty.
+ * Parse the front matter of a playbook file.
  *
- * @remarks Only `name`, `when`, `tags` and `review` are read, and a `when` that is empty or longer than
- * {@link PLAYBOOK_WHEN_MAX} is dropped without failing the parse. `tags` is a comma separated list
- * (a surrounding `[ ]` and quotes around each tag are stripped), lower cased and deduplicated, and
- * is set only when it holds at least one tag.
+ * @remarks A `when` that is empty or longer than {@link PLAYBOOK_WHEN_MAX} is dropped without failing the parse.
  */
 function parseFrontMatter(raw: string): ParsedPlaybook | null {
   if (!raw.startsWith("---\n")) return null;
@@ -126,10 +120,9 @@ function carriesMarker(p: Playbook): boolean {
 }
 
 /**
- * Derive an on-disk-safe slug from a display name: lowercase, collapse every run of
- * non-`[a-z0-9]` characters to a single hyphen, trim leading/trailing hyphens. The result always
- * matches `^[a-z0-9][a-z0-9-]*$` by construction — this is the path-traversal defense, since a raw
- * client name string is NEVER passed to `path.join`. A caller's `fallback` must itself be a slug.
+ * Derive an on-disk-safe slug from a display name.
+ *
+ * @remarks A raw client name string is NEVER passed to `path.join`. A caller's `fallback` must itself be a slug.
  */
 export function slugify(name: string, fallback = "playbook"): string {
   const slug = name
@@ -140,12 +133,9 @@ export function slugify(name: string, fallback = "playbook"): string {
 }
 
 /**
- * Read every `*.md` playbook fresh from disk on each call (no cache — a user edit lands immediately),
- * returning them alphabetically sorted, flat (no stage scoping). A missing directory yields `[]`,
- * never a throw, so a first-run/absent state renders an empty picker instead of a 500. Any file that
- * fails to parse OR whose body carries the DISPATCH_STATUS marker (see {@link hasDispatchMarker}) is
- * skipped with a content-free warning: a playbook must never smuggle the status-protocol contract
- * into a kickoff.
+ * Read every `*.md` playbook fresh from disk.
+ *
+ * @remarks A missing directory yields `[]`, never a throw. A playbook must never smuggle the status-protocol contract into a kickoff.
  */
 export async function loadPlaybooks(): Promise<ParsedPlaybook[]> {
   let entries: Dirent[];
@@ -188,24 +178,11 @@ export async function loadPlaybooks(): Promise<ParsedPlaybook[]> {
   return playbooks;
 }
 
-/** True when a loadable playbook has this name. */
 export async function playbookExists(name: string): Promise<boolean> {
   return (await loadPlaybooks()).some((p) => p.name === name);
 }
 
-/**
- * Read every `*.md` playbook fresh from disk, returning valid entries alongside malformed ones
- * — a sibling of {@link loadPlaybooks} that never silently skips, for the picker's greyed-out-row
- * contract (KICK-04). `loadPlaybooks` itself is untouched: start-route validation, start-session,
- * and the Settings list keep its clean `Playbook[]` contract.
- *
- * @remarks Reason strings are a fixed four-phrase vocabulary — "unreadable file", "missing
- * front-matter", "empty body", "contains a reserved marker" — never raw fs/parser text or
- * absolute paths (mirrors the route layer's generic-500 discipline; an fs error can embed a path,
- * a parser error can embed file content). The display name falls back to the filename stem when
- * front-matter didn't parse; once `name` is known, later checks (empty body, reserved marker) use
- * the parsed name instead of the stem.
- */
+/** Read every `*.md` playbook fresh from disk. See docs/adr/playbook-selection.md. */
 export async function loadPlaybooksForPicker(
   review?: Exclude<ReviewPlaybookCase, "both">,
 ): Promise<{
@@ -354,12 +331,7 @@ async function upgradeRetiredSeed(seed: {
 
 const SEED_STATE_PATH = path.join(PLAYBOOKS_DIR, ".seeded.json");
 
-/**
- * Delete the file of a seed that Dispatch no longer ships when its hash matches a seeded version.
- *
- * @remarks A match proves the user never edited it, so it would only show as a stray user playbook.
- * An edited file stays.
- */
+/** Delete the file of a seed that Dispatch no longer ships. See docs/adr/playbook-seeds.md. */
 async function removeRetiredSeed(slug: string): Promise<void> {
   const file = path.join(PLAYBOOKS_DIR, `${slug}.md`);
   let raw: string;
@@ -379,12 +351,7 @@ async function removeRetiredSeed(slug: string): Promise<void> {
   }
 }
 
-/**
- * Read the seeded-once tombstone record (a JSON string array of slugs) written by
- * {@link seedPlaybooks}. A missing or corrupt file degrades to "nothing seeded yet" — the seeder
- * then falls back to its per-file existence check, so the worst case is one extra seeding pass,
- * never a throw at boot.
- */
+/** Read the seeded-once tombstone record. See docs/adr/playbook-seeds.md. */
 async function readSeededSlugs(): Promise<Set<string>> {
   try {
     const parsed: unknown = JSON.parse(
@@ -399,19 +366,7 @@ async function readSeededSlugs(): Promise<Set<string>> {
   return new Set();
 }
 
-/**
- * Seed the built-in playbooks per-slug, at most once per machine: a slug is written only when
- * it is absent from BOTH the `.seeded.json` tombstone record and the directory itself, then recorded
- * in `.seeded.json` (atomic write, 0600) so later boots never write it again. The tombstone, not a
- * dir-level gate, is what lets a user's Settings ▸ Playbooks delete of a seed stay deleted across
- * restarts while a NEW seed shipped to an old install still lands exactly once. Files already on
- * disk before the tombstone existed are recorded without being touched; a user's own files
- * (including the retired code.md/plan.md) are never seeded, overwritten, or deleted here.
- *
- * @remarks A seed file whose SHA-256 is in the retired set of its slug is rewritten with the
- * current seed, because a match proves the user never edited it. Any other content stays untouched.
- * A slug that is no longer a seed leaves the record.
- */
+/** Seed the built-in playbooks per-slug. See docs/adr/playbook-seeds.md. */
 export async function seedPlaybooks(): Promise<void> {
   await fsp.mkdir(PLAYBOOKS_DIR, { recursive: true, mode: 0o700 });
 
@@ -463,12 +418,7 @@ async function slugExists(slug: string): Promise<boolean> {
   );
 }
 
-/**
- * Resolve a collision-free on-disk slug for `name`, re-checking the directory itself (not a cached
- * `loadPlaybooks()` scan) on every candidate — a malformed file `loadPlaybooks` silently skips must
- * still block the slot it occupies. `excludeSlug` lets an update keep its own current filename
- * without tripping over itself as a "collision".
- */
+/** Resolve a collision-free on-disk slug. See docs/adr/playbook-writes.md. */
 async function uniqueSlug(name: string, excludeSlug?: string): Promise<string> {
   const base = slugify(name);
   let candidate = base;
@@ -481,11 +431,9 @@ async function uniqueSlug(name: string, excludeSlug?: string): Promise<string> {
 }
 
 /**
- * Create a new playbook file. Name collisions are checked case-insensitively (this machine's
- * default filesystem, APFS, is case-insensitive, so two case-variant names would otherwise
- * silently collide on write) BEFORE the footgun check, so a rejected duplicate never even reaches
- * the DISPATCH_STATUS scan. The directory is (re-)created here since a user could delete it
- * between boot and this call.
+ * Create a new playbook file.
+ *
+ * @remarks The directory is (re-)created here since a user could delete it between boot and this call.
  */
 export async function createPlaybook(
   input: PlaybookWriteInput,
@@ -512,16 +460,7 @@ export async function createPlaybook(
   };
 }
 
-/**
- * Rename/edit a playbook in place. Writes the fully-assembled NEW content to the NEW slug's path
- * FIRST (atomically), and only deletes the OLD path once that succeeds — never `fs.rename`. Since
- * front-matter is regenerated from form fields on every save (not preserved raw), a crash between
- * a rename and a content rewrite would otherwise leave a file at the new path with stale content;
- * write-then-delete makes the old file the only thing ever missing, never wrong. The old-path
- * unlink tolerates ENOENT (mirrors {@link deletePlaybook}) since a concurrent delete or a retried
- * rename can leave the old file already gone — the desired end state (new present, old gone) still
- * holds, so that case must not surface as a write failure.
- */
+/** Rename/edit a playbook in place. See docs/adr/playbook-writes.md. */
 export async function updatePlaybook(
   slug: string,
   input: PlaybookWriteInput,
@@ -571,7 +510,6 @@ export async function updatePlaybook(
   };
 }
 
-/** Delete a playbook by slug. A missing file maps to `not-found`; every other failure propagates. */
 export async function deletePlaybook(
   slug: string,
 ): Promise<{ ok: true } | { ok: false; error: "not-found" }> {

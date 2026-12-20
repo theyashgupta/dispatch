@@ -10,7 +10,6 @@ import {
   readAccountCopyChoice,
 } from "./claude-account-dialog.js";
 
-/** Move the pointer of the real dialog capture to the row that starts with `row`. */
 function pointerOn(row: string): string {
   return DIALOG.replace("  ❯ Exit Claude Code", "    Exit Claude Code").replace(
     `    ${row}`,

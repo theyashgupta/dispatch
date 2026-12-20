@@ -73,12 +73,7 @@ interface Tracked {
 const tracked = new Map<string, Tracked>();
 let seqCounter = 0;
 
-/**
- * Draw the next facts counter value.
- *
- * @remarks One counter serves all sessions, so an entry that is forgotten and created again never
- * reuses a value that an earlier reading holds.
- */
+/** Draw the next facts counter value. See docs/adr/watchdog-evidence.md. */
 const nextSeq = (): number => ++seqCounter;
 let parts: CardStatusParts | null = null;
 let queue: Promise<unknown> = Promise.resolve();
@@ -113,24 +108,14 @@ function cancelCheck(session: Tracked): void {
   session.check = null;
 }
 
-/**
- * Run one report after all earlier reports have written their column.
- *
- * @remarks A decision reads the live column, so a prompt that reads it before the write of the turn
- * end before it would see no change to make, and leave a working card in Needs Input.
- */
+/** Run one report after all earlier reports have written their column. See docs/adr/card-status-reports.md. */
 function inOrder<T>(report: () => Promise<T>): Promise<T> {
   const next = queue.then(report);
   queue = next.catch(() => undefined);
   return next;
 }
 
-/**
- * Decide the column from the facts and write it; true when a move was sent and not refused.
- *
- * @remarks A permission dialog that another writer holds keeps the card in Needs Input, so no
- * report moves it to work while that dialog waits.
- */
+/** Decide the column from the facts and write it. See docs/adr/card-status-reports.md. */
 async function move(
   ref: SessionRef,
   session: Tracked,
@@ -183,7 +168,6 @@ const stamped = (source: string): { key: string } => ({
   key: `${source}:${new Date().toISOString()}`,
 });
 
-/** Build the stored pending work of a session from its lists, or undefined when no task runs. */
 function pendingWorkOf(
   tasks: readonly PendingEntry[],
   wakes: readonly PendingEntry[],
@@ -198,11 +182,7 @@ function pendingWorkOf(
   };
 }
 
-/**
- * Record that a turn runs again, which ends each dialog, each status word and the pending work before it.
- *
- * @remarks The facts change before the first await, so no other report sees the old turn.
- */
+/** Record that a turn runs again. See docs/adr/card-status-reports.md. */
 async function turnRuns(
   ref: SessionRef,
   session: Tracked,
@@ -221,12 +201,10 @@ async function turnRuns(
   await recordPendingWork(ref, undefined);
 }
 
-/** Read the counter that tells a verdict that the facts of a session changed since the reading. */
 export function factsSeq(ref: SessionRef): number {
   return tracked.get(keyOf(ref))?.seq ?? 0;
 }
 
-/** Read what the hook events of a session say, for a verdict that has no better proof. */
 export function hookViewOf(ref: SessionRef): WatchReading["hook"] {
   const session = tracked.get(keyOf(ref));
   return {
@@ -236,16 +214,11 @@ export function hookViewOf(ref: SessionRef): WatchReading["hook"] {
   };
 }
 
-/** Whether the work that Dispatch plans for a session counts as work now. */
 export function dispatchWorksOf(ref: SessionRef): boolean {
   return parts?.dispatchWorks(ref.cardId, ref.sessionId) === true;
 }
 
-/**
- * Cancel the idle check of a session as soon as the main session shows life.
- *
- * @remarks Synchronous, so a hook event cancels the check before its own first store write.
- */
+/** Cancel the idle check of a session. See docs/adr/card-status-reports.md. */
 export function sessionActive(cardId: string, sessionId: string): void {
   const session = tracked.get(keyOf({ cardId, sessionId }));
   if (session === undefined) return;
@@ -253,12 +226,7 @@ export function sessionActive(cardId: string, sessionId: string): void {
   session.seq = nextSeq();
 }
 
-/**
- * Report a submitted prompt, which starts a turn.
- *
- * @remarks A prompt that the user queued while a dialog waits changes nothing, because the agent
- * stays blocked until the dialog tool ends.
- */
+/** Report a submitted prompt. See docs/adr/card-status-reports.md. */
 export function turnStarted(
   ref: SessionRef,
   prompt: string | undefined,
@@ -290,14 +258,7 @@ function heldByPauseTool(ref: SessionRef): boolean {
   );
 }
 
-/**
- * Report a finished tool of the main session.
- *
- * @remarks It moves the card only as proof that a dialog closed or that a turn runs after a seen
- * turn end, so a card that the user moved in the middle of a turn stays where it is. The end of a pause
- * tool clears the notice after the move, so the next dialog notifies again and no snapshot shows a
- * waiting card with a fresh notice.
- */
+/** Report a finished tool of the main session. See docs/adr/card-status-reports.md. */
 export function toolFinished(
   ref: SessionRef,
   tool: { pause: boolean; failed: boolean },
@@ -322,8 +283,7 @@ export function toolFinished(
 /**
  * Report a pause tool that opened a dialog.
  *
- * @remarks `discriminator` goes into the marker key only, so a second dialog of the same tool is a new
- * marker and the card shows a clean reason.
+ * @remarks `discriminator` goes into the marker key only, so a second dialog of the same tool is a new marker and the card shows a clean reason.
  */
 export function dialogOpened(
   ref: SessionRef,
@@ -360,7 +320,6 @@ export function accountChangeRetried(
   });
 }
 
-/** Report a stop of the supervisor that waits for a person. */
 export function supervisorStopped(
   ref: SessionRef,
   evidence: string,
@@ -373,12 +332,7 @@ export function supervisorStopped(
   });
 }
 
-/**
- * Report the end of a main session turn, and return the status word that its text holds.
- *
- * @remarks A word applies at once, also over pending work. With no word, two empty lists start the
- * idle check, and a missing list keeps the column. A supervisor stop outlives a turn end with no word.
- */
+/** Report the end of a main session turn. See docs/adr/card-status-reports.md. */
 export function turnEnded(
   ref: SessionRef,
   end: TurnEnd,
@@ -435,7 +389,6 @@ export interface SubagentEnd {
   wakes: readonly PendingEntry[] | undefined;
 }
 
-/** Collect the ids of a payload list, and skip an entry that is not an object. */
 function idsOf(list: readonly unknown[]): Set<unknown> {
   return new Set(
     list.flatMap((entry) =>
@@ -447,11 +400,9 @@ function idsOf(list: readonly unknown[]): Set<unknown> {
 }
 
 /**
- * Drop the pending work that a background subagent held when it stops, after a main turn ended.
+ * Drop the pending work that a background subagent held when it stops.
  *
- * @remarks The list only shrinks: a second payload that still lists an agent that already ended
- * must not bring it back. An entry with no id stays, because no payload can name it as ended. It
- * never moves the card and never touches the idle check, so the watchdog decides the column.
+ * @remarks A second payload that still lists an agent that already ended must not bring it back. An entry with no id stays, because no payload can name it as ended.
  */
 export function subagentEnded(
   ref: SessionRef,
@@ -498,8 +449,7 @@ export function subagentEnded(
 /**
  * Arm one idle check of a session whose turn ended with no word and no pending work.
  *
- * @remarks `mayHold` is false for the second look, when planned work of Dispatch no longer counts, so
- * a duty that never comes cannot hold the card.
+ * @remarks `mayHold` is false for the second look, when planned work of Dispatch no longer counts, so a duty that never comes cannot hold the card.
  */
 function armCheck(
   ref: SessionRef,
@@ -550,21 +500,13 @@ function armCheck(
 /**
  * Count the agents that stored pending work holds.
  *
- * @remarks Data stored before the count existed has no `agents`, and it counts as none, so its entry
- * comes back as a shell.
+ * @remarks Data stored before the count existed has no `agents`, and it counts as none, so its entry comes back as a shell.
  */
 function restoredAgents(work: NonNullable<Session["pendingWork"]>): number {
   return (work as { agents?: number }).agents ?? 0;
 }
 
-/**
- * Apply a verdict of the watchdog, and return true when the card moved.
- *
- * @remarks The verdict is dropped when the facts changed since the reading, when the owner's idle
- * check runs, when a dialog waits or when the session is not the active one of its card. A listed
- * idle drops the pending shells from the facts the decision reads, because the list reads busy while
- * a shell runs.
- */
+/** Apply a verdict of the watchdog. See docs/adr/watchdog-evidence.md. */
 export function sessionObserved(
   ref: SessionRef,
   verdict: Verdict,
@@ -715,7 +657,6 @@ export function sessionObserved(
   });
 }
 
-/** Report a status line that the pane watcher read. */
 export function paneMarkerSeen(
   ref: SessionRef,
   seen: {
@@ -746,12 +687,10 @@ export function paneMarkerSeen(
   });
 }
 
-/** Report that the consumed status line left the pane. */
 export function paneMarkerGone(ref: SessionRef): Promise<void> {
   return inOrder(() => forgetMarker(ref.cardId, ref.sessionId));
 }
 
-/** Report new agent output on the pane of a waiting card; false when the card did not move. */
 export function paneOutputSeen(ref: SessionRef): Promise<boolean> {
   return inOrder(async () => {
     const session = trackedOf(ref);
@@ -761,7 +700,6 @@ export function paneOutputSeen(ref: SessionRef): Promise<boolean> {
   });
 }
 
-/** Drop the facts of a session when its hook token is released. */
 export function forgetCardStatus(
   cardId: string,
   sessionId: string | undefined,
@@ -834,8 +772,7 @@ function agentWorks(card: Card): boolean {
 /**
  * Resolve a turn end against the other live sessions on the card.
  *
- * @remarks Work in another session defers completion. Once work stops, a waiting
- * sibling supplies the reason. Stored markers can outlive the request they describe.
+ * @remarks Work in another session defers completion. Once work stops, a waiting sibling supplies the reason. Stored markers can outlive the request they describe.
  */
 function withSiblings(
   card: Card,
@@ -876,12 +813,7 @@ function withSiblings(
   return waiting ?? decision;
 }
 
-/**
- * Request a manual column change.
- *
- * @remarks Check work inside the queued mutation so a turn that just ended cannot authorize
- * a drag.
- */
+/** Request a manual column change. See docs/adr/card-status-writes.md. */
 export function requestManualMove(cardId: string, column: Column) {
   return inOrder(() =>
     writeManualMove(cardId, column, (card) => {
@@ -900,11 +832,7 @@ export function requestManualMove(cardId: string, column: Column) {
   );
 }
 
-/**
- * Move an idle In Progress card to Needs Input.
- *
- * @remarks A start can acquire the card while the move waits for the store writer.
- */
+/** Move an idle In Progress card to Needs Input. See docs/adr/card-status-writes.md. */
 export function settleCard(
   cardId: string,
   reason: string,
@@ -932,12 +860,7 @@ export function settleCard(
   });
 }
 
-/**
- * Reset a card and forget its session facts.
- *
- * @remarks Reset removes the session records, so retain their identities until the write
- * succeeds.
- */
+/** Reset a card and forget its session facts. See docs/adr/card-status-writes.md. */
 export function resetCardStatus(cardId: string): Promise<void> {
   return inOrder(async () => {
     const ids = findCard(cardId)?.sessions?.map((session) => session.id) ?? [];
@@ -946,12 +869,7 @@ export function resetCardStatus(cardId: string): Promise<void> {
   });
 }
 
-/**
- * Clear the work of an ended process.
- *
- * @remarks A replacement can reuse the session id. Discard work from its predecessor before
- * it starts.
- */
+/** Clear the work of an ended process. See docs/adr/card-status-writes.md. */
 export function forgetEndedProcess(
   cardId: string,
   sessionId: string,

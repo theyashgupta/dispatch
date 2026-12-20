@@ -16,7 +16,6 @@ export async function captureForInput(
   return permissionDialog(pane) ? { reason: "permission dialog" } : { pane };
 }
 
-/** The line `sendConfirmed` types for a text: control characters become a space, then trimmed. */
 export function typedLine(text: string): string {
   return text.replace(CONTROL, " ").trim();
 }

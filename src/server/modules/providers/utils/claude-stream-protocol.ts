@@ -104,8 +104,7 @@ const str = (value: unknown): string =>
 /**
  * The `usage` frame of a model message, or `other` when the value carries no valid token count.
  *
- * @remarks A count that is not a finite number of at least zero is left out, so a bad field never
- * prices a message above or below its other counts.
+ * @remarks A count that is not a finite number of at least zero is left out, so a bad field never prices a message above or below its other counts.
  */
 function usageFrame(
   from: "start" | "delta" | "message",
@@ -125,10 +124,7 @@ function usageFrame(
     : { kind: "usage", from, messageId, model, usage: counts };
 }
 
-/**
- * The usage of a partial message: `message_start` carries the message id and model, and the
- * `message_delta` at the end of the message carries the cumulative counts without an id.
- */
+/** The usage of a partial message: `message_start` carries the message id and model, and the `message_delta` at the end of the message carries the cumulative counts without an id. */
 function partialUsage(event: unknown): StreamFrame {
   if (!isObject(event)) return { kind: "other" };
   if (event.type === "message_start" && isObject(event.message)) {
@@ -144,12 +140,10 @@ function partialUsage(event: unknown): StreamFrame {
     : { kind: "other" };
 }
 
-/** Cut a text at `max` characters and mark the cut. */
 function cap(text: string, max: number): string {
   return text.length > max ? text.slice(0, max) + TRUNCATED : text;
 }
 
-/** The first line of a text, trimmed and cut at the summary length. */
 function oneLine(text: string): string {
   const line = text.trim().split("\n", 1)[0]?.trim() ?? "";
   return line.length > SUMMARY_MAX
@@ -158,12 +152,9 @@ function oneLine(text: string): string {
 }
 
 /**
- * Parse one stdout line of the stream-json output; null when it is not a JSON object.
+ * Parse one stdout line of the stream-json output.
  *
- * @remarks Frames that carry no state (hooks, status, user messages, and partials or assistant
- * messages without usage) map to `other`, so a new CLI frame type can never break the reader. A
- * control response becomes a `control_result` only for an id in `known`.
- * @param known - The ids of Dispatch control requests that wait for an answer.
+ * @remarks A control response becomes a `control_result` only for an id in `known`.
  */
 export function parseStreamLine(
   line: string,
@@ -259,10 +250,9 @@ export function parseStreamLine(
 }
 
 /**
- * The model options of an `initialize` response, as the composer offers them.
+ * The model options of an `initialize` response.
  *
- * @remarks The `default` alias names a model that another entry lists again, so it is dropped, and
- * the resolved id is the value because Settings and `--model` use full ids.
+ * @remarks The `default` alias names a model that another entry lists again, so it is dropped.
  */
 function modelOptions(raw: unknown[]): SessionModelOption[] {
   const out: SessionModelOption[] = [];
@@ -286,7 +276,6 @@ function modelOptions(raw: unknown[]): SessionModelOption[] {
   return out;
 }
 
-/** One stdin line: a control request of the given subtype (`initialize`, `interrupt`). */
 export function controlRequestLine(
   requestId: string,
   subtype: "initialize" | "interrupt",
@@ -300,12 +289,10 @@ export function controlRequestLine(
   );
 }
 
-/** One stdin line: an interrupt control request. */
 export function interruptLine(requestId: string): string {
   return controlRequestLine(requestId, "interrupt");
 }
 
-/** One stdin line: a `set_model` control request. */
 export function setModelLine(requestId: string, model: string): string {
   return (
     JSON.stringify({
@@ -316,7 +303,6 @@ export function setModelLine(requestId: string, model: string): string {
   );
 }
 
-/** One stdin line: a user message, as plain text or as text and image blocks. */
 export function userMessageLine(content: UserContent): string {
   return (
     JSON.stringify({
@@ -328,7 +314,6 @@ export function userMessageLine(content: UserContent): string {
   );
 }
 
-/** One stdin line: an error answer to a control request this server does not handle. */
 export function controlErrorLine(requestId: string, error: string): string {
   return (
     JSON.stringify({
@@ -338,7 +323,6 @@ export function controlErrorLine(requestId: string, error: string): string {
   );
 }
 
-/** One stdin line: a success answer to a control request. */
 function controlResponseLine(requestId: string, response: Json): string {
   return (
     JSON.stringify({
@@ -351,8 +335,7 @@ function controlResponseLine(requestId: string, response: Json): string {
 /**
  * The permission updates "Allow for this session" may send: allow rules only, scoped to the session.
  *
- * @remarks A probe showed a forwarded `setMode acceptEdits` suggestion flipped the whole session to
- * auto-accept, so every other suggestion type is dropped.
+ * @remarks A probe showed a forwarded `setMode acceptEdits` suggestion flipped the whole session to auto-accept, so every other suggestion type is dropped.
  */
 export function sessionRules(suggestions: unknown[]): Json[] {
   return suggestions
@@ -363,7 +346,6 @@ export function sessionRules(suggestions: unknown[]): Json[] {
     .map((s) => ({ ...s, destination: "session" }));
 }
 
-/** The rules "Allow for this session" grants, as `Tool(content)` text the user reads before choosing it. */
 function ruleText(rules: Json[]): string {
   return rules
     .flatMap((s): unknown[] => (Array.isArray(s.rules) ? s.rules : []))
@@ -376,7 +358,6 @@ function ruleText(rules: Json[]): string {
     .join(", ");
 }
 
-/** The request kind the browser renders for a tool. */
 function kindOf(toolName: string): StreamRequestKind {
   if (toolName === "AskUserQuestion") return "question";
   if (toolName === "ExitPlanMode") return "plan";
@@ -384,10 +365,9 @@ function kindOf(toolName: string): StreamRequestKind {
 }
 
 /**
- * The questions of an AskUserQuestion input, with each text cut at the field cap.
+ * The questions of an AskUserQuestion input.
  *
- * @remarks `header` and `descriptions` are set only when the input has them, so a request without
- * them keeps the plain shape.
+ * @remarks `header` and `descriptions` are set only when the input has them, so a request without them keeps the plain shape.
  */
 function questionsOf(input: Json): QuestionItem[] {
   return (Array.isArray(input.questions) ? input.questions : [])
@@ -417,7 +397,6 @@ function questionsOf(input: Json): QuestionItem[] {
     });
 }
 
-/** A one-line summary of a tool request. */
 function summaryOf(
   kind: StreamRequestKind,
   toolName: string,
@@ -438,7 +417,6 @@ function summaryOf(
   return oneLine(lines.length > 1 ? lines[0].trimEnd() + "…" : summary);
 }
 
-/** Build the server-side record of a `can_use_tool` request, with the capped view the browser gets. */
 export function toPendingRequest(
   frame: Extract<StreamFrame, { kind: "request" }>,
   at: string,
@@ -496,10 +474,9 @@ export type AnswerDecision =
   | { behavior: "deny"; message: string };
 
 /**
- * Decide a pending request from its stored input; null when the choice does not fit the request.
+ * Decide a pending request from its stored input.
  *
- * @remarks The tool input always comes from the stored request, never from the browser. Answers keep
- * only keys that match a stored question text.
+ * @remarks The tool input always comes from the stored request, never from the browser. Answers keep only keys that match a stored question text.
  */
 export function answerDecision(
   pending: PendingRequest,
@@ -543,7 +520,6 @@ export function answerDecision(
   }
 }
 
-/** Build the stdin answer to a pending request; null when the choice does not fit the request. */
 export function answerLine(
   pending: PendingRequest,
   answer: StreamAnswer,
@@ -554,7 +530,6 @@ export function answerLine(
     : controlResponseLine(pending.view.id, decision);
 }
 
-/** The session state an open request puts the session in. */
 export function requestState(kind: StreamRequestKind): SupervisorState {
   return kind === "permission" ? "permission_prompt" : "needs_input";
 }
@@ -562,8 +537,7 @@ export function requestState(kind: StreamRequestKind): SupervisorState {
 /**
  * The session state a `result` frame ends the turn in.
  *
- * @remarks A rate-limited result has not been probed, so the limit comes from a `rejected`
- * `rate_limit_event` seen in the same turn, not from the result text.
+ * @remarks The limit comes from a `rejected` `rate_limit_event` seen in the same turn, not from the result text.
  */
 export function resultState(
   result: Extract<StreamFrame, { kind: "result" }>,
@@ -576,8 +550,7 @@ export function resultState(
 /**
  * The cost of the turn a `result` ends, from the cumulative `total_cost_usd`.
  *
- * @remarks A total below the last one comes from a process that did not carry the conversation's
- * cost over, such as a resume on another account, so it counts whole.
+ * @remarks A total below the last one comes from a process that did not carry the conversation's cost over, such as a resume on another account, so it counts whole.
  */
 export function turnCost(lastTotal: number, total: number): number {
   return total >= lastTotal ? total - lastTotal : total;

@@ -80,12 +80,7 @@ function runs(): number {
     : 0;
 }
 
-/**
- * The stub's pid, or 0 while its pid file is missing or not yet written.
- *
- * @remarks The stub writes the file with a shell redirect, so it can exist empty for a moment;
- * `Number("")` is 0, and `process.kill(0, 0)` probes the whole process group and always succeeds.
- */
+/** The stub writes the file with a shell redirect, so it can exist empty for a moment. */
 function stubPid(): number {
   try {
     return Number(fs.readFileSync(path.join(stubDir, "claude.pid"), "utf8"));

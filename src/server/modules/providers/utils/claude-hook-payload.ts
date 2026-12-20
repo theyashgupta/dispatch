@@ -12,7 +12,7 @@ const pendingField = z
   .catch(undefined);
 
 /**
- * One pending work list of a turn end. Entries over the cap are cut and a malformed list reads as missing.
+ * One pending work list of a turn end.
  *
  * @remarks The command and the prompt of an entry stay out, because they can hold a secret.
  */
@@ -36,7 +36,7 @@ const pendingList = z
   .catch(undefined);
 
 /**
- * The payload fields the hook handler reads; any other body reads as none, so it never fails.
+ * The payload fields the hook handler reads.
  *
  * @remarks Only the lead of a prompt passes, enough to tell a task notification from a user reply.
  */
@@ -65,16 +65,15 @@ const hookBodySchema = z.preprocess(
   }),
 );
 
-/**
- * Warn-once latch for a Stop payload whose last_assistant_message is missing or non-string —
- * the payload-shape regression guard: a CLI upgrade that drops the field degrades to the pane
- * watcher with one content-free log line, never a crash or per-turn log spam.
- */
 let warnedStopShape = false;
 
 export type ClaudeHookBody = z.infer<typeof hookBodySchema>;
 
-/** Parse before checking the Stop shape so malformed inputs still degrade safely. */
+/**
+ * Parse before checking the Stop shape so malformed inputs still degrade safely.
+ *
+ * @remarks A CLI upgrade that drops the field degrades to the pane watcher with one content-free log line.
+ */
 export function ingestClaudeHook(raw: unknown): ClaudeHookBody {
   const body = parseOrThrow(hookBodySchema, raw);
   if (

@@ -110,10 +110,7 @@ export interface ProviderAdapter {
     runtime?: Runtime,
   ): Promise<CommandItem[]>;
 
-  /** Resolve the executable so launch can use the installed CLI. */
   detect(): Promise<string>;
-  /** Identify the login that owns a configuration directory. */
   account(configDir?: string): Promise<ProviderAccount>;
-  /** Supply the choices shown by the model picker. */
   models(): SessionModelOption[];
 }

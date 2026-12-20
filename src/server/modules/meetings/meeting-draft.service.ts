@@ -17,9 +17,7 @@ export interface MeetingDraftInput {
 /**
  * Draft the user's action items from pasted meeting notes through one headless `claude -p` run.
  *
- * @remarks The prompt goes on stdin, never argv, because up to 100000 characters of notes would
- * otherwise be visible in the process list. A paste is one meeting, so any meeting, date or link
- * line the model echoes is dropped and each key appears once.
+ * @remarks The prompt goes on stdin, never argv, because up to 100000 characters of notes would otherwise be visible in the process list. A paste is one meeting, so any meeting, date or link line the model echoes is dropped and each key appears once.
  */
 export async function generateMeetingDrafts(
   input: MeetingDraftInput,

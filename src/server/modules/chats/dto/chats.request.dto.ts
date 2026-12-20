@@ -25,7 +25,6 @@ const FOLDER_MAX = 4096;
 const ATTACHMENT_NAME_MAX = 255;
 const TITLE_INPUT_MAX = 1_000;
 
-/** An account id: `default` or a registry id. The service refuses an id that Dispatch does not know. */
 const accountIdSchema = z.union(
   [
     z.literal(DEFAULT_CLAUDE_ACCOUNT_ID, "invalid-account"),
@@ -39,7 +38,6 @@ export const chatAccountSchema = z.strictObject(
   { error: "invalid-account" },
 );
 
-/** The `:id` param of a chat route: a UUID. */
 export const chatParamsSchema = z.object(
   { id: z.uuid("unknown-chat") },
   "unknown-chat",
@@ -144,7 +142,6 @@ export type MakeTicketInput = z.infer<typeof makeTicketSchema>;
 
 const CHAT_SETTINGS_CODE = "invalid-chat-settings";
 
-/** A whole number in a range, refused with the chat settings code. */
 function wholeInRange(range: { min: number; max: number }) {
   return z
     .number(CHAT_SETTINGS_CODE)

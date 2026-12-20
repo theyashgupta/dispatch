@@ -102,7 +102,6 @@ Object.assign(svc.chatStreamTools, {
 });
 const realStop = stream.stopStream;
 
-/** Set the config the chat launch reads: the Claude args and the two chat settings. */
 function configure(over: { cap?: number; claudeArgs?: string } = {}): void {
   setOrchestrationConfig({
     linearApiKey: "",
@@ -118,7 +117,6 @@ const stopChats = await svc.startChats();
 const made: string[] = [];
 let seq = 0;
 
-/** Write the scenario the next fake claude process reads. */
 function scenario(turns: unknown[][], extra: object = {}): void {
   fs.writeFileSync(
     scenarioFile,
@@ -126,7 +124,6 @@ function scenario(turns: unknown[][], extra: object = {}): void {
   );
 }
 
-/** The claude argv of each process started since the log was cleared. */
 function launches(): string[][] {
   if (!fs.existsSync(logFile)) return [];
   return fs
@@ -136,7 +133,6 @@ function launches(): string[][] {
     .map((l) => (JSON.parse(l) as { argv: string[] }).argv);
 }
 
-/** Keep a new chat record in its own folder. */
 async function newChat(over: Partial<ChatRow> = {}): Promise<string> {
   const id = `1b4e28ba-2fa1-4d2b-8f5c-${String(++seq).padStart(12, "0")}`;
   const folder = fs.realpathSync(fs.mkdtempSync(path.join(env.root, "chat-")));
@@ -158,7 +154,6 @@ async function newChat(over: Partial<ChatRow> = {}): Promise<string> {
   return id;
 }
 
-/** Wait until the chat has a process and no running turn. */
 function idleAlive(id: string): Promise<void> {
   return waitFor(
     () => {
@@ -172,7 +167,6 @@ function idleAlive(id: string): Promise<void> {
   );
 }
 
-/** Wait until the chat's turn runs or asks. */
 function running(id: string, requests = 0): Promise<void> {
   return waitFor(
     () => {
@@ -201,7 +195,6 @@ after(() => {
   env.cleanup();
 });
 
-/** Store a default board whose policy has the given swap ceiling. */
 function storeSwapCeiling(swapCeilingMb: number): void {
   storedBoard = {
     key: DEFAULT_BOARD_KEY,
@@ -463,7 +456,6 @@ test("low memory stops an idle chat first, then refuses with the reason when no 
   assert.equal(svc.chatStreamStatus(id).alive, false);
 });
 
-/** A promise and the call that resolves it. */
 function gate(): { wait: Promise<void>; open: () => void } {
   let open = (): void => {};
   const wait = new Promise<void>((resolve) => {
@@ -546,7 +538,6 @@ test("a delete that fails keeps the writes of the process made during the stop",
   }
 });
 
-/** Seed the conversation file of a chat in the projects folder of the account it launched on. */
 function seedTranscript(id: string): void {
   const chat = svc.chatRecord(id);
   const dir = projectsDirOf(
@@ -557,7 +548,6 @@ function seedTranscript(id: string): void {
   fs.writeFileSync(path.join(dir, `${SID}.jsonl`), "");
 }
 
-/** Wait until the chat has no process. */
 function stopped(id: string): Promise<void> {
   return waitFor(
     () => Promise.resolve(!svc.chatStreamStatus(id).alive),
@@ -889,7 +879,6 @@ test("a header switch to another account drops a queued pick, so a stale target 
   assert.equal(svc.chatRecord(id)?.pendingClaudeAccountId, undefined);
 });
 
-/** Wait until the stored state of a chat is `want`. */
 function chatState(id: string, want: string): Promise<void> {
   return waitFor(
     () => Promise.resolve(svc.chatRecord(id)?.state === want),
