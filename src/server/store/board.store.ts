@@ -2574,7 +2574,7 @@ class BoardStore extends EventEmitter {
    * Bring a lost or stopped stream session back as the card's live session.
    *
    * @remarks A stream session has no tmux name to attach, so {@link resumeSession} does not fit.
-   * The next message starts the process lazily with \-\-resume. No-op unless the session runs on
+   * The next message starts the process lazily with `--resume`. No-op unless the session runs on
    * the stream runtime.
    */
   reviveStreamSession(id: string, sessionId: string): Promise<boolean> {

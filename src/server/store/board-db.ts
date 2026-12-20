@@ -39,7 +39,7 @@ const MAX_PUSH_SUBSCRIPTIONS = 20;
  *
  * @remarks node:sqlite emits the warning once, deferred (nextTick), when this module's `import {
  * DatabaseSync }` first evaluates. Installing this filter synchronously in the module body
- * catches that deferred emission. Never use \-\-no-warnings (it hides all warnings for an
+ * catches that deferred emission. Never use `--no-warnings` (it hides all warnings for an
  * interactive tool).
  */
 function installSqliteWarningFilter(): void {
