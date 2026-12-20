@@ -66,7 +66,11 @@ function rollupOf(checks: GhCheckRun[]): "pass" | "fail" | "pending" | null {
   return "pass";
 }
 
-/** The PR(s) `gh pr list` reports for `branch` in `repoPath`. See docs/adr/pr-probes.md. */
+/**
+ * The PR(s) `gh pr list` reports for `branch` in `repoPath`. See docs/adr/pr-probes.md.
+ *
+ * @remarks T-98-01: pass a folder basename as `repo`, so no absolute path reaches the wire.
+ */
 export async function listPrsForBranch(
   repoPath: string,
   branch: string,

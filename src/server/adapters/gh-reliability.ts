@@ -59,7 +59,11 @@ interface GhRateLimitBody {
   };
 }
 
-/** Call `gh api rate_limit` once. See docs/adr/pr-probes.md. */
+/**
+ * Call `gh api rate_limit` once. See docs/adr/pr-probes.md.
+ *
+ * @remarks T-98-03: cap the pause by `MAX_PAUSE_MS`, whatever `reset` reports.
+ */
 async function tripBreakerIfRateLimited(): Promise<void> {
   if (Date.now() < pausedUntil) return;
   if (Date.now() < rateLimitRecheckAt) return;
@@ -161,7 +165,7 @@ export async function probePrsForBranch(
 /**
  * Evict every negative-cache entry not in `liveRepoPaths`.
  *
- * @remarks A deleted or renamed repo would otherwise leave a permanent entry behind, since
+ * @remarks T-98-04: prune each tick. A deleted or renamed repo would otherwise leave a permanent entry behind, since
  * nothing else in this module ever visits a path that stopped being probed.
  */
 export function pruneGhReliability(liveRepoPaths: Set<string>): void {

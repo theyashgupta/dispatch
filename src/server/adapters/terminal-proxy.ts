@@ -17,7 +17,11 @@ function rejectUpgrade(socket: Duplex, status: string): void {
 
 const PR_REVIEW_SESSION = /^dsp-pr-[a-z0-9-]+$/;
 
-/** Resolve a session id to its currently-live loopback ttyd port. See docs/adr/terminal-forwarding.md. */
+/**
+ * Resolve a session id to its currently-live loopback ttyd port. See docs/adr/terminal-forwarding.md.
+ *
+ * @remarks T-72-01: the id is only an equality key, never put in a shell command, path or regex.
+ */
 function resolveLiveTtydPort(id: string): number | null {
   if (id.trim().length === 0) return null;
   if (PR_REVIEW_SESSION.test(id)) return getLiveTtydPort(id);
@@ -60,7 +64,11 @@ export function httpForward(req: Request, res: Response, port: number): void {
   else upstream.end();
 }
 
-/** WS-upgrade forward. See docs/adr/terminal-forwarding.md. */
+/**
+ * WS-upgrade forward. See docs/adr/terminal-forwarding.md.
+ *
+ * @remarks T-72-03: write the raw headers and the buffered head bytes first, in that order.
+ */
 export function upgradeForward(
   req: IncomingMessage,
   clientSocket: Duplex,
