@@ -28,8 +28,9 @@ interface UpdateCache {
 }
 
 /**
- * Read the package version from the nearest ancestor package.json, mirroring cli.ts
- * `readVersion()`'s walk-up so this service resolves in both `dist/` and `src/`.
+ * Read the package version from the nearest ancestor package.json.
+ *
+ * @remarks This service resolves in both `dist/` and `src/`.
  */
 function readPackageVersion(): string {
   let dir = dirname(fileURLToPath(import.meta.url));
@@ -45,14 +46,7 @@ function readPackageVersion(): string {
   return "0.0.0";
 }
 
-/**
- * Detect whether this running copy of dispatch was installed globally, via npx, or from a local
- * checkout, from the module's OWN resolved path.
- * @remarks Uses `fileURLToPath(import.meta.url)`, never `process.argv[1]` — the latter reflects the
- * unresolved npm bin symlink, not the real on-disk location. Checks are substring (`.includes()`),
- * never a prefix check: an nvm global root (e.g. `~/.nvm/versions/node/vX/lib/node_modules`) is not
- * filesystem-root-anchored, so a prefix check would misclassify every nvm user as "local".
- */
+/** Detect whether this running copy of dispatch was installed globally, via npx, or from a local checkout. See docs/adr/install-location.md. */
 export function detectInstallMode(): "global" | "npx" | "local" {
   const entry = fileURLToPath(import.meta.url);
   if (entry.includes(`${sep}_npx${sep}`)) return "npx";
@@ -60,16 +54,7 @@ export function detectInstallMode(): "global" | "npx" | "local" {
   return "local";
 }
 
-/**
- * Whether this copy runs from a DURABLE global package root: npm/nvm/volta's `lib/node_modules`,
- * pnpm's global store or yarn's global folder.
- * @remarks The boot plist heal is the only consumer, and it must never point the LaunchAgent at a
- * directory the user can delete without uninstalling dispatch. A bare `node_modules/@theyashgupta/
- * dispatch/` test admitted a project-local devDependency and every `npx`/`dlx` temp copy, so only
- * roots a global prefix has are accepted and the prunable layouts are excluded by name.
- * {@link detectInstallMode}'s `"global"` stays npm-prefix shaped because the updater's `npm i -g`
- * is npm-specific.
- */
+/** Whether this copy runs from a DURABLE global package root. See docs/adr/install-location.md. */
 export function isPackagedInstall(): boolean {
   const entry = fileURLToPath(import.meta.url);
   if (
@@ -87,10 +72,6 @@ export function isPackagedInstall(): boolean {
   return globalRoots.some((root) => entry.includes(root));
 }
 
-/**
- * Fetch the registry's current `latest` version. Every failure — offline, timeout, non-2xx,
- * non-JSON — degrades identically to `null`; this function never throws.
- */
 async function fetchLatestVersion(): Promise<string | null> {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 4000);
@@ -127,7 +108,6 @@ async function releaseName(version: string): Promise<string | null> {
   }
 }
 
-/** Read the update-check cache. A corrupt or missing file is not an error — just re-check. */
 function readCache(): UpdateCache | null {
   try {
     const raw = readFileSync(UPDATE_CACHE_PATH, "utf8");
@@ -155,7 +135,9 @@ let cacheGeneration = 0;
 
 /**
  * Discard the old registry result after a confirmed install.
- * @remarks Checks already waiting on the registry or release notes must not recreate the old entry.
+ *
+ * @remarks Checks already waiting on the registry or release notes must not recreate the old
+ * entry.
  */
 export function clearUpdateCache(): void {
   cacheGeneration++;
@@ -185,8 +167,9 @@ function isCacheFresh(cache: UpdateCache, maxAgeMs: number): boolean {
 
 /**
  * Read the registry version and matching release details for the running build.
- * @remarks The banner and boot loop reuse a result for up to a day. A live request
- * bypasses the cache but can fall back to it if it remains fresh after a failed fetch.
+ *
+ * @remarks A live request bypasses the cache but can fall back to it if it remains fresh after
+ * a failed fetch.
  */
 export async function checkForUpdate(opts: {
   liveCheck: boolean;
@@ -235,14 +218,7 @@ export async function checkForUpdate(opts: {
   };
 }
 
-/**
- * Confirm the post-update version by asking npm directly (`npm root -g`), never by re-reading the
- * running process's own resolved path.
- * @remarks The running process's module graph is fixed at start — re-deriving a path from
- * `import.meta.url` after `npm i -g` mutates files on disk would still resolve relative to the OLD
- * install location. Asking npm for its CURRENT global root and reading that package.json directly
- * sidesteps the entire stale-resolution class of bug.
- */
+/** The running process's module graph is fixed at start. */
 async function confirmInstalledVersion(): Promise<string | null> {
   try {
     const { stdout } = await run("npm", ["root", "-g"]);
@@ -260,12 +236,10 @@ async function confirmInstalledVersion(): Promise<string | null> {
 let inFlight: Promise<UpdateRunResult> | null = null;
 
 /**
- * Run the global-mode update. The argv is a 100% constant literal — never built from any input,
- * never `sudo`, never a shell string. `interactive` callers (a real TTY) stream via `spawn`
- * `stdio:"inherit"`; non-interactive callers (the web route) capture via `shared/exec/exec.ts` `run()`.
- * @remarks Serializes on a module-level in-flight promise so two concurrent callers (a second
- * browser tab, a reload mid-update, a direct loopback `curl`) never launch parallel `npm i -g`
- * installs of the same package — the second caller just awaits the first's result.
+ * The argv is a 100% constant literal, never built from any input, never `sudo`, never a shell string.
+ *
+ * @remarks Serializes on a module-level in-flight promise so two concurrent callers never
+ * launch parallel `npm i -g` installs of the same package.
  */
 export function runUpdate(opts: {
   interactive: boolean;
@@ -277,7 +251,6 @@ export function runUpdate(opts: {
   return inFlight;
 }
 
-/** Perform the actual global-mode update; wrapped by {@link runUpdate}'s in-flight guard. */
 async function doRunUpdate(opts: {
   interactive: boolean;
 }): Promise<UpdateRunResult> {
@@ -307,12 +280,6 @@ async function doRunUpdate(opts: {
   return { ok: true, version };
 }
 
-/**
- * Start the 24h self-rescheduling update-check loop. Runs one non-live check immediately (reusing
- * the cache when fresh), logs a single line when an update is available, then re-arms in 24h
- * regardless of success or failure. Fire-and-forget and non-blocking — never delays boot, never
- * holds the process open (`.unref()`).
- */
 export function startUpdateCheckLoop(config: Config): void {
   void checkForUpdate({ liveCheck: false }).then((status) => {
     if (status.updateAvailable) {

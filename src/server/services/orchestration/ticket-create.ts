@@ -13,7 +13,7 @@ import { mapBoardUnavailable } from "./boards.js";
  * Create a local ticket on a board, with its pasted images.
  *
  * @remarks Images are staged before the card is minted, so a disk failure never leaves a card
- * whose links point at missing files. A refused mint discards the staged folder.
+ * whose links point at missing files.
  */
 export async function createTicket(
   board: BoardKey,

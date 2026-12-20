@@ -41,7 +41,6 @@ interface Frame {
   response?: { response?: Record<string, unknown> };
 }
 
-/** A card with one stream session and a fake whose turns come from `turns`. */
 async function streamCard(
   title: string,
   turns: unknown[][],
@@ -908,7 +907,6 @@ void test("a budget end drops the held messages for the spend cap, the text stay
 
 const { assertRule } = await import("../../test-support/in-progress-rule.js");
 
-/** Start the first turn of a stream card and check that the card is In progress with a live process. */
 async function startedInProgress(title: string, turns: unknown[][]) {
   const s = await streamCard(title, turns);
   await stream.startStream(s.cardId, s.sessionId, s.launch(), "start the work");
@@ -1178,11 +1176,9 @@ void test("a review result without a total saves the window and leaves the cap s
   assert.ok(Math.abs((saved?.runs[0].costUsd ?? 0) - 0.3) < 1e-9);
 });
 
-/** A conversation id that `n` makes unique among the tests of this file. */
 const conv = (n: number): string =>
   `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 
-/** A stream card whose fake writes its transcript files where the card reads them and answers "/clear". */
 async function clearCard(title: string, turns: unknown[][], n: number) {
   const projectsDir = projectsDirOf(CLAUDE_HOME_DIR, fs.realpathSync(env.root));
   const s = await streamCard(title, turns, false, 0, {

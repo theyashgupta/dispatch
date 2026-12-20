@@ -69,7 +69,6 @@ type LimitWaitReason =
 const accountOf = (session: Session): string =>
   canonicalAccountId(session.claudeAccountId);
 
-/** The five hour window reset of the session's account from the usage poll, if known. */
 function usageResetAt(session: Session): number | null {
   const usage = getUsage(accountOf(session));
   const reset = usage.windows.find((w) => w.kind === "session")?.resetsAt;
@@ -101,9 +100,7 @@ const escaped = new Set<string>();
 /**
  * The card and session a reset timer may still act on, or null.
  *
- * @remarks The timer fires hours after it was set, so it re-checks that the session is live, that
- * it still runs on the account it waited on when `accountId` is given, that its board still runs
- * the supervisor with the `wait` policy, and that no stop reason was set since.
+ * @remarks The timer fires hours after it was set, so it re-checks that the session is live.
  */
 function liveSession(cardId: string, sessionId: string, accountId?: string) {
   const card = store.getCard(cardId);
@@ -122,9 +119,9 @@ function liveSession(cardId: string, sessionId: string, accountId?: string) {
 /**
  * Schedule the one wait-policy action for after the limit resets.
  *
- * @remarks The reset time comes from the text, else the usage poll, else five hours after now; a
- * reset at or before now is ignored, so the timer never fires at once. One timer per session and account, and only a `continue` action checks that the session is
- * still on that account.
+ * @remarks A reset at or before now is ignored, so the timer never fires at once. One timer
+ * per session and account, and only a `continue` action checks that the session is still on
+ * that account.
  */
 function scheduleAfterReset(
   card: Card,
@@ -220,14 +217,7 @@ async function cursorOnChoice(
   }
 }
 
-/**
- * Answer the usage limit menu with the stop or wait row, then apply the board policy.
- *
- * @remarks Enter is pressed only after a fresh capture shows the cursor on the planned row and
- * that row is not a credits row (S-17); otherwise no Enter is sent and the session is
- * `needs_input`. Policy `stop` ends at `needs_input` with `usage_stop`; policy `wait` schedules
- * one continue prompt after the reset.
- */
+/** Enter is pressed only after a fresh capture shows the cursor on the planned row and that row is not a credits row. */
 export async function answerLimit(
   card: Card,
   session: Session,
@@ -289,11 +279,10 @@ async function tryMove(
 }
 
 /**
- * Move a session that stopped on the usage limit to the account with the most weekly headroom below its own limits, else wait for the reset.
+ * Move a session that stopped on the usage limit.
  *
- * @remarks A move that settles must also get the continue prompt confirmed, else the session goes
- * to `needs_input`, because the old account's reset no longer applies. A pinned session, a second
- * move inside 30 minutes and a move that does not settle wait for the reset instead.
+ * @remarks A move that settles must also get the continue prompt confirmed, else the session
+ * goes to `needs_input`, because the old account's reset no longer applies.
  */
 export async function moveOrWait(
   card: Card,
@@ -403,11 +392,9 @@ export async function moveOrWait(
 }
 
 /**
- * Leave the auto continue surface of a loop that waits for a handoff, and start it fresh after the reset.
+ * Leave the auto continue surface of a loop that waits for a handoff.
  *
- * @remarks Escape is sent once per surface; a resumed old conversation would spend the fresh
- * context the handoff prepared. A pane with no surface only schedules the fresh start, reading the
- * reset time from the evidence as well.
+ * @remarks A resumed old conversation would spend the fresh context the handoff prepared.
  */
 export async function escapeLimit(
   card: Card,

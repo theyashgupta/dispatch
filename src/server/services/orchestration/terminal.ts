@@ -64,12 +64,9 @@ export async function ensureTerminal(
 }
 
 /**
- * The pane HISTORY (rows above the visible screen) for a session id, as colour-preserving ANSI
- * text, or null when no live session matches the id.
+ * The pane HISTORY (rows above the visible screen) for a session id.
  *
- * @remarks TERM-05: the scrollback-seed transport. Lives here because routes may not call the
- * subprocess adapters directly, and the session-id -> tmux-name lookup is the same
- * `sessionsWithTmux()` scan the proxy's port resolution uses.
+ * @remarks Routes may not call the subprocess adapters directly.
  */
 export async function sessionScrollback(
   sessionId: string,
@@ -86,10 +83,8 @@ export async function sessionScrollback(
  * Absolute path of a markdown file Claude printed as a relative path, or null.
  *
  * @remarks Claude Code prints paths relative to its own tracked cwd, which the server never
- * learns (a `cd` inside the session moves it). The session's workspace folder and its immediate
- * subfolders (one worktree per repo) cover every cwd a Dispatch session starts in or moves into,
- * so the first candidate that exists wins. Only `.md` files inside the workspace resolve, so an
- * existence probe cannot be used on anything else.
+ * learns (a `cd` inside the session moves it). Only `.md` files inside the workspace resolve,
+ * so an existence probe cannot be used on anything else.
  */
 export async function sessionMarkdownPath(
   sessionId: string,

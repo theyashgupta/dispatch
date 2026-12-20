@@ -87,12 +87,10 @@ const CLOSE_RETRY_MS = 60_000;
 const watchers = new Map<string, SupervisorWatcher>();
 let lastWakeAt: number | null = null;
 
-/** Record when the machine woke, for the sleep cut duty. */
 export function noteMachineWake(at: number): void {
   lastWakeAt = at;
 }
 
-/** The watcher of one tmux session, created from the stored state on first use. */
 export function ensureWatcher(
   tmuxSession: string,
   stored: SupervisorState | null = null,
@@ -114,22 +112,15 @@ export function ensureWatcher(
   return watcher;
 }
 
-/** The tmux names that have a watcher. */
 export function watcherNames(): string[] {
   return [...watchers.keys()];
 }
 
-/** Forget the watcher of a tmux session that is gone. */
 export function dropWatcher(tmuxSession: string): void {
   watchers.delete(tmuxSession);
 }
 
-/**
- * Whether the pane shell is back at its prompt, which means claude exited.
- *
- * @remarks Only a session started under a login shell can show a shell prompt; an older session
- * whose pane root is claude itself always reads as at its prompt, so it never counts.
- */
+/** An older session whose pane root is claude itself always reads as at its prompt, so it never counts. */
 async function atShellPrompt(watcher: SupervisorWatcher): Promise<boolean> {
   const target = `=${watcher.tmuxSession}`;
   if (!watcher.shellRoot)
@@ -140,7 +131,6 @@ async function atShellPrompt(watcher: SupervisorWatcher): Promise<boolean> {
 
 type Change = Pick<Detection, "state" | "evidence" | "promptKind" | "doneLine">;
 
-/** Write one state change and its event; resolves the previous state, or undefined when refused. */
 async function recordTransition(
   card: Card,
   session: Session,
@@ -169,7 +159,6 @@ async function recordTransition(
   return from;
 }
 
-/** The loop facts the planner reads for a card, or null for a card with no loop. */
 function loopOf(card: Card): LoopFacts | null {
   const progress = card.loopProgress;
   if (!isLoopCard(card) || progress === undefined) return null;
@@ -187,8 +176,7 @@ function loopOf(card: Card): LoopFacts | null {
 /**
  * Whether Dispatch itself plans the next step of a session, so an idle turn end is not a stop.
  *
- * @remarks An active loop of a supervised board gets its continue prompt about 2 minutes after the turn
- * ends. A `stateReason` means the supervisor already stopped and waits for a person.
+ * @remarks A `stateReason` means the supervisor already stopped and waits for a person.
  */
 export function dispatchWorks(cardId: string, sessionId: string): boolean {
   const card = store.getCard(cardId);
@@ -207,12 +195,11 @@ export function dispatchWorks(cardId: string, sessionId: string): boolean {
   );
 }
 
-/** The second source `detectState` checks before it reports `handoff_ready`: the loop engine file. */
 function engineSessionIdOf(card: Card): string | null {
   return card.loopProgress?.engine?.sessionId ?? null;
 }
 
-/** How long a session stays frozen before the relaunch; the env override is for the sandbox e2e. */
+/** The env override is for the sandbox e2e. */
 function frozenRelaunchMs(): number {
   return (
     Number(process.env.DISPATCH_FROZEN_RELAUNCH_MS) ||
@@ -245,7 +232,6 @@ async function relaunchIfDue(
   await runActions(card, session, planned.actions, evidence);
 }
 
-/** Record one change, then plan and run its actions in the same sampling turn. */
 async function act(
   card: Card,
   session: Session,
@@ -274,10 +260,9 @@ async function act(
 /**
  * Record a lost session and run the resume duty once.
  *
- * @remarks A lost session leaves the watcher's capture set, so the store's `session_lost` event
- * is its only signal; a session already marked lost is not resumed twice, and a `stopped` session
- * is never resumed. A partial loss (the card still has a live session, emitted when a paused
- * session dies) is not a lost card.
+ * @remarks A lost session leaves the watcher's capture set, so the store's `session_lost`
+ * event is its only signal. A partial loss (the card still has a live session, emitted when a
+ * paused session dies) is not a lost card.
  */
 export async function superviseLost(cardId: string): Promise<void> {
   const card = store.getCard(cardId);
@@ -309,13 +294,7 @@ const DIALOG_SAMPLES = 2;
 const UNSEEN_SAMPLES = 5;
 const dialogSamples = new Map<string, { open: boolean; count: number }>();
 
-/**
- * Open or end the permission wait of a session from its pane, on every board.
- *
- * @remarks This is the only source for a session that started before the permission hook existed,
- * and the only sign that the user answered, because no hook fires on an answer. A wait whose dialog
- * the pane never showed ends after more samples, because the user can answer between two of them.
- */
+/** No hook fires on an answer. A wait whose dialog the pane never showed ends after more samples, because the user can answer between two of them. */
 export async function observePermissionDialog(
   sample: PaneSample,
 ): Promise<void> {
@@ -369,12 +348,8 @@ export async function observePermissionDialog(
 /**
  * Detect the state of one captured pane and record a change once.
  *
- * @remarks Sessions on a board with `supervisor: off` get no watcher, no state and no event. A sample
- * that arrives while the same session is still being sampled is skipped. A group card's loop files
- * are read before its first plan. The first sample
- * of a new watcher that reads a stored `usage_limit_wait` plans once as if from no state, so a restart
- * re-arms the limit move or wait. A session that stays `frozen` past the relaunch delay gets the
- * relaunch duty once per freeze.
+ * @remarks The first sample of a new watcher that reads a stored `usage_limit_wait` plans once
+ * as if from no state, so a restart re-arms the limit move or wait.
  */
 export async function supervisePane(
   sample: PaneSample,

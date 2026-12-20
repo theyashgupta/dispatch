@@ -100,32 +100,13 @@ import {
   type StreamLaunch,
 } from "./stream-session.js";
 
-/** Linear identifier shape (defense-in-depth; the route also validates before we reach here). */
 const IDENTIFIER_RE = /^[A-Za-z0-9]+-\d+$/;
 
 const TRUST_NO_FOCUSED = /❯\s*(?:\d+\.\s*)?No, exit/;
-/**
- * Bypass Permissions mode dialog (57-RESEARCH item 5, live-probed on Claude Code v2.1.214):
- * its default-focused option is "1. No, exit", not an accept — a blind Enter here would exit
- * the CLI outright, which is the actual mechanism behind the pre-fix first-ever-launch
- * repl-timeout. Requires its own detection and its own probe-verified accept sequence.
- */
 const BYPASS_DIALOG = /Bypass Permissions mode/;
-/**
- * Resume-mode dialog Claude Code shows for a large or old `--resume` target (summary vs full).
- *
- * @remarks Enter takes the recommended default (resume from summary). Left unanswered it looks
- * like a hang, and the readiness poll used to time out and tear the resumed session down.
- */
 const RESUME_DIALOG = /Resume from summary|Resume full session as-is/;
 export { READY };
 
-/**
- * Claude's refusal when `--resume <id>` or `--continue` names a conversation whose transcript
- * was never flushed (a session killed seconds after its first prompt). Claude prints it and exits,
- * so the pane is back at the shell prompt; matching it fails the readiness poll at once instead
- * of after the 30s budget, and lets the caller drop the recorded id.
- */
 export const RESUME_MISSING = /No conversation found/;
 
 const READINESS_TIMEOUT_MS = 30_000;
@@ -136,28 +117,11 @@ const PASTE_SETTLE_MS = 500;
 const NEWEST_CONVERSATION_DELAY_MS = 5_000;
 const NPM_CI_TIMEOUT_MS = 10 * 60_000;
 
-/**
- * Mutable saga bookkeeping. `run` records creations here; `undo` compensates against these
- * fields ONLY — never against values re-derived from the identifier (Pitfall 3).
- */
 export interface SagaContext {
   card: Card;
   identifier: string;
-  /**
-   * The single naming token for this saga run: `card.identifier` for a card's first session, or
-   * `` `${card.identifier}-${ordinal}` `` for session N. `identifier` beside it stays the BARE
-   * ticket id because `IDENTIFIER_RE` validates that field and rejects a second hyphen-digit
-   * group. The tmux session name, the branch name and the worktree directory are all functions of
-   * `sessionName` and of nothing else, so they cannot disagree.
-   */
   sessionName: string;
-  /**
-   * The reserved session's id; `undefined` for a card's first session. Not read by any step in
-   * this plan — it exists so the runner can address `completeStart`/`rollbackReservedSession`
-   * from one place, and so a later plan's retry/coalesce work has a home on `ctx`.
-   */
   sessionId: string | undefined;
-  /** Set by Step 1; consumed by later steps and by the runner's completeStart. */
   workspacePath: string;
   extraDirection: string;
   config: Config;
@@ -166,36 +130,15 @@ export interface SagaContext {
   createdBranches: { repoPath: string; branch: string }[];
   tmuxSessionCreated: boolean;
   requestedAccountId?: string;
-  /** The Claude account the REPL launched on, set by the start-claude step for `completeStart`. */
   claudeAccountId?: string;
   accountPinned?: true;
   replacedPendingAccountId?: string | undefined;
   hookSilent?: boolean;
   launchArgv?: string[];
-  /**
-   * True when this saga run is a RESTART of a previously-lost session (card.sessionLost). Threads
-   * into the kickoff so the agent is told to `git status` first; also the condition under which an
-   * already-registered worktree is expected (createWorktrees skips it rather than failing exit 128).
-   */
   restarted: boolean;
-  /**
-   * Body of the selected playbook, resolved server-side by name; threaded into buildKickoff so the
-   * saga kickoff uses it. Undefined ⇒ the playbook-less fallback that keeps the code.md path byte-
-   * identical to today's kickoff.
-   */
   playbookBody?: string;
-  /** Non-fatal notices (e.g. fetch-fallback) surfaced on the card after a successful start. */
   warnings: string[];
-  /**
-   * The inherited parent session's branch, present only on an inherited start. A git REF (a
-   * branch name), not a session id — `createWorktrees` needs a ref to build from, never a
-   * record. Captured ONCE by the reserve step from `ReservedSession.parentBranch` and never
-   * re-read from the store mid-saga, so there is no window for the parent's branch to change
-   * out from under a running saga. LOCAL-ONLY: dispatch never pushes, so `origin/<this>` does
-   * not exist — a consumer must not attempt to fetch it.
-   */
   inheritBaseRef?: string;
-  /** A new-session request's merged start intent; the card's stored intent is not written for it. */
   launchIntent?: NonNullable<Card["startIntent"]>;
   reviewRepo?: string;
   stream?: { sessionId: string; launch: StreamLaunch };
@@ -203,7 +146,6 @@ export interface SagaContext {
 
 type StartVariant = NonNullable<StartError["variant"]>;
 
-/** A structured saga failure carrying the failed step, its stderr payload, and the UI variant. */
 export class StartStepError extends Error {
   readonly step: string;
   readonly stderr: string;
@@ -218,26 +160,17 @@ export class StartStepError extends Error {
 }
 
 export interface SagaStep {
-  /** Machine name → drives StartError.step. */
   name: string;
-  /** Card line-3 copy while this step runs. */
   statusText: string;
   run(ctx: SagaContext): Promise<void>;
-  /** Idempotent; operates only on ctx bookkeeping; swallows its own errors. */
   undo(ctx: SagaContext): Promise<void>;
 }
 
-/** Read `.stderr` off a thrown adapter error (execFile attaches it), falling back to the message. */
 function stderrOf(err: unknown): string {
   const e = err as Error & { stderr?: string };
   return e.stderr && e.stderr.length > 0 ? e.stderr : e.message;
 }
 
-/**
- * The sessions folder of the card's board, or null when the board has none.
- *
- * @remarks The default board keeps `Config.workspaceRoot`; any other board uses its own row.
- */
 export function cardSessionsRoot(card: Card, config: Config): string | null {
   const key = card.boardKey ?? DEFAULT_BOARD_KEY;
   const board = store.getBoard(key);
@@ -250,10 +183,10 @@ export function cardSessionsRoot(card: Card, config: Config): string | null {
 }
 
 /**
- * The stored folder of the active session when this start rebuilds that same session and the folder exists.
+ * The stored folder of the active session.
  *
- * @remarks A restart after a board move must reuse the folder under the source board's root, where
- * the branch's worktree already sits. A new session (`sessionId` set), a renamed one or a removed folder builds fresh.
+ * @remarks A restart after a board move must reuse the folder under the source board's root,
+ * where the branch's worktree already sits.
  */
 function storedWorkspacePath(ctx: SagaContext): string | undefined {
   if (ctx.sessionId !== undefined) return undefined;
@@ -322,11 +255,7 @@ async function repoLockKey(repoPath: string): Promise<string> {
 
 const repoLocks = new Map<string, Promise<void>>();
 
-/**
- * Run `fn` after every earlier holder of `key` has settled, so one repository sees one saga's git calls at a time.
- *
- * @remarks Concurrent `git worktree add -b` calls in one repository fail on the lock of `.git/config`. A failed holder does not block the next one, and the map entry is deleted once the chain is idle. ponytail: in-process only, a second Dispatch process on the same repository is not covered.
- */
+/** Concurrent `git worktree add -b` calls in one repository fail on the lock of `.git/config`. */
 export async function withRepoLock<T>(
   key: string,
   fn: () => Promise<T>,
@@ -344,6 +273,7 @@ export async function withRepoLock<T>(
   }
 }
 
+/** Create the per-repo worktrees, recording each creation onto `ctx`. See docs/adr/session-worktrees.md. */
 async function createRepoWorktree(
   ctx: SagaContext,
   repoPath: string,
@@ -434,10 +364,9 @@ async function createRepoWorktree(
 /**
  * Run `npm ci` in a worktree that has a `package-lock.json` and no `node_modules`.
  *
- * @remarks The start waits for the full install, which takes minutes for a large lock file, so the
- * first check of the session finds its dependencies. `NODE_ENV` is removed because the server runs
- * with `production`, which makes `npm ci` skip dev dependencies. A failure is a warning, never a
- * failed start.
+ * @remarks The start waits for the full install, so the first check of the session finds its
+ * dependencies. `NODE_ENV` is removed because the server runs with `production`, which makes
+ * `npm ci` skip dev dependencies.
  */
 async function installNodeModules(
   ctx: SagaContext,
@@ -464,10 +393,10 @@ async function installNodeModules(
 }
 
 /**
- * The path of the workspace repository whose `origin` is the GitHub repository `prRepo`, or null.
+ * Matches by remote name.
  *
- * @remarks Matches by remote name, not by position or folder name: the Start dialog may send any
- * repo order, and a checkout folder need not carry the GitHub repository name.
+ * @remarks The Start dialog may send any repo order, and a checkout folder need not carry the
+ * GitHub repository name.
  */
 async function findReviewRepo(
   repos: { path: string }[],
@@ -642,15 +571,7 @@ export async function awaitReplReady(
   throw new StartStepError("starting claude", lastPane, "repl-timeout");
 }
 
-/**
- * Poll a pane until its root shell sits at its interactive prompt for two consecutive polls,
- * throwing on the readiness budget with the pane contents.
- *
- * @remarks The launch line is typed, so it must not land while the shell's rc files still run: a
- * PIN prompt or a `read` later in the rc would take it as input. The shell owning the terminal is
- * not enough, because the shell owns it while it runs its own rc code; only the line editor at the
- * prompt puts the tty in raw mode, so a cooked or unreadable tty counts as not ready.
- */
+/** Poll a pane until its root shell sits at its interactive prompt for two consecutive polls. See docs/adr/launch-readiness.md. */
 export async function awaitShellPrompt(
   session: string,
   timeoutMs = READINESS_TIMEOUT_MS,
@@ -688,7 +609,6 @@ export interface LaunchClaudeInput {
   launchIntent?: NonNullable<Card["startIntent"]>;
 }
 
-/** Refresh the workspace files before each terminal or stream launch. */
 export async function syncWorkspace(
   card: Card | undefined,
   sessionId: string | undefined,
@@ -762,7 +682,6 @@ export async function launchClaude(input: LaunchClaudeInput): Promise<boolean> {
   return created;
 }
 
-/** Record on the session the model and effort a typed launch line starts claude with. */
 export async function recordLaunchModel(
   cardId: string,
   sessionId: string | undefined,
@@ -782,16 +701,7 @@ export async function recordLaunchModel(
   );
 }
 
-/**
- * Mint and register a fresh hook token for the session about to be created, or clear the
- * card's hook channel when hooks are off.
- *
- * @remarks `store.mintHookChannel` persists the token AND reports which session it landed on,
- * and only then is it registered, so no token can be registered before its session exists
- * (`WR-03`). The previous token is revoked only when the launch targets the ACTIVE session: a
- * reserved sibling has never held one, and reading the card's flat mirror for it would revoke
- * the live sibling's token (`F-96-A`).
- */
+/** Mint and register a fresh hook token. See docs/adr/hook-channels.md. */
 async function mintHooks(
   cardId: string,
   sessionId: string | undefined,
@@ -818,10 +728,6 @@ async function mintHooks(
   return null;
 }
 
-/**
- * The hooks layer for a launch into a session that already exists: the card's current token,
- * or none when hooks are off or the card holds no token.
- */
 export function existingHooks(card: Card | undefined): LaunchHooks {
   const runtime = getHooksRuntime();
   return runtime?.capable && runtime.statusChannel !== "pane" && card?.hookToken
@@ -842,13 +748,11 @@ function cardPolicyArgs(
 }
 
 /**
- * Build the claude argv and env every launch site shares: the resolved binary, the Settings
- * arguments, the hooks settings layer, and the account config dir.
+ * Build the claude argv and env every launch site shares.
  *
- * @remarks The cross-session inbound value comes from the card as stored now, not from the
- * caller's copy, because a start saga saves the start intent after it read the card. A given
- * `launchIntent` replaces the card's stored intent, for a new session whose request fields are
- * never written to the card.
+ * @remarks The cross-session inbound value comes from the card as stored now, because a start
+ * saga saves the start intent after it read the card. A given `launchIntent` replaces the
+ * card's stored intent, for a new session whose request fields are never written to the card.
  */
 export async function buildLaunch(
   account: LaunchAccount,
@@ -893,14 +797,7 @@ export async function buildLaunch(
   });
 }
 
-/**
- * Type a claude argv into a session's shell as one pty-shimmed, quoted line, then press `Enter`.
- *
- * @remarks `C-u` discards anything the person had half-typed at the prompt and `C-l` clears the
- * screen; both are line-editor keys, never history entries. The line waits up to 3 s for the old
- * READY or RESUME_MISSING text to leave the pane, so `awaitReplReady` cannot match it, and goes
- * out regardless when the wait runs out or a capture fails.
- */
+/** Type a claude argv into a session's shell. See docs/adr/launch-readiness.md. */
 export async function typeLaunchLine(
   session: string,
   argv: string[],
@@ -925,7 +822,7 @@ export async function typeLaunchLine(
 /**
  * Type the export or unset line for `CLAUDE_CONFIG_DIR` into a session's shell and submit it.
  *
- * @remarks Same shape as {@link typeLaunchLine}: the caller decides that the pane is at its prompt.
+ * @remarks The caller decides that the pane is at its prompt.
  */
 export async function typeAccountEnvLine(
   session: string,
@@ -945,8 +842,7 @@ let launchAccountOf = (id: string): Promise<string> => Promise.resolve(id);
 /**
  * Set how the start step swaps a limited launch account for another one.
  *
- * @remarks An import of the account chain here would close a cycle through the session moves, so
- * the chain registers its resolver when it starts.
+ * @remarks An import of the account chain here would close a cycle through the session moves.
  */
 export function setLaunchAccountOf(
   resolver: (id: string) => Promise<string>,
@@ -960,9 +856,10 @@ export const streamTools: {
 } = { start: startStream, stop: stopStream };
 
 /**
- * True when a start on this card runs the stream runtime: the board asks for it and hooks are on.
+ * True when a start on this card runs the stream runtime.
  *
- * @remarks Loop and group cards stay on tmux, because the loop supervisor drives them through the pane.
+ * @remarks Loop and group cards stay on tmux, because the loop supervisor drives them through
+ * the pane.
  */
 function streamRuntimeWanted(card: Card): boolean {
   const hooks = getHooksRuntime();
@@ -976,12 +873,10 @@ function streamRuntimeWanted(card: Card): boolean {
 }
 
 /**
- * Build the argv, env and cwd of a stream child, resuming `resumeId` when given.
+ * Build the argv, env and cwd of a stream child.
  *
- * @remarks The env is the whole child env, not a layer: the server env minus `NODE_ENV` and the
- * server's own tmux, Claude and Dispatch variables, plus the launch env with the hook variables and
- * the account `CLAUDE_CONFIG_DIR`. `PATH` stays the server's, which the service install captured
- * from the user's shell.
+ * @remarks The env is the whole child env, not a layer. `PATH` stays the server's, which the
+ * service install captured from the user's shell.
  */
 async function buildStreamLaunch(
   cardId: string,
@@ -1011,12 +906,12 @@ async function buildStreamLaunch(
 }
 
 /**
- * Build the launch of a stream session that restarts after its process ended.
+ * Build the launch of a stream session.
  *
- * @remarks The account is read from the session record now, after its queued account is applied, so
- * the relaunch lands on the account a move or a pick wrote. A kept hook token is registered again
- * because boot only re-registers tokens of live tmux sessions, and a token a revive cleared is
- * minted anew.
+ * @remarks The account is read from the session record now, after its queued account is
+ * applied, so the relaunch lands on the account a move or a pick wrote. A kept hook token is
+ * registered again because boot only re-registers tokens of live tmux sessions, and a token a
+ * revive cleared is minted anew.
  */
 export async function relaunchStream(
   cardId: string,
@@ -1052,10 +947,10 @@ export async function relaunchStream(
 setStreamLauncher(relaunchStream);
 
 /**
- * Mark the start's session as a stream session and record its launch for the kickoff step.
+ * Mark the start's session as a stream session.
  *
- * @remarks The process starts in the kickoff step, because `startStream` takes the kickoff as its
- * first message.
+ * @remarks The process starts in the kickoff step, because `startStream` takes the kickoff as
+ * its first message.
  */
 async function prepareStreamStart(
   ctx: SagaContext,
@@ -1089,12 +984,10 @@ async function prepareStreamStart(
 }
 
 /**
- * The account id a start launches on: the user's choice as is, else the precedence pick.
+ * The account id a start launches on.
  *
- * @remarks Only a picked account gives way to the chain when it is at its limit; a chosen account
- * is the user's decision and stays, and so does the usable account of a pinned active session. A
- * usable account queued on the active session comes before both picks. A pick that skipped a
- * removed or unusable account adds a card warning.
+ * @remarks Only a picked account gives way to the chain when it is at its limit. A usable
+ * account queued on the active session comes before both picks.
  */
 async function startAccountOf(ctx: SagaContext): Promise<string> {
   const card = store.getCard(ctx.card.id) ?? ctx.card;
@@ -1133,15 +1026,6 @@ async function startAccountOf(ctx: SagaContext): Promise<string> {
   return launchId;
 }
 
-/**
- * Saga Step 3: resolve the launch account, then delegate to {@link launchClaude}, or prepare a
- * stream session when the board runs the stream runtime.
- *
- * @remarks {@link startAccountOf} decides the account and when the chain may swap it.
- * `undo` kills with the session-level exact-match target (`=<name>`, no colon); the
- * pane-level targets inside `launchClaude` carry the trailing colon (`NEW-13`). A tmux start on a
- * session that last ran the stream runtime clears its runtime mark, so its input goes to the pane.
- */
 const startClaude: SagaStep = {
   name: "starting claude",
   statusText: "Starting Claude…",
@@ -1193,7 +1077,6 @@ const startClaude: SagaStep = {
   },
 };
 
-/** The kickoff prompt of a start. */
 function kickoffText(ctx: SagaContext): string {
   const repoNames = (ctx.card.workspace?.repos ?? []).map((r) =>
     path.basename(r.path),
@@ -1256,8 +1139,8 @@ const sendKickoff: SagaStep = {
 /**
  * Throw unless the pane shows the Claude Code input prompt with Claude, not the shell, in front.
  *
- * @remarks The kickoff is pasted and submitted, so a pane that shows anything else, such as a
- * shell or a PIN prompt, gets no keys. The pane text stays out of the error on purpose.
+ * @remarks The kickoff is pasted and submitted, so a pane that shows anything else gets no
+ * keys. The pane text stays out of the error on purpose.
  */
 async function assertReplInput(session: string): Promise<void> {
   const paneTarget = `=${session}:`;
@@ -1271,7 +1154,6 @@ async function assertReplInput(session: string): Promise<void> {
   }
 }
 
-/** The four steps, in forward execution order. */
 export const steps: SagaStep[] = [
   prepareWorkspace,
   createWorktrees,
