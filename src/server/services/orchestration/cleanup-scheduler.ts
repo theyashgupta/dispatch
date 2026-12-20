@@ -37,7 +37,7 @@ async function runDueCleanups(): Promise<void> {
 }
 
 /**
- * Delete every archived group whose retention window has elapsed (LOCAL-17).
+ * Delete every archived group whose retention window has elapsed.
  * @remarks Sequential and never with `force`, so the dirty-worktree preflight still refuses
  * uncommitted work. A blocked or failed row records its reason and leaves the due set for good.
  * @see docs/ARCHITECTURE.md#unwind-and-archive
@@ -73,7 +73,7 @@ export async function runArchiveSweep(): Promise<void> {
  * @remarks `tick()` also runs `store.pruneStaleWarnedSessions` AFTER `runDueCleanups`, outside the
  * sweep's own `try`, so a session cleanly torn down this tick is removed by `finishCleanup` rather
  * than raced by the prune path, while a throw out of the sweep no longer takes the prune down with
- * it; the archive sweep (LOCAL-17) then runs in its own `try` after the prune for the same reason.
+ * it; the archive sweep then runs in its own `try` after the prune for the same reason.
  * The ordering is a preference; the coupling would have been a defect, since the prune is the
  * recovery mechanism for FAILED teardowns and gating it on the sweep's success would run it least
  * often exactly when it is needed most. Either failure is logged and both are rescheduled. The

@@ -144,13 +144,13 @@ export async function completeStartAndPush(
  * itself, so there is exactly one chokepoint for "does this id name a session the card owns".
  * The saga context's inherited-base-ref field carries the parent's BRANCH, not its session id,
  * because the consuming saga step needs a git ref to build a worktree from.
- * @remarks (LOCAL-2) A non-newSession start derives `sessionName` from the ACTIVE session
+ * @remarks A non-newSession start derives `sessionName` from the ACTIVE session
  * record's own `branch`, then the basename of the stored `workspacePath` (a legacy record after a
  * move), then `card.identifier` for a first start and for a cleaned-up card. A bare Restart or reattach of a card whose active session is a suffixed
  * sub-session therefore rebuilds THAT session's branch/workspace/tmux instead of silently
  * retargeting the primary's, which used to overwrite the sub-session's record with session 1's
  * fields.
- * @remarks (LOCAL-264) A start on a card whose active session runs the stream runtime, not lost
+ * @remarks A start on a card whose active session runs the stream runtime, not lost
  * and not stopped, returns at once: that session has no tmux name to reattach to, and its process
  * restarts on the next message, so a second process must not be spawned.
  * @remarks A card of a board whose delete runs returns at once, in the same tick as the

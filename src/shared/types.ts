@@ -256,7 +256,7 @@ export interface Card {
    *
    * @remarks NON-SECRET like `sessionCount`: built only by `redactCard` through a field pick, so
    * no credential or pane content rides along. Absent when the card owns no session record,
-   * otherwise one entry per session ordered by `ordinal` (LOCAL-39 widened it from two or more).
+   * otherwise one entry per session ordered by `ordinal` (widened from two or more).
    * @see docs/ARCHITECTURE.md#session-projection-chokepoint
    */
   sessionSummaries?: SessionSummary[];

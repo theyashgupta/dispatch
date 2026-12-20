@@ -63,18 +63,18 @@ import type { Column } from "./types.js";
  *     `board.store.ts#hydrateFromParsed`, one-way, deliberately skips `mirrorMemberColumn`.
  * 15. `completeStart` moves to In Progress. After `attachExistingSession` records the attach,
  *     settle with "Attached, no turn runs". A failed start settles with the start error.
- * 16. Marker while Parked (LOCAL-17): column-PRESERVING. `applyMarker` records the marker key on
+ * 16. Marker while Parked: column-PRESERVING. `applyMarker` records the marker key on
  *     the session (and the card mirror) but never moves the card and emits no event. Sources:
  *     `MARKER_CONSUMED_SOURCES`. Recording the key is what keeps the level-triggered pane scan
  *     from applying the still-visible marker the moment a prompt flips the card back (#3), which
  *     is why Parked is a consumed source rather than an excluded one.
  *
- * 17. Unwind (LOCAL-17) archives the group and moves members to To Do or Inbox through
+ * 17. Unwind archives the group and moves members to To Do or Inbox through
  *     `archiveGroup` and `board.store.ts#unwindGroup`.
- * 18. Restore (LOCAL-17) uses `restoreArchivedGroup` and `board.store.ts#restoreGroup`.
+ * 18. Restore uses `restoreArchivedGroup` and `board.store.ts#restoreGroup`.
  *     The group and members return to the archived column unless it was In Progress and no
  *     session is live. In that case they return to Needs Input.
- * 19. Reset (LOCAL-20) uses `resetCardStatus` and `board.store.ts#resetCard` to return the
+ * 19. Reset uses `resetCardStatus` and `board.store.ts#resetCard` to return the
  *     card to Inbox and forget all sessions.
  *
  * 20. Moving between chat and terminal ends the old process. Forget its work before settling

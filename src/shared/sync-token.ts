@@ -5,7 +5,7 @@ export function syncToken(cardId: string): string {
 /**
  * Whether a description carries the token as a whole line.
  *
- * @remarks A substring test would let `dispatch-sync:LOCAL-1` match `dispatch-sync:LOCAL-12`.
+ * @remarks A substring test would let `dispatch-sync:ABC-1` match `dispatch-sync:ABC-12`.
  */
 export function carriesSyncToken(
   description: string | null | undefined,

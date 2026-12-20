@@ -552,7 +552,7 @@ test("the pushover_missing item sorts by its since among other items", () => {
 
 test("buildAttentionQueue requires the pushoverMissing input", () => {
   const items = buildAttentionQueue(
-    // @ts-expect-error LOCAL-176: pushoverMissing is a required input
+    // @ts-expect-error pushoverMissing is a required input
     { boardKey: DEFAULT_BOARD_KEY, cards: [], now: NOW },
   );
   assert.deepEqual(items, []);

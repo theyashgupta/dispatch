@@ -209,7 +209,7 @@ export async function reconnectTerminal(cardId: string): Promise<void> {
  * @remarks For other sessions the resume id comes from the folder choice in `resume-target.ts`, which compares the
  * conversation files in the project folder with the stored nodes. A refused id is stamped missing
  * with `store.markClaudeSessionMissing`, and its file is left out of the next choice.
- * @remarks (LOCAL-2) Resume targets the ACTIVE session record, whatever its ordinal: the tmux
+ * @remarks Resume targets the ACTIVE session record, whatever its ordinal: the tmux
  * name derives from that record's own `branch` (fallback: the workspacePath basename, identical
  * for every generation of card), NEVER from `card.identifier`, which is only session 1's name and
  * would cross-wire a sub-session's resume onto the primary's tmux. The failure-path kill targets

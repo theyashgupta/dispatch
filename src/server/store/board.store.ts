@@ -2631,7 +2631,7 @@ class BoardStore extends EventEmitter {
   }
 
   /**
-   * Unwind a group (LOCAL-17): every session is cleared through {@link loseSession}, the group
+   * Unwind a group: every session is cleared through {@link loseSession}, the group
    * card leaves the live map into the `archive` table as a whole snapshot, and each member is
    * unlinked and sent to `destination`. Callers kill tmux/ttyd BEFORE this runs; the store only
    * records the outcome.
@@ -2700,7 +2700,7 @@ class BoardStore extends EventEmitter {
   }
 
   /**
-   * Restore an archived group all-or-nothing (LOCAL-17): the snapshot card is re-inserted as a
+   * Restore an archived group all-or-nothing: the snapshot card is re-inserted as a
    * whole object (the boot-hydration shape, so no flat session field is assigned here), every
    * member is re-linked and returned to the group's column, and the archive row is dropped.
    * @remarks Refuses, changing nothing, when {@link restoreBlocker} names a member that moved on
@@ -3042,7 +3042,7 @@ class BoardStore extends EventEmitter {
    * needs_input / agent_done / in_review remain eligible (an Agent Done card CAN move to Needs
    * Input on a new distinct marker — intended). SECURITY: never logs card, reason, or pane contents.
    *
-   * (LOCAL-17) A card in `MARKER_CONSUMED_SOURCES` consumes the marker: the key is recorded, the
+   * A card in `MARKER_CONSUMED_SOURCES` consumes the marker: the key is recorded, the
    * move, reason, mirror and event are skipped (see the Parked paragraph under In Review Lifecycle).
    *
    * `WR-05`: `eventType` is supplied by the CALLER, not derived from `column` in here — a target
@@ -3516,7 +3516,7 @@ class BoardStore extends EventEmitter {
    * session-setters which force `in_progress` and would yank an In Review card out of its column.
    * A column-preserving mutation performs no non-drag promotion, so it coexists safely with the
    * reconcile/watcher IN-03 hazard. No-op if the id is unknown. SECURITY: never logs card contents.
-   * @remarks `sessionId` (LOCAL-2) is the saga's captured target, resolved the way
+   * @remarks `sessionId` is the saga's captured target, resolved the way
    * `markSessionLost` resolves its own: an omitted/stale id degrades to `card.activeSessionId`.
    * Without it, an active-pointer switch during the resume would stamp the fresh tmux name onto
    * whichever sibling happens to be active at completion time.
@@ -3689,7 +3689,7 @@ class BoardStore extends EventEmitter {
    * panel's "Resuming…" state would be permanent. The copy is a constant, so no tmux/claude
    * stderr or pane text can leak (SECURITY, matches setStartError). `hookToken` is cleared AND
    * unregistered with the session fields (clearHookToken). No-op if the id is unknown.
-   * @remarks `sessionId` (LOCAL-2) is the saga's captured target, resolved like
+   * @remarks `sessionId` is the saga's captured target, resolved like
    * {@link resumeSession}'s own. `sessionLost` is DERIVED from every session the card owns
    * (markSessionLost's rule) rather than asserted: a failed sub-session resume on a card with a
    * live sibling must not flip the whole card to Lost, and the card-level artifact clears are
@@ -3839,7 +3839,7 @@ class BoardStore extends EventEmitter {
   }
 
   /**
-   * Reset a started card to a pristine Inbox card (LOCAL-20): every session record is released
+   * Reset a started card to a pristine Inbox card: every session record is released
    * and removed, and every start, cleanup and artifact field is cleared, in one mutation.
    * @remarks Callers kill tmux/ttyd and remove the workspace and branch BEFORE this runs. Each
    * record is cleared through `setActiveSession` and `clearHookToken` before `removeSessionRecord`,

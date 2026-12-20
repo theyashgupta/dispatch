@@ -223,7 +223,7 @@ async function reportToCardStatus(
  * fields (`sessions.find(s => s.id === sessionId)`), never the card's flat mirror, so a sibling
  * that already routed can never suppress this session's own first-event evidence.
  * @remarks Every valid `session_id` is handed to `store.setClaudeSessionId`, which keeps one
- * conversation node per id on the resolved session (LOCAL-13): a `/clear` in the pane starts a new
+ * conversation node per id on the resolved session: a `/clear` in the pane starts a new
  * conversation whose first hook event appends a node, so Resume follows the user to it. A
  * SessionStart event goes to `store.startClaudeSession`, which sets the start order that ranks the
  * nodes; every other event only touches the node.

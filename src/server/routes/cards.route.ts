@@ -461,7 +461,7 @@ async function createGroupHandler(req: Request, res: Response): Promise<void> {
 }
 
 /**
- * `POST /cards/:id/unwind` (LOCAL-17): take a group apart from the group card or any member.
+ * `POST /cards/:id/unwind`: take a group apart from the group card or any member.
  * @remarks `to` picks where the members land, To Do by default or the Inbox. The service owns
  * every guard; this handler validates the body and maps the outcome to a status.
  * @see docs/ARCHITECTURE.md#unwind-and-archive
@@ -477,7 +477,7 @@ async function unwindHandler(req: Request, res: Response): Promise<void> {
 cardsRouter.post("/cards/:id/unwind", unwindHandler);
 
 /**
- * `POST /cards/:id/reset` (LOCAL-20): undo a start. The card returns to the Inbox with no session,
+ * `POST /cards/:id/reset`: undo a start. The card returns to the Inbox with no session,
  * workspace or local branch. The service owns every guard; this handler maps the outcome.
  * @see docs/ARCHITECTURE.md#reset
  */
