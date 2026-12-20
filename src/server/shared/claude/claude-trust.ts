@@ -40,9 +40,10 @@ function claudeJsonOf(configDir?: string): string {
 }
 
 /**
- * True when `.claude.json` already has `hasTrustDialogAccepted: true`.
+ * True when `.claude.json` already has `hasTrustDialogAccepted: true` for `workspacePath`. Never throws.
  *
- * @remarks A parent folder that is trusted does not count.
+ * @remarks A parent folder that is trusted does not count, so a miss asks the person one time
+ * more than Claude Code would, and never trusts a folder silently.
  */
 export async function hasAcceptedTrust(
   workspacePath: string,
@@ -61,9 +62,11 @@ export async function hasAcceptedTrust(
 }
 
 /**
- * Pre-seed `hasTrustDialogAccepted: true` for `workspacePath` (exact absolute path, no trailing slash).
+ * Pre-seed `hasTrustDialogAccepted: true` for `workspacePath` (exact absolute path, no trailing slash) in the `.claude.json` inside `configDir` for an added account, else the home file.
  *
- * @remarks Two starts in this process cannot read-modify-write `~/.claude.json` concurrently. Returns true only if the write is verified by re-read. Returns false (without writing) on any read/parse failure.
+ * @remarks Two starts in this process cannot read-modify-write `~/.claude.json` concurrently.
+ * Returns true only if the write is verified by re-read. Returns false (without writing) on any
+ * read/parse failure.
  */
 export function preSeedTrust(
   workspacePath: string,

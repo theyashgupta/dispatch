@@ -59,7 +59,9 @@ function recordPrChanges(cards: Card[], memory: PassMemory): void {
 /**
  * Stop a group at its budget: at the next gate change after its cost reaches `budgetPerGroup`.
  *
- * @remarks The reason clears once a raised or removed budget allows the cost.
+ * @remarks The cost is the running total of `groupCost`. Nothing is sent. The session only moves
+ * to `needs_input` with `budget`, and the reason clears once a raised or removed budget allows
+ * the cost.
  */
 async function stopOverBudget(
   cards: Card[],

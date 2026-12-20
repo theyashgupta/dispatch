@@ -305,7 +305,7 @@ function logWrite(what: string, write: Promise<unknown>): void {
   );
 }
 
-/** Write a session state in frame order. */
+/** Write a session state in frame order. A failed write is logged, never thrown. */
 function setState(entry: LiveStream, state: SupervisorState): void {
   logWrite(
     "state",
@@ -355,7 +355,7 @@ function textParts(content: UserContent): string[] {
 }
 
 /**
- * Keep the text of dropped messages.
+ * Keep the text of dropped messages, so the chat can put it back in the composer.
  *
  * @remarks The text stays until the person sends a message, so a relaunch or a system message
  * such as Continue does not clear it before the chat reads it.
@@ -503,8 +503,8 @@ function endTurn(
 /**
  * Apply one stdout line of the child to the registry and the session state.
  *
- * @remarks The caller of the stop owns the state, and an exit can fire before readline drains
- * the last lines.
+ * @remarks Lines after a stop or exit are dropped. The caller of the stop owns the state, and an
+ * exit can fire before readline drains the last lines.
  */
 function onLine(entry: LiveStream, line: string): void {
   if (entry.stopping || streams.get(entry.sessionId) !== entry) return;
@@ -623,7 +623,7 @@ function preview(text: string): string {
 }
 
 /**
- * Drop a child that exited.
+ * Drop a child that exited. An exit nobody asked for sets `idle` and a notice.
  *
  * @remarks The entry leaves the registry here, before `stopStream` resolves, so a send right
  * after a stop starts a new process instead of writing to the dead one.
@@ -680,7 +680,12 @@ function onExit(entry: LiveStream, exit: StreamExit): void {
   setState(entry, "idle");
 }
 
-/** A resumed process reports the whole conversation's `total_cost_usd`. */
+/**
+ * Spawn a session's child, register it, and send the initialize request.
+ *
+ * @remarks A resumed process reports the whole conversation's `total_cost_usd`, so its cost count
+ * starts from the session's recorded cost instead of zero.
+ */
 async function spawnLive(
   cardId: string,
   sessionId: string,
@@ -764,7 +769,14 @@ async function sentFiles(
   };
 }
 
-/** The CLI runs a mid-turn message as its own turn after a text turn but folds it into a tool turn. */
+/**
+ * Write one user message, or hold it while a turn runs.
+ *
+ * @remarks The CLI runs a mid-turn message as its own turn after a text turn but folds it into a
+ * tool turn, so Dispatch writes one message per turn to keep each `result` matched to one
+ * message. The hold is bounded by count and by summed text and image data length, because a held
+ * message can carry images.
+ */
 function writeMessage(
   entry: LiveStream,
   content: UserContent,
@@ -905,7 +917,13 @@ export async function sendStream(
   }, fromSystem);
 }
 
-/** The CLI has no effort control request, so an effort change goes as its own `/effort` turn. */
+/**
+ * Persist a model or effort choice and apply it to the live child, if one runs.
+ *
+ * @remarks The CLI has no effort control request (`set_effort` is unsupported), so an effort
+ * change goes as its own `/effort` turn. A model sent as `set_model` is kept and persisted only
+ * when the CLI answers success. With no child the choice applies at the next spawn.
+ */
 export async function setStreamModel(
   cardId: string,
   sessionId: string,
@@ -956,7 +974,12 @@ export function accountModelList(
   return accountModels.get(accountId);
 }
 
-/** The CLI cancels its open requests itself and ends the turn with an error `result`. */
+/**
+ * Interrupt the running turn.
+ *
+ * @remarks The CLI cancels its open requests itself and ends the turn with an error `result`,
+ * which maps to `idle` because the turn is marked interrupted.
+ */
 export function interruptStream(
   cardId: string,
   sessionId: string,
@@ -965,10 +988,11 @@ export function interruptStream(
 }
 
 /**
- * Interrupt the running turn and hand back the typed text.
+ * Interrupt the running turn and hand back the typed text of the turn and of the dropped queued messages.
  *
- * @remarks The dropped text is not kept in `unsent`. The caller returns it in the interrupt
- * result, one channel for the composer.
+ * @remarks Resolves null when no turn runs or an interrupt was already sent for this turn, so a
+ * second fast stop writes no control line. The dropped text is not kept in `unsent`. The caller
+ * returns it in the interrupt result, one channel for the composer.
  */
 export function interruptStreamTurn(
   cardId: string,

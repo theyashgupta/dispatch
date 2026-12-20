@@ -37,7 +37,8 @@ export function getTunnelState(): TunnelState {
  * The real, currently-live public tunnel hostname, or null when no tunnel is up.
  *
  * @remarks Once cloudflared's sentinel rewrites every tunnel request's `Host`, the gate can no
- * longer trust `req.headers.host` for a non-loopback request.
+ * longer trust `req.headers.host` for a non-loopback request and must compare against this
+ * instead.
  */
 export function getKnownPublicHost(): string | null {
   return publicHost;

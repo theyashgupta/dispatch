@@ -16,10 +16,10 @@ import {
 } from "../../shared/git/index.js";
 
 /**
- * Normalize a user-supplied folder path to a canonical absolute form.
+ * Normalize a user-supplied folder path to a canonical absolute form before any validate/persist/remove.
  *
- * @remarks The registry never stores two spellings of the same folder and traversal tricks
- * can't survive the round-trip.
+ * @remarks The registry never stores two spellings of the same folder and traversal tricks can't
+ * survive the round-trip.
  */
 export function expandPath(input: string): string {
   const trimmed = input.trim();
@@ -108,9 +108,10 @@ export async function discoverRepos(
 }
 
 /**
- * Resolve the base branch to cut a worktree from.
+ * Resolve the base branch to cut a worktree from, in the locked fallback order.
  *
- * @remarks `origin/HEAD`, frequently unset locally.
+ * @remarks The remote default (`origin/HEAD`, frequently unset locally) → a local `main` → a
+ * local `master` → the currently checked-out branch.
  */
 export async function detectBase(repoPath: string): Promise<string> {
   const origin = await originHeadRef(repoPath);
@@ -123,8 +124,9 @@ export async function detectBase(repoPath: string): Promise<string> {
 /**
  * Re-stat a start payload's repos just before the saga.
  *
- * @remarks Returns a bare boolean (no path) so the start route can answer with fixed,
- * value-free copy when a selected repo vanished between discovery and start.
+ * @remarks True only when every path still exists AND still carries a `.git` entry. Returns a
+ * bare boolean (no path) so the start route can answer with fixed, value-free copy when a
+ * selected repo vanished between discovery and start.
  */
 export async function restatRepos(
   repos: { path: string; base: string }[],

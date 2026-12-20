@@ -63,10 +63,10 @@ function boardDataPaths(): string[] {
 }
 
 /**
- * The WAL/SHM sidecars.
+ * The WAL/SHM sidecars, swept only alongside a purge of the primary.
  *
- * @remarks Leaving them behind once board.db is gone would strand a WAL that could poison a
- * later fresh database.
+ * @remarks Leaving them behind once board.db is gone would strand a WAL that could poison a later
+ * fresh database.
  */
 function boardSidecarPaths(): string[] {
   return [`${BOARD_DB_PATH}-wal`, `${BOARD_DB_PATH}-shm`].filter((p) =>
@@ -148,7 +148,14 @@ export async function scanFootprint(opts: {
   };
 }
 
-/** ttyd strips the `=dsp-<session>` target from its own process line. */
+/**
+ * The ttyd caveat is printed WITH the count, before the `[y/N]` prompt.
+ *
+ * @remarks The ttyd match is a process fingerprint that cannot be narrowed to dispatch (ttyd
+ * strips the `=dsp-<session>` target from its own process line), so an unrelated `ttyd … tmux
+ * attach` on this machine would otherwise be stopped without ever appearing in the plan the user
+ * approved.
+ */
 export function renderPlan(plan: UninstallPlan): string {
   const lines: string[] = [];
 

@@ -80,7 +80,12 @@ export const actionTools: ActionDeps = {
 };
 const POLL_MS = 500;
 
-/** Decline a dangerous delete or a held peer message by moving the cursor to the decline row. Enter is pressed only after a fresh capture shows the cursor on that row. */
+/**
+ * Decline a dangerous delete or a held peer message by moving the cursor to the decline row.
+ *
+ * @remarks Enter is pressed only after a fresh capture shows the cursor on that row, so a menu
+ * that moved meanwhile never gets an accept.
+ */
 async function answerPrompt(
   card: Card,
   session: Session,
@@ -176,7 +181,9 @@ async function closeLoop(card: Card, session: Session): Promise<void> {
 /**
  * Close the loop engine file when a DONE marker arrives on the hook channel.
  *
- * @remarks A DONE printed with phases left, or on a loop whose phases cannot be read, closes
+ * @remarks Acts only for the active session of a supervisor-on board with an open engine, when
+ * the loop reads complete or, for a loop with no phase model, the same message carries the
+ * promise line. A DONE printed with phases left, or on a loop whose phases cannot be read, closes
  * nothing.
  */
 export async function closeLoopOnDone(
@@ -236,8 +243,11 @@ function finishedCard(card: Card): boolean {
 /**
  * Bring claude back in a lost or shell-prompt session.
  *
- * @remarks The resume saga reattaches a live tmux session without starting claude. The prompt
- * is typed only after claude takes the foreground, so it never reaches the login shell.
+ * @remarks A pane whose shell owns the foreground is relaunched with `runClaude`, since the
+ * resume saga reattaches a live tmux session without starting claude, and a pane whose workspace
+ * folder is missing is not relaunched. The prompt is typed only after claude takes the
+ * foreground, so it never reaches the login shell, and a loop whose engine waits for a handoff
+ * gets the handoff resume prompt.
  */
 async function resume(
   card: Card,
@@ -332,7 +342,13 @@ function frozenStale(live: Card | undefined, session: Session): string | null {
   return session.tmuxSession === undefined ? "no tmux session" : null;
 }
 
-/** The stop reuses `endJob` because a typed `/exit` would only queue in the frozen box. Every check runs before the first signal. */
+/**
+ * Stop a frozen claude in its tmux window, then relaunch it with resume and type the loop prompt once.
+ *
+ * @remarks The stop reuses `endJob` (hangup, then kill of the foreground group, never the shell
+ * group) because a typed `/exit` would only queue in the frozen box. Every check runs before the
+ * first signal.
+ */
 async function relaunchFrozen(
   card: Card,
   session: Session,
@@ -406,10 +422,11 @@ async function unsentLine(
 }
 
 /**
- * Run the planned actions of one state change in order.
+ * Run the planned actions of one state change in order and record each as one event.
  *
  * @remarks Runs inside the session's sampling turn, so a slow send holds later samples of that
- * session instead of letting them plan a second time.
+ * session instead of letting them plan a second time. Resolves true when every continue action
+ * was confirmed in the transcript, or when there is none.
  */
 export async function runActions(
   card: Card,

@@ -54,10 +54,9 @@ export function record(
 }
 
 /**
- * The session root, where claude runs and the loop files live.
+ * The session root, where claude runs and the loop files live, the session workspace, else the card's.
  *
- * @remarks Never `workspace.folder`: that is the chosen parent folder of the source
- * repositories.
+ * @remarks Never `workspace.folder`: that is the chosen parent folder of the source repositories.
  */
 export function rootOf(card: Card, session: Session): string {
   return session.workspacePath ?? card.workspacePath ?? "";

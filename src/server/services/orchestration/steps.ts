@@ -183,10 +183,11 @@ export function cardSessionsRoot(card: Card, config: Config): string | null {
 }
 
 /**
- * The stored folder of the active session.
+ * The stored folder of the active session when this start rebuilds that same session and the folder exists.
  *
  * @remarks A restart after a board move must reuse the folder under the source board's root,
- * where the branch's worktree already sits.
+ * where the branch's worktree already sits. A new session (`sessionId` set), a renamed one or a
+ * removed folder builds fresh.
  */
 function storedWorkspacePath(ctx: SagaContext): string | undefined {
   if (ctx.sessionId !== undefined) return undefined;
@@ -255,7 +256,13 @@ async function repoLockKey(repoPath: string): Promise<string> {
 
 const repoLocks = new Map<string, Promise<void>>();
 
-/** Concurrent `git worktree add -b` calls in one repository fail on the lock of `.git/config`. */
+/**
+ * Run `fn` after every earlier holder of `key` has settled.
+ *
+ * @remarks Concurrent `git worktree add -b` calls in one repository fail on the lock of
+ * `.git/config`. A failed holder does not block the next one. A second Dispatch process on the
+ * same repository is not covered.
+ */
 export async function withRepoLock<T>(
   key: string,
   fn: () => Promise<T>,
@@ -365,8 +372,8 @@ async function createRepoWorktree(
  * Run `npm ci` in a worktree that has a `package-lock.json` and no `node_modules`.
  *
  * @remarks The start waits for the full install, so the first check of the session finds its
- * dependencies. `NODE_ENV` is removed because the server runs with `production`, which makes
- * `npm ci` skip dev dependencies.
+ * dependencies. `NODE_ENV` is removed because the server runs with `production`, which makes `npm
+ * ci` skip dev dependencies. A failure is a warning, never a failed start.
  */
 async function installNodeModules(
   ctx: SagaContext,
@@ -393,10 +400,10 @@ async function installNodeModules(
 }
 
 /**
- * Matches by remote name.
+ * The path of the workspace repository whose `origin` is the GitHub repository `prRepo`, or null.
  *
- * @remarks The Start dialog may send any repo order, and a checkout folder need not carry the
- * GitHub repository name.
+ * @remarks Matches by remote name, not by position or folder name. The Start dialog may send any
+ * repo order, and a checkout folder need not carry the GitHub repository name.
  */
 async function findReviewRepo(
   repos: { path: string }[],
@@ -842,7 +849,8 @@ let launchAccountOf = (id: string): Promise<string> => Promise.resolve(id);
 /**
  * Set how the start step swaps a limited launch account for another one.
  *
- * @remarks An import of the account chain here would close a cycle through the session moves.
+ * @remarks An import of the account chain here would close a cycle through the session moves, so
+ * the chain registers its resolver when it starts.
  */
 export function setLaunchAccountOf(
   resolver: (id: string) => Promise<string>,
@@ -856,10 +864,10 @@ export const streamTools: {
 } = { start: startStream, stop: stopStream };
 
 /**
- * True when a start on this card runs the stream runtime.
+ * True when a start on this card runs the stream runtime. The board asks for it and hooks are on.
  *
- * @remarks Loop and group cards stay on tmux, because the loop supervisor drives them through
- * the pane.
+ * @remarks Loop and group cards stay on tmux, because the loop supervisor drives them through the
+ * pane.
  */
 function streamRuntimeWanted(card: Card): boolean {
   const hooks = getHooksRuntime();
@@ -875,8 +883,10 @@ function streamRuntimeWanted(card: Card): boolean {
 /**
  * Build the argv, env and cwd of a stream child.
  *
- * @remarks The env is the whole child env, not a layer. `PATH` stays the server's, which the
- * service install captured from the user's shell.
+ * @remarks The env is the whole child env, not a layer, the server env minus `NODE_ENV` and the
+ * server's own tmux, Claude and Dispatch variables, plus the launch env with the hook variables
+ * and the account `CLAUDE_CONFIG_DIR`. `PATH` stays the server's, which the service install
+ * captured from the user's shell.
  */
 async function buildStreamLaunch(
   cardId: string,
@@ -906,12 +916,12 @@ async function buildStreamLaunch(
 }
 
 /**
- * Build the launch of a stream session.
+ * Build the launch of a stream session that restarts after its process ended.
  *
- * @remarks The account is read from the session record now, after its queued account is
- * applied, so the relaunch lands on the account a move or a pick wrote. A kept hook token is
- * registered again because boot only re-registers tokens of live tmux sessions, and a token a
- * revive cleared is minted anew.
+ * @remarks The account is read from the session record now, after its queued account is applied,
+ * so the relaunch lands on the account a move or a pick wrote. A kept hook token is registered
+ * again because boot only re-registers tokens of live tmux sessions, and a token a revive cleared
+ * is minted anew.
  */
 export async function relaunchStream(
   cardId: string,
@@ -984,10 +994,11 @@ async function prepareStreamStart(
 }
 
 /**
- * The account id a start launches on.
+ * The account id a start launches on, the user's choice as is, else the precedence pick.
  *
- * @remarks Only a picked account gives way to the chain when it is at its limit. A usable
- * account queued on the active session comes before both picks.
+ * @remarks Only a picked account gives way to the chain when it is at its limit. A chosen account
+ * is the user's decision and stays, and so does the usable account of a pinned active session. A
+ * usable account queued on the active session comes before both picks.
  */
 async function startAccountOf(ctx: SagaContext): Promise<string> {
   const card = store.getCard(ctx.card.id) ?? ctx.card;

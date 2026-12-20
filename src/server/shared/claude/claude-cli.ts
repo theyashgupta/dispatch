@@ -21,7 +21,7 @@ export async function claudeBinaryPath(): Promise<string> {
 }
 
 /**
- * Ask the Claude CLI who is signed in.
+ * Ask the Claude CLI who is signed in for a config dir (the home login when `configDir` is omitted).
  *
  * @remarks Returns a logged-out identity on any failure so a missing CLI never breaks listing.
  */

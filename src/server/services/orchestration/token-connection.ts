@@ -132,9 +132,9 @@ export async function connectTokenSource(
 /**
  * Store a pasted token in the Vault after the provider accepts it.
  *
- * @remarks Enabled is written before the token so a broken config stores nothing, and
- * `stillCurrent` is checked again after the store so a disconnect that landed meanwhile still
- * wins.
+ * @remarks A rejected or unreachable token never touches the Vault. Enabled is written before the
+ * token so a broken config stores nothing, and `stillCurrent` is checked again after the store so
+ * a disconnect that landed meanwhile still wins.
  */
 export async function saveTokenSourceKey(
   def: TokenSourceDef,

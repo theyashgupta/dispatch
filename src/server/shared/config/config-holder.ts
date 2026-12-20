@@ -67,9 +67,10 @@ export function getHooksRuntime(): HooksRuntime | null {
 }
 
 /**
- * Rewrite one `sources.linear` field in config.json.
+ * Rewrite one `sources.linear` field in config.json and mirror it onto the held config.
  *
- * @remarks The write is atomic at mode 0600 because the file holds the Linear key at rest.
+ * @remarks The write is atomic at mode 0600 because the file holds the Linear key at rest. A
+ * parse failure reports the byte position only. The parser message quotes the file, key included.
  */
 function writeLinearField<K extends keyof SourceConfig>(
   field: K,
@@ -133,9 +134,10 @@ export function updateLinearStateMap(stateMap: LinearStateMap): void {
 }
 
 /**
- * Persist the Linear API key.
+ * Persist the Linear API key so the next poll uses it.
  *
- * @remarks The setup route calls this only after a live Linear check passed, so a rejected key never reaches disk.
+ * @remarks The setup route calls this only after a live Linear check passed, so a rejected key
+ * never reaches disk.
  */
 export function updateLinearApiKey(apiKey: string): void {
   writeLinearField("apiKey", apiKey);
@@ -143,9 +145,12 @@ export function updateLinearApiKey(apiKey: string): void {
 }
 
 /**
- * Remove the stored Linear key.
+ * Remove the stored Linear key from `~/.dispatch/config.json` and from the held config.
  *
- * @remarks A file with no stored key is left byte-identical, so a repeated disconnect writes nothing.
+ * @remarks Deletes only `sources.linear.apiKey` and a legacy flat `linearApiKey`, carrying every
+ * other key (the Linear filters included) forward verbatim at mode 0600. A file with no stored
+ * key is left byte-identical, so a repeated disconnect writes nothing. The held config keeps its
+ * typed empty state (`""`), which the registry reads as keyless on the next rebuild.
  */
 export function clearLinearApiKey(): void {
   const raw = fs.readFileSync(CONFIG_PATH, "utf8");
@@ -202,9 +207,10 @@ export function clearLinearApiKey(): void {
 type SourceBlocks = NonNullable<Config["sources"]>;
 
 /**
- * Patch one `sources.<id>` block.
+ * Patch one `sources.<id>` block in `~/.dispatch/config.json` and in the held config.
  *
- * @remarks Every other top-level key and every other source block, including the Linear key, is carried forward verbatim.
+ * @remarks Every other top-level key and every other source block, including the Linear key, is
+ * carried forward verbatim. The write is atomic at mode 0600 like the other writers here.
  */
 export function patchSourceConfig<K extends keyof SourceBlocks>(
   id: K,
@@ -275,9 +281,11 @@ export function patchConfig(patch: Partial<Config>): void {
 }
 
 /**
- * Persist the remembered kickoff-picker default.
+ * Persist the remembered kickoff-picker default and make it live immediately.
  *
- * @remarks Called only from `start-session.ts` after a start saga succeeds with an explicitly chosen, already-validated playbook name.
+ * @remarks Called only from `start-session.ts` after a start saga succeeds with an explicitly
+ * chosen, already-validated playbook name, never from the route layer, so an unvalidated client
+ * string can never reach disk.
  */
 export function updateLastUsedPlaybook(name: string): void {
   patchConfig({ lastUsedPlaybook: name });
@@ -286,7 +294,8 @@ export function updateLastUsedPlaybook(name: string): void {
 /**
  * Persist the sessions folder of the default board.
  *
- * @remarks The `PATCH /api/boards/LOCAL` service calls this only after it checked that the folder exists.
+ * @remarks The `PATCH /api/boards/LOCAL` service calls this only after it checked that the folder
+ * exists. The next session start reads the held config, so no restart is needed.
  */
 export function updateWorkspaceRoot(workspaceRoot: string): void {
   patchConfig({ workspaceRoot });
@@ -305,9 +314,10 @@ export function updateClaudeArgs(args: string): void {
 }
 
 /**
- * Persist the default cross-session inbound value.
+ * Persist the default cross-session inbound value and rewrite the hook settings files.
  *
- * @remarks The file rewrite keeps the default `hook-settings.json` in step with the config.
+ * @remarks The next launch reads the in-memory config value that the patch updates, so no restart
+ * is needed. The file rewrite keeps the default `hook-settings.json` in step with the config.
  */
 export async function updateCrossSessionInbound(
   value: CrossSessionInbound,
@@ -319,7 +329,8 @@ export async function updateCrossSessionInbound(
 /**
  * Persist the terminal appearance.
  *
- * @remarks The whole object is replaced, never merged, so a stale field can never survive a save.
+ * @remarks Called only from the validated `PUT /config/terminal` route. The whole object is
+ * replaced, never merged, so a stale field can never survive a save.
  */
 export function updateTerminalAppearance(appearance: TerminalAppearance): void {
   patchConfig({ terminal: appearance });
@@ -330,9 +341,10 @@ export function markOnboardingDone(): void {
 }
 
 /**
- * Persist the About you profile.
+ * Persist the About you profile and make it live.
  *
- * @remarks An empty profile is stored as an absent key, because JSON serialization drops the undefined value.
+ * @remarks Called only from the validated `PUT /config/profile` route. An empty profile is stored
+ * as an absent key, because JSON serialization drops the undefined value.
  */
 export function updateProfile(profile: UserProfile): void {
   patchConfig({
@@ -352,7 +364,7 @@ export function getUsageThresholds(): UsageThresholds {
 }
 
 /**
- * Persist the usage thresholds.
+ * Persist the usage thresholds under the `usageThresholds` key and make them live immediately.
  *
  * @remarks The caller validates the numbers with `validateUsageThresholds`.
  */
@@ -361,9 +373,10 @@ export function updateUsageThresholds(thresholds: UsageThresholds): void {
 }
 
 /**
- * Persist chain settings.
+ * Persist chain settings under the `claudeAccounts` key and make them live immediately.
  *
- * @remarks The merge starts from the loaded block, which `loadConfig` already type filtered, so a wrong-typed key on disk never becomes live. The caller validates the ranges.
+ * @remarks The merge starts from the loaded block, which `loadConfig` already type filtered, so a
+ * wrong-typed key on disk never becomes live. The caller validates the ranges.
  */
 export function updateClaudeAccountsSettings(
   patch: Partial<ClaudeAccountsSettings>,
@@ -375,9 +388,11 @@ export function updateClaudeAccountsSettings(
 }
 
 /**
- * Persist the active Claude account id.
+ * Persist the active Claude account id and make it live for the next session start.
  *
- * @remarks `default` is stored as an absent key so an un-migrated config and a reset-to-default config are byte-identical. The caller has already checked the id exists in the registry.
+ * @remarks `default` is stored as an absent key so an un-migrated config and a reset-to-default
+ * config are byte-identical. The caller has already checked the id exists in the registry. This
+ * function never validates it.
  */
 export function updateActiveClaudeAccountId(id: string): void {
   const raw = fs.readFileSync(CONFIG_PATH, "utf8");

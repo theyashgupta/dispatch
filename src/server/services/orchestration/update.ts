@@ -168,8 +168,8 @@ function isCacheFresh(cache: UpdateCache, maxAgeMs: number): boolean {
 /**
  * Read the registry version and matching release details for the running build.
  *
- * @remarks A live request bypasses the cache but can fall back to it if it remains fresh after
- * a failed fetch.
+ * @remarks The banner and boot loop reuse a result for up to a day. A live request bypasses the
+ * cache but can fall back to it if it remains fresh after a failed fetch.
  */
 export async function checkForUpdate(opts: {
   liveCheck: boolean;
@@ -218,7 +218,13 @@ export async function checkForUpdate(opts: {
   };
 }
 
-/** The running process's module graph is fixed at start. */
+/**
+ * Confirm the post-update version by asking npm directly (`npm root -g`), never by re-reading the running process's own resolved path.
+ *
+ * @remarks The running process's module graph is fixed at start. Re-deriving a path from
+ * `import.meta.url` after `npm i -g` mutates files on disk would still resolve relative to the
+ * OLD install location.
+ */
 async function confirmInstalledVersion(): Promise<string | null> {
   try {
     const { stdout } = await run("npm", ["root", "-g"]);

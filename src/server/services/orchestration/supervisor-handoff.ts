@@ -134,9 +134,10 @@ async function quietAndReady(target: string): Promise<boolean> {
 }
 
 /**
- * Send the handoff request once per threshold crossing.
+ * Send the handoff request once per threshold crossing, and the hard request once above the hard threshold.
  *
- * @remarks The crossing re-arms when the meter falls under `handoffPercent`, as after a clear.
+ * @remarks The crossing re-arms when the meter falls under `handoffPercent`, as after a clear. A
+ * session that is already `handoff-pending` gets no request.
  */
 export async function checkHandoffThreshold(
   card: Card,
@@ -220,7 +221,15 @@ async function engineSessionId(root: string): Promise<string | null> {
     : (parseEngineFile(text, false).engine?.sessionId ?? null);
 }
 
-/** Enter goes out only on a ready pane or the command menu with `/clear` selected. */
+/**
+ * Start a fresh conversation in the same pane and resume the loop in it.
+ *
+ * @remarks The clear is confirmed by a new transcript file in the project folder that holds the
+ * `/clear` command entry, and an unconfirmed `/clear` is typed once more. Enter goes out only on
+ * a ready pane or the command menu with `/clear` selected. The resume prompt is confirmed in that
+ * file, the engine must name it within 80 s, and any unconfirmed step leaves the session at
+ * `needs_input`.
+ */
 export async function runFreshSession(
   card: Card,
   session: Session,

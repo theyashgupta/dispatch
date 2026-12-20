@@ -64,8 +64,10 @@ function candidates(): Card[] {
 /**
  * Resume the supervised cards that a boot marked lost, oldest first, one card at a time.
  *
- * @remarks Each resume runs after a fresh memory reading, because a parallel sweep would pass
- * every memory check before memory drops.
+ * @remarks Each card is re-read and re-checked on its turn, and each resume runs after a fresh
+ * memory reading, because a parallel sweep would pass every memory check before memory drops. The
+ * cap gates only cards that hold a loop slot, and the first memory refusal stops the rest of the
+ * sweep.
  */
 export async function resumeLostAtBoot(
   overrides: Partial<BootDeps> = {},
