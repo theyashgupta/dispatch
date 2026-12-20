@@ -95,7 +95,9 @@ export function useStoredPanelWidth(storageKey: string) {
 /**
  * Own a side panel width.
  *
- * @remarks The drag writes on the `aside` directly, so a pointermove never re-renders. A drag appends a full-viewport overlay to the body so `pointerup` never lands inside the terminal iframe.
+ * @remarks The drag writes on the `aside` directly, so a pointermove never re-renders.
+ * A drag appends a full-viewport overlay to the body so `pointerup` never lands inside the terminal
+ * iframe. One idempotent teardown removes it on `pointerup`, `pointercancel`, Escape and unmount.
  */
 export function useSidePanelWidth(storageKey: string) {
   const persistedWidth = useStoredPanelWidth(storageKey);

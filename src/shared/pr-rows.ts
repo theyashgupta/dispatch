@@ -142,7 +142,11 @@ export function heldPrItems(items: readonly Item[]): Item[] {
 /**
  * Build one row per GitHub item and per open pull request a Dispatch session opened.
  *
- * @remarks A done item shows unless it has no holding card or `cards` holds that card as done, so a card on another board keeps its row, and a review card whose item is gone keeps a row of its own.
+ * @remarks A session PR that GitHub also returned merges into the item's row and sets its card,
+ * so a PR never shows twice. A done item shows unless it has no holding card or `cards` holds that
+ * card as done, so a card on another board keeps its row, and a review card whose item is gone
+ * keeps a row of its own. Merged and closed session PRs and items, by `meta.prState`, are left out
+ * with no card row for that key, and a URL that is not a github.com pull request is skipped.
  */
 export function buildPrRows(
   items: readonly Item[],
@@ -267,7 +271,8 @@ export function buildPrRows(
 /**
  * Narrow the rows by every filter that is set.
  *
- * @remarks Mine compares the author with the GitHub login without case, because GitHub logins are case-insensitive.
+ * @remarks Mine compares the author with the GitHub login without case, because GitHub logins are
+ * case-insensitive. With no known login it keeps no row.
  */
 export function filterPrRows(
   rows: readonly PrRow[],

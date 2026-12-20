@@ -118,7 +118,11 @@ export function pickToChoice(
   return effort === undefined ? null : { effort: effort.value };
 }
 
-/** It does not reach a focused terminal, which runs in its own frame. */
+/**
+ * True for the picker shortcut, Cmd+Shift+M (Ctrl+Shift+M off macOS).
+ *
+ * @remarks The picker shortcut does not reach a focused terminal, which runs in its own frame.
+ */
 export function isPickerShortcut(
   e: Pick<KeyboardEvent, "metaKey" | "ctrlKey" | "shiftKey" | "altKey" | "key">,
 ): boolean {

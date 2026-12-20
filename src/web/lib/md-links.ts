@@ -6,7 +6,10 @@ const MD_PATH_RE =
 /**
  * Extracts the decoded filesystem path from a `file:` URI when it targets a markdown file.
  *
- * @remarks Shape derived from a live capture of Claude Code's OSC-8 output: file:///abs/path with empty authority, percent-encoded spaces, no line or column suffix. The host is ignored because the viewer API's realpath containment is the actual boundary.
+ * @remarks Shape derived from a live capture of Claude Code's OSC-8 output, file:///abs/path with
+ * empty authority, percent-encoded spaces, no line or column suffix. URL.pathname excludes params
+ * and fragments, so the extension test runs on the pure decoded path. The host is ignored because
+ * the viewer API's realpath containment is the actual boundary.
  */
 export function markdownFilePath(uri: string): string | null {
   let url: URL;

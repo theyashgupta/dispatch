@@ -55,7 +55,7 @@ type TerminalAskCard = Pick<
   Partial<Pick<Card, "column">>;
 
 /**
- * Whether a live terminal card is at needs input.
+ * Whether a live terminal card is at needs input, so a question can be open in it.
  *
  * @remarks The question hook moves only the column, and a session without hooks gets only the state, so either one counts.
  */
@@ -84,7 +84,12 @@ export function streamPollEnabled(
   );
 }
 
-/** A later user message closes it, because a session that stopped at a question and resumed never writes the result. */
+/**
+ * The newest question of the transcript while it has no result, or null.
+ *
+ * @remarks A later user message closes it, because a session that stopped at a question and resumed
+ * never writes the result.
+ */
 export function openQuestion(
   events: readonly ChatEvent[],
 ): { id: string; at: string; questions: QuestionItem[] } | null {
@@ -211,7 +216,12 @@ export function denyAnswer(message: string): StreamAnswer {
   return text === "" ? { choice: "deny" } : { choice: "deny", message: text };
 }
 
-/** Several picks of a multi-select question join with ", ", the form Claude's own picker sends. */
+/**
+ * The answer to a question request, keyed by question text, or null while a question has no pick.
+ *
+ * @remarks Several picks of a multi-select question join with ", ", the form Claude's own picker sends.
+ * A typed answer replaces the pick of a single-select question and joins the picks of a multi-select one.
+ */
 export function questionAnswer(
   questions: readonly QuestionItem[],
   picks: Readonly<Record<string, readonly string[]>>,

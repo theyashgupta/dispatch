@@ -19,7 +19,12 @@ function atNine(base: Date, daysAhead: number): Date {
   return d;
 }
 
-/** Calendar presets go through local Date setters so a DST change on the way still lands on 09:00 wall-clock. */
+/**
+ * Resolve a snooze preset to a wake time in local time.
+ *
+ * @remarks Calendar presets go through local Date setters so a DST change on the way still lands
+ * on 09:00 wall-clock. A result at or before `now` is a bug in the preset table, so it throws.
+ */
 export function snoozeUntil(preset: SnoozePreset, now: Date): Date {
   let until: Date;
   switch (preset) {

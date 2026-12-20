@@ -3,7 +3,7 @@ import type { Column as ColumnId } from "../../../../shared/types.js";
 export const ACTIVE_RATIO = 0.6;
 
 /**
- * The carousel column to mark active.
+ * The entry with the highest visible ratio that reaches 0.6.
  *
  * @remarks Entries arrive in board column order and only a strictly higher ratio replaces the leader, so a tie keeps the earlier column. With no qualifying entry the current column stays.
  */

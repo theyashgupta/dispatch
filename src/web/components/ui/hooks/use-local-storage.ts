@@ -3,7 +3,9 @@ import { useState } from "react";
 /**
  * Keep one JSON value in localStorage.
  *
- * @remarks The parser receives the decoded value, or undefined when the key is absent, unreadable or not valid JSON. A blocked or full storage keeps the value in memory for the session instead of throwing.
+ * @remarks The parser receives the decoded value, or undefined when the key is absent, unreadable or not
+ * valid JSON, so it alone decides the fallback. A blocked or full storage keeps the value in
+ * memory for the session instead of throwing.
  */
 export function useLocalStorage<T>(
   key: string,

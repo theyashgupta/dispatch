@@ -47,9 +47,11 @@ export function choiceRefusal(facts: ChoiceFacts): ChoiceRefusal | null {
 }
 
 /**
- * The account a start uses when the user chose none.
+ * The account a start uses when the user chose none, the card session's account, then the board default, then the global active account.
  *
- * @remarks The session account comes first, so a restart or a new session on a card keeps the account the card runs on.
+ * @remarks The session account comes first, so a restart or a new session on a card keeps the
+ * account the card runs on. An account that cannot run (removed, folderless or signed out) is
+ * skipped with a warning for the card.
  */
 export function pickStartAccount(input: StartAccountInput): StartAccountPick {
   const { sessionAccount, boardDefault, active, isUsable } = input;

@@ -22,7 +22,7 @@ const KIND_ORDER: Record<string, number> = {
 /**
  * Pick the window closest to its limit.
  *
- * @remarks Highest percent, session first on ties.
+ * @remarks Highest percent, session first on ties, so the chip always names the number that will bite first.
  */
 export function tightestWindow(
   windows: ClaudeUsageWindow[],
@@ -100,7 +100,10 @@ export function pacedAtFor(usage: ClaudeUsageSnapshot): number | null {
 /**
  * Compare a window's used percent with the share of its period elapsed at `now`.
  *
- * @remarks Under 1% elapsed there is no projection and the state is On track, so a fresh period never reads as a problem.
+ * @remarks Exhaustion is a linear projection from the period start, capped at the period end.
+ * Under 1% elapsed there is no projection and the state is On track, so a fresh period never
+ * reads as a problem. A fully used window is always Will run out whatever the ratio says.
+ * @returns Null when the window has no usable period or its period has already ended.
  */
 export function pacingFor(
   usageWindow: ClaudeUsageWindow,
@@ -228,7 +231,7 @@ const CLOCK_FORMAT: Intl.DateTimeFormatOptions = {
 };
 
 /**
- * Pick the one status line under the popover bars.
+ * Pick the one status line under the popover bars. Login, limit, usage status, then worst pace.
  *
  * @remarks A limit set by the user's threshold says so, because Claude itself would still accept work.
  */

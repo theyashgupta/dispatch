@@ -51,7 +51,7 @@ function isPercent(value: unknown): value is number {
 }
 
 /**
- * Validate a usage thresholds object.
+ * Validate a usage thresholds object. Whole numbers 1 to 100, warning below critical, critical at or below every limit.
  *
  * @remarks The thresholds with only the known keys, or the first rule that fails as a user message.
  */

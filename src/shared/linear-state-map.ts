@@ -25,9 +25,10 @@ const DEFAULT_STATE_TYPE: Partial<Record<Column, string>> = {
 };
 
 /**
- * The Linear state id a board column pushes for one team.
+ * The Linear state id a board column pushes for one team, or null for "do not sync".
  *
- * @remarks An explicit id wins only while it is still one of the team's states.
+ * @remarks An explicit id wins only while it is still one of the team's states. A stale id falls
+ * back to the type default, the lowest-position state of that type.
  */
 export function resolveTargetState(
   teamMap: TeamStateMap | undefined,

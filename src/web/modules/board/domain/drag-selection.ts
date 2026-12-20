@@ -3,7 +3,9 @@ import type { Card } from "../../../../shared/types.js";
 /**
  * Determines what a drag actually moves when the grabbed card sits inside a selection.
  *
- * @remarks A grabbed card outside the current selection drags alone and clears the selection first, so the drag always matches what the user sees highlighted.
+ * @remarks A `null` result tells every caller to take the untouched single-card path. A grabbed card
+ * outside the current selection drags alone and clears the selection first, so the drag always
+ * matches what the user sees highlighted.
  */
 export function dragSelectionIds(
   cardId: string,
@@ -37,7 +39,9 @@ export function isMultiSelectable(
 /**
  * The selection kept after a board update, as the same set when nothing was removed.
  *
- * @remarks A card with a move still in flight keeps its place, because its column is only the optimistic write until the server answers.
+ * @remarks A card with a move still in flight keeps its place, because its column is only the optimistic
+ * write until the server answers. Returning the same reference lets a state setter skip a
+ * re-render when nothing was removed.
  */
 export function pruneSelection(
   selected: ReadonlySet<string>,

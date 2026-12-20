@@ -63,7 +63,8 @@ type Validation =
 /**
  * Validate an untrusted terminal appearance object field by field.
  *
- * @remarks The same ranges the UI controls enforce, so a hand-crafted request cannot exceed them.
+ * @remarks Returns the first offending field by name so the Settings UI and the PUT route can
+ * point at it. Validate the same ranges the UI controls enforce, so a hand-crafted request cannot exceed them.
  */
 export function validateTerminalAppearance(input: unknown): Validation {
   if (typeof input !== "object" || input === null || Array.isArray(input)) {
@@ -106,9 +107,11 @@ export function validateTerminalAppearance(input: unknown): Validation {
 }
 
 /**
- * CSS font-family stack.
+ * CSS font-family stack. The chosen family first, the bundled Nerd Font next, generic monospace last.
  *
- * @remarks The bundled font always sits in the stack so Claude Code's Nerd glyphs render even when the chosen family is missing on the device or lacks those code points.
+ * @remarks The bundled font always sits in the stack so Claude Code's Nerd glyphs render even
+ * when the chosen family is missing on the device or lacks those code points. Choosing the
+ * generic family keeps it first so the system font draws the text.
  */
 export function terminalFontStack(fontFamily: string): string {
   return [...new Set([fontFamily, FONT_FAMILY, "monospace"])]

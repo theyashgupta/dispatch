@@ -15,7 +15,7 @@ export const archiveKeys = {
 };
 
 /**
- * Read the archive list fresh on every page open.
+ * Read the archive list fresh on every page open, and drop it once the page closes.
  *
  * @remarks A cached list would show rows that a write made elsewhere already removed.
  */
@@ -50,7 +50,8 @@ export function useRestoreArchivedMutation() {
 /**
  * Build the mutation options that hard-delete an archived group.
  *
- * @remarks The list is marked stale after a delete and after a refusal (404 or 409), because a refusal records its reason on the row.
+ * @remarks The list is marked stale after a delete and after a refusal (404 or 409), because a refusal
+ * records its reason on the row. Any other failure rejects and leaves the cache alone.
  */
 export function deleteArchivedMutationOptions(queryClient: QueryClient) {
   return {

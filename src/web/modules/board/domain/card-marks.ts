@@ -4,7 +4,9 @@ import { COLUMN_LABELS } from "../../../../shared/column-labels.js";
 /**
  * Whether the card's Linear state says nothing its column does not already say.
  *
- * @remarks Every other column keeps the chip, since Linear lagging behind Dispatch is what the chip then tells the reader.
+ * @remarks Only the plain pairs match (To Do with a not-started type, in progress with a started
+ * state, in review with a started "review" state, done with completed). Every other column keeps
+ * the chip, since Linear lagging behind Dispatch is what the chip then tells the reader.
  */
 export function linearStateMatchesColumn(
   card: Pick<Card, "column" | "linearState">,

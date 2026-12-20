@@ -65,9 +65,10 @@ function parseBoardsPath(segments: string[]): Route {
 }
 
 /**
- * Parses a location hash into a route.
+ * Parses a location hash into a route, mapping an unknown or empty hash to the board.
  *
- * @remarks The hash is untrusted text from the URL bar, a push link or the tunnel, so an unknown page never reaches the route switch.
+ * @remarks The hash is untrusted text from the URL bar, a push link or the tunnel, so an unknown
+ * page never reaches the route switch. The board is the one page that always exists.
  */
 export function parseRoute(hash: string): Route {
   const trimmed = hash.replace(/^#\/?/, "");
@@ -115,7 +116,7 @@ export function pageLocation(route: Route, board: string): string {
 }
 
 /**
- * The href that switches the current page to another board.
+ * The href that switches the current page to another board, or null when the caller must replace the `board` search parameter in place.
  *
  * @remarks The id is dropped because it belongs to the old board.
  */
@@ -129,9 +130,11 @@ export function switchBoardLocation(
 }
 
 /**
- * Decides the hash the app should show on first load.
+ * The current hash with its query, else the chat home.
  *
- * @remarks A bare entry that opens a push card goes to the board instead, because the chat home closes the card panel.
+ * @remarks A bare entry that opens a push card goes to the board instead, because the chat home
+ * closes the card panel. The current hash is re-parsed, so an unknown page can only redirect to a
+ * page that exists.
  */
 export function initialHash(currentHash: string, openingCard = false): string {
   if (currentHash !== "" && currentHash !== "#" && currentHash !== "#/") {
@@ -153,7 +156,7 @@ export function notFoundTarget(pathname: string): string {
 /**
  * Resolve the committed route from the deepest router match.
  *
- * @remarks The root, a missing match and a notFound match carry no page, so the pathname is parsed instead.
+ * @remarks The root, a missing match and a notFound match carry no page, so the pathname is parsed instead. A page leaf keeps its param as the router decoded it, and a `/boards/$key` leaf also carries the board key.
  */
 export function routeFromMatch(
   leaf:

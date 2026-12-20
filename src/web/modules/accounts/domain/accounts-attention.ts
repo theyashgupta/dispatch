@@ -9,7 +9,7 @@ const LOGIN_STATES: ReadonlySet<ChainAccountState> = new Set([
 ]);
 
 /**
- * Count what waits for the user on the Accounts page.
+ * Count each account that needs a login, plus one when every account is at its limit.
  *
  * @remarks Undefined data (the accounts query has not loaded) counts 0, so the badge never shows a guess.
  */

@@ -107,7 +107,9 @@ function isActivatable(target: ShortcutEvent["target"]): boolean {
 /**
  * Pick the binding a key event fires.
  *
- * @remarks Enter and Space stay with a focused button or link.
+ * @remarks Inert outside the owning view and while a modal or a row menu is open. A plain binding
+ * never fires with a modifier held or while the user types, and a meta binding fires only with Cmd or
+ * Ctrl held, even from an input. Enter and Space stay with a focused button or link.
  */
 export function resolveShortcut(
   event: ShortcutEvent,

@@ -3,7 +3,8 @@ import { useSyncExternalStore } from "react";
 /**
  * Create a hook over one module-scoped value.
  *
- * @remarks A page view and its header view render in different slots, so they cannot share React state.
+ * @remarks A page view and its header view render in different slots, so they cannot share React
+ * state. Both read this value, which lives until the page reloads.
  */
 export function createModuleState<T>(initial: T): () => [T, (next: T) => void] {
   let value = initial;

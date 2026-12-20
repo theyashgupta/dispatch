@@ -23,7 +23,8 @@ const TYPE_FALLBACK: Record<string, string> = {
 /**
  * Pick the color a Linear state chip renders in.
  *
- * @remarks Linear's own color is API data, so it is used only when it is a 6-digit hex.
+ * @remarks Linear's own color is API data, so it is used only when it is a 6-digit hex. Anything
+ * else falls back to a token by state type, which keeps an arbitrary string out of a style value.
  */
 export function stateChipColor(
   state: Pick<LinearState, "type" | "color">,
@@ -65,7 +66,8 @@ export function defaultTeamId(
 /**
  * Whether a card is a Linear ticket the Tickets page lists.
  *
- * @remarks The check lives here, outside the lazy tickets chunk, so the sidebar count can use it without loading the page.
+ * @remarks Local cards and group cards are never Linear tickets. The check lives here, outside the
+ * lazy tickets chunk, so the sidebar count can use it without loading the page.
  */
 export function isTicketCard(
   card: Pick<Card, "source" | "memberIds">,

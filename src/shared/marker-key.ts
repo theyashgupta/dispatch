@@ -28,7 +28,9 @@ export const DONE_MARKER_PREFIX = `${DONE_MARKER_KIND} `;
 /**
  * A playbook body must never be able to smuggle the status-protocol marker into a kickoff.
  *
- * @remarks Any case counts, because the marker parser reads any case.
+ * @remarks Both `loadPlaybooks` (skip) and the write
+ * path (reject) call this one expression so the two checks can never drift apart.
+ * Any case counts, because the marker parser reads any case.
  */
 export function hasDispatchMarker(body: string): boolean {
   return /DISPATCH_STATUS:/i.test(body);

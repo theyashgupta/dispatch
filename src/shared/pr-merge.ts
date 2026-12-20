@@ -18,7 +18,13 @@ const BLOCKED: Record<string, string> = {
 export const MERGE_CHECKING =
   "GitHub is still checking whether the pull request can merge.";
 
-/** An admin token can merge through `blocked`, so the server refuses it here and never bypasses the branch rules. */
+/**
+ * Say why GitHub would not squash merge the pull request now, or null when it can.
+ *
+ * @remarks `unstable` (a failed check that is not required) merges, with a warning on the confirm.
+ * An admin token can merge through `blocked`, so the server refuses it here and never bypasses the
+ * branch rules.
+ */
 export function mergeBlockReason(mergeableState: string | null): string | null {
   if (mergeableState !== null && MERGEABLE.has(mergeableState)) return null;
   if (mergeableState === null || mergeableState === "unknown") {

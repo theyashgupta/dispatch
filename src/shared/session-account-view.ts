@@ -73,7 +73,9 @@ function listedAccountId(
 /**
  * Build what a session surface shows about its account.
  *
- * @remarks The account and the pending move come from the live card, because the polled session entry can be a minute old.
+ * @remarks The account and the pending move come from the live card, because the polled session entry can be
+ * a minute old. The entry gives `stale` and `continueAction` only while it names the card's account.
+ * An added account has no view until the accounts list loads, so its id never flashes as a name.
  */
 export function sessionAccountView(input: {
   sessionId: string | null | undefined;

@@ -94,7 +94,7 @@ function invalidateAccounts(queryClient: QueryClient) {
 }
 
 /**
- * Mark everything that shows the active account stale.
+ * Mark everything that shows the active account stale (the accounts, the chats and the reviews).
  *
  * @remarks A chat or a review with no picked account runs on the active account, and its read does not poll while it is idle.
  */
@@ -126,7 +126,8 @@ export function useSetActiveAccountMutation() {
 /**
  * Build the mutation options that fetch an account's usage now.
  *
- * @remarks The list is marked stale after the call whether it was accepted or refused, so a rate-limit refusal still shows the latest snapshot.
+ * @remarks The list is marked stale after the call whether it was accepted or refused, so a rate-limit
+ * refusal still shows the latest snapshot. A refusal resolves `{ ok: false, error }`.
  */
 export function refreshAccountUsageMutationOptions(queryClient: QueryClient) {
   return {
@@ -152,7 +153,12 @@ export function startLoginMutationOptions(queryClient: QueryClient) {
   };
 }
 
-/** A component can fire a second start before the first answers (React runs effects twice in development). A per-call callback reports only the latest. */
+/**
+ * Count the login starts still waiting for an answer, every call included.
+ *
+ * @remarks A component can fire a second start before the first answers (React runs effects twice in
+ * development). A per-call callback reports only the latest, so the count comes from the cache.
+ */
 export function usePendingLoginStarts() {
   return useIsMutating({ mutationKey: accountsKeys.start });
 }
@@ -207,7 +213,8 @@ export function useRemoveAccountMutation() {
 /**
  * Build the mutation options that save the chain order.
  *
- * @remarks The list is marked stale after the call whether it was accepted or refused, so a refusal over a changed account list shows the current order.
+ * @remarks The list is marked stale after the call whether it was accepted or refused, so a refusal over a
+ * changed account list shows the current order. A refusal resolves `{ ok: false, error }`.
  */
 export function setChainOrderMutationOptions(queryClient: QueryClient) {
   return {
@@ -251,7 +258,8 @@ export function useSwitchNowMutation() {
 /**
  * Build the mutation options that pin a session to its account or release it.
  *
- * @remarks The list carries each session's pin, so it is marked stale after the call whether it was accepted or refused.
+ * @remarks The list carries each session's pin, so it is marked stale after the call whether it was
+ * accepted or refused. A refusal resolves `{ ok: false, error }`.
  */
 export function setSessionPinMutationOptions(queryClient: QueryClient) {
   return {

@@ -61,7 +61,12 @@ function escapeMarkdown(text: string): string {
   return text.replace(/\s+/g, " ").replace(/[\\`*_[\]<>~|:.@&!()#-]/g, "\\$&");
 }
 
-/** GFM links a bare URL after escapes are resolved. A code span is never linked or styled. */
+/**
+ * Wrap a board name in an inline code span on one line.
+ *
+ * @remarks GFM links a bare URL after escapes are resolved, so escaping cannot stop a name such as
+ * "https://evil.test" from becoming a link. A code span is never linked or styled.
+ */
 function codeSpan(text: string): string {
   const flat = text.replace(/\s+/g, " ").trim();
   const longest = Math.max(

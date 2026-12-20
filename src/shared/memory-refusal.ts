@@ -21,7 +21,8 @@ const GENERIC_START_COPY = "Can't start this card. Try again.";
 /**
  * Pick the text a toast or the start dialog shows for a start the server refused.
  *
- * @remarks The server answers some refusals with a kebab-case code and others with a lowercase phrase.
+ * @remarks The server answers some refusals with a kebab-case code and others with a lowercase
+ * phrase. A code with no sentence here reads as the generic sentence, so a raw code never reaches the user.
  */
 export function startRefusalText(result: {
   error: string;

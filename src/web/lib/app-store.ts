@@ -97,7 +97,10 @@ function pinLoaded(state: AppState): boolean {
 /**
  * Create the store for the UI state.
  *
- * @remarks An open card that is not in the board snapshot is read again `PIN_REFRESH_MS` after an update, so one read covers many quick updates and comes after the last one.
+ * @remarks An open card that is not in the board snapshot is read again `PIN_REFRESH_MS` after an
+ * update, so one read covers many quick updates and comes after the last one. Every action goes through one `set`, which changes nothing and notifies no listener
+ * when each patched field is `Object.is` equal to its current value. Readers select one field, so
+ * a same-value no-op never re-renders them.
  */
 export function createAppStore(initial: Partial<AppState> = {}) {
   let state: AppState = { ...DEFAULT_STATE, ...initial };

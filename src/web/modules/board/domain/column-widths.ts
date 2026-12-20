@@ -19,7 +19,8 @@ export function isWidthDrag(deltaPx: number): boolean {
 /**
  * Read the saved width map from its raw storage string.
  *
- * @remarks Stored values are clamped where they are used, so one malformed entry never discards the rest of the map.
+ * @remarks Keeps every finite number under any key and does not clamp. Stored values are clamped where they
+ * are used, so one malformed entry never discards the rest of the map.
  */
 export function parseColumnWidths(raw: string | null): ColumnWidthsMap {
   try {

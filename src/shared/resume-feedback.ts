@@ -5,7 +5,8 @@ export const RESUME_WATCHDOG_MS = 30000;
 /**
  * Pick the resume-failure copy shared by both Resume affordances.
  *
- * @remarks A 409 `memory-pressure` refusal wins over `resumeError` because it is the newest outcome of the click.
+ * @remarks A 409 `memory-pressure` refusal wins over `resumeError` because it is the newest outcome of the
+ * click. A 409 conflict gets its own message so the copy never claims the worktree is gone.
  */
 export function resumeFailureCopy(
   resumeError: string | null | undefined,

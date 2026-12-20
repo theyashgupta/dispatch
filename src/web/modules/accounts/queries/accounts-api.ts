@@ -51,7 +51,8 @@ export async function setActiveAccount(
 /**
  * Read the full email of each account.
  *
- * @remarks Only the Settings, Accounts screen calls it.
+ * @remarks A failure reads as no emails, so the rows
+ * keep their display names.
  */
 export async function getAccountIdentities(): Promise<ClaudeAccountIdentity[]> {
   const result = await http<{ accounts: ClaudeAccountIdentity[] }>(

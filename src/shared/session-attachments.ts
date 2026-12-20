@@ -30,7 +30,7 @@ const ascii = (bytes: Uint8Array, from: number, to: number) =>
   String.fromCharCode(...bytes.subarray(from, to));
 
 /**
- * The attachment type of a file from its bytes.
+ * The attachment type of a file from its bytes, or null for a type the composer refuses.
  *
  * @remarks The name and the declared MIME type are never read. Text is UTF-8 with no NUL byte, so a binary file renamed to `.txt` is refused.
  */
@@ -62,7 +62,7 @@ export function sniffAttachment(bytes: Uint8Array): SniffedType | null {
 const BINARY_EXTS = new Set(["png", "jpg", "jpeg", "gif", "webp", "pdf"]);
 
 /**
- * A file name safe to write.
+ * The base name with every character outside `[A-Za-z0-9._-]` replaced.
  *
  * @remarks Leading dots are dropped so the name never hides or climbs a folder. With a sniffed type the extension follows the bytes, so a text file named `.png` is saved as `.txt`, and the cut keeps it.
  */

@@ -31,8 +31,10 @@ export const IDLE_TOAST: UndoToastState = {
 /**
  * The undo toast's state machine.
  *
- * @remarks Undo outcomes carry the id of the toast they started for and are ignored
- * once a later `show` replaced it.
+ * @remarks A fresh `show` replaces whatever was on screen, a failed undo keeps the toast open with
+ * the reason, and `dismiss` always clears it. Undo outcomes carry the id of the toast they started
+ * for and are ignored once a later `show` replaced it, and a second undo while one is in flight is
+ * a no-op.
  */
 export function reduceUndoToast(
   state: UndoToastState,

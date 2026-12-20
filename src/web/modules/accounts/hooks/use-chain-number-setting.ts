@@ -3,7 +3,8 @@ import { useState } from "react";
 /**
  * Hold the draft and error state of one numeric chain setting for a shared save.
  *
- * @remarks The caller owns the mutation and sends both numbers in one patch, so the hook imports no query code.
+ * @remarks The caller owns the mutation and sends both numbers in one patch, so the hook imports no
+ * query code. The draft clears after an accepted save, so the field shows the stored value again.
  */
 export function useChainNumberSetting(saved: number) {
   const [draft, setDraft] = useState<string | null>(null);
