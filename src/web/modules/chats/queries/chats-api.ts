@@ -92,7 +92,7 @@ export async function getChat(id: string): Promise<ChatDetail> {
 /**
  * Make a chat and send its first message.
  *
- * @remarks `status` is 0 when the request never got an answer.
+ * @remarks A refusal resolves as typed data with the server's `error`, `reason` and `message`, so the home input can show it and keep the text. `status` is 0 when the request never got an answer.
  */
 export async function createChat(
   request: CreateChatRequest,

@@ -131,7 +131,7 @@ export function useLinearPreviewQuery(filters: SourceFilters | null) {
 /**
  * Re-read the Linear filters, the three option lists and the match preview.
  *
- * @remarks The preview is keyed by the draft value, so a reload with equal filters would otherwise keep the old account's count.
+ * @remarks Used when the connected Linear account changes, so the lists and the count belong to the new account. The preview is keyed by the draft value, so a reload with equal filters would otherwise keep the old account's count.
  */
 export function refreshLinearFilters(queryClient: QueryClient): Promise<void> {
   return queryClient.invalidateQueries({ queryKey: ["connections", "linear"] });
@@ -281,7 +281,7 @@ export function useSaveCalendarSettingsMutation() {
 /**
  * One source's connection behind a connection card.
  *
- * @remarks `startedConnected` freezes the first read of this mount so a card picks its initial open state once and never collapses under the user after that.
+ * @remarks `startedConnected` freezes the first read of this mount so a card picks its initial open state once and never collapses under the user after that. The request order of every action: the call, then one re-read.
  */
 export function useSourceConnectionState(source: string) {
   const query = useSourceConnectionQuery(source);

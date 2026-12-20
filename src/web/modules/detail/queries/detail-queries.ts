@@ -41,7 +41,7 @@ export const detailKeys = {
 /**
  * Build the query options for a card's stored Linear comments.
  *
- * @remarks The key carries the comment count and the last comment id because the list is capped at five, so a new comment on a full card leaves the count unchanged.
+ * @remarks The key carries the comment count and the last comment id because the list is capped at five, so a new comment on a full card leaves the count unchanged. While a new key loads, the previous list shows only when it belongs to the same card.
  */
 export function cardCommentsQueryOptions(
   id: string,
@@ -107,7 +107,7 @@ export function useOpenEditorMutation() {
 /**
  * Move a card to a column from the panel header.
  *
- * @remarks The board stream carries the result.
+ * @remarks A plain request with no optimistic cache write. The board stream carries the result.
  */
 export function usePanelMoveCardMutation() {
   return useMutation({

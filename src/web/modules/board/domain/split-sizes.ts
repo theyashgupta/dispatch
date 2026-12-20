@@ -3,7 +3,7 @@ type SplitSizes = { primary: number; secondary: number };
 const DEFAULT_SIZES: SplitSizes = { primary: 50, secondary: 50 };
 
 /**
- * Read the stored pane sizes.
+ * Read the stored pane sizes: two positive percentages summing to 100 within 1, else the 50/50 default.
  *
  * @remarks A pair that does not sum to 100 would mount the panels at a layout the group rejects, so it is treated as corrupt.
  */

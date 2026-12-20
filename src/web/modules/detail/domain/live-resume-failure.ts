@@ -4,7 +4,7 @@ import type { Card } from "../../../../shared/types.js";
 /**
  * The alert copy for a live session whose supervisor resume failed.
  *
- * @remarks Only a status reason with the supervisor `resume: ` lead is shown, because a card already in Needs input keeps its older reason.
+ * @remarks A lost session shows its refusal in the lost-session panel instead. Only a status reason with the supervisor `resume: ` lead is shown, because a card already in Needs input keeps its older reason.
  */
 export function liveResumeFailure(card: Card): string | null {
   if (!hasLiveSession(card)) return null;

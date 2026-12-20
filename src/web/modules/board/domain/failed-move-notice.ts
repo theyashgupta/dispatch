@@ -17,7 +17,7 @@ export const AUTO_DISMISS_MS = 3200;
 /**
  * Next alert state for a group move event.
  *
- * @remarks An event for an id that is no longer the current notice changes nothing, so a late compensation result from a superseded move never edits or clears a newer alert.
+ * @remarks An event for an id that is no longer the current notice changes nothing, so a late compensation result from a superseded move never edits or clears a newer alert. `failed` always replaces the current notice, and `succeeded` always clears it.
  */
 export function failedMoveReducer(
   prev: FailedMoveNotice | null,

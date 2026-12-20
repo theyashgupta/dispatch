@@ -21,7 +21,11 @@ export function groupBySeverity(
   })).filter((group) => group.findings.length > 0);
 }
 
-/** Posting a posted finding again duplicates its comment on GitHub, so bulk select skips it. */
+/**
+ * The finding ids a group checkbox leaves alone: dismissed, already posted and fixed.
+ *
+ * @remarks Posting a posted finding again duplicates its comment on GitHub, so bulk select skips it. A single checkbox still can.
+ */
 export function bulkSkipIds(
   findings: readonly ReviewFinding[],
   dismissed: ReadonlySet<string>,

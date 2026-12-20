@@ -40,7 +40,7 @@ export interface WorkspacePicker {
 /**
  * Own the workspace choice of a start dialog.
  *
- * @remarks The ticks and base overrides belong to the folder they were made in, so picking a folder, even the same one, starts them again and reads its repos again. `options` starts every tick off, as the context repositories of a review need.
+ * @remarks The ticks and base overrides belong to the folder they were made in, so picking a folder, even the same one, starts them again and reads its repos again, and `onInteraction` runs on every change the user makes, so a stale failure clears. With `startWithout`, a board with no repository selects its own folder, so a start can go out with zero repos. `options` starts every tick off, as the context repositories of a review need.
  */
 export function useWorkspacePicker(
   board: BoardKey,

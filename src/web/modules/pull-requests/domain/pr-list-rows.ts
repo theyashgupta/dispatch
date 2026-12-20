@@ -69,7 +69,7 @@ const NEXT_STEPS: readonly { step: NextStep; label: string }[] = [
 /**
  * The next step of a pull request and the one action its row shows.
  *
- * @remarks A run stopped at its spend cap, or waiting for an answer, reads as reviewing, since the review continues from there. A run the person stopped with no finding, reads as not reviewed, because a stopped session does not continue on a raise.
+ * @remarks A run stopped at its spend cap, or waiting for an answer, reads as reviewing, since the review continues from there. A run the person stopped with no finding, also one at its cap, reads as not reviewed, because a stopped session does not continue on a raise.
  */
 export function nextStepOf(session: PrReviewSession | undefined): {
   step: NextStep;
@@ -127,7 +127,11 @@ export function nextStepOf(session: PrReviewSession | undefined): {
 
 const NO_SESSIONS: readonly PrReviewSession[] = [];
 
-/** Grouping before the read lands paints every row as not reviewed and then moves it. */
+/**
+ * The review sessions the list groups its rows by, or null while the first read is still pending.
+ *
+ * @remarks Grouping before the read lands paints every row as not reviewed and then moves it. A failed read groups every row as not reviewed, so the list still shows.
+ */
 export function listSessions(
   status: "pending" | "error" | "success",
   data: readonly PrReviewSession[] | undefined,
@@ -217,7 +221,11 @@ export function rowStateText(session: PrReviewSession | undefined): string {
   }
 }
 
-/** A merged or closed pull request leaves the list, but the user may still be reading it, so its detail stays open until the user picks another row. */
+/**
+ * Find the selected row, or keep the last one shown while its key stays selected.
+ *
+ * @remarks A merged or closed pull request leaves the list, but the user may still be reading it, so its detail stays open until the user picks another row. A link to a pull request with no row gets a row built from its key, so the detail reads its state from GitHub.
+ */
 export function pinnedRow(
   rows: readonly PrRow[],
   selectedKey: string | null,

@@ -49,7 +49,7 @@ function cardRow(card: Card, opened: boolean): InboxRowModel {
 /**
  * One ranked list from items and Inbox cards.
  *
- * @remarks Card priority maps onto the item scale so one comparator orders both kinds.
+ * @remarks Card priority maps onto the item scale so one comparator orders both kinds: priority descending, then time descending, id as the tiebreak.
  */
 export function mergeInboxRows(
   items: readonly Item[],

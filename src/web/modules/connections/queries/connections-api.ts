@@ -15,7 +15,7 @@ export type LinearOptionDimension = "assignees" | "projects" | "teams";
 /**
  * Read the Linear source's persisted filters plus its capability descriptor.
  *
- * @remarks The apiKey never crosses this boundary, so the route returns only `{ filters, capabilities }`.
+ * @remarks The apiKey never crosses this boundary, so the route returns only `{ filters, capabilities }`. Throws on any non-2xx so the modal can surface a load failure.
  */
 export async function getLinearFilters(): Promise<{
   filters: SourceFilters;
@@ -34,7 +34,7 @@ export async function getLinearFilters(): Promise<{
 /**
  * List the live workspace options for one multi-select dimension.
  *
- * @remarks Resolves the `options` array plus a `truncated` flag, true when the source capped the list at its first page.
+ * @remarks Resolves the `options` array plus a `truncated` flag, true when the source capped the list at its first page. Throws on any non-2xx, including the 502 upstream failure, so the modal shows its per-dimension load-failure line.
  */
 export async function getLinearOptions(
   dimension: LinearOptionDimension,

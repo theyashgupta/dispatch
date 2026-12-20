@@ -38,7 +38,7 @@ function jsonInit(method: string, body: unknown): RequestInit {
 /**
  * Read one board with its resolved folders.
  *
- * @remarks The route reads only the key, so a 400 means the key is not a valid key and no board has it.
+ * @remarks A 404 or a 400 resolves `null`. The route reads only the key, so a 400 means the key is not a valid key and no board has it.
  */
 export async function getBoardDetail(key: BoardKey): Promise<Board | null> {
   const result = await http<{ board: Board }>(

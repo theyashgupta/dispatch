@@ -50,7 +50,7 @@ export function chatFolderText(chat: Pick<ChatSummary, "folder" | "scratch">) {
 }
 
 /**
- * The folders the home folder control offers.
+ * The folders the home folder control offers: the workspaces, then the picked and recent chat folders.
  *
  * @remarks A scratch folder belongs to its own chat, so it is never offered again. A folder shows once, under the workspaces when it is one. A folder picked in the browser leads the recent list, so the control can mark it.
  */
@@ -83,7 +83,7 @@ export function homeModelState(choice: SessionModelChoice): SessionModelState {
 }
 
 /**
- * The account the home composer shows.
+ * The account the home composer shows: the pick, else the active account, else none while the list loads.
  *
  * @remarks Only a pick goes in the create request, so a chat with no pick follows the active account.
  */

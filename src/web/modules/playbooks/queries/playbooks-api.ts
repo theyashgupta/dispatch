@@ -1,7 +1,7 @@
 import type { Playbook } from "../../../../shared/types.js";
 import { http, httpError, type ApiResult } from "@/lib/http";
 
-/** Read fresh on every call so the list reflects the on-disk markdown without a cache. */
+/** Read fresh on every call so the list reflects the on-disk markdown without a cache. It throws on any non-2xx so the caller can surface a load failure. */
 export async function getPlaybooks(): Promise<Playbook[]> {
   const result = await http<{ playbooks: Playbook[] }>("/api/playbooks");
   if (!result.ok) {
@@ -79,7 +79,7 @@ export async function deletePlaybook(slug: string): Promise<{ ok: boolean }> {
 /**
  * Generate a playbook draft via headless `claude -p`.
  *
- * @remarks The server owns the ~150s generation bound, so there is no client abort timer. A draft is text for the editor, so it never touches the cache.
+ * @remarks The server owns the ~150s generation bound, so there is no client abort timer. Every failure reads the same to the user, so this resolves a plain `{ ok, draft? }`. A draft is text for the editor, so it never touches the cache.
  */
 export async function generatePlaybookDraft(input: {
   direction: string;

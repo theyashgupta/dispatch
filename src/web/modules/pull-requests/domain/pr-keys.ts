@@ -14,7 +14,11 @@ export const PR_START_SHORTCUTS = [
   { key: "r", label: "Start review" },
 ] as const satisfies readonly ShortcutEntry[];
 
-/**  A cursor that is not reachable starts from its place in the full key list and takes the next reachable key in the step direction. */
+/**
+ * Pick the row key a j or k press moves the cursor to.
+ *
+ * @remarks A cursor that is not reachable (its group collapsed) starts from its place in the full key list and takes the next reachable key in the step direction. When none lies that way, j lands on the last reachable key and k on the first.
+ */
 export function nextCursorKey(
   keys: readonly string[],
   reachable: ReadonlySet<string>,

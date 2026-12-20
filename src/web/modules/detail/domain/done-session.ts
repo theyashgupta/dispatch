@@ -16,7 +16,7 @@ const NETWORK_COPY = "Couldn't reach the server. Try again.";
 /**
  * Tell whether a Done card has a live session to stop, or a stopped one to restart.
  *
- * @remarks The state comes from the active session summary, the only session data on the wire, because a lost session in Done has no tmux session either.
+ * @remarks A card outside Done is always null, so the Stop button never shows in another column. The state comes from the active session summary, the only session data on the wire, because a lost session in Done has no tmux session either.
  */
 export function doneSessionKind(
   card: DoneSessionCard,

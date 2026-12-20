@@ -85,7 +85,11 @@ export function stripSegments(
   }));
 }
 
-/** A finding the session marked fixed is left out of the post even when kept, since the new commits fixed it. */
+/**
+ * The counts of the strip and the finding ids the post sends, in the order given.
+ *
+ * @remarks A finding the session marked fixed is left out of the post even when kept, since the new commits fixed it.
+ */
 export function passTally(
   findings: readonly ReviewFinding[],
   state: PassState,
@@ -110,7 +114,11 @@ export function passTally(
   };
 }
 
-/**  When no finding waits after the current one, the stage goes back to the last one that waits before it. */
+/**
+ * The finding the stage shows after a decision.
+ *
+ * @remarks When no finding waits after the current one, the stage goes back to the last one that waits before it.
+ */
 export function nextAfterDecision(
   findings: readonly ReviewFinding[],
   state: PassState,

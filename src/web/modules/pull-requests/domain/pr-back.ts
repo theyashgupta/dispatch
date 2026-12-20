@@ -1,7 +1,7 @@
 /**
  * Read the steps back to the list that a detail stored in its history entry.
  *
- * @remarks Going back over the entries the list pushed keeps a later browser Back off a second copy of the list. The value comes from history state.
+ * @remarks Going back over the entries the list pushed keeps a later browser Back off a second copy of the list. The value comes from history state, so anything but a positive whole number, or more steps than `index` (the app entries before the current one), means no list lies behind the detail and the caller replaces the entry with the list.
  */
 export function stepsBackToList(steps: unknown, index: number): number {
   return typeof steps === "number" &&

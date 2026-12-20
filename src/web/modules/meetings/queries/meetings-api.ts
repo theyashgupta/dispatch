@@ -1,7 +1,7 @@
 import { http, payload } from "@/lib/http";
 import type { MeetingDraft } from "@/modules/meetings/domain/draft-rows";
 
-/** A 500 transcript-write-failed still created the items, so it resolves ok with notesSaved false. */
+/** Never throws. A 500 transcript-write-failed still created the items, so it resolves ok with notesSaved false. */
 export async function createMeetingItems(
   meeting: string,
   drafts: readonly MeetingDraft[],

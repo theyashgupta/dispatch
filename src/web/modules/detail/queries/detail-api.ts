@@ -103,7 +103,7 @@ async function linearAction(
 /**
  * Post a Linear comment.
  *
- * @remarks A 502 also sets the card's `linearError`, which arrives over SSE.
+ * @remarks A 502 also sets the card's `linearError`, which arrives over SSE. `error` carries the server's fixed copy, or null when the request never got an answer.
  */
 export function postCardComment(
   id: string,
