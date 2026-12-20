@@ -37,10 +37,12 @@ export const chatsKeys = {
   fromCard: (id: string) => ["chats", "from-card", id] as const,
 };
 
+/** True when a chat state changes on its own, so its reads must poll. */
 function polls(state: SupervisorState | undefined): boolean {
   return state !== undefined && chatMark(state) !== null;
 }
 
+/** Build the mutation options that rename, pin or unpin a chat; a refusal resolves as typed data. */
 export function updateChatMutationOptions(queryClient: QueryClient) {
   return {
     mutationFn: ({ id, request }: { id: string; request: UpdateChatRequest }) =>
@@ -53,12 +55,19 @@ export function updateChatMutationOptions(queryClient: QueryClient) {
   };
 }
 
+/** Rename, pin or unpin a chat. */
 export function useUpdateChatMutation() {
   const queryClient = useQueryClient();
   return useMutation(updateChatMutationOptions(queryClient));
 }
 
-/** Build the mutation options that delete a chat. See docs/adr/chat-deletion.md. */
+/**
+ * Build the mutation options that delete a chat.
+ *
+ * @remarks `leave` runs first, so a page that shows the chat goes away before its detail cache does
+ * and never reads the deleted chat again. Then the chat leaves the list cache at once, so no row
+ * shows a deleted chat until the next read, also when `leave` fails.
+ */
 export function deleteChatMutationOptions(
   queryClient: QueryClient,
   leave?: (id: string) => Promise<void> | void,
@@ -80,6 +89,7 @@ export function deleteChatMutationOptions(
   };
 }
 
+/** Delete a chat; `leave` runs after the delete and before the cache drops the chat. */
 export function useDeleteChatMutation(
   leave?: (id: string) => Promise<void> | void,
 ) {
@@ -88,7 +98,8 @@ export function useDeleteChatMutation(
 }
 
 /**
- * Build the query options that read one chat.
+ * Build the query options that read one chat, polled every 2 s while it works, waits for the user or
+ * has a queued account change.
  *
  * @remarks A queued change runs after the turn ended, so the read at the turn end is too early.
  */
@@ -106,11 +117,17 @@ export function chatQueryOptions(id: string) {
   });
 }
 
+/** Read one chat. */
 export function useChatQuery(id: string) {
   return useQuery(chatQueryOptions(id));
 }
 
-/** Build the query options that count the files of the scratch folder of the chat in the delete dialog. See docs/adr/chat-deletion.md. */
+/**
+ * Build the query options that count the files of the scratch folder of the chat in the delete dialog.
+ *
+ * @remarks A null id reads nothing, so the count is read only while the dialog is open. No count
+ * is kept after the dialog closes, because Claude can write files before the next open.
+ */
 export function chatScratchQueryOptions(id: string | null) {
   return queryOptions({
     queryKey: chatsKeys.scratch(id ?? ""),
@@ -121,10 +138,16 @@ export function chatScratchQueryOptions(id: string | null) {
   });
 }
 
+/** Count the files of the scratch folder of the chat in the delete dialog. */
 export function useChatScratchQuery(id: string | null) {
   return useQuery(chatScratchQueryOptions(id));
 }
 
+/**
+ * Build the query options that read the card a new chat starts from, or read nothing for no card.
+ *
+ * @remarks An unknown card reads as null and a failed read does not retry, so the home stays empty.
+ */
 export function fromCardQueryOptions(id: string | null) {
   return queryOptions({
     queryKey: chatsKeys.fromCard(id ?? ""),
@@ -135,10 +158,12 @@ export function fromCardQueryOptions(id: string | null) {
   });
 }
 
+/** Read the card a new chat starts from. */
 export function useFromCardQuery(id: string | null) {
   return useQuery(fromCardQueryOptions(id));
 }
 
+/** Read one chat and the list again, after a send or the end of a turn changed them. */
 export function useRefreshChat() {
   const queryClient = useQueryClient();
   return (id: string) =>
@@ -148,7 +173,14 @@ export function useRefreshChat() {
     ]);
 }
 
-/** Build the mutation options that make a chat and send its first message. See docs/adr/chat-first-send.md. */
+/**
+ * Build the mutation options that make a chat and send its first message.
+ *
+ * @remarks An accepted chat goes into the detail cache, so the chat page opens with no second read,
+ * and the list reads again so the sidebar shows it. The first message text goes into the cache too,
+ * so the chat page can show it as a pending row until the transcript has it. A chat whose first send
+ * failed gets no pending row, because the chat page puts the text back in the composer.
+ */
 export function createChatMutationOptions(queryClient: QueryClient) {
   return {
     mutationFn: (request: CreateChatRequest) => createChat(request),
@@ -166,7 +198,12 @@ export function createChatMutationOptions(queryClient: QueryClient) {
   };
 }
 
-/** The first message of a chat that this page made. See docs/adr/chat-first-send.md. */
+/**
+ * The first message of a chat that this page made, or null, and a call that forgets it.
+ *
+ * @remarks The chat page forgets it once the transcript has the message, so a later transcript
+ * without it, for example after a lost resume, does not show the old text as pending again.
+ */
 export function useChatFirstSend(id: string): {
   text: string | null;
   forget: () => void;
@@ -182,11 +219,13 @@ export function useChatFirstSend(id: string): {
   };
 }
 
+/** Make a chat and send its first message; a refusal resolves as typed data. */
 export function useCreateChatMutation() {
   const queryClient = useQueryClient();
   return useMutation(createChatMutationOptions(queryClient));
 }
 
+/** Build the mutation options that move a chat onto an account, then read the chat and its model again. */
 export function moveChatAccountMutationOptions(queryClient: QueryClient) {
   return {
     mutationFn: (vars: { id: string; accountId: string }) =>
@@ -205,6 +244,7 @@ export function moveChatAccountMutationOptions(queryClient: QueryClient) {
   };
 }
 
+/** Move a chat onto an account; a refusal resolves as typed data. */
 export function useMoveChatAccountMutation() {
   const queryClient = useQueryClient();
   return useMutation(moveChatAccountMutationOptions(queryClient));

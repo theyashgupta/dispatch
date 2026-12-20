@@ -1,6 +1,9 @@
 import { z } from "zod";
 
-/** A worktree configuration must not run code in the Dispatch server. See docs/adr/worktree-git.md. */
+/**
+ * A worktree configuration must not run code in the Dispatch server.
+ * @remarks These options do not block clean filter drivers or the effects of .gitattributes files in the worktree.
+ */
 export const REPO_HOOK_GIT = {
   args: [
     "-c",

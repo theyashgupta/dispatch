@@ -9,10 +9,10 @@ const fitsInput = (v: unknown) =>
 const invalidInput = { error: "invalid-tool-input" } as const;
 
 /**
- * The question limits match what the chat can show and answer in full.
+ * The PreToolUse payload of one AskUserQuestion call.
  *
- * @remarks A larger question is refused, so the script stays silent and the terminal dialog shows
- * it.
+ * @remarks The question limits match what the chat can show and answer in full. A larger question
+ * is refused, so the script stays silent and the terminal dialog shows it.
  */
 const question = z.object({
   hook_event_name: z.literal("PreToolUse").optional(),

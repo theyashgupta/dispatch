@@ -30,6 +30,11 @@ export interface Refusal {
   ineligibleIds?: string[];
 }
 
+/**
+ * Map a refused start to the failure the dialog shows.
+ *
+ * @remarks Only a `config` and a `playbook` variant get their own copy, from `START_FAILURE_COPY`. The text comes from `startRefusalText`, so the dialog and the retry toasts never show a raw code.
+ */
 export function startFailure(result: Refusal): StartFailure {
   return {
     variant:
@@ -40,6 +45,11 @@ export function startFailure(result: Refusal): StartFailure {
   };
 }
 
+/**
+ * Map a refused group start to the failure the dialog shows.
+ *
+ * @remarks A `memory` refusal reads as the group memory sentence. An `ineligible` refusal names the members the server rejected, as far as the dialog still lists them, and shows the server text when none match.
+ */
 export function groupStartFailure(
   result: Refusal,
   members: readonly { id: string; identifier: string }[],

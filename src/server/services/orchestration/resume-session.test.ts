@@ -550,6 +550,7 @@ void test(
   },
 );
 
+/** Make a lost card whose workspace folder is renamed away, so its stored path is missing. */
 async function lostCardWithoutWorkspace(
   title: string,
   branch: string,

@@ -17,7 +17,9 @@ export const archiveKeys = {
 /**
  * Read the archive list fresh on every page open, and drop it once the page closes.
  *
- * @remarks A cached list would show rows that a write made elsewhere already removed.
+ * @remarks
+ * The legacy page read on mount and showed nothing until the read answered; a cached list would show
+ * rows that a write made elsewhere (an unwind, an undo, another tab) already removed.
  */
 export function archiveQueryOptions(board: BoardKey) {
   return queryOptions({
@@ -31,6 +33,13 @@ export function useArchiveQuery(board: BoardKey) {
   return useQuery(archiveQueryOptions(board));
 }
 
+/**
+ * Build the mutation options that restore an archived group.
+ *
+ * @remarks
+ * A restore marks the list stale so the group leaves it. A refusal (404 or 409) resolves
+ * `{ ok: false, error }` and leaves the cache alone. Any other failure rejects.
+ */
 export function restoreArchivedMutationOptions(queryClient: QueryClient) {
   return {
     mutationFn: (id: string) => restoreArchived(id),
@@ -50,7 +59,8 @@ export function useRestoreArchivedMutation() {
 /**
  * Build the mutation options that hard-delete an archived group.
  *
- * @remarks The list is marked stale after a delete and after a refusal (404 or 409), because a refusal
+ * @remarks
+ * The list is marked stale after a delete and after a refusal (404 or 409), because a refusal
  * records its reason on the row. Any other failure rejects and leaves the cache alone.
  */
 export function deleteArchivedMutationOptions(queryClient: QueryClient) {

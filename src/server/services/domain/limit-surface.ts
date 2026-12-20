@@ -27,7 +27,12 @@ const UNTITLED_LIMIT_OPTION =
 const TITLED_LIMIT_OPTION =
   /^stop\b|limit to reset|continue automatically|usage credits|more usage|upgrade your plan|lower priority/i;
 
-/** Find the last menu numbered from 1. See docs/adr/limit-menu.md. */
+/**
+ * Find the last menu numbered from 1 in `lines`, with the row the pointer marks.
+ *
+ * @remarks Rows must count up from 1, so a numbered list in the conversation above the menu
+ * starts its own block and never shifts the menu's indices.
+ */
 function lastMenu(lines: string[]): { options: string[]; cursor: number } {
   let menu = { options: [] as string[], cursor: -1 };
   let current: typeof menu | null = null;
@@ -50,6 +55,7 @@ function lastMenu(lines: string[]): { options: string[]; cursor: number } {
   return menu;
 }
 
+/** The index of the last input line of a pane, or -1 when none is drawn. */
 export function inputLineAt(lines: readonly string[]): number {
   let at = -1;
   lines.forEach((l, i) => {
@@ -58,7 +64,14 @@ export function inputLineAt(lines: readonly string[]): number {
   return at;
 }
 
-/** Recognise a usage limit surface. See docs/adr/limit-menu.md. */
+/**
+ * Recognise a usage limit surface in a captured Claude pane, or `null` for any other pane.
+ *
+ * @remarks The menu counts only with its title and a known limit row, or without the title when
+ * a row carries the exact stop or wait text, so a pane that merely mentions usage credits is not
+ * a surface. A menu with no pointer row gets cursor -1. Only text below the last input line is
+ * read, because a surface above it is stale scrollback.
+ */
 export function parseLimitSurface(pane: string): LimitSurface | null {
   const all = pane.split("\n");
   const lines = all.slice(inputLineAt(all) + 1);
@@ -76,7 +89,12 @@ export function parseLimitSurface(pane: string): LimitSurface | null {
   return null;
 }
 
-/** Pick the menu row the limit action selects. See docs/adr/limit-menu.md. */
+/**
+ * Pick the menu row the limit action selects: the stop option, else the wait option, else `null`.
+ *
+ * @remarks The credits pattern is checked again on the chosen text, so no paid option is ever
+ * returned whatever the stop and wait patterns match.
+ */
 export function limitChoice(options: readonly string[]): number | null {
   let index = options.findIndex((o) => STOP_OPTION.test(o));
   if (index < 0) index = options.findIndex((o) => WAIT_OPTION.test(o));
@@ -84,7 +102,12 @@ export function limitChoice(options: readonly string[]): number | null {
   return index;
 }
 
-/** Plan the tmux keys that leave a limit surface without a paid option. See docs/adr/limit-menu.md. */
+/**
+ * Plan the tmux keys that leave a limit surface without a paid option, or `null` to send no key.
+ *
+ * @remarks Surface (a) is cancelled with Escape. On the menu the arrows may pass over a credits
+ * row; only the row under the cursor at Enter is selected.
+ */
 export function planLimitKeys(surface: LimitSurface): string[] | null {
   if (surface.kind === "a") return ["Escape"];
   const index = limitChoice(surface.options);
@@ -99,6 +122,12 @@ export function planLimitKeys(surface: LimitSurface): string[] | null {
   ];
 }
 
+/**
+ * Report whether the active account has allowance for a session at a limit.
+ *
+ * @remarks The result is `available` when every usage bucket is below 100 percent, `usage-unknown`
+ * with no windows, else `undefined`.
+ */
 export function continueActionFor(
   usage: ClaudeUsageSnapshot,
 ): AccountSessionEntry["continueAction"] {

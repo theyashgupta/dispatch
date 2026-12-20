@@ -43,6 +43,7 @@ after(() => {
   env.cleanup();
 });
 
+/** Mount one router alone, with no app-level error handler, and send one request to it. */
 async function hitAlone(
   router: Router,
   mount: string,

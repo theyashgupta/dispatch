@@ -16,6 +16,7 @@ const STATES: Record<
   unknown: { label: "Unknown", tone: "neutral" },
 };
 
+/** Name a chain account state in words and pick the badge tone for it. */
 export function chainStateBadge(state: ChainAccountState): {
   label: string;
   tone: ChainBadgeTone;
@@ -26,7 +27,8 @@ export function chainStateBadge(state: ChainAccountState): {
 /**
  * Name why the chain moved, from the reason string the server stored.
  *
- * @remarks The server stores "switch-now" for a manual move and "reset" for one that followed a reset. Every other reason came from a usage limit.
+ * @remarks The server stores "switch-now" for a manual move and "reset" for one that followed a
+ * reset. Every other reason came from a usage limit.
  */
 export function moveReasonLabel(reason: string): string {
   if (reason === SWITCH_NOW_REASON) return "Switched now";

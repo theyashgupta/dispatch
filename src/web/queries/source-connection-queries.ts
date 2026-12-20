@@ -27,9 +27,10 @@ export function sourceConnectionQueryOptions(source: string) {
 }
 
 /**
- * Read one source's connection.
+ * Read one source's connection, re-reading it on every mount.
  *
- * @remarks A card shows the connection as the server reports it now, so a cached read from an earlier
+ * @remarks
+ * A card shows the connection as the server reports it now, so a cached read from an earlier
  * visit never stands in for it.
  */
 export function useSourceConnectionQuery(source: string) {
@@ -49,8 +50,10 @@ function reread(queryClient: QueryClient, source: string): Promise<void> {
 /**
  * Build the mutation options that store a new key for a source.
  *
- * @remarks A saved key writes a connected connection into the cache and then re-reads it. A refused key re-reads only
- * when a disconnect won the race or the save failed, so the card shows what the server holds.
+ * @remarks
+ * A saved key writes a connected connection into the cache and then re-reads it. A refused key
+ * re-reads only when a disconnect won the race or the save failed, so the card shows what the
+ * server holds.
  */
 export function saveSourceKeyMutationOptions(
   queryClient: QueryClient,
@@ -89,7 +92,8 @@ export function useSaveSourceKeyMutation(source: string) {
 /**
  * Build the mutation options that turn a source on with the credential it already has.
  *
- * @remarks Only an accepted connect re-reads. A refusal changed nothing on the server.
+ * @remarks
+ * Only an accepted connect re-reads. A refusal changed nothing on the server.
  */
 export function connectSourceMutationOptions(
   queryClient: QueryClient,
@@ -111,7 +115,9 @@ export function useConnectSourceMutation(source: string) {
 /**
  * Build the mutation options that pause a source and keep its token.
  *
- * @remarks The connection is re-read whether the request worked or not, so the card shows what the server holds.
+ * @remarks
+ * The connection is re-read whether the request worked or not, so the card shows what the server
+ * holds.
  */
 export function disableSourceMutationOptions(
   queryClient: QueryClient,
@@ -131,8 +137,9 @@ export function useDisableSourceMutation(source: string) {
 /**
  * Build the mutation options that remove a source's stored key.
  *
- * @remarks A removed key writes a bare disconnected connection into the cache and then re-reads it. A failed delete
- * re-reads and rethrows, so the card shows the failure beside the real state.
+ * @remarks
+ * A removed key writes a bare disconnected connection into the cache and then re-reads it. A failed
+ * delete re-reads and rethrows, so the card shows the failure beside the real state.
  */
 export function deleteSourceKeyMutationOptions(
   queryClient: QueryClient,

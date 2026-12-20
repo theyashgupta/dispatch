@@ -10,7 +10,11 @@ function readDismissedVersion(): string | null {
   }
 }
 
-/** A storage failure leaves the dismissal in memory only, so the notice still closes. */
+/**
+ * Remember the update version the user dismissed under one `localStorage` key.
+ *
+ * @remarks A storage failure leaves the dismissal in memory only, so the notice still closes.
+ */
 export function useDismissedUpdate(): {
   dismissedVersion: string | null;
   dismiss: (version: string) => void;

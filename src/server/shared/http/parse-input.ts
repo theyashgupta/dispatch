@@ -4,8 +4,8 @@ import { ValidationError } from "../errors/index.js";
 /**
  * Parse route input with a zod schema, or throw a `ValidationError` with the first issue's code.
  *
- * @remarks Schema messages are client-facing error codes, and schema key order sets precedence.
- * The first failing field's code wins.
+ * @remarks Schema messages are client-facing error codes, and schema key order sets precedence: the
+ * first failing field's code wins.
  */
 export function parseOrThrow<T>(schema: z.ZodType<T>, input: unknown): T {
   const result = schema.safeParse(input);

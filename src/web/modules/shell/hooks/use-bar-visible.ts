@@ -5,7 +5,11 @@ import { nextBarState } from "@/modules/shell/domain/bottom-bar";
 
 const REDUCED_MOTION = "(prefers-reduced-motion: reduce)";
 
-/** The listener runs in the capture phase because each page owns its own scroll container and scroll events do not bubble. */
+/**
+ * Return whether the bottom bar shows, hiding it on scroll down and showing it on scroll up.
+ *
+ * @remarks The listener runs in the capture phase because each page owns its own scroll container and scroll events do not bubble.
+ */
 export function useBarVisible(column: HTMLElement | null, page: Page): boolean {
   const reducedMotion = useMediaQuery(REDUCED_MOTION);
   const inactive = column === null;

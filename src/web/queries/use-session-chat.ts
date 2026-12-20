@@ -120,9 +120,10 @@ interface SessionChatInput {
 }
 
 /**
- * Compose the state and handlers of one session chat.
+ * Compose the state and handlers of one session chat: transcript, requests, send, model and account.
  *
- * @remarks `owner` must keep its identity across renders, or the transcript stream reopens.
+ * @remarks The card, plain and review chats all call this hook, so a chat behavior is written once.
+ * `owner` must keep its identity across renders, or the transcript stream reopens.
  */
 export function useSessionChat({
   owner,

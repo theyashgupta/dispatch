@@ -21,6 +21,7 @@ const OWNERS = [
   "login",
 ];
 
+/** True while a process with this pid exists. */
 function alive(pid: number): boolean {
   try {
     process.kill(pid, 0);
@@ -30,6 +31,7 @@ function alive(pid: number): boolean {
   }
 }
 
+/** Every pid that a stub child recorded, to kill the ones a failed run leaves behind. */
 function stubPids(): number[] {
   return fs
     .readdirSync(dir)

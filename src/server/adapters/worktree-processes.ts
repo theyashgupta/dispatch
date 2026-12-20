@@ -15,8 +15,8 @@ const POLL_MS = 100;
 /**
  * Parse `lsof -a -d cwd -Fpn` output into the pids whose working directory is a root or inside one.
  *
- * @remarks A match needs the trailing slash, so `/ws/24` never matches `/ws/248`. A root that is
- * not absolute, or is `/`, matches nothing, so a bad path can never select every process.
+ * @remarks A match needs the trailing slash, so `/ws/LOCAL-24` never matches `/ws/LOCAL-248`. A root
+ * that is not absolute, or is `/`, matches nothing, so a bad path can never select every process.
  */
 export function pidsWithCwdUnder(text: string, roots: string[]): number[] {
   const prefixes = roots
@@ -38,6 +38,7 @@ export function pidsWithCwdUnder(text: string, roots: string[]): number[] {
   return [...pids];
 }
 
+/** Parse `lsof -Fp` output into the listed pids. */
 export function parseListenerPids(text: string): number[] {
   return text
     .split("\n")
@@ -54,10 +55,10 @@ export interface WorktreeProcessDeps {
 }
 
 /**
- * Run lsof and return its stdout.
+ * Run lsof and return its stdout, an empty string when it fails.
  *
- * @remarks lsof exits 1 when it matches nothing or skips an unreadable process, and still prints
- * the rest, so a failed run keeps whatever stdout it produced.
+ * @remarks lsof exits 1 when it matches nothing or skips an unreadable process, and still prints the
+ * rest, so a failed run keeps whatever stdout it produced.
  */
 async function runLsof(args: string[]): Promise<string> {
   try {
@@ -76,13 +77,12 @@ const DEFAULT_DEPS: WorktreeProcessDeps = {
 };
 
 /**
- * The pids a stop of one session may signal.
+ * The pids a stop of one session may signal: the pane process trees plus each detached server tree
+ * rooted in the workspace, minus unsafe pids and everything under Dispatch and the protected port.
  *
- * @remarks The pane process trees plus each detached server tree rooted in the workspace, minus
- * unsafe pids and everything under Dispatch and the protected port. A detached server is a
- * process with parent pid 1, its cwd in the workspace and a TCP listener, so a tmux server, a
- * user shell or an editor in the folder is never one. lsof reports resolved paths, so the
- * workspace is matched by its path and by its realpath.
+ * @remarks A detached server is a process with parent pid 1, its cwd in the workspace and a TCP
+ * listener, so a tmux server, a user shell or an editor in the folder is never one. lsof reports
+ * resolved paths, so the workspace is matched by its path and by its realpath.
  */
 export async function findWorktreeProcesses(
   workspacePath: string,

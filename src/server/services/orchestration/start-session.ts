@@ -50,13 +50,14 @@ import { waitForMemory } from "./memory-wait.js";
 
 const MEMORY_STEP = "checking memory";
 
+/** Milliseconds after which a transient reattach statusReason is cleared (shared with resume). */
 export const REATTACH_STATUS_CLEAR_MS = 5000;
 
 /**
  * Map any thrown saga error to the structured StartError the card renders. Never leaks config.
- *
- * @remarks `newSession` rides every error this saga produces, so Retry reproduces "start another
- * session" intent regardless of which step failed.
+ * @remarks `newSession` (Phase 94) rides every error this saga produces, not just
+ * `StartStepError`s, so Retry reproduces "start another session" intent regardless of which step
+ * failed.
  */
 function toStartError(
   err: unknown,
@@ -84,7 +85,7 @@ function toStartError(
 /**
  * Finish a start saga and queue the Linear state push when it moved the card out of To Do.
  *
- * @remarks The push runs off the saga's path, and a start from any other column never pushes.
+ * @remarks The push runs off the saga's path; a start from any other column never pushes (R-30).
  */
 export async function completeStartAndPush(
   cardId: string,
@@ -144,13 +145,13 @@ export async function completeStartAndPush(
  * itself, so there is exactly one chokepoint for "does this id name a session the card owns".
  * The saga context's inherited-base-ref field carries the parent's BRANCH, not its session id,
  * because the consuming saga step needs a git ref to build a worktree from.
- * @remarks A non-newSession start derives `sessionName` from the ACTIVE session
+ * @remarks (LOCAL-2) A non-newSession start derives `sessionName` from the ACTIVE session
  * record's own `branch`, then the basename of the stored `workspacePath` (a legacy record after a
  * move), then `card.identifier` for a first start and for a cleaned-up card. A bare Restart or reattach of a card whose active session is a suffixed
  * sub-session therefore rebuilds THAT session's branch/workspace/tmux instead of silently
  * retargeting the primary's, which used to overwrite the sub-session's record with session 1's
  * fields.
- * @remarks A start on a card whose active session runs the stream runtime, not lost
+ * @remarks (LOCAL-264) A start on a card whose active session runs the stream runtime, not lost
  * and not stopped, returns at once: that session has no tmux name to reattach to, and its process
  * restarts on the next message, so a second process must not be spawned.
  * @remarks A card of a board whose delete runs returns at once, in the same tick as the
@@ -433,12 +434,12 @@ async function activeSessionRuns(card: Card): Promise<boolean> {
 }
 
 /**
- * Run every check of a card start and answer what the commit needs.
+ * Run every check of a card start and answer what the commit needs, writing nothing.
  *
  * @remarks The start dialog route and the blocked start both call it, so the two paths cannot
- * drift. A paused card is refused (`card-paused`) because a new session would orphan its stopped
- * processes. A chosen account that cannot run is refused here, so the start never falls through to
- * another account.
+ * drift. A paused card is refused (`card-paused`) because a new session would orphan
+ * its stopped processes. A chosen account that cannot run is refused here, so the start never
+ * falls through to another account.
  */
 export async function prepareCardStart(
   id: string,
@@ -554,6 +555,7 @@ function bodyWorkspace(
   return board.repositories.length === 0 ? workspace : undefined;
 }
 
+/** Run every start check, then store the workspace and begin the session, for the start dialog route. */
 export async function startCardFromDialog(
   id: string,
   input: CardStartInput,

@@ -40,6 +40,7 @@ interface Workspace {
   repoPaths: string[];
 }
 
+/** The facts the delete dialog shows before the user confirms. */
 export async function boardDeletePreview(
   key: BoardKey,
 ): Promise<BoardDeletePreview> {
@@ -65,7 +66,15 @@ function archivedCards(key: BoardKey): Card[] {
   return store.listArchive(key).map((row) => row.card);
 }
 
-/** Delete an archived board. See docs/adr/board-removal.md. */
+/**
+ * Delete an archived board, its cards, its archived groups, their history and their attachments.
+ *
+ * @remarks Workspace folders go only when `deleteWorkspaceFolders` is set, and every folder passes the
+ * dirty preflight before the first one is removed. A failed removal or a store refusal after that
+ * keeps the board and its cards, but the folders already removed stay removed. The board holds the
+ * `board-deleting` mark and its archived groups hold the cleanup mark for the whole call, so no
+ * restore or start can change the board in between.
+ */
 export async function deleteBoard(
   key: BoardKey,
   opts: { deleteWorkspaceFolders: boolean },
@@ -153,7 +162,12 @@ async function removeFolders(workspaces: Workspace[]): Promise<string[]> {
   return workspaces.map((w) => w.workspacePath);
 }
 
-/** Remove the attachment folders of the given card ids. See docs/adr/board-removal.md. */
+/**
+ * Remove the attachment folders of the given card ids.
+ *
+ * @remarks An id that still resolves to a live card is kept: an archived group lists members that
+ * can be live again, also on another board after a move.
+ */
 async function removeAttachments(ids: string[]): Promise<void> {
   const results = await Promise.allSettled(
     [...new Set(ids)]
@@ -168,7 +182,12 @@ async function removeAttachments(ids: string[]): Promise<void> {
   }
 }
 
-/** The distinct stored workspace folders of the cards. See docs/adr/board-removal.md. */
+/**
+ * The distinct stored workspace folders of the cards, with their repositories, that are safe to remove.
+ *
+ * @remarks A folder is kept when it is gone, holds a `.git` entry, or is or holds a repository or
+ * a sessions folder that a board or a session names, so a remove can never take a repository.
+ */
 async function removableWorkspaces(cards: Card[]): Promise<Workspace[]> {
   const byPath = new Map<string, Set<string>>();
   for (const card of cards) {
@@ -200,7 +219,12 @@ function protectedPaths(sessionRepos: string[]): string[] {
   return paths.map((p) => path.resolve(p));
 }
 
-/** True when the folder exists and nothing in it is a git checkout that the dirty preflight cannot see. See docs/adr/board-removal.md. */
+/**
+ * True when the folder exists and nothing in it is a git checkout that the dirty preflight cannot see.
+ *
+ * @remarks The preflight probes only the worktrees of the stored repositories, so a `.git` entry in
+ * the folder or in a child that no stored repository names keeps the folder.
+ */
 async function isRemovable(
   folder: string,
   repoPaths: string[],

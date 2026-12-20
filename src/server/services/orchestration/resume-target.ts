@@ -35,6 +35,11 @@ export async function resolveResumeTarget(
   );
 }
 
+/**
+ * Resolve the Resume target and record a chosen conversation that differs from the stored latest.
+ *
+ * @remarks This also covers a session with no stored node. Errors propagate to the caller.
+ */
 export async function recordResumeTarget(
   card: Card,
   session: Session,

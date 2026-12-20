@@ -29,7 +29,16 @@ What the user wants this ticket to capture:
 ${direction}`;
 }
 
-/** Parse a `generateTicketDraft` stdout into `{ title, description }`. See docs/adr/ticket-drafts.md. */
+/**
+ * Parse a `generateTicketDraft` stdout into `{ title, description }`. Exported (undecorated by any
+ * subprocess spawn) so a scratchpad/verify script can assert its shape/footgun guards without
+ * invoking `claude`. Splits on the first anchored, case-sensitive occurrence of each header (Title
+ * before Description), trims both sections, and throws a plain `Error` — the caller maps every
+ * throw to the same 502 `generate-failed` surface `playbooks.controller.ts` already uses — when either
+ * header is missing, either section is empty after trim, or either field carries the
+ * `DISPATCH_STATUS:` marker (the parse-time half of the footgun defense; the accept-time route
+ * guard in `cards.route.ts` is the other half, covering a user's State-3 edit).
+ */
 export function parseTicketDraft(stdout: string): {
   title: string;
   description: string;
@@ -63,6 +72,10 @@ export function parseTicketDraft(stdout: string): {
   return { title, description };
 }
 
+/**
+ * Build one stream-json user message carrying the prompt as a text block plus one base64 image block per
+ * pasted image, so the zero-tools draft run sees the pixels directly.
+ */
 export function buildDraftInput(
   prompt: string,
   images: readonly DecodedImage[],
@@ -84,8 +97,7 @@ export function buildDraftInput(
 /**
  * Extract the assistant's final text from a stream-json stdout, taken from the `result` event.
  *
- * @remarks Throws when no result event is present so the caller's 502 path handles a truncated
- * run.
+ * @remarks Throws when no result event is present so the caller's 502 path handles a truncated run.
  */
 export function extractResultText(stdout: string): string {
   for (const line of stdout.split("\n")) {
@@ -103,7 +115,28 @@ export function extractResultText(stdout: string): string {
   throw new Error("missing result event in stream-json output");
 }
 
-/** Generate a ticket draft via a headless `claude -p` subprocess. See docs/adr/ticket-drafts.md. */
+/**
+ * Generate a ticket draft (title + description) via a headless `claude -p` subprocess, mirroring
+ * `playbook-generate.service.ts`'s invocation contract EXACTLY (same binary resolution, `--tools ""` —
+ * which is what lets `-p` skip the interactive trust dialog entirely, verified live on claude
+ * 2.1.212, rather than needing `preSeedTrust` plumbing — `--strict-mcp-config`,
+ * `--no-session-persistence`, 150s timeout, 10MB maxBuffer, `cwd: DISPATCH_DIR`). The prompt is the
+ * ONLY request-derived argv element; every flag is a fixed literal. Output uses delimited markdown
+ * sections (`## Title` / `## Description`) rather than JSON: a raw two-field JSON object risks
+ * escaping fragility on markdown content (backticks/quotes/backslashes), the same failure-flakiness
+ * hazard a strict format-contract prompt (mirroring the existing playbook-body register) avoids.
+ * `signal` (optional) threads an `AbortSignal` through to `execFile` via `run()`'s opts spread —
+ * `run()` needed no body change for this, since Node's `execFile` already honors `signal` natively
+ * — so the route layer can kill the subprocess on client disconnect (modal Cancel).
+ * `killEscalationMs` arms `run()`'s SIGTERM→grace→SIGKILL escalation: both the abort and timeout
+ * paths kill with a default SIGTERM, and a `claude` that ignores it would pend the promise forever
+ * and wedge the route's `draftInFlight` single-flight guard into permanent 409s. The
+ * `hasDispatchMarker` check inside {@link parseTicketDraft} is defense-in-depth alongside the
+ * accept-time route guard in `cards.route.ts` (POST /cards), which covers a user editing the
+ * marker back in during State 3 review. With `images`, the prompt moves off argv into a
+ * stream-json stdin message that also carries the image blocks (`--verbose` is mandatory with
+ * stream-json output in print mode); the no-image invocation is unchanged.
+ */
 export async function generateTicketDraft(
   direction: string,
   signal?: AbortSignal,

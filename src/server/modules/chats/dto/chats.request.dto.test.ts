@@ -16,6 +16,7 @@ import {
   updateChatSchema,
 } from "./chats.request.dto.js";
 
+/** The first error code of a create body, or null when it parses. */
 function codeOf(body: unknown): string | null {
   const result = createChatSchema.safeParse(body);
   return result.success ? null : (result.error.issues[0]?.message ?? null);

@@ -15,6 +15,7 @@ import {
   revList,
 } from "./git.js";
 
+/** Commit one file change in `repo` and answer the new head. */
 async function commitFile(repo: string, file: string, text: string) {
   fs.mkdirSync(path.dirname(path.join(repo, file)), { recursive: true });
   fs.writeFileSync(path.join(repo, file), text);

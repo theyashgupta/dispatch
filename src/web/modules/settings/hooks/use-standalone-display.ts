@@ -12,6 +12,7 @@ function readStandalone(): boolean {
   return window.matchMedia(STANDALONE_QUERY).matches;
 }
 
+/** Report whether the app runs from the Home Screen, by the media query or the iOS flag. */
 export function useStandaloneDisplay(): boolean {
   const media = useSyncExternalStore(subscribe, readStandalone);
   return (

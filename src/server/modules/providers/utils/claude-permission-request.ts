@@ -8,7 +8,7 @@ interface ToolCall {
   agent_id?: unknown;
 }
 
-/** `PermissionRequest` carries no `tool_use_id`. */
+/** Identify a tool call across its events; `PermissionRequest` carries no `tool_use_id`. */
 export function permissionCall(body: ToolCall | undefined): string {
   return createHash("sha256")
     .update(

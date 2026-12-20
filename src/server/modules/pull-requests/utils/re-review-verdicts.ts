@@ -66,9 +66,10 @@ const proofSchema = z.object({
 const findingSchema = findingsFileSchema.shape.findings.element;
 
 /**
- * The model often writes a short sha, so a prefix of 7 or more is accepted when it matches exactly one commit of the range.
+ * The full sha of the range that a proof commit names, or undefined when it names none.
  *
- * @remarks The full sha is stored so the screen and the post never guess.
+ * @remarks The model often writes a short sha, so a prefix of 7 or more is accepted when it matches
+ * exactly one commit of the range. The full sha is stored so the screen and the post never guess.
  */
 function rangeCommit(
   commit: string,
@@ -83,10 +84,10 @@ function rangeCommit(
 }
 
 /**
- * A bad proof never drops the verdict.
+ * The checked proof of one verdict.
  *
- * @remarks It only makes the verdict unproven, and the Approve rule counts an unproven verdict as
- * not handled.
+ * @remarks A bad proof never drops the verdict. It only makes the verdict unproven, and the Approve
+ * rule counts an unproven verdict as not handled.
  */
 function readProof(
   raw: unknown,
@@ -107,6 +108,7 @@ function readProof(
   return Object.keys(proof).length > 0 ? proof : undefined;
 }
 
+/** One checked verdict, or null when a rule drops it. */
 function readVerdict(
   raw: unknown,
   ctx: ReReviewParseContext,
@@ -130,6 +132,7 @@ function readVerdict(
   return out;
 }
 
+/** One checked new finding, or null when a rule drops it. */
 function readFinding(
   raw: unknown,
   ctx: ReReviewParseContext,
@@ -143,9 +146,10 @@ function readFinding(
 }
 
 /**
- * Each bad verdict or finding is dropped alone, so one bad entry never costs the user the others.
+ * Parse the output file of a re-review run and keep only what the rules accept.
  *
- * @remarks Only bad JSON or a bad top level fails the parse. A new finding on a file that the new
+ * @remarks Each bad verdict or finding is dropped alone, so one bad entry never costs the user the
+ * others; only bad JSON or a bad top level fails the parse. A new finding on a file that the new
  * commits did not change is dropped, so a re-review stays off old code.
  */
 export function parseReReviewFile(

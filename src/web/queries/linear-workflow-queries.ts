@@ -8,7 +8,9 @@ export const linearWorkflowKeys = {
 /**
  * Build the options of the shared Linear workflow query.
  *
- * @remarks A failed load throws its copy, so it is never cached as a result and the next mount retries.
+ * @remarks
+ * The workflow loads once per page and stays fresh. A failed load throws its copy, so it is never
+ * cached as a result and the next mount retries.
  */
 export function linearWorkflowQueryOptions() {
   return queryOptions({

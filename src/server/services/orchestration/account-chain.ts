@@ -130,6 +130,9 @@ const timers = new Map<
   { handle: unknown; at: number; fire: () => void }
 >();
 
+/**
+ * Log a controller failure without throwing.
+ */
 function warnChain(err: unknown): void {
   console.warn(`[account-chain] ${(err as Error).message}`);
 }
@@ -146,7 +149,7 @@ function enqueue<T>(task: () => Promise<T>): Promise<T> {
 /**
  * Mark the account in use as a manual pick, which ends the dwell and stops a boot return.
  *
- * @remarks Call it inside `runInChainQueue`. It does not queue itself.
+ * @remarks Call it inside `runInChainQueue`; it does not queue itself.
  */
 export async function noteManualSwitch(): Promise<void> {
   chain.inUseSince = null;
@@ -200,7 +203,7 @@ function cancel(key: string): void {
 /**
  * Arm the timer `key` to run `task` in the queue at `at`, replacing any timer of that key.
  *
- * @remarks A delay is capped at 24 days, since `setTimeout` fires at once past 2^31 ms. An early
+ * @remarks A delay is capped at 24 days, since `setTimeout` fires at once past 2^31 ms; an early
  * fire arms again. A task that throws runs again 15 minutes later unless it armed its own timer.
  */
 function schedule(key: string, at: number, task: () => Promise<void>): void {
@@ -223,7 +226,11 @@ function schedule(key: string, at: number, task: () => Promise<void>): void {
   timers.set(key, { handle, at, fire });
 }
 
-/** Node timers do not count the time a Mac sleeps, so the 30 s scan runs this watchdog. */
+/**
+ * Fire each timer whose wall clock time has passed.
+ *
+ * @remarks Node timers do not count the time a Mac sleeps, so the 30 s scan runs this watchdog.
+ */
 function fireOverdueTimers(): void {
   for (const [key, timer] of [...timers]) {
     if (timer.at > deps.now()) continue;
@@ -233,6 +240,9 @@ function fireOverdueTimers(): void {
   }
 }
 
+/**
+ * Pick when to read a limited account again: its reset plus 2 minutes, else 15 minutes from now.
+ */
 function recheckAt(resetAt: string | null): number {
   const at = resetAt === null ? NaN : Date.parse(resetAt) + RESET_GRACE_MS;
   return at > deps.now() ? at : deps.now() + RECHECK_MS;
@@ -255,6 +265,7 @@ async function persist(): Promise<void> {
   await writeChainState(chain);
 }
 
+/** Read the chain accounts in position order with their stored state and buckets. */
 export async function limitMoveCandidates(): Promise<BucketedCandidate[]> {
   return (await readChainOrder()).map((id) => ({
     id,
@@ -264,6 +275,9 @@ export async function limitMoveCandidates(): Promise<BucketedCandidate[]> {
   }));
 }
 
+/**
+ * Copy an entry with a new state, keeping its buckets and read time and dropping the hold.
+ */
 function entryWithState(
   prior: ChainAccountEntry | undefined,
   state: ChainAccountEntry["state"],
@@ -277,9 +291,11 @@ function entryWithState(
 }
 
 /**
- * Recompute which registry accounts hold the home login.
+ * Recompute which registry accounts hold the home login and move their chain entries to match.
  *
- * @remarks Call it inside the queue. A newly shadowed account gets `shadowed-by-home` and loses its return timer. An account that stopped matching goes back to `unknown`, so the next read derives its state.
+ * @remarks Call it inside the queue. A newly shadowed account gets `shadowed-by-home`, loses its
+ * return timer; an account that stopped matching goes back to
+ * `unknown`, so the next read derives its state.
  */
 async function refreshShadows(): Promise<void> {
   const active = getActiveAccountId();
@@ -316,7 +332,8 @@ async function refreshShadows(): Promise<void> {
 /**
  * Take the home login in and shadow each registry account that holds the same login.
  *
- * @remarks Before the chain starts it only stores the identity, since the boot reads it itself. A failure is logged by the queue and never reaches the caller, so the identity watch keeps going.
+ * @remarks Before the chain starts it only stores the identity, since the boot reads it itself. A
+ * failure is logged by the queue and never reaches the caller, so the identity watch keeps going.
  */
 export function noteHomeIdentity(
   identity: DefaultIdentity | undefined,
@@ -327,7 +344,14 @@ export function noteHomeIdentity(
   }).catch(() => undefined);
 }
 
-/** Derive and store one account's chain state. See docs/adr/account-limits.md. */
+/**
+ * Derive and store one account's chain state from a usage snapshot and an optional limit signal.
+ *
+ * @remarks Two consecutive `token-rejected` reads give `needs-login`, and a limit signal never counts
+ * as a read because it reuses a cached snapshot. A not ok or empty read keeps a limited account held
+ * until `limitedUntil` unless it shows a new period. An account that holds the home login stays
+ * `shadowed-by-home` over every other state.
+ */
 async function ingest(
   id: string,
   usage: ClaudeUsageSnapshot,
@@ -394,6 +418,9 @@ function inDwell(): boolean {
   return deps.now() - since < dwellMs;
 }
 
+/**
+ * Emit an offer for a move that `autoMove` false holds back, once per pair of accounts.
+ */
 function offer(
   kind: "failover" | "return",
   from: string,
@@ -406,6 +433,9 @@ function offer(
   deps.emit({ kind, from, to, reason, moved: false, sessions: 0 });
 }
 
+/**
+ * Move to `to` when `autoMove` is on, else offer the move once.
+ */
 async function moveOrOffer(
   kind: "failover" | "return",
   from: string,
@@ -424,6 +454,7 @@ async function clearExhausted(): Promise<void> {
   await persist();
 }
 
+/** Record the exhausted chain and schedule its recheck. */
 async function markExhausted(
   from: string,
   earliestResetAt: string | null,
@@ -438,6 +469,9 @@ async function markExhausted(
   if (first) deps.emit({ kind: "exhausted", from, earliestResetAt });
 }
 
+/**
+ * Point the chain at `to`, start a new dwell and move the old account's sessions.
+ */
 async function moveTo(
   to: string,
   kind: "failover" | "return",
@@ -466,7 +500,8 @@ async function moveTo(
 /**
  * Leave the account in use for the selection result, or record the exhausted chain.
  *
- * @remarks With `hysteresis` the pick is limited to accounts below the hysteresis line. When none passes, the sessions stay unless the unfiltered chain is exhausted too.
+ * @remarks With `hysteresis` the pick is limited to accounts below the hysteresis line. When none
+ * passes, the sessions stay unless the unfiltered chain is exhausted too.
  */
 async function failover(reason: string, hysteresis = false): Promise<void> {
   const from = getActiveAccountId();
@@ -489,6 +524,9 @@ async function failover(reason: string, hysteresis = false): Promise<void> {
   await moveOrOffer("failover", from, selection.id, reason);
 }
 
+/**
+ * Fail over from a limited account in use, unless the dwell holds a soft trigger back.
+ */
 async function onLimited(
   id: string,
   hard: boolean,
@@ -499,6 +537,9 @@ async function onLimited(
   await failover(reason, !hard);
 }
 
+/**
+ * Tell whether a session is a live loop whose board runs the supervisor with the usage limit policy `wait`.
+ */
 function isWaitingLoop(ref: SessionRef): boolean {
   const card = store.getCard(ref.cardId);
   const session = sessionOf(ref.cardId, ref.sessionId);
@@ -510,6 +551,12 @@ function isWaitingLoop(ref: SessionRef): boolean {
   );
 }
 
+/**
+ * Move the waiting loops of an account that just reached a user threshold to the account with the most headroom.
+ *
+ * @remarks With no account above the hysteresis the loops stay, and Claude's own limit and the
+ * `usageLimit` rule act later. Each moved, queued or skipped loop gets a `limit_move` row.
+ */
 async function moveThresholdLoops(id: string): Promise<void> {
   const to = pickHeadroomAccount(
     await limitMoveCandidates(),
@@ -538,6 +585,11 @@ async function moveThresholdLoops(id: string): Promise<void> {
   }
 }
 
+/**
+ * Return the account a new session launches on: `id`, or the account with the most headroom when a user threshold limits `id`.
+ *
+ * @remarks With no account above the hysteresis, or with the controller stopped, it returns `id`.
+ */
 export async function launchAccountFor(id: string): Promise<string> {
   const entry = chain.accounts[canonicalAccountId(id)];
   if (
@@ -557,7 +609,12 @@ export async function launchAccountFor(id: string): Promise<string> {
   );
 }
 
-/** Store one usage read. See docs/adr/account-limits.md. */
+/**
+ * Store one usage read and fail over when the account in use is at its limit.
+ *
+ * @remarks With a managed default the home login is not a chain account, so a `default` read is
+ * ignored. An account that turns limited by a user threshold first moves its waiting loops.
+ */
 export function handleUsageRead(
   id: string,
   usage: ClaudeUsageSnapshot,
@@ -599,14 +656,24 @@ export function handleUsageRead(
   });
 }
 
-/** Read the reset a pane surface prints. See docs/adr/account-limits.md. */
+/**
+ * Read the reset a pane surface prints, capped at 5 hours from now.
+ *
+ * @remarks Pane text is not proof of a limit, so a printed time never holds an account longer than
+ * one session window.
+ */
 function surfaceResetAt(pane: string): string | null {
   const at = parseSurfaceResetAt(pane, new Date(deps.now()));
   const cap = deps.now() + SURFACE_CAP_MS;
   return at !== null && Date.parse(at) > cap ? new Date(cap).toISOString() : at;
 }
 
-/** Take one limit signal of a session into the chain. See docs/adr/account-limits.md. */
+/**
+ * Take one limit signal of a session into the chain.
+ *
+ * @remarks A pane surface is not proof of a limit, so it fails over only when a fresh read is at
+ * the threshold or not ok; a rate limit `StopFailure` (`pane` null) needs no read.
+ */
 export function handleLimitSignal(
   cardId: string,
   sessionId: string,
@@ -645,6 +712,9 @@ export function handleLimitSignal(
   });
 }
 
+/**
+ * Read an account for a timer task, or `null` when the read is not ok or older than the task.
+ */
 async function freshRead(
   id: string,
   startedAt: number,
@@ -655,7 +725,13 @@ async function freshRead(
   return usage.status === "ok" && fetchedAt >= startedAt ? usage : null;
 }
 
-/** Re-read a limited account at its reset. See docs/adr/account-limits.md. */
+/**
+ * Re-read a limited account at its reset and return to it when it outranks the one in use.
+ *
+ * @remarks Only a fresh ok read counts. Any other read changes nothing, and it or a result of
+ * `unknown` or `login-expired` checks again 15 minutes later. An account that holds the home login
+ * is never read or returned to.
+ */
 async function checkReturn(id: string): Promise<void> {
   if (shadowed.has(id)) return;
   const usage = await freshRead(id, deps.now());
@@ -688,7 +764,13 @@ async function checkReturn(id: string): Promise<void> {
   await moveOrOffer("return", inUse, id, "reset");
 }
 
-/** Re-read every account at the earliest reset. See docs/adr/account-limits.md. */
+/**
+ * Re-read every account at the earliest reset of an exhausted chain.
+ *
+ * @remarks Only fresh ok reads update an account, and when the selected account has none the check
+ * runs again 15 minutes later. Otherwise it moves on, or sends `Continue.` to each session of the
+ * account in use that still shows a surface 2 minutes after the reset.
+ */
 async function checkExhausted(): Promise<void> {
   const startedAt = deps.now();
   const fresh = new Set<string>();
@@ -738,6 +820,9 @@ export async function updateChainSettings(
   }
 }
 
+/**
+ * Drop a removed account's chain entry and its return timer.
+ */
 export function forgetChainAccount(id: string): Promise<void> {
   return enqueue(async () => {
     cancel(`return:${id}`);
@@ -750,6 +835,12 @@ export function forgetChainAccount(id: string): Promise<void> {
   });
 }
 
+/**
+ * Move the account in use's sessions to the best other qualifying account now.
+ *
+ * @remarks Backs "Switch now" (LOCAL-89), whatever `autoMove` says. The dwell does not block it
+ * and it starts a new dwell; pinned sessions stay.
+ */
 export function requestFailover(reason: string): Promise<FailoverResult> {
   return enqueue(async (): Promise<FailoverResult> => {
     const from = getActiveAccountId();
@@ -762,6 +853,9 @@ export function requestFailover(reason: string): Promise<FailoverResult> {
   });
 }
 
+/**
+ * Check each pane on the account in use, so a limit surface signals without hooks.
+ */
 async function scanInUseSessions(): Promise<void> {
   const inUse = getActiveAccountId();
   for (const { card, session } of store.sessionsWithTmux(ALL_BOARDS)) {

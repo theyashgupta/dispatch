@@ -18,6 +18,9 @@ export function askBusy() {
 
 type AskFailure = "timeout" | "empty" | "exit";
 
+/**
+ * A failed Ask run, named by kind so the route maps it to a status without reading its output.
+ */
 export class AskError extends Error {
   constructor(readonly kind: AskFailure) {
     super(`ask ${kind}`);
@@ -25,9 +28,11 @@ export class AskError extends Error {
 }
 
 /**
- * Run headless `claude -p` with no tools over a prompt on stdin.
+ * Run headless `claude -p` with no tools over a prompt on stdin and return its trimmed answer.
  *
- * @remarks A failed Ask run, named by kind so the route maps it to a status without reading its output. run() sets `killed` only for its own timeout kill. Hooks are disabled because user hooks and plugins would otherwise receive the whole board prompt.
+ * @remarks run() sets `killed` only for its own timeout kill, which is how a timeout is told
+ * apart from an abort or a crash. Hooks are disabled because user hooks and plugins would otherwise receive
+ * the whole board prompt. `timeoutMs` exists for the timeout test only.
  */
 export async function askClaude(
   prompt: string,
@@ -90,7 +95,8 @@ async function runAsk(
 /**
  * Abort every running Ask child and resolve once each has exited, for server shutdown.
  *
- * @remarks An aborted run settles only after its child exits, which can take the 5 s kill escalation for a child that ignores SIGTERM.
+ * @remarks An aborted run settles only after its child exits, which can take the 5 s kill
+ * escalation for a child that ignores SIGTERM.
  */
 export async function stopAskRuns(): Promise<void> {
   stopAll.abort();
@@ -98,9 +104,10 @@ export async function stopAskRuns(): Promise<void> {
 }
 
 /**
- * Answer one Ask request from every card, every item and the sync meta.
+ * Answer one Ask request from the full board: every card, every item and the sync meta.
  *
- * @remarks Async so a throw while building the context rejects, which the route's finally needs to clear its single-flight flag.
+ * @remarks Async so a throw while building the context rejects, which the route's finally needs
+ * to clear its single-flight flag.
  */
 export async function answerAsk(
   request: AskRequest,

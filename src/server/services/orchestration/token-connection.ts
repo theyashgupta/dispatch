@@ -52,10 +52,10 @@ type CheckOutcome =
   | { ok: false; failure: CheckFailure };
 
 /**
- * Only a genuine rejection reads as rejected.
+ * Ask the provider who owns a token, turning every failure into one of the connection error kinds.
  *
- * @remarks An SSO block keeps its authorization URL and every other failure reads as
- * unreachable, so an outage never tells the user their token is bad.
+ * @remarks Only a genuine rejection reads as rejected; an SSO block keeps its authorization URL and
+ * every other failure reads as unreachable, so an outage never tells the user their token is bad.
  */
 async function checkToken(
   def: TokenSourceDef,
@@ -78,6 +78,7 @@ async function checkToken(
   }
 }
 
+/** Report whether a token source has a credential, whether it polls, and who the credential is. */
 export async function tokenConnection(
   def: TokenSourceDef,
 ): Promise<SourceConnection> {
@@ -104,7 +105,7 @@ export async function tokenConnection(
 }
 
 /**
- * Turn on polling with the credential already present.
+ * Turn on polling with the credential already present (a Vault value or the gh login).
  *
  * @remarks `stillCurrent` lets the route drop a connect that a disconnect overtook while the
  * credential was being resolved and checked.
@@ -130,11 +131,11 @@ export async function connectTokenSource(
 }
 
 /**
- * Store a pasted token in the Vault after the provider accepts it.
+ * Store a pasted token in the Vault after the provider accepts it, then turn on polling.
  *
- * @remarks A rejected or unreachable token never touches the Vault. Enabled is written before the
- * token so a broken config stores nothing, and `stillCurrent` is checked again after the store so
- * a disconnect that landed meanwhile still wins.
+ * @remarks Test-before-persist: a rejected or unreachable token never touches the Vault. Enabled is
+ * written before the token so a broken config stores nothing, and `stillCurrent` is checked again
+ * after the store so a disconnect that landed meanwhile still wins.
  */
 export async function saveTokenSourceKey(
   def: TokenSourceDef,
@@ -180,6 +181,7 @@ export async function saveTokenSourceKey(
   return checked;
 }
 
+/** Put a source's enabled flag back after a failed save, keeping the failure the caller reports. */
 function restoreEnabled(def: TokenSourceDef, enabled: boolean): void {
   try {
     setSourceEnabled(def.id, enabled);
@@ -199,7 +201,7 @@ export function disableTokenSource(def: TokenSourceDef): boolean {
 }
 
 /**
- * Forget the stored token of the source and stop polling.
+ * Forget the stored token of the source and stop polling; the key name stays registered.
  *
  * @remarks A key that was never created answers not-found, which counts as cleared.
  */

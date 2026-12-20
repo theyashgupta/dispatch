@@ -9,6 +9,7 @@ export type BoardIntent =
 export const NAME_QUESTION = "What should the board be called?";
 export const CANCELLED = "Cancelled.";
 
+/** Whether the last turn is the assistant asking for a board name. */
 export function awaitingBoardName(turns: readonly AskTurn[]): boolean {
   const last = turns.at(-1);
   return last?.role === "assistant" && last.text === NAME_QUESTION;
@@ -27,9 +28,11 @@ function unquote(name: string): string {
 }
 
 /**
- * Read a chat message as a board request.
+ * Read a chat message as a board request, or null when it is an ordinary message.
  *
- * @remarks The match is anchored to the whole message, so a question such as "how do I create a board?" and a request for another thing such as "create a ticket called X" fall through to the server.
+ * @remarks
+ * The match is anchored to the whole message, so a question such as "how do I create a board?" and
+ * a request for another thing such as "create a ticket called X" fall through to the server.
  */
 export function parseBoardIntent(text: string): BoardIntent | null {
   if (/\?\s*$/.test(text)) return null;
@@ -45,6 +48,14 @@ export function parseBoardIntent(text: string): BoardIntent | null {
   return name === "" ? null : { kind: "create", name };
 }
 
+/**
+ * Pick the board intent of a message, given whether the last answer asked for a name.
+ *
+ * @remarks
+ * While a name is awaited, a cancel, a create request or a needs-name message keeps its own meaning,
+ * a message that ends with a question mark is an ordinary question, and any other text is the name.
+ * Without a pending question a cancel is an ordinary message.
+ */
 export function resolveBoardIntent(
   text: string,
   awaitingName: boolean,
@@ -65,7 +76,7 @@ function escapeMarkdown(text: string): string {
  * Wrap a board name in an inline code span on one line.
  *
  * @remarks GFM links a bare URL after escapes are resolved, so escaping cannot stop a name such as
- * "https://evil.test" from becoming a link. A code span is never linked or styled.
+ * "https://evil.test" from becoming a link; a code span is never linked or styled.
  */
 function codeSpan(text: string): string {
   const flat = text.replace(/\s+/g, " ").trim();

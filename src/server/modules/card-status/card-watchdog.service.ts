@@ -67,11 +67,18 @@ const DEFAULT_DEPS = {
 
 type WiredDeps = WatchdogDeps & typeof DEFAULT_DEPS;
 
+/** Start an empty watchdog memory whose last tick was at `now`. */
 export function initialWatchdogMemory(now: number): WatchdogMemory {
   return { streaks: new Map(), holds: new Map(), last: now };
 }
 
-/** List the sessions a tick looks at. See docs/adr/watchdog-evidence.md. */
+/**
+ * List the sessions a tick looks at.
+ *
+ * @remarks A lost card on a board with the supervisor on is left out, because the supervisor resumes
+ * it and a notice from here would come first. Only the active session of a card counts, because the
+ * column follows that session and a sibling must not move it.
+ */
 function watchedSessions(): Watched[] {
   const live = liveSessions()
     .filter(
@@ -104,7 +111,12 @@ function watchedSessions(): Watched[] {
   return [...live, ...lost];
 }
 
-/** Pick the list entry whose pid is nearest to the pane. See docs/adr/watchdog-evidence.md. */
+/**
+ * Pick the list entry whose pid is nearest to the pane in the process tree, or null for none.
+ *
+ * @remarks A tree can hold more than one listed pid, such as a Claude that a tool started, and the
+ * process that the pane started is the one that owns the session.
+ */
 function nearestEntry(
   list: readonly ListedSession[],
   tree: readonly number[],
@@ -125,7 +137,13 @@ function nearestEntry(
   return best;
 }
 
-/** Read one session of the tick. See docs/adr/watchdog-evidence.md. */
+/**
+ * Read one session of the tick and return its verdict, or null when the tick proves nothing.
+ *
+ * @remarks The pane is read only when the list has no entry for the session, and the shell prompt
+ * only then too, so a healthy tick costs no tmux call for a session. A null list, pane pid or
+ * process read is unknown, never a dead session.
+ */
 async function verdictFor(
   item: Watched,
   reads: Reads,
@@ -195,7 +213,13 @@ async function readAll(live: Watched[], deps: WiredDeps): Promise<Reads> {
   return { lists: new Map(pairs), pids, table };
 }
 
-/** Run one tick. See docs/adr/watchdog-evidence.md. */
+/**
+ * Run one tick: read the proofs, update the streaks and report a verdict that held for two ticks.
+ *
+ * @remarks Each session fails alone. A tick that starts more than one period after the previous tick
+ * ended means the Mac slept, so a slow tick is not read as a sleep. The facts counter is read before
+ * the reads, so a hook event that arrives during them makes the verdict stale.
+ */
 export async function runWatchdogTick(
   memory: WatchdogMemory,
   deps: WatchdogDeps,
@@ -269,7 +293,12 @@ async function tickOnce(
   }
 }
 
-/** Start the watchdog. See docs/adr/watchdog-evidence.md. */
+/**
+ * Start the watchdog and return a function that stops it.
+ *
+ * @remarks One timer serves all boards. It is unref'd, and the next one starts after a tick ends,
+ * so a slow tick never overlaps the next one.
+ */
 export function startCardWatchdog(deps: WatchdogDeps): () => void {
   const memory = initialWatchdogMemory(Date.now());
   let timer: NodeJS.Timeout | undefined;

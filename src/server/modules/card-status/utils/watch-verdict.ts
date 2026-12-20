@@ -33,7 +33,13 @@ const MAX_REASON = 200;
 
 const STOPPED: Verdict = { state: "stopped", reason: "Claude is not running" };
 
-/** Read the state of one session. See docs/adr/watchdog-evidence.md. */
+/**
+ * Read the state of one session from the proofs of a tick, or null when this tick proves nothing.
+ *
+ * @remarks The first proof that matches wins: a dead process, an open dialog, the session list, the
+ * last hook event, then the terminal text. The terminal text alone never gives idle. A null
+ * process read arrives as `paneGone: false`, so it is never read as a dead session.
+ */
 export function verdictOf(reading: WatchReading): Verdict | null {
   const { entry, pane, hook } = reading;
   if (reading.lost || reading.paneGone) return STOPPED;

@@ -49,11 +49,7 @@ async function launchFakeClaude(target: string, bin: string): Promise<void> {
   await sendKeys(target, ["Enter"]);
 }
 
-/**
- * Load the isolated store and add the supervised board `SBX`.
- *
- * @remarks Call once per test file after `isolateEnv`.
- */
+/** Load the isolated store and add the supervised board `SBX`; call once per test file after `isolateEnv`. */
 export async function setupSupervisedBoard(): Promise<void> {
   await store.load();
   await store.createBoard({
@@ -65,12 +61,14 @@ export async function setupSupervisedBoard(): Promise<void> {
   });
 }
 
+/** Kill the private tmux server of the test process. */
 export async function stopSupervisedTmux(): Promise<void> {
   await run("tmux", [...TMUX_SERVER_ARGS, "kill-server"]).catch(
     () => undefined,
   );
 }
 
+/** Read a JSON lines file, an empty list when it does not exist. */
 export function readJsonl(file: string): Record<string, unknown>[] {
   if (!fs.existsSync(file)) return [];
   return fs
@@ -89,9 +87,12 @@ async function groupCard(title: string) {
 }
 
 /**
- * Start the fake claude in a private tmux session.
+ * Start the fake claude in a private tmux session and give it a started card on `SBX`.
  *
- * @remarks Waits until the fake has drawn its pane, since node start-up can pass 500 ms under load.
+ * @remarks
+ * Waits until the fake has drawn its pane, since node start-up can pass 500 ms under
+ * load. A loop fixture, when named, fills the session root and the loop progress is read from it;
+ * otherwise the card gets `LOOP_PROGRESS`.
  */
 export async function startSupervised(opts: {
   tmpRoot: string;

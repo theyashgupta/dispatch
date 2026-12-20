@@ -11,7 +11,7 @@ export type MakeTicketResult =
   | { ok: false; error: string | null };
 
 /**
- * Read the ticket draft of a chat.
+ * Read the ticket draft of a chat: GET /api/chats/:id/ticket-draft.
  *
  * @remarks A 404 rejects with the message `chat-gone`, so the dialog can tell a deleted chat from a failed read.
  */
@@ -25,9 +25,10 @@ export async function getTicketDraft(id: string): Promise<TicketDraft> {
 }
 
 /**
- * Make a card from a chat.
+ * Make a card from a chat: POST /api/chats/:id/ticket.
  *
- * @remarks A 400 or 409 resolves its error code and a 404 resolves `chat-gone`, so the dialog can show them. Any other failure resolves no code, which reads as a network failure.
+ * @remarks A 400 or 409 resolves its error code and a 404 resolves `chat-gone`, so the dialog can show
+ * them. Any other failure resolves no code, which reads as a network failure.
  */
 export async function makeTicket(
   id: string,

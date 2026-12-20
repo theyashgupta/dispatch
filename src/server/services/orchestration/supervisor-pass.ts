@@ -36,6 +36,7 @@ function groupCards(): Card[] {
 const prKey = (prs: PrInfo[] | undefined) =>
   JSON.stringify((prs ?? []).map((pr) => [pr.number, pr.state]));
 
+/** Record one `pr_state` event per change of a group card's PR list, a hand merge included. */
 function recordPrChanges(cards: Card[], memory: PassMemory): void {
   for (const card of cards) {
     const now = prKey(card.prs);
@@ -59,9 +60,8 @@ function recordPrChanges(cards: Card[], memory: PassMemory): void {
 /**
  * Stop a group at its budget: at the next gate change after its cost reaches `budgetPerGroup`.
  *
- * @remarks The cost is the running total of `groupCost`. Nothing is sent. The session only moves
- * to `needs_input` with `budget`, and the reason clears once a raised or removed budget allows
- * the cost.
+ * @remarks The cost is the running total of `groupCost`. Nothing is sent; the session only moves to
+ * `needs_input` with `budget`, and the reason clears once a raised or removed budget allows the cost.
  */
 async function stopOverBudget(
   cards: Card[],
@@ -92,6 +92,7 @@ async function stopOverBudget(
   }
 }
 
+/** Mark a group once when its cost reaches the warning percent of its budget, and clear the mark by the re-arm rule. */
 async function warnNearBudget(cards: Card[], now: number): Promise<void> {
   for (const card of cards) {
     if (card.column === "done") continue;
@@ -130,6 +131,7 @@ async function warnNearBudget(cards: Card[], now: number): Promise<void> {
   }
 }
 
+/** Clear the budget warning mark of every group card on a board whose supervisor is off. */
 async function clearUnsupervisedWarnings(): Promise<void> {
   for (const board of store.listBoards()) {
     if (board.policy.supervisor === "on") continue;
@@ -141,6 +143,7 @@ async function clearUnsupervisedWarnings(): Promise<void> {
   }
 }
 
+/** Hold the keep awake child while a session of a supervised board is live, and prune gone watchers. */
 function syncPowerAndWatchers(deps: PassDeps): void {
   const live = store
     .sessionsWithTmux(ALL_BOARDS)
@@ -154,6 +157,7 @@ function syncPowerAndWatchers(deps: PassDeps): void {
   for (const name of watcherNames()) if (!names.has(name)) dropWatcher(name);
 }
 
+/** Record one `machine_wake` event per supervised board when the pass timer fired more than 30 s late. */
 function recordWake(lateMs: number, now: number): void {
   if (lateMs <= LATE_MS) return;
   noteMachineWake(now);
@@ -170,14 +174,16 @@ function recordWake(lateMs: number, now: number): void {
   }
 }
 
+/** Start an empty pass memory. */
 export function initialPassMemory(): PassMemory {
   return { prs: new Map(), gates: new Map() };
 }
 
 /**
- * `lateMs` is how much later than 60 s this pass fired.
+ * Run one supervisor pass: keep awake, wake check, PR changes, budget stops and budget warnings.
  *
- * @remarks The loop passes it so a test can stand in a slept machine.
+ * @remarks `lateMs` is how much later than 60 s this pass fired; the loop passes it so a test can
+ * stand in a slept machine.
  */
 export async function runSupervisorPass(
   memory: PassMemory,
@@ -194,6 +200,7 @@ export async function runSupervisorPass(
   await clearUnsupervisedWarnings();
 }
 
+/** Start the 60 s supervisor pass and return its stop function, which also ends the keep awake child. */
 export function startSupervisorPass(deps: PassDeps = DEFAULT_DEPS): () => void {
   const memory = initialPassMemory();
   let last = Date.now();

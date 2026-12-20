@@ -53,6 +53,9 @@ const FENCE = "-".repeat(3);
 const validBody = "Do the work.\n";
 const markerBody = "DISPATCH_STATUS: DONE - x";
 
+/**
+ * Send one request to the playbooks router and return the status and the raw body text.
+ */
 async function call(
   method: string,
   route: string,
@@ -66,10 +69,18 @@ async function call(
   return { status: res.status, text: await res.text() };
 }
 
+/**
+ * The exact error response that the router sends for one error code.
+ */
 function failure(status: number, code: string) {
   return { status, text: JSON.stringify({ error: code }) };
 }
 
+/**
+ * Write one playbook file into the temporary playbooks folder.
+ *
+ * @remarks A null front matter writes the body alone, so the file has no fences.
+ */
 function writePlaybook(
   slug: string,
   frontMatter: string[] | null,
@@ -83,6 +94,9 @@ function writePlaybook(
   fs.writeFileSync(path.join(playbooksDir, `${slug}.md`), text);
 }
 
+/**
+ * Write the two valid playbooks that the list and picker tests share.
+ */
 function writeValidPair(): void {
   writePlaybook(
     "alpha",

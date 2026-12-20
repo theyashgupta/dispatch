@@ -32,6 +32,7 @@ after(async () => {
   env.cleanup();
 });
 
+/** True while the private tmux server holds a session of exactly this name. */
 async function tmuxHas(name: string): Promise<boolean> {
   try {
     await run("tmux", [...TMUX_SERVER_ARGS, "has-session", "-t", `=${name}`]);

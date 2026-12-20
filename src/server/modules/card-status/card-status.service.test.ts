@@ -41,6 +41,7 @@ const LEAD = "Turn ended with no known status";
 let stopStatus: (() => void) | undefined;
 afterEach(() => stopStatus?.());
 
+/** Wire the idle check to a scripted session list, and count its reads. */
 function wire(
   answers: (string | null | Error)[],
   dispatchWorks: () => boolean = () => false,

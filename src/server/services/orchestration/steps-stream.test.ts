@@ -68,6 +68,7 @@ const step = (name: string) => {
   return found;
 };
 
+/** Set the default board's runtime and the hooks channel, then make a card and its saga context. */
 async function setup(
   runtime: "tmux" | "stream",
   statusChannel: "auto" | "pane",
@@ -395,6 +396,7 @@ await upsertAccount({
 });
 fs.mkdirSync(accountDir(PINNED), { recursive: true, mode: 0o700 });
 
+/** A start context whose card has an active session on `accountId`, pinned when `pinned` is set. */
 async function cardOn(accountId: string, pinned: boolean) {
   const ctx = await setup("stream", "auto");
   await store.completeStart(ctx.card.id, undefined, {

@@ -109,9 +109,9 @@ async function readCapped(handle: FileHandle, size: number): Promise<Buffer> {
 }
 
 /**
- * Resolves the real path first, then opens it with O_NOFOLLOW.
+ * Reads one file under the session root, or null when it is missing, unsafe or too large.
  *
- * @remarks A symlink swapped in after the check cannot lead outside the root.
+ * @remarks Resolves the real path first, then opens it with O_NOFOLLOW so a symlink swapped in after the check cannot lead outside the root. A missing file adds no warning.
  */
 async function readSafe(
   root: string,
@@ -219,8 +219,7 @@ function identifiersOf(card: {
 /**
  * Lists, per card identifier slug that differs from the roadmap slug, the unit file paths index for index with the roadmap slug list.
  *
- * @remarks A roadmap loop can pass `<identifier>-unit-<N>` to ralph-gate.sh instead of `<roadmap
- * slug>-unit-<N>`, so the gate lines land in that folder.
+ * @remarks A roadmap loop can pass `<identifier>-unit-<N>` to ralph-gate.sh instead of `<roadmap slug>-unit-<N>`, so the gate lines land in that folder (GROUP-27).
  */
 function cardSlugPaths(
   roadmapText: string,
@@ -277,8 +276,7 @@ async function readEngineText(
 /**
  * Finds the newest `.planning/prds/<slug>.md` or `<slug>-*.md` under the root or one folder below it, trying each slug in order.
  *
- * @remarks A single loop with no PRD path in its engine file still has its PRD and state folder
- * named by the slug, often inside a repo worktree under the workspace root.
+ * @remarks A single loop with no PRD path in its engine file still has its PRD and state folder named by the slug, often inside a repo worktree under the workspace root.
  */
 async function prdBySlug(
   root: string,
@@ -459,6 +457,7 @@ async function readModel(
   });
 }
 
+/** Read one loop file under a session root with the same guards as the progress read, or null. */
 export async function readLoopFile(
   root: string,
   rel: string,
@@ -515,10 +514,9 @@ function phaseDirOf(progress: LoopProgress, root: string): string | null {
 }
 
 /**
- * Returns the current unit state folders under the card identifier slugs.
+ * Returns the current unit state folders under the card identifier slugs that the reader falls back to.
  *
- * @remarks Mirrors the `cardSlugPaths` fallback of the roadmap read, so a gate pass in
- * `<identifier>-unit-<N>` shows within the watch delay.
+ * @remarks Mirrors the `cardSlugPaths` fallback of the roadmap read, so a gate pass in `<identifier>-unit-<N>` shows within the watch delay.
  */
 function identifierDirsOf(
   progress: LoopProgress,
@@ -609,10 +607,9 @@ function onActivity(event: ActivityEvent): void {
 }
 
 /**
- * Starts the file watches and the periodic read of every tracked loop card.
+ * Starts the file watches and the periodic read of every tracked loop card, and returns the stop function.
  *
- * @remarks The timer also re-syncs the watch set, so folders that appear later get a watch within
- * one interval.
+ * @remarks The timer also re-syncs the watch set, so folders that appear later get a watch within one interval.
  */
 export function startLoopProgressReader(
   options: { intervalMs?: number; debounceMs?: number } = {},

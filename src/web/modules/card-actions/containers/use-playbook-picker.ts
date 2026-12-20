@@ -16,7 +16,8 @@ export interface PlaybookPicker {
 /**
  * Own the playbook choice of a start dialog.
  *
- * @remarks Until the user picks one, the requested playbook, when listed, else the remembered default unless it has the review tag (or "Write code directly") is selected. `reload` drops the pick and reads the list again, for a refusal that names a deleted playbook.
+ * @remarks
+ * Until the user picks one, the requested playbook, when listed, else the remembered default unless it has the review tag (or "Write code directly") is selected. `reload` drops the pick and reads the list again, for a refusal that names a deleted playbook.
  */
 export function usePlaybookPicker(
   onInteraction: () => void,

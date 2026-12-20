@@ -161,6 +161,12 @@ async function closeEngineFile(
   }
 }
 
+/**
+ * Close the loop engine file and record the `close_loop` action.
+ *
+ * @remarks
+ * Every supervisor close writes the reason `done_marker`, because only a DONE line closes a loop.
+ */
 async function closeLoop(card: Card, session: Session): Promise<void> {
   const root = rootOf(card, session);
   const engine = path.join(root, ENGINE_FILE);
@@ -181,10 +187,9 @@ async function closeLoop(card: Card, session: Session): Promise<void> {
 /**
  * Close the loop engine file when a DONE marker arrives on the hook channel.
  *
- * @remarks Acts only for the active session of a supervisor-on board with an open engine, when
- * the loop reads complete or, for a loop with no phase model, the same message carries the
- * promise line. A DONE printed with phases left, or on a loop whose phases cannot be read, closes
- * nothing.
+ * @remarks Acts only for the active session of a supervisor-on board with an open engine, when the
+ * loop reads complete or, for a loop with no phase model, the same message carries the promise line.
+ * A DONE printed with phases left, or on a loop whose phases cannot be read, closes nothing.
  */
 export async function closeLoopOnDone(
   cardId: string,
@@ -218,8 +223,7 @@ export async function closeLoopOnDone(
 /**
  * The memory refusal that blocks a claude launch on a card, or null when it may launch.
  *
- * @remarks Only a claude launch needs memory, so `resume` skips the check on the lost-session
- * path.
+ * @remarks Only a claude launch needs memory, so `resume` skips the check on the lost-session path.
  */
 function resumeBlocked(card: Card): string | null {
   const memory = memoryCheck(card.boardKey ?? DEFAULT_BOARD_KEY);
@@ -241,13 +245,14 @@ function finishedCard(card: Card): boolean {
 }
 
 /**
- * Bring claude back in a lost or shell-prompt session.
+ * Bring claude back in a lost or shell-prompt session, then send the resume prompt.
  *
- * @remarks A pane whose shell owns the foreground is relaunched with `runClaude`, since the
- * resume saga reattaches a live tmux session without starting claude, and a pane whose workspace
- * folder is missing is not relaunched. The prompt is typed only after claude takes the
- * foreground, so it never reaches the login shell, and a loop whose engine waits for a handoff
- * gets the handoff resume prompt.
+ * @remarks A pane whose shell owns the foreground is relaunched with `runClaude`, since the resume
+ * saga reattaches a live tmux session without starting claude, and a pane whose workspace folder
+ * is missing is not relaunched. The prompt is typed only after claude takes the foreground, so it
+ * never reaches the login shell, and a loop whose engine waits for a handoff gets the handoff
+ * resume prompt; it resolves the send result, or null when the resume skipped or failed before
+ * the prompt send.
  */
 async function resume(
   card: Card,
@@ -291,6 +296,7 @@ async function resume(
   return promptAfterResume(card, session, deps, failed);
 }
 
+/** Wait for claude to take the foreground of the relaunched session, then type its resume prompt. */
 async function promptAfterResume(
   card: Card,
   session: Session,
@@ -511,8 +517,8 @@ export async function runActions(
 /**
  * Run planned actions and return the plan memory to keep.
  *
- * @remarks A continue that the transcript does not show leaves its once-per-phase slot
- * unspent, so the next stop can try again.
+ * @remarks A continue that the transcript does not show leaves its once-per-phase slot unspent, so
+ * the next stop can try again.
  */
 export async function runPlanned(
   card: Card,

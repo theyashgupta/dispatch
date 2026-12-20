@@ -36,7 +36,7 @@ const pendingList = z
   .catch(undefined);
 
 /**
- * The payload fields the hook handler reads. Any other body reads as none, so it never fails.
+ * The payload fields the hook handler reads; any other body reads as none, so it never fails.
  *
  * @remarks Only the lead of a prompt passes, enough to tell a task notification from a user reply.
  */
@@ -65,15 +65,16 @@ const hookBodySchema = z.preprocess(
   }),
 );
 
+/**
+ * Warn-once latch for a Stop payload whose last_assistant_message is missing or non-string —
+ * the payload-shape regression guard: a CLI upgrade that drops the field degrades to the pane
+ * watcher with one content-free log line, never a crash or per-turn log spam.
+ */
 let warnedStopShape = false;
 
 export type ClaudeHookBody = z.infer<typeof hookBodySchema>;
 
-/**
- * Parse before checking the Stop shape so malformed inputs still degrade safely.
- *
- * @remarks A CLI upgrade that drops the field degrades to the pane watcher with one content-free log line.
- */
+/** Parse before checking the Stop shape so malformed inputs still degrade safely. */
 export function ingestClaudeHook(raw: unknown): ClaudeHookBody {
   const body = parseOrThrow(hookBodySchema, raw);
   if (

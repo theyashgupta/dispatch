@@ -26,9 +26,9 @@ const QUESTION_STATUS =
 /**
  * Build the vault deny rule and the Bash vault guard that each Claude session of Dispatch gets.
  *
- * @remarks The deny rule covers the Read tool and the guard covers Bash. The rule keeps a double
- * leading slash, because `VAULT_VALUES_PATH` carries one and a single slash is a silent no-op on
- * the installed CLI.
+ * @remarks The deny rule covers the Read tool and the guard covers Bash (T-105-03, T-105-06). The
+ * rule keeps a double leading slash, because `VAULT_VALUES_PATH` carries one and a single slash is a
+ * silent no-op on the installed CLI.
  */
 export function vaultGuardSettings() {
   return {
@@ -40,7 +40,9 @@ export function vaultGuardSettings() {
   };
 }
 
-/** The vault rules only. See docs/adr/board-secrets.md. */
+/**
+ * Build the `--settings` layer of a session with no Dispatch status hooks: the vault rules only.
+ */
 export function vaultSettingsJson(): string {
   const vault = vaultGuardSettings();
   return JSON.stringify({
@@ -58,7 +60,8 @@ export function vaultSettingsJson(): string {
  * status module that a background subagent ended, because the main session sends no event then.
  * The vault rules come from {@link vaultGuardSettings}. The question entry is separate, because the
  * status entry must answer in 5 s and prints nothing. A loop file sets `idleCompaction` and `promptSuggestionEnabled` to false, because a compaction
- * while idle froze loop sessions and a suggested `/ship` line sat unsent in a loop prompt box.
+ * while idle froze loop sessions and a suggested `/ship` line sat unsent in a loop prompt box
+ * (LOCAL-184).
  * @see docs/ARCHITECTURE.md#hooks-status-channel
  * @see docs/ARCHITECTURE.md#security-threat-model
  */
@@ -129,7 +132,7 @@ export async function writeHookSettings(
  * Merge the loop settings into the `settings.json` of a Claude config dir and keep its other keys.
  *
  * @remarks A session start calls it for the account dir it launches on, because a new account dir
- * did not get the boot write. An account dir links `settings.json` to the home file and
+ * did not get the boot write (LOCAL-198). An account dir links `settings.json` to the home file and
  * `write-file-atomic` follows the link, so the link stays. A file that does not parse as an object
  * stays as it is, and the function never throws, so a launch never fails on it.
  * @see docs/ARCHITECTURE.md#hooks-status-channel

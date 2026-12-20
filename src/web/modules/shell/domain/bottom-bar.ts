@@ -16,7 +16,11 @@ export interface BarState {
   anchor: number;
 }
 
-/** An open chat hides the bar so its composer sits on the bottom edge. */
+/**
+ * Return whether the route has a bottom bar on a phone.
+ *
+ * @remarks An open chat hides the bar so its composer sits on the bottom edge. The menu button keeps every page one sheet away.
+ */
 export function routeHasBottomBar(route: Route): boolean {
   return route.page !== "chat" || !route.id;
 }
@@ -27,8 +31,7 @@ const BAR_TOP_ZONE = 64;
 /**
  * Return the bottom bar state after a scroll container reports a new scroll offset.
  *
- * @remarks An upward move that lands at the bottom edge while the bar is hidden is the scroll clamp caused
- * by the bar's own height change, so it keeps the bar hidden and stops a hide and show loop.
+ * @remarks An upward move that lands at the bottom edge while the bar is hidden is the scroll clamp caused by the bar's own height change, so it keeps the bar hidden and stops a hide and show loop.
  */
 export function nextBarState(
   state: BarState,

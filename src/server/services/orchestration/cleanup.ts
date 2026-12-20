@@ -12,6 +12,15 @@ import { worktreePath as buildWorktreePath } from "../domain/workspace-paths.js"
 import { continueSession } from "./pause-card.js";
 import { sendStream, stopStream, streamBusy } from "./stream-session.js";
 
+/**
+ * Env-gated measurement instrumentation for the perf-cleanup harness (PERF-01), dead on every
+ * normal path: `perfCleanup` is the only allocation that exists when `DISPATCH_PERF_CLEANUP` is
+ * unset, and it is read nowhere else in {@link cleanupWorkspace} besides the timing brackets and
+ * the final stderr dump, both of which are no-ops when it is `false`.
+ * @remarks Mirrors `src/server/shared/exec/exec.ts`'s `DISPATCH_PERF_EXEC`/`DISPATCH_PERF_EXEC_DUMP`
+ * shape exactly, so `scripts/perf-cleanup.mjs` can reuse the same stderr-dump-line idiom
+ * `scripts/perf-subproc.mjs` already parses for that sibling harness.
+ */
 const perfCleanup = process.env.DISPATCH_PERF_CLEANUP === "1";
 
 export const streamTools = {
@@ -20,6 +29,10 @@ export const streamTools = {
   busy: streamBusy,
 };
 
+/**
+ * Kill a session's ttyd, then its tmux session by exact name (`NEW-14` order).
+ * @remarks Idempotent: an untracked ttyd or an already-gone tmux session is a no-op.
+ */
 export async function killSessionProcesses(
   tmuxSession: string | undefined,
 ): Promise<void> {
@@ -29,6 +42,11 @@ export async function killSessionProcesses(
   await killSession(`=${tmuxSession}`);
 }
 
+/**
+ * The dirty-worktree preflight (CLEAN-07): which repos still hold uncommitted work.
+ * @remarks Fanned out across repos with `Promise.allSettled`. A missing worktree is clean; a
+ * status probe that throws or reports an error is flagged as `nonOrphanError`, never as clean.
+ */
 export async function dirtyRepos(
   workspacePath: string,
   repoPaths: string[],
@@ -65,6 +83,11 @@ export async function dirtyRepos(
   return { blocked, nonOrphanError };
 }
 
+/**
+ * Remove a workspace's worktrees, then its folder, then prune, in the locked `NEW-14` order.
+ * @remarks Branches are never touched. Timings are populated only under `DISPATCH_PERF_CLEANUP`.
+ * @returns the basenames that failed, with `"workspace folder"` standing for the rm step.
+ */
 export async function removeWorkspaceFiles(
   workspacePath: string,
   repoPaths: string[],

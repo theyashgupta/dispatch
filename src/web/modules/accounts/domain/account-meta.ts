@@ -1,5 +1,6 @@
 import type { ClaudeAccountSummary } from "../../../../shared/types.js";
 
+/** Returns the first meta line of an account row: its Default kind, or its organization name. */
 export function accountMeta(
   account: Pick<
     ClaudeAccountSummary,

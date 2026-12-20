@@ -191,6 +191,9 @@ void test("a stored slack item is purged on every open and other items survive",
   assert.deepEqual(ids(), first);
 });
 
+/**
+ * Build a version 2 board file, the shape Dispatch 4.2 writes, in its own folder.
+ */
 function versionTwoBoard(opts: { schemaVersion?: number } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "boards-migration-"));
   const db = new DatabaseSync(path.join(dir, "board.db"));

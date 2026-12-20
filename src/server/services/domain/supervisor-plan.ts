@@ -42,11 +42,19 @@ export interface PlanInput {
 
 const SLEEP_CUT_MS = 2 * 60_000;
 
+/** Start the plan memory of one session: no continue prompt spent yet. */
 export function initialPlanMemory(): PlanMemory {
   return { prompts: {} };
 }
 
-/** Keep a stored `needs_input` until the session shows life. See docs/adr/supervisor-evidence.md. */
+/**
+ * Keep a stored `needs_input` that the supervisor set with a reason until the session shows life.
+ *
+ * @remarks A real busy sign, a permission prompt, a lost session, a shell prompt or a `frozen`
+ * session releases a `supervisor_gave_up` hold. A `frozen` detection releases no other reason, a
+ * `budget` hold ends only at a lost session or a shell prompt, and a `resume_failed` hold ends at a
+ * busy sign or a confirmed idle prompt, so a failed resume is not planned on every sample.
+ */
 export function holdsNeedsInput(
   stored: SupervisorState | null,
   reason: SupervisorStateReason | undefined,
@@ -79,6 +87,11 @@ export function holdsNeedsInput(
   }
 }
 
+/**
+ * Take one slot of a once-per-phase budget: the first call plans `first`, every later call `after`.
+ *
+ * @remarks The count lives in the plan memory under `key`, so the caller stores the returned memory.
+ */
 function oncePerPhase(
   memory: PlanMemory,
   key: string,
@@ -92,7 +105,13 @@ function oncePerPhase(
   };
 }
 
-/** Plan the actions for one state change. See docs/adr/supervisor-evidence.md. */
+/**
+ * Plan the actions for one state change; a repeated state never reaches the planner.
+ *
+ * @remarks Each continue duty prompts once per unit and phase; the next stop in the same phase
+ * marks the session `needs_input` instead. `roadmap_complete` plans `close_loop` only with a DONE
+ * line, because a session can still work after it prints the completion promise.
+ */
 export function planActions(input: PlanInput): {
   actions: SupervisorAction[];
   memory: PlanMemory;
@@ -157,7 +176,12 @@ export function planActions(input: PlanInput): {
   }
 }
 
-/** Plan the relaunch of a session that stayed frozen. See docs/adr/supervisor-evidence.md. */
+/**
+ * Plan the relaunch of a session that stayed frozen, once per unit and phase.
+ *
+ * @remarks The second freeze in the same phase marks the session `needs_input` with `resume_failed`,
+ * which a `frozen` detection does not release, so the card waits for a manual retry.
+ */
 export function planFrozenRelaunch(
   loop: LoopFacts | null,
   memory: PlanMemory,
@@ -177,6 +201,12 @@ const TARGET_ROW: Record<"dangerous_delete" | "peer_message", RegExp> = {
   peer_message: /^Deny\b/,
 };
 
+/**
+ * Read the last menu of a pane: its row labels and the row under the cursor.
+ *
+ * @remarks Rows are the trailing run of numbered rows or peer message rows; a pane with no
+ * cursor row has no menu.
+ */
 export function readMenu(
   pane: string,
 ): { rows: string[]; cursor: number } | null {
@@ -193,6 +223,7 @@ export function readMenu(
   return cursor < 0 ? null : { rows: matches.map((m) => m[2]), cursor };
 }
 
+/** Arrow keys that move the cursor onto the decline row, or null when the menu has no such row. */
 export function declineKeys(
   pane: string,
   promptKind: "dangerous_delete" | "peer_message",
@@ -212,7 +243,7 @@ const RESET_TIME =
 /**
  * Read the limit reset time from a pane in local time, or null when no reset time is shown.
  *
- * @remarks A time with no date that is already past today means tomorrow. A dated time more than
+ * @remarks A time with no date that is already past today means tomorrow; a dated time more than
  * a day in the past means next year.
  */
 export function parseResetAt(pane: string, now: number): number | null {

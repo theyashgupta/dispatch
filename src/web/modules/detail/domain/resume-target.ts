@@ -8,6 +8,13 @@ const MINUTE_MS = 60_000;
 const HOUR_MS = 60 * MINUTE_MS;
 const DAY_MS = 24 * HOUR_MS;
 
+/**
+ * Format how long ago a conversation started.
+ *
+ * @remarks
+ * A future timestamp (clock skew) reads as "just now", and a timestamp that does not parse reads as
+ * an empty string.
+ */
 export function formatStartedAgo(iso: string, now: number): string {
   const started = Date.parse(iso);
   if (Number.isNaN(started)) return "";
@@ -23,6 +30,7 @@ export interface ResumeLine {
   tooltip?: string;
 }
 
+/** Build the line shown beside Resume, with a tooltip when the stored conversation was replaced. */
 export function resumeLine(target: ResumeTarget, now: number): ResumeLine {
   const age =
     target.mode === "resume" ? formatStartedAgo(target.startedAt, now) : "";

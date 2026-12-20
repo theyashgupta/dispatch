@@ -4,6 +4,11 @@ import type { BoardKey } from "../../../../shared/types.js";
 
 export const INVALID_BOARD = "invalid-board";
 
+/**
+ * The `GET /archive` query: an optional `board` key.
+ *
+ * @remarks A malformed or repeated `board` fails, and the controller answers the typed `invalid-board` 400.
+ */
 export const archiveListQuerySchema = z.object({
   board: z
     .string(INVALID_BOARD)

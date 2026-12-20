@@ -2,10 +2,11 @@ import type { LinearWorkflow } from "../../shared/types.js";
 import { http } from "@/lib/http";
 
 /**
- * The viewer and the Linear teams with their states.
+ * The viewer and the Linear teams with their states: GET /api/sources/linear/workflow.
  *
- * @remarks A refusal or a network failure resolves `{ ok: false, error }` with renderable copy, so the caller never
- * has to catch.
+ * @remarks
+ * A refusal or a network failure resolves `{ ok: false, error }` with renderable copy, so the
+ * caller never has to catch.
  */
 export async function getLinearWorkflow(): Promise<
   { ok: true; workflow: LinearWorkflow } | { ok: false; error: string }

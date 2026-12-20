@@ -100,7 +100,13 @@ function sessionLines(cards: readonly Card[]): string[] {
   );
 }
 
-/** Build the JSON lines Ask sends to Claude. See docs/adr/ask-context.md. */
+/**
+ * Build the JSON lines Ask sends to Claude, one allow-listed record per line.
+ *
+ * @remarks Every non-done card and item is kept before any done one, so a busy history never
+ * pushes active work out of the 250 line cap. Records are built key by key so a new secret field
+ * can never leak in, and `<` is escaped so a title cannot close the prompt's data fence.
+ */
 export function buildAskContext(
   cards: readonly Card[],
   items: readonly Item[],

@@ -44,7 +44,13 @@ function lowestCeiling(
   return limits.length === 0 ? null : Math.min(...limits);
 }
 
-/** Decide the one pause or resume a memory reading calls for. See docs/adr/memory-pauses.md. */
+/**
+ * Decide the one pause or resume a memory reading calls for.
+ *
+ * @remarks A pause needs swap to grow 256 MB past the swap of the last pause in the same run, because
+ * SIGSTOP frees no memory and the next reading would otherwise pause every loop in turn. The run ends
+ * when swap falls below the resume floor, which is the ceiling minus 1024 MB and never below half the ceiling.
+ */
 export function decideMemoryPause(input: {
   memory: SystemMemory;
   candidates: PauseCandidate[];
@@ -105,7 +111,13 @@ export function decideMemoryPause(input: {
   };
 }
 
-/** Decide the first fresh reading after a server restart from the governor's persisted paused marks. See docs/adr/memory-pauses.md. */
+/**
+ * Decide the first fresh reading after a server restart from the governor's persisted paused marks.
+ *
+ * @remarks The low readings of the lost run are gone, so swap at or under the ceiling resumes the oldest
+ * governor-paused loop at once. Over the ceiling, the run continues from the highest persisted pause reading,
+ * so the cascade guard still holds. Returns null when the reading is stale or no loop has a governor mark.
+ */
 export function decideAfterRestart(input: {
   memory: SystemMemory;
   candidates: PauseCandidate[];

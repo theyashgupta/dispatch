@@ -52,6 +52,7 @@ const WAIT = "Wait here, then continue automatically at 10:40am";
 const CREDITS = "Switch to usage credits";
 const UPGRADE = "Upgrade your plan";
 
+/** Draw the options menu the way the fake REPL does, pointer on row `cursor`. */
 function menu(options: string[], cursor: number): string {
   const rows = options.map(
     (o, i) => ` ${i === cursor ? "❯" : " "} ${i + 1}. ${o}`,
@@ -59,6 +60,7 @@ function menu(options: string[], cursor: number): string {
   return ["What do you want to do?", "", ...rows, ""].join("\n");
 }
 
+/** A Default card in tmux session `dsp-<title>` whose pane shows `pane`, then each of `next` per key send. */
 async function limitCard(title: string, pane: string, next: string[] = []) {
   fake.reset();
   const s = `dsp-${title}`;
@@ -108,6 +110,7 @@ const MOVE_KEYS = [
   "C-u C-l",
 ];
 
+/** Assert the keys are `limitKeys`, then the move keys, then a resume of conv-1 and its Enter. */
 function assertMovedAfter(limitKeys: string[]): void {
   const keys = keysSent();
   assert.deepEqual(keys.slice(0, limitKeys.length + MOVE_KEYS.length), [

@@ -164,6 +164,7 @@ async function call(method: string, route: string, body?: unknown) {
   };
 }
 
+/** POST as a plain local process would, with the given `sec-fetch-site` or none. */
 function bare(
   route: string,
   site: string | undefined,
@@ -181,6 +182,7 @@ function bare(
 
 const lastRun = async () => (await svc.getReview(ID)).runs.at(-1)!;
 
+/** The user messages the fake child read on stdin, in order. */
 function userMessages(): unknown[] {
   return fs
     .readFileSync(log, "utf8")

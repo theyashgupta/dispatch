@@ -37,6 +37,7 @@ function userText(entry: Json): string {
     .join("\n");
 }
 
+/** True for an entry that a person did not type: meta, subagent, summary, or a machine origin. */
 function notTyped(entry: Json): boolean {
   if (
     entry.isMeta === true ||
@@ -51,7 +52,8 @@ function notTyped(entry: Json): boolean {
 /**
  * Tell whether Claude did work after the last real user line of a transcript tail.
  *
- * @remarks Work is assistant text or a tool call. Thinking alone is not work, because the stop leaves no answer to lose. Interrupt markers, tool results and meta lines are not user lines.
+ * @remarks Work is assistant text or a tool call. Thinking alone is not work, because the stop
+ * leaves no answer to lose. Interrupt markers, tool results and meta lines are not user lines.
  */
 export function claudeTurnWork(lines: readonly string[]): ClaudeTurnWork {
   const out: ClaudeTurnWork = { worked: false, userId: null, userText: "" };

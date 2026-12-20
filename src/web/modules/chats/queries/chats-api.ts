@@ -22,6 +22,7 @@ export type UpdateChatResult = { ok: true; chat: ChatDetail } | ChatRefusal;
 
 export type DeleteChatResult = { ok: true } | ChatRefusal;
 
+/** The typed refusal of a failed chat call, with the server's `error`, `reason`, `message` and `folder`. */
 function refusalOf(result: {
   status: number;
   error: string | null;
@@ -42,6 +43,7 @@ function refusalOf(result: {
   };
 }
 
+/** Rename, pin or unpin a chat: PATCH /api/chats/:id. A refusal resolves as typed data. */
 export async function updateChat(
   id: string,
   request: UpdateChatRequest,
@@ -61,7 +63,11 @@ export async function updateChat(
   }
 }
 
-/** Delete a chat. See docs/adr/chat-deletion.md. */
+/**
+ * Delete a chat: DELETE /api/chats/:id.
+ *
+ * @remarks A 404 counts as done, because another tab can delete the same chat first.
+ */
 export async function deleteChat(id: string): Promise<DeleteChatResult> {
   try {
     const result = await http<null>(`/api/chats/${encodeURIComponent(id)}`, {
@@ -75,6 +81,7 @@ export async function deleteChat(id: string): Promise<DeleteChatResult> {
   }
 }
 
+/** Count the files of the scratch folder that a delete removes: GET /api/chats/:id/scratch. */
 export async function getChatScratch(id: string): Promise<ChatScratch> {
   const result = await http<ChatScratch>(
     `/api/chats/${encodeURIComponent(id)}/scratch`,
@@ -83,6 +90,7 @@ export async function getChatScratch(id: string): Promise<ChatScratch> {
   return result.data;
 }
 
+/** Read one chat: GET /api/chats/:id. */
 export async function getChat(id: string): Promise<ChatDetail> {
   const result = await http<ChatDetail>(`/api/chats/${encodeURIComponent(id)}`);
   if (!result.ok) throw httpError("getChat", result);
@@ -90,9 +98,11 @@ export async function getChat(id: string): Promise<ChatDetail> {
 }
 
 /**
- * Make a chat and send its first message.
+ * Make a chat and send its first message: POST /api/chats.
  *
- * @remarks A refusal resolves as typed data with the server's `error`, `reason` and `message`, so the home input can show it and keep the text. `status` is 0 when the request never got an answer.
+ * @remarks A refusal, for example the process cap or low memory, resolves as typed data with the
+ * server's `error`, `reason` and `message`, so the home input can show it and keep the text.
+ * `status` is 0 when the request never got an answer.
  */
 export async function createChat(
   request: CreateChatRequest,
@@ -114,9 +124,11 @@ const MOVE_OUTCOMES = ["moved", "same", "queued"] as const;
 const MOVE_FAILED = "Couldn't move the chat.";
 
 /**
- * Move a chat onto an account.
+ * Move a chat onto an account: POST /api/chats/:id/account.
  *
- * @remarks A refusal, a lost request or a 2xx with an outcome this client does not know resolves `{ ok: false }` and never throws, so an unknown answer never reads as a move. The server message comes first because it names the account.
+ * @remarks A refusal, a lost request or a 2xx with an outcome this client does not know resolves
+ * `{ ok: false }` and never throws, so an unknown answer never reads as a move. The server message
+ * comes first because it names the account.
  */
 export async function moveChatAccount(
   id: string,

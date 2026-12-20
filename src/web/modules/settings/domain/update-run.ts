@@ -14,7 +14,13 @@ interface RunPhaseInput {
   result: UpdateRunResult | undefined;
 }
 
-/** A refused update with no command of its own, and a request that failed outright, both fall back to the manual command so the user always has a next step. */
+/**
+ * Turn the state of the run-update request into the phase the Updates tab shows.
+ *
+ * @remarks
+ * A refused update with no command of its own, and a request that failed outright, both fall back
+ * to the manual command so the user always has a next step.
+ */
 export function runPhaseFrom({
   pending,
   failed,

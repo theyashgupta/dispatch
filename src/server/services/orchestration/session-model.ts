@@ -57,10 +57,12 @@ function activeSession(card: Card): Session | undefined {
   return card.sessions?.find((s) => s.id === card.activeSessionId);
 }
 
+/** True when the session's own stream child takes the choice, not a terminal pane. */
 function onStream(session: Session): boolean {
   return session.runtime === "stream" && session.tmuxSession == null;
 }
 
+/** The model list a child on the session's account reported, undefined when none ran on it. */
 function accountList(
   session: Session | undefined,
 ): SessionModelState["options"] | undefined {
@@ -70,6 +72,7 @@ function accountList(
 const sessionAccount = (session: Session): string =>
   canonicalAccountId(session.claudeAccountId);
 
+/** A partial composer choice overrides only the flags it sets. */
 export function terminalLaunchModel(
   session: Session | undefined,
 ): Session["modelChoice"] {
@@ -155,6 +158,12 @@ export function sessionModelState(card: Card): SessionModelState {
   };
 }
 
+/**
+ * The model state of a stream session: what its live child reported, else the stored choice.
+ *
+ * @remarks The options are the list the live child reported, else `known` (the list of the
+ * session's account), else the Settings list.
+ */
 export function streamSessionModelState(
   sessionId: string,
   stored: Pick<SessionModelState, "model" | "effort">,
@@ -172,11 +181,12 @@ export function streamSessionModelState(
 }
 
 /**
- * Clear the stored model of a session that now runs on `accountId` when that account does not offer it, and keep a note for the composer.
+ * Clear the stored model of a session that now runs on `accountId` when that account does not offer
+ * it, and keep a note for the composer.
  *
  * @remarks The effort stays. An account no child has run on since the service started has no known
  * list, so the choice is kept and the CLI decides. The stored model is cleared before a relaunch
- * builds its argv, so no model flag of the old account goes out.
+ * builds its argv, so no `--model` flag of the old account goes out.
  */
 export async function dropUnofferedModel(
   cardId: string,
@@ -219,6 +229,10 @@ export function modelUnavailable(
   return offered !== undefined && !offered.some((o) => o.value === model);
 }
 
+/**
+ * The composer note for a model that `accountId` does not offer, or undefined when it offers the
+ * model, no model is set or no child has run on the account yet.
+ */
 export function unofferedModelNote(
   model: string | undefined,
   accountId: string,
@@ -235,11 +249,12 @@ export function unofferedModelNote(
 }
 
 /**
- * Put a session on `toId`. Drop a model the account lacks, store the account, and record one `account_moved` event.
+ * Put a session on `toId`: drop a model the account lacks, store the account, and record one
+ * `account_moved` event.
  *
  * @remarks The store updates the session in place, so the old account is read first. A restart of
- * a stale session on its own account is no change, so it records no event. `free` is checked again
- * after each await and right before the write, and a false answer writes nothing and returns
+ * a stale session on its own account is no change, so it records no event. `free` is checked
+ * again after each await and right before the write; a false answer writes nothing and returns
  * false.
  */
 export async function setMovedAccount(
@@ -282,7 +297,7 @@ export async function movableAccount(
 }
 
 /**
- * Put a session on its queued account before a launch.
+ * Put a session on its queued account before a launch, and return the account id to launch on.
  *
  * @remarks It takes no card lock, because most launches already hold the lock or the start flag. A
  * queued account that can no longer run is dropped, and a newer pick made meanwhile stays queued.
@@ -309,6 +324,7 @@ export async function applyPendingAtLaunch(
   return read()?.claudeAccountId ?? DEFAULT_CLAUDE_ACCOUNT_ID;
 }
 
+/** Keep or clear the composer note of a stream session that no card owns, such as a review chat. */
 export function setModelNote(
   sessionId: string,
   note: string | undefined,
@@ -317,10 +333,12 @@ export function setModelNote(
   else modelNotes.set(sessionId, note);
 }
 
+/** The composer note of a session, or undefined when it has none. */
 export function modelNote(sessionId: string): string | undefined {
   return modelNotes.get(sessionId);
 }
 
+/** Throw `invalid-model` when the choice names a model the state does not offer. */
 export function assertOffered(
   state: SessionModelState,
   choice: SessionModelChoice,
@@ -333,6 +351,7 @@ export function assertOffered(
   }
 }
 
+/** Apply a choice to a stream session that a card does not own, such as a review chat. */
 export async function setOwnerStreamModel(
   ownerId: string,
   sessionId: string,
@@ -346,6 +365,7 @@ export async function setOwnerStreamModel(
   });
 }
 
+/** Throw the typed 409 when a terminal session must not take a choice now. */
 function assertTerminalAccepts(card: Card, session: Session): void {
   if (!session.tmuxSession) throw new ConflictError("no-live-session");
   if (session.state === "working") throw new ConflictError("turn-running");
@@ -357,7 +377,7 @@ function assertTerminalAccepts(card: Card, session: Session): void {
 }
 
 /**
- * Store a choice for a terminal session. The launch passes it as CLI flags on the next start or resume.
+ * Store a choice for a terminal session; the launch passes it as CLI flags on the next start or resume.
  *
  * @remarks The CLI saves a typed `/model` or `/effort` as the account default for every new
  * session, so neither is typed.

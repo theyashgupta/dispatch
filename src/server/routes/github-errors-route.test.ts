@@ -58,11 +58,7 @@ async function call(
   return { status: res.status, text: await res.text() };
 }
 
-/**
- * Send a GET with the path exactly as given.
- *
- * @remarks Dot segments stay encoded.
- */
+/** Send a GET with the path exactly as given, so dot segments stay encoded. */
 function rawGet(route: string): Promise<{ status: number; text: string }> {
   return new Promise((resolve, reject) => {
     const req = http.get(

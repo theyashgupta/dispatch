@@ -58,38 +58,53 @@ export const SEVERITY_LABEL: Record<FindingSeverity, string> = {
   nit: "Nit",
 };
 
+/** The latest run of a session, or undefined when it has none. */
 export function lastRun(
   session: Pick<PrReviewSession, "runs"> | null | undefined,
 ): ReviewRun | undefined {
   return session?.runs[session.runs.length - 1];
 }
 
+/** True when the run is starting or running. */
 export function isRunActive(run: ReviewRun | undefined): boolean {
   return run?.status === "starting" || run?.status === "running";
 }
 
-/** A start replaces the session, so a dialog left open while another tab started a run would stop that run with no warning. */
+/**
+ * The reason a start from the dialog is refused, or null when it can go on.
+ *
+ * @remarks A start replaces the session, so a dialog left open while another tab started a run would
+ * stop that run with no warning.
+ */
 export function startRefusal(run: ReviewRun | undefined): string | null {
   return isRunActive(run)
     ? "A review is running now. Stop it before you start a new one."
     : null;
 }
 
-/** A chat message turns a waiting run back to running on the server, and only a poll shows it. */
+/**
+ * True when the screen must poll a run: it is starting, running or waiting.
+ *
+ * @remarks
+ * A chat message turns a waiting run back to running on the server, and only a poll shows it.
+ */
 export function pollsRun(run: ReviewRun | undefined): boolean {
   return isRunActive(run) || run?.status === "waiting";
 }
 
+/** True when a session list holds a run that `pollsRun` keeps polling. */
 export function anyRunActive(
   sessions: readonly PrReviewSession[] | null | undefined,
 ): boolean {
   return sessions?.some((s) => pollsRun(lastRun(s))) ?? false;
 }
 
+/** The first 7 characters of a commit sha. */
 export function shortSha(sha: string): string {
   return sha.slice(0, 7);
 }
 
+/** True when the author is the connected GitHub login, ignoring case. */
 export function isMine(author: string, login: string | null): boolean {
   return (
     login !== null &&
@@ -98,6 +113,7 @@ export function isMine(author: string, login: string | null): boolean {
   );
 }
 
+/** The finding ids that a post for this run already sent, inline or in the body. */
 export function postedIds(
   run: ReviewRun,
   posts: readonly ReviewPost[],
@@ -112,7 +128,9 @@ export function postedIds(
 /**
  * Compute the review status chip of a pull request row from its review session.
  *
- * @remarks The checks run in this order: no run, active run, failed run, a head that moved since the run, a post for the run, then the open findings that are not dismissed.
+ * @remarks
+ * The checks run in this order: no run, active run, failed run, a head that moved since the run,
+ * a post for the run, then the open findings that are not dismissed.
  */
 export function prReviewStatus(
   session: PrReviewSession | undefined,
@@ -138,6 +156,7 @@ export function prReviewStatus(
   };
 }
 
+/** The label and tone of the row chip for a review status. */
 export function reviewStatusChip(status: PrReviewStatus): {
   label: string;
   tone: PrTone;
@@ -161,7 +180,11 @@ export function reviewStatusChip(status: PrReviewStatus): {
   }
 }
 
-/** A waiting run with an error is one where Claude crashed, so it does not read as waiting for the person. */
+/**
+ * The title of a run that is active, stopped at its spend cap, or waiting for the person.
+ *
+ * @remarks A waiting run with an error is one where Claude crashed, so it does not read as waiting for the person.
+ */
 export function runningTitle(
   run: ReviewRun,
   agentLabel = DEFAULT_AGENT_LABEL,
@@ -175,7 +198,13 @@ export function runningTitle(
   return `Reviewing at ${shortSha(run.headSha)}`;
 }
 
-/** The stage follows `prReviewStatus` so the bar matches the row chip, except that a capped run reads as capped first, since the chip has no capped kind. */
+/**
+ * Name the stage of a review and its title for the sticky summary bar.
+ *
+ * @remarks
+ * The stage follows `prReviewStatus` so the bar matches the row chip, except that a capped run
+ * reads as capped first, since the chip has no capped kind.
+ */
 export function reviewStage(
   session: PrReviewSession,
   run: ReviewRun,
@@ -217,7 +246,12 @@ export function reviewStage(
   }
 }
 
-/** A capped or waiting run stays on the running screen, so the user can raise the cap or answer there. */
+/**
+ * Pick the screen of the detail pane for a review session.
+ *
+ * @remarks A capped or waiting run stays on the running screen, so the user can raise the cap or
+ * answer there.
+ */
 export function reviewScreen(
   session: PrReviewSession | null | undefined,
 ): ReviewScreen {
@@ -239,6 +273,7 @@ export function sortBySeverity(
   );
 }
 
+/** Format a duration as seconds, minutes and seconds, or hours and minutes. */
 export function formatElapsed(ms: number): string {
   const total = Math.max(0, Math.floor(ms / 1000));
   if (total < 60) return `${total}s`;
@@ -247,11 +282,18 @@ export function formatElapsed(ms: number): string {
   return `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
 }
 
+/** Format dollars with two decimals, for example "$3.00". */
 export function formatUsd(value: number): string {
   return `$${value.toFixed(2)}`;
 }
 
-/** The cost gets more decimals while its two decimal text equals the cap text, so $0.012 on a $0.01 cap does not read as $0.01 above $0.01. */
+/**
+ * The notice of a finished run that cost more than its cap, or null.
+ *
+ * @remarks
+ * The cost gets more decimals while its two decimal text equals the cap text, so $0.012 on a $0.01
+ * cap does not read as $0.01 above $0.01.
+ */
 export function overCapNotice(run: ReviewRun): string | null {
   if (pollsRun(run) || run.costUsd <= run.capUsd) return null;
   let digits = 2;
@@ -263,6 +305,7 @@ export function overCapNotice(run: ReviewRun): string | null {
   return `This run cost $${run.costUsd.toFixed(digits)}, above its cap of ${formatUsd(run.capUsd)}.`;
 }
 
+/** The display label of a model id, or the id when the model is unknown. */
 export function modelLabel(id: string): string {
   return ORCHESTRATOR_MODELS.find((m) => m.id === id)?.label ?? id;
 }
@@ -272,7 +315,12 @@ function runElapsed(run: ReviewRun, now: number): string {
   return formatElapsed(end - Date.parse(run.startedAt));
 }
 
-/** `run.costUsd` counts finished turns only, so the provisional cost of the turn in progress is added to the run cost and also shown on its own. */
+/**
+ * The cost line of a running review: elapsed, cost of cap, model and effort.
+ *
+ * @remarks `run.costUsd` counts finished turns only, so the provisional cost of the turn in
+ * progress is added to the run cost and also shown on its own.
+ */
 export function runningCostLine(
   run: ReviewRun,
   now: number,
@@ -285,11 +333,16 @@ export function runningCostLine(
   return `${runElapsed(run, now)} · ${cost} · ${modelLabel(run.model)}, ${run.effort}`;
 }
 
+/** The cost line of a finished review: duration, cost, model, effort and playbook. */
 export function doneCostLine(run: ReviewRun, now: number): string {
   return `Took ${runElapsed(run, now)} · ${formatUsd(run.costUsd)} · ${modelLabel(run.model)}, ${run.effort} · ${run.playbook}`;
 }
 
-/** A leading dollar sign and surrounding spaces are accepted, since the field shows "$3.00". */
+/**
+ * Parse the spend cap field into dollars, or null when it is not a positive amount up to {@link REVIEW_CAP_MAX_USD}.
+ *
+ * @remarks A leading dollar sign and surrounding spaces are accepted, since the field shows "$3.00".
+ */
 export function parseCapUsd(text: string): number | null {
   const trimmed = text.trim().replace(/^\$/, "").trim();
   if (!/^\d+(\.\d+)?$/.test(trimmed)) return null;
@@ -299,7 +352,12 @@ export function parseCapUsd(text: string): number | null {
 
 export const CAP_RANGE_TEXT = `The spend cap must be more than $0 and at most $${String(REVIEW_CAP_MAX_USD)}.`;
 
-/** The run cost is checked before the current cap, because a capped run can cost more than its cap and the server refuses any cap at or below the cost. */
+/**
+ * The reason a new spend cap for a run is refused, or null when the raise can be sent.
+ *
+ * @remarks The run cost is checked before the current cap, because a capped run can cost more than
+ * its cap and the server refuses any cap at or below the cost.
+ */
 export function capRefusal(
   text: string,
   run: Pick<ReviewRun, "capUsd" | "costUsd">,
@@ -314,7 +372,7 @@ export function capRefusal(
 }
 
 /**
- * The reason the server would refuse a finding comment.
+ * The reason the server would refuse a finding comment, or null when it can be saved.
  *
  * @remarks It mirrors the server check, so a zero-width-only comment also reads as empty.
  */
@@ -326,6 +384,7 @@ export function commentProblem(draft: string): string | null {
     : null;
 }
 
+/** The status line of the Session aside. */
 export function sessionStatusText(
   session: PrReviewSession,
   agentLabel = sessionAgentLabel(session.agentLabel, DEFAULT_AGENT_LABEL),
@@ -340,6 +399,7 @@ export function sessionStatusText(
   return "Idle, waits for you";
 }
 
+/** The tone of the session dot, matching the status line of {@link sessionStatusText}. */
 export function sessionStatusTone(session: PrReviewSession): PrTone {
   if (session.state === "stopped") return "neutral";
   if (session.state === "starting") return "accent";
@@ -349,6 +409,7 @@ export function sessionStatusTone(session: PrReviewSession): PrTone {
   return "warning";
 }
 
+/** The helper line under the start row of the main screen. */
 export function startHelperText(input: {
   mine: boolean;
   playbookSlug: string | undefined;
@@ -369,7 +430,8 @@ export function startHelperText(input: {
 /**
  * The card fields the shared chat helpers read, for the chat of a review session.
  *
- * @remarks The chat helpers take a card, so a review passes this projection instead of a review copy of each helper. A failed last run reads as stopped between turns, since the session stays live after the failure.
+ * @remarks The chat helpers take a card, so a review passes this projection instead of a review copy of each helper.
+ * A failed last run reads as stopped between turns, since the session stays live after the failure.
  */
 export function reviewChatCard(
   session: Pick<
@@ -417,7 +479,11 @@ export function reviewChatCard(
   };
 }
 
-/** A stopped review has no stream session, so a pick could only be refused. */
+/**
+ * Whether the review chat shows its account control.
+ *
+ * @remarks A stopped review has no stream session, so a pick could only be refused; the start dialog chooses its account instead.
+ */
 export function showsReviewAccount(
   session: Pick<PrReviewSession, "state">,
 ): boolean {
@@ -427,7 +493,8 @@ export function showsReviewAccount(
 /**
  * The account the review start dialog preselects as the review's own, or undefined for none.
  *
- * @remarks It mirrors the server start: a queued pick that never ran wins over the stored pick. An unpinned review has no account of its own, so the dialog falls back to the active account.
+ * @remarks It mirrors the server start: a queued pick that never ran wins over the stored pick.
+ * An unpinned review has no account of its own, so the dialog falls back to the active account.
  */
 export function reviewStartAccount(
   session:
@@ -453,14 +520,16 @@ export function postedReviewUrl(
   return isWebUrl(url) ? url : null;
 }
 
+/** Say whether a run already posted an approval. */
 export function runApproved(session: PrReviewSession, runId: string): boolean {
   return session.posts.some((p) => p.runId === runId && p.event === "APPROVE");
 }
 
 /**
- * The reason GitHub would refuse an approval now.
+ * The reason GitHub would refuse an approval now, or null when the user can approve.
  *
- * @remarks The checks follow the server order, so the screen names the refusal the post would get. A pull request that is not open wins over an unfinished run, since no new run can start.
+ * @remarks The checks follow the server order, so the screen names the refusal the post would get.
+ * A pull request that is not open wins over an unfinished run, since no new run can start.
  */
 export function approveBlock(input: {
   mine: boolean;
@@ -479,7 +548,12 @@ export function approveBlock(input: {
   return null;
 }
 
-/** The server refuses `run-again` with `session-not-live` once the session stopped, so a stopped session starts a new one with the settings of its last run. */
+/**
+ * The start request Run again sends, or null when the live session can run again itself.
+ *
+ * @remarks The server refuses `run-again` with `session-not-live` once the session stopped, so a
+ * stopped session starts a new one with the settings of its last run.
+ */
 export function restartRequest(
   session: PrReviewSession,
 ): StartReviewRequest | null {
@@ -506,7 +580,11 @@ export interface ReviewContextLine {
   warnings: string[];
 }
 
-/** A session from before the base fetch has no base, extras or warnings, so each reads as absent. */
+/**
+ * The clone, base, extra repositories and warnings line of a running or finished review.
+ *
+ * @remarks A session from before the base fetch has no base, extras or warnings, so each reads as absent.
+ */
 export function reviewContextLine(
   session: PrReviewSession,
   run: ReviewRun,
@@ -531,6 +609,7 @@ export function reviewContextLine(
   };
 }
 
+/** The context repositories that a new start of a stopped session asks for again, or none. */
 export function restartExtras(session: PrReviewSession): {
   extraRepos?: ReviewExtraRepo[];
 } {

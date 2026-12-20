@@ -6,6 +6,7 @@ export type InitRepositoryResult =
   | { ok: true; board: Board }
   | ({ ok: false } & BoardRefusal);
 
+/** Make a git repository in the board folder: POST /api/boards/:key/repositories/init. */
 export async function initBoardRepository(
   key: BoardKey,
 ): Promise<InitRepositoryResult> {

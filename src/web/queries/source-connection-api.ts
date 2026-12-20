@@ -1,6 +1,12 @@
 import type { SourceConnection, SourceKeyError } from "../../shared/types.js";
 import { http, type ApiResult } from "@/lib/http";
 
+/**
+ * Read a source's connection status: GET /api/sources/:source/connection.
+ *
+ * @remarks
+ * Throws on any non-2xx.
+ */
 export async function getSourceConnection(
   source: string,
 ): Promise<SourceConnection> {
@@ -24,7 +30,9 @@ const SOURCE_KEY_ERRORS = new Set<string>([
 /**
  * Read the error kind a failed key save or connect answered.
  *
- * @remarks The status fallback covers a body that is not JSON, such as a proxy error page.
+ * @remarks
+ * The server names the kind in the body; the status fallback covers a body that is not
+ * JSON, such as a proxy error page.
  */
 function sourceKeyFailure(result: Extract<ApiResult<unknown>, { ok: false }>): {
   ok: false;
@@ -45,10 +53,12 @@ function sourceKeyFailure(result: Extract<ApiResult<unknown>, { ok: false }>): {
 }
 
 /**
- * Store a new key for a source.
+ * Store a new key for a source: PUT /api/sources/:source/key.
  *
- * @remarks The server checks the key with the provider before saving it, so a 400 (rejected) and a 502 (unreachable)
- * both mean nothing was written. A 409 means a disconnect won the race. The key is sent once and never echoed back.
+ * @remarks
+ * The server checks the key with the provider before saving it, so a 400 (rejected) and a
+ * 502 (unreachable) both mean nothing was written; a 409 means a disconnect won the race. The key
+ * is sent once and never echoed back.
  */
 export async function saveSourceKey(
   source: string,
@@ -71,10 +81,11 @@ export async function saveSourceKey(
 }
 
 /**
- * Turn a token source on with the credential it already has.
+ * Turn a token source on with the credential it already has: POST /api/sources/:source/connect.
  *
- * @remarks Used when the Vault already holds the token or the gh CLI is logged in, so nothing is pasted and no secret
- * crosses the wire.
+ * @remarks
+ * Used when the Vault already holds the token or the gh CLI is logged in, so nothing is
+ * pasted and no secret crosses the wire.
  */
 export async function connectSource(
   source: string,
@@ -91,6 +102,12 @@ export async function connectSource(
   return sourceKeyFailure(result);
 }
 
+/**
+ * Pause a token source and keep its token: POST /api/sources/:source/disable.
+ *
+ * @remarks
+ * Throws on any non-2xx.
+ */
 export async function disableSource(source: string): Promise<void> {
   const result = await http(
     `/api/sources/${encodeURIComponent(source)}/disable`,
@@ -101,6 +118,12 @@ export async function disableSource(source: string): Promise<void> {
   }
 }
 
+/**
+ * Remove a source's stored key: DELETE /api/sources/:source/key.
+ *
+ * @remarks
+ * Throws on any non-2xx.
+ */
 export async function deleteSourceKey(source: string): Promise<void> {
   const result = await http(`/api/sources/${encodeURIComponent(source)}/key`, {
     method: "DELETE",

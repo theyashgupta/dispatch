@@ -43,6 +43,7 @@ after(() => {
   env.cleanup();
 });
 
+/** POST an input body and parse the reply. */
 async function post(cardId: string, body: unknown) {
   const res = await fetch(`${base}/sessions/${cardId}/input`, {
     method: "POST",

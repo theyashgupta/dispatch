@@ -56,6 +56,7 @@ import {
 
 export const chatsRouter = Router({ caseSensitive: true });
 
+/** The chat id of a chat route. */
 function chatId(params: unknown): string {
   return parseOrThrow(chatParamsSchema, params).id;
 }

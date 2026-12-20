@@ -5,6 +5,9 @@ import type {
   SourceKind,
 } from "../../../../shared/types.js";
 
+/**
+ * Insert or update the items of one source.
+ */
 export function upsertItems(
   source: string,
   incoming: readonly Item[],
@@ -13,12 +16,18 @@ export function upsertItems(
   return boardRepository.upsertItems(source, incoming, opts);
 }
 
+/**
+ * Read the stored cursors of one source.
+ */
 export function getSourceCursors(
   sourceId: string,
 ): Record<string, SourceCursor> {
   return boardRepository.getSourceCursors(sourceId);
 }
 
+/**
+ * Replace the stored cursors of one source.
+ */
 export function setSourceCursors(
   sourceId: string,
   cursors: Record<string, SourceCursor>,

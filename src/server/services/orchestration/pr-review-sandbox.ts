@@ -75,7 +75,16 @@ async function makeRemovable(dir: string): Promise<void> {
   }
 }
 
-/** Rebuild the private Claude config dir of a review. See docs/adr/review-isolation.md. */
+/**
+ * Rebuild the private Claude config dir of a review with links to the account's settings and
+ * tools, and answer the real paths the sandbox must let the session read.
+ *
+ * @remarks The session can write this dir, and the writes here follow links, so each launch
+ * removes the whole dir first: a planted link at `.claude.json` or at a temp name of
+ * `write-file-atomic` would aim the write at a home file. A real `projects` folder is kept, since
+ * `--resume` reads the transcript there and Dispatch never writes in it. The `~/.claude` entries
+ * are readable too because user settings name them, such as the status line.
+ */
 export async function prepareReviewConfig(input: {
   dir: string;
   sourceDir: string;
@@ -117,10 +126,10 @@ export async function prepareReviewConfig(input: {
 }
 
 /**
- * Resolve the paths of the review sandbox profile.
+ * Resolve the paths of the review sandbox profile; the sandbox matches real paths, not links.
  *
- * @remarks The sandbox matches real paths, not links. Each context worktree and its git common dir
- * are read only, so the session reads the other repository at its base branch and changes nothing there.
+ * @remarks Each context worktree and its git common dir are read only, so the session reads the
+ * other repository at its base branch and changes nothing there.
  */
 export async function reviewSandboxPaths(input: {
   worktree: string;
@@ -160,7 +169,8 @@ export async function reviewSandboxPaths(input: {
 }
 
 /**
- * Wrap a review launch in the sandbox and add the Claude login token and a private temp dir to its tmux env.
+ * Wrap a review launch in the sandbox and add the Claude login token and a private temp dir to its
+ * tmux env.
  *
  * @remarks The profile runs once on `/usr/bin/true` first, because a profile error ends the pane at
  * once and takes its message with it.

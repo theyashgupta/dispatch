@@ -25,10 +25,12 @@ const FIXED_NAMES = new Set([
   "claude-config",
 ]);
 
+/** True for a post file name `<postId>.json`. */
 function isPostFile(name: string): boolean {
   return name.endsWith(".json") && isPostId(name.slice(0, -".json".length));
 }
 
+/** True for one path part the reviews folder can hold. */
 function isReviewPart(part: string): boolean {
   return (
     FIXED_NAMES.has(part) ||
@@ -53,17 +55,14 @@ export function insideReviews(...parts: string[]): string {
   return p;
 }
 
-/**
- * The folder of one run.
- *
- * @remarks The session writes `findings.json` here and Dispatch writes `context.json`.
- */
+/** The folder of one run; the session writes `findings.json` here and Dispatch writes `context.json`. */
 export function reviewRunDir(sessionId: string, runId: string): string {
   return insideReviews(sessionId, "runs", runId);
 }
 
 export type RunFileName = "findings.json" | "context.json" | "re-review.json";
 
+/** One file of a run folder, such as `findings.json` or `context.json`. */
 export function reviewFile(
   sessionId: string,
   runId: string,
@@ -72,6 +71,7 @@ export function reviewFile(
   return insideReviews(sessionId, "runs", runId, name);
 }
 
+/** Write a JSON file inside the reviews folder; a path outside it throws. */
 async function writeJson(file: string, value: unknown): Promise<void> {
   const p = path.resolve(file);
   if (!p.startsWith(ROOT + path.sep)) throw new Error("Invalid review path");
@@ -81,6 +81,7 @@ async function writeJson(file: string, value: unknown): Promise<void> {
   });
 }
 
+/** Read a JSON file inside the reviews folder, or null; a path outside it throws. */
 async function readJson<T>(file: string): Promise<T | null> {
   const p = path.resolve(file);
   if (!p.startsWith(ROOT + path.sep)) throw new Error("Invalid review path");
@@ -91,6 +92,7 @@ async function readJson<T>(file: string): Promise<T | null> {
   }
 }
 
+/** Read the JSON file `file(name)` answers for each entry of `dir`; a null path skips the entry. */
 async function readAll<T>(
   dir: string,
   file: (name: string) => string | null,
@@ -103,11 +105,7 @@ async function readAll<T>(
   return found.filter((value) => value !== null);
 }
 
-/**
- * Read one review session with its runs and posts, oldest first, or null.
- *
- * @remarks An invalid id reads as null.
- */
+/** Read one review session with its runs and posts, oldest first, or null; an invalid id reads as null. */
 export async function readReviewSession(
   sessionId: string,
 ): Promise<PrReviewSession | null> {
@@ -133,6 +131,7 @@ export async function readReviewSession(
   };
 }
 
+/** Read every review session; a folder whose name is not a session id is skipped. */
 export async function readReviewSessions(): Promise<PrReviewSession[]> {
   const ids = await fsp.readdir(ROOT).catch(() => [] as string[]);
   const sessions = await Promise.all(
@@ -141,11 +140,7 @@ export async function readReviewSessions(): Promise<PrReviewSession[]> {
   return sessions.filter((s): s is PrReviewSession => s !== null);
 }
 
-/**
- * Save the session record.
- *
- * @remarks Its runs and posts live in their own files.
- */
+/** Save the session record; its runs and posts live in their own files. */
 export async function writeReviewSession(
   session: PrReviewSession,
 ): Promise<void> {
@@ -174,6 +169,7 @@ export async function createReviewRun(
   await writeJson(reviewFile(sessionId, run.id, "run.json"), run);
 }
 
+/** Save an existing run. */
 export async function writeReviewRun(
   sessionId: string,
   run: ReviewRun,
@@ -181,6 +177,7 @@ export async function writeReviewRun(
   await writeJson(reviewFile(sessionId, run.id, "run.json"), run);
 }
 
+/** Save one post record. */
 export async function writeReviewPost(
   sessionId: string,
   post: ReviewPost,
@@ -188,6 +185,7 @@ export async function writeReviewPost(
   await writeJson(insideReviews(sessionId, "posts", `${post.id}.json`), post);
 }
 
+/** Save a file of the run folder, such as `context.json`. */
 export async function writeRunFile(
   sessionId: string,
   runId: string,
@@ -199,10 +197,12 @@ export async function writeRunFile(
 
 const CLONES_FILE = path.join(ROOT, "clones.json");
 
+/** The kept clone path of each GitHub repository, keyed by lower case `owner/repo`. */
 export async function readCloneChoices(): Promise<Record<string, string>> {
   return (await readJson<Record<string, string>>(CLONES_FILE)) ?? {};
 }
 
+/** Keep `clonePath` as the clone of the GitHub repository `repo`. */
 export async function writeCloneChoice(
   repo: string,
   clonePath: string,

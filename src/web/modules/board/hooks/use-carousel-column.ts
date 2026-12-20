@@ -6,6 +6,13 @@ import {
   pickActiveColumn,
 } from "@/modules/board/domain/carousel-column";
 
+/**
+ * Track which board column the carousel row shows and scroll a chosen column into view.
+ *
+ * @remarks
+ * The observer runs only while `isCarousel` is true and the active column resets to null when it
+ * is not. A pill select scrolls smoothly even under reduced motion, as the legacy board did.
+ */
 export function useCarouselColumn(isCarousel: boolean) {
   const rowRef = useRef<HTMLDivElement | null>(null);
   const [activeColumn, setActiveColumn] = useState<ColumnId | null>(null);

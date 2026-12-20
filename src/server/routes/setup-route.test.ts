@@ -22,6 +22,7 @@ after(() => {
   env.cleanup();
 });
 
+/** Answer Linear by operation name and count Workflow reads; loopback calls reach the real fetch. */
 function stubLinearByOperation(): { workflowReads: () => number } {
   const real = globalThis.fetch;
   let reads = 0;

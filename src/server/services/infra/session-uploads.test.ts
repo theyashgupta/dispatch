@@ -10,6 +10,7 @@ const tmp = fs.realpathSync(
 );
 after(() => fs.rmSync(tmp, { recursive: true, force: true }));
 
+/** A fresh worktree folder under the test root. */
 function worktree(name: string): string {
   const dir = path.join(tmp, name);
   fs.mkdirSync(dir);

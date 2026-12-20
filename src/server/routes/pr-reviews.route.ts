@@ -91,11 +91,13 @@ const folderSchema = z
   .min(1, INVALID)
   .max(4096, INVALID);
 
+/** The repository of a clone list read. */
 const clonesQuerySchema = z.object(
   { owner: repoPartSchema, repo: repoPartSchema },
   INVALID,
 );
 
+/** The path params of a review route: the session, and the run and finding where the path has them. */
 const paramsSchema = z.object(
   {
     id: z.string(INVALID).regex(SESSION_ID_PATTERN, INVALID),
@@ -111,7 +113,7 @@ const accountIdSchema = z
   .refine((id) => id === DEFAULT_CLAUDE_ACCOUNT_ID || isAccountId(id), INVALID);
 
 /**
- * The start body.
+ * The start body: the pull request, a review playbook name, the model, the effort, the cap, the clone, the context repositories, the mode and the account.
  *
  * @remarks A re-review uses no playbook, so only a full review needs one.
  */
@@ -153,6 +155,7 @@ const startSchema = z
   )
   .transform((body) => ({ ...body, playbook: body.playbook ?? "" }));
 
+/** One reply of a re-review post: the thread and the text. */
 const replySchema = z.strictObject(
   {
     threadId: threadIdSchema,
@@ -168,6 +171,7 @@ const replySchema = z.strictObject(
   INVALID,
 );
 
+/** The re-review post body: the run, the replies, the new findings, an optional summary and the review type. */
 const reReviewPostSchema = z.strictObject(
   {
     runId: runIdSchema,
@@ -199,9 +203,9 @@ const accountBodySchema = z.strictObject(
 );
 
 /**
- * The post and preview body.
+ * The post and preview body: the run, the chosen findings, an optional summary and the review type.
  *
- * @remarks No finding is valid only for an approval. The service refuses an empty COMMENT.
+ * @remarks No finding is valid only for an approval; the service refuses an empty COMMENT.
  */
 const postSchema = z.strictObject(
   {
@@ -216,10 +220,12 @@ const postSchema = z.strictObject(
   INVALID,
 );
 
+/** The post body: a preview body plus the confirm id the post step made once. */
 const postConfirmSchema = postSchema.extend({
   confirmId: z.string(INVALID).regex(CONFIRM_ID_PATTERN, INVALID),
 });
 
+/** One decision for one or more findings of a run. */
 const decideSchema = z.strictObject(
   {
     findingIds: z
@@ -269,10 +275,12 @@ function parseReviewBody<T>(schema: z.ZodType<T>, input: unknown): T {
   );
 }
 
+/** Rethrow a service failure as a typed HTTP error; a GitHub failure maps as on the detail route. */
 function typed(err: unknown): never {
   throw err instanceof HttpError ? err : toHttpError(err);
 }
 
+/** Parse the params of a run route; the path always holds the run, and the finding on a finding route. */
 function findingParams(params: unknown) {
   const p = parseOrThrow(paramsSchema, params);
   return { id: p.id, runId: p.runId ?? "", findingId: p.findingId ?? "" };
@@ -416,6 +424,7 @@ prReviewsRouter.post("/pr-reviews/:id/post", async (req, res) => {
   res.status(200).json(await postFindings(id, body).catch(typed));
 });
 
+/** The review id of a review chat route. */
 function reviewId(params: unknown): string {
   return parseOrThrow(paramsSchema, params).id;
 }

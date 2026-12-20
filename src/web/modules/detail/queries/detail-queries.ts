@@ -41,7 +41,11 @@ export const detailKeys = {
 /**
  * Build the query options for a card's stored Linear comments.
  *
- * @remarks The key carries the comment count and the last comment id because the list is capped at five, so a new comment on a full card leaves the count unchanged. While a new key loads, the previous list shows only when it belongs to the same card.
+ * @remarks
+ * The key carries the comment count and the last comment id because the list is capped at five, so
+ * a new comment on a full card leaves the count unchanged. While a new key loads, the previous list
+ * shows only when it belongs to the same card; another card's list never shows. Every mount
+ * refetches, as the legacy hook did.
  */
 export function cardCommentsQueryOptions(
   id: string,
@@ -57,6 +61,11 @@ export function cardCommentsQueryOptions(
   });
 }
 
+/**
+ * Build the query options for the event backfill of one card's timeline.
+ *
+ * @remarks Every mount refetches, as the legacy timeline did; a failed read leaves the list empty.
+ */
 export function cardEventsQueryOptions(board: BoardKey, id: string) {
   return queryOptions({
     queryKey: detailKeys.events(board, id),
@@ -65,6 +74,7 @@ export function cardEventsQueryOptions(board: BoardKey, id: string) {
   });
 }
 
+/** Read a card's stored Linear comments. */
 export function useCardCommentsQuery(
   id: string,
   commentCount: number | undefined,
@@ -73,18 +83,22 @@ export function useCardCommentsQuery(
   return useQuery(cardCommentsQueryOptions(id, commentCount, lastCommentId));
 }
 
+/** Read the event backfill of one card's timeline. */
 export function useCardEventsQuery(board: BoardKey, id: string) {
   return useQuery(cardEventsQueryOptions(board, id));
 }
 
+/** Ensure a ttyd terminal for a card's live session. */
 export function useEnsureTerminalMutation() {
   return useMutation({ mutationFn: (id: string) => ensureTerminal(id) });
 }
 
+/** Relaunch claude inside a card's live shell session. */
 export function useRunClaudeMutation() {
   return useMutation({ mutationFn: (id: string) => runClaude(id) });
 }
 
+/** Move a card's active pointer to a sibling session. */
 export function useSwitchSessionMutation() {
   return useMutation({
     mutationFn: ({
@@ -97,6 +111,7 @@ export function useSwitchSessionMutation() {
   });
 }
 
+/** Open a card's workspace in VS Code or Cursor. */
 export function useOpenEditorMutation() {
   return useMutation({
     mutationFn: ({ id, editor }: { id: string; editor: "code" | "cursor" }) =>
@@ -107,7 +122,7 @@ export function useOpenEditorMutation() {
 /**
  * Move a card to a column from the panel header.
  *
- * @remarks A plain request with no optimistic cache write. The board stream carries the result.
+ * @remarks A plain request with no optimistic cache write; the board stream carries the result.
  */
 export function usePanelMoveCardMutation() {
   return useMutation({
@@ -116,6 +131,7 @@ export function usePanelMoveCardMutation() {
   });
 }
 
+/** Build the mutation options that move a card to another board, then refresh both boards and the counts. */
 export function moveCardToBoardMutationOptions(queryClient: QueryClient) {
   return {
     mutationFn: (vars: { id: string; from: BoardKey; board: BoardKey }) =>
@@ -138,14 +154,17 @@ export function moveCardToBoardMutationOptions(queryClient: QueryClient) {
   };
 }
 
+/** Move a card to another board. */
 export function useMoveCardToBoardMutation() {
   return useMutation(moveCardToBoardMutationOptions(useQueryClient()));
 }
 
+/** Retry a card's workspace cleanup. */
 export function useCleanupCardMutation() {
   return useMutation({ mutationFn: (id: string) => cleanupCard(id) });
 }
 
+/** Post a Linear comment; a refusal resolves as typed data. */
 export function usePostCardCommentMutation() {
   return useMutation({
     mutationFn: ({ id, body }: { id: string; body: string }) =>
@@ -153,10 +172,12 @@ export function usePostCardCommentMutation() {
   });
 }
 
+/** Assign a Linear card to the viewer; a refusal resolves as typed data. */
 export function useAssignCardToMeMutation() {
   return useMutation({ mutationFn: (id: string) => assignCardToMe(id) });
 }
 
+/** Move a Linear card to one of its team's states; a refusal resolves as typed data. */
 export function useSetCardLinearStateMutation() {
   return useMutation({
     mutationFn: ({ id, stateId }: { id: string; stateId: string }) =>
@@ -164,6 +185,7 @@ export function useSetCardLinearStateMutation() {
   });
 }
 
+/** Replace a card's blockers; a refusal resolves as typed data. */
 export function useSetCardBlockedByMutation() {
   return useMutation({
     mutationFn: ({ id, blockedBy }: { id: string; blockedBy: string[] }) =>
@@ -171,6 +193,7 @@ export function useSetCardBlockedByMutation() {
   });
 }
 
+/** Refresh the launch version after a successful restart. */
 export function restartSessionOptions(client: QueryClient) {
   return {
     mutationFn: restartSession,
@@ -181,6 +204,7 @@ export function restartSessionOptions(client: QueryClient) {
   };
 }
 
+/** Keep restart refusals available to the session panel. */
 export function useRestartSession() {
   return useMutation(restartSessionOptions(useQueryClient()));
 }

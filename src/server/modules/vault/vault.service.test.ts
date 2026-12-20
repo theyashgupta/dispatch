@@ -26,6 +26,7 @@ const sealedFiles = [
 ].map((name) => path.join(vaultDir, name));
 const modeOf = (file: string) => fs.statSync(file).mode & 0o777;
 
+/** Create a sealed vault with all four files, so each seal test can run alone. */
 async function sealedVault(name: string): Promise<void> {
   await createKey({ name, purpose: "p", value: "sealed-value" });
   await setValue(name, "sealed-value-2");
@@ -181,6 +182,7 @@ test(
   },
 );
 
+/** Put a link to a file outside the vault in place of a sealed file, and put the file back after the test. */
 function linkOut(
   t: TestContext,
   file: string,

@@ -3,7 +3,8 @@ import { CLAUDE_SESSION_ID } from "../../../../shared/claude-session-id.js";
 /**
  * The earlier session id that a `derived-from` transcript entry names for a `/clear`, or null.
  *
- * @remarks Takes a raw line or an entry that the caller parsed. The id is checked against the session id pattern, so a caller can build a file name from it.
+ * @remarks Takes a raw line or an entry that the caller parsed. The id is checked against the session id
+ * pattern, so a caller can build a file name from it.
  */
 export function clearedFrom(source: string | object): string | null {
   let entry: unknown = source;

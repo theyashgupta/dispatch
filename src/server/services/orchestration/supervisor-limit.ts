@@ -69,6 +69,7 @@ type LimitWaitReason =
 const accountOf = (session: Session): string =>
   canonicalAccountId(session.claudeAccountId);
 
+/** The five hour window reset of the session's account from the usage poll, if known. */
 function usageResetAt(session: Session): number | null {
   const usage = getUsage(accountOf(session));
   const reset = usage.windows.find((w) => w.kind === "session")?.resetsAt;
@@ -121,9 +122,9 @@ function liveSession(cardId: string, sessionId: string, accountId?: string) {
 /**
  * Schedule the one wait-policy action for after the limit resets.
  *
- * @remarks The reset time comes from the text, else the usage poll, else five hours after now. A
- * reset at or before now is ignored, so the timer never fires at once. One timer per session and
- * account, and only a `continue` action checks that the session is still on that account.
+ * @remarks The reset time comes from the text, else the usage poll, else five hours after now; a
+ * reset at or before now is ignored, so the timer never fires at once. One timer per session and account, and only a `continue` action checks that the session is
+ * still on that account.
  */
 function scheduleAfterReset(
   card: Card,
@@ -223,9 +224,9 @@ async function cursorOnChoice(
  * Answer the usage limit menu with the stop or wait row, then apply the board policy.
  *
  * @remarks Enter is pressed only after a fresh capture shows the cursor on the planned row and
- * that row is not a credits row. Otherwise no Enter is sent and the session is `needs_input`.
- * Policy `stop` ends at `needs_input` with `usage_stop`, and policy `wait` schedules one continue
- * prompt after the reset.
+ * that row is not a credits row (S-17); otherwise no Enter is sent and the session is
+ * `needs_input`. Policy `stop` ends at `needs_input` with `usage_stop`; policy `wait` schedules
+ * one continue prompt after the reset.
  */
 export async function answerLimit(
   card: Card,
@@ -404,9 +405,9 @@ export async function moveOrWait(
 /**
  * Leave the auto continue surface of a loop that waits for a handoff, and start it fresh after the reset.
  *
- * @remarks Escape is sent once per surface. A resumed old conversation would spend the fresh
- * context the handoff prepared. A pane with no surface only schedules the fresh start, reading
- * the reset time from the evidence as well.
+ * @remarks Escape is sent once per surface; a resumed old conversation would spend the fresh
+ * context the handoff prepared. A pane with no surface only schedules the fresh start, reading the
+ * reset time from the evidence as well.
  */
 export async function escapeLimit(
   card: Card,

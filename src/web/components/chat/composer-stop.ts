@@ -24,6 +24,7 @@ export function isStopKey(event: StopKeyEvent, hasSelection: boolean): boolean {
   );
 }
 
+/** Put the given back message before the draft, each on its own line. */
 export function mergeRestore(restoreText: string, draft: string): string {
   if (restoreText === "") return draft;
   return draft === "" ? restoreText : `${restoreText}\n${draft}`;

@@ -62,9 +62,10 @@ function runsFor(options: PrShortcutOptions) {
 /**
  * Run the Pull requests page key handlers and the row cursor from one window listener.
  *
- * @remarks The options live in a ref written in a layout effect, so a press right after a render sees the
- * new rows. A row element that is not in the DOM or sits in an inert group counts as hidden, and `scopeId`
- * names the element focus must sit in. The page body counts only while `ownsBody` is true.
+ * @remarks
+ * The options live in a ref written in a layout effect, so a press right after a render sees the
+ * new rows. A row element that is not in the DOM or sits in an inert group counts as hidden, and
+ * `scopeId` names the element focus must sit in; the page body counts only while `ownsBody` is true.
  */
 export function usePrShortcuts(options: PrShortcutOptions): void {
   const optionsRef = useRef(options);
@@ -107,7 +108,13 @@ export function usePrShortcuts(options: PrShortcutOptions): void {
   }, [scopeId]);
 }
 
-/** Go back to the list on Escape after every other Escape handler had its turn. See docs/adr/review-escape.md. */
+/**
+ * Go back to the list on Escape after every other Escape handler had its turn.
+ *
+ * @remarks
+ * The chat side panel listens on the window too, and the listener order follows the mount order. The back runs in a task after the dispatch, so it fires only when no listener
+ * claimed the key with `preventDefault`.
+ */
 export function usePrBackKey(options: {
   scopeId: string;
   enabled: boolean;
@@ -164,7 +171,13 @@ const PASS_FRAMES = 10;
 const PASS_MAX_MS = 300;
 const passes = new WeakMap<Event, { left: number; since: number }>();
 
-/** Send an Escape that the detail sheet got on to that dialog. See docs/adr/review-escape.md. */
+/**
+ * Send an Escape that the detail sheet got while a dialog is open on to that dialog, one frame later.
+ *
+ * @remarks Radix gives Escape only to the top layer, and a dialog that just opened becomes the top layer one update after it shows.
+ * An Escape in that gap reaches the sheet, so the sheet sends it again each frame until the dialog takes it, for at most ten frames.
+ * A frame waits while the tab is hidden, so a replay older than 300 ms is dropped.
+ */
 export function passEscapeToDialog(event: KeyboardEvent): void {
   const { left, since } = passes.get(event) ?? {
     left: PASS_FRAMES,
@@ -194,7 +207,13 @@ const SHEET_SELECTOR = '[data-slot="sheet-content"]';
 const REQUEST_OPEN_SELECTOR = "[data-request-open]";
 const CHAT_IN_SHEET_SELECTOR = `${SHEET_SELECTOR} ${CHAT_PANEL_SELECTOR}`;
 
-/** Run `onEscape` for an Escape that `takes` accepts. See docs/adr/review-escape.md. */
+/**
+ * Run `onEscape` for an Escape that `takes` accepts, before the detail sheet and the back key see it.
+ *
+ * @remarks It listens in the window capture phase and marks the event handled, because the sheet
+ * listens in the document capture phase and closes on any Escape that is not handled. An open dialog,
+ * popover or menu gets the key first.
+ */
 function useCaptureEscape(
   enabled: boolean,
   takes: (target: Element | null) => boolean,
@@ -226,7 +245,12 @@ function useCaptureEscape(
   }, [enabled]);
 }
 
-/** Cancel the open comment edit on Escape. See docs/adr/review-escape.md. */
+/**
+ * Cancel the open comment edit on Escape, so the detail never closes over an open draft.
+ *
+ * @remarks The chat panel is the top layer, so it closes first and the edit stays open: for an
+ * Escape inside the chat at every width, and for any Escape while the chat fills the narrow sheet.
+ */
 export function useEditEscape(enabled: boolean, onCancel: () => void): void {
   useCaptureEscape(
     enabled,
@@ -237,7 +261,13 @@ export function useEditEscape(enabled: boolean, onCancel: () => void): void {
   );
 }
 
-/** Close the chat panel on Escape while it fills the narrow detail sheet. See docs/adr/review-escape.md. */
+/**
+ * Close the chat panel on Escape while it fills the narrow detail sheet.
+ *
+ * @remarks The sheet takes Escape in the capture phase and marks it handled, so the chat panel, which
+ * listens later, would never close. Focus can sit outside the chat once its hidden toggle loses it,
+ * so the position of the chat decides, not the key target. An open request panel keeps the key.
+ */
 export function useChatEscape(enabled: boolean, onClose: () => void): void {
   useCaptureEscape(
     enabled,

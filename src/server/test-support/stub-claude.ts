@@ -19,9 +19,12 @@ exit 2
 `;
 
 /**
- * Write the Ask stub `claude` into a bin dir.
+ * Write the Ask stub `claude` into a bin dir; it records its pid and stdin, then acts on
+ * `ASK_STUB_MODE`; `ASK_STUB_CONFIG_DIR` names a file that gets the `CLAUDE_CONFIG_DIR` value.
  *
- * @remarks `exec sleep` keeps the recorded pid on the sleeping process, so a pid check after an abort proves the child itself is gone. `ignoreterm` passes an ignored SIGTERM into that process so only the SIGKILL escalation can end it.
+ * @remarks `exec sleep` keeps the recorded pid on the sleeping process, so a pid check after an
+ * abort proves the child itself is gone, not only its shell; `ignoreterm` passes an ignored
+ * SIGTERM into that process so only the SIGKILL escalation can end it.
  */
 export function writeStubClaude(binDir: string): string {
   const file = path.join(binDir, "claude");

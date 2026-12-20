@@ -9,7 +9,12 @@ const TABBABLE_SELECTOR = [
   "[tabindex]:not([tabindex='-1'])",
 ].join(",");
 
-/** The Sync to Linear dialog keeps focus on its trigger when it opens, so Radix never sees the first Tab. */
+/**
+ * Send a Tab press that starts outside a dialog to its first tabbable element, and Shift+Tab to its last.
+ *
+ * @remarks
+ * The Sync to Linear dialog keeps focus on its trigger when it opens, as the legacy Modal did, so Radix never sees the first Tab. Once focus is inside, Radix traps the later presses.
+ */
 export function useTabIntoDialog(
   contentRef: RefObject<HTMLElement | null>,
 ): void {

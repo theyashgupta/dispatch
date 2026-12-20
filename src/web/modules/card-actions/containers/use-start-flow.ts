@@ -62,7 +62,8 @@ interface StartFlow {
 /**
  * Own the pickers, the failure and the submit of a start dialog.
  *
- * @remarks `submittingRef` closes the double-click window that the mutation's pending flag leaves until the next render. Only the request sits in the `try`, so an error in a callback is not shown as a network failure. An account refusal names the account shown at submit, which is the one the server ran on when none was sent.
+ * @remarks
+ * `submittingRef` closes the double-click window that the mutation's pending flag leaves until the next render. Only the request sits in the `try`, so an error in a callback is not shown as a network failure. An account refusal names the account shown at submit, which is the one the server ran on when none was sent.
  */
 export function useStartFlow(input: StartFlowInput): StartFlow {
   const {

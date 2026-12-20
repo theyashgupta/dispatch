@@ -64,6 +64,7 @@ const ROOT_FOLDER_REFUSAL =
 
 const TITLE_REFUSAL = `A chat title needs 1 to ${CHAT_TITLE_MAX} characters on one line.`;
 
+/** The list view of a chat record. */
 function toSummary(chat: ChatRow): ChatSummary {
   return {
     id: chat.id,
@@ -78,6 +79,7 @@ function toSummary(chat: ChatRow): ChatSummary {
   };
 }
 
+/** The cards that a chat links to, with their board and title; a deleted card is left out. */
 function chatLinks(chat: ChatRow): ChatCardLink[] {
   const refs = [
     ...(chat.fromCardId === undefined
@@ -96,7 +98,7 @@ function chatLinks(chat: ChatRow): ChatCardLink[] {
   });
 }
 
-/** The Claude session id stays on the server. */
+/** The detail view of a chat record; the Claude session id stays on the server. */
 function toDetail(chat: ChatRow): ChatDetail {
   return {
     ...toSummary(chat),
@@ -112,10 +114,12 @@ function toDetail(chat: ChatRow): ChatDetail {
   };
 }
 
+/** The chat idle stop minutes and process cap that apply now. */
 export function readChatSettings(): ChatSettings {
   return chatSettings();
 }
 
+/** Store the chat settings; the idle timer and the next admission read them at once. */
 export function saveChatSettings(settings: ChatSettings): ChatSettings {
   patchConfig({
     chatIdleStopMinutes: settings.idleStopMinutes,
@@ -124,6 +128,7 @@ export function saveChatSettings(settings: ChatSettings): ChatSettings {
   return chatSettings();
 }
 
+/** Every chat in list order: the pinned chats, then the newest message first. */
 export function listChats(): ChatSummary[] {
   return chatOrder(
     listChatRows().flatMap((row) => chatRecord(row.id) ?? []),
@@ -158,7 +163,13 @@ export async function updateChat(
   return getChat(id);
 }
 
-/** The scratch folder of a chat. See docs/adr/chat-folders.md. */
+/**
+ * The scratch folder of a chat, or null for a picked folder or a scratch path outside its place.
+ *
+ * @remarks The path must be the scratch folder of this chat id under the real Dispatch folder,
+ * and a real folder, not a link, so a changed record or a planted link cannot point a delete or a
+ * count at another folder. A missing folder still counts as owned, because nothing is there to follow.
+ */
 async function ownScratchFolder(chat: ChatRow): Promise<string | null> {
   if (!chat.scratch) return null;
   const scratchRoot = await fsp
@@ -175,7 +186,11 @@ async function ownScratchFolder(chat: ChatRow): Promise<string | null> {
     : null;
 }
 
-/** Delete a chat. See docs/adr/chat-folders.md. */
+/**
+ * Delete a chat: stop its process, then delete the record and the scratch folder.
+ *
+ * @remarks The Claude conversation file stays, so the CLI can still resume it.
+ */
 export async function deleteChat(id: string): Promise<void> {
   const chat = await removeChat(id);
   if (!chat.scratch) return;
@@ -191,7 +206,11 @@ export async function deleteChat(id: string): Promise<void> {
     });
 }
 
-/** The count of files in the scratch folder that a delete of the chat removes. See docs/adr/chat-folders.md. */
+/**
+ * The count of files in the scratch folder that a delete of the chat removes, or null when a delete keeps the folder.
+ *
+ * @remarks A folder that a delete removes but that cannot be read counts 0, so null means only that the folder stays.
+ */
 export async function chatScratchFiles(id: string): Promise<number | null> {
   const folder = await ownScratchFolder(requireChat(id));
   if (folder === null) return null;
@@ -206,6 +225,7 @@ function errCode(err: unknown): string {
   return (err as NodeJS.ErrnoException | null)?.code ?? "unknown";
 }
 
+/** One chat, or the typed 404 `unknown-chat`. */
 export function getChat(id: string): ChatDetail {
   return toDetail(requireChat(id));
 }
@@ -237,7 +257,9 @@ export async function chatTicketDraft(id: string): Promise<TicketDraft> {
 /**
  * Make a ticket on a board from a chat, and keep the card id on the chat.
  *
- * @remarks The checks run on the final description, because the link line holds the chat title. A second call makes a second card, so each ticket shows in the links. A failed chat write after the card exists still answers the card, because a refusal makes the person retry into a duplicate.
+ * @remarks The checks run on the final description, because the link line holds the chat title. A
+ * second call makes a second card, so each ticket shows in the links. A failed chat write after the
+ * card exists still answers the card, because a refusal makes the person retry into a duplicate.
  */
 export async function makeChatTicket(
   id: string,
@@ -270,7 +292,11 @@ export async function makeChatTicket(
   return { cardId: card.id, board: input.board };
 }
 
-/** The real path of a folder that the person picked. See docs/adr/chat-folders.md. */
+/**
+ * The real path of a folder that the person picked, or the typed 400 `invalid-folder`.
+ *
+ * @remarks The root check runs on the real path, so a link to `/` is refused too.
+ */
 async function pickedFolder(folder: string): Promise<string> {
   const invalid = new ValidationError("invalid-folder", {
     reason: "The folder does not exist or is not a folder.",
@@ -287,7 +313,13 @@ async function pickedFolder(folder: string): Promise<string> {
   return real;
 }
 
-/** Refuse a picked folder that Claude does not trust yet and that is no repository of a board, unless the person confirmed the trust. See docs/adr/chat-folders.md. */
+/**
+ * Refuse a picked folder that Claude does not trust yet and that is no repository of a board,
+ * unless the person confirmed the trust.
+ *
+ * @remarks A board folder matches on its real path only, so a near name never skips the question.
+ * The refusal carries the real path, because that is the folder the chat runs in.
+ */
 async function assertFolderTrusted(
   folder: string,
   confirmed: boolean,
@@ -311,13 +343,19 @@ async function assertFolderTrusted(
   });
 }
 
+/** Make the scratch folder of one chat and answer its real path. */
 async function scratchFolder(id: string): Promise<string> {
   const dir = path.join(DISPATCH_DIR, "chats", id);
   await fsp.mkdir(dir, { recursive: true });
   return fsp.realpath(dir);
 }
 
-/** Make a chat and send its first message. See docs/adr/chat-first-send.md. */
+/**
+ * Make a chat and send its first message.
+ *
+ * @remarks The folder is validated and trusted before `checkedInput` scans its `.claude`, so an untrusted folder is never read. The checks and the admission run before the record exists, because a refused create has no record to remove.
+ * A failed first send is not an error here: `sendChatInput` keeps it on the record.
+ */
 export function createChat(input: CreateChatInput): Promise<ChatDetail> {
   return withTurnAdmission(() => createAndSend(input));
 }

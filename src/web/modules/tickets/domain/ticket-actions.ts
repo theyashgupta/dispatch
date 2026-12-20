@@ -6,9 +6,9 @@ export type TicketActionId = "start" | "done" | "open";
 /**
  * Pick which row actions apply to a Linear ticket card.
  *
- * @remarks The rules mirror the server guards on the move route, so a row never offers an action that
- * answers 409: an Inbox card can only be promoted, a grouped member moves with its group, and a card
- * mid-start belongs to the start saga until it settles.
+ * @remarks The rules mirror the server guards on the move route, so a row never offers an action
+ * that answers 409: an Inbox card can only be promoted, a grouped member moves with its group, and
+ * a card mid-start belongs to the start saga until it settles.
  */
 export function ticketActionsFor(
   card: Pick<Card, "column" | "url" | "groupId" | "provisioningStep">,

@@ -27,6 +27,7 @@ afterEach(() => {
   globalThis.fetch = realFetch;
 });
 
+/** Answer non-loopback calls with `upstream`; loopback calls reach the real fetch. */
 function stubUpstream(upstream: () => Promise<Response>): void {
   globalThis.fetch = (input, init) => {
     const url =

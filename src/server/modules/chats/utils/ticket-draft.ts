@@ -4,6 +4,7 @@ import type { ChatEvent } from "../../../../shared/transcript-events.js";
 
 const ANSWER_HEADING = "Last answer from Claude:";
 
+/** The ticket description with the one line that names the chat at its end. */
 export function linkedDescription(
   description: string,
   chatTitle: string,
@@ -11,6 +12,7 @@ export function linkedDescription(
   return `${description}\n\nFrom the Dispatch chat "${chatTitle}".`;
 }
 
+/** The text cut to `max` characters, with an ellipsis when it was cut. */
 function cut(text: string, max: number): string {
   if (text.length <= max) return text;
   return max <= 0 ? "" : `${text.slice(0, max - 1)}…`;
@@ -21,7 +23,9 @@ type TextEvent = Extract<ChatEvent, { type: "user" | "assistant" }>;
 /**
  * The ticket draft of a chat: its title, and a description from the first message, the last answer and the folder.
  *
- * @remarks The description keeps room for the chat link line, so the default create with the link on fits `ITEM_DESCRIPTION_MAX`. Events with a `parent` belong to a subagent and are skipped. `failedText` is the first message of a chat whose first send failed, which no transcript holds.
+ * @remarks The description keeps room for the chat link line, so the default create with the link on fits
+ * `ITEM_DESCRIPTION_MAX`. Events with a `parent` belong to a subagent and are skipped. `failedText` is the
+ * first message of a chat whose first send failed, which no transcript holds.
  */
 export function ticketDraft(
   chat: { title: string; folder: string; failedText?: string },

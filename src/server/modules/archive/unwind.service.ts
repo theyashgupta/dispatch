@@ -18,7 +18,7 @@ export type UnwindOutcome =
   | { ok: false; status: 404 | 409; error: string };
 
 /**
- * Unwind a group: kill its sessions, then archive, unlink and move in one store mutation.
+ * Unwind a group (LOCAL-17): kill its sessions, then archive, unlink and move in one store mutation.
  * @remarks Resolves the group from the group card or any member and refuses while a start, resume
  * or cleanup saga holds it. Kills happen before the mutation so the snapshot never claims a live
  * tmux name; a kill that finds nothing is a no-op, so a half-dead group unwinds the same way.

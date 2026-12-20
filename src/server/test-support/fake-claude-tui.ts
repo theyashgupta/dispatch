@@ -733,7 +733,14 @@ function shellQuote(value: string): string {
   return `'${value.replaceAll("'", `'\\''`)}'`;
 }
 
-/** Write a fake interactive `claude`. See docs/adr/claude-scenarios.md. */
+/**
+ * Write a fake interactive `claude` that reads its scenario from `FAKE_CLAUDE_SCENARIO_DIR` or `FAKE_CLAUDE_SCENARIO`.
+ *
+ * @remarks Lookup order is `<dir>/<DISPATCH_CARD_ID>.json`, `<dir>/default.json`, then the variable. Scenario keys: `byConfigDir`
+ * merges a partial scenario by `CLAUDE_CONFIG_DIR` folder name, `limitStop` answers each prompt as a usage limit stop, and
+ * `exitOnExit` ends the process on `/exit`, `exitDelayMs` delays that end, `exitMenu` answers `/exit` with the background work menu,
+ * `realBox` draws the box between rule lines with the slash menu indented under it, `resumeMissing` refuses every `--resume`, `ownerDialog` answers `--resume` with the dialog for a session of another account (`cursor` and `extraRow` change it), `loginScreen` shows the login method screen, and `freezeFile` holds every Enter while that file exists (a signal that ends the fake deletes it). The fake is test-only and sets stdout non-blocking, since a blocking write stalls on a full pty.
+ */
 export function writeFakeClaudeTui(binDir: string): string {
   const script = path.join(binDir, "fake-claude-tui.mjs");
   fs.writeFileSync(script, FAKE_CLAUDE_SCRIPT);

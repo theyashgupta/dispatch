@@ -21,12 +21,14 @@ export function useOpenWorkspaceEditorMutation() {
 }
 
 /**
- * Hold the Workspaces inventory.
+ * Hold the Workspaces inventory: fetched on every mount, on `refresh()`, on `reload()` and after
+ * board changes.
  *
- * @remarks A board change schedules one fetch after `inventoryRefetchDelay`, and further changes add
- * nothing until it runs. `refresh()` fetches with `fresh` at once, and a request made during a load is
- * queued as one follow-up load. The inventory lives in state and the board is fixed for the hook's
- * lifetime, so the caller remounts it with a `key` when the selected board changes.
+ * @remarks
+ * A board change schedules one fetch after `inventoryRefetchDelay`, and further changes add nothing
+ * until it runs. `refresh()` fetches with `fresh` at once, and a request made during a load is queued
+ * as one follow-up load. The inventory lives in state and the board is fixed for the hook's lifetime, so
+ * the caller remounts it with a `key` when the selected board changes.
  */
 export function useWorkspaceInventory(
   board: BoardKey,

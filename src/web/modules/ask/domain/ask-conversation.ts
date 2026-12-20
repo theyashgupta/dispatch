@@ -25,7 +25,13 @@ export const EMPTY_ASK_STATE: AskState = {
   generation: 0,
 };
 
-/** Apply one conversation event. See docs/adr/ask-turns.md. */
+/**
+ * Apply one conversation event; a send while a run is pending returns the state unchanged.
+ *
+ * @remarks Retry drops the unanswered user turn so the resend appends it once, not twice. A local
+ * turn is dropped while a run is pending, because it would land between a question and its answer,
+ * and when it carries a `generation` that clear has since bumped.
+ */
 export function askReducer(state: AskState, event: AskEvent): AskState {
   switch (event.type) {
     case "send":
@@ -64,7 +70,13 @@ export function askReducer(state: AskState, event: AskEvent): AskState {
   }
 }
 
-/** Return the history a send carries. See docs/adr/ask-turns.md. */
+/**
+ * Return the history a send carries: the newest `ASK_LIMITS.turns` turns, each clipped to
+ * `ASK_LIMITS.turnText` characters.
+ *
+ * @remarks The server refuses a longer turn, so one long answer would otherwise fail every
+ * later question until Clear.
+ */
 export function askHistory(turns: readonly AskTurn[]): AskTurn[] {
   return turns
     .slice(-ASK_LIMITS.turns)

@@ -67,7 +67,9 @@ export async function ensureTerminal(
  * The pane HISTORY (rows above the visible screen) for a session id, as colour-preserving ANSI
  * text, or null when no live session matches the id.
  *
- * @remarks Routes may not call the subprocess adapters directly.
+ * @remarks TERM-05: the scrollback-seed transport. Lives here because routes may not call the
+ * subprocess adapters directly, and the session-id -> tmux-name lookup is the same
+ * `sessionsWithTmux()` scan the proxy's port resolution uses.
  */
 export async function sessionScrollback(
   sessionId: string,

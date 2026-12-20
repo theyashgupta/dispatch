@@ -39,7 +39,12 @@ function priorityRank(priority: number): number {
   return PRIORITY_GROUP[priority] ? priority : 5;
 }
 
-/** Priority 1 to 4 sorts first and 0 (none) last, then updatedAt descending with the id as the tiebreak. */
+/**
+ * Pick the Linear cards the Tickets page lists, ordered by priority then recency.
+ *
+ * @remarks Priority 1 to 4 sorts first and 0 (none) last, then updatedAt descending with the id
+ * as the tiebreak.
+ */
 export function ticketRows(cards: readonly Card[]): Card[] {
   return cards
     .filter(isTicketCard)
@@ -51,6 +56,7 @@ export function ticketRows(cards: readonly Card[]): Card[] {
     );
 }
 
+/** Keep the rows whose identifier or title contains the query, ignoring case. */
 export function filterTicketRows(rows: readonly Card[], query: string): Card[] {
   const q = query.trim().toLowerCase();
   if (!q) return [...rows];
@@ -113,7 +119,8 @@ function bucketFor(card: Card, by: TicketsGroupBy): Bucket {
 /**
  * Split the rows into labelled groups for one dimension, keeping the row order inside each group.
  *
- * @remarks Groups sort by rank then label, so status, project and team fall back to name order. Rows without the dimension form the last group.
+ * @remarks Groups sort by rank (state type order, priority, cycle number) then label, so status,
+ * project and team fall back to name order; rows without the dimension form the last group.
  */
 export function groupTicketRows(
   rows: readonly Card[],
@@ -131,7 +138,11 @@ export function groupTicketRows(
     .map(({ key, label, rows: members }) => ({ key, label, rows: members }));
 }
 
-/** A stored value may be stale or tampered, so every unknown value lands on "status". */
+/**
+ * Parse a stored group-by choice, falling back to status.
+ *
+ * @remarks A stored value may be stale or tampered, so every unknown value lands on "status".
+ */
 export function parseTicketsGroupBy(value: string | null): TicketsGroupBy {
   return TICKETS_GROUP_BY.find((by) => by === value) ?? "status";
 }
@@ -144,7 +155,7 @@ const DISPATCH_ONLY_LABEL: Partial<Record<Column, string>> = {
 };
 
 /**
- * Return the Dispatch column chip text for a row.
+ * Return the Dispatch column chip text for a row, or null when Linear's own state already says it.
  *
  * @remarks Only the columns Linear has no word for (needs input, agent done, inbox, parked) get a chip.
  */

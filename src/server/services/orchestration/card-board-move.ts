@@ -25,6 +25,12 @@ const COPY: Record<
     "Wait until the session start is complete, then move the card again.",
 };
 
+/**
+ * Move a card to another board and return the live card.
+ *
+ * @remarks `id` can be the card id, its identifier or a former identifier. An unknown card answers
+ * the same 400 as the other card routes, and an unknown target board the 404 `unknown-board`.
+ */
 export async function moveCardToBoard(
   id: string,
   board: BoardKey,

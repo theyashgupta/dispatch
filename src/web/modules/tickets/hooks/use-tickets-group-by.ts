@@ -13,7 +13,12 @@ function readStored(): TicketsGroupBy {
   }
 }
 
-/** The choice is stored as plain text, so a blocked storage keeps the page working and saves nothing. */
+/**
+ * Hold the group-by choice and remember it across reloads.
+ *
+ * @remarks
+ * The choice is stored as plain text, so a blocked storage keeps the page working and saves nothing.
+ */
 export function useTicketsGroupBy(): [
   TicketsGroupBy,
   (value: TicketsGroupBy) => void,

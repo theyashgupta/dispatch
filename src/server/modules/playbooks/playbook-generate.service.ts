@@ -11,6 +11,11 @@ const MAX_TOTAL_BYTES = 256 * 1024;
 const MAX_DEPTH = 6;
 const SKIP_DIR_NAMES = new Set(["node_modules", ".git", "dist", "build"]);
 
+/**
+ * The single typed error for any top-level source path that fails to stat/read. Its message is a
+ * fixed constant, NEVER the attempted path — the route maps every instance to a constant 400 body
+ * so an arbitrary local filesystem layout is never echoed back to the client.
+ */
 export class SourceUnreadableError extends Error {}
 
 interface IngestState {
@@ -18,6 +23,11 @@ interface IngestState {
   blocks: string[];
 }
 
+/**
+ * A file "looks binary" if a null byte appears in its first 8KB — cheap, dependency-free, and
+ * sufficient to keep obvious binaries (images, archives) out of a text prompt without a content-type
+ * library.
+ */
 async function looksBinary(filePath: string): Promise<boolean> {
   const handle = await fsp.open(filePath, "r");
   try {
@@ -42,7 +52,12 @@ async function ingestFile(filePath: string, state: IngestState): Promise<void> {
   state.total += content.length;
 }
 
-/** Recursively read a directory's files. See docs/adr/playbook-sources.md. */
+/**
+ * Recursively read a directory's files into `state`, using ONLY `dirent.isFile()`/`isDirectory()`
+ * (never following a symlink) so ingestion can never escape the walked tree via a link. Vendor/build
+ * dirs and dotfiles are skipped by name; the walk stops the instant the running total would exceed
+ * `MAX_TOTAL_BYTES` or `MAX_DEPTH` is exceeded.
+ */
 async function ingestDir(
   dirPath: string,
   depth: number,
@@ -85,7 +100,18 @@ Reference material (context only, extract the method and conventions, do not cop
 ${sources}`;
 }
 
-/** Generate a playbook draft. See docs/adr/playbook-sources.md. */
+/**
+ * Generate a playbook draft via a headless `claude -p` subprocess. Source paths are read server-side
+ * into the prompt as plain text (never granted as tool-accessible paths) so the spawn can run with
+ * `--tools ""` — zero tool access, which is what lets `-p` skip the interactive trust dialog
+ * entirely (verified live on claude 2.1.212) rather than needing `preSeedTrust` plumbing. `cwd` is
+ * `DISPATCH_DIR` (an app-owned 0o700 directory) purely as a conservative default; with zero tools the
+ * cwd itself grants the subprocess no filesystem reach. The prompt is the ONLY request-derived argv
+ * element — every flag is a fixed literal. Every `sourcePath` is confined to the home subtree via
+ * {@link isWithinHome} (same realpath+case-fold recipe as `browseDirectory`) before it is ever
+ * stat'd, so this is the one content-reading route and the one place that boundary must hold even
+ * though every other filesystem reach in the app already goes through the confined folder browser.
+ */
 export async function generatePlaybookDraft(input: {
   direction: string;
   sourcePaths: string[];

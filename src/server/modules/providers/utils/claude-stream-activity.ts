@@ -35,7 +35,13 @@ const isObject = (value: unknown): value is Json =>
 const str = (value: unknown): string =>
   typeof value === "string" ? value : "";
 
-/** A `tool_use` block starts with an empty input that arrives as `input_json_delta` pieces, so a reader gets the whole input only at the block stop. */
+/**
+ * Read the activity part of one stream-json line of Claude: a content block start, an input
+ * delta, a block stop, or the tool results of a user message. Null for any other line.
+ *
+ * @remarks A `tool_use` block starts with an empty input that arrives as `input_json_delta`
+ * pieces, so a reader gets the whole input only at the block stop.
+ */
 export function readStreamActivity(raw: unknown): StreamActivityEvent | null {
   if (!isObject(raw)) return null;
   if (raw.type === "user") {
@@ -72,6 +78,7 @@ export function readStreamActivity(raw: unknown): StreamActivityEvent | null {
   return null;
 }
 
+/** The live label of a running tool: its name and the first line of its main input, cut at 80 characters. */
 export function toolActivityLabel(name: string, input: Json): string {
   const arg = SUMMARY_KEYS.map((key) => str(input[key])).find((v) => v !== "");
   const line = arg?.trim().split("\n", 1)[0]?.trim() ?? "";
@@ -87,6 +94,7 @@ export interface LiveTurn {
   tools: Map<string, { label: string; startedAt: string }>;
 }
 
+/** An empty live turn, for the start of each turn. */
 export function newLiveTurn(): LiveTurn {
   return {
     tokens: 0,
@@ -105,7 +113,8 @@ const tokenText = (n: number): string | undefined =>
 /**
  * Fold one activity event of the stream into the live turn.
  *
- * @remarks A server tool (the advisor) is model work, not a tool the user runs, so it becomes a model line. A tool starts when its block starts, so that time is its `startedAt`.
+ * @remarks A server tool (the advisor) is model work, not a tool the user runs, so it becomes a
+ * model line. A tool starts when its block starts, so that time is its `startedAt`.
  */
 export function foldStreamActivity(
   live: LiveTurn,
@@ -153,6 +162,7 @@ export function foldStreamActivity(
   }
 }
 
+/** The activity items of the live turn: the status line, then the model lines, then the running tools. */
 export function liveActivityItems(live: LiveTurn): ActivityItem[] {
   const status: ActivityItem = { kind: "status", label: "Working" };
   const detail = tokenText(live.tokens);

@@ -31,7 +31,8 @@ export function noticeOf(
 /**
  * Tell whether a submitted prompt is a reply of the user and not a report or a supervisor prompt.
  *
- * @remarks The route passes only the first 64 characters of the prompt, so each lead is cut to the same length before the compare.
+ * @remarks The route passes only the first 64 characters of the prompt, so each lead is cut to the
+ * same length before the compare.
  */
 export function isUserReply(prompt: string | undefined): boolean {
   const head = prompt?.trimStart();

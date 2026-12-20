@@ -14,6 +14,11 @@ function unwrap(result: ReturnType<typeof checkBlockers>): string[] {
   return result.ids;
 }
 
+/**
+ * Check a new blocker list for an existing card and return it without duplicates.
+ *
+ * @remarks Pure: it throws the refusal and writes nothing, so a caller can run it before another write.
+ */
 export function checkCardBlockedBy(card: Card, ids: string[]): string[] {
   return unwrap(
     checkBlockers(

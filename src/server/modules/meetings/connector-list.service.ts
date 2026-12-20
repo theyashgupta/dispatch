@@ -12,7 +12,12 @@ type FoundCheck = Exclude<ConnectorCheck, { state: "not-found" }>;
 const LIST_TIMEOUT_MS = 60_000;
 const KILL_GRACE_MS = 5_000;
 
-/** Read the connection state of one `claude mcp list` line. See docs/adr/connector-tools.md. */
+/**
+ * Read the connection state of one `claude mcp list` line, or null when its server name misses `pattern`.
+ *
+ * @remarks Only the name before the first ": " is matched, so a command line that mentions the
+ * connector in its arguments never counts as the connector.
+ */
 function parseLine(line: string, pattern: RegExp): FoundCheck | null {
   const sep = line.indexOf(": ");
   if (sep < 0) return null;
@@ -25,6 +30,9 @@ function parseLine(line: string, pattern: RegExp): FoundCheck | null {
   return { state: "failed", server };
 }
 
+/**
+ * Find the first server whose name matches `pattern` in `claude mcp list` output and read its state.
+ */
 export function parseMcpList(stdout: string, pattern: RegExp): ConnectorCheck {
   for (const line of stdout.split("\n")) {
     const check = parseLine(line, pattern);
@@ -34,14 +42,15 @@ export function parseMcpList(stdout: string, pattern: RegExp): ConnectorCheck {
 }
 
 /**
- * The tool name prefix of one MCP server.
- *
- * @remarks It allows every tool of the server.
+ * The tool name prefix of one MCP server; as an `--allowedTools` entry it allows every tool of the server.
  */
 export function mcpToolPrefix(server: string): string {
   return `mcp__${server.replace(/[^A-Za-z0-9_-]/g, "_")}`;
 }
 
+/**
+ * Run `claude mcp list` and return its stdout, throwing on a timeout or an abort.
+ */
 export async function readMcpList(
   claude: string,
   signal?: AbortSignal,

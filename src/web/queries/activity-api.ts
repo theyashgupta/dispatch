@@ -3,9 +3,11 @@ import type { ActivityEvent, BoardKey } from "../../shared/types.js";
 import { http, httpError } from "@/lib/http";
 
 /**
- * Read the newest-first event log.
+ * Read the newest-first event log: GET /api/events with optional `cardId` and `limit` query params.
  *
- * @remarks Throws on any non-2xx, and the feed keeps its last-known buffer on failure.
+ * @remarks
+ * Throws on any non-2xx so the caller can decide, and the feed keeps its last-known buffer on
+ * failure.
  */
 export async function fetchEvents(
   board: BoardKey,

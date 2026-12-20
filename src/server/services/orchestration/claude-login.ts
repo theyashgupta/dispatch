@@ -67,9 +67,7 @@ export function onManagedDefaultAdopted(listener: () => Promise<void>): void {
 }
 
 /**
- * The login state for the wire.
- *
- * @remarks Never the pasted code, never CLI output beyond the url.
+ * The login state for the wire: never the pasted code, never CLI output beyond the url.
  */
 export function getLoginView(): ClaudeLoginView {
   return view;
@@ -259,7 +257,11 @@ async function settle(
   };
 }
 
-/** Run the post-exit work for a login exactly once. See docs/adr/login-lifetime.md. */
+/**
+ * Run the post-exit work for a login exactly once, keep `active` set until it is over so a cancel
+ * during `finishing` is honoured, and never let a rejection escape (an unhandled one would take the
+ * whole process down).
+ */
 async function finish(
   login: ActiveLogin,
   code: number | null,
@@ -281,7 +283,16 @@ async function finish(
   }
 }
 
-/** Start a Claude login. See docs/adr/login-lifetime.md. */
+/**
+ * Start a Claude login for a fresh account, or for an existing id to repair its token.
+ *
+ * @remarks The slot is reserved synchronously before the first await, otherwise two requests in
+ * one tick both spawn a CLI child (React's dev double-effect did exactly that). A re-login logs the
+ * dir out first so the CLI does not short-circuit on the stale token; `opts.managedDefault` signs in
+ * the terminal identity as the managed Default and fails with `managed-exists` when one exists. The
+ * 10 minute timer is the only thing that ends an abandoned login and leaves time to switch the
+ * Claude account in the browser.
+ */
 export async function startLogin(
   accountId?: string,
   opts: { managedDefault?: boolean } = {},
@@ -365,6 +376,9 @@ export async function startLogin(
   return { ok: true };
 }
 
+/**
+ * Hand the pasted sign-in code to the waiting CLI. Only valid while the url has been shown.
+ */
 export function submitLoginCode(
   code: string,
 ): { ok: true } | { ok: false; error: "not-awaiting" } {
@@ -376,7 +390,13 @@ export function submitLoginCode(
   return { ok: true };
 }
 
-/** Abort an in-flight login or clear a finished one. See docs/adr/login-lifetime.md. */
+/**
+ * Abort an in-flight login or clear a finished one back to idle.
+ *
+ * @remarks A cancel during the setup awaits or during `finishing` is recorded and applied by the
+ * login itself, so no child or registry record survives it. Aborting a running CLI records a
+ * `cancelled` login failure, so a dialog closed by accident shows in the activity feed.
+ */
 export async function cancelLogin(): Promise<void> {
   const login = active;
   if (login) {

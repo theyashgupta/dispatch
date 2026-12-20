@@ -22,9 +22,15 @@ import {
 import { httpErrorHandler, parseOrThrow } from "../shared/http/index.js";
 import { targetSchema } from "./github-schemas.js";
 
-/** Every path segment is validated before any GitHub call. See docs/adr/board-secrets.md. */
+/**
+ * Pull request detail for the Pull Requests page.
+ *
+ * @remarks Every path segment is validated before any GitHub call. Errors answer an error kind and,
+ * only for GitHub's refusals, GitHub's own message text; never the token or a raw provider body.
+ */
 export const githubRouter = Router();
 
+/** Map a GitHub failure to the typed error that carries its status and error kind. */
 export function toHttpError(err: unknown): HttpError {
   if (err instanceof GithubNotConnected)
     return new HttpError(401, "no-credential");

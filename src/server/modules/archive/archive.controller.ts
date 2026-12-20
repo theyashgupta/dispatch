@@ -21,7 +21,7 @@ import {
 } from "./dto/index.js";
 
 /**
- * The archive surface: list, restore and hard-delete unwound groups.
+ * The archive surface (LOCAL-17): list, restore and hard-delete unwound groups.
  * @remarks Every response passes through `redactArchivedGroup`, so no card snapshot or
  * session record rides the wire; delete targets come from the stored row, never the request body.
  * @see docs/ARCHITECTURE.md#unwind-and-archive

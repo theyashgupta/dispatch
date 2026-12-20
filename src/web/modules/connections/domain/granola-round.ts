@@ -16,12 +16,18 @@ export const GRANOLA_WINDOW_LABELS: Record<GranolaWindowKey, string> = {
 
 export const GRANOLA_POLL_MS = 5_000;
 
+/**
+ * Decide how often the Granola status is re-read.
+ *
+ * @remarks Only a running round polls, so an idle Settings page makes no background requests.
+ */
 export function granolaPollInterval(
   status: { running?: boolean } | null | undefined,
 ): number | false {
   return status?.running === true ? GRANOLA_POLL_MS : false;
 }
 
+/** The line under the buttons for a Check connection result, or none before one ran. */
 export function granolaCheckLine(
   check: GranolaCheckResult | null,
 ): string | null {

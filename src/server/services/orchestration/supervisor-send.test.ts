@@ -437,6 +437,7 @@ void test(
   },
 );
 
+/** Let the fake repository resolve the card of a pane, so its hook token registers. */
 function ownPane(pane: Pane): void {
   setBoardRepository(
     fakeBoardRepository({

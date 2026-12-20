@@ -1,9 +1,11 @@
 import { http, httpError } from "@/lib/http";
 
 /**
- * Restore an archived group all-or-nothing.
+ * Restore an archived group all-or-nothing: POST /api/archive/:id/restore.
  *
- * @remarks A 404 or 409 answers the server's reason, naming the member that moved on, and any other failure throws.
+ * @remarks
+ * A 404 or 409 answers the server's reason, naming the member that moved on, and any other failure
+ * throws.
  */
 export async function restoreArchived(
   id: string,

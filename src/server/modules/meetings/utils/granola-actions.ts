@@ -14,6 +14,9 @@ export const RUN_INTERVAL_MS = HOUR_MS;
 const CURSOR_OVERLAP_MS = 30 * 60 * 1000;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
+/**
+ * Build the Granola round prompt for meetings between `since` and `until`.
+ */
 export function buildGranolaPrompt(since: Date, until: Date): string {
   return [
     "You are extracting the user's action items from their recent Granola meetings for Dispatch, a local task board.",
@@ -35,7 +38,12 @@ export function buildGranolaPrompt(since: Date, until: Date): string {
   ].join("\n");
 }
 
-/** The time range one round reads. See docs/adr/meeting-rounds.md. */
+/**
+ * The time range one round reads.
+ *
+ * @remarks A recent success resumes 30 minutes before its poll so notes finished late are read
+ * again; an older, missing or future cursor (the clock moved back) falls back to the whole window.
+ */
 export function roundSince(
   entry: SourceCursor | undefined,
   windowHours: number,
@@ -48,6 +56,9 @@ export function roundSince(
   return { since: new Date(since), until: now };
 }
 
+/**
+ * Milliseconds until the next round is due, 0 when it is due now; the interval defaults to one hour.
+ */
 export function nextRunDelay(
   polledAt: string | undefined,
   now: Date,
@@ -59,7 +70,13 @@ export function nextRunDelay(
   return Math.max(0, last + intervalMs - now.getTime());
 }
 
-/** Group drafts by meeting and date. See docs/adr/meeting-identities.md. */
+/**
+ * Group drafts by meeting and date so siblings stay within one meeting.
+ *
+ * @remarks A draft with no meeting line is dropped; one with no valid date takes `fallbackDate`.
+ * Meetings group case- and space-insensitively, as their item ids do, and each group keeps the
+ * first draft of a key, so two drafts can never map to one item id.
+ */
 export function groupByMeeting(
   drafts: readonly ActionDraft[],
   fallbackDate: string,

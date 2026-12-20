@@ -89,6 +89,11 @@ test("a run in progress is not started again by later ticks", async (t) => {
   assert.equal(c.fetches(), 2, "the overrun run reruns once after it settles");
 });
 
+/**
+ * Mock the timers and skew `Date.now` apart from them, the way a Mac sleep moves the wall clock.
+ *
+ * @returns A function that jumps the wall clock forward without firing any timer.
+ */
 function sleepClock(t: TestContext): (ms: number) => void {
   t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
   const realNow = Date.now.bind(Date);

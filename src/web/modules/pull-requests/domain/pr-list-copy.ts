@@ -4,7 +4,13 @@ export interface PrEmptyState {
   description: string;
 }
 
-/** The no-remote case shows only once the repository list is known and empty, so a list that is still loading reads as no rows. */
+/**
+ * The empty-state kind, title and sentence the list shows when no row is left.
+ *
+ * @remarks
+ * The no-remote case shows only once the repository list is known and empty, so a list that is
+ * still loading reads as no rows. A failed GitHub read with no row gets the error case and its message.
+ */
 export function prEmptyState(input: {
   repos: readonly string[] | null;
   hasRows: boolean;

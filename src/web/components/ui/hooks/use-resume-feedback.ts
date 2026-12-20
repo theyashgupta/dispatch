@@ -17,9 +17,13 @@ interface ResumeFeedback {
 }
 
 /**
- * Drive the Resume affordance state machine.
+ * Drive the Resume affordance state machine of a board card and the panel's session-lost section.
  *
- * @remarks All feedback resets when `sessionLost` changes or the active session changes, because the card outlives a session-lost episode.
+ * @remarks
+ * An optimistic `resuming` flips off through a server `resumeError`, a watchdog surfaces a
+ * "still resuming" nudge after {@link RESUME_WATCHDOG_MS}, and a non-2xx response marks the
+ * request failed. All feedback resets when `sessionLost` changes or the active session changes,
+ * because the card outlives a session-lost episode.
  */
 export function useResumeFeedback(
   card: CardModel,

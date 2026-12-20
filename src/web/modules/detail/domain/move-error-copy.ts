@@ -1,7 +1,8 @@
 /**
  * The panel notice copy for a refused Move to request.
  *
- * @remarks The server already recorded it as the card notice, so the panel stays silent and the notice shows it.
+ * @remarks A 502 never reaches here: the server already recorded it as the card notice, so the
+ * panel stays silent and the notice shows it.
  */
 export function moveErrorCopy(status: number, error: string | null): string {
   if (status === 404) return "This ticket is no longer on the board.";

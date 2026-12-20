@@ -108,11 +108,27 @@ import {
 
 export const BOARD_PATH = path.join(DISPATCH_DATA_DIR, "board.json");
 
+/** Milliseconds in a day, for resolving `cleanupDelayMs` from a day count (`LIFE-02`). */
 const MS_PER_DAY = 86_400_000;
 
 const RESOLVE_GUARD_MS = 10 * 60_000;
 
-/** To Do ordering. See docs/adr/inbox-promotion.md. */
+/**
+ * To Do ordering. Promotion recency is the PRIMARY tier BY DESIGN: any card carrying
+ * `promotedAt` sorts before every non-promoted card, newest-promoted first — the locked
+ * user decision is "promoted lands at the TOP of To Do", and with Inbox as the sole
+ * entry path onto the board every To Do card eventually carries `promotedAt` (the field
+ * is deliberately never cleared), so the column converges to pure promotion-recency
+ * order in the steady state. The original locked priority ordering (CONTEXT.md -> Data
+ * & Sync Semantics: Linear priority urgent->low, with 1 urgent .. 4 low ascending and
+ * 0 (none) LAST — treated as +Infinity per RESEARCH assumption A2 — tie-broken by
+ * updatedAt DESCENDING) governs ONLY never-promoted legacy cards, below the promoted
+ * tier. Pure — the single authoritative place the To Do order is expressed. Invoked by
+ * snapshot() on the read path. A plain `updatedAt` bump was rejected for the promoted
+ * tier — it only wins ties within the SAME priority bucket, so a promoted low-priority
+ * card would still sort below an unpromoted high-priority card, contradicting "lands
+ * at the TOP of To Do".
+ */
 export function compareTodoOrder(a: Card, b: Card): number {
   const ap = a.promotedAt != null;
   const bp = b.promotedAt != null;
@@ -124,15 +140,21 @@ export function compareTodoOrder(a: Card, b: Card): number {
   return b.updatedAt.localeCompare(a.updatedAt);
 }
 
+/**
+ * Is this Done card still awaiting its deferred cleanup? Byte-identical to the predicate
+ * `Column.tsx`'s client-side `doneGroups` split already applies — this is that same logic moved
+ * server-side (`BOARD-08`) so the wire window can partition awaiting-first before slicing.
+ */
 export function isAwaitingCleanup(card: Card): boolean {
   return card.tmuxSession != null || card.workspacePath != null;
 }
 
 /**
- * Done-column paging order.
- *
- * @remarks The `id` tiebreak makes a larger `doneLimit` a strict superset of a smaller one, so
- * growing the window can never skip or repeat a row.
+ * Done-column paging order (`BOARD-08`): awaiting-cleanup cards sort before cleaned ones, then
+ * newest-updated first, then `id` as a total-order tiebreak. The `id` tiebreak is load-bearing —
+ * it is what makes a larger `doneLimit` a strict superset of a smaller one, so growing the window
+ * (Plan 82-03's "Load more") can never skip or repeat a row the way raw offset pagination would
+ * (RESEARCH Pitfall 3), without needing cursor semantics at all.
  */
 export function compareDoneOrder(a: Card, b: Card): number {
   const aw = isAwaitingCleanup(a);
@@ -166,11 +188,7 @@ export function restoreBlocker(
   return null;
 }
 
-/**
- * Wire projection of an archived group.
- *
- * @remarks No card snapshot, no session records, no secrets.
- */
+/** Wire projection of an archived group: no card snapshot, no session records, no secrets. */
 export function redactArchivedGroup(row: ArchivedGroup): ArchivedGroupSummary {
   return {
     id: row.id,
@@ -290,7 +308,12 @@ export function redactCard(card: Card): Card {
   return wireCard;
 }
 
-/** Did a reconcile refresh change the card's synced content? See docs/adr/card-sync.md. */
+/**
+ * Did a reconcile refresh actually change the card's synced content? reconcile() re-pushes
+ * every existing To Do card into upserts as an in-place refresh on every poll (SYNC-02), so a
+ * `sync_in` event must fire ONLY when one of the poller-owned fields genuinely differs — else the
+ * 60s poll floods the event log with phantom sync-ins for the whole unchanged backlog (CR-01).
+ */
 function syncedFieldsChanged(prev: Card, next: Card): boolean {
   return (
     prev.title !== next.title ||
@@ -319,14 +342,26 @@ const PROJECTED_SESSION_FIELDS = [
   "workspace",
 ] as const;
 
-/** Do a card's flat projection and its active session record disagree? See docs/adr/session-fields.md. */
+/**
+ * Do a card's flat projection and its active session record disagree on one field?
+ * @remarks Compared by SERIALIZED value rather than by reference: `workspace` is an object, and a
+ * card read back from `board.db` holds two structurally-identical but distinct copies of it (one
+ * flat, one on the session record), so a reference test would report drift on every boot and a
+ * repair would re-stamp `updatedAt` forever. `?? null` folds `undefined` and `null` together so a
+ * producer that normalises an absent field to `null` is not mistaken for a divergence.
+ */
 function projectionDrifted(cardValue: unknown, sessionValue: unknown): boolean {
   return (
     JSON.stringify(cardValue ?? null) !== JSON.stringify(sessionValue ?? null)
   );
 }
 
-/** Does at least one card still need {@link migrateCardsToSessionEntity}? See docs/adr/session-fields.md. */
+/**
+ * Does at least one raw card in `cards` still need {@link migrateCardsToSessionEntity}? Read-only
+ * — never mutates — so `load()` can decide whether the reversibility snapshots are worth taking
+ * before running the migration pass for real, and skip them outright on a fresh install with zero
+ * cards or a board with no session-bearing cards.
+ */
 function needsSessionEntityMigration(cards: Card[]): boolean {
   return cards.some(
     (card) =>
@@ -340,7 +375,24 @@ function needsSessionEntityMigration(cards: Card[]): boolean {
   );
 }
 
-/** Migrate every v2.9-shaped card. See docs/adr/session-fields.md. */
+/**
+ * Migrate every v2.9-shaped card in `cards` into the session-entity shape, in place, returning
+ * the count migrated. Per-card idempotent: a card already carrying `sessions` is skipped
+ * untouched, so a re-run can never re-mint an id. A card holding at least one of the six session
+ * fields gets exactly ONE session record, built as an object literal with the six fields copied
+ * straight across — absent fields stay `undefined`, never synthesized, never dropped — and
+ * `card.activeSessionId` set to that record's id. A card with none of the six fields gets neither
+ * `sessions` nor `activeSessionId` (not an empty array, not a placeholder record) — the "zero
+ * session records, no active pointer" invariant. Never writes any flat field, and never writes
+ * `card.branch`.
+ * @remarks The already-migrated skip and {@link needsSessionEntityMigration}'s counterpart test
+ * both use `== null`, not `=== undefined`. A blob carrying `"sessions": null` — a hand edit, a
+ * partial future writer, or any producer that normalises an absent array to `null` — satisfies
+ * neither `=== undefined` nor its negation, so under a strict check it would be skipped by the
+ * migration AND skipped by the needs-migration probe: permanently record-free while still holding
+ * flat fields, which is the one card shape {@link BoardStore.setActiveSession}'s projection guard
+ * exists to refuse.
+ */
 function migrateCardsToSessionEntity(cards: Card[]): number {
   let migrated = 0;
   for (const card of cards) {
@@ -382,7 +434,16 @@ function migrateCardsToSessionEntity(cards: Card[]): number {
   return migrated;
 }
 
-/** Seed a `claudeSessions` node. See docs/adr/session-fields.md. */
+/**
+ * Schema version 2: seed a `claudeSessions` node for every record that already names a
+ * conversation id.
+ *
+ * @remarks Per-record idempotent and unconditioned on the persisted version, for the same reason
+ * {@link migrateCardsToSessionEntity} is: an older build's persist drops `schemaVersion`. The node
+ * is stamped `createdAt` = the record's `createdAt` and `lastActiveAt` = the record's `updatedAt`,
+ * the closest persisted evidence of when that conversation started and was last touched, which
+ * keeps the derived mirror equal to the id the record held before this pass.
+ */
 function migrateClaudeSessionNodes(cards: Card[]): number {
   let migrated = 0;
   for (const card of cards) {
@@ -401,10 +462,20 @@ function migrateClaudeSessionNodes(cards: Card[]): number {
   return migrated;
 }
 
+/**
+ * Result of a successful `reserveNewSession` mint. Server-local — never reaches the wire, so it
+ * does not belong beside the shared wire/persisted shapes in `src/shared/types.ts`.
+ */
 export interface ReservedSession {
   sessionId: string;
   ordinal: number;
   sessionName: string;
+  /**
+   * The resolved parent record's own `branch` value, captured inside the same `enqueue` that
+   * mints so the saga never has to re-read the store to learn which git ref to cut from. Absent
+   * when the reservation did not inherit, and absent when the resolved parent record carries no
+   * `branch` of its own.
+   */
   parentBranch?: string;
 }
 
@@ -412,7 +483,12 @@ export interface StartedSessionFields extends SessionFields {
   replacedPendingAccountId?: string | undefined;
 }
 
-/** Fold the legacy per-prefix meta fields into the counter map. See docs/adr/board-metadata.md. */
+/**
+ * Fold the legacy per-prefix meta fields into the counter map on load.
+ *
+ * @remarks Takes the larger of the map entry and the legacy field per prefix, so a database
+ * written by either an older or a newer build resumes from its highest minted number.
+ */
 function seedIdentifierCounters(
   meta: Partial<BoardMeta>,
 ): Record<string, number> {
@@ -446,11 +522,17 @@ function inScope(card: Card, scope: BoardScope): boolean {
   return scope === ALL_BOARDS || boardOf(card) === scope;
 }
 
-/** The id prefix of a new group. See docs/adr/board-metadata.md. */
+/**
+ * The id prefix of a new group on a board (D-2).
+ *
+ * @remarks A ticket always mints from the board key. The default board keeps `GROUP-n` for groups;
+ * a new board mints groups from its own key, so one counter serves its tickets and its groups.
+ */
 function groupPrefix(board: BoardKey): string {
   return board === DEFAULT_BOARD_KEY ? "GROUP" : board;
 }
 
+/** A create named a board that does not exist or is archived. */
 export class BoardUnavailableError extends Error {
   constructor(readonly board: BoardKey) {
     super(`board ${board} does not exist or is archived`);
@@ -502,8 +584,11 @@ function dropOrchestratorFields(card: Card): void {
 }
 
 class BoardStore extends EventEmitter {
+  /** The sole mutable truth. */
   private readonly cards = new Map<string, Card>();
+  /** Freshness marker for the last successful Linear sync; null until first sync. */
   private syncedAt: string | null = null;
+  /** Non-fatal sync problem from the last poll cycle (e.g. truncated pull); null when healthy. */
   private syncWarning: string | null = null;
   /**
    * Network-level poll-failure flag (transport error, not a data/auth error) — mirrors
@@ -514,16 +599,38 @@ class BoardStore extends EventEmitter {
    * @see docs/ARCHITECTURE.md#linear-sync
    */
   private syncUnreachable = false;
+  /**
+   * Static poll interval (ms) surfaced on every snapshot so the client can compute sync
+   * staleness. Set once at boot from config via setPollInterval — boot-time static config,
+   * NOT a card mutation, so it never goes through the enqueue queue.
+   */
   private pollIntervalMs: number | null = null;
+  /**
+   * Deferred-cleanup delay (ms) `moveCardManual` stamps onto `cleanupDueAt` on a genuine Done
+   * arrival (`LIFE-02`). Initialised from the default; the days-based setter below (`LIFE-04`)
+   * updates it live at boot and on a Settings save — never retroactively, since only a FUTURE Done
+   * arrival reads this field.
+   */
   private cleanupDelayMs = DEFAULT_CLEANUP_DELAY_DAYS * MS_PER_DAY;
   private archiveRetentionDays = DEFAULT_ARCHIVE_RETENTION_DAYS;
+  /**
+   * Editor availability flags surfaced on every snapshot so the client can render VS Code / Cursor
+   * buttons. Set once at boot from resolveEditors via setEditors — boot-time static config, NOT a
+   * card mutation, so it never goes through the enqueue queue (mirrors pollIntervalMs).
+   */
   private editors: { code: boolean; cursor: boolean } = {
     code: false,
     cursor: false,
   };
   private enabledSourceIds: string[] = [];
   private pushoverGap: PushoverGap | null = null;
+  /**
+   * Registered workspace-folder paths, persisted in board.json and broadcast on every snapshot so
+   * the start modal reads them live. Runtime state (unlike the boot-only pollIntervalMs/editors), so
+   * every mutation goes through the enqueue queue to broadcast the change.
+   */
   private workspaceFolders: string[] = [];
+  /** Folder used on the last successful start, preselected in the modal; null when none yet. */
   private lastUsedFolder: string | null = null;
   private identifierCounters: Record<string, number> = {};
   private sourceCursors: Record<string, SourceCursor> = {};
@@ -534,22 +641,76 @@ class BoardStore extends EventEmitter {
   private readonly aliases = new Map<string, string>();
   private pendingItemUpserts: Item[] = [];
   private pendingHistoryWrites: HistoryWrite[] = [];
+  /**
+   * The persisted `meta.schemaVersion` counter (SESS-04), read back in {@link load} and re-emitted
+   * by {@link buildMeta} so a migration that already ran stays recorded across every later
+   * mutation's persist. Defaults to `0` on a legacy row that predates it.
+   */
   private schemaVersion = 0;
+  /** Serializes every mutation so mutate -> persist -> emit runs to completion before the next. */
   private queue: Promise<void> = Promise.resolve();
+  /**
+   * The SQLite persistence handle, opened in load() before any mutation is enqueued. The store
+   * itself stays SQL-free — every DB contact lives behind this typed surface in board-db.ts.
+   */
   private db!: BoardDb;
+  /**
+   * Card ids with a start saga currently in flight (CR-01). Transient, in-memory, NOT persisted:
+   * no saga survives a restart, so this set is intentionally empty after load(). It is the
+   * double-start guard AND the signal reconcile() uses to refuse removing an actively-provisioning
+   * To Do card whose Linear issue vanished mid-saga (which would orphan a live session).
+   */
   private readonly inFlightStarts = new Set<string>();
   private readonly pushesInFlight = new Set<string>();
+  /**
+   * Card ids with a Sync-to-Linear request currently in flight (PUSH-01/03). Mirrors
+   * `inFlightStarts` EXACTLY: transient, in-memory, NOT persisted — no sync survives a restart, so
+   * this set is intentionally empty after load(). Keyed by `card.id`, never a single global flag, so
+   * two DIFFERENT local cards may sync concurrently while the SAME card is single-flighted.
+   */
   private readonly inFlightSyncs = new Set<string>();
+  /**
+   * Card ids with a `cleanupWorkspace` teardown currently in flight. Mirrors `inFlightStarts`
+   * EXACTLY (transient, in-memory, NOT persisted): a dead process starts with this set empty, and no
+   * restart leaves a stale entry behind. Unlike the former scheduler-private `inFlight` set this
+   * replaces, it is a SINGLE store-level guard shared by BOTH dispatchers — the manual `/cleanup`
+   * route and the automatic due-cleanup scheduler — so the two can never run `cleanupWorkspace`
+   * concurrently for the same card (`LIFE-01`/`LIFE-03`).
+   */
   private readonly inFlightCleanups = new Set<string>();
+  /**
+   * Card ids already reported by {@link sessionsWithTmux} as holding flat session state that
+   * resolves to no session record (`WR-05`). Transient and in-memory like the three sets above:
+   * it exists purely so a corrupt card is logged ONCE rather than on every 2s watcher tick, and a
+   * restart deliberately re-reports so the operator sees it again.
+   */
   private readonly warnedOrphanFlatSessions = new Set<string>();
+  /**
+   * Card ids already reported by {@link sessionsDueForCleanup} as holding a due card-level
+   * `cleanupDueAt` with no due (or no) session record to attribute it to (`WR-05` sibling for
+   * cleanup scheduling). Transient and in-memory like `warnedOrphanFlatSessions`: logged once per
+   * card so a corrupt card is not re-reported on every scheduler tick, and a restart deliberately
+   * re-reports so the operator sees it again.
+   */
   private readonly warnedOrphanDueCards = new Set<string>();
+  /**
+   * Bootstrap-injected releaser for cleared hook tokens. The boundaries DAG forbids
+   * store → services, so bootstrap wires services/orchestration/hook-tokens.ts' unregister function in here
+   * (composed with hook-events' activity-throttle reaper, which is why the card id rides along);
+   * the no-op default keeps the store safe to use before wiring.
+   */
   private releaseHookToken: (
     token: string,
     cardId: string,
     sessionId: string | undefined,
   ) => void = () => {};
 
-  /** Wire the hook-token releaser at boot. See docs/adr/board-secrets.md. */
+  /**
+   * Wire the hook-token releaser at boot (bootstrap → store is DAG-legal).
+   * @remarks `sessionId` (Phase 91) is the id {@link clearHookToken} resolved the released token
+   * from, so the composite-keyed throttle reapers bootstrap composes with the registry unregister
+   * can drop the correct sibling's own bucket rather than the whole card's.
+   */
   setHookTokenReleaser(
     release: (
       token: string,
@@ -560,7 +721,35 @@ class BoardStore extends EventEmitter {
     this.releaseHookToken = release;
   }
 
-  /** Clear a card's hookToken AND unregister it. See docs/adr/board-secrets.md. */
+  /**
+   * Clear a card's hookToken AND unregister it from the in-memory token registry in one step —
+   * the single chokepoint every session-clearing mutator calls (inside the queue, capturing the
+   * field before it is wiped), so a dead session's secret can never keep resolving. Also the
+   * ONLY clearing site for the markHookRouted channel latch: every session-death path flows
+   * through here, so a relaunched/resumed session always starts hook-silent and re-proves traffic.
+   * @remarks Deliberately EXCLUDES `claudeSessionId` — the on-disk Claude transcript outlives a
+   * dead tmux session, so a crashed card (markSessionLost calls this) and a failed resume
+   * (recordResumeFailure) must KEEP the id to `--resume` back into the original conversation. A
+   * Restart's fresh kickoff simply appends a new conversation node on its first hook event
+   * (LOCAL-13); the field is CLEARED only by Done cleanup (recordCleanupWarning, finishCleanup)
+   * with explicit lines; every other session-clearing mutator KEEPS it.
+   * @remarks `sessionId` (Phase 91) lets a caller clear a SPECIFIC session's token instead of the
+   * card's active one, defaulting to `card.activeSessionId` when omitted — resolved the same way
+   * `setActiveSession` resolves its own target, so the two never disagree on which record they
+   * mean. The RELEASED token is read off the resolved TARGET session's own `hookToken` — never
+   * the card's flat mirror, which may already lag the target on a multi-session card — so a dead
+   * sibling's secret stops resolving at the moment this call clears it, not only when the card's
+   * active session happens to be the one cleared. The target
+   * record's own `hookRoutedAt` is cleared directly on the record (never through
+   * `setActiveSession`'s patch — {@link Session.hookRoutedAt} is deliberately unfenced and must
+   * never ride that method's six-field mirror). `card.hookRoutedAt` — the flat mirror of the
+   * ACTIVE session's own latch — is gated on `resolvedId === card.activeSessionId`: clearing a
+   * NON-ACTIVE sibling's token must never null the mirror of a still-routed active session (the
+   * debt Plan 02 deliberately parked here). Every pre-Phase-91 call site omits `sessionId`, so
+   * `resolvedId` defaults to `card.activeSessionId` and the gate is trivially true — this change
+   * is byte-identical for all six of them; only `markSessionLost`'s explicit-target call can ever
+   * take the false branch.
+   */
   private clearHookToken(card: Card, sessionId?: string): void {
     const resolvedId = sessionId ?? card.activeSessionId;
     const target = card.sessions?.find((s) => s.id === resolvedId);
@@ -766,7 +955,16 @@ class BoardStore extends EventEmitter {
     return repaired;
   }
 
-  /** Fan a group card's column write out to its members. See docs/adr/group-restore.md. */
+  /**
+   * Fan a group card's column write out to its members, silently, in the SAME enqueue closure as
+   * the group's own `column` assignment (Phase 63, Pattern 1) — a no-op for every ordinary card
+   * (`memberIds` absent/empty). Called from exactly the five runtime column-writing mutators
+   * (`attachExistingSession`, `applyMarker`, `flipBack`, `moveCardManual`, `completeStart`); never
+   * from a cleanup/session-field mutator (members never carry `tmuxSession`/`hookToken`/
+   * `workspacePath` — there is no per-member teardown surface to guard) and never from the
+   * boot-hydration column write. Emits no event of its own — the locked design is ONE activity
+   * event per group move, member mirroring silent.
+   */
   private mirrorMemberColumn(card: Card, column: Column): void {
     if (!card.memberIds || card.memberIds.length === 0) return;
     for (const id of card.memberIds) {
@@ -856,6 +1054,10 @@ class BoardStore extends EventEmitter {
     return this.queue;
   }
 
+  /**
+   * Stamp the append `ts` and default the nullable event columns so each mutator stays terse and
+   * only spells out the fields its taxonomy row actually carries.
+   */
   private event(
     type: EventType,
     partial: Partial<Omit<ActivityEvent, "id" | "type" | "ts">> = {},
@@ -879,6 +1081,13 @@ class BoardStore extends EventEmitter {
     };
   }
 
+  /**
+   * Mint the next `<prefix>-<n>` identifier for a card.
+   *
+   * @remarks Must run inside an enqueue mutator; the queue serializes the increment and the same
+   * mutation persists the counter, so a crash can never hand out one number twice. A taken id is
+   * skipped, because a pre-guard build drops the counters of a non-default board.
+   */
   private identifierTaken(id: string): boolean {
     if (this.cards.has(id) || this.db.getArchive(id)) return true;
     for (const card of this.cards.values()) {
@@ -888,7 +1097,13 @@ class BoardStore extends EventEmitter {
     return false;
   }
 
-  /** Rebuild the redirect index. See docs/adr/board-metadata.md. */
+  /**
+   * Rebuild the redirect index from the current and former identifiers of every moved card.
+   *
+   * @remarks A card that never moved is left out, so a Linear identifier resolves in `getCard` only
+   * after a move, as before moves existed. `enqueue` calls it after each mutator, because several
+   * mutators change an identifier or drop a card.
+   */
   private rebuildAliases(): void {
     this.aliases.clear();
     for (const card of this.cards.values()) {
@@ -906,6 +1121,11 @@ class BoardStore extends EventEmitter {
     return `${prefix}-${next}`;
   }
 
+  /**
+   * Assemble the non-card meta row persisted alongside the cards — the same fields
+   * persistSnapshot carried in board.json's envelope (syncWarning/pollIntervalMs/editors
+   * stay in-memory-only, as they were absent from the persisted shape before).
+   */
   private buildMeta(): BoardMeta {
     return {
       syncedAt: this.syncedAt,
@@ -1031,7 +1251,30 @@ class BoardStore extends EventEmitter {
       await this.enqueue(() => []);
   }
 
-  /** Apply a parsed snapshot to the in-memory Map. See docs/adr/ttyd-ownership.md. */
+  /**
+   * Apply a parsed snapshot to the in-memory Map, shared by the healthy-load and backup-recovery
+   * paths so a recovered board hydrates byte-for-byte identically to a healthy one: rebuild the
+   * cards Map, rewrite any interrupted in-flight provisioning into a retryable startError, reset
+   * the transient `terminalError`/`syncing`, and default syncedAt / workspaceFolders / lastUsed.
+   * `ttydPort` is preserved for every card except To Do (ROBU-01, widened by `LIFE-03`) — a To Do
+   * card structurally carries no live session post-load, so clearing it there costs nothing, but a
+   * Done card can now legitimately hold one for the length of its deferred-cleanup window
+   * (`LIFE-02`), exactly like any other active-column card: its port is the one thing boot-time
+   * reconcile needs to attempt re-adopting the still-running ttyd instead of it being swept as an
+   * orphan. `reconcileSessions()` clears it back via `clearStaleTtydPort` for any candidate whose
+   * adoption attempt fails, so a genuinely dead port never lingers past the first reconcile pass.
+   *
+   * @remarks Also migrates any card stranded on the retired `in_planning` column (KICK-02): a
+   * card carrying a live `tmuxSession` resolves to `in_progress` (the session keeps running — a
+   * stale name is corrected to sessionLost by the existing boot-time `reconcileSessions()` pass on
+   * the very next line of boot code, same as any other dead-session card), a card with none
+   * resolves to the "To Do" column. The persisted string is read via an untyped cast because
+   * `"in_planning"` is no longer a member of `Column` — no live write path can ever produce it
+   * again, so this check needs no re-migration guard. The legacy `mode`/`planReady` fields, the
+   * retired `previews`/`previewsUnknown` fields (card and sessions) and
+   * `startIntent.targetColumn` are stripped from the loaded object in the same pass (one-way, no
+   * back-compat shim) so they never round-trip back into a future persist.
+   */
   private hydrateFromParsed(parsed: Partial<BoardSnapshot>): void {
     const loaded = Array.isArray(parsed.cards) ? parsed.cards : [];
     this.cards.clear();
@@ -1086,7 +1329,11 @@ class BoardStore extends EventEmitter {
       typeof parsed.lastUsed === "string" ? parsed.lastUsed : null;
   }
 
-  /** Build the FULL persisted snapshot. See docs/adr/board-secrets.md. */
+  /**
+   * Build the FULL persisted snapshot — the exact board.json contents, INCLUDING each card's
+   * `hookToken` (the restart-time registry rebuild reads it back from disk). Persist-only:
+   * every payload that leaves the process goes through snapshot(), which redacts.
+   */
   private persistSnapshot(): Omit<BoardSnapshot, "boardKey"> {
     const all = [...this.cards.values()];
     const todo = all.filter((c) => c.column === "todo").sort(compareTodoOrder);
@@ -1181,6 +1428,7 @@ class BoardStore extends EventEmitter {
     };
   }
 
+  /** Every item as the wire sees it: expired snoozes woken, redacted, priority then newest first. */
   wireItems(): Item[] {
     const now = new Date().toISOString();
     return [...this.items.values()]
@@ -1192,39 +1440,46 @@ class BoardStore extends EventEmitter {
       .map(redactItem);
   }
 
-  /** Record the static poll interval (ms) at boot. See docs/adr/board-writes.md. */
+  /**
+   * Record the static poll interval (ms) at boot so every snapshot (REST + SSE) carries it for
+   * the client-side stale-sync computation. Plain setter — boot-time static config, not a card
+   * mutation, so it bypasses the enqueue queue.
+   */
   setPollInterval(ms: number): void {
     this.pollIntervalMs = ms;
   }
 
-  /** Set the deferred-cleanup delay. See docs/adr/cleanup-outcomes.md. */
+  /**
+   * Set the deferred-cleanup delay (`LIFE-04`) applied to FUTURE Done arrivals only. Plain setter,
+   * mirroring `setPollInterval` — bypasses the enqueue queue since it mutates no card and emits no
+   * snapshot. Never touches an already-stamped `cleanupDueAt`: a card keeps the due date it was
+   * given at Done, so changing this value can never reschedule a card already awaiting cleanup.
+   */
   setCleanupDelayDays(days: number): void {
     this.cleanupDelayMs = days * MS_PER_DAY;
   }
 
-  /**
-   * Days an archived group survives before the automatic sweep deletes it.
-   *
-   * @remarks 0 means never.
-   */
+  /** Days an archived group survives before the automatic sweep deletes it; 0 means never. */
   setArchiveRetentionDays(days: number): void {
     this.archiveRetentionDays = days;
   }
 
+  /** The live archive retention window, in days. */
   getArchiveRetentionDays(): number {
     return this.archiveRetentionDays;
   }
 
-  /** Record editor availability at boot. See docs/adr/board-writes.md. */
+  /**
+   * Record editor availability at boot so every snapshot (REST + SSE) carries it for the client's
+   * VS Code / Cursor buttons. Plain setter — boot-time static config, not a card mutation, so it
+   * bypasses the enqueue queue (routing it through the queue would broadcast a spurious boot
+   * "change" frame).
+   */
   setEditors(e: { code: boolean; cursor: boolean }): void {
     this.editors = e;
   }
 
-  /**
-   * One source's stored poll cursors.
-   *
-   * @remarks Keyed by target id without the source prefix.
-   */
+  /** One source's stored poll cursors, keyed by target id without the source prefix. */
   getSourceCursors(sourceId: string): Record<string, SourceCursor> {
     const prefix = `${sourceId}:`;
     return Object.fromEntries(
@@ -1235,10 +1490,10 @@ class BoardStore extends EventEmitter {
   }
 
   /**
-   * Replace every stored cursor of one source.
+   * Replace every stored cursor of one source, leaving other sources' cursors untouched.
    *
    * @remarks A target the source no longer polls loses its entry, so the meta row never grows
-   * without bound.
+   * without bound (U2-09).
    */
   setSourceCursors(
     sourceId: string,
@@ -1260,10 +1515,9 @@ class BoardStore extends EventEmitter {
   }
 
   /**
-   * Record which sources the registry enabled.
+   * Record which sources the registry enabled so the Inbox can tell an empty feed from no feed.
    *
-   * @remarks The Inbox can tell an empty feed from no feed. A change is broadcast so open pages
-   * see a source switched on or off at once.
+   * @remarks A change is broadcast so open pages see a source switched on or off at once.
    */
   setEnabledSources(ids: string[]): void {
     const next = [...ids];
@@ -1277,8 +1531,8 @@ class BoardStore extends EventEmitter {
   /**
    * Record the empty Pushover names so every board shows one attention item for them.
    *
-   * @remarks The gap lives in memory only. `since` stays while the gap lasts and an unchanged
-   * list does not broadcast.
+   * @remarks The gap lives in memory only; `since` stays while the gap lasts and an unchanged list
+   * does not broadcast.
    */
   setPushoverMissing(names: readonly string[], now: Date = new Date()): void {
     const current = this.pushoverGap;
@@ -1301,13 +1555,20 @@ class BoardStore extends EventEmitter {
     this.emit("change");
   }
 
+  /** Read the empty Pushover names and the time the gap began, or null when none is empty. */
   pushoverMissing(): PushoverGap | null {
     return this.pushoverGap === null
       ? null
       : { ...this.pushoverGap, names: [...this.pushoverGap.names] };
   }
 
-  /** Flip the network-unreachable flag. See docs/adr/board-writes.md. */
+  /**
+   * Flip the network-unreachable flag from the poller's TypeError branch and broadcast it —
+   * routed through `enqueue()` (unlike `setPollInterval`/`setEditors`) because this is runtime
+   * state that changes throughout the process's life and the header needs to see every flip
+   * immediately, not just at boot. Returns no activity events: connectivity blips are not
+   * user-facing activity, only a header-state signal.
+   */
   setSyncUnreachable(flag: boolean): Promise<void> {
     return this.enqueue(() => {
       this.syncUnreachable = flag;
@@ -1315,11 +1576,17 @@ class BoardStore extends EventEmitter {
     });
   }
 
+  /** Does a card with this id exist? Synchronous read for REST payload validation. */
   hasCard(id: string): boolean {
     return this.getCard(id) !== undefined;
   }
 
-  /** List the upstream ids the poller's by-id refresh should request. See docs/adr/card-sync.md. */
+  /**
+   * List the upstream ids the poller's by-id refresh should request, capped at `limit`.
+   *
+   * @remarks Cards not in Done come before Done, and cards not flagged gone before gone ones, so the
+   * cap drops old Done cards first; a gone card stays eligible so a found issue clears its flag.
+   */
   trackedIssueIds(
     scope: BoardScope,
     sourceId: string,
@@ -1345,11 +1612,12 @@ class BoardStore extends EventEmitter {
   }
 
   /**
-   * Synchronous read of a single card. Returns the live Map entry.
+   * Synchronous read of a single card, for the start route's config/identifier checks
+   * (mirrors hasCard). Returns the live Map entry (undefined if unknown) — callers must
+   * NOT mutate it; all mutations flow through the enqueue-wrapped methods below.
    *
-   * @remarks Callers must NOT mutate it. An id that is no card id resolves through the redirect
-   * index, so an old identifier of a moved card still finds it. The caller must act on the
-   * returned `card.id`.
+   * @remarks An id that is no card id resolves through the redirect index, so an old identifier of a
+   * moved card still finds it; the caller must act on the returned `card.id`.
    */
   getCard(id: string): Card | undefined {
     const card = this.cards.get(id);
@@ -1359,14 +1627,19 @@ class BoardStore extends EventEmitter {
   }
 
   /**
-   * Live, unredacted members of a group card, read from the full in-memory set (not the windowed wire snapshot).
-   *
-   * @remarks Callers must redact each entry before it leaves the process.
+   * Live, unredacted members of a group card, read from the full in-memory set (not the windowed
+   * wire snapshot) — the server-side mirror of the client's group-members.ts#membersOf filter.
+   * Callers must redact each entry before it leaves the process, exactly like getCard's callers do.
    */
   membersOf(groupId: string): Card[] {
     return [...this.cards.values()].filter((c) => c.groupId === groupId);
   }
 
+  /**
+   * Synchronous read of the registered workspace folders + last-used pick, for
+   * `GET /workspace-folders` (mirrors getCard — a cheap field read that has no need to build a
+   * full, redacted, potentially windowed `BoardSnapshot`).
+   */
   getWorkspaceFolders(board: BoardKey): {
     folders: string[];
     lastUsed: string | null;
@@ -1381,7 +1654,20 @@ class BoardStore extends EventEmitter {
     };
   }
 
-  /** Case-insensitive substring search over every card's identifier/title. See docs/adr/card-search-results.md. */
+  /**
+   * Case-insensitive substring search over every card's identifier/title, the one query path
+   * `GET /api/search` uses to reach cards the client's windowed board view has never loaded
+   * (SCALE-03). Synchronous read over the live `Map` — no SQL and no index, because
+   * `board-db.ts` persists cards as opaque JSON blobs and the process already holds every card
+   * parsed, so at the phase's 500-card target this is a sub-millisecond two-field scan. Projects
+   * each match down to the four-field `CardSearchResult` (never a `Card`/`Partial<Card>`) so no
+   * other field — least of all `hookToken` — can ride the response by construction (`T-82-03`).
+   * `total` is the FULL match count, not the capped one, so the UI's "Showing top N of total" row
+   * stays truthful. Excludes group members (`groupId != null`): every other rendering and mutation
+   * path treats a member as unselectable on its own (`Board.tsx`'s column filter,
+   * `groupedMemberError` at every mutating route), so search must not be the one path that lets a
+   * user open one directly.
+   */
   searchCards(
     board: BoardKey,
     query: string,
@@ -1409,6 +1695,11 @@ class BoardStore extends EventEmitter {
     };
   }
 
+  /**
+   * Newest-first read of the append-only activity log for the REST route (`null` cardId = whole
+   * board, a string scopes to one card). A pure synchronous read delegated to the BoardDb surface
+   * (hasCard/getCard precedent) so the route never imports better-sqlite3; not enqueued.
+   */
   listEvents(
     board: BoardKey,
     cardId: string | null,
@@ -1417,6 +1708,7 @@ class BoardStore extends EventEmitter {
     return this.db.listEvents(board, cardId, limit);
   }
 
+  /** Activity events of one board with `id > sinceId`, oldest first, at most `limit`. */
   listEventsSince(
     board: BoardKey,
     cardId: string | null,
@@ -1426,7 +1718,13 @@ class BoardStore extends EventEmitter {
     return this.db.listEventsSince(board, cardId, sinceId, limit);
   }
 
-  /** Store a group card's loop progress. See docs/adr/board-writes.md. */
+  /**
+   * Store a group card's loop progress, writing only when it differs from the stored value.
+   *
+   * @remarks The compare runs before the queue because every `enqueue` persists all cards and emits
+   * `change`, so a poll that re-reads identical progress must not enter it. `force` skips the compare
+   * so a caller can advance `readAt` alone. An unknown card id is a no-op.
+   */
   setLoopProgress(
     cardId: string,
     progress: LoopProgress,
@@ -1445,7 +1743,12 @@ class BoardStore extends EventEmitter {
     });
   }
 
-  /** Append one orchestration event. See docs/adr/board-writes.md. */
+  /**
+   * Append one orchestration event and broadcast it on the `orchestration` channel.
+   *
+   * @remarks The write is synchronous and bypasses the queue because the log is append-only and
+   * touches no card.
+   */
   appendOrchestrationEvent(
     e: Omit<OrchestrationEvent, "id">,
   ): OrchestrationEvent {
@@ -1461,6 +1764,7 @@ class BoardStore extends EventEmitter {
     return event;
   }
 
+  /** Orchestration events of one board after `sinceId`, oldest first. */
   listOrchestrationEvents(
     board: BoardKey,
     sinceId: number,
@@ -1469,6 +1773,7 @@ class BoardStore extends EventEmitter {
     return this.db.listOrchestrationEvents(board, sinceId, limit);
   }
 
+  /** The newest `limit` orchestration events of one board, newest first. */
   listLatestOrchestrationEvents(
     board: BoardKey,
     limit: number,
@@ -1476,30 +1781,48 @@ class BoardStore extends EventEmitter {
     return this.db.listLatestOrchestrationEvents(board, limit);
   }
 
-  /** Upsert a push subscription row. See docs/adr/push-subscriptions.md. */
+  /**
+   * Upsert a push subscription row. A pure synchronous write delegated to the BoardDb surface
+   * (listEvents precedent) so the route never imports node:sqlite; not enqueued.
+   * @returns Whether the row was stored; `false` means the subscription cap refused a new
+   * endpoint.
+   */
   addPushSubscription(sub: PushSubscriptionRow): boolean {
     return this.db.addPushSubscription(sub);
   }
 
-  /** Remove a push subscription row by endpoint. See docs/adr/push-subscriptions.md. */
+  /**
+   * Remove a push subscription row by endpoint. A pure synchronous write delegated to the BoardDb
+   * surface (listEvents precedent) so the route never imports node:sqlite; not enqueued.
+   */
   removePushSubscription(endpoint: string): boolean {
     return this.db.removePushSubscription(endpoint);
   }
 
-  /** List all push subscription rows. See docs/adr/push-subscriptions.md. */
+  /**
+   * List all push subscription rows. A pure synchronous read delegated to the BoardDb surface
+   * (listEvents precedent) so the route never imports node:sqlite; not enqueued.
+   */
   listPushSubscriptions(): PushSubscriptionRow[] {
     return this.db.listPushSubscriptions();
   }
 
+  /** Every chat row. A synchronous read, as `listArchive`: not enqueued. */
   listChats(): ChatRow[] {
     return this.db.listChats();
   }
 
+  /** One chat row by id, or undefined. */
   getChat(id: string): ChatRow | undefined {
     return this.db.getChat(id);
   }
 
-  /** Write one chat row. See docs/adr/board-writes.md. */
+  /**
+   * Write one chat row in the order of the single-writer queue.
+   *
+   * @remarks A chat is not board state, so the write skips the board persist and the `change`
+   * broadcast; the chat list reads by its own poll.
+   */
   putChat(row: ChatRow): Promise<void> {
     this.queue = this.queue
       .then(() => this.db.putChat(row))
@@ -1509,7 +1832,13 @@ class BoardStore extends EventEmitter {
     return this.queue;
   }
 
-  /** Delete one chat row. See docs/adr/board-writes.md. */
+  /**
+   * Delete one chat row in the order of the single-writer queue.
+   *
+   * @remarks The delete goes after each write queued before it, so an earlier write cannot put the row back.
+   * A failed delete rejects for the caller, because the chat delete then keeps the scratch folder,
+   * but the queue goes on for the next write.
+   */
   deleteChat(id: string): Promise<void> {
     const done = this.queue.then(() => this.db.deleteChat(id));
     this.queue = done.catch((err: unknown) => {
@@ -1518,73 +1847,90 @@ class BoardStore extends EventEmitter {
     return done;
   }
 
-  /**
-   * Mark or clear a queued Linear state push for a card.
-   *
-   * @remarks A poll keeps the card meanwhile.
-   */
+  /** Mark or clear a queued Linear state push for a card, so a poll keeps the card meanwhile. */
   setPushing(id: string, pushing: boolean): void {
     if (pushing) this.pushesInFlight.add(id);
     else this.pushesInFlight.delete(id);
   }
 
+  /**
+   * Is a start saga currently in flight for this card? Synchronous double-start guard for the
+   * orchestrator (CR-01). Not queued/persisted — a purely transient in-memory marker.
+   */
   isStarting(id: string): boolean {
     return this.inFlightStarts.has(id);
   }
 
   /**
-   * Mark a start saga as in flight.
-   *
-   * @remarks MUST be called synchronously (no await between the isStarting check and this) so a
-   * concurrent poll can never see the card as removable before the marker is set.
+   * Mark a start saga as in flight. MUST be called synchronously (no await between the isStarting
+   * check and this) so a concurrent poll can never see the card as removable before the marker is
+   * set. Not queued/persisted.
    */
   beginStart(id: string): void {
     this.inFlightStarts.add(id);
   }
 
+  /** Clear the in-flight marker when a start saga settles (success or failure). */
   endStart(id: string): void {
     this.inFlightStarts.delete(id);
   }
 
-  /** Is a `cleanupWorkspace` teardown currently in flight for this card? See docs/adr/cleanup-outcomes.md. */
+  /**
+   * Is a `cleanupWorkspace` teardown currently in flight for this card? Synchronous shared guard
+   * (mirrors `isStarting` exactly) consulted by BOTH the manual `/cleanup` route and the automatic
+   * due-cleanup scheduler, so the two can never dispatch concurrently against the same card's
+   * worktree-removal/`fs.rm` steps. Not queued/persisted.
+   */
   isCleaningUp(id: string): boolean {
     return this.inFlightCleanups.has(id);
   }
 
   /**
-   * Mark a cleanup teardown as in flight.
-   *
-   * @remarks MUST be called synchronously (no await between the `isCleaningUp` check and this)
-   * so a concurrent dispatcher can never see the card as cleanable before the marker is set.
+   * Mark a cleanup teardown as in flight. MUST be called synchronously (no await between the
+   * `isCleaningUp` check and this) so a concurrent dispatcher can never see the card as cleanable
+   * before the marker is set — same discipline as `beginStart`.
    */
   beginCleanup(id: string): void {
     this.inFlightCleanups.add(id);
     this.emit("change");
   }
 
-  /** Clear the in-flight marker when a cleanup dispatch settles. See docs/adr/cleanup-outcomes.md. */
+  /**
+   * Clear the in-flight marker when a cleanup dispatch settles (success, warning, or throw).
+   * @remarks Both markers emit a plain `change` (no persist) so every client sees `cleaningUp`
+   * flip on the card's wire projection; the marker itself is never card state (LOCAL-18).
+   */
   endCleanup(id: string): void {
     if (this.inFlightCleanups.delete(id)) this.emit("change");
   }
 
+  /**
+   * Is a Sync-to-Linear request currently in flight for this card? Synchronous per-card guard for
+   * the sync route (mirrors `isStarting` exactly). Not queued/persisted.
+   */
   isSyncing(id: string): boolean {
     return this.inFlightSyncs.has(id);
   }
 
   /**
-   * Mark a sync as in flight.
-   *
-   * @remarks MUST be called synchronously (no await between the isSyncing check and this) so a
-   * concurrent request for the SAME card can never race past the guard.
+   * Mark a sync as in flight. MUST be called synchronously (no await between the isSyncing check
+   * and this) so a concurrent request for the SAME card can never race past the guard. Not
+   * queued/persisted.
    */
   beginSync(id: string): void {
     this.inFlightSyncs.add(id);
   }
 
+  /** Clear the in-flight marker when a sync attempt settles (success or failure). */
   endSync(id: string): void {
     this.inFlightSyncs.delete(id);
   }
 
+  /**
+   * Record the current provisioning step (card line 3). The card stays in "To Do" while
+   * provisioning — column is untouched — and any prior startError is cleared so a retry's
+   * progress replaces the stale error. No-op if the id is unknown.
+   */
   setProvisioning(id: string, step: string): Promise<void> {
     return this.enqueue(() => {
       const card = this.cards.get(id);
@@ -1596,7 +1942,10 @@ class BoardStore extends EventEmitter {
     });
   }
 
-  /** Persist the extra-direction text captured at Start. See docs/adr/start-intent.md. */
+  /**
+   * Persist the extra-direction text captured at Start (no column/status change). Written
+   * before the saga runs so Retry and the Phase-3 detail panel can reuse it. No-op if unknown.
+   */
   setExtraDirection(id: string, text: string): Promise<void> {
     return this.enqueue(() => {
       const card = this.cards.get(id);
@@ -1605,7 +1954,12 @@ class BoardStore extends EventEmitter {
     });
   }
 
-  /** Persist the start intent. See docs/adr/start-intent.md. */
+  /**
+   * Persist the start intent (playbook name) captured at Start, BEFORE the saga runs (the
+   * setExtraDirection precedent), so Retry after a failed start and a bare Restart can reproduce
+   * the original playbook choice instead of silently degrading to a playbook-less session.
+   * No-op if the id is unknown.
+   */
   setStartIntent(
     id: string,
     intent: NonNullable<Card["startIntent"]>,
@@ -1620,8 +1974,7 @@ class BoardStore extends EventEmitter {
   /**
    * Dismiss or restore a Linear Inbox card, stamping the dismissal time inside the queue.
    *
-   * @remarks Setting checks the column inside the queue so a concurrent start cannot stamp a
-   * card that already left the Inbox. Clearing is allowed in any column.
+   * @remarks Setting checks the column inside the queue so a concurrent start cannot stamp a card that already left the Inbox. Clearing is allowed in any column.
    */
   setInboxDismissed(
     id: string,
@@ -1645,10 +1998,9 @@ class BoardStore extends EventEmitter {
   }
 
   /**
-   * Register a workspace folder.
-   *
-   * @remarks The modal treats "add an existing folder" as merely selecting it, so a duplicate
-   * must not grow the list or emit a spurious change.
+   * Register a workspace folder (runtime write — broadcasts via the queue). Re-adding an already
+   * registered folder is a no-op: the modal treats "add an existing folder" as merely selecting it,
+   * so a duplicate must not grow the list or emit a spurious change.
    */
   addWorkspaceFolder(board: BoardKey, path: string): Promise<void> {
     return this.enqueue(() => {
@@ -1670,6 +2022,10 @@ class BoardStore extends EventEmitter {
     });
   }
 
+  /**
+   * Unregister a workspace folder. If it was the last-used folder, retarget lastUsed to the first
+   * remaining folder (or null) so the modal never preselects a folder that no longer exists.
+   */
   removeWorkspaceFolder(board: BoardKey, path: string): Promise<void> {
     return this.enqueue(() => {
       if (board === DEFAULT_BOARD_KEY) {
@@ -1690,9 +2046,8 @@ class BoardStore extends EventEmitter {
   }
 
   /**
-   * Remember the folder of a SUCCESSFUL start.
-   *
-   * @remarks Called only on a completed start, so an abandoned modal never changes the default.
+   * Remember the folder of a SUCCESSFUL start so the modal preselects it next time. Called only on
+   * a completed start, not on mere selection, so an abandoned modal never changes the default.
    */
   setLastUsedFolder(board: BoardKey, path: string): Promise<void> {
     return this.enqueue(() => {
@@ -1706,7 +2061,11 @@ class BoardStore extends EventEmitter {
     });
   }
 
-  /** Attach the chosen workspace BEFORE the saga runs. See docs/adr/start-intent.md. */
+  /**
+   * Attach the chosen workspace (folder + absolute repo/base pairs) to a card BEFORE the saga runs,
+   * so Retry re-submits the persisted value and resume/restart/cleanup never re-read the registry.
+   * No-op if the id is unknown (mirrors setExtraDirection).
+   */
   setCardWorkspace(
     id: string,
     workspace: { folder: string; repos: { path: string; base: string }[] },
@@ -1718,6 +2077,10 @@ class BoardStore extends EventEmitter {
     });
   }
 
+  /**
+   * Set or clear the transient card status reason (e.g. clear the "Already running —
+   * reattached" copy a few seconds after an idempotent reattach). No-op if the id is unknown.
+   */
   setStatusReason(
     id: string,
     reason: string | null,
@@ -1734,6 +2097,10 @@ class BoardStore extends EventEmitter {
     });
   }
 
+  /**
+   * Set or clear the wire-visible in-flight Sync-to-Linear flag (single-field enqueue, the
+   * `setStatusReason` precedent) so the UI sees the flag flip over SSE. No-op if the id is unknown.
+   */
   setSyncing(id: string, syncing: boolean): Promise<void> {
     return this.enqueue(() => {
       const card = this.cards.get(id);
@@ -1913,6 +2280,11 @@ class BoardStore extends EventEmitter {
     });
   }
 
+  /**
+   * Record the Claude account a session now runs on and clear its stale mark.
+   *
+   * @remarks A session launched on an account runs on that account's current login.
+   */
   setSessionAccount(
     id: string,
     sessionId: string,
@@ -1935,6 +2307,7 @@ class BoardStore extends EventEmitter {
     });
   }
 
+  /** Set or clear how a session's Claude runs. No-op when the session is unknown. */
   setSessionRuntime(
     id: string,
     sessionId: string,
@@ -1952,8 +2325,8 @@ class BoardStore extends EventEmitter {
   /**
    * Clear the tmux name and ttyd port of a stream session after its terminal ended.
    *
-   * @remarks Column-preserving and never touches `sessionLost`, because the stream session
-   * behind the terminal is still the card's live session.
+   * @remarks Column-preserving and never touches `sessionLost`, because the stream session behind
+   * the terminal is still the card's live session.
    */
   detachSessionTerminal(id: string, sessionId: string): Promise<void> {
     return this.enqueue(() => {
@@ -1970,6 +2343,7 @@ class BoardStore extends EventEmitter {
     });
   }
 
+  /** Mark a session stale after its Default login changed under it. */
   markAccountStale(id: string, sessionId: string): Promise<void> {
     return this.enqueue(() => {
       const card = this.cards.get(id);
@@ -2001,6 +2375,7 @@ class BoardStore extends EventEmitter {
     });
   }
 
+  /** Set or clear the account a session's queued move will take it to. */
   setPendingAccount(
     id: string,
     sessionId: string,
@@ -2033,8 +2408,8 @@ class BoardStore extends EventEmitter {
    * Pin or unpin a session so automatic account moves leave it on its account.
    *
    * @remarks A pin also drops the session's queued move, so a move queued before the pin never
-   * runs. `keepPending` keeps it, for a pin that comes with a user's own move, whose queued
-   * target is the user's choice too.
+   * runs. `keepPending` keeps it, for a pin that comes with a user's own move, whose queued target
+   * is the user's choice too.
    */
   setAccountPinned(
     id: string,
@@ -2059,6 +2434,9 @@ class BoardStore extends EventEmitter {
     });
   }
 
+  /**
+   * Clear every queued move that targets `accountId`, on any card.
+   */
   clearPendingAccountsFor(accountId: string): Promise<void> {
     return this.enqueue(() => {
       for (const card of this.cards.values()) {
@@ -2077,7 +2455,7 @@ class BoardStore extends EventEmitter {
   }
 
   /**
-   * Clear every queued move that targets an account other than `accountId`.
+   * Clear every queued move that targets an account other than `accountId`, on any card.
    *
    * @remarks `keepPinned` leaves the queued move of a pinned session, for a switch that applies to
    * new sessions only.
@@ -2108,11 +2486,11 @@ class BoardStore extends EventEmitter {
   }
 
   /**
-   * Record the ISO timestamp of the last observed ⏺-view divergence.
-   *
-   * @remarks This is a SEPARATE logical event from a column move. It does NOT touch `column`, so
-   * it may legitimately fire in the same tick as an applyMarker/flipBack move (two independent
-   * SSE frames). Do not coalesce it into the marker decision.
+   * Record the ISO timestamp of the last observed ⏺-view divergence for a live session
+   * (ATTN-02 unseen-activity dot). Mirrors setStatusReason exactly: a single-field enqueue.
+   * This is a SEPARATE logical event from a column move — it does NOT touch `column`, so it
+   * may legitimately fire in the same tick as an applyMarker/flipBack move (two independent
+   * SSE frames). Do not coalesce it into the marker decision. No-op if the id is unknown.
    */
   setOutputChanged(id: string, iso: string): Promise<void> {
     return this.enqueue(() => {
@@ -2152,7 +2530,11 @@ class BoardStore extends EventEmitter {
     });
   }
 
-  /** Write the status-line meters onto the session record. See docs/adr/board-writes.md. */
+  /**
+   * Write the status-line meters onto the session record that owns `tmuxSession`.
+   *
+   * @remarks An unknown card or a session the card does not own resolves false before the queue, because every enqueue saves all cards and emits `change`. The same guard repeats inside the queue like `setPrsIfSession`.
+   */
   setSessionMetersIfSession(
     id: string,
     tmuxSession: string,
@@ -2190,7 +2572,12 @@ class BoardStore extends EventEmitter {
     });
   }
 
-  /** Add one turn's cost to a session's cost meter. See docs/adr/board-writes.md. */
+  /**
+   * Add one turn's cost to a session's cost meter, keyed by session id.
+   *
+   * @remarks A stream session has no tmux name, so {@link setSessionMetersIfSession} cannot address
+   * it, and the add runs inside the queue so two turns never lose an update.
+   */
   addSessionCost(
     id: string,
     sessionId: string,
@@ -2211,7 +2598,7 @@ class BoardStore extends EventEmitter {
   }
 
   /**
-   * Merge a model or effort choice into one session record.
+   * Merge a model or effort choice into one session record, keyed by session id.
    *
    * @remarks Resolves false for an unknown card or session before the queue, like
    * `setSessionStateIfSession`. A field the choice leaves out keeps its stored value.
@@ -2235,7 +2622,7 @@ class BoardStore extends EventEmitter {
   }
 
   /**
-   * Replace the model and effort one session record launched with.
+   * Replace the model and effort one session record launched with, keyed by session id.
    *
    * @remarks Each launch replaces the whole value, so a flag a later launch drops does not stay.
    */
@@ -2277,7 +2664,11 @@ class BoardStore extends EventEmitter {
     }).then(() => written);
   }
 
-  /** Write the supervisor state onto one session record. See docs/adr/board-writes.md. */
+  /**
+   * Write the supervisor state onto one session record and stamp `stateSince`.
+   *
+   * @remarks Resolves false for an unknown card or session before the queue, like `setSessionMetersIfSession`. The reason is cleared when none is given, so an old reason never outlives its state. A stopped session with no tmux keeps its state, so a watcher sample in flight at the stop cannot overwrite it.
+   */
   setSessionStateIfSession(
     id: string,
     sessionId: string,
@@ -2301,6 +2692,7 @@ class BoardStore extends EventEmitter {
     }).then(() => written);
   }
 
+  /** Store the transcript file of one session; a same value skips the queue. */
   setTranscriptPath(
     id: string,
     sessionId: string,
@@ -2318,7 +2710,13 @@ class BoardStore extends EventEmitter {
     });
   }
 
-  /** Record this tick's PR-probe failure category. See docs/adr/board-writes.md. */
+  /**
+   * Record (or clear, passing `null`) this tick's PR-probe failure category for a session — the
+   * `setPrsIfSession` precedent, including the resolved-record-always / active-only-mirror split
+   * (`ARTIFACT-01`). The session guard runs INSIDE the mutation queue for the same reason: a
+   * Done-drag teardown enqueued during the detection window must win over a probe result that
+   * started before the drop. No-op if the id is unknown or no session resolves.
+   */
   setPrsUnknownIfSession(
     id: string,
     session: string,
@@ -2399,6 +2797,10 @@ class BoardStore extends EventEmitter {
     });
   }
 
+  /**
+   * Record a non-fatal start warning (e.g. the fetch-fallback notice). Does not touch the
+   * column or the provisioning step — provisioning continues. No-op if the id is unknown.
+   */
   setStartWarning(id: string, warning: string): Promise<void> {
     return this.enqueue(() => {
       const card = this.cards.get(id);
@@ -2407,7 +2809,11 @@ class BoardStore extends EventEmitter {
     });
   }
 
-  /** Record a structured start failure. See docs/adr/start-intent.md. */
+  /**
+   * Record a structured start failure. The card MUST remain in "To Do" (column untouched)
+   * per ORCH-04 / UI-SPEC so the user can retry; the in-flight provisioning step is cleared.
+   * No-op if the id is unknown. SECURITY: never logs card/stderr contents.
+   */
   setStartError(id: string, e: StartError): Promise<void> {
     return this.enqueue(() => {
       const card = this.cards.get(id);
@@ -2418,7 +2824,21 @@ class BoardStore extends EventEmitter {
     });
   }
 
-  /** Idempotent reattach to a live `dsp-<id>` session. See docs/adr/session-fields.md. */
+  /**
+   * Idempotent reattach to a live `dsp-<id>` session ("already running"): copy the session
+   * fields, promote the card to In Progress, surface a transient reattach status, and clear any
+   * provisioning step / start error. No-op if the id is unknown.
+   * @remarks `sessionId` (Phase 94), same resolve-or-refuse shape as `completeStart` — explicit
+   * `undefined` means "the card's own active session", matching every pre-Phase-94 call site's
+   * exact prior behaviour. `promoteTarget` is `false` in every case here: a reattach targets a
+   * session that is ALREADY the active one by construction (the tmux session it reattaches to was
+   * created by a prior start of THIS card's active session), so promoting would be a no-op that
+   * obscures that invariant rather than expressing a real state change.
+   * @remarks `card.branch` is written only when the resolved session IS the active one — the same
+   * gate `completeStart` applies, so a non-active session's reattach can never corrupt the ACTIVE
+   * session's branch mirror `artifact-detect.ts` still reads. At N=1 the gated and unconditional
+   * forms are byte-identical.
+   */
   attachExistingSession(
     id: string,
     sessionId: string | undefined,
@@ -2491,7 +2911,19 @@ class BoardStore extends EventEmitter {
     }).then(() => recorded);
   }
 
-  /** Reconcile a tracked ttyd exit. See docs/adr/ttyd-ownership.md. */
+  /**
+   * Reconcile a tracked ttyd exit: clear the port AND set the terminal error in ONE mutation.
+   * Must stay atomic — two sequential mutations would broadcast an intermediate frame with
+   * port-null/error-null, which the DetailPanel's ensure-on-open effect reads as "needs a
+   * terminal" and silently auto-respawns a deliberately killed ttyd. No-op if no session names
+   * `session`.
+   * @remarks (LOCAL-2) Keyed by the tmux session NAME and resolved across EVERY record each card
+   * owns, not the card-level active mirror: a non-active sibling's ttyd dying used to leave a
+   * stale `ttydPort` on that record with no `terminalError`, so switching back to it rendered a
+   * dead iframe the panel's ensure-on-open effect would never respawn (the stuck-terminal bug).
+   * `terminalError` is card-level UI state, so it is set only when the dead ttyd belonged to the
+   * ACTIVE session.
+   */
   recordTtydExit(session: string, e: TerminalError): Promise<void> {
     return this.enqueue(() => {
       for (const card of this.cards.values()) {
@@ -2505,7 +2937,19 @@ class BoardStore extends EventEmitter {
     });
   }
 
-  /** Clear a session's persisted `ttydPort` after a boot-time adoption attempt declined to adopt it. See docs/adr/ttyd-ownership.md. */
+  /**
+   * Clear a session's persisted `ttydPort` after a boot-time adoption attempt declined to adopt
+   * it (ROBU-01) — the port answered no probe, or its owning PID could not be confirmed via
+   * `lsof`, so it degrades to today's pre-fix state. No event: the panel for this card may not
+   * even be open, so nothing needs to observe this cleanup; the next panel open transparently
+   * fresh-spawns a ttyd via the existing `ensureTerminal` flow. No-op if the id is unknown.
+   * @remarks `sessionId` (Phase 91) is a REQUIRED parameter that accepts `undefined` — every
+   * caller must say which session's port it means, while `undefined` still resolves to
+   * `card.activeSessionId` (today's exact single-session meaning), matching `markSessionLost`'s
+   * own required-but-optional shape. The clear runs through `setActiveSession`'s existing
+   * `targetSessionId` so an unadopted sibling's stale port is cleared on that session alone,
+   * never on the card's active one.
+   */
   clearStaleTtydPort(id: string, sessionId: string | undefined): Promise<void> {
     return this.enqueue(() => {
       const card = this.cards.get(id);
@@ -2514,7 +2958,38 @@ class BoardStore extends EventEmitter {
     });
   }
 
-  /** Mark ONE session lost. See docs/adr/session-fields.md. */
+  /**
+   * Mark ONE session lost (Phase 91) in ONE atomic mutation: clear only the TARGET session's
+   * `tmuxSession`/`ttydPort`/hook token, promote a live sibling into the active pointer in the
+   * SAME mutation if the target was active, then DERIVE the card-level `sessionLost` from every
+   * session the card owns rather than asserting it — true only when the card has zero session
+   * records or every one of them is dead. A card with a live sibling therefore survives one
+   * session dying: it never shows Lost, its live sibling's fields are untouched, and the active
+   * pointer never names a dead record.
+   * @remarks `sessionId` is a REQUIRED parameter that accepts `undefined` — every call site must
+   * say which session it means, while `undefined` still resolves to `card.activeSessionId`
+   * (today's exact single-session meaning). If the resolved id does not name a record in
+   * `card.sessions` (a pre-entity or otherwise corrupt card), this degrades to the pre-Phase-91
+   * shape exactly: the session-field clear and the hook-token clear both fall through to
+   * `setActiveSession`'s/`clearHookToken`'s own undefined-target default rather than refusing on
+   * an unresolvable EXPLICIT target, so a corrupt card is not made worse by this widening.
+   * @remarks (`CR-01`) The dying session's `lastMarker` is cleared here, and this is its ONLY
+   * clearing site for a session that will never be scanned again: `clearLastMarker` is driven from
+   * the pane watcher, which only ever runs for a session still in `sessionsWithTmux()`, and
+   * `finishCleanup` deliberately keeps the key. Leaving it set would strand a needs-input dedup key
+   * on a record that can no longer answer, which `flipBack`'s cross-session gate would then read as
+   * "a sibling is still waiting on the user" forever.
+   * @remarks Artifact fields (`terminalError`, `prs`, `prsUnknown`)
+   * clear ONLY on the derived full-card loss, never on a partial one — per-session artifact
+   * attribution is a later phase's concern (ARTIFACT-01), not this one's; on a partial loss they
+   * are left exactly as they were.
+   * @remarks `wasTransition` is recomputed against the DERIVED state, not the raw call: a partial
+   * loss on a card that still has a live sibling never emits `session_lost` (the card is not
+   * actually lost) unless it loses the paused session, which clears the mark and emits the mark's
+   * pids; a full loss emits it exactly once, on the transition into it.
+   * Called at BOTH boot (reconcileSessions) and RUNTIME (the watcher's per-session dead-session
+   * detector). No-op if the id is unknown. SECURITY: never logs card contents.
+   */
   markSessionLost(id: string, sessionId: string | undefined): Promise<void> {
     return this.enqueue(() => {
       const card = this.cards.get(id);
@@ -2539,12 +3014,12 @@ class BoardStore extends EventEmitter {
   }
 
   /**
-   * Mark one live session of a Done card stopped on purpose.
+   * Mark one live session of a Done card stopped on purpose, clearing it the way {@link markSessionLost} does.
    *
-   * @remarks The Done check and the mark are one queued step, so a card that left Done, or a
-   * session whose tmux name changed, is refused and the caller must not kill it. Emits no
-   * `session_lost`, so the supervisor does not resume it, and keeps `cleanupDueAt` and the
-   * workspace.
+   * @remarks The Done check and the mark are one queued step, so a card that left Done, or a session
+   * whose tmux name changed, is refused and the caller must not kill it. Emits no `session_lost`, so
+   * the supervisor does not resume it, and keeps `cleanupDueAt` and the workspace.
+   * @returns true when the session was marked.
    */
   markSessionStopped(
     id: string,
@@ -2571,10 +3046,10 @@ class BoardStore extends EventEmitter {
   }
 
   /**
-   * Bring a lost or stopped stream session back as the card's live session.
+   * Bring a lost or stopped stream session back as the card's live session, without a process.
    *
-   * @remarks A stream session has no tmux name to attach, so {@link resumeSession} does not fit.
-   * The next message starts the process lazily with `--resume`. No-op unless the session runs on
+   * @remarks A stream session has no tmux name to attach, so {@link resumeSession} does not fit;
+   * the next message starts the process lazily with `--resume`. No-op unless the session runs on
    * the stream runtime.
    */
   reviveStreamSession(id: string, sessionId: string): Promise<boolean> {
@@ -2596,10 +3071,12 @@ class BoardStore extends EventEmitter {
     }).then(() => revived);
   }
 
+  /** Whether the one-time stop of every Done card's live session has run. */
   getDoneStopApplied(): boolean {
     return this.doneStopApplied;
   }
 
+  /** Record that the one-time stop of every Done card's live session has run. */
   setDoneStopApplied(): Promise<void> {
     return this.enqueue(() => {
       this.doneStopApplied = true;
@@ -2607,6 +3084,11 @@ class BoardStore extends EventEmitter {
     });
   }
 
+  /**
+   * The synchronous body of {@link markSessionLost}, shared with {@link unwindGroup} so a
+   * deliberate kill and an observed death clear a session identically (LOCAL-17).
+   * @returns true when the card as a whole just became session-lost.
+   */
   private loseSession(card: Card, sessionId: string | undefined): boolean {
     const wasAlreadyLost = card.sessionLost === true;
     const targetId = sessionId ?? card.activeSessionId;
@@ -2646,7 +3128,7 @@ class BoardStore extends EventEmitter {
   }
 
   /**
-   * Unwind a group: every session is cleared through {@link loseSession}, the group
+   * Unwind a group (LOCAL-17): every session is cleared through {@link loseSession}, the group
    * card leaves the live map into the `archive` table as a whole snapshot, and each member is
    * unlinked and sent to `destination`. Callers kill tmux/ttyd BEFORE this runs; the store only
    * records the outcome.
@@ -2715,7 +3197,7 @@ class BoardStore extends EventEmitter {
   }
 
   /**
-   * Restore an archived group all-or-nothing: the snapshot card is re-inserted as a
+   * Restore an archived group all-or-nothing (LOCAL-17): the snapshot card is re-inserted as a
    * whole object (the boot-hydration shape, so no flat session field is assigned here), every
    * member is re-linked and returned to the group's column, and the archive row is dropped.
    * @remarks Refuses, changing nothing, when {@link restoreBlocker} names a member that moved on
@@ -2790,6 +3272,7 @@ class BoardStore extends EventEmitter {
     });
   }
 
+  /** Drop an archived group row after its files were removed; false when no row had that id. */
   deleteArchived(archiveId: string): Promise<boolean> {
     let removed = false;
     return this.enqueue(() => {
@@ -2801,6 +3284,7 @@ class BoardStore extends EventEmitter {
     }).then(() => removed);
   }
 
+  /** Record why an archived group's hard delete refused, so the UI can offer Delete anyway. */
   recordArchiveDeleteBlocked(archiveId: string, reason: string): Promise<void> {
     return this.enqueue(() => {
       const row = this.db.getArchive(archiveId);
@@ -2811,11 +3295,7 @@ class BoardStore extends EventEmitter {
     });
   }
 
-  /**
-   * Append one account activity row.
-   *
-   * @remarks `cardId` is null when the event names no card.
-   */
+  /** Append one account activity row; `cardId` is null when the event names no card. */
   recordAccountEvent(
     type: AccountEventType,
     reason: string,
@@ -2837,25 +3317,27 @@ class BoardStore extends EventEmitter {
     ]);
   }
 
+  /** Append one `session_relaunch` activity row for a card the supervisor relaunched. */
   recordSessionRelaunch(cardId: string, reason: string): Promise<void> {
     return this.enqueue(() => [
       this.event("session_relaunch", { cardId, reason, source: "supervisor" }),
     ]);
   }
 
+  /** Synchronous archive read, newest first (the `listEvents` precedent: not enqueued). */
   listArchive(board: BoardKey): ArchivedGroup[] {
     return this.db.listArchive().filter((r) => r.boardKey === board);
   }
 
+  /** One archived group by id, or undefined. */
   getArchived(archiveId: string): ArchivedGroup | undefined {
     return this.db.getArchive(archiveId);
   }
 
   /**
    * Archived groups whose retention window has elapsed and whose delete is not already blocked.
-   *
-   * @remarks `retentionDays` of 0 means never, so it yields nothing. A row whose group id is
-   * live again is never due. Its worktrees belong to a card on the board.
+   * @remarks `retentionDays` of 0 means never, so it yields nothing. A row whose group id is live
+   * again is never due: its worktrees belong to a card on the board.
    */
   archiveDueForDelete(
     scope: BoardScope,
@@ -3003,7 +3485,21 @@ class BoardStore extends EventEmitter {
     }).then(() => reserved);
   }
 
-  /** Roll a reservation back. See docs/adr/session-fields.md. */
+  /**
+   * Roll a reservation back to nothing when the second-session saga fails (`D-ROLLBACK`): the
+   * card returns to exactly its prior session set, no zombie `failed` record left in `sessions`.
+   * Thin wrapper over `removeSessionRecord`, the exact splice-and-repair shape Phase 93 proved for
+   * `finishCleanup`.
+   * @remarks Refuses (named, logged, no mutation) when the card or the explicit `sessionId` does
+   * not resolve — `switchActiveSession`'s refusal shape, never falling back to the active session
+   * for an explicit target.
+   * @remarks `removeSessionRecord`'s promotion branch is a structural no-op here, not a disabled
+   * one: a reserved session is never promoted to active before its saga succeeds
+   * (`reserveNewSession`'s `mintSibling` call above never sets `card.activeSessionId`), so
+   * `wasActive` is always `false` for the record this method removes.
+   * @remarks `card.nextSessionOrdinal` is deliberately NOT rewound here — a retry reserves a
+   * fresh ordinal rather than colliding with the failed attempt's surviving branch.
+   */
   rollbackReservedSession(cardId: string, sessionId: string): Promise<void> {
     return this.enqueue(() => {
       const card = this.cards.get(cardId);
@@ -3026,9 +3522,8 @@ class BoardStore extends EventEmitter {
   }
 
   /**
-   * Record a structured terminal (ttyd) failure.
-   *
-   * @remarks Never logs card or stderr contents.
+   * Record a structured terminal (ttyd) failure surfaced in the detail panel. No-op if the id
+   * is unknown. SECURITY: never logs card or stderr contents (matches setStartError).
    */
   setTerminalError(id: string, e: TerminalError): Promise<void> {
     return this.enqueue(() => {
@@ -3057,7 +3552,7 @@ class BoardStore extends EventEmitter {
    * needs_input / agent_done / in_review remain eligible (an Agent Done card CAN move to Needs
    * Input on a new distinct marker — intended). SECURITY: never logs card, reason, or pane contents.
    *
-   * A card in `MARKER_CONSUMED_SOURCES` consumes the marker: the key is recorded, the
+   * (LOCAL-17) A card in `MARKER_CONSUMED_SOURCES` consumes the marker: the key is recorded, the
    * move, reason, mirror and event are skipped (see the Parked paragraph under In Review Lifecycle).
    *
    * `WR-05`: `eventType` is supplied by the CALLER, not derived from `column` in here — a target
@@ -3130,9 +3625,8 @@ class BoardStore extends EventEmitter {
   }
 
   /**
-   * Forget the last notice of a card after a reply of the user.
-   *
-   * @remarks An equal reason notifies again.
+   * Forget the last notice of a card after a reply of the user, so an equal reason notifies again.
+   * No-op if the id is unknown.
    */
   clearNotice(id: string): Promise<void> {
     return this.enqueue(() => {
@@ -3142,7 +3636,21 @@ class BoardStore extends EventEmitter {
     });
   }
 
-  /** Clear the consumed-marker dedup key. See docs/adr/status-marker.md. */
+  /**
+   * Clear the consumed-marker dedup key (Phase 4, MARK-04 liveness). INVARIANT: `lastMarker`
+   * lives exactly as long as the consumed marker's text is still physically on the pane or the
+   * card still sits in an attention column. The watcher calls this once BOTH stop holding —
+   * card back out of needs_input/agent_done AND the marker text gone from the capture (scrolled
+   * off / new conversation turn) — so a genuinely RE-PRINTED identical marker re-fires (the
+   * re-blocked agent surfaces again), while the still-on-screen consumed one stays deduped.
+   * No-op if the id is unknown.
+   * @remarks `sessionId` (Phase 91) is the RESOLVED session record's own id, required and
+   * defaulting to `card.activeSessionId` when the caller passes `undefined`. Clears THAT
+   * session's own key, mirrored to the card's flat `lastMarker` only when the target IS the
+   * active session — clearing a sibling's key can never clear the active session's own.
+   * @remarks `restore` is the key a permission dialog replaced, so its end brings the key back and an
+   * old status line that is still on the pane does not fire again.
+   */
   clearLastMarker(
     id: string,
     sessionId: string | undefined,
@@ -3270,6 +3778,11 @@ class BoardStore extends EventEmitter {
     }).then(() => moved);
   }
 
+  /**
+   * Store the background work of a session, or clear it with undefined.
+   *
+   * @remarks It lives on the session record, so it survives a restart. No-op for an unknown card or session.
+   */
   setPendingWork(
     id: string,
     sessionId: string | undefined,
@@ -3286,9 +3799,9 @@ class BoardStore extends EventEmitter {
   }
 
   /**
-   * Synchronous read of all cards that currently have a live tmux session.
-   *
-   * @remarks Returns live Map entries. Callers must NOT mutate them.
+   * Synchronous read of all cards that currently have a live tmux session (Phase 4 watcher loop).
+   * Mirrors getCard: returns live Map entries — callers must NOT mutate them; all mutations flow
+   * through the enqueue-wrapped methods.
    */
   cardsWithSession(scope: BoardScope): Card[] {
     return [...this.cards.values()].filter(
@@ -3297,16 +3810,51 @@ class BoardStore extends EventEmitter {
   }
 
   /**
-   * Synchronous read of every card a board shows.
+   * Synchronous read of every card a board shows, unwindowed and unredacted.
    *
-   * @remarks Returns live Map entries. Callers must not mutate them and must redact before
-   * anything leaves the process.
+   * @remarks
+   * Returns live Map entries like getCard; callers must not mutate them and must redact
+   * before anything leaves the process.
    */
   listCards(scope: BoardScope): Card[] {
     return [...this.cards.values()].filter((c) => inScope(c, scope));
   }
 
-  /** Synchronous read of every (card, session) pair with a live tmux session. See docs/adr/session-fields.md. */
+  /**
+   * Synchronous read of every (card, session) pair with a live tmux session — every SESSION a
+   * card owns, not just the one `cardsWithSession()` reports via the ACTIVE projection. Deliberately
+   * a SEPARATE method rather than a change to `cardsWithSession()`: that method stays card-scoped
+   * because `artifact-detect.ts` depends on its exact card-level filter and per-session artifact
+   * attribution is a later phase's concern (ARTIFACT-01), not this one's. The shared iteration
+   * primitive for the watcher tick loop and boot reconcile's sweep (Phase 91, WATCH-01/RECON-01) to
+   * scan and adopt every live sibling a card owns, not only its active one. Mirrors
+   * `cardsWithSession()`'s own contract: returns live Map entries — callers must NOT mutate them;
+   * all mutations flow through the enqueue-wrapped methods.
+   * @remarks (`WR-05`) This must be a per-session SUPERSET of `cardsWithSession()`, and iterating
+   * `card.sessions` alone is not: the two agree only while the flat mirror is a faithful
+   * projection, and `setActiveSession`'s own refuse-to-project branch exists precisely because the
+   * codebase accepts that a card can hold flat session state with no resolvable record (a hand
+   * edit, or a producer that normalises `sessions` to an empty array, which
+   * `migrateCardsToSessionEntity` skips since it only tests `sessions != null`). Such a card used
+   * to be scanned every tick, fail capture three times, and be repaired into `sessionLost` —
+   * making it Restartable in the UI. Dropping it here would instead leave it never scanned, never
+   * marked lost, never reaped, rendering a permanent "Live" chip and holding its worktree
+   * indefinitely. So it is yielded as a SYNTHETIC pair built from the flat mirror — exactly the
+   * card-scoped shape the pre-Phase-91 iteration source fed the watcher — and logged once, because
+   * a corrupt card falling silently out of every loop is the one outcome that leaves it frozen.
+   * @remarks The synthetic record's `id` is the card's unresolvable `activeSessionId` (or the
+   * empty string when even that is unset), which is what makes the repair land where it should:
+   * `markSessionLost` cannot resolve it either, so it degrades to its documented undefined-target
+   * default and derives the card-level loss flag — the pre-Phase-91 behaviour — rather than
+   * clearing some unrelated sibling's fields.
+   * @remarks The synthetic record also carries the ARTIFACT fields (`prs`, `prsUnknown`) off the
+   * same flat mirror. `artifact-detect.ts` reads them off this record to decide whether a tick actually CHANGED anything, so omitting them made every
+   * diff miss: `prsUnknown` read as undefined and `prs` as `[]` on every tick, so a standing
+   * failure re-broadcast a full SSE board snapshot every 10s for this card class, the exact cost
+   * those write-skip diffs exist to avoid.
+   * @returns Pairs whose `session.tmuxSession` is carried in the TYPE, so consumers narrow without
+   * a runtime guard the iteration source has already made unreachable (`IN-01`).
+   */
   sessionsWithTmux(scope: BoardScope): {
     card: Card;
     session: Session & { tmuxSession: string };
@@ -3354,7 +3902,27 @@ class BoardStore extends EventEmitter {
     return out;
   }
 
-  /** Synchronous read of every (card, session) pair whose automatic-cleanup schedule has elapsed. See docs/adr/cleanup-outcomes.md. */
+  /**
+   * Synchronous read of every (card, session) pair whose automatic-cleanup schedule has elapsed
+   * (`LIFE-03`), one entry per due SESSION. The column and `isStarting` checks stay CARD-scoped and
+   * are applied ONCE per card, not folded into the per-session predicate (Pitfall 3): a card mid-
+   * start-saga has ALL its sessions ineligible for this tick regardless of any individual session's
+   * own `cleanupDueAt`, and a card that already left Done carries no schedule for ANY session by
+   * design (`moveCardManual` clears every one on the way out). These reproduce, in the scheduler's
+   * path, the same two defense-in-depth guards `routes/cards.route.ts` already applies to the manual
+   * `/cleanup` route.
+   * @remarks Structurally mirrors {@link sessionsWithTmux}: within an eligible card, every session
+   * whose `cleanupDueAt` is set and at or before `now` yields its own entry. If the card yielded
+   * NOTHING this way but its own `card.cleanupDueAt` is nonetheless due, one SYNTHETIC entry is
+   * yielded with `sessionId: undefined` — the flat-mirror fallback for a card holding legacy flat
+   * session state with no resolvable record (`WR-05`). `sessionId: undefined` is deliberate, not a
+   * placeholder: {@link cleanupWorkspace} treats an `undefined` id as the legacy card-projection
+   * path and falls back to the card, whereas a synthetic non-existent session id would hit its
+   * explicit-miss refusal and produce the exact same stranding this fallback exists to prevent.
+   * Dropping the fallback entirely would leave such a card never scanned, never cleaned, holding its
+   * worktree indefinitely — so a corrupt/legacy card is logged once (`warnedOrphanDueCards`) rather
+   * than silently dropped, mirroring `sessionsWithTmux`'s own once-per-card logging.
+   */
   sessionsDueForCleanup(
     scope: BoardScope,
     now: number,
@@ -3389,7 +3957,37 @@ class BoardStore extends EventEmitter {
     return out;
   }
 
-  /** Manual drag move. See docs/adr/cleanup-outcomes.md. */
+  /**
+   * Manual drag move (Phase 4, MARK-04): set the column and, when the new column is neither
+   * attention column (needs_input / agent_done), clear statusReason — as ONE atomic mutation.
+   * `lastMarker` is left UNTOUCHED so a drag CONSUMES the current marker: the watcher still sees
+   * "already seen" (markerKey === lastMarker) and never re-applies the marker the user just
+   * overrode. Replaces the plain moveCard on the drag route. Also the sole promote/demote mutator
+   * (Inbox and To Do share this same move rather than a new endpoint): an Inbox-to-To-Do
+   * transition stamps `promotedAt`, the single-writer store being the ONLY place that field is
+   * ever assigned. `BOARD-07`: no-ops (returns `[]` with no mutation) when
+   * `isManualMoveAllowed(from, column)` is false — this is the TRUE authority for the allowlist,
+   * consulted against the live Map inside the enqueue callback (WR-04 precedent), so it holds even
+   * if a route-level check were ever removed. No-op if the id is unknown.
+   * Return a refusal from the validator and throw it after the queue resolves because the queue
+   * catches errors from mutators to keep later writes running.
+   *
+   * Also the sole writer of a FRESH deferred-cleanup schedule (`LIFE-02`), now stamped PER SESSION: a
+   * genuine Done arrival (`from !== "done"`) stamps `cleanupDueAt` with a full `cleanupDelayMs`-length
+   * delay on EVERY record in `card.sessions` that still holds `tmuxSession != null ||
+   * workspacePath != null` — a ticket can own more than one session, and each is torn down and
+   * scheduled independently. The card-level `cleanupDueAt` is kept as a MIRROR of the ACTIVE
+   * session's stamp (same active-session-mirror discipline every other cleanup mutator here follows),
+   * so the existing countdown render is byte-identical at N=1. A card with no session records but
+   * still holding flat `tmuxSession`/`workspacePath` (the legacy path) gets `card.cleanupDueAt`
+   * stamped directly, exactly as before. Leaving Done clears `cleanupDueAt` on EVERY session AND on
+   * the card — a session left holding a stale schedule after a legal drag back to In Progress would
+   * be torn down out from under a live ticket. The `from !== "done"` guard is load-bearing —
+   * `isManualMoveAllowed` permits a done→done no-op move, and without the guard a redundant/retried
+   * move-to-done would silently push every schedule out by a full delay. `restoreCleanupDue`
+   * (`LIFE-03`) is the one other writer of the field, but it never mints a fresh delay — it only
+   * re-instates a schedule the scheduler's own abandon path cleared moments earlier.
+   */
   moveCardManual(
     id: string,
     column: Column,
@@ -3469,7 +4067,24 @@ class BoardStore extends EventEmitter {
     });
   }
 
-  /** Successful start. See docs/adr/session-fields.md. */
+  /**
+   * Successful start: copy the session fields, promote the card to In Progress, and clear the
+   * provisioning step, start error, start warning, and the session-lost flag (so a restart returns
+   * the card to its normal running appearance). No-op if the id is unknown.
+   * @remarks `sessionId` (Phase 94) addresses the session the saga was reserved for — explicit
+   * `undefined` means "mint or use the card's own active session", matching every pre-Phase-94
+   * call site's exact prior behaviour. When an explicit id IS given, the single
+   * `setActiveSession(..., sessionId, true)` call patches AND promotes the reserved session to
+   * active in the SAME synchronous step (`D-NOPROMOTE-ON-RESERVE`'s promotion-on-success moment) —
+   * a patch-then-promote two-call sequence would re-introduce exactly the interleaving hazard
+   * `promoteTarget`'s own JSDoc says it exists to prevent.
+   * @remarks `card.branch` is written only when the resolved session IS the active one (evaluated
+   * AFTER `setActiveSession`, so promotion has already landed): at N=1 the gated and unconditional
+   * forms are byte-identical, while at N>=2 the ungated form would let a non-active session's
+   * completion overwrite the ACTIVE session's branch mirror `artifact-detect.ts` still reads.
+   * @remarks `replacedPendingAccountId` is the queued account the start read when it resolved its
+   * own. Only that value is cleared, so an account picked during the start stays queued.
+   */
   completeStart(
     id: string,
     sessionId: string | undefined,
@@ -3531,7 +4146,7 @@ class BoardStore extends EventEmitter {
    * session-setters which force `in_progress` and would yank an In Review card out of its column.
    * A column-preserving mutation performs no non-drag promotion, so it coexists safely with the
    * reconcile/watcher IN-03 hazard. No-op if the id is unknown. SECURITY: never logs card contents.
-   * @remarks `sessionId` is the saga's captured target, resolved the way
+   * @remarks `sessionId` (LOCAL-2) is the saga's captured target, resolved the way
    * `markSessionLost` resolves its own: an omitted/stale id degrades to `card.activeSessionId`.
    * Without it, an active-pointer switch during the resume would stamp the fresh tmux name onto
    * whichever sibling happens to be active at completion time.
@@ -3578,10 +4193,9 @@ class BoardStore extends EventEmitter {
   }
 
   /**
-   * Clear a prior resume-failure notice at the start of a new resume attempt.
-   *
-   * @remarks A repeat failure produces a fresh null→set transition the SessionLostSection's
-   * effect can observe.
+   * Clear a prior resume-failure notice at the start of a new resume attempt, so a repeat
+   * failure produces a fresh null→set transition the SessionLostSection's effect can observe
+   * (an unchanged `resumeError` value would never re-fire it). No-op if the id is unknown.
    */
   clearResumeError(id: string): Promise<void> {
     return this.enqueue(() => {
@@ -3599,8 +4213,8 @@ class BoardStore extends EventEmitter {
   /**
    * Write the paused mark when the card still runs the session that pause read.
    *
-   * @remarks The check and the write share one mutator, so a lost card or a changed active session
-   * cannot take a mark that points at the wrong processes.
+   * @remarks The check and the write share one mutator, so a lost card or a changed active
+   * session cannot take a mark that points at the wrong processes. Returns whether it wrote.
    */
   markCardPaused(
     id: string,
@@ -3642,6 +4256,7 @@ class BoardStore extends EventEmitter {
     }).then(() => wrote);
   }
 
+  /** Store the signalled pids on a paused mark. No-op when the card is not paused. */
   setPausedPids(id: string, pids: number[]): Promise<void> {
     return this.enqueue(() => {
       const card = this.cards.get(id);
@@ -3653,8 +4268,8 @@ class BoardStore extends EventEmitter {
   /**
    * Clear the pause on a card.
    *
-   * @remarks The pause time and reason identify the move that this mark owns. Check for work in
-   * the same mutation so a later move cannot be overwritten.
+   * @remarks The pause time and reason identify the move that this mark owns.
+   * Check for work in the same mutation so a later move cannot be overwritten.
    */
   clearCardPaused(
     id: string,
@@ -3705,7 +4320,7 @@ class BoardStore extends EventEmitter {
    * panel's "Resuming…" state would be permanent. The copy is a constant, so no tmux/claude
    * stderr or pane text can leak (SECURITY, matches setStartError). `hookToken` is cleared AND
    * unregistered with the session fields (clearHookToken). No-op if the id is unknown.
-   * @remarks `sessionId` is the saga's captured target, resolved like
+   * @remarks `sessionId` (LOCAL-2) is the saga's captured target, resolved like
    * {@link resumeSession}'s own. `sessionLost` is DERIVED from every session the card owns
    * (markSessionLost's rule) rather than asserted: a failed sub-session resume on a card with a
    * live sibling must not flip the whole card to Lost, and the card-level artifact clears are
@@ -3746,7 +4361,30 @@ class BoardStore extends EventEmitter {
     });
   }
 
-  /** Record a non-fatal Done-cleanup failure. See docs/adr/cleanup-outcomes.md. */
+  /**
+   * Record a non-fatal Done-cleanup failure (LIFE-01) in ONE atomic mutation (markSessionLost /
+   * finishCleanup precedent): set the muted card-level warning AND clear the session fields the
+   * saga tore down unconditionally BEFORE any failure could be recorded — killTtyd/killSession
+   * always ran, so `tmuxSession`/`ttydPort` must never survive here. Leaving them set would keep
+   * the card in cardsWithSession() forever (Done cards skip the watcher's dead-session detector)
+   * and make the DetailPanel render the destructive "Terminal disconnected" block on a card whose
+   * cleanup should surface only this muted warning. `terminalError` is nulled for the same reason;
+   * only the worktree/folder outcome is uncertain on this path, so `workspacePath` is left as-is.
+   * `hookToken` is cleared AND unregistered with the session fields (clearHookToken). `prs` and
+   * its `prsUnknown` companion are cleared alongside the
+   * other session fields. Column untouched. No-op if the id is
+   * unknown. Bumps `cleanupAttempt` — this is one of the four terminal cleanup branches. Clears
+   * `cleanupDueAt` (`LIFE-02`): the teardown already ran on this branch, so the schedule is spent.
+   * @remarks Session-aware (`sessionId`, same resolution/refusal shape as
+   * {@link recordCleanupBlocked}) but deliberately NON-removing: this branch means the teardown did
+   * not fully complete (worktrees may remain), so the session still exists as a thing the user can
+   * act on, and its warning needs a per-session home to live in. Removal is the SUCCESS path's
+   * outcome only (`finishCleanup`) — this method leaves the target's record present in the
+   * lost-but-present shape `markSessionLost` already established. The card-level mirrors
+   * (`cleanupWarning`, `terminalError`, `prs`, `cleanupDueAt`) are written only when the
+   * resolved session is the card's active one; `cleanupAttempt` is bumped on both the resolved
+   * session and, ungated, on the card.
+   */
   recordCleanupWarning(
     id: string,
     sessionId: string | undefined,
@@ -3798,7 +4436,27 @@ class BoardStore extends EventEmitter {
     });
   }
 
-  /** Successful Done-cleanup quiet-state clear. See docs/adr/cleanup-outcomes.md. */
+  /**
+   * Successful Done-cleanup quiet-state clear (LIFE-01) in ONE atomic mutation (markSessionLost /
+   * completeStart precedent — a split write would broadcast a torn frame). Clears the session
+   * fields the teardown removed AND neutralizes any lingering/racing error chrome so the cleaned
+   * Done card reads quietly: `tmuxSession`/`ttydPort`/`workspacePath`/`cleanupWarning`/`hookToken`/
+   * `prs`/`prsUnknown` undefined (the token also unregistered via
+   * clearHookToken),
+   * `sessionLost` false, `terminalError` null. KEEPS `branch` (branches always survive per lock),
+   * `outputChangedAt`, and `lastMarker`. Bumps `cleanupAttempt` (deliberately NOT one of the fields
+   * cleared here — it must survive as the counter's whole point) — this is one of the four terminal
+   * cleanup branches. Also clears `cleanupDueAt` (`LIFE-02`) — without this a cleaned card would
+   * keep rendering a countdown, breaking the "absence of the countdown IS the cleaned state"
+   * contract. No-op if the id is unknown.
+   * @remarks Session-aware (`sessionId`, same resolution/refusal shape as
+   * {@link recordCleanupBlocked}) AND removing — this is the SUCCESS path, the only cleanup branch
+   * that removes a record. `wasActive` is captured BEFORE {@link removeSessionRecord} runs, so the
+   * card-level mirrors are written against the pointer as it stood at entry, not after removal has
+   * possibly repointed it. `removeSessionRecord` is called LAST, once every other field on the
+   * target and the card has already settled, so the splice and pointer repair operate on the fully
+   * updated record.
+   */
   finishCleanup(id: string, sessionId: string | undefined): Promise<void> {
     return this.enqueue(() => {
       const c = this.cards.get(id);
@@ -3855,7 +4513,7 @@ class BoardStore extends EventEmitter {
   }
 
   /**
-   * Reset a started card to a pristine Inbox card: every session record is released
+   * Reset a started card to a pristine Inbox card (LOCAL-20): every session record is released
    * and removed, and every start, cleanup and artifact field is cleared, in one mutation.
    * @remarks Callers kill tmux/ttyd and remove the workspace and branch BEFORE this runs. Each
    * record is cleared through `setActiveSession` and `clearHookToken` before `removeSessionRecord`,
@@ -3974,7 +4632,29 @@ class BoardStore extends EventEmitter {
     }
   }
 
-  /** Scan for warned-but-retained session records. See docs/adr/cleanup-outcomes.md. */
+  /**
+   * Scan for warned-but-retained session records past their retention window WITHOUT mutating or
+   * enqueueing anything, so {@link pruneStaleWarnedSessions} can learn whether it has any work
+   * before it takes the single-writer queue. {@link sessionsDueForCleanup} is the in-file
+   * precedent for the shape: a plain read over `this.cards`.
+   * @remarks The pre-scan is not an optimization, it is the difference between an idle timer and a
+   * permanent one. `enqueue` has no no-op path: every call runs `backupTick`, persists the FULL
+   * card set and emits `change`, which makes `sse.route.ts` build and write a whole board snapshot
+   * to every connected client. An unconditional enqueue on the one-minute cleanup tick would
+   * charge a board write and a full SSE fan-out per minute forever to a board with nothing
+   * prunable. `runDueCleanups` already behaves this way, enqueueing only when its own scan yields
+   * work.
+   * @remarks Card guards are the same three every other cleanup dispatcher takes: `done` only,
+   * never mid-{@link isStarting} (which covers start AND resume sagas), never
+   * mid-{@link isCleaningUp}. The last one matters most here. `cleanupWorkspace` does seconds of
+   * `git worktree` work between store calls, and a prune tick landing inside that window would
+   * splice out the very record the teardown is operating on, after which every terminal cleanup
+   * mutator ({@link finishCleanup}, {@link recordCleanupWarning}, {@link recordCleanupBlocked})
+   * takes its "target does not resolve, refusing" branch and the teardown's outcome is discarded.
+   * @remarks The caller re-runs this scan INSIDE the mutator rather than trusting the pre-scan's
+   * snapshot, matching how `runDueCleanups` re-validates against a fresh `store.getCard` before it
+   * dispatches.
+   */
   private stalePrunableSessions(
     now: number,
   ): { card: Card; sessionId: string }[] {
@@ -4001,7 +4681,59 @@ class BoardStore extends EventEmitter {
     return out;
   }
 
-  /** Prune stale warned-but-retained session records. See docs/adr/cleanup-outcomes.md. */
+  /**
+   * Prune stale warned-but-retained session records (Phase 93 residual R3). A warned
+   * teardown ({@link recordCleanupWarning}) deliberately keeps its record so the user can act on
+   * the warning, but nothing removed it afterward, so every failed teardown was a permanent leak
+   * in `card.sessions` until this method.
+   *
+   * The rule: a session record is pruned when all four hold: `cleanupWarning` is set,
+   * `tmuxSession` is absent, `workspacePath` and `claudeSessionId` are BOTH absent, and
+   * `now - Date.parse(session.updatedAt) >= cleanupDelayMs`. Every removal returns a `cleanup`
+   * activity event, so this path is auditable in `GET /api/events` like every other cleanup
+   * branch.
+   * @remarks `cleanupWarning` set identifies the warned-but-retained class; `tmuxSession` absent
+   * excludes {@link noteCleanupWarning}'s preflight-refusal records, whose tmux session, ttyd and
+   * hookToken are deliberately still alive and usable; and the `cleanupDelayMs` window gives the
+   * warning at least as long to be seen as the successful cleanup it replaced would itself have
+   * waited before firing.
+   * @remarks The `workspacePath`/`claudeSessionId` clause is what keeps this from being silent
+   * amnesia. {@link finishCleanup} removes a record only after the teardown SUCCEEDED, so nothing
+   * on disk survives it; this method removes records precisely because their teardown FAILED,
+   * which is exactly when the worktree named by `workspacePath` may still exist
+   * (`cleanup.ts`'s "Cleanup incomplete - some worktrees may remain."). `claudeSessionId` is the
+   * whole `--resume` affordance {@link recordResumeFailure} deliberately keeps, and neither
+   * {@link moveCardManual} nor `recordResumeFailure` clears `cleanupWarning`, so a card warned,
+   * dragged out of Done, failed to resume and dragged back would otherwise have its only recovery
+   * handle deleted a week later. What remains prunable is the population the residual was actually
+   * about: legacy-workspace and folder-already-removed warnings whose only remaining state IS the
+   * warning.
+   * @remarks Fails closed on a bad timestamp: an absent `updatedAt`, or one `Date.parse` cannot
+   * resolve to a finite number, is never pruned. `NaN` comparisons are false in JavaScript, which
+   * happens to give the right answer here, but the finite check is written explicitly so the
+   * safety is stated rather than incidental.
+   * @remarks Selection lives in {@link stalePrunableSessions}, which is run TWICE: once before the
+   * `enqueue` so an idle tick costs no board write and no SSE frame, and once inside the mutator
+   * so the removal acts on freshly resolved state rather than the pre-scan's snapshot. The removal
+   * repeats {@link finishCleanup}'s FULL removal order for every
+   * qualifying record, not merely its `card.*` mirror block: the flat projection is cleared
+   * through {@link setActiveSession} and the token through {@link clearHookToken} BEFORE the
+   * record goes, which is the precondition {@link removeSessionRecord}'s own contract names.
+   * Omitting it drives the pointer repair into `setActiveSession`'s refusing-to-project branch and
+   * leaves the card holding an empty `sessions` array beside a live `workspacePath`, the exact
+   * shape that projection chokepoint calls corrupt: `isAwaitingCleanup` then pins the card
+   * forever, manual recovery re-enters the same refusal, and the next boot's
+   * {@link repairDowngradeDrift} mints an anonymous phantom record from the orphaned flat fields.
+   * `wasActive` is captured BEFORE {@link removeSessionRecord} runs and the matching `card.*`
+   * mirrors are cleared only under that guard.
+   * @remarks The three cleanup mirrors are RE-DERIVED from whatever record is active after the
+   * removal, not merely cleared. {@link setActiveSession} mirrors the six projection fields only,
+   * so a bare clear would leave a card advertising "no warning, no block, no countdown" while its
+   * newly promoted session carries all three, and `CardView` renders every one of them off the
+   * card level. The same gap exists in {@link finishCleanup}, but this is the first path that
+   * reaches it on a timer with no user action, which turns a rare consequence of an explicit
+   * teardown into a background drift source.
+   */
   pruneStaleWarnedSessions(now: number): Promise<void> {
     if (this.stalePrunableSessions(now).length === 0) return Promise.resolve();
     return this.enqueue(() => {
@@ -4046,7 +4778,24 @@ class BoardStore extends EventEmitter {
     });
   }
 
-  /** Record a non-forced Done-cleanup refusal. See docs/adr/cleanup-outcomes.md. */
+  /**
+   * Record a non-forced Done-cleanup refusal (PRE-01): a dirty-worktree preflight blocked teardown,
+   * so set the per-repo `cleanupBlocked` list and touch NOTHING else. Unlike recordCleanupWarning
+   * (which runs only AFTER teardown and clears the session fields), this fires BEFORE any
+   * destructive step — the tmux session, ttyd, hookToken, and worktrees all stay alive so the card
+   * remains fully usable while the block is surfaced. Bumps `cleanupAttempt` — this is one of the
+   * four terminal cleanup branches. No-op if the id is unknown.
+   * @remarks `sessionId` is a REQUIRED (never optional-trailing) parameter that accepts
+   * `undefined`, resolved against `card.activeSessionId` with the exact
+   * {@link BoardStore.clearHookToken} gate: an EXPLICIT id that does not resolve refuses (named,
+   * logged, no mutation) rather than silently falling back to the active session. The per-session
+   * `cleanupBlocked` is written on the resolved target whenever one resolves; the card-level mirror
+   * is written only when the resolved id is the card's active session — a card with no session
+   * records at all resolves both sides of that comparison to `undefined`, so the legacy card-only
+   * shape still gets its mirror written, unchanged from today. `cleanupAttempt` is the one
+   * deliberate exception: its card write is NOT gated (see {@link Card.cleanupAttempt}), and it is
+   * also bumped on the resolved session's own counter.
+   */
   recordCleanupBlocked(
     id: string,
     sessionId: string | undefined,
@@ -4073,6 +4822,10 @@ class BoardStore extends EventEmitter {
     });
   }
 
+  /**
+   * Clear a prior cleanup refusal (PRE-01) at the start of a fresh attempt. No-op if id unknown.
+   * @remarks Same `sessionId` resolution and refusal shape as {@link recordCleanupBlocked}.
+   */
   clearCleanupBlocked(
     id: string,
     sessionId: string | undefined,
@@ -4094,7 +4847,12 @@ class BoardStore extends EventEmitter {
     });
   }
 
-  /** Clear a card's pending automatic-cleanup schedule. See docs/adr/cleanup-outcomes.md. */
+  /**
+   * Clear a card's pending automatic-cleanup schedule. Called BEFORE `cleanupWorkspace` dispatches
+   * — `LIFE-03`'s first double-run guard, so a second tick can no longer see the card as due. No-op
+   * if the id is unknown or the schedule is already cleared.
+   * @remarks Same `sessionId` resolution and refusal shape as {@link recordCleanupBlocked}.
+   */
   clearCleanupDue(id: string, sessionId: string | undefined): Promise<void> {
     return this.enqueue(() => {
       const card = this.cards.get(id);
@@ -4113,7 +4871,20 @@ class BoardStore extends EventEmitter {
     });
   }
 
-  /** Restore a due-cleanup schedule. See docs/adr/cleanup-outcomes.md. */
+  /**
+   * Restore a due-cleanup schedule that `runDueCleanups` (`LIFE-03`) just cleared but then chose
+   * NOT to act on, because a start/resume saga began between the snapshot and the fresh recheck and
+   * the card never actually left Done. Sets `cleanupDueAt` to `dueAt` (the scheduler passes
+   * `Date.now()`, so the card is due again on the very next tick, once the saga has had a chance to
+   * settle). `moveCardManual` remains the ONLY writer that mints a fresh `cleanupDelayMs`-length
+   * schedule on genuine Done arrival — this method never mints one, it only re-instates the exact
+   * schedule this same abandon path cleared moments earlier, so a card that is still Done never ends
+   * up with no schedule and no automatic way back to one. No-op if the id is unknown or the card has
+   * left Done in the meantime (a card outside Done carries no schedule by design, `LIFE-02`).
+   * @remarks Same `sessionId` resolution and refusal shape as {@link recordCleanupBlocked}, checked
+   * AFTER the existing `column === "done"` guard so a card that already left Done still no-ops
+   * exactly as before regardless of what `sessionId` names.
+   */
   restoreCleanupDue(
     id: string,
     sessionId: string | undefined,
@@ -4136,7 +4907,15 @@ class BoardStore extends EventEmitter {
     });
   }
 
-  /** Zero-teardown cleanup warning. See docs/adr/cleanup-outcomes.md. */
+  /**
+   * Zero-teardown cleanup warning (PRE-04): the preflight-refusal-safe sibling of
+   * recordCleanupWarning. Sets ONLY the muted `cleanupWarning` and clears no session fields, because
+   * the non-orphan preflight-error path tore nothing down — the live tmux session, ttyd, and
+   * hookToken MUST survive so the terminal stays usable. Bumps `cleanupAttempt` — this is one of the
+   * four terminal cleanup branches. No-op if the id is unknown.
+   * @remarks Same `sessionId` resolution and refusal shape as {@link recordCleanupBlocked};
+   * `cleanupAttempt`'s card write is the same deliberately ungated exception.
+   */
   noteCleanupWarning(
     id: string,
     sessionId: string | undefined,
@@ -4163,6 +4942,7 @@ class BoardStore extends EventEmitter {
     });
   }
 
+  /** Every board, archived ones included, oldest first. */
   listBoards(): Board[] {
     return [...this.boards.values()];
   }
@@ -4172,11 +4952,11 @@ class BoardStore extends EventEmitter {
   }
 
   /**
-   * The board a new card of `source` lands on.
+   * The board a new card of `source` lands on (R-15).
    *
-   * @remarks A Linear card goes to the first board whose `linearTeamKeys` holds the team key,
-   * which is the identifier prefix. Every other case goes to the default board. An archived
-   * board still receives its team's cards, so a restore shows them.
+   * @remarks A Linear card goes to the first board whose `linearTeamKeys` holds the team key, which
+   * is the identifier prefix; every other case goes to the default board. An archived board still
+   * receives its team's cards, so a restore shows them.
    */
   private boardForNewCard(source: string, identifier: string): BoardKey {
     if (source !== "linear") return DEFAULT_BOARD_KEY;
@@ -4192,7 +4972,13 @@ class BoardStore extends EventEmitter {
     return board != null && !board.archived;
   }
 
-  /** Create a board. See docs/adr/board-metadata.md. */
+  /**
+   * Create a board after the key checks of D-2 that the store can answer.
+   *
+   * @remarks The checks run inside the write queue, so two creates of one key cannot both pass. A
+   * key that prefixes a card id, a card identifier or an archive id is in use, because the new
+   * board would mint ids that collide with it (this covers the Linear team keys the store knows).
+   */
   createBoard(input: NewBoard): Promise<CreateBoardResult> {
     let result!: CreateBoardResult;
     return this.enqueue(() => {
@@ -4244,7 +5030,15 @@ class BoardStore extends EventEmitter {
     return null;
   }
 
-  /** Change the name, folders or Linear team keys of a board. See docs/adr/board-metadata.md. */
+  /**
+   * Change the name, folders or Linear team keys of a board; the key never changes.
+   *
+   * @remarks Only those four fields are copied, and only when set, so a patch can never change the
+   * key, the archive flag or the policy, nor store a null that would fail every later save. The
+   * default board keeps its sessions folder in `Config` and its repositories in the
+   * global workspace folders (D-1 amendment), so a patch of those two fields on `LOCAL` is dropped
+   * here and the caller writes them where they live.
+   */
   updateBoard(key: BoardKey, patch: BoardPatch): Promise<Board | undefined> {
     let updated: Board | undefined;
     return this.enqueue(() => {
@@ -4265,6 +5059,7 @@ class BoardStore extends EventEmitter {
     }).then(() => updated);
   }
 
+  /** Replace the policy of one board; resolves undefined for an unknown board. */
   setBoardPolicy(
     key: BoardKey,
     policy: BoardPolicy,
@@ -4280,6 +5075,7 @@ class BoardStore extends EventEmitter {
     }).then(() => updated);
   }
 
+  /** Store the blocker ids of a card; an empty list removes the field and an unknown card is a no-op. */
   setBlockedBy(id: string, ids: string[]): Promise<void> {
     return this.enqueue(() => {
       const card = this.cards.get(id);
@@ -4290,6 +5086,7 @@ class BoardStore extends EventEmitter {
     });
   }
 
+  /** Store the budget warning mark of a card; null removes the field and an unknown card is a no-op. */
   setBudgetWarning(id: string, warning: BudgetWarning | null): Promise<void> {
     return this.enqueue(() => {
       const card = this.cards.get(id);
@@ -4300,6 +5097,7 @@ class BoardStore extends EventEmitter {
     });
   }
 
+  /** Store the launch values of a card; an unknown card is a no-op. */
   setCardLaunch(
     id: string,
     launch: NonNullable<Card["launch"]>,
@@ -4315,7 +5113,7 @@ class BoardStore extends EventEmitter {
    * Remove every card with `source === "orchestrator"` on every board and return the removed cards.
    *
    * @remarks The returned cards keep their session records, so the boot step can kill their tmux
-   * sessions.
+   * sessions. Older builds minted these cards for orchestrator sessions.
    */
   removeOrchestratorCards(): Promise<Card[]> {
     const removed: Card[] = [];
@@ -4332,6 +5130,7 @@ class BoardStore extends EventEmitter {
     }).then(() => removed);
   }
 
+  /** Change the title or description of a local card; false for an unknown or non-local card. */
   updateLocalCardText(
     id: string,
     patch: { title?: string; description?: string },
@@ -4348,6 +5147,7 @@ class BoardStore extends EventEmitter {
     }).then(() => updated);
   }
 
+  /** Append a comment entry to a local card; false for an unknown or non-local card. */
   addLocalComment(id: string, comment: LinearComment): Promise<boolean> {
     let added = false;
     return this.enqueue(() => {
@@ -4359,6 +5159,7 @@ class BoardStore extends EventEmitter {
     }).then(() => added);
   }
 
+  /** Archive or restore a board; the default board cannot be archived. */
   setBoardArchived(
     key: BoardKey,
     archived: boolean,
@@ -4378,7 +5179,13 @@ class BoardStore extends EventEmitter {
     }).then(() => result);
   }
 
-  /** Move a card to another board. See docs/adr/board-metadata.md. */
+  /**
+   * Move a card to another board with a new identifier of that board.
+   *
+   * @remarks The checks run inside the write queue, so a start or an archive cannot slip in between
+   * the check and the write. The card's history rows follow it in the same transaction, so a later
+   * delete of the source board keeps them.
+   */
   moveCardToBoard(id: string, target: BoardKey): Promise<MoveCardBoardResult> {
     let result!: MoveCardBoardResult;
     return this.enqueue(() => {
@@ -4440,7 +5247,14 @@ class BoardStore extends EventEmitter {
     return null;
   }
 
-  /** Delete an archived board with its cards and their history. See docs/adr/board-metadata.md. */
+  /**
+   * Delete an archived board with its cards and their history.
+   *
+   * @remarks One transaction drops the board row, its cards and its `events`, `orchestration_events`
+   * and `archive` rows. `cardIds` is the card set the caller previewed; a different set refuses with
+   * `board-changed`, so a card that arrived after the preview is never deleted unseen. The identifier
+   * counters stay, so a board made again with this key mints no old id.
+   */
   deleteBoard(
     key: BoardKey,
     cardIds?: readonly string[],
@@ -4490,7 +5304,24 @@ class BoardStore extends EventEmitter {
     }).then(() => result);
   }
 
-  /** Mint a new `source: "local"` card. See docs/adr/inbox-promotion.md. */
+  /**
+   * Mint a new `source: "local"` card (Phase 61, TICKET-02/04): a first-class ordinary `Card` with
+   * no upstream issue, landing straight in To Do. The identifier is minted AT ACCEPT TIME —
+   * `"LOCAL-" + counter` — INSIDE this enqueue mutator, so the store's single-writer queue is the
+   * only concurrency guard sequential creates need (no separate mutex, mirroring every other
+   * id-minting decision in this codebase); `localTicketCounter` persists in the same meta-row
+   * transaction as the card write, so the counter survives a restart. `id`/`issueId`/`identifier`
+   * are ALL set to the minted string — there is no second, different upstream id to track for a
+   * locally-authored ticket, extending the codebase's own documented Phase-1 precedent that `id`
+   * can equal `issueId`. `priority: 0` ("none" — no Linear priority concept applies) and
+   * `promotedAt: now` are both stamped so the new ticket sorts to the TOP of To Do via
+   * compareTodoOrder's promoted tier, exactly like a freshly-promoted Inbox card (the user just
+   * made this and expects to see it immediately). Deliberately does NOT set `url`/`project`/any
+   * session field — those stay genuinely absent for a card with no Linear origin.
+   * @remarks Uses the {@link setTtydPortIfSession} closure-capture technique to return a value out
+   * of the enqueue-wrapped mutation (every other mutator here returns `Promise<void>`), since the
+   * route layer needs the minted `Card` — including its real identifier — to respond to the client.
+   */
   createLocalCard(
     board: BoardKey,
     title: string,
@@ -4528,7 +5359,23 @@ class BoardStore extends EventEmitter {
     });
   }
 
-  /** Mint a new `source: "group"` card. See docs/adr/group-restore.md. */
+  /**
+   * Mint a new `source: "group"` card (Phase 63, GROUP-01/04): mirrors {@link createLocalCard}'s
+   * mint pattern exactly (own `groupTicketCounter`, `id === issueId === identifier`) but ALSO
+   * links membership two-sided in the SAME enqueue closure — every member gets
+   * `groupId = created.id`. Members' `column` is left untouched at creation, so no
+   * `mirrorMemberColumn` fan-out runs here; the group card itself lands in To Do and the
+   * subsequent start saga's `completeStart` performs the first real fan-out. Emits exactly ONE
+   * `group_created` event (Pitfall 4 — no per-member event).
+   * @remarks In-queue re-check (the `adoptLinearIdentity` precedent): the route's eligibility
+   * validation runs OUTSIDE the single-writer queue, so already-queued mutations (a poll's
+   * `applyIssues` removing a member, a competing group mint claiming one) can invalidate a member
+   * between validation and this closure executing. Every member is therefore re-checked here at
+   * mutation time — must exist, sit in To Do, be ungrouped, and not itself be a group — and ANY
+   * failure refuses the whole mint (no card created, no partial links, no counter burn) via the
+   * `ok: false` result the route maps to its 409 `ineligibleIds` response, preserving the
+   * ratified ALL-OR-NOTHING posture and the two-sided `memberIds`/`groupId` invariant.
+   */
   createGroupCard(
     board: BoardKey,
     title: string,
@@ -4594,7 +5441,34 @@ class BoardStore extends EventEmitter {
     });
   }
 
-  /** Atomically adopt a real Linear identity. See docs/adr/card-sync.md. */
+  /**
+   * Atomically adopt a real Linear identity onto a `source:"local"` card (PUSH-01/02): ONE enqueue
+   * that flips `source: "linear"`, swaps identifier/url/issueId/title/description to the created
+   * (or found) issue's canonical values, clears `syncError`/`syncing`, and emits `sync_out` in the
+   * SAME transaction. `Card.id` NEVER changes here — only the poller-relevant identity fields move —
+   * which is exactly what lets the next Linear poll refresh the card in place via the issueId-keyed
+   * reconcile map instead of creating a duplicate. Marker screening of the adopted title/description
+   * happens at the ROUTE layer, not here — the boundaries DAG forbids store -> services, so the
+   * store cannot import `hasDispatchMarker`.
+   * @remarks In-queue re-check (the `applyMarker` precedent): re-reads the live Map and no-ops
+   * (returns `[]`, no event) unless the card exists AND is still `source: "local"` — a raced/repeated
+   * call after adoption already landed is therefore idempotent, the retry-safety belt for PUSH-03.
+   * @remarks Poller-race dedup (62-03 live-smoke finding): a poll cycle can complete WHILE this
+   * card's sync is still in flight — the issue already exists on Linear (assigned, unstarted) but
+   * this card hasn't adopted yet, so `applyIssues`'s linear-scoped `current` map (keyed by issueId)
+   * doesn't know about it and upserts a brand-new card keyed by the raw issueId. Any OTHER card
+   * already holding `adopted.issueId` at adoption time is exactly that race's leftover — removed
+   * here (its hook token released through the clearHookToken chokepoint) so the sync-triggered card
+   * (stable `Card.id`) stays the sole owner of the issueId, meeting PUSH-02's zero-duplicate
+   * guarantee even when this race window is hit. The delete carries `reconcile()`'s removal guards:
+   * a duplicate that is itself an adopted card (another synced card, not a race leftover), past
+   * To Do/Inbox, is linked into a group (`groupId != null`: deleting it
+   * would leave the group's `memberIds` referencing a nonexistent card, the two-sided-invariant
+   * hazard), or is starting/carries session state (isStartingCard) is NEVER deleted — deleting an
+   * active one would orphan a live tmux/ttyd session (the `inFlightStarts` hazard). In that case
+   * adoption itself is REFUSED — the card stays local with a manual-resolution `syncError` —
+   * rather than leaving two cards contending over one issueId.
+   */
   adoptLinearIdentity(
     id: string,
     adopted: {
@@ -4648,6 +5522,7 @@ class BoardStore extends EventEmitter {
     });
   }
 
+  /** Set or clear the card's Linear write failure copy; a no-op for an unknown id. */
   setLinearError(id: string, copy: string | null): Promise<void> {
     return this.enqueue(() => {
       const card = this.cards.get(id);
@@ -4657,9 +5532,9 @@ class BoardStore extends EventEmitter {
   }
 
   /**
-   * Record one Linear state push (the pushed state and its hold on success, the notice on failure).
+   * Record one Linear state push: the pushed state and its hold on success, the notice on failure.
    *
-   * @remarks One enqueue writes the card fields and the `linear_state_pushed` event together. A
+   * @remarks One enqueue writes the card fields and the `linear_state_pushed` event together; a
    * failure leaves the column, `linearState` and `pendingState` untouched.
    */
   recordLinearPush(
@@ -4695,11 +5570,11 @@ class BoardStore extends EventEmitter {
   }
 
   /**
-   * Record a retry-safe Sync-to-Linear failure.
-   *
-   * @remarks Set the fixed/service-derived `syncError` copy AND clear the in-flight `syncing`
-   * flag together, so the SSE broadcast never carries a torn frame with the error set but the
-   * button still showing "syncing…". `message` must never be raw stdout.
+   * Record a retry-safe Sync-to-Linear failure (PUSH-03) in ONE atomic mutation (`setStartError`
+   * precedent): set the fixed/service-derived `syncError` copy AND clear the in-flight `syncing`
+   * flag together, so the SSE broadcast never carries a torn frame with the error set but the button
+   * still showing "syncing…". `message` must never be raw stdout (SECURITY, mirrors `startError`).
+   * No-op if the id is unknown.
    */
   recordSyncError(id: string, message: string): Promise<void> {
     return this.enqueue(() => {
@@ -4712,7 +5587,13 @@ class BoardStore extends EventEmitter {
     });
   }
 
-  /** Apply one source poll's items. See docs/adr/item-state.md. */
+  /**
+   * Apply one source poll's items under the single-writer queue.
+   *
+   * @remarks The pure rule lives in {@link applyItemUpserts}; this method stages the changed rows
+   * for the same transaction as the cards and returns the counts. It drops an incoming id that
+   * {@link resolveItem} marked at or after `fetchStartedAt`.
+   */
   upsertItems(
     source: string,
     incoming: readonly Item[],
@@ -4758,7 +5639,12 @@ class BoardStore extends EventEmitter {
     return this.items.get(id);
   }
 
-  /** Set an item to unread, read or done. See docs/adr/item-state.md. */
+  /**
+   * Set an item to unread, read or done; snoozed goes through {@link snoozeItem}.
+   *
+   * @remarks A promoted item stays done: reopening it would show an actionable row that already
+   * has a card.
+   */
   setItemState(
     id: string,
     state: SettableItemState,
@@ -4779,7 +5665,14 @@ class BoardStore extends EventEmitter {
     }).then(() => outcome);
   }
 
-  /** Record a merged or closed pull request. See docs/adr/item-state.md. */
+  /**
+   * Record a merged or closed pull request as `meta.prState`, mark an open item done, and set the
+   * state on each card PR entry for it.
+   *
+   * @remarks The server calls it when it learns the state before the poller does. The resolve time
+   * lets {@link upsertItems} drop a search result fetched before it, so a lagging index cannot
+   * revive the row; a later fetch that still lists a closed item brings it back.
+   */
   resolveItem(id: string, state: "merged" | "closed"): Promise<boolean> {
     const known = this.items.get(id);
     if (
@@ -4810,7 +5703,12 @@ class BoardStore extends EventEmitter {
     }).then(() => changed);
   }
 
-  /** Set the state of every open card or session PR entry for the pull request. See docs/adr/item-state.md. */
+  /**
+   * Set the state of every open card or session PR entry for the pull request of a row key.
+   *
+   * @remarks With `dryRun` it only answers whether an entry would change, so a repeated detail read
+   * of a merged pull request does not save and broadcast the board each time.
+   */
   private closeCardPrs(
     key: string,
     state: "merged" | "closed",
@@ -4842,7 +5740,12 @@ class BoardStore extends EventEmitter {
     return changed;
   }
 
-  /** Snooze an item. See docs/adr/item-state.md. */
+  /**
+   * Snooze an item until an ISO time the route has already validated as being in the future.
+   *
+   * @remarks A promoted item is refused for the same reason {@link setItemState} refuses to reopen
+   * it: the snooze would wake it back into the list beside its own card.
+   */
   snoozeItem(
     id: string,
     untilIso: string,
@@ -4867,7 +5770,13 @@ class BoardStore extends EventEmitter {
     }).then(() => outcome);
   }
 
-  /** Turn an item into a local Inbox card, once. See docs/adr/item-state.md. */
+  /**
+   * Turn an item into a local Inbox card, once.
+   *
+   * @remarks The card mint, the item's done state and its cardId land in one mutation. A second
+   * promote returns the existing card through item.cardId and creates nothing; when that card no
+   * longer exists (for example removed by a later sync) the item is promoted again into a new card.
+   */
   promoteItem(
     board: BoardKey,
     id: string,
@@ -4918,7 +5827,34 @@ class BoardStore extends EventEmitter {
     return [...this.items.values()];
   }
 
-  /** Apply a Linear poll result. See docs/adr/card-sync.md. */
+  /**
+   * Apply a Linear poll result (the poller calls this). The column-sensitive reconcile
+   * decisions are computed INSIDE the mutator, against the live Map, so they can never
+   * be based on a stale snapshot taken while another mutation (e.g. a user moveCard)
+   * was still queued — that read-modify-write race could revert a user move or delete
+   * a card that had already left To Do. reconcile() itself stays pure (mapping.ts);
+   * only its invocation moves behind the queue. Upserts arrive in Linear-return order
+   * and are NOT sorted here — ordering is this store's read-path job (snapshot()).
+   *
+   * `partial` marks a truncated pull (pagination cap hit): the issue list is incomplete,
+   * so absence proves nothing, upserts still apply, but removals and gone-flags are
+   * SKIPPED for the cycle and a warning is recorded on the sync status instead. An
+   * `append` source's fetch is a point-in-time slice, so its absences prove nothing
+   * either: removals and gone-flags apply only to a complete pull of a `snapshot` source.
+   *
+   * `tracked` is the by-id refresh of cards past To Do that the main pull did not return; a card
+   * past To Do is flagged gone only when its id was requested there and did not come back.
+   *
+   * The cards Map stays keyed by raw upstream id, so the per-source reconcile filter
+   * alone cannot stop a cross-source id collision: an upsert whose id already belongs
+   * to a DIFFERENT source's card is skipped with a warning rather than clobbering that
+   * card (which could carry a live session's tmux/workspace state). An upsert whose identifier is
+   * the id of another source's card is skipped the same way, because both would share one tmux name.
+   *
+   * @remarks A new Linear card goes to the board that lists its team key (R-15). A pull covers every
+   * team, so `current` spans all boards of the syncing source and a vanished card is removed on its
+   * own board; a card of another source is never in `current`, so no removal reaches it.
+   */
   applyIssues(
     issues: SourceIssue[],
     syncedAt: string,
@@ -5009,4 +5945,5 @@ class BoardStore extends EventEmitter {
   }
 }
 
+/** The single shared store instance every producer/consumer imports. */
 export const store = new BoardStore();

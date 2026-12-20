@@ -85,7 +85,9 @@ const PERMISSION_VIEW: Record<
 /**
  * What the Calendar access block shows for a status.
  *
- * @remarks Check access also shows for `denied` because it re-reads the permission after a change in System Settings.
+ * @remarks
+ * Check access also shows for `denied` because it re-reads the permission after a change in System
+ * Settings. The details appear only while the connection is on.
  */
 export function calendarAccessView(
   status: CalendarStatus,

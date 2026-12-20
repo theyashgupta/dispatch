@@ -394,6 +394,7 @@ for (const key of ["core.fsmonitor", "core.hooksPath", "diff.external"]) {
   });
 }
 
+/** Record what Git receives without a test seam in the launch path. */
 function recordGit(t: TestContext, root: string) {
   const log = path.join(root, "calls");
   const refs = path.join(root, "refs");

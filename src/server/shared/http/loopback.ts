@@ -1,10 +1,6 @@
 import type { IncomingMessage } from "node:http";
 
-/**
- * A hostname is local iff it is loopback.
- *
- * @remarks Defends against DNS-rebinding to an external name.
- */
+/** A hostname is local iff it is loopback (defends against DNS-rebinding to an external name). */
 function hostnameIsLocal(hostname: string): boolean {
   const h = hostname.replace(/^\[|\]$/g, "");
   return h === "localhost" || h === "127.0.0.1" || h === "::1";

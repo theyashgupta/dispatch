@@ -5,6 +5,7 @@ export type { ProviderResult };
 
 type ProviderResponse<T> = ApiResult<T> | null;
 
+/** Request a provider route, turning a network failure into a null result. */
 export async function providerFetch<T>(
   url: string,
   init?: RequestInit,
@@ -16,6 +17,7 @@ export async function providerFetch<T>(
   }
 }
 
+/** Turn a failed or missing provider response into the typed failure result. */
 export function providerFailure(result: ProviderResponse<unknown>): {
   ok: false;
   error: string;

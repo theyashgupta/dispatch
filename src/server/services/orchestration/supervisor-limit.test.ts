@@ -107,6 +107,7 @@ function fakeDeps(usageReset: number | null = null, opts: FakeOpts = {}) {
 
 type Started = Awaited<ReturnType<typeof startSupervised>>;
 
+/** S-17: no Enter in the key log ever had a credits row under the cursor. */
 async function assertNoCreditsEnter(s: Started): Promise<void> {
   await new Promise((resolve) => setTimeout(resolve, 500));
   for (const key of s.keys()) {

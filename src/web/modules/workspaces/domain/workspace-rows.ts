@@ -28,7 +28,9 @@ function nullsLast(
 const ascending = (x: number, y: number) => x - y;
 const descending = (x: number, y: number) => y - x;
 
-/** Order worktree rows by due date (soonest), size (largest) or age (oldest commit), nulls last. */
+/**
+ * Order worktree rows by due date (soonest), size (largest) or age (oldest commit), nulls last.
+ */
 export function sortWorktreeRows(
   rows: readonly WorktreeRow[],
   key: WorktreeSortKey,
@@ -52,7 +54,12 @@ export interface WorktreeActions {
   cleanup: boolean;
 }
 
-/** The open-editor route opens the card's active workspace, so offering it on a sibling session would open a different folder than the row shows. */
+/**
+ * Decide a worktree row's actions: the editor on the active session, cleanup on a Done card.
+ *
+ * @remarks The open-editor route opens the card's active workspace, so offering it on a sibling
+ * session would open a different folder than the row shows.
+ */
 export function worktreeActions(
   row: WorktreeRow,
   editors: { code: boolean; cursor: boolean } | undefined,

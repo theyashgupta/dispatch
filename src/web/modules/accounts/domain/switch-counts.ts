@@ -8,7 +8,9 @@ export const DEFAULT_APPLY_CHOICE: ApplyChoice = "all";
 /**
  * Count the sessions each apply choice changes when the active account becomes `targetId`.
  *
- * @remarks A session already on the target never counts. `idle` moves idle and limit sessions now, `all` adds the busy and unknown ones, which the server queues for the end of their turn.
+ * @remarks
+ * A session already on the target never counts. `idle` moves idle and limit sessions now, `all`
+ * adds the busy and unknown ones, which the server queues for the end of their turn.
  */
 export function switchCounts(
   sessions: readonly SwitchableSession[],
@@ -22,6 +24,9 @@ export function switchCounts(
   };
 }
 
+/**
+ * Build the notice that reports how many running sessions a switch moved, queued and skipped.
+ */
 export function resultNotice(
   moved: number,
   queued: number,

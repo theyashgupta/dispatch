@@ -70,6 +70,7 @@ import {
 const ACCOUNT_STEP = "resolving Claude account";
 const MEMORY_STEP = "checking memory";
 
+/** Whether a path names an existing folder; any stat error reads as missing. */
 export function isFolder(dir: string): Promise<boolean> {
   return fsp.stat(dir).then(
     (s) => s.isDirectory(),
@@ -119,6 +120,7 @@ async function forgetLostTurn(cardId: string, session: Session): Promise<void> {
     await store.setSessionStateIfSession(cardId, session.id, "idle");
 }
 
+/** Relaunch a lost session in the background; the resume saga waits for memory when it is low. */
 export function beginResume(card: Card): void {
   void resumeSession(card.id);
 }
@@ -145,9 +147,9 @@ function assertParkedLaunch(
 /**
  * Reconnect a card's terminal, relaunching the session when its tmux pane is gone.
  *
- * @remarks `ensureTerminal` can only respawn ttyd. When the pane itself has vanished, the session
- * is marked lost and the resume saga relaunches Claude in the same worktree, so one Reconnect
- * click recovers instead of dead-ending.
+ * @remarks `ensureTerminal` can only respawn ttyd. When the pane itself has vanished (tmux server
+ * killed, reboot) the session is marked lost and the resume saga relaunches `claude --resume` in
+ * the same worktree, so one Reconnect click recovers instead of dead-ending.
  */
 export async function reconnectTerminal(cardId: string): Promise<void> {
   const card = store.getCard(cardId);
@@ -221,7 +223,7 @@ export async function reconnectTerminal(cardId: string): Promise<void> {
  * @remarks For other sessions the resume id comes from the folder choice in `resume-target.ts`, which compares the
  * conversation files in the project folder with the stored nodes. A refused id is stamped missing
  * with `store.markClaudeSessionMissing`, and its file is left out of the next choice.
- * @remarks Resume targets the ACTIVE session record, whatever its ordinal: the tmux
+ * @remarks (LOCAL-2) Resume targets the ACTIVE session record, whatever its ordinal: the tmux
  * name derives from that record's own `branch` (fallback: the workspacePath basename, identical
  * for every generation of card), NEVER from `card.identifier`, which is only session 1's name and
  * would cross-wire a sub-session's resume onto the primary's tmux. The failure-path kill targets

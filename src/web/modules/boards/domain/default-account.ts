@@ -26,13 +26,19 @@ export interface DefaultAccountView {
 
 const LASTING_REASONS = new Set([SIGNED_OUT_REASON, FOLDER_MISSING_REASON]);
 
+/** True when the field shows: the account list is loaded and has two accounts or more. */
 function showsField(
   accounts: readonly ClaudeAccountSummary[] | undefined,
 ): accounts is readonly ClaudeAccountSummary[] {
   return accounts !== undefined && accounts.length > 1;
 }
 
-/** Give the listed account id that a stored id points to. See docs/adr/board-policy-values.md. */
+/**
+ * Give the listed account id that a stored id points to, or null when the list does not have it.
+ *
+ * @remarks
+ * After the Default login moves to a managed account, the list has no `default` entry, but the server still resolves a stored `default` to the managed default account.
+ */
 function listedId(
   id: string,
   accounts: readonly ClaudeAccountSummary[],
@@ -43,7 +49,12 @@ function listedId(
     : null;
 }
 
-/** Clear a default account that the loaded list no longer has. See docs/adr/board-policy-values.md. */
+/**
+ * Clear a default account that the loaded list no longer has, so the field shows the active account.
+ *
+ * @remarks
+ * Only the form values change, the saved values keep the stored id, so the form counts as changed and Save clears the pointer. While the field is hidden nothing changes, so a save never touches a default the user cannot see.
+ */
 export function knownDefaultAccount(
   values: PolicyFormValues,
   accounts: readonly ClaudeAccountSummary[] | undefined,
@@ -55,7 +66,12 @@ export function knownDefaultAccount(
     : { ...values, defaultAccountId: null };
 }
 
-/** Build what the default account field shows. See docs/adr/board-policy-values.md. */
+/**
+ * Build what the default account field shows, or null when the field is hidden.
+ *
+ * @remarks
+ * A limit does not disable an account here: the default is a long-term setting, and the start dialog handles the limit at each start. Only a signed-out account or a missing folder disables one.
+ */
 export function defaultAccountView(input: {
   accounts: readonly ClaudeAccountSummary[] | undefined;
   stored: string | null;
@@ -96,6 +112,7 @@ export function defaultAccountView(input: {
   };
 }
 
+/** Map a picked option to the stored default account, null for the active account. */
 export function defaultAccountFromPick(id: string): string | null {
   return id === ACTIVE_ACCOUNT_OPTION ? null : id;
 }

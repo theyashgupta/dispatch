@@ -1,5 +1,11 @@
 import { http, httpError } from "@/lib/http";
 
+/**
+ * Read the archive retention window: GET /api/config/archive-retention.
+ *
+ * @remarks
+ * Throws on any non-2xx.
+ */
 export async function getArchiveRetention(): Promise<{
   archiveRetentionDays: number;
 }> {
@@ -12,6 +18,7 @@ export async function getArchiveRetention(): Promise<{
   return result.data;
 }
 
+/** Persist the archive retention window: PUT /api/config/archive-retention, `saveCleanupDelay`'s shape. */
 export async function saveArchiveRetention(
   days: number,
 ): Promise<{ ok: true } | { ok: false; error: string }> {

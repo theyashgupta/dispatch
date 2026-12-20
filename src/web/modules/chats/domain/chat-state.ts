@@ -11,10 +11,12 @@ export const CHAT_EMPTY = {
   description: "Send a message to start the chat.",
 };
 
+/** The stream session id of a chat. */
 export function chatSessionId(id: string): string {
   return `chat:${id}`;
 }
 
+/** The sidebar mark of a chat state: working, needs you, or none. */
 export function chatMark(state: SupervisorState): ChatMark | null {
   if (state === "working") return "working";
   if (state === "permission_prompt" || state === "needs_input") {
@@ -26,7 +28,8 @@ export function chatMark(state: SupervisorState): ChatMark | null {
 /**
  * The card shape the shared chat helpers read for one chat.
  *
- * @remarks The server starts or resumes its process on the next send, so the composer stays open after an idle stop.
+ * @remarks A chat is never lost: the server starts or resumes its process on the next send, so the
+ * composer stays open after an idle stop.
  */
 export function chatCard(
   chat: Pick<ChatDetail, "id" | "state" | "turnLost">,
@@ -57,7 +60,14 @@ export function chatCard(
   };
 }
 
-/** The pending send of the first message of a new chat. See docs/adr/chat-first-send.md. */
+/**
+ * The pending send of the first message of a new chat, or null once the transcript can hold it.
+ *
+ * @remarks Any user event in a new chat is the first message, so the row hides on the first one even
+ * when its text differs, for example with attachments. With older pages the first message is out of
+ * view, so the row must not come back at the bottom. A process that ended with a notice never
+ * answers, so the row goes and the notice tells why.
+ */
 export function firstSendPending(
   firstText: string | null,
   events: readonly ChatEvent[],
@@ -72,7 +82,11 @@ export function firstSendPending(
     : { text: firstText, after: 0 };
 }
 
-/** The label of the stream notice of a chat, or undefined for the shared default. See docs/adr/chat-first-send.md. */
+/**
+ * The label of the stream notice of a chat, or undefined for the shared default.
+ *
+ * @remarks A first send that did not start was never sent, so "Interrupted" would be wrong for it.
+ */
 export function chatNoticeLabel(
   status: Pick<StreamStatus, "firstSendFailed"> | undefined,
 ): string | undefined {
@@ -82,7 +96,8 @@ export function chatNoticeLabel(
 /**
  * The text of a refused chat send.
  *
- * @remarks The server message comes first, because the cap and memory refusals carry their own text.
+ * @remarks The server message comes first, because the cap and memory refusals carry their own
+ * text. A reason with an unknown error code is shown as it is.
  */
 export function chatSendFailureCopy(failure: {
   status: number;

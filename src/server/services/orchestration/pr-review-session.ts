@@ -200,7 +200,13 @@ const CREDENTIAL_VARS = [
   "SSH_AUTH_SOCK",
 ];
 
-/** The output token limit of one review response. See docs/adr/review-budget.md. */
+/**
+ * The output token limit of one review response: what the CLI budget buys, from 8192 to 32000.
+ *
+ * @remarks The CLI checks its USD budget only between responses, so this limit is what bounds
+ * one response. The chat can switch the model of a live child with `set_model`, so the size uses
+ * the dearest rate and not the launch model.
+ */
 function reviewMaxOutputTokens(budgetUsd: number): number {
   const tokens = Math.floor(budgetUsd / outputUsdPerToken("fable"));
   return Math.min(32_000, Math.max(8192, tokens));
@@ -208,7 +214,14 @@ function reviewMaxOutputTokens(budgetUsd: number): number {
 
 export const ACCOUNT_DEFAULT_MODEL = "default";
 
-/** Build the claude launch of a review session with no GitHub credential. See docs/adr/review-isolation.md. */
+/**
+ * Build the claude launch of a review session with no GitHub credential.
+ *
+ * @remarks The `env -u` prefix drops a token that the tmux server environment carries from the
+ * shell that started Dispatch. The empty `credential.helper` resets the keychain helper of the git
+ * config, the empty `GH_CONFIG_DIR` holds no gh login, and `GIT_CONFIG_GLOBAL` skips the home git
+ * config, which the sandbox hides and git treats as a fatal read error.
+ */
 export function reviewLaunch(input: {
   claudePath: string;
   claudeArgs: string[];
@@ -273,7 +286,15 @@ export function reviewLaunch(input: {
   };
 }
 
-/** Build the stream launch of a review. See docs/adr/review-isolation.md. */
+/**
+ * Build the stream launch of a review: {@link reviewLaunch} with the stream flags, inside the
+ * macOS sandbox of {@link sandboxReviewLaunch}, with the whole child env.
+ *
+ * @remarks The worktree is pre-trusted in the private config dir because the trust dialog would
+ * block the launch. That is safe only because {@link reviewLaunch} loads user settings alone and no
+ * MCP server, so the hooks of a PR's `.claude/settings.json` and the servers of its `.mcp.json`
+ * never run.
+ */
 async function launchReviewClaude(input: {
   reviewId: string;
   cwd: string;
@@ -363,6 +384,7 @@ async function prepareWorktree(
   return headSha(worktreePath);
 }
 
+/** Fetch the new pull request head and move the review worktree onto it. */
 async function updateWorktree(
   worktreePath: string,
   number: number,
@@ -387,6 +409,7 @@ async function addContextWorktree(
   await worktreeAddDetached(repoPath, worktreePath, ref);
 }
 
+/** Remove the context worktrees of a review and their folder; each step tolerates a removed target. */
 async function removeContextWorktrees(
   session: Pick<PrReviewSession, "extraWorktrees">,
 ): Promise<void> {
@@ -399,6 +422,7 @@ async function removeContextWorktrees(
   }
 }
 
+/** Remove the review worktree, its branch and its context worktrees; each step tolerates a removed target. */
 async function removeWorktree(
   session: Pick<
     PrReviewSession,
@@ -538,6 +562,7 @@ async function resolveBase(
   return { base, baseRef, gitRef, warnings };
 }
 
+/** The merge base of the base ref and the checked out head of a worktree, with a warning when git finds none. */
 async function reviewMergeBase(
   worktreePath: string,
   base: BaseRef,
@@ -580,12 +605,14 @@ function remember(session: PrReviewSession): PrReviewSession {
   return session;
 }
 
+/** Read a review session or throw the typed 404. */
 export async function getReview(id: string): Promise<PrReviewSession> {
   const session = await readReviewSession(id);
   if (!session) throw new NotFoundError("not-found");
   return remember(session);
 }
 
+/** Every review session. */
 export async function listReviews(): Promise<PrReviewSession[]> {
   return (await readReviewSessions()).map(remember);
 }
@@ -593,8 +620,8 @@ export async function listReviews(): Promise<PrReviewSession[]> {
 /**
  * Change the session record under the session lock and answer the session.
  *
- * @remarks A field that the session projection invariant fences is written only through a new
- * object.
+ * @remarks `change` edits the record in place or answers a new one; a field that the session
+ * projection invariant fences is written only through a new object.
  */
 function updateSession(
   id: string,
@@ -608,6 +635,7 @@ function updateSession(
   });
 }
 
+/** Change one run under the session lock and answer the session. */
 function updateRun(
   id: string,
   runId: string,
@@ -661,6 +689,7 @@ export function holdReviewLocks<T>(
   );
 }
 
+/** Run `fn` unless the same action already runs for this key, which answers 409 `code`. */
 async function once<T>(
   key: string,
   code: string,
@@ -677,6 +706,7 @@ async function once<T>(
   }
 }
 
+/** The session cost the claude status line shows now, or null when the pane has none. */
 async function paneCost(tmuxSession: string): Promise<number | null> {
   const pane = await prReviewTools.capturePane(tmuxSession).catch(() => "");
   if (permissionDialog(pane)) return null;
@@ -685,6 +715,7 @@ async function paneCost(tmuxSession: string): Promise<number | null> {
   );
 }
 
+/** The stream session id and transcript key of a review. */
 function reviewKey(id: string): string {
   return `review:${id}`;
 }
@@ -698,11 +729,13 @@ interface LiveTurn {
 
 const liveTurns = new Map<string, LiveTurn>();
 
+/** Forget the provisional cost and the cap stop timer of a review. */
 function clearLiveTurn(id: string): void {
   clearTimeout(liveTurns.get(id)?.capStop);
   liveTurns.delete(id);
 }
 
+/** A review session with the provisional cost of its last run's running turn, 0 when none runs. */
 export function withTurnCost(session: PrReviewSession): PrReviewSession {
   const turn = liveTurns.get(session.id);
   const live =
@@ -714,7 +747,13 @@ export function withTurnCost(session: PrReviewSession): PrReviewSession {
   };
 }
 
-/** Price one usage frame of the running turn. See docs/adr/review-budget.md. */
+/**
+ * Price one usage frame of the running turn, and interrupt the turn once the run reaches its cap.
+ *
+ * @remarks The provisional cost stays in memory and belongs to one run, so the result line is the
+ * only writer of the record and the boot recount of a lost turn reads the transcript as before.
+ * `committing` holds a result cost that the run in `known` does not hold yet.
+ */
 function onReviewUsage(
   id: string,
   frame: Parameters<NonNullable<StreamOwnerPort["usage"]>>[2],
@@ -744,7 +783,13 @@ function onReviewUsage(
   void prReviewTools.interruptStream(id, reviewKey(id));
 }
 
-/** Count the provisional cost and cap the run when no result follows the cap interrupt. See docs/adr/review-budget.md. */
+/**
+ * Count the provisional cost and cap the run when no result follows the cap interrupt.
+ *
+ * @remarks The stop comes first because it drops every later line, so a late result cannot count
+ * the turn a second time. The amount lowers the run's cost base, as the boot recount does, and
+ * `costCountedAt` keeps that recount from adding it again.
+ */
 async function capStopTimedOut(id: string, turn: LiveTurn): Promise<void> {
   if (liveTurns.get(id) !== turn) return;
   liveTurns.delete(id);
@@ -767,12 +812,20 @@ async function capStopTimedOut(id: string, turn: LiveTurn): Promise<void> {
   }
 }
 
+/** Drop the provisional cost of a turn that ended, unless a cap stop still waits for its result. */
 function dropTurnUsage(id: string): void {
   const turn = liveTurns.get(id);
   if (turn && turn.capStop === undefined) turn.usage = newTurnUsage();
 }
 
-/** Add the cost of one turn to the session and set the run cost of the last run. See docs/adr/review-budget.md. */
+/**
+ * Add the cost of one turn to the session and set the run cost of the last run.
+ *
+ * @remarks This is the second cap control: the CLI budget of {@link reviewStreamLaunch} stops a turn
+ * inside it, and this check caps a run whose turn ended at or over the cap without that stop. A turn
+ * that the cap interrupt ended counts its result cost only, because the provisional cost is an
+ * upper-bound estimate; the run is capped all the same.
+ */
 async function addReviewCost(
   id: string,
   delta: number,
@@ -812,7 +865,13 @@ async function addReviewCost(
   }
 }
 
-/** Mark the last run `capped` when it is still open. See docs/adr/review-budget.md. */
+/**
+ * Mark the last run `capped` when it is still open, then stop the child.
+ *
+ * @remarks The child is stopped because its CLI budget is spent, and a later message would still
+ * get one paid response. The next send relaunches with `--resume`, and the launch refuses a run
+ * with no cap left.
+ */
 async function capReview(id: string): Promise<void> {
   clearLiveTurn(id);
   const run = lastRun(known.get(id) ?? (await getReview(id)));
@@ -835,11 +894,10 @@ const ASKING = new Set<SupervisorState>(["needs_input", "permission_prompt"]);
 /**
  * Keep the last run's status in step with the chat turn.
  *
- * @remarks A turn that ends while the findings file is not done, or a question or permission
- * request from Claude, leaves the run `waiting`, so the person can answer in the chat or run the
- * review again. A turn that starts makes a waiting run `running`, but not a capped run, which only
- * Raise cap reopens. A rate limit event keeps the provisional cost, since the turn can still go
- * on.
+ * @remarks A turn that ends while the findings file is not done, or a question or permission request
+ * from Claude, leaves the run `waiting`, so the person can answer in the chat or run the review again.
+ * A turn that starts makes a waiting run `running`, but not a capped run, which only Raise cap
+ * reopens. A rate limit event keeps the provisional cost, since the turn can still go on.
  */
 async function reviewTurnState(
   id: string,
@@ -875,11 +933,11 @@ const LOST_RUN_ERROR =
   "Claude stopped before this run finished. Run the review again.";
 
 /**
- * Fail the last run when its claude child exits in a turn or on an open request.
+ * Fail the last run when its claude child exits in a turn or on an open request, after one last findings read.
  *
  * @remarks A run that waits between turns stays, because a send resumes it. The exit also reports
- * `idle`, which {@link reviewTurnState} may already have made `waiting`, so `midTurn` decides and
- * not the run status.
+ * `idle`, which {@link reviewTurnState} may already have made `waiting`, so `midTurn` decides and not
+ * the run status.
  */
 async function failExitedRun(id: string, midTurn: boolean): Promise<void> {
   if (!midTurn) return;
@@ -897,12 +955,14 @@ async function failExitedRun(id: string, midTurn: boolean): Promise<void> {
 
 const limitedReviews = new Set<string>();
 
+/** True while a turn of the review runs, a question is open or its child is being started. */
 function reviewBusy(id: string): boolean {
   return prReviewTools.streamBusy(reviewKey(id));
 }
 
 /**
- * The account a review runs on now (the launch account of its live child, else the picked account, else the active account).
+ * The account a review runs on now: the launch account of its live child, else the picked account,
+ * else the active account.
  *
  * @remarks The live child comes first because an unpinned review keeps the account it launched on
  * until its child stops, even when the active account changed since.
@@ -914,7 +974,10 @@ function effectiveAccount(session: PrReviewSession): string {
   );
 }
 
-/** A review session as the web reads it: the provisional turn cost, and the effective account in `claudeAccountId` with `accountPinned` true when the person picked one. */
+/**
+ * A review session as the web reads it: the provisional turn cost, and the effective account in
+ * `claudeAccountId` with `accountPinned` true when the person picked one.
+ */
 export function reviewView(session: PrReviewSession): PrReviewSession {
   return {
     ...withTurnCost(session),
@@ -924,10 +987,10 @@ export function reviewView(session: PrReviewSession): PrReviewSession {
 }
 
 /**
- * Pin a review to an account and clear its queued pick.
+ * Pin a review to an account and clear its queued pick; `dropModel` also moves a chat or run model
+ * the account does not offer to the account default and keeps the composer note.
  *
- * @remarks `dropModel` also moves a chat or run model the account does not offer to the account
- * default and keeps the composer note. The default is stored as a chat choice because an empty choice falls back to the run
+ * @remarks The default is stored as a chat choice because an empty choice falls back to the run
  * model, which the account does not offer either.
  */
 async function writeAccount(
@@ -959,6 +1022,7 @@ async function writeAccount(
   });
 }
 
+/** Drop the queued pick of a review whose account can no longer run, so it stays where it is. */
 function dropPending(id: string): Promise<PrReviewSession> {
   return updateSession(id, (s) => ({
     ...s,
@@ -966,7 +1030,10 @@ function dropPending(id: string): Promise<PrReviewSession> {
   }));
 }
 
-/** Apply a queued pick before a launch, so a pick survives a restart, a refused turn end apply and a child that exited on its own. */
+/**
+ * Apply a queued pick before a launch, so a pick survives a restart, a refused turn end apply and a
+ * child that exited on its own.
+ */
 async function applyPendingAtLaunch(
   session: PrReviewSession,
 ): Promise<PrReviewSession> {
@@ -978,12 +1045,14 @@ async function applyPendingAtLaunch(
   return writeAccount(session.id, pending, true);
 }
 
+/** Send the continue prompt to a review that a move took out of its usage limit wait. */
 async function continueAfterLimit(id: string): Promise<void> {
   await prReviewTools.sendStream(id, reviewKey(id), CONTINUE_PROMPT, true);
 }
 
 /**
- * True when a move takes a live child out of its usage limit wait on a run that is still open, so the move ends with the continue prompt.
+ * True when a move takes a live child out of its usage limit wait on a run that is still open, so
+ * the move ends with the continue prompt.
  *
  * @remarks A capped or failed run gets no prompt, since a continue would start a paid turn that the
  * run does not allow.
@@ -998,7 +1067,13 @@ function continuesAfterMove(session: PrReviewSession): boolean {
   );
 }
 
-/** Apply the pick queued during a turn once the turn ended. See docs/adr/chat-account-switch.md. */
+/**
+ * Apply the pick queued during a turn once the turn ended, and stop the idle child.
+ *
+ * @remarks It takes the `run:` lock without a wait: a send, Run again or Recheck that holds it starts
+ * a turn, so the pick waits for that turn end or the next launch. `stopStream` starts right after the
+ * busy check with no await between them, so a send cannot write to the child that stops.
+ */
 async function applyQueuedAccount(id: string): Promise<void> {
   if (
     known.get(id)?.pendingClaudeAccountId === undefined ||
@@ -1025,7 +1100,14 @@ async function applyQueuedAccount(id: string): Promise<void> {
 
 type ReviewMoveOutcome = "moved" | "queued" | "same";
 
-/** Pin a review to the account the person picked in its chat. See docs/adr/chat-account-switch.md. */
+/**
+ * Pin a review to the account the person picked in its chat: now when no turn runs, else at the
+ * turn end.
+ *
+ * @remarks It holds both review locks, so a start, Run again, Recheck or merge never runs during
+ * it. A review whose turn ended on a usage limit moves at once and gets the continue prompt, as a
+ * card stream session does; a limit inside a running turn queues the pick like any turn.
+ */
 export async function moveReviewAccount(
   id: string,
   accountId: string,
@@ -1060,6 +1142,10 @@ export async function moveReviewAccount(
   });
 }
 
+/**
+ * Move one pinned review for a header switch under its locks: now when idle, queued under `all`
+ * when busy, else `busy`.
+ */
 async function switchReview(
   id: string,
   target: string,
@@ -1087,7 +1173,15 @@ async function switchReview(
   return "moved";
 }
 
-/** Apply a header account switch to the pinned reviews. See docs/adr/chat-account-switch.md. */
+/**
+ * Apply a header account switch to the pinned reviews: move the idle ones, and queue the busy ones
+ * under `all`.
+ *
+ * @remarks The switch is a direct command, so it moves a pinned review as it moves a pinned card
+ * session; an unpinned review follows the active account at its next launch. A review whose locks
+ * are held is skipped as `busy` and never waited for. A queued pick to another account is dropped
+ * first, so a stale target never fires later.
+ */
 export async function applyReviewAccountChoice(
   choice: ApplyChoice,
   targetId: string,
@@ -1142,7 +1236,14 @@ export async function applyReviewAccountChoice(
   return result;
 }
 
-/** Build the stream launch of a review on the model of its chat or of its last run. See docs/adr/review-budget.md. */
+/**
+ * Build the stream launch of a review on the model of its chat or of its last run.
+ *
+ * @remarks The CLI budget is what is left of the last run's cap, because the CLI counts the spend of
+ * one process and a process can start in the middle of a run. A capped run gets no process even with
+ * cap left by Dispatch's count, since the CLI's own count stopped it. A picked account that can no
+ * longer run refuses the launch instead of a silent fall back to another account.
+ */
 async function reviewStreamLaunch(
   id: string,
   resumeId?: string,
@@ -1248,7 +1349,13 @@ setTranscriptOwner("review", (key) => {
   };
 });
 
-/** Move a review that runs in tmux to the stream. See docs/adr/review-budget.md. */
+/**
+ * Move a review that runs in tmux to the stream: its tmux session ends and the chat starts a new
+ * conversation.
+ *
+ * @remarks The tmux conversation has no stored claude id, so it cannot resume. The new stream cost
+ * starts at zero, so the last run's cost base becomes minus its cost so far, which keeps its count.
+ */
 async function leaveTmux(session: PrReviewSession): Promise<ReviewRun> {
   await doneStopTools.kill(session.tmuxSession);
   if (session.tmuxSession) prReviewTools.killTtyd(session.tmuxSession);
@@ -1266,6 +1373,9 @@ async function leaveTmux(session: PrReviewSession): Promise<ReviewRun> {
   return run;
 }
 
+/**
+ * Send one message to the review's chat; a review that runs in tmux moves to the stream first.
+ */
 async function sendToReview(
   session: PrReviewSession,
   text: string,
@@ -1286,6 +1396,7 @@ async function sendToReview(
 
 const REVIEW_COMMAND_ROOT = "";
 
+/** A review whose session runs on the stream, or the typed 409 `no-stream-session`. */
 async function streamReview(id: string): Promise<PrReviewSession> {
   const session = await getReview(id);
   if (session.runtime !== "stream") {
@@ -1294,6 +1405,7 @@ async function streamReview(id: string): Promise<PrReviewSession> {
   return session;
 }
 
+/** The stream session id and transcript key of a review whose session runs on the stream. */
 export async function reviewChatKey(id: string): Promise<string> {
   await streamReview(id);
   return reviewKey(id);
@@ -1374,6 +1486,7 @@ export async function reviewModelState(id: string): Promise<SessionModelState> {
   };
 }
 
+/** Apply a model or effort choice to the review chat, or keep it for the next launch. */
 export async function setReviewModel(
   id: string,
   choice: SessionModelChoice,
@@ -1389,6 +1502,7 @@ const watchers = new Map<
   { watcher: FSWatcher; timer?: NodeJS.Timeout }
 >();
 
+/** Close the findings watch of a session and clear its pending read; an id with no watch does nothing. */
 export function stopRunWatch(id: string): void {
   const entry = watchers.get(id);
   if (!entry) return;
@@ -1400,8 +1514,8 @@ export function stopRunWatch(id: string): void {
 /**
  * Read a regular file that is not a link, or answer null.
  *
- * @remarks The sandboxed session can make it a link or a FIFO. The server reads it outside the
- * sandbox, so following a link would hand a home file to the run record.
+ * @remarks The sandboxed session writes the findings file and can make it a link or a FIFO; the
+ * server reads it outside the sandbox, so following a link would hand a home file to the run record.
  */
 async function readOwnFile(file: string): Promise<string | null> {
   const handle = await fsp
@@ -1436,6 +1550,7 @@ const reReviewFileSchema = z.object({
   changedFiles: z.array(z.string()),
 });
 
+/** Parse JSON text, or answer undefined when it is not JSON. */
 function jsonOrUndefined(text: string | null): unknown {
   try {
     return text === null ? undefined : JSON.parse(text);
@@ -1492,10 +1607,10 @@ async function parseRunFile(
 }
 
 /**
- * Read the findings file of a run into its record. An invalid file keeps the last valid list.
+ * Read the findings file of a run into its record; an invalid file keeps the last valid list.
  *
- * @remarks A re-review keeps the verdicts it carried for the threads that were not due, because the
- * session sees and answers only the due threads.
+ * @remarks A re-review keeps the verdicts it carried for the threads that were not due, because
+ * the session sees and answers only the due threads.
  */
 async function readFindings(id: string, runId: string): Promise<void> {
   const text = await readOwnFile(reviewFile(id, runId, "findings.json"));
@@ -1534,6 +1649,7 @@ async function readFindings(id: string, runId: string): Promise<void> {
   });
 }
 
+/** Watch the folder of the session's current run; a new watch replaces the old one. */
 function watchRun(id: string, runId: string): void {
   stopRunWatch(id);
   try {
@@ -1549,6 +1665,7 @@ function watchRun(id: string, runId: string): void {
   }
 }
 
+/** The prompt lines that name the base branch, the merge base and the run warnings. */
 function baseLines(run: ReviewRun, base: string | null): string[] {
   const lines = [
     base === null
@@ -1567,6 +1684,7 @@ function baseLines(run: ReviewRun, base: string | null): string[] {
   return lines;
 }
 
+/** The prompt lines that list the context worktrees of a review, or none. */
 function contextWorktreeLines(session: PrReviewSession): string[] {
   const extras = session.extraWorktrees ?? [];
   if (extras.length === 0) return [];
@@ -1579,6 +1697,7 @@ function contextWorktreeLines(session: PrReviewSession): string[] {
   ];
 }
 
+/** The kickoff block that replaces `{extra}` in the review playbook. */
 function contextBlock(
   session: PrReviewSession,
   run: ReviewRun,
@@ -1612,6 +1731,7 @@ function contextBlock(
   ].join("\n");
 }
 
+/** Write the context file of a run and answer its path. */
 async function writeContext(
   session: PrReviewSession,
   run: ReviewRun,
@@ -1662,7 +1782,7 @@ interface ReReviewScope {
 }
 
 /**
- * The verdict and the user verdict of each thread from the latest finished re-review.
+ * The verdict and the user verdict of each thread from the latest finished re-review that gave it one.
  *
  * @remarks It counts the same runs as `lastChecks`, so a carried verdict always belongs to the last
  * check of its thread.
@@ -1744,7 +1864,7 @@ async function reReviewScope(
 }
 
 /**
- * The run fields of a new re-review (the thread snapshot, and the verdicts of the threads that are not due).
+ * The run fields of a new re-review: the thread snapshot, and the verdicts of the threads that are not due.
  *
  * @remarks A thread that is not due has no new commit and no new comment since its last check, so
  * its last verdict and the verdict of the user still hold.
@@ -1801,7 +1921,7 @@ interface DiffPlan {
 }
 
 /**
- * The diff base and the commit range of each due thread.
+ * The diff base and the commit range of each due thread, the base for new problems and its changed files.
  *
  * @remarks A diff base that is not in the history of the head falls back to the merge base of the
  * pull request with a warning. Each sha is checked once, because many threads share a diff base.
@@ -2001,6 +2121,7 @@ function newRun(
   };
 }
 
+/** True when the stored session is stopped, so a launch in flight ends without a kickoff. */
 async function isStopped(id: string): Promise<boolean> {
   const session = await readReviewSession(id);
   return session !== null && remember(session).state === "stopped";
@@ -2017,8 +2138,7 @@ async function replaced(id: string, runId: string): Promise<boolean> {
  *
  * @remarks The planned worktrees are stored on the session before any is made, so stop, the sweep
  * and a failed launch remove each one that exists. A repository with no base ref gets its current
- * `HEAD`, and a worktree that git cannot add is left out, each with a warning, so the run never
- * fails for it.
+ * `HEAD`, and a worktree that git cannot add is left out, each with a warning, so the run never fails for it.
  */
 async function addContextWorktrees(
   session: PrReviewSession,
@@ -2076,6 +2196,7 @@ async function addContextWorktrees(
   });
 }
 
+/** The context repositories of a session, as a start asks for them. */
 function extrasOf(session: PrReviewSession): ReviewExtraRepo[] {
   return (session.extraWorktrees ?? []).map((e) => ({
     path: e.repoPath,
@@ -2083,6 +2204,11 @@ function extrasOf(session: PrReviewSession): ReviewExtraRepo[] {
   }));
 }
 
+/**
+ * Wait for memory, check out the head and the context worktrees, start claude and send the kickoff of a first run.
+ *
+ * @remarks A first run that is a re-review sends the re-review kickoff and not the playbook.
+ */
 async function launch(
   session: PrReviewSession,
   run: ReviewRun,
@@ -2372,6 +2498,7 @@ async function resolveExtras(
   return extras;
 }
 
+/** The kept clone when it is still a clone, else the only clone, else null. */
 function selectedClone(
   clones: readonly BoardClone[],
   kept: string | undefined,
@@ -2400,6 +2527,7 @@ function keepClone(
   );
 }
 
+/** The local clones of a GitHub repository on the boards and the one a review uses. */
 export async function listClones(
   owner: string,
   repo: string,
@@ -2510,6 +2638,7 @@ export function runAgain(id: string): Promise<PrReviewSession> {
   );
 }
 
+/** The last run of a live session that no run or turn holds, or the typed refusal. */
 function idleLastRun(session: PrReviewSession): ReviewRun {
   assertLive(session);
   const previous = lastRun(session);
@@ -2527,6 +2656,7 @@ function idleLastRun(session: PrReviewSession): ReviewRun {
   return previous;
 }
 
+/** Mark a new run failed with the error that stopped its start. */
 async function failRun(id: string, runId: string, err: unknown): Promise<void> {
   await updateRun(id, runId, (r) => {
     r.status = "failed";
@@ -2686,7 +2816,7 @@ function findingOf(run: ReviewRun, findingId: string) {
 }
 
 /**
- * Ask the session to read the code of one finding of the last run again.
+ * Ask the session to read the code of one finding of the last run again and keep, change or remove it.
  *
  * @remarks It holds the `run:` lock of Run again, so the worktree never moves under the recheck.
  */
@@ -2740,6 +2870,7 @@ export function decideFindings(
   });
 }
 
+/** Mark one finding dismissed or not; a dismissed finding is never posted. */
 export function dismissFinding(
   id: string,
   runId: string,
@@ -2782,6 +2913,7 @@ export async function findingCodes(
   };
 }
 
+/** Store the user's own text of one finding's comment and keep the finding, in one write. */
 export function editFindingComment(
   id: string,
   runId: string,
@@ -2796,7 +2928,13 @@ export function editFindingComment(
   });
 }
 
-/** Raise the spend cap of the current run. See docs/adr/review-budget.md. */
+/**
+ * Raise the spend cap of the current run, and continue it when the cap stopped it.
+ *
+ * @remarks The CLI budget is fixed when a process starts, so the live child stops and the next send
+ * resumes the conversation with the new amount. It holds the `run:` lock, so Run again or a chat
+ * send never runs between its checks and the stop.
+ */
 export function setCap(id: string, capUsd: number): Promise<PrReviewSession> {
   return once(
     `run:${id}`,
@@ -2841,6 +2979,7 @@ async function raiseCap(id: string, capUsd: number): Promise<PrReviewSession> {
   return getReview(id);
 }
 
+/** Split the chosen findings of a run into inline and body against the current pull request. */
 export async function previewPost(
   id: string,
   req: PostReviewRequest,
@@ -2899,6 +3038,7 @@ export function postFindings(
   return result;
 }
 
+/** Post to GitHub and save the post, refusing while another post of the session runs. */
 function postOnce(id: string, req: PostReviewRequest): Promise<ReviewPost> {
   return once(
     `post:${id}`,
@@ -2981,10 +3121,10 @@ function postOnce(id: string, req: PostReviewRequest): Promise<ReviewPost> {
 }
 
 /**
- * The adapter answers 0 when GitHub sends no id.
+ * The `reviewId` field of a post from the answer of GitHub, or no field.
  *
- * @remarks A stored id stops the thread origin from reading the id from the review URL, so 0 is not
- * stored.
+ * @remarks The adapter answers 0 when GitHub sends no id, and a stored id stops the thread origin
+ * from reading the id from the review URL, so 0 is not stored.
  */
 function reviewIdOf(answer: { id?: number }): { reviewId?: number } {
   return answer.id !== undefined && answer.id > 0
@@ -3015,7 +3155,7 @@ async function assertPostable(id: string, preview: PostPreview): Promise<void> {
 }
 
 /**
- * Post the replies and the review of a re-review run (one reply for each chosen thread, then one review).
+ * Post the replies and the review of a re-review run: one reply for each chosen thread, then one review.
  *
  * @remarks Each reply is saved right after GitHub accepts it, and a retry skips each saved thread,
  * so no thread gets a second reply. On the first failed reply it stops and answers the thread ids
@@ -3034,6 +3174,7 @@ export function postReReview(
   );
 }
 
+/** The run of a re-review post after the run guards, or the typed refusal. */
 function postableReReviewRun(
   session: PrReviewSession,
   runId: string,
@@ -3258,9 +3399,9 @@ export function stopReview(
 }
 
 /**
- * Stop a review session.
+ * Stop a review session: its processes end and its runs stop.
  *
- * @remarks The worktree stays for a user stop so the next start reuses it. It is removed only when
+ * @remarks The worktree stays for a user stop so the next start reuses it; it is removed only when
  * the pull request merged or closed.
  */
 async function stopHeld(
@@ -3295,6 +3436,7 @@ async function stopHeld(
   });
 }
 
+/** Mark a session whose tmux session is gone, or whose launch was cut short, as stopped with reason lost. */
 async function markLost(session: PrReviewSession): Promise<void> {
   stopRunWatch(session.id);
   await doneStopTools.kill(session.tmuxSession).catch(() => {});
@@ -3313,8 +3455,8 @@ async function markLost(session: PrReviewSession): Promise<void> {
 /**
  * Fail the last run of a stream review when its claude child is gone, so Run again works.
  *
- * @remarks At boot no launch is in flight, so a `starting` run is lost too. The tick checks
- * `running` only, because a send in flight keeps its run `starting`.
+ * @remarks `statuses` is the run states to check: at boot no launch is in flight, so a `starting`
+ * run is lost too; the tick checks `running` only, because a send in flight keeps its run `starting`.
  */
 async function failLostRun(
   session: PrReviewSession,
@@ -3343,6 +3485,7 @@ interface TranscriptLine {
   };
 }
 
+/** The parsed JSON objects of a JSONL text; a line that is not a JSON object is left out. */
 function transcriptLines(jsonl: string): TranscriptLine[] {
   const lines: TranscriptLine[] = [];
   for (const text of jsonl.split("\n")) {
@@ -3378,7 +3521,13 @@ function lastPromptAt(lines: readonly TranscriptLine[], now: number): number {
   return at;
 }
 
-/** The usage cost of the assistant messages written after `since` and up to `now`. See docs/adr/review-budget.md. */
+/**
+ * The usage cost of the assistant messages written after `since` and up to `now`, one per message id.
+ *
+ * @remarks The sandboxed session can write its transcript, so a message whose usage is not a plain
+ * object of valid token counts is left out instead of failing the whole turn. A line stamped after
+ * `now` is left out, because the marker stamped at `now` would let every later boot count it again.
+ */
 function transcriptCostSince(
   lines: readonly TranscriptLine[],
   since: number,
@@ -3431,6 +3580,7 @@ async function readSessionFile(file: string, root: string): Promise<string> {
   return fsp.readFile(file, "utf8");
 }
 
+/** The lines of a review transcript and of its subagent transcripts; a subagent file that cannot be read is skipped with a warning. */
 async function readReviewTranscript(
   file: string,
   root: string,
@@ -3453,7 +3603,14 @@ async function readReviewTranscript(
   return { main, subagents };
 }
 
-/** Add to the last run the transcript cost of the turn that a server restart cut off. See docs/adr/review-budget.md. */
+/**
+ * Add to the last run the transcript cost of the turn that a server restart cut off.
+ *
+ * @remarks That turn's result frame never arrived, so {@link addReviewCost} never counted it. The
+ * amount lowers the run's cost base instead of raising `session.cost`, which stays the CLI total
+ * that a resumed child counts from. The marker is stamped before the run cost, so a crash between
+ * the two writes loses the turn instead of counting it twice.
+ */
 async function recountLostTurn(session: PrReviewSession): Promise<void> {
   const run = lastRun(session);
   if (!run) return;
@@ -3505,6 +3662,10 @@ async function recountLostTurn(session: PrReviewSession): Promise<void> {
   }
 }
 
+/**
+ * Settle the review sessions at boot: a lost tmux session or a launch cut short becomes stopped,
+ * and a live one gets its findings watch back.
+ */
 export async function resumeReviewsAtBoot(): Promise<void> {
   for (const session of await listReviews()) {
     if (session.state === "stopped") continue;
@@ -3531,6 +3692,7 @@ export async function resumeReviewsAtBoot(): Promise<void> {
   }
 }
 
+/** Read the run cost from the pane of a tmux review and stop the turn once at the cap. */
 async function applyCap(session: PrReviewSession): Promise<void> {
   const run = lastRun(session);
   if (run?.status !== "running" || !session.tmuxSession) return;
@@ -3545,6 +3707,7 @@ async function applyCap(session: PrReviewSession): Promise<void> {
   });
 }
 
+/** Store the latest pull request head, and stop the session once the pull request merged or closed. */
 async function checkPullRequest(session: PrReviewSession): Promise<void> {
   const pr = await prReviewTools.prState(
     session.owner,
@@ -3563,7 +3726,7 @@ async function checkPullRequest(session: PrReviewSession): Promise<void> {
 }
 
 /**
- * Remove the worktree a stopped session left once its pull request merged or closed.
+ * Remove the worktree a stopped session left once its pull request merged or closed, else store its new head.
  *
  * @remarks The head is stored so the list row of a stopped session leaves Decide and post after new
  * commits. It reuses this read, so a stopped session with no worktree costs no GitHub call.
@@ -3601,8 +3764,8 @@ async function sweepStoppedWorktree(session: PrReviewSession): Promise<void> {
 /**
  * Check the pull request of every live review now, so a merge or close stops its run at once.
  *
- * @remarks A dropped row can also mean the review request was removed, so each session reads its
- * pull request state before it stops.
+ * @remarks The poller calls it when a GitHub pull drops a row. A dropped row can also mean the review
+ * request was removed, so each session reads its pull request state before it stops.
  */
 export async function checkLiveReviews(): Promise<void> {
   for (const session of await listReviews()) {
@@ -3615,6 +3778,7 @@ export async function checkLiveReviews(): Promise<void> {
   }
 }
 
+/** Stop the live review of a pull request when a GitHub read found it merged or closed. */
 export async function settleReviewOnPrState(
   owner: string,
   repo: string,
@@ -3629,6 +3793,7 @@ export async function settleReviewOnPrState(
   await stopReview(session.id, state);
 }
 
+/** One review tick over the sessions; `checkPr` adds the pull request state check of live and stopped ones. */
 export async function prReviewTick(checkPr: boolean): Promise<void> {
   for (const session of await listReviews()) {
     if (session.state === "stopped") {
@@ -3664,6 +3829,7 @@ const TICK_MS = 15_000;
 
 const PR_CHECK_EVERY = 4;
 
+/** Run the review tick every 15 seconds and the pull request check every 60; answer the stop function. */
 export function startPrReviewTick(): () => void {
   let count = 0;
   let running = false;

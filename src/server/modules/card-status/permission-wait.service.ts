@@ -42,12 +42,19 @@ const markerOf = (cardId: string, sessionId: string) =>
 const isPermission = (marker: string | undefined) =>
   marker?.startsWith(PERMISSION_MARKER_PREFIX) === true;
 
+/** Whether a marker is the one a pause tool stores when Claude asks a question. */
 export const isPauseMarker = (marker: string | undefined) =>
   [...PAUSE_TOOL_NAMES].some((name) =>
     marker?.startsWith(`${NEEDS_INPUT_MARKER_PREFIX}waiting on ${name} (`),
   );
 
-/** The open permission wait of a session. See docs/adr/permission-waits.md. */
+/**
+ * The open permission wait of a session, or undefined when it has none.
+ *
+ * @remarks After a restart the memory is empty, so the stored marker of a card in Needs input
+ * brings the wait back, also for a card the user moved. A wait that is closing reads as none and is
+ * not rebuilt from its marker, which its queued close still clears.
+ */
 export function permissionWaitOf(
   cardId: string,
   sessionId: string,
@@ -67,7 +74,7 @@ export function permissionWaitOf(
   return permissionWaits.get(key);
 }
 
-/** What held the card before a permission dialog. A dialog after a dialog keeps the first answer. */
+/** What held the card before a permission dialog; a dialog after a dialog keeps the first answer. */
 function heldBefore(
   cardId: string,
   sessionId: string,
@@ -91,7 +98,12 @@ function heldBefore(
   };
 }
 
-/** Move the card to Needs input because Claude shows a permission dialog. See docs/adr/permission-waits.md. */
+/**
+ * Move the card to Needs input because Claude shows a permission dialog.
+ *
+ * @remarks Each call is a new dialog and sends a new notice. The notice names the tool only, so no
+ * part of the command reaches a push message. `call` identifies the tool run that ends the wait.
+ */
 export async function openPermissionWait(
   cardId: string,
   sessionId: string,
@@ -119,7 +131,12 @@ export async function openPermissionWait(
   await written;
 }
 
-/** End a question of Claude. See docs/adr/permission-waits.md. */
+/**
+ * End a question of Claude: move the card back, or hand it to the permission dialog still open.
+ *
+ * @remarks The marker of the question is cleared, because an old one would stop another session of
+ * the card from moving it back.
+ */
 export async function endQuestion(
   cardId: string,
   sessionId: string,
@@ -158,6 +175,7 @@ export async function showRefusal(
     await showStatusReason(cardId, refused);
 }
 
+/** Forget the wait of a session without moving its card. */
 export function forgetPermissionWait(
   cardId: string,
   sessionId: string | undefined,
@@ -166,7 +184,13 @@ export function forgetPermissionWait(
     permissionWaits.delete(waitKey(cardId, sessionId));
 }
 
-/** End the wait, move the card back and restore the marker. See docs/adr/permission-waits.md. */
+/**
+ * End the wait, move the card back and restore the marker that the dialog replaced.
+ *
+ * @remarks It waits for the queued write of the open, so a request that Claude cancels at once does
+ * not leave the card in Needs input. A card that an open question held before the dialog stays. The
+ * hold ends before the first await so the queued write cannot drop the next dialog.
+ */
 export async function closePermissionWait(
   cardId: string,
   sessionId: string,

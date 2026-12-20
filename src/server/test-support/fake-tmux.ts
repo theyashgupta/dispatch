@@ -14,7 +14,11 @@ export const LIMIT_PANE =
 export const NO_STOP_LIMIT_PANE =
   "What do you want to do?\n\n ❯ 1. Switch to usage credits\n   2. Upgrade your plan\n";
 
-/** State files in the returned `state` directory steer the fakes. See docs/adr/fake-tmux-state.md. */
+/**
+ * Put a fake `tmux` and `ps` on the isolated PATH and return the directory that drives them.
+ *
+ * @remarks State files in the returned `state` directory steer the fakes: `pane` or `pane.<name>` is the capture, `legacy` hides the shell marker, `dead.<name>` ends one tmux session, `dead-once.<name>` answers one `has-session` as gone and then lets the session come back, `stuck` stops a `/exit` from returning the shell, and `at-prompt` puts the shell in the foreground from the start, `cooked` puts the pane tty in cooked mode as rc code does. A typed `--resume` or bare `--dangerously-skip-permissions` launch line blanks the pane for one capture and then restores it unless `sticky` exists, a `--resume` of a `missing-` id shows the no-conversation error, a `C-l` key blanks the pane to a bare prompt until the next launch line restores it unless `no-clear` exists, `launch-once` opens a dialog until Escape, `after-escape` adds one more dialog before the shell, a `launched` file is the screen a launch line leaves behind in place of the pane it found, and the file that `FAKE_TRUST_PROBE` names is copied to `trust-at-launch` at the launch. Each key send (not a literal one) moves the first `next.<name>.<n>` file to `pane.<name>`, so a test scripts how a pane answers its keys.
+ */
 export function installFakeTmux(env: Pick<IsolatedEnv, "root" | "binDir">): {
   state: string;
   reset: (files?: Record<string, string>) => void;

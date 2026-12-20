@@ -1,7 +1,13 @@
 import type { Playbook } from "../../../../shared/types.js";
 import { http, httpError, type ApiResult } from "@/lib/http";
 
-/** Read fresh on every call so the list reflects the on-disk markdown without a cache. It throws on any non-2xx so the caller can surface a load failure. */
+/**
+ * List playbooks: GET /api/playbooks.
+ *
+ * @remarks
+ * Read fresh on every call so the list reflects the on-disk markdown without a cache, and it
+ * throws on any non-2xx so the caller can surface a load failure.
+ */
 export async function getPlaybooks(): Promise<Playbook[]> {
   const result = await http<{ playbooks: Playbook[] }>("/api/playbooks");
   if (!result.ok) {
@@ -19,6 +25,13 @@ export interface PlaybookWriteInput {
   body: string;
 }
 
+/**
+ * Map a create or update response to a write result.
+ *
+ * @remarks
+ * A 409 becomes `name-exists` and a `{error:"footgun"}` body becomes `footgun`. Every other
+ * failure collapses to `generic`.
+ */
 function toWriteResult(
   result: ApiResult<{ playbook: Playbook }>,
 ): PlaybookWriteResult {
@@ -34,7 +47,13 @@ function toWriteResult(
   };
 }
 
-/** A 409 becomes `name-exists` and a 400 with a `{error:"footgun"}` body becomes `footgun`, the two rejections the editor renders inline. */
+/**
+ * Create a playbook: POST /api/playbooks.
+ *
+ * @remarks
+ * A 409 becomes `name-exists` and a 400 with a `{error:"footgun"}` body becomes `footgun`, the two
+ * rejections the editor renders inline. Every other failure collapses to `generic`.
+ */
 export async function createPlaybook(
   input: PlaybookWriteInput,
 ): Promise<PlaybookWriteResult> {
@@ -47,7 +66,14 @@ export async function createPlaybook(
   );
 }
 
-/** A 404 (playbook deleted under the open editor) collapses to `generic`, since the editor has one shared failure notice beyond the two named rejections. */
+/**
+ * Rename or edit a playbook: PUT /api/playbooks/:slug.
+ *
+ * @remarks
+ * Discriminates like `createPlaybook`, and a 404 (playbook deleted under the open editor) also
+ * collapses to `generic`, since the editor has one shared failure notice beyond the two named
+ * rejections.
+ */
 export async function updatePlaybook(
   slug: string,
   input: PlaybookWriteInput,
@@ -65,9 +91,10 @@ export async function updatePlaybook(
 }
 
 /**
- * Delete a playbook.
+ * Delete a playbook: DELETE /api/playbooks/:slug.
  *
- * @remarks Resolves a bare `{ ok }`, because the confirm modal reads a 404 the same as any other failure.
+ * @remarks
+ * Resolves a bare `{ ok }`, because the confirm modal reads a 404 the same as any other failure.
  */
 export async function deletePlaybook(slug: string): Promise<{ ok: boolean }> {
   const result = await http(`/api/playbooks/${encodeURIComponent(slug)}`, {
@@ -77,9 +104,12 @@ export async function deletePlaybook(slug: string): Promise<{ ok: boolean }> {
 }
 
 /**
- * Generate a playbook draft via headless `claude -p`.
+ * Generate a playbook draft via headless `claude -p`: POST /api/playbooks/generate.
  *
- * @remarks The server owns the ~150s generation bound, so there is no client abort timer. Every failure reads the same to the user, so this resolves a plain `{ ok, draft? }`. A draft is text for the editor, so it never touches the cache.
+ * @remarks
+ * The server owns the ~150s generation bound and always answers within it, so there is no client
+ * abort timer. Every failure reads the same to the user, so this resolves a plain `{ ok, draft? }`
+ * instead of fanning out error codes.
  */
 export async function generatePlaybookDraft(input: {
   direction: string;

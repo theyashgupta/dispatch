@@ -25,6 +25,7 @@ after(() => env.cleanup());
 
 let boardCount = 0;
 
+/** Create a board with the supervisor on and the given policy changes. */
 async function newBoard(patch: Partial<BoardPolicy> = {}): Promise<BoardKey> {
   boardCount += 1;
   const key = parseBoardKey(`T${boardCount}`) as BoardKey;
@@ -109,6 +110,7 @@ async function setGate(cardId: string, lastGate: LoopGate | null) {
   });
 }
 
+/** Run a group at `cost` against a budget of 10 and return its session after a pass with a gate change. */
 async function budgetRun(cost: number, changeGate: boolean) {
   const board = await newBoard({ budgetPerGroup: 10 });
   const card = await groupCard(board, "budget");
@@ -208,6 +210,7 @@ test("under the budget a gate change does nothing", async () => {
   assert.equal(session.stateReason, undefined);
 });
 
+/** Start a group on a board with the given policy patch and return it with a setter for its cost meter. */
 async function warnRun(patch: Partial<BoardPolicy>, cost: number) {
   const board = await newBoard(patch);
   const card = await groupCard(board, "warn");

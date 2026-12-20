@@ -115,7 +115,7 @@ const MAX_ESCAPES = 3;
 const LIMIT_TAIL_LINES = 15;
 
 /**
- * Poll a pane until `done` holds for a capture. `null` when the wait runs out or a capture fails.
+ * Poll a pane until `done` holds for a capture; `null` when the wait runs out or a capture fails.
  *
  * @remarks The 10 s bound is overridden by `DISPATCH_LIMIT_CLEAR_MS` so tests need not wait it out.
  */
@@ -137,6 +137,7 @@ async function awaitPane(
 
 export { footer };
 
+/** Log the last lines of a fresh pane capture and return `limit-unknown`. */
 async function warnLimitUnknown(
   cardId: string,
   paneTarget: string,
@@ -149,7 +150,8 @@ async function warnLimitUnknown(
 }
 
 /**
- * Point a live shell at an account. Set the session variable, type it into the shell, and seed the workspace trust.
+ * Point a live shell at an account: set the session variable, type it into the shell, and seed the
+ * workspace trust.
  *
  * @remarks The shell holds the `CLAUDE_CONFIG_DIR` of its creation, so a relaunch in it stays on
  * the old account without this. The caller decides that the pane is at its prompt.
@@ -243,7 +245,7 @@ function permissionOpen(sessionId: string, pane: string): boolean {
 }
 
 /**
- * Type `Continue.` into a session's Claude input and submit it.
+ * Type `Continue.` into a session's Claude input and submit it; false when nothing was typed.
  *
  * @remarks A fresh capture must show the ready footer and no limit surface, so the prompt never
  * lands in a shell, a dialog or a menu.
@@ -276,7 +278,7 @@ export async function sendContinuePrompt(
  * Leave the limit surface of a session on its own account, then send `Continue.`.
  *
  * @remarks No key goes out unless the pane shows a surface and is not busy, so `none` means the CLI
- * already continued. A credits option is never selected.
+ * already continued; a credits option is never selected.
  */
 export async function continueAtLimit(
   cardId: string,

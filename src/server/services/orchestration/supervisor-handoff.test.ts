@@ -56,6 +56,7 @@ const ENGINE = (sessionId: string) => ({
   closed: false,
 });
 
+/** Start a group loop whose transcripts sit in their own project folder, as Claude Code lays them out. */
 async function loopSession(title: string, engineId: string) {
   const s = await startSupervised({
     tmpRoot: env.root,
@@ -88,6 +89,7 @@ async function loopSession(title: string, engineId: string) {
 
 const DEMO_PRD = "repo/.planning/prds/demo.md";
 
+/** Start a launched ticket card whose one-unit progress names a PRD, with an active engine. */
 async function launchedTicket(title: string) {
   const s = await startSupervised({ tmpRoot: env.root, title });
   await store.setCardLaunch(s.card().id, { direction: "ship it" });

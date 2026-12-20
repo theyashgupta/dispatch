@@ -19,6 +19,7 @@ export interface WatchdogWorld {
   };
 }
 
+/** Name the folder that holds the list of one session, and the entry of the session in it. */
 export function listWorkerIn(
   world: WatchdogWorld,
   folder: string,
@@ -33,6 +34,11 @@ export function listWorkerIn(
   world.lists.set(folder, list);
 }
 
+/**
+ * Fake reads for the watchdog: a list for each folder, pane pids, a process table and pane text.
+ *
+ * @remarks Each read counts its calls. A pane that no `text` or `prompt` entry names reads as empty.
+ */
 export function fakeWatchdogDeps(): {
   deps: WatchdogDeps;
   world: WatchdogWorld;

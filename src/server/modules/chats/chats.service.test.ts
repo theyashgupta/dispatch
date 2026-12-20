@@ -388,6 +388,7 @@ test("the list has the newest message first, and an unknown chat is a 404", () =
   });
 });
 
+/** Make a chat with a running first turn and a conversation file on disk, and answer its id and file. */
 async function runningChatWithTranscript(
   folder?: string,
 ): Promise<{ id: string; transcript: string }> {
@@ -522,6 +523,7 @@ test("a delete keeps the Claude conversation file, so the CLI can still resume i
   assert.equal(fs.readFileSync(transcript, "utf8"), "{}\n");
 });
 
+/** Put an idle chat row with this folder in the table, with no process. */
 function idleRow(id: string, folder: string, scratch: boolean): void {
   table.rows.set(id, {
     id,
@@ -538,6 +540,7 @@ function idleRow(id: string, folder: string, scratch: boolean): void {
   });
 }
 
+/** Make the scratch folder of a chat id in its place and answer its real path. */
 function scratchOf(id: string): string {
   const dir = path.join(DISPATCH_DIR, "chats", id);
   fs.mkdirSync(dir, { recursive: true });

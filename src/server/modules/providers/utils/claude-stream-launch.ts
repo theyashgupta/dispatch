@@ -17,7 +17,7 @@ const SERVER_ONLY_ENV =
   /^(NODE_ENV|TMUX|TMUX_PANE|CLAUDECODE|CLAUDE_CODE_ENTRYPOINT|CLAUDE_CONFIG_DIR|DISPATCH_.*)$/;
 
 /**
- * The server env minus its own variables, plus the launch env.
+ * The whole env of a stream child: the server env minus its own variables, plus the launch env.
  *
  * @remarks `PATH` stays the server's, which the service install captured from the user's shell.
  */
@@ -33,6 +33,7 @@ export function streamChildEnv(
   return { ...base, ...launchEnv };
 }
 
+/** Seed trust and the loop settings into a Dispatch-owned account dir, as the tmux launch does. */
 export async function prepareAccountDir(
   account: { configDir?: string; external?: boolean },
   cwd: string,

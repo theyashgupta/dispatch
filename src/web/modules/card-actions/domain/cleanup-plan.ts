@@ -8,7 +8,13 @@ function fileCount(count: number): string {
   return `${count} uncommitted file${count === 1 ? "" : "s"}`;
 }
 
-/** Decide what the cleanup dialog tells the user for one card. See docs/adr/cleanup-outcomes.md. */
+/**
+ * Decide what the cleanup dialog tells the user for one card.
+ *
+ * @remarks
+ * A card with two or more sessions is judged per session, so one dirty session blocks the whole
+ * cleanup. A blocked plan lists each dirty repo, and its confirm discards the uncommitted work.
+ */
 export function cleanupPlan(
   card: Pick<Card, "cleanupBlocked" | "sessionSummaries">,
 ): CleanupPlan {

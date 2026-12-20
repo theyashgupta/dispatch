@@ -7,6 +7,7 @@ import type {
 } from "../../../../shared/types.js";
 import { boardRepository as store } from "../../../store/board-repository.js";
 
+/** Read one live card. */
 export function findCard(cardId: string): Card | undefined {
   return store.getCard(cardId);
 }
@@ -38,6 +39,7 @@ export function moveToAttention(
   );
 }
 
+/** Move a card back to In Progress; false when the store refused the move. */
 export function moveToWork(
   cardId: string,
   sessionId: string,
@@ -46,6 +48,7 @@ export function moveToWork(
   return store.flipBack(cardId, sessionId, undefined, reason);
 }
 
+/** Read every session that has a tmux pane, on every board. */
 export function liveSessions(): {
   card: Card;
   session: Session & { tmuxSession: string };
@@ -53,6 +56,7 @@ export function liveSessions(): {
   return store.sessionsWithTmux(ALL_BOARDS);
 }
 
+/** Read the In Progress cards whose terminal is lost and that have no pane. */
 export function lostCards(): Card[] {
   return store
     .listCards(ALL_BOARDS)
@@ -80,6 +84,7 @@ export function recordPendingWork(
   return store.setPendingWork(ref.cardId, ref.sessionId, value);
 }
 
+/** Forget the consumed marker key of a session, or put back the key that an earlier status line held. */
 export function forgetMarker(
   cardId: string,
   sessionId: string,
@@ -88,6 +93,7 @@ export function forgetMarker(
   return store.clearLastMarker(cardId, sessionId, restore);
 }
 
+/** Move a card to Needs input for a permission dialog, with the dialog key as the marker. */
 export function markPermission(
   cardId: string,
   sessionId: string,
@@ -104,6 +110,7 @@ export function markPermission(
   );
 }
 
+/** Move a card back to In Progress, with the text that the card keeps after the move. */
 export function flipBackWithReason(
   cardId: string,
   sessionId: string,
@@ -112,6 +119,7 @@ export function flipBackWithReason(
   return store.flipBack(cardId, sessionId, statusReason);
 }
 
+/** Show a reason on a card without a column change. */
 export function showStatusReason(
   cardId: string,
   reason: string | null,
@@ -124,6 +132,7 @@ export function forgetNotice(cardId: string): Promise<void> {
   return store.clearNotice(cardId);
 }
 
+/** Whether the supervisor of the board of a card is on. */
 export function supervisorOn(card: Card): boolean {
   return (
     store.getBoard(card.boardKey ?? DEFAULT_BOARD_KEY)?.policy.supervisor ===
@@ -131,31 +140,52 @@ export function supervisorOn(card: Card): boolean {
   );
 }
 
-/** Apply a manual column change. See docs/adr/card-status-writes.md. */
+/**
+ * Apply a manual column change.
+ *
+ * @remarks Keep validation inside the writer so it sees the same card as the move.
+ */
 export function writeManualMove(
   ...args: Parameters<typeof store.moveCardManual>
 ) {
   return store.moveCardManual(...args);
 }
 
-/** Record a successful session start. See docs/adr/card-status-writes.md. */
+/**
+ * Record a successful session start.
+ *
+ * @remarks Publish the session and column together so readers never see a partial start.
+ */
 export function recordStart(...args: Parameters<typeof store.completeStart>) {
   return store.completeStart(...args);
 }
 
-/** Record an attachment to a running terminal. See docs/adr/card-status-writes.md. */
+/**
+ * Record an attachment to a running terminal.
+ *
+ * @remarks Preserve the attachment history when reusing a terminal.
+ */
 export function recordAttachment(
   ...args: Parameters<typeof store.attachExistingSession>
 ) {
   return store.attachExistingSession(...args);
 }
 
-/** Reset a card to Inbox. See docs/adr/card-status-writes.md. */
+/**
+ * Reset a card to Inbox.
+ *
+ * @remarks Detach sessions in the same mutation that returns the card to Inbox.
+ */
 export function clearCard(...args: Parameters<typeof store.resetCard>) {
   return store.resetCard(...args);
 }
 
-/** Record a pause for the active session. See docs/adr/card-status-writes.md. */
+/**
+ * Record a pause for the active session.
+ *
+ * @remarks Let the store reject the pause if the session changed while its processes were
+ * checked.
+ */
 export function recordPause(...args: Parameters<typeof store.markCardPaused>) {
   return store.markCardPaused(...args);
 }
@@ -180,12 +210,21 @@ export function archiveGroup(...args: Parameters<typeof store.unwindGroup>) {
   return store.unwindGroup(...args);
 }
 
-/** Check whether the card has a start in flight. See docs/adr/card-status-writes.md. */
+/**
+ * Check whether the card has a start in flight.
+ *
+ * @remarks Protect a start or resume whose session is not visible yet.
+ */
 export function startInFlight(...args: Parameters<typeof store.isStarting>) {
   return store.isStarting(...args);
 }
 
-/** Clear a pause or roll back a failed signal. See docs/adr/card-status-writes.md. */
+/**
+ * Clear a pause or roll back a failed signal.
+ *
+ * @remarks Pass the failed mark through so a delayed signal failure cannot undo a newer
+ * pause.
+ */
 export function releasePause(
   ...args: Parameters<typeof store.clearCardPaused>
 ) {

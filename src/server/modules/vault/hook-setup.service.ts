@@ -16,9 +16,23 @@ import {
 import type { CrossSessionInbound } from "../../../shared/types.js";
 import { ensureVaultScaffold, sealVaultModes } from "./vault.service.js";
 
+/**
+ * Lowest claude CLI version whose hook payload contract was live-verified (Stop carries
+ * `last_assistant_message`, per-entry timeouts enforced, a matched `PreToolUse` entry reliably
+ * delivers `tool_name`/`tool_use_id`). Below this floor injection is skipped entirely and the
+ * pane watcher carries status alone. 48-IN-01: the PreToolUse-matcher/`tool_use_id` surface was
+ * live-verified on CLI 2.1.212 (48-DIAGNOSIS.md); re-verified against 2.1.214 in Phase 57
+ * (57-01-SUMMARY.md) with no contract drift observed.
+ */
 const HOOKS_FLOOR: [number, number, number] = [2, 1, 207];
 
-/** Body of `~/.dispatch/hook.sh`. See docs/adr/hook-installation.md. */
+/**
+ * Body of `~/.dispatch/hook.sh`. Static — zero session-specific bytes, so there is no JSON/shell
+ * escaping surface; all dynamic values ride `DISPATCH_*` env set per session via tmux. The three
+ * env guards make manual claude sessions no-op instantly; curl's `--max-time 1` plus the
+ * unconditional `exit 0` keep the script from ever blocking or influencing a turn (exit 2 would
+ * block Stop and erase the typed prompt on UserPromptSubmit).
+ */
 const HOOK_SCRIPT = `#!/bin/sh
 [ -n "$DISPATCH_HOOK_PORT" ] || exit 0
 [ -n "$DISPATCH_HOOK_TOKEN" ] || exit 0
@@ -31,7 +45,14 @@ curl --silent --output /dev/null --max-time 1 \\
 exit 0
 `;
 
-/** Body of `~/.dispatch/question-hook.sh`. See docs/adr/question-hook.md. */
+/**
+ * Body of `~/.dispatch/question-hook.sh`, which waits for the chat to answer one question.
+ *
+ * @remarks A lost connection is posted again for 60 s so a restart keeps the wait, and a server that
+ * never answered ends the script at once. curl runs as a job that a signal kills, because an orphan
+ * curl kept the question open after Escape or the time limit. The token goes through a config
+ * descriptor because the arguments of a process that waits for hours are visible to other users.
+ */
 const QUESTION_HOOK_SCRIPT = `#!/bin/sh
 [ -n "$DISPATCH_HOOK_PORT" ] || exit 0
 [ -n "$DISPATCH_HOOK_TOKEN" ] || exit 0
@@ -79,7 +100,24 @@ EOF
 done
 `;
 
-/** Body of `~/.dispatch/vault-run`. See docs/adr/vault-access.md. */
+/**
+ * Body of `~/.dispatch/vault-run`, POSIX sh, generated once at module load from the two absolute
+ * vault path constants, never a tilde and never a HOME expansion, matching `HOOK_SCRIPT_PATH`'s
+ * own doc-comment rule. Ports the proven `~/.claude/scripts/with-env.sh` shape: refuse before ever
+ * sourcing, source the values file wholesale (`vault.ts#quoteEnvValue` already POSIX-quotes every
+ * value so no escaping happens here), then unset every name the values file itself carries that was
+ * not requested. The narrowing enumerates the sourced file (`VALUES`), never `schema.keys`, so a key
+ * present in `values.env` but missing from a stale `schema.keys` (the store's documented crash
+ * window) is still unset rather than leaked (105-CR-03).
+ * The refusal ordering IS the security property: nothing is sourced until every refusal class has
+ * been decided. Six dumper basenames (env/printenv/set/export/declare/typeset) are refused, one
+ * more than the five-name prototype, since `typeset` is a `declare` synonym and refusing one while
+ * allowing the other would be a gap. `SEP` is built from two single-hyphen assignments rather than
+ * written as one literal token, so the file's own end-of-options separator never appears doubled in
+ * this module's source text.
+ * @remarks Ratified as `T-105-01` (exact-key injection, invoking shell never mutated) and
+ * `T-105-02` (the refusal-before-sourcing gate), see docs/ARCHITECTURE.md#security-threat-model.
+ */
 const VAULT_RUN_SCRIPT = `#!/bin/sh
 # vault-run: inject exactly the requested Dispatch vault keys into a wrapped
 # command's environment, then exec it. Regenerated every boot; never hand-edit.
@@ -183,7 +221,30 @@ done < "$VALUES"
 exec "$@"
 `;
 
-/** Body of `~/.dispatch/vault-guard.mjs`. See docs/adr/vault-access.md. */
+/**
+ * Body of `~/.dispatch/vault-guard.mjs`, Node ESM, generated once at module load from
+ * `VAULT_VALUES_PATH`, the absolute path baked in as a literal so the generated file itself never
+ * expands a home directory or shell variable. Ports `~/.claude/hooks/env-vault-guard.py`'s proven
+ * deny classes (read-out, copy/exfiltration, raw source or dot-sourcing) plus its file-management
+ * allowlist, with one addition beyond the prototype: a runner-mediated-dump check, since
+ * `vault-run`'s `--keys NAME[,NAME...]` flag plus its own end-of-options separator has no
+ * equivalent in the prototype's simpler positional `with-env.sh env` form. Node, not Python:
+ * `pty-shim.py` is Python because it interposes on PTY bytes and carries its own boot-time
+ * interpreter probe; this hook only parses JSON and runs regexes, so a second interpreter
+ * dependency would add an unnecessary failure mode.
+ *
+ * The schema file is deliberately outside every check here: the kickoff block tells every session
+ * to read it directly, and it never carries a value, only names and purposes.
+ *
+ * Tool-coverage boundary, from plan 01's recorded observation: the generated settings'
+ * `permissions.deny` rule governs the Read tool and a Bash command that places the literal
+ * absolute values path as an argument. This guard governs only the Bash tool, for command shapes
+ * a literal-path deny rule cannot see, an indirect reference built from a variable, a relative or
+ * tilde-written path, or another reader entirely. The two layers are not two spellings of one
+ * block; they cover two different tools.
+ * @remarks Ratified as `T-105-04`, the LOAD-BEARING enforcement layer for VLT-08 on the currently
+ * installed CLI, see docs/ARCHITECTURE.md#security-threat-model.
+ */
 const VAULT_GUARD_SCRIPT = `#!/usr/bin/env node
 import { basename, dirname } from "node:path";
 import { writeSync } from "node:fs";
@@ -381,7 +442,16 @@ deny(
 );
 `;
 
-/** Regenerating every boot keeps the script paths in the settings current. See docs/adr/hook-installation.md. */
+/**
+ * Idempotently (re)write every `~/.dispatch` boot artifact: the two hook scripts, the vault-run
+ * runner, the vault-guard PreToolUse hook, the four settings files (`hook-settings.json` holding
+ * `inbound`, plus one loop file per inbound value), and the vault store scaffold. The vault
+ * modes are sealed first, so a later write that throws cannot skip them. Regenerating every boot
+ * self-heals manual edits or moves and keeps the script paths in the settings current. Atomic
+ * writes via write-file-atomic (repo standard); all four scripts must be executable for claude
+ * to spawn them. `write-file-atomic`'s `mode` option is create-only, so
+ * each executable write is followed by an explicit `chmod`.
+ */
 export async function installHookArtifacts(
   inbound: CrossSessionInbound,
 ): Promise<void> {
@@ -402,12 +472,25 @@ export async function installHookArtifacts(
   await ensureVaultScaffold();
 }
 
+/**
+ * Whether the installed claude CLI is at or above the verified hooks-contract floor, plus the
+ * detected version string when one was parsed (null when the CLI is unresolvable, unparseable,
+ * or hooks are env-disabled) so bootstrap can name the exact CLI in its `statusChannel: "hooks"`
+ * consequence warning.
+ */
 export interface HooksCapability {
   capable: boolean;
   version: string | null;
 }
 
-/** Capable when the installed claude CLI is at or above the verified hooks-contract floor. See docs/adr/hook-installation.md. */
+/**
+ * Capable when the installed claude CLI is at or above the verified hooks-contract floor. Below
+ * floor, unparseable output, or any exec failure degrades to incapable with one content-free
+ * warning — never a startup failure, because an incapable CLI just means sessions launch exactly
+ * as before and the untouched watcher carries status. Setting `DISPATCH_HOOKS_DISABLED=1` on the
+ * backend process forces incapable — the deterministic hook-silent simulation for smoke runs and
+ * the standing below-floor-CLI stand-in (env-toggle precedent: `AK_WATCH_DEBUG`).
+ */
 export async function checkHooksCapability(): Promise<HooksCapability> {
   if (process.env.DISPATCH_HOOKS_DISABLED === "1") {
     console.warn("[hooks] disabled via DISPATCH_HOOKS_DISABLED");

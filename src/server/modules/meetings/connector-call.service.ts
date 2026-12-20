@@ -11,7 +11,13 @@ export const CONNECTOR_CALL_ENV = {
   MCP_TIMEOUT: "60000",
 } as const;
 
-/** Whether the init event of a stream-json call lists the server as connected with at least one of its tools. See docs/adr/connector-tools.md. */
+/**
+ * Whether the init event of a stream-json call lists the server as connected with at least one of its tools.
+ *
+ * @remarks The init event lists the MCP servers and tools the call loaded, so this reads whether the
+ * connector reached the call without trusting model text. A server can read connected before its tools
+ * are listed, and the round needs the tools.
+ */
 export function connectorLoaded(stdout: string, server: string): boolean {
   for (const line of stdout.split("\n")) {
     if (line.trim() === "") continue;
@@ -44,7 +50,12 @@ export function connectorLoaded(stdout: string, server: string): boolean {
   return false;
 }
 
-/** The argv of one isolated `claude -p` call. See docs/adr/connector-tools.md. */
+/**
+ * The argv of one isolated `claude -p` call that may use only the given connector tools.
+ *
+ * @remarks The empty setting sources keep the user's settings files, allow rules and default mode out
+ * of the call. The empty tools list plus `dontAsk` make the allowed list the whole reach of the model.
+ */
 export function connectorCallArgs(input: {
   allowed: readonly string[];
   blocked?: readonly string[];
@@ -75,9 +86,10 @@ export function connectorCallArgs(input: {
 }
 
 /**
- * `MCP_CONNECTION_NONBLOCKING=false` makes the CLI wait for the claude.ai connector list before the first turn.
+ * Run one isolated `claude -p` connector call and return its stdout.
  *
- * @remarks Without it a fast start races the fetch and sees no connector tool.
+ * @remarks `MCP_CONNECTION_NONBLOCKING=false` makes the CLI wait for the claude.ai connector list before
+ * the first turn; without it a fast start races the fetch and sees no connector tool.
  */
 export async function runConnectorCall(
   claude: string,

@@ -210,6 +210,7 @@ const near = (actual: number, expected: number) =>
     `${String(actual)} is not ${String(expected)}`,
   );
 
+/** True when Dispatch wrote an interrupt to the `nth` child of a review. */
 function interrupted(number: number, nth = 0): boolean {
   const log = path.join(
     cwd,
@@ -226,6 +227,7 @@ function interrupted(number: number, nth = 0): boolean {
     );
 }
 
+/** Start a review of pull request `number` with the given cap. */
 function start(number: number, capUsd: number) {
   return svc.startReview({
     owner: "acme",

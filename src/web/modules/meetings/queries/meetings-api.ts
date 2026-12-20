@@ -1,7 +1,13 @@
 import { http, payload } from "@/lib/http";
 import type { MeetingDraft } from "@/modules/meetings/domain/draft-rows";
 
-/** Never throws. A 500 transcript-write-failed still created the items, so it resolves ok with notesSaved false. */
+/**
+ * Create the checked meeting drafts and store the notes: POST /api/meetings/items.
+ *
+ * @remarks
+ * Never throws. A 500 transcript-write-failed still created the items, so it resolves ok with
+ * notesSaved false.
+ */
 export async function createMeetingItems(
   meeting: string,
   drafts: readonly MeetingDraft[],
@@ -34,6 +40,12 @@ export async function createMeetingItems(
   }
 }
 
+/**
+ * Read a meeting's stored transcript: GET /api/meetings/transcript.
+ *
+ * @remarks
+ * Throws on any non-2xx.
+ */
 export async function getMeetingTranscript(meetingId: string): Promise<string> {
   const result = await http<{ text: string }>(
     `/api/meetings/transcript?meetingId=${encodeURIComponent(meetingId)}`,
@@ -45,9 +57,11 @@ export async function getMeetingTranscript(meetingId: string): Promise<string> {
 }
 
 /**
- * Draft the user's action items from meeting notes.
+ * Draft the user's action items from meeting notes: POST /api/cards/draft-many.
  *
- * @remarks Non-OK statuses resolve `{ ok: false, error }` with the server's error code. An abort or a network failure rejects.
+ * @remarks
+ * Non-OK statuses resolve `{ ok: false, error }` with the server's error code; an abort
+ * or a network failure rejects, left for the caller's catch.
  */
 export async function draftMeetingItems(
   meeting: string,

@@ -35,6 +35,7 @@ function rowOf(repo: Board["repositories"][number]): RepositoryValues {
   };
 }
 
+/** The settings form values of a board: one row for each repository, none for a board with no repository. */
 export function settingsValuesFromBoard(board: Board): BoardSettingsValues {
   return {
     name: board.name,
@@ -46,7 +47,8 @@ export function settingsValuesFromBoard(board: Board): BoardSettingsValues {
 /**
  * The PATCH body of the fields of one section that differ from the board.
  *
- * @remarks The default board sends paths only and no team keys, because its page shows neither the base branch, the check command nor the team keys.
+ * @remarks The default board sends paths only and no team keys, because its page shows neither the
+ * base branch, the check command nor the team keys.
  */
 export function toPatch(
   values: BoardSettingsValues,
@@ -75,6 +77,7 @@ export function toPatch(
   return patch;
 }
 
+/** True when a save of one section would change the board. */
 export function isDirty(
   values: BoardSettingsValues,
   board: Board,
@@ -89,6 +92,9 @@ export function checkBoardSettings(
   return values.name.trim() === "" ? { name: "Enter a name." } : {};
 }
 
+/**
+ * Place a refusal of a section save on the field it belongs to.
+ */
 export function placeRefusal(
   refusal: BoardRefusal,
   values: BoardSettingsValues,
@@ -102,6 +108,7 @@ export function placeRefusal(
   return { [section]: found.message };
 }
 
+/** The form values with one section reset to what the saved board holds. */
 export function applySaved(
   values: BoardSettingsValues,
   saved: Board,
@@ -110,6 +117,7 @@ export function applySaved(
   return { ...values, [section]: settingsValuesFromBoard(saved)[section] };
 }
 
+/** The form values plus a row for each repository that the board gained since `before`. */
 export function withNewRepositories(
   values: BoardSettingsValues,
   before: Board,

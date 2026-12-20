@@ -31,6 +31,13 @@ const TRACKED_CHUNK = 250;
 const MAX_TRACKED = 1000;
 const COMMENT_BODY_CAP = 600;
 
+/**
+ * Thrown by `postGraphQL` only when Linear rejects the credentials themselves — an HTTP 401/403 or a
+ * GraphQL authentication error code — never for a transport, rate-limit, non-JSON, or 5xx failure.
+ * This lets the first-run key check answer 400 "rejected" for a genuinely bad key while every
+ * unreachable failure re-throws for the route to map to 502. The detail carries codes/status only,
+ * never the key.
+ */
 class LinearAuthError extends Error {
   constructor(detail: string) {
     super(`Linear rejected the credentials (${detail})`);
@@ -39,10 +46,9 @@ class LinearAuthError extends Error {
 }
 
 /**
- * Whether a GraphQL error `extensions.code` denotes an authentication/authorization rejection.
- *
- * @remarks Substring-matched so provider code variants (`AUTHENTICATION_ERROR`,
- * `UNAUTHENTICATED`, `FORBIDDEN`) all classify as a rejection.
+ * Whether a GraphQL error `extensions.code` denotes an authentication/authorization rejection (a bad
+ * key) as opposed to a transient or transport failure. Substring-matched so provider code variants
+ * (`AUTHENTICATION_ERROR`, `UNAUTHENTICATED`, `FORBIDDEN`) all classify as a rejection.
  */
 function isAuthCode(code: string | undefined): boolean {
   if (!code) return false;
@@ -58,10 +64,10 @@ const ISSUE_NODE_FIELDS =
   "id identifier title url description priority updatedAt state { id name type color } team { id key name } cycle { number } project { id name } assignee { id displayName } comments(last: 5) { nodes { id body createdAt user { displayName } } }";
 
 /**
- * Build the paged board query for the active shape.
- *
- * @remarks The filter always crosses as the typed `$filter` variable. User ids are never
- * interpolated into the query text (tampering guard).
+ * Build the paged board query for the active shape. `viewer.assignedIssues` keeps the implicit
+ * assigned-to-me scope for the empty-assignee default (FILT-05); root `issues` is used only once an
+ * explicit assignee multi-select forces it. The filter always crosses as the typed `$filter`
+ * variable — user ids are never interpolated into the query text (tampering guard).
  */
 function boardQuery(useViewerScope: boolean): string {
   const connection = `(first: ${PAGE_SIZE}, after: $after, filter: $filter, orderBy: updatedAt) { nodes { ${ISSUE_NODE_FIELDS} } pageInfo { hasNextPage endCursor } }`;
@@ -71,10 +77,9 @@ function boardQuery(useViewerScope: boolean): string {
 }
 
 /**
- * Build the id-only count query for the active shape.
- *
- * @remarks Mirrors `boardQuery`'s scope choice so the preview counts exactly what the poll
- * would sync.
+ * Build the id-only count query for the active shape. Mirrors `boardQuery`'s scope choice so the
+ * preview counts exactly what the poll would sync (Pitfall P2); a single 250-node page plus
+ * `hasNextPage` yields an exact count or the "250+" cap.
  */
 function countQuery(useViewerScope: boolean): string {
   const connection = `(first: ${PAGE_SIZE}, filter: $filter) { nodes { id } pageInfo { hasNextPage } }`;
@@ -156,13 +161,12 @@ interface WorkflowData {
 }
 
 /**
- * POST a GraphQL operation with the raw-key auth header and shared error handling.
- *
- * @remarks Throws the RateLimited sentinel on an HTTP 429 (checked before any body parsing,
- * since a proxy/CDN 429 may not be JSON) or a RATELIMITED GraphQL error so the poll loop can
- * back off. The API key is passed raw in Authorization and never logged. The filter always
- * arrives as a typed `$filter` variable, never interpolated (tampering and info-disclosure
- * guards).
+ * POST a GraphQL operation with the raw-key auth header and shared error handling. Throws the
+ * RateLimited sentinel on an HTTP 429 (checked before any body parsing, since a proxy/CDN 429 may
+ * not be JSON) or a RATELIMITED GraphQL error so the poll loop can back off, and a plain Error on
+ * any other failure. The API key is passed raw in Authorization (assumption A4 — no scheme prefix)
+ * and never logged; the filter always arrives as a typed `$filter` variable, never interpolated
+ * (tampering and info-disclosure guards).
  */
 async function postGraphQL(
   apiKey: string,
@@ -222,10 +226,9 @@ async function postGraphQL(
 }
 
 /**
- * Select the issue connection from a response by query shape.
- *
- * @remarks Keeping the accessor swap in one place lets both `fetch` paging and `countMatches`
- * read the same connection through the same builder decision.
+ * Select the issue connection from a response by query shape: `viewer.assignedIssues` for the
+ * viewer-scope default, root `issues` otherwise. Keeping the accessor swap in one place lets both
+ * `fetch` paging and `countMatches` read the same connection through the same builder decision.
  */
 function issueConnection(
   data: GraphQLData,
@@ -234,6 +237,10 @@ function issueConnection(
   return useViewerScope ? data.viewer?.assignedIssues : data.issues;
 }
 
+/**
+ * Fetch one page of issues for the active shape. Throws on a missing connection (a contract
+ * violation), otherwise returns the page nodes and cursor state for `fetchAllIssues` to walk.
+ */
 async function fetchPage(
   apiKey: string,
   query: string,
@@ -258,12 +265,11 @@ async function fetchPage(
 }
 
 /**
- * Walk the cursor while hasNextPage.
- *
- * @remarks `truncated` is true whenever the last fetched page still reported hasNextPage. The
- * list is then PARTIAL, and absence from it means nothing. Removal/gone decisions must be
- * skipped that cycle, or every issue beyond the cap would be treated as disappeared and
- * mass-removed/flagged.
+ * Walk the cursor while hasNextPage (defensive; assigned-unstarted sets rarely exceed one page).
+ * `truncated` is true whenever the last fetched page still reported hasNextPage — whether the
+ * MAX_PAGES cap was exhausted or the cursor was missing (contract violation). The list is then
+ * PARTIAL, and absence from it means nothing (removal/gone decisions must be skipped that cycle,
+ * or every issue beyond the cap would be treated as disappeared and mass-removed/flagged).
  */
 async function fetchAllIssues(
   apiKey: string,
@@ -288,6 +294,7 @@ async function fetchAllIssues(
   return { issues: nodes.map(mapIssueNode), truncated: lastHasNextPage };
 }
 
+/** Map one GraphQL issue node to a SourceIssue. */
 function mapIssueNode(n: IssueNode): SourceIssue {
   return {
     id: n.id,
@@ -340,9 +347,8 @@ const TRACKED_QUERY = `query Tracked($ids: [ID!]) { issues(first: ${TRACKED_CHUN
 /**
  * Fetch issues by id in chunks, for the cards past To Do that the board query no longer returns.
  *
- * @remarks Ids travel only as the `$ids` variable. The store caps the list at {@link
- * MAX_TRACKED}. A longer list is refused before any request as a guard against a caller that
- * skips the cap.
+ * @remarks Ids travel only as the `$ids` variable. The store caps the list at {@link MAX_TRACKED};
+ * a longer list is refused before any request as a guard against a caller that skips the cap.
  */
 async function fetchIssuesByIds(
   apiKey: string,
@@ -374,6 +380,12 @@ const FIND_SYNC_QUERY = `query FindSync($filter: IssueFilter) { issues(first: 50
 const CREATE_MUTATION = `mutation Create($input: IssueCreateInput!) { issueCreate(input: $input) { success issue { id identifier url title description } } }`;
 const COMMENT_MUTATION = `mutation Comment($input: CommentCreateInput!) { commentCreate(input: $input) { success comment { id } } }`;
 
+/**
+ * Format a Linear viewer as the account label a connection card shows.
+ *
+ * @remarks "name (email)" when both are present, whichever one exists otherwise, and no label when
+ * neither is.
+ */
 function accountLabel(viewer: {
   name?: string | null;
   email?: string | null;
@@ -412,6 +424,7 @@ export async function fetchLinearAccount(
   return account ? { account } : {};
 }
 
+/** First-run key check: true for a valid key, false for a rejected one; outages re-throw. */
 export async function testLinearConnection(apiKey: string): Promise<boolean> {
   return (await fetchLinearAccount(apiKey)) !== null;
 }
@@ -421,6 +434,7 @@ const ACTIVE_USERS: Record<string, unknown> = { active: { eq: true } };
 const TEAMS_QUERY = `query Teams { teams(first: ${PAGE_SIZE}) { nodes { id name } pageInfo { hasNextPage } } }`;
 const PROJECTS_QUERY = `query Projects { projects(first: ${PAGE_SIZE}) { nodes { id name } pageInfo { hasNextPage } } }`;
 
+/** Normalize a created or found issue node for adoption onto the card. */
 function createdIssue(n: CreatedIssueNode): CreatedLinearIssue["issue"] {
   return {
     id: n.id,
@@ -431,6 +445,14 @@ function createdIssue(n: CreatedIssueNode): CreatedLinearIssue["issue"] {
   };
 }
 
+/**
+ * The Linear TicketSource: owns the GraphQL query, cursor paging, prefix-less auth, and RATELIMITED
+ * detection. Constructed at boot with the resolved API key plus a live-filters accessor — `fetch()`
+ * re-reads the current filters every cycle through the shared builder, so a settings save takes
+ * effect on the next poll with no restart and no boot closure. `listOptions`/`countMatches` back the
+ * settings dropdowns and the match-count preview, and `capabilities` declares the four dimensions
+ * the settings UI may render (SRC-06).
+ */
 export class LinearSource implements TicketSource {
   readonly id = "linear";
   readonly kind = "snapshot" as const;
@@ -454,10 +476,16 @@ export class LinearSource implements TicketSource {
     return fetchAllIssues(this.apiKey, useViewerScope, filter);
   }
 
+  /** Fetch issues by id for the poller's tracked refresh of cards past To Do. */
   fetchByIds(ids: string[]): Promise<SourceIssue[]> {
     return fetchIssuesByIds(this.apiKey, ids);
   }
 
+  /**
+   * Read the viewer and every team with its states in one request.
+   *
+   * @remarks Teams sort by name and states by position; the viewer id is cached for the process.
+   */
   async workflow(): Promise<LinearWorkflow> {
     const data = (await postGraphQL(
       this.apiKey,
@@ -486,6 +514,7 @@ export class LinearSource implements TicketSource {
     return { viewerId, teams };
   }
 
+  /** The viewer's user id, cached after the first success; a failure is never cached. */
   async viewerId(): Promise<string> {
     if (this.cachedViewerId) return this.cachedViewerId;
     const data = await postGraphQL(this.apiKey, VIEWER_QUERY, {});
@@ -495,14 +524,17 @@ export class LinearSource implements TicketSource {
     return id;
   }
 
+  /** Assign an issue to a user through issueUpdate. */
   async assignIssue(issueId: string, assigneeId: string): Promise<void> {
     await this.updateIssue(ASSIGN_MUTATION, issueId, { assigneeId });
   }
 
+  /** Move an issue to a workflow state through issueUpdate. */
   async updateState(issueId: string, stateId: string): Promise<void> {
     await this.updateIssue(STATE_MUTATION, issueId, { stateId });
   }
 
+  /** Send one issueUpdate; Linear answering success false throws. */
   private async updateIssue(
     mutation: string,
     issueId: string,
@@ -520,10 +552,11 @@ export class LinearSource implements TicketSource {
   /**
    * Create the issue for a synced card, or return the issue that already carries its token.
    *
-   * @remarks The token search runs first so a retry after an ambiguous failure never duplicates.
-   * It reads only issues the viewer created, because card ids repeat across installs, and only
-   * an exact token line counts, since `contains` also matches a longer card id. The search reads
-   * 50 hits, so more than 49 longer ids sharing the prefix could hide the real one.
+   * @remarks The token search runs first so a retry after an ambiguous failure never duplicates;
+   * it reads only issues the viewer created, because card ids repeat across installs, and only an
+   * exact token line counts, since `contains` also matches a longer card id.
+   * ponytail: the search reads 50 hits, so more than 49 longer ids sharing the prefix could hide
+   * the real one; page through the hits if that ever happens.
    */
   async createIssue(input: NewLinearIssue): Promise<CreatedLinearIssue> {
     const found = await postGraphQL(this.apiKey, FIND_SYNC_QUERY, {
@@ -549,11 +582,7 @@ export class LinearSource implements TicketSource {
     return { created: true, issue: createdIssue(issue) };
   }
 
-  /**
-   * Post a comment on an issue.
-   *
-   * @remarks The body travels only as a GraphQL variable.
-   */
+  /** Post a comment on an issue; the body travels only as a GraphQL variable. */
   async addComment(issueId: string, body: string): Promise<void> {
     const data = await postGraphQL(this.apiKey, COMMENT_MUTATION, {
       input: { issueId, body },
@@ -564,10 +593,9 @@ export class LinearSource implements TicketSource {
   }
 
   /**
-   * List one dropdown dimension as a single 250-item page.
-   *
-   * @remarks `truncated` mirrors the connection's hasNextPage so a larger workspace gets an
-   * honest "first 250" disclosure in the settings UI instead of silently missing options.
+   * List one dropdown dimension as a single 250-item page. `truncated` mirrors the connection's
+   * hasNextPage so a larger workspace gets an honest "first 250" disclosure in the settings UI
+   * instead of silently missing options.
    */
   async listOptions(
     dimension: "assignees" | "projects" | "teams",

@@ -17,6 +17,7 @@ export function staleVersion() {
   return stale;
 }
 
+/** Notify readers only when the tab needs a different reload decision. */
 export function subscribeVersion(notify: () => void) {
   listeners.add(notify);
   return () => {

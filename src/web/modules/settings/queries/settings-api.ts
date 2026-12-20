@@ -12,6 +12,12 @@ import {
   writeMarker,
 } from "@/queries/push-api";
 
+/**
+ * Read the persisted cleanup delay: GET /api/config/cleanup-delay.
+ *
+ * @remarks
+ * Throws on any non-2xx.
+ */
 export async function getCleanupDelay(): Promise<{ cleanupDelayDays: number }> {
   const result = await http<{ cleanupDelayDays: number }>(
     "/api/config/cleanup-delay",
@@ -22,7 +28,13 @@ export async function getCleanupDelay(): Promise<{ cleanupDelayDays: number }> {
   return result.data;
 }
 
-/** A 200 resolves `{ ok: true }`, a 400 resolves `{ ok: false, error }` from the parsed body so the tab shows the validation error verbatim, and any other status throws. */
+/**
+ * Persist the cleanup delay: PUT /api/config/cleanup-delay.
+ *
+ * @remarks
+ * A 200 resolves `{ ok: true }`, a 400 resolves `{ ok: false, error }` from the parsed body so the
+ * tab shows the validation error verbatim, and any other status throws.
+ */
 export async function saveCleanupDelay(
   days: number,
 ): Promise<{ ok: true } | { ok: false; error: string }> {
@@ -40,6 +52,7 @@ export async function saveCleanupDelay(
   throw httpError("saveCleanupDelay", result);
 }
 
+/** Read the chat settings: GET /api/config/chats. Throws on any non-2xx. */
 export async function getChatSettings(): Promise<ChatSettings> {
   const result = await http<ChatSettings>("/api/config/chats");
   if (!result.ok) {
@@ -48,6 +61,11 @@ export async function getChatSettings(): Promise<ChatSettings> {
   return result.data;
 }
 
+/**
+ * Persist the chat settings: PUT /api/config/chats.
+ *
+ * @remarks Follows `saveCleanupDelay`'s 200, 400, throw split.
+ */
 export async function saveChatSettings(
   settings: ChatSettings,
 ): Promise<{ ok: true } | { ok: false; error: string }> {
@@ -65,6 +83,12 @@ export async function saveChatSettings(
   throw httpError("saveChatSettings", result);
 }
 
+/**
+ * Read the persisted terminal appearance: GET /api/config/terminal.
+ *
+ * @remarks
+ * Throws on any non-2xx.
+ */
 export async function getTerminalAppearance(): Promise<TerminalAppearance> {
   const result = await http<TerminalAppearance>("/api/config/terminal");
   if (!result.ok) {
@@ -74,9 +98,11 @@ export async function getTerminalAppearance(): Promise<TerminalAppearance> {
 }
 
 /**
- * Persist the terminal appearance.
+ * Persist the terminal appearance: PUT /api/config/terminal.
  *
- * @remarks Follows `saveCleanupDelay`'s 200, 400, throw split, so the tab can show the server's field-named error verbatim.
+ * @remarks
+ * Follows `saveCleanupDelay`'s 200, 400, throw split, so the tab can show the server's field-named
+ * error verbatim.
  */
 export async function saveTerminalAppearance(
   appearance: TerminalAppearance,
@@ -95,6 +121,12 @@ export async function saveTerminalAppearance(
   throw httpError("saveTerminalAppearance", result);
 }
 
+/**
+ * Read the persisted `claude` launch arguments: GET /api/config/claude-args.
+ *
+ * @remarks
+ * Throws on any non-2xx.
+ */
 export async function getClaudeArgs(): Promise<{ claudeArgs: string }> {
   const result = await http<{ claudeArgs: string }>("/api/config/claude-args");
   if (!result.ok) {
@@ -103,6 +135,12 @@ export async function getClaudeArgs(): Promise<{ claudeArgs: string }> {
   return result.data;
 }
 
+/**
+ * Persist the `claude` launch arguments: PUT /api/config/claude-args.
+ *
+ * @remarks
+ * Follows `saveCleanupDelay`'s 200, 400, throw split.
+ */
 export async function saveClaudeArgs(
   claudeArgs: string,
 ): Promise<{ ok: true } | { ok: false; error: string }> {
@@ -123,6 +161,12 @@ export async function saveClaudeArgs(
   throw httpError("saveClaudeArgs", result);
 }
 
+/**
+ * Read the persisted cross-session messages value: GET /api/config/cross-session-inbound.
+ *
+ * @remarks
+ * Throws on any non-2xx.
+ */
 export async function getCrossSessionInbound(): Promise<{
   crossSessionInbound: CrossSessionInbound;
 }> {
@@ -135,6 +179,12 @@ export async function getCrossSessionInbound(): Promise<{
   return result.data;
 }
 
+/**
+ * Persist the cross-session messages value: PUT /api/config/cross-session-inbound.
+ *
+ * @remarks
+ * Follows `saveClaudeArgs`'s 200, 400, throw split.
+ */
 export async function saveCrossSessionInbound(
   crossSessionInbound: CrossSessionInbound,
 ): Promise<{ ok: true } | { ok: false; error: string }> {
@@ -155,6 +205,12 @@ export async function saveCrossSessionInbound(
   throw httpError("saveCrossSessionInbound", result);
 }
 
+/**
+ * Read the About you profile: GET /api/config/profile.
+ *
+ * @remarks
+ * Throws on any non-2xx.
+ */
 export async function getProfile(): Promise<UserProfile> {
   const result = await http<UserProfile>("/api/config/profile");
   if (!result.ok) {
@@ -164,9 +220,11 @@ export async function getProfile(): Promise<UserProfile> {
 }
 
 /**
- * Save the About you profile.
+ * Save the About you profile: PUT /api/config/profile.
  *
- * @remarks A 400 carries the server's field-named message for the tab to show verbatim. The 200 body is the normalized profile as stored.
+ * @remarks
+ * A 400 carries the server's field-named message for the tab to show verbatim; any other
+ * non-2xx throws. The 200 body is the normalized profile as stored.
  */
 export async function saveProfile(
   profile: UserProfile,
@@ -186,9 +244,10 @@ export async function saveProfile(
 }
 
 /**
- * Enable remote access.
+ * Enable remote access: POST /api/remote/enable.
  *
- * @remarks The authoritative status (starting, on, error, binary-missing) arrives over the `tunnel` SSE
+ * @remarks
+ * The authoritative status (starting, on, error, binary-missing) arrives over the `tunnel` SSE
  * frame, not this response. Rejects on non-2xx so the caller can log.
  */
 export async function enableRemote(): Promise<void> {
@@ -199,9 +258,10 @@ export async function enableRemote(): Promise<void> {
 }
 
 /**
- * Disable remote access.
+ * Disable remote access: POST /api/remote/disable.
  *
- * @remarks The `tunnel` SSE frame carries the resulting `off` state. Rejects on non-2xx so the caller can
+ * @remarks
+ * The `tunnel` SSE frame carries the resulting `off` state. Rejects on non-2xx so the caller can
  * log.
  */
 export async function disableRemote(): Promise<void> {
@@ -214,9 +274,11 @@ export async function disableRemote(): Promise<void> {
 /**
  * Detect an iOS device by hardware, not by browser identity.
  *
- * @remarks iPadOS 13 and later send a desktop macOS user agent by default, so a plain regex silently
- * under-detects every iPad. The `MacIntel` + multi-touch clause catches that case. Chrome-on-iOS and
- * Firefox-on-iOS must take the same branch as Safari.
+ * @remarks
+ * iPadOS 13 and later send a desktop macOS user agent by default, so a plain regex silently
+ * under-detects every iPad; the `MacIntel` + multi-touch clause catches that case. Every iOS
+ * browser is WebKit under Apple's policy and inherits the identical Home Screen and push
+ * restrictions, so Chrome-on-iOS and Firefox-on-iOS must take the same branch as Safari.
  */
 export function isIOSDevice(): boolean {
   const ua = navigator.userAgent;
@@ -227,8 +289,10 @@ export function isIOSDevice(): boolean {
 /**
  * Read the live push subscription, if any.
  *
- * @remarks This is the read path the UI runs on mount. It never calls `register()`, requests permission, or
- * calls `subscribe()`.
+ * @remarks
+ * This is the read path the UI runs on mount. It never calls `register()`, requests
+ * permission, or calls `subscribe()`: any prompting call here would be the exact failure
+ * PUSH-01 forbids.
  */
 export async function readPushSubscription(): Promise<PushSubscription | null> {
   if (!isPushSupported()) return null;
@@ -248,7 +312,10 @@ export type PushEnableResult =
 /**
  * Subscribe this device to push, prompting for permission if needed.
  *
- * @remarks The only function in the app that may prompt, and only because a click handler calls it. Every failure after `pushManager.subscribe()` unwinds the browser-side subscription, so the browser never keeps one the server did not store.
+ * @remarks
+ * The only function in the app that may prompt, and only because a click handler calls it. Every
+ * failure after `pushManager.subscribe()` unwinds the browser-side subscription, so the browser
+ * never keeps one the server did not store.
  */
 export async function enablePush(): Promise<PushEnableResult> {
   try {
@@ -278,9 +345,10 @@ export async function enablePush(): Promise<PushEnableResult> {
 }
 
 /**
- * Unsubscribe this device from push, resolving `false` on failure.
+ * Unsubscribe this device from push, resolving `false` on failure and leaving the browser permission granted.
  *
- * @remarks Never rejects, because `unsubscribe()` may reject when the push service is unreachable and a
+ * @remarks
+ * Never rejects, because `unsubscribe()` may reject when the push service is unreachable and a
  * rejection would strand the caller's pending UI state forever. Permission cannot be revoked
  * programmatically, so it stays granted by design.
  */

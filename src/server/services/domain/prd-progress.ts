@@ -31,11 +31,17 @@ export function parsePrdEngine(text: string): {
   };
 }
 
+/**
+ * Returns the file name of a PRD path without `.md`, or null when it is not a valid slug.
+ */
 export function prdSlugOf(prdPath: string): string | null {
   const name = prdPath.slice(prdPath.lastIndexOf("/") + 1).replace(/\.md$/, "");
   return validSlug(name);
 }
 
+/**
+ * Returns the relative folder that holds the state and attempts files of a single PRD loop, or null when the PRD path has no `.planning/` folder.
+ */
 export function featureDir(prdPath: string, slug: string): string | null {
   const found = PLANNING_AT.exec(prdPath);
   if (found === null) return null;
@@ -63,12 +69,19 @@ export function resumeFilePath(
   return dir === null ? loopFilePath(slug, "resume.md") : `${dir}/resume.md`;
 }
 
+/**
+ * Returns the root-relative state file of a single PRD loop, or null when the PRD path is not a relative path inside the root with a `.planning/` folder.
+ */
 export function featureStateFile(slug: string, prdFile: string): string | null {
   const dir = insideDir(slug, prdFile);
   return dir === null ? null : `${dir}/state.md`;
 }
 
-/** Tells whether a stored loop model is a single PRD model. See docs/adr/loop-progress.md. */
+/**
+ * Tells whether a stored loop model is a single PRD model rather than a roadmap ledger model.
+ *
+ * @remarks Only the single PRD builder sets `prdFile` or leaves `roadmapFile` empty, and an outside-root PRD drops `prdFile`, so either mark decides it. The card source cannot: a launched ticket card can hold a roadmap ledger.
+ */
 export function isPrdModel(progress: LoopProgress | undefined): boolean {
   return (
     progress !== undefined &&
@@ -76,7 +89,11 @@ export function isPrdModel(progress: LoopProgress | undefined): boolean {
   );
 }
 
-/** Returns false when a `.done` text names another loop than the one the card shows. See docs/adr/loop-progress.md. */
+/**
+ * Returns false when a `.done` text names another loop than the one the card shows.
+ *
+ * @remarks The slug comes from the `completion_promise` line and the session id from the front matter. An unknown value on either side counts as a match.
+ */
 export function doneMatchesLoop(
   doneText: string,
   previous: LoopProgress | undefined,

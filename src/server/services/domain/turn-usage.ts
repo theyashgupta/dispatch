@@ -6,11 +6,18 @@ export interface TurnUsage {
   lastStart: string;
 }
 
+/** An empty usage record for a new turn. */
 export function newTurnUsage(): TurnUsage {
   return { messages: new Map(), lastStart: "" };
 }
 
-/** Add one usage frame to the turn, by message id. See docs/adr/usage-cost.md. */
+/**
+ * Add one usage frame to the turn, by message id.
+ *
+ * @remarks Each count is cumulative per message, and the same message comes as a partial and as an
+ * assistant message, so a count is the largest one seen and never a sum. A `message_delta` has no
+ * id and belongs to the last `message_start`.
+ */
 export function addTurnUsage(
   turn: TurnUsage,
   frame: Extract<StreamFrame, { kind: "usage" }>,
@@ -28,7 +35,12 @@ export function addTurnUsage(
   });
 }
 
-/** The provisional USD cost of the turn. See docs/adr/usage-cost.md. */
+/**
+ * The provisional USD cost of the turn at the upper-bound prices of `usageCostUsd`.
+ *
+ * @remarks A message with no model is priced at the dearest rate, and one whose cost cannot be
+ * computed counts as zero.
+ */
 export function turnUsageCost(turn: TurnUsage): number {
   let cost = 0;
   for (const { model, usage } of turn.messages.values()) {

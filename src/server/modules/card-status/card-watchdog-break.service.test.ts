@@ -139,6 +139,7 @@ function gate(): { promise: Promise<void>; open: () => void } {
   return { promise, open };
 }
 
+/** Make the next list read of `r` wait for the gate and then answer like the original. */
 function hold(r: Rig): { open: () => void } {
   const original = r.deps.readList!;
   const g = gate();

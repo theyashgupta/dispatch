@@ -8,7 +8,13 @@ import {
   getTunnelState,
 } from "../services/orchestration/tunnel.js";
 
-/** Neither mutating route takes request-controlled input. See docs/adr/remote-entry.md. */
+/**
+ * The Settings "Remote" tab's enable/disable/status surface, mounted under `apiRouter` — already
+ * covered by the hoisted `remoteAuthRouter` gate, so no route-level auth code is needed here.
+ * Neither mutating route takes request-controlled input: `enable` resolves the local port from
+ * the boot-pushed {@link getHooksRuntime} (never hardcoded), mirroring `update.route.ts`'s
+ * server-resolved-args shape.
+ */
 export const remoteRouter = Router();
 
 remoteRouter.post("/remote/enable", (_req, res) => {

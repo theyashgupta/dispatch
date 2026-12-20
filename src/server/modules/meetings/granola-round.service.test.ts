@@ -132,10 +132,10 @@ async function runOnce(): Promise<void> {
 }
 
 /**
- * The stub writes the file with a shell redirect, so it can exist empty for a moment.
+ * The stub's pid, or 0 while its pid file is missing or not yet written.
  *
- * @remarks `Number("")` is 0, and `process.kill(0, 0)` probes the whole process group and always
- * succeeds.
+ * @remarks The stub writes the file with a shell redirect, so it can exist empty for a moment;
+ * `Number("")` is 0, and `process.kill(0, 0)` probes the whole process group and always succeeds.
  */
 function stubPid(): number {
   try {

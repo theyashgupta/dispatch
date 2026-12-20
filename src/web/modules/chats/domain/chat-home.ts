@@ -16,10 +16,12 @@ export const SCRATCH_FOLDER_LABEL = "Scratch folder";
 
 export const TRUST_FOLDER_TITLE = "Trust this folder?";
 
+/** The body of the trust question for the real path of a folder. */
 export function trustFolderBody(folder: string): string {
   return `Claude can read and run files in ${folder}. The project settings and hooks of this folder run in the chat.`;
 }
 
+/** The folder of a create that the server refused for trust, or null for any other result. */
 export function untrustedFolder(result: {
   ok: boolean;
   error?: string | null;
@@ -39,12 +41,14 @@ export const PERMISSION_LABELS: Record<ChatPermissionMode, string> = {
   skip: "Skip permission prompts",
 };
 
+/** The last segment of a folder path, or the scratch label for no folder. */
 export function folderLabel(folder: string | null): string {
   if (folder === null) return SCRATCH_FOLDER_LABEL;
   const parts = folder.split("/").filter(Boolean);
   return parts.at(-1) ?? folder;
 }
 
+/** The folder a chat header shows: the scratch label for a scratch chat, else the path. */
 export function chatFolderText(chat: Pick<ChatSummary, "folder" | "scratch">) {
   return chat.scratch ? SCRATCH_FOLDER_LABEL : chat.folder;
 }
@@ -52,7 +56,9 @@ export function chatFolderText(chat: Pick<ChatSummary, "folder" | "scratch">) {
 /**
  * The folders the home folder control offers: the workspaces, then the picked and recent chat folders.
  *
- * @remarks A scratch folder belongs to its own chat, so it is never offered again. A folder shows once, under the workspaces when it is one. A folder picked in the browser leads the recent list, so the control can mark it.
+ * @remarks A scratch folder belongs to its own chat, so it is never offered again. A folder shows
+ * once, under the workspaces when it is one. A folder picked in the browser leads the recent list,
+ * so the control can mark it.
  */
 export function folderChoices(
   workspaces: readonly string[],
@@ -72,6 +78,11 @@ export function folderChoices(
   return { workspaces: listed, recent };
 }
 
+/**
+ * The model state the home model control shows before a chat exists.
+ *
+ * @remarks No process runs yet, so the options are the Settings list and nothing is busy.
+ */
 export function homeModelState(choice: SessionModelChoice): SessionModelState {
   return {
     model: choice.model ?? null,
@@ -117,7 +128,8 @@ export function homeSendHeld(input: {
 /**
  * The body of the request that makes a chat.
  *
- * @remarks A scratch chat sends no folder, so the server makes the folder. An empty model choice is left out, so the server uses its default.
+ * @remarks A scratch chat sends no folder, so the server makes the folder. An empty model choice is
+ * left out, so the server uses its default.
  */
 export function createChatRequest(input: {
   text: string;

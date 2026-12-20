@@ -50,7 +50,12 @@ const NOTHING: InterruptResult = { stopped: false, restoreText: null };
 const running = new Set<string>();
 const squash = (text: string): string => text.replace(/\s+/g, " ").trim();
 
-/** Run one interrupt per owner at a time. See docs/adr/interrupt-drafts.md. */
+/**
+ * Run one interrupt per owner at a time; a second call while one runs stops nothing.
+ *
+ * @remarks The first call waits for the turn end, so a fast second stop must not write a second
+ * control line or key.
+ */
 async function once(
   ownerId: string,
   run: () => Promise<InterruptResult>,
@@ -64,6 +69,7 @@ async function once(
   }
 }
 
+/** The tail lines of the transcript behind a key, or none when there is no readable file. */
 async function transcriptLines(
   key: string,
   boundary: {
@@ -83,7 +89,13 @@ async function transcriptLines(
   return tail?.lines ?? [];
 }
 
-/** The typed text to give back. See docs/adr/interrupt-drafts.md. */
+/**
+ * The typed text to give back, and the line it hides, from the transcript after the turn ended.
+ *
+ * @remarks Text comes back only when Claude did no work and the last real user line is the typed
+ * message. Null identifies a system send. For an empty message, the saved paths and image
+ * digests must match before the composer can take back the files.
+ */
 function givenBack(
   target: InterruptTarget,
   lines: string[],
@@ -112,7 +124,13 @@ function givenBack(
   return typed;
 }
 
-/** Stop the running turn of a stream session and give the unsent text back. See docs/adr/interrupt-drafts.md. */
+/**
+ * Stop the running turn of a stream session and give the unsent text back.
+ *
+ * @remarks The stop runs under the owner's busy lock, so a send cannot start a turn while it waits.
+ * The turn text comes first when Claude did no work, then the typed text of each queued message that
+ * the stop dropped, one for each line. On timeout only the dropped queue comes back and the current turn stays visible.
+ */
 export function interruptStreamOwner(
   target: InterruptTarget,
 ): Promise<InterruptResult> {
@@ -146,6 +164,7 @@ export function interruptStreamOwner(
   );
 }
 
+/** Stop the running turn of a card: a stream session through its process, a tmux session with Escape. */
 export function interruptCard(
   card: Card,
   session: Session,

@@ -34,6 +34,9 @@ beforeEach(() => {
   fs.rmSync(pidFile, { force: true });
 });
 
+/**
+ * Post one body to `POST /api/ask` and return the status and the exact body text.
+ */
 async function call(
   body: unknown,
   signal?: AbortSignal,
@@ -47,6 +50,9 @@ async function call(
   return { status: res.status, text: await res.text() };
 }
 
+/**
+ * Tell if a process id is still running.
+ */
 function alive(pid: number): boolean {
   try {
     process.kill(pid, 0);
@@ -56,6 +62,9 @@ function alive(pid: number): boolean {
   }
 }
 
+/**
+ * Poll a check every 50 ms until it is true or the time runs out.
+ */
 async function waitFor(check: () => boolean, ms: number): Promise<boolean> {
   const end = Date.now() + ms;
   while (Date.now() < end) {
@@ -65,6 +74,9 @@ async function waitFor(check: () => boolean, ms: number): Promise<boolean> {
   return check();
 }
 
+/**
+ * Start a request on the sleeping stub and return its pending result and the stub pid.
+ */
 async function startSleeping(signal?: AbortSignal): Promise<{
   pending: Promise<{ status: number; text: string } | null>;
   pid: number;

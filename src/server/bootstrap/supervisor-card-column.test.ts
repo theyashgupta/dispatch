@@ -73,11 +73,7 @@ after(() => env.cleanup());
 
 let made = 0;
 
-/**
- * A new board with the supervisor on.
- *
- * @remarks The boot sweep of one test sees only its own cards.
- */
+/** A new board with the supervisor on, so the boot sweep of one test sees only its own cards. */
 async function supervisedBoard(
   policy: Partial<BoardPolicy> = {},
 ): Promise<BoardKey> {
@@ -99,6 +95,7 @@ async function supervisedBoard(
   return key;
 }
 
+/** An In progress card with one live tmux session on a board. */
 async function liveCard(board: BoardKey, title: string) {
   const workspacePath = path.join(env.root, title);
   fs.mkdirSync(workspacePath);
@@ -142,6 +139,7 @@ const offBoard = (): BoardKey => {
   return DEFAULT_BOARD_KEY;
 };
 
+/** Replace the send of the supervisor with one that answers `result`, and return the sent lines. */
 function fakeSend(result: "confirmed" | "unconfirmed"): string[] {
   const sent: string[] = [];
   actionTools.send = (_card, _session, text) => {
@@ -151,11 +149,7 @@ function fakeSend(result: "confirmed" | "unconfirmed"): string[] {
   return sent;
 }
 
-/**
- * Show a dangerous delete prompt twice.
- *
- * @remarks A dialog counts only in two equal captures.
- */
+/** Show a dangerous delete prompt twice, because a dialog counts only in two equal captures. */
 async function showDelete(c: Live): Promise<void> {
   c.show(deleteMenu("Yes"));
   await c.sample(deleteMenu("Yes"));
@@ -265,6 +259,7 @@ void test(
   },
 );
 
+/** Answer the limit menu of a card under a usage limit policy and keep the reset timer it arms. */
 async function answeredLimit(usageLimit: "wait" | "stop", title: string) {
   const c = await liveCard(await supervisedBoard({ usageLimit }), title);
   c.show(LIMIT_MENU);
@@ -316,6 +311,7 @@ void test(
   },
 );
 
+/** Lose the tmux session of a card while the server is down, then run the two boot steps. */
 async function bootAfterTmuxLoss(c: Live): Promise<string[]> {
   const lines: string[] = [];
   await reconcileSessions();

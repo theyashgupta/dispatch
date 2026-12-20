@@ -43,7 +43,12 @@ export const meetingsRouter = Router();
 
 let draftManyInFlight = false;
 
-/** The abort listens on `res`, not `req`. `req` closes as soon as the body is read, which would abort every run at once. */
+/**
+ * Draft action items from pasted notes, one run at a time, killing the run when the client leaves.
+ *
+ * @remarks The abort listens on `res`, not `req`: `req` closes as soon as the body is read, which
+ * would abort every run at once (the cards.route.ts draft precedent).
+ */
 async function draftManyHandler(req: Request, res: Response): Promise<void> {
   const { meeting, notes, me } = parseOrThrow(draftManyBodySchema, req.body);
   if (draftManyInFlight) throw new ConflictError("generate-in-progress");
@@ -76,7 +81,13 @@ async function draftManyHandler(req: Request, res: Response): Promise<void> {
   }
 }
 
-/** Create the kept drafts as meeting items. See docs/adr/meeting-identities.md. */
+/**
+ * Create the kept drafts as meeting items, validating every draft before any write.
+ *
+ * @remarks The item id is built from the meeting, the day and the key, so repeating a paste
+ * updates its rows instead of adding new ones. The notes are stored only after the items are, and
+ * a failed store leaves the items in place because they are useful without it.
+ */
 async function createItemsHandler(req: Request, res: Response): Promise<void> {
   const {
     meeting,
@@ -124,6 +135,11 @@ async function readTranscriptHandler(
 
 meetingsRouter.get("/meetings/transcript", readTranscriptHandler);
 
+/**
+ * Save the Granola settings and apply them to the round.
+ *
+ * @remarks Validated before the write, so a bad body never reaches config.json.
+ */
 async function putGranolaHandler(req: Request, res: Response): Promise<void> {
   const { enabled, windowHours } = parseOrThrow(granolaBodySchema, req.body);
   const patch: MeetingSourceConfig = {};

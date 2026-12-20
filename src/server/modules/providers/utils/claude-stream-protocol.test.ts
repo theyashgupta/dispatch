@@ -28,6 +28,7 @@ const SET_MODE = {
   destination: "session",
 };
 
+/** Parse a can_use_tool line built from the probed shape. */
 function requestFrame(
   toolName: string,
   input: Record<string, unknown>,
@@ -50,6 +51,7 @@ function requestFrame(
   return frame;
 }
 
+/** The control response object of an answer line. */
 function responseOf(line: string | null): Record<string, unknown> {
   assert.ok(line !== null && line.endsWith("\n"));
   const parsed = JSON.parse(line) as {
@@ -539,6 +541,7 @@ void test("a usage frame keeps only finite counts of at least zero, and none is 
   );
 });
 
+/** A success control response line that carries `body` as its response. */
 function controlResponse(body: Record<string, unknown>, subtype = "success") {
   return JSON.stringify({
     type: "control_response",

@@ -1100,6 +1100,7 @@ async function ruleCardStarted(title: string) {
   return { cardId: created.id, sessionId, fields };
 }
 
+/** Start a card whose agent finished, so it sits in Agent done with a session in `state`. */
 async function ruleCardFinished(title: string, state: SupervisorState) {
   const card = await ruleCardStarted(title);
   await ruleStore.applyMarker(

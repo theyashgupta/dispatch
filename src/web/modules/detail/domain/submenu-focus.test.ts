@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { keepOpenOnParentMenuFocus } from "./submenu-focus.js";
 
+/** Run the handler on a target with the given role and tell if it kept the submenu open. */
 function keptOpen(target: unknown): boolean {
   let prevented = false;
   keepOpenOnParentMenuFocus({
@@ -13,6 +14,7 @@ function keptOpen(target: unknown): boolean {
   return prevented;
 }
 
+/** A focus target with a role attribute. */
 function withRole(role: string | null): unknown {
   return { getAttribute: (name: string) => (name === "role" ? role : null) };
 }

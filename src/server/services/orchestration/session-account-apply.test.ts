@@ -75,6 +75,7 @@ await store.load();
 
 const made: { cardId: string; sessionId: string }[] = [];
 
+/** A card whose active session runs in tmux session `dsp-<title>`, with the pane text `pane` when given. */
 async function sessionCard(title: string, pane?: string, accountId?: string) {
   const created = await store.createLocalCard(DEFAULT_BOARD_KEY, title, "");
   await store.completeStart(created.id, undefined, {
@@ -701,6 +702,7 @@ void test("a released session is not planned for a move, while an idle one is", 
   );
 });
 
+/** Register account A again, which an earlier test removes. */
 async function restoreAccountA(): Promise<void> {
   await upsertAccount({
     id: ACCOUNT_A,
@@ -714,12 +716,14 @@ async function restoreAccountA(): Promise<void> {
   fs.mkdirSync(accountDir(ACCOUNT_A), { recursive: true });
 }
 
+/** The reasons of the `account_moved` events of one card, newest first. */
 const movedEvents = (cardId: string) =>
   store
     .listEvents(DEFAULT_BOARD_KEY, cardId, 50)
     .filter((e) => (e.type as string) === "account_moved")
     .map((e) => e.reason);
 
+/** Resolve once `probe` holds, checking on each turn of the event loop. */
 async function until(probe: () => boolean, label: string): Promise<void> {
   const deadline = Date.now() + 15_000;
   while (!probe()) {

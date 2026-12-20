@@ -131,15 +131,12 @@ test("an answer over Node's 1 MB default buffer still reads", async () => {
 
 const NIL = { isNil: () => true };
 
+/** A JXA-style ObjC value: a wrapped NSString, or the nil proxy when absent. */
 function ns(value: string | undefined): { isNil: () => boolean; js?: string } {
   return value === undefined ? NIL : { isNil: () => false, js: value };
 }
 
-/**
- * ObjC.unwrap as JXA does it.
- *
- * @remarks A wrapped string gives its text, nil gives undefined.
- */
+/** ObjC.unwrap as JXA does it: a wrapped string gives its text, nil gives undefined. */
 function unwrap(value: unknown): unknown {
   if (value === NIL) return undefined;
   if (typeof value === "object" && value !== null && "js" in value) {
@@ -160,6 +157,7 @@ interface FakeEvent {
   calendar: string;
 }
 
+/** An EKEvent-shaped object as the ObjC bridge hands it to the script. */
 function ekEvent(e: FakeEvent): Record<string, unknown> {
   return {
     calendarItemExternalIdentifier: ns(e.external),
@@ -178,6 +176,7 @@ function ekEvent(e: FakeEvent): Record<string, unknown> {
   };
 }
 
+/** Run the events script in a vm against a fake EventKit store, recording the calendars it queries. */
 function runScriptIn(
   titles: string[],
   saved: string[],

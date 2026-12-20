@@ -15,6 +15,7 @@ export const meetingsKeys = {
     ["meetings", "transcript", meetingId] as const,
 };
 
+/** Build the query options that read one meeting transcript, refetched on every mount. */
 export function meetingTranscriptQueryOptions(meetingId: string) {
   return queryOptions({
     queryKey: meetingsKeys.transcript(meetingId),
@@ -23,7 +24,12 @@ export function meetingTranscriptQueryOptions(meetingId: string) {
   });
 }
 
-/** The transcript never loads on mount, so showing a meeting costs no request until the user asks. */
+/**
+ * Read a meeting's stored transcript once `enabled` turns true; `refetch` loads it again.
+ *
+ * @remarks
+ * The transcript never loads on mount, so showing a meeting costs no request until the user asks.
+ */
 export function useLoadMeetingTranscript(meetingId: string, enabled: boolean) {
   return useQuery({ ...meetingTranscriptQueryOptions(meetingId), enabled });
 }
@@ -61,18 +67,36 @@ export function runAgentMutationOptions(board: BoardKey) {
   };
 }
 
+/**
+ * Draft action items from pasted notes.
+ *
+ * @remarks
+ * A refused draft resolves a failure result with the server code; an abort or a network failure
+ * rejects.
+ */
 export function useDraftMeetingItemsMutation() {
   return useMutation(draftMeetingMutationOptions);
 }
 
-/** A refused create resolves a failure result, so the callback sits in `onSuccess` and also runs when the user closes the dialog before the request settles. */
+/**
+ * Create the checked drafts and hand the result to `onResult`.
+ *
+ * @remarks
+ * A refused create resolves a failure result, so the callback sits in `onSuccess` and also runs when
+ * the user closes the dialog before the request settles.
+ */
 export function useCreateMeetingItemsMutation(
   onResult: (result: Awaited<ReturnType<typeof createMeetingItems>>) => void,
 ) {
   return useMutation({ ...createMeetingMutationOptions, onSuccess: onResult });
 }
 
-/** A failed move still resolves, with `moved` false, because the card exists and the caller names it. */
+/**
+ * Promote a meeting item and move its card to To Do.
+ *
+ * @remarks
+ * A failed move still resolves, with `moved` false, because the card exists and the caller names it.
+ */
 export function useRunMeetingAgentMutation(board: BoardKey) {
   return useMutation(runAgentMutationOptions(board));
 }

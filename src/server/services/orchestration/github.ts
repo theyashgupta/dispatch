@@ -20,7 +20,8 @@ export class GithubNotConnected extends Error {
 /**
  * Resolve the token for a pull request call, refusing while the GitHub source is disconnected.
  *
- * @remarks Connect is the user's consent to talk to GitHub, so a Vault token or gh login alone is not enough.
+ * @remarks Connect is the user's consent to talk to GitHub, so a Vault token or gh login alone is
+ * not enough.
  */
 export async function githubToken(): Promise<string> {
   if (getOrchestrationConfig()?.sources?.github?.enabled !== true) {
@@ -41,7 +42,8 @@ export const githubDetailTools = {
 /**
  * Read one pull request's detail with the current GitHub credential.
  *
- * @remarks A merged or closed answer also resolves the list row, so the counts and a row a card holds learn a merge made on GitHub before the poller does.
+ * @remarks A merged or closed answer also resolves the list row, so the counts and a row a card
+ * holds learn a merge made on GitHub before the poller does. A failed write only logs.
  */
 export async function getPullRequest(
   owner: string,
@@ -72,6 +74,12 @@ export interface BoardClone {
   workspaceRoot: string | null;
 }
 
+/**
+ * Every repository under the workspace folders of the open boards that `keep` accepts, in board order.
+ *
+ * @remarks On the default board the workspace folders are parent folders, so each folder is swept
+ * with `discoverRepos` at depth 1. A repository on two boards is listed once per board.
+ */
 export async function discoverBoardRepos(
   keep: (board: Board) => boolean = () => true,
 ): Promise<BoardClone[]> {

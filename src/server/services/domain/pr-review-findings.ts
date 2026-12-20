@@ -8,6 +8,7 @@ const TEXT_MAX = 4000;
 
 const FINDINGS_MAX = 200;
 
+/** The findings file a review session writes, version 1. */
 export const findingsFileSchema = z.object({
   version: z.literal(1),
   headSha: z.string().min(1),
@@ -45,6 +46,7 @@ export const findingsFileSchema = z.object({
     ),
 });
 
+/** Parse the text of a findings file, or answer the first problem as one readable line. */
 export function parseFindingsFile(
   text: string,
 ): { ok: true; file: FindingsFile } | { ok: false; error: string } {

@@ -97,6 +97,7 @@ after(async () => {
   env.cleanup();
 });
 
+/** Call a chat route and answer the status and the parsed body. */
 async function call(
   method: "GET" | "POST" | "PATCH" | "DELETE",
   route: string,
@@ -117,6 +118,7 @@ async function call(
   };
 }
 
+/** POST as a plain local process would, with the given `sec-fetch-site` or none. */
 function bare(
   route: string,
   site: string | undefined,
@@ -132,6 +134,7 @@ function bare(
   });
 }
 
+/** Poll the stream route until `probe` holds. */
 function streamUntil(
   id: string,
   probe: (s: Record<string, unknown>) => boolean,

@@ -1007,9 +1007,9 @@ interface FakeWatch {
 }
 
 /**
- * The reader imports `watch` as a named binding.
+ * Replaces `fs.watch` with a fake that records each watched folder, and returns the records and the restore function.
  *
- * @remarks `syncBuiltinESMExports` must push the mock into that binding and back.
+ * @remarks The reader imports `watch` as a named binding, so `syncBuiltinESMExports` must push the mock into that binding and back.
  */
 function fakeWatcher(t: TestContext): {
   watches: FakeWatch[];

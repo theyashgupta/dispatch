@@ -15,6 +15,9 @@ export function boardListQueryOptions() {
   return queryOptions({ queryKey: boardListKeys.list, queryFn: getBoardList });
 }
 
+/**
+ * Build the counts query options: `poll` true refetches every 15 s, false disables the query, omitted shares the cache without a timer.
+ */
 export function boardCountsQueryOptions(poll?: boolean) {
   return queryOptions({
     queryKey: boardListKeys.counts,
@@ -31,16 +34,15 @@ export function useBoardListQuery<T = BoardList>(
 }
 
 /**
- * Read the board counts.
+ * Read the board counts, polling every 15 s when `poll` is true and idle when it is false (U3-05).
  *
- * @remarks Only the shell passes `poll`, so one timer runs. A reader that omits it just shares the cached
- * counts.
+ * @remarks Only the shell passes `poll`, so one timer runs; a reader that omits it just shares the cached counts.
  */
 export function useBoardCountsQuery(poll?: boolean) {
   return useQuery(boardCountsQueryOptions(poll));
 }
 
-/** Undefined is the first render and null is no snapshot yet. */
+/** True when the running key changed between two snapshots; undefined is the first render and null is no snapshot yet. */
 export function shouldRefreshCounts(
   previous: string | null | undefined,
   next: string | null,
@@ -52,6 +54,7 @@ export function shouldRefreshCounts(
   );
 }
 
+/** True when the same board's running key changed since the previous render; a board switch never refetches. */
 export function shouldRefreshOnLoopChange(
   previous: { board: string; key: string | null } | undefined,
   board: string,
@@ -64,6 +67,9 @@ export function shouldRefreshOnLoopChange(
   );
 }
 
+/**
+ * Refetch the board counts when the selected board's running loop key changes.
+ */
 export function useRefreshCountsOnLoopChange(
   board: string,
   key: string | null,

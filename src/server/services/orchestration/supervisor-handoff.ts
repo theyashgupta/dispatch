@@ -65,6 +65,7 @@ interface Resumed {
 const crossings = new Map<string, boolean>();
 const resumed = new Map<string, Resumed>();
 
+/** The handoff request a loop receives at the context threshold, restating the orchestrator's request file. */
 export function handoffRequestText(
   slug: string,
   root: string,
@@ -95,6 +96,7 @@ export function handoffRequestText(
   ].join("\n");
 }
 
+/** The first prompt of the fresh session after a handoff. */
 export function resumePromptText(
   slug: string,
   root: string,
@@ -110,6 +112,7 @@ export function resumePromptText(
   ].join(" ");
 }
 
+/** The loop name the handoff request carries and whether the loop engine is active and already pending. */
 function handoffFacts(
   card: Card,
 ): { name: string; active: boolean; pending: boolean } | null {
@@ -124,10 +127,12 @@ function handoffFacts(
     : null;
 }
 
+/** Whether the loop engine already says the handoff is pending. */
 export function isHandoffPending(card: Card): boolean {
   return handoffFacts(card)?.pending === true;
 }
 
+/** Whether the pane shows the input prompt and no running turn. */
 async function quietAndReady(target: string): Promise<boolean> {
   const pane = await capturePane(target).catch(() => "");
   return paneReady(pane) && !paneBusy(pane);
@@ -136,7 +141,8 @@ async function quietAndReady(target: string): Promise<boolean> {
 /**
  * Send the handoff request once per threshold crossing, and the hard request once above the hard threshold.
  *
- * @remarks The crossing re-arms when the meter falls under `handoffPercent`, as after a clear. A
+ * @remarks
+ * The crossing re-arms when the meter falls under `handoffPercent`, as after a clear. A
  * session that is already `handoff-pending` gets no request.
  */
 export async function checkHandoffThreshold(
@@ -162,6 +168,7 @@ export async function checkHandoffThreshold(
   });
 }
 
+/** Send the handoff request of a loop and record its `handoff_request` row. */
 export async function sendHandoffRequest(
   card: Card,
   session: Session,
@@ -186,6 +193,9 @@ export async function sendHandoffRequest(
   return result;
 }
 
+/**
+ * Send one cancel line when the fresh session receives a handoff request within five minutes of the resume.
+ */
 export async function checkHandoffCancel(
   card: Card,
   session: Session,
@@ -224,11 +234,11 @@ async function engineSessionId(root: string): Promise<string | null> {
 /**
  * Start a fresh conversation in the same pane and resume the loop in it.
  *
- * @remarks The clear is confirmed by a new transcript file in the project folder that holds the
- * `/clear` command entry, and an unconfirmed `/clear` is typed once more. Enter goes out only on
- * a ready pane or the command menu with `/clear` selected. The resume prompt is confirmed in that
- * file, the engine must name it within 80 s, and any unconfirmed step leaves the session at
- * `needs_input`.
+ * @remarks
+ * The clear is confirmed by a new transcript file in the project folder that holds the `/clear`
+ * command entry, and an unconfirmed `/clear` is typed once more. Enter goes out only on a ready
+ * pane or the command menu with `/clear` selected. The resume prompt is confirmed in that file, the
+ * engine must name it within 80 s, and any unconfirmed step leaves the session at `needs_input`.
  */
 export async function runFreshSession(
   card: Card,
@@ -329,6 +339,7 @@ export async function runFreshSession(
   return true;
 }
 
+/** Hand off at `handoff_ready`: wait for the turn to end, then run the fresh session steps. */
 export async function runHandoff(
   card: Card,
   session: Session,

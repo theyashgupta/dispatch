@@ -5,9 +5,8 @@ import { run } from "../shared/exec/index.js";
 import { worktreeAddNewBranch } from "../shared/git/index.js";
 
 /**
- * A throwaway git repo for tests that need real worktrees.
- *
- * @remarks Callers remove `root` when done.
+ * A throwaway git repo with one commit on `main`, plus an empty workspace folder beside it, for
+ * tests that need real worktrees. Callers remove `root` when done.
  */
 export async function tempRepoWithWorkspace(): Promise<{
   root: string;
@@ -35,6 +34,7 @@ export async function tempRepoWithWorkspace(): Promise<{
   return { root, repo, ws };
 }
 
+/** Register a real worktree for `branch` at `<ws>/repo`, cut from `main`. */
 export async function addWorktree(
   repo: string,
   ws: string,
@@ -45,6 +45,7 @@ export async function addWorktree(
   return worktree;
 }
 
+/** The trimmed stdout of one git command run in `repo`. */
 export async function gitOutput(
   repo: string,
   ...args: string[]
@@ -54,6 +55,13 @@ export async function gitOutput(
 
 export const SHIP_IDENTITY = { name: "Ship Bot", email: "ship@example.com" };
 
+/**
+ * A temp repository with a local bare `origin` and a worktree at `<ws>/repo` holding the stack.
+ *
+ * @remarks `unit-1` adds `a.txt` from `main`, `unit-2` adds `b.txt` on top of it and the specs
+ * branch `test/ship-specs` adds `docs/spec.md` on top of that. The repository config carries
+ * {@link SHIP_IDENTITY}.
+ */
 export async function shipStack(): Promise<{
   root: string;
   repo: string;

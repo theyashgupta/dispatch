@@ -13,7 +13,9 @@ function readSavedName(): string {
 /**
  * Hold the user's name for the notes form, seeded from the last saved name.
  *
- * @remarks The name is stored as plain text under `dsp.meetingName`, and an empty name removes the key. A blocked storage keeps the form working and saves nothing.
+ * @remarks
+ * The name is stored as plain text under `dsp.meetingName`, and an empty name removes the key.
+ * A blocked storage keeps the form working and saves nothing.
  */
 export function useMeetingName(): {
   name: string;

@@ -8,7 +8,9 @@ function readDesktopPermission(): DesktopPermission {
 /**
  * Read the live desktop notification permission on every render.
  *
- * @remarks The permission can change inside a push attempt, so `refresh` re-renders the caller to read it again. `request` prompts, and only a click handler may call it.
+ * @remarks
+ * The permission can change inside a push attempt, so `refresh` re-renders the caller to read it
+ * again. `request` prompts, and only a click handler may call it.
  */
 export function useDesktopPermission(): {
   permission: DesktopPermission;

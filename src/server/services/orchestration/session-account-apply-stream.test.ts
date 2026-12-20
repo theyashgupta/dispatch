@@ -76,6 +76,7 @@ beforeEach(() => {
   busy.clear();
 });
 
+/** A chat card on account A whose stream session sits in `state`. */
 async function chatCard(title: string, state: SupervisorState) {
   const created = await store.createLocalCard(DEFAULT_BOARD_KEY, title, "");
   await store.completeStart(created.id, undefined, {
@@ -186,6 +187,7 @@ void test("a limit reset on the same account continues only the limited chat ses
 
 const stubs = { ...streamTools };
 
+/** Run `fn` with the real stream session behind the move code instead of the stubs. */
 async function withRealStream(fn: () => Promise<void>): Promise<void> {
   Object.assign(streamTools, {
     busy: stream.streamBusy,
@@ -207,6 +209,7 @@ const HAIKU = {
 };
 const OPUS = { value: "claude-opus-5-5", label: "Opus 5.5", efforts: ["low"] };
 
+/** A model as the CLI lists it in its `initialize` answer. */
 const cliModel = (m: typeof HAIKU) => ({
   value: m.value,
   displayName: m.label,
@@ -283,6 +286,7 @@ async function liveChat(title: string, turns: unknown[][]) {
   };
 }
 
+/** The `--resume` pair of a spawn. */
 const resumeOf = (s: Spawn) =>
   s.argv.slice(s.argv.indexOf("--resume"), s.argv.indexOf("--resume") + 2);
 
@@ -858,6 +862,7 @@ void test("the continue prompt after a move keeps the unsent messages of the cha
   });
 });
 
+/** Run `fn` while the chain state marks account B as signed out. */
 async function withSignedOutB(fn: () => Promise<void>): Promise<void> {
   await writeChainState({
     ...emptyChainState(),

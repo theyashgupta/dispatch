@@ -202,6 +202,7 @@ const uploadsOf = (root: string) => {
     : [];
 };
 
+/** A fresh workspace folder for one test. */
 function workspace(name: string): string {
   const dir = path.join(tmp, name);
   fs.mkdirSync(dir);

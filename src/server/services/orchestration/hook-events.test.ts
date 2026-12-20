@@ -412,6 +412,7 @@ async function loopBoard(supervisor: "on" | "off"): Promise<void> {
   });
 }
 
+/** Seed a started card whose session root holds an open engine file and, with `phases`, a two phase PRD with that many GREEN phases. */
 async function loopCardOn(
   title: string,
   opts: { supervisor?: "on" | "off"; phases: number | "none" },
@@ -1233,6 +1234,7 @@ const saCONV = "conv-sub";
 
 let saStop: (() => void) | undefined;
 
+/** Run a case with mock timers, and put the module wiring of this file back after it. */
 function subTest(name: string, fn: () => Promise<void>) {
   void test(name, async () => {
     mock.timers.enable({ apis: ["setTimeout"] });
@@ -1318,12 +1320,14 @@ const saMarker = (ids: saIds) =>
     ?.lastMarker;
 const saRows = (ids: saIds) =>
   store.listEvents(DEFAULT_BOARD_KEY, ids.cardId, 200).length;
+/** Tell if an idle check is armed: it reads the session list once its delay passes. */
 async function saArmed(): Promise<boolean> {
   const before = saSeen.reads;
   await saPass(saDELAY);
   return saSeen.reads > before;
 }
 
+/** The state of B1 to B8: a turn that ended with two agents and one wake. */
 async function saHostile(title: string) {
   const seen = saWire();
   const ids = await saFreshCard(title);

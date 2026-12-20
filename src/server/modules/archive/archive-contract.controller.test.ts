@@ -31,6 +31,9 @@ after(() => {
   env.cleanup();
 });
 
+/**
+ * Send one request to the archive router and return the status and the raw body text.
+ */
 async function call(
   method: string,
   route: string,
@@ -44,12 +47,18 @@ async function call(
   return { status: res.status, text: await res.text() };
 }
 
+/**
+ * Start a group and unwind it through the service, so the archive holds its row.
+ */
 async function archivedGroup(opts?: Parameters<typeof startedGroup>[1]) {
   const made = await startedGroup(store, opts);
   assert.equal((await unwindGroup(made.g.id, "todo")).ok, true);
   return made;
 }
 
+/**
+ * Archive a group that owns one real worktree in a temporary folder.
+ */
 async function archivedGroupWithWorktree() {
   const { root, repo, ws } = await tempRepoWithWorkspace();
   const made = await startedGroup(store, {

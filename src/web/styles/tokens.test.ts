@@ -26,6 +26,7 @@ const THEME_NEUTRAL = [
   "--mark-granola-ink",
 ];
 
+/** Reads a stylesheet under the web root with its comments removed. */
 function readCss(relativePath: string): string {
   return readFileSync(join(WEB_ROOT, relativePath), "utf8").replace(
     /\/\*[\s\S]*?\*\//g,
@@ -45,6 +46,7 @@ function blockOf(css: string, selector: string): string {
   return css.slice(at, css.indexOf("}", at));
 }
 
+/** Lists the custom property declarations of a rule body in source order. */
 function declarations(body: string): [name: string, value: string][] {
   return [...body.matchAll(/(--[a-zA-Z0-9-]+)\s*:\s*([^;{}]+)(?:;|$)/g)].map(
     (m): [string, string] => [m[1], m[2].trim()],
@@ -201,6 +203,7 @@ void test("the status pulse and the mono size utility are declared", () => {
   assert.match(tokensCss, /@keyframes status-pulse\s*\{/);
 });
 
+/** Asserts each custom property of a standalone page block equals the tokens.css value. */
 function assertMirrorsTokens(
   page: string,
   block: string,

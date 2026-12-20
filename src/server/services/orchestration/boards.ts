@@ -89,12 +89,19 @@ interface BoardUpdateInput {
   linearTeamKeys?: string[];
 }
 
+/** True when a variant carries fixed UI copy, so a schema message can become a typed error. */
 export function isStaticBoardVariant(
   variant: string,
 ): variant is StaticBoardVariant {
   return variant in COPY;
 }
 
+/**
+ * The typed 400 for a fixed-copy board variant.
+ *
+ * @remarks `error` is the exact UI copy and `code` is the variant. `details` adds the field that
+ * failed.
+ */
 export function boardRefusal(
   variant: StaticBoardVariant,
   details?: Record<string, unknown>,
@@ -105,7 +112,9 @@ export function boardRefusal(
 /**
  * Resolve the optional board of a request to a copy of its board.
  *
- * @remarks Absent means the default board, and an unknown key throws the typed 404 `unknown-board`. An archived board resolves, so reads work, and a create goes through {@link resolveBoardForCreate}. The copy keeps a caller from changing the live store entry.
+ * @remarks Absent means the default board, and an unknown key throws the typed 404 `unknown-board`.
+ * An archived board resolves, so reads work; a create goes through {@link resolveBoardForCreate}.
+ * The copy keeps a caller from changing the live store entry.
  */
 export function resolveBoard(key: BoardKey | undefined): Board {
   const board = store.getBoard(key ?? DEFAULT_BOARD_KEY);
@@ -113,12 +122,14 @@ export function resolveBoard(key: BoardKey | undefined): Board {
   return structuredClone(board);
 }
 
+/** Resolve a board that is not archived; an archived board throws the same 404 as an unknown one. */
 export function resolveOpenBoard(key: BoardKey): Board {
   const board = resolveBoard(key);
   if (board.archived) throw new BoardNotFoundError("unknown-board");
   return board;
 }
 
+/** Resolve the board of a create request; an archived board throws the typed 409 `board-archived`. */
 export function resolveBoardForCreate(key: BoardKey | undefined): Board {
   const board = resolveBoard(key);
   if (board.archived) throw new BoardConflictError("board-archived");
@@ -128,7 +139,8 @@ export function resolveBoardForCreate(key: BoardKey | undefined): Board {
 /**
  * Turn the store's create refusal into the typed error of the same cause.
  *
- * @remarks The store throws `BoardUnavailableError` when a board is archived or gone between the resolve and the write. Any other error comes back unchanged for the caller to throw.
+ * @remarks The store throws `BoardUnavailableError` when a board is archived or gone between the
+ * resolve and the write. Any other error comes back unchanged for the caller to throw.
  */
 export function mapBoardUnavailable(err: unknown): unknown {
   if (!(err instanceof BoardUnavailableError)) return err;
@@ -139,18 +151,26 @@ export function mapBoardUnavailable(err: unknown): unknown {
 
 export const isLiveSessionCard = hasRunningSession;
 
+/** True for a card that is not Done and has a live session, a provisioning step or a start in flight. */
 export function isRunningCard(card: Card): boolean {
   return (
     isActiveCard(card) || (card.column !== "done" && store.isStarting(card.id))
   );
 }
 
+/** True when the card has a loop engine that is not open, and false when it has no engine yet. */
 export function engineClosed(card: Card): boolean {
   const engine = card.loopProgress?.engine;
   return engine != null && (!engine.active || engine.closed);
 }
 
-/** The number of loops that hold a cap slot on a board. See docs/adr/start-capacity.md. */
+/**
+ * The number of loops that hold a cap slot on a board, without the card `exceptId` when given.
+ *
+ * @remarks A loop is a running group, or a running ticket card that the blocked start launched, so
+ * it carries `launch`. A card in Agent done is waiting on the user and holds no slot, and neither does a
+ * card whose loop engine is closed, whatever its column.
+ */
 export function runningLoops(board: BoardKey, exceptId?: string): number {
   return store
     .listCards(board)
@@ -166,13 +186,21 @@ export function runningLoops(board: BoardKey, exceptId?: string): number {
 
 let capChain: Promise<unknown> = Promise.resolve();
 
-/** Run `fn` after every earlier cap-locked call has settled. See docs/adr/start-capacity.md. */
+/**
+ * Run `fn` after every earlier cap-locked call has settled, one at a time.
+ *
+ * @remarks Two overlapping starts then cannot both read the last free slot. The lock is enough only
+ * because every store write inside a lock body resolves on microtasks, so a timer-driven supervisor
+ * pass cannot run between a cap check and `beginStart`. ponytail: one chain for the whole process, a
+ * per-board lock if start throughput ever matters.
+ */
 export function withCapLock<T>(fn: () => Promise<T>): Promise<T> {
   const run = capChain.then(fn);
   capChain = run.catch(() => undefined);
   return run;
 }
 
+/** True for a dependency group in Done, or with at least one PR and every PR merged. */
 export function dependencyDone(id: string): boolean {
   return isBlockerDone(store.getCard(id));
 }
@@ -185,9 +213,10 @@ interface CardListFilters {
 }
 
 /**
- * The cards of one board that match the filters.
+ * The cards of one board that match the filters, redacted for the wire.
  *
- * @remarks Each card passes through `redactCard`, so no `hookToken` or session record leaves. A missing filter matches every card. `total` counts the matches.
+ * @remarks Each card passes through `redactCard`, so no `hookToken` or session record leaves. A
+ * missing filter matches every card; `total` counts the matches.
  */
 export function listBoardCards(
   board: BoardKey,
@@ -222,6 +251,11 @@ function hasSession(card: Card): boolean {
   return (card.sessions?.length ?? 0) > 0 || card.tmuxSession != null;
 }
 
+/**
+ * The counts of every board, from a single pass over the cards of all boards.
+ *
+ * @remarks `attention` is the length of the attention queue of the board. `loops` lists the running group cards, and a group with no loop progress has a null percent.
+ */
 export function boardCounts(): BoardCounts {
   const now = new Date();
   const byKey = new Map<BoardKey, BoardCount>(
@@ -271,6 +305,7 @@ export function boardCounts(): BoardCounts {
   return { counts: [...byKey.values()], at: now.toISOString() };
 }
 
+/** The sessions that block a board archive. */
 function activeSessionCount(key: BoardKey): number {
   return store
     .listCards(key)
@@ -282,7 +317,12 @@ function activeSessionCount(key: BoardKey): number {
     ).length;
 }
 
-/** The board as the API shows it. See docs/adr/board-metadata.md. */
+/**
+ * The board as the API shows it.
+ *
+ * @remarks The default board keeps its sessions folder in `Config` and its repositories in the
+ * global workspace folders, so the view reads them from there. It is a copy.
+ */
 function viewOf(board: Board): Board {
   const view = structuredClone(board);
   if (board.key !== DEFAULT_BOARD_KEY) return view;
@@ -302,7 +342,9 @@ function viewOf(board: Board): Board {
 /**
  * The Linear team keys, from the workflow read the Linear routes share.
  *
- * @remarks Answers null when Linear is off, with no log line. A failed read answers null with one log line and is remembered for 60 s, so a list or create never waits on a dead Linear twice. A cached workflow wins over that memory, so a Linear that recovered is used at once.
+ * @remarks Answers null when Linear is off, with no log line. A failed read answers null with one
+ * log line and is remembered for 60 s, so a list or create never waits on a dead Linear twice. A
+ * cached workflow wins over that memory, so a Linear that recovered is used at once.
  */
 async function readLinearTeamKeys(): Promise<string[] | null> {
   if (workflowFailedRecently()) return null;
@@ -326,6 +368,12 @@ function linearCardPrefixes(): string[] {
   return [...prefixes];
 }
 
+/**
+ * Every board and the Linear team keys the create form must not reuse.
+ *
+ * @remarks The keys are the identifier prefixes of the Linear cards in the store plus the keys of
+ * the Linear teams when the read works.
+ */
 export async function listBoards(
   readTeamKeys: LinearTeamKeyReader = readLinearTeamKeys,
 ): Promise<BoardList> {
@@ -337,14 +385,18 @@ export async function listBoards(
   };
 }
 
+/** One board as the API shows it, or the typed 404 `unknown-board`. */
 export function getBoard(key: BoardKey): Board {
   return viewOf(resolveBoard(key));
 }
 
 /**
- * Store a board policy.
+ * Store a board policy and answer the board as the API shows it, or the typed 404 `unknown-board`.
  *
- * @remarks An omitted `groupPlaybook`, `crossSessionInbound`, `memoryFloorMb`, `swapCeilingMb`, `budgetWarnPercent`, `sessionRuntime` or `defaultAccountId` keeps the stored value, and an explicit null clears the playbook, the inbound value or the default account. A default account that is not registered is refused, so the board never saves a pointer that is gone at once.
+ * @remarks An omitted `groupPlaybook`, `crossSessionInbound`, `memoryFloorMb`, `swapCeilingMb`,
+ * `budgetWarnPercent`, `sessionRuntime` or `defaultAccountId` keeps the stored value, and an
+ * explicit null clears the playbook, the inbound value or the default account. A default account
+ * that is not registered is refused, so the board never saves a pointer that is gone at once.
  */
 export async function setBoardPolicy(
   key: BoardKey,
@@ -415,7 +467,12 @@ export async function setBoardPolicy(
   return viewOf(board);
 }
 
-/** True when a folder can be a repository of the board. See docs/adr/board-metadata.md. */
+/**
+ * True when a folder can be a repository of the board.
+ *
+ * @remarks One rule for every write path. A folder of the default board only has to exist, because
+ * it can be a parent folder of repositories; a folder of any other board must hold a `.git` entry.
+ */
 export async function isBoardRepository(
   board: BoardKey,
   folder: string,
@@ -445,7 +502,16 @@ async function assertSessionsFolder(workspaceRoot: string): Promise<void> {
   }
 }
 
-/** Create a board. See docs/adr/board-metadata.md. */
+/**
+ * Create a board after the name, key, folder, repository and Linear team checks.
+ *
+ * @remarks The checks run in the order of the form: name, explicit key, workspaces root, sessions
+ * folder, repositories, a key a board already uses, a key a Linear team uses, then a team key
+ * another board lists. A missing key is derived from the name and tried up to 3 times when the
+ * store refuses it or its default folder exists; a missing folder is the key below the workspaces
+ * root, made right before the store write and removed again when the store refuses a folder this
+ * create made. An explicit key adopts an existing default folder.
+ */
 export async function createBoard(
   input: NewBoardInput,
   readTeamKeys: LinearTeamKeyReader = readLinearTeamKeys,
@@ -673,7 +739,16 @@ function linearTeamKey(key: string): BoardValidationError {
   );
 }
 
-/** Change the name, sessions folder, repositories or Linear team keys of a board. See docs/adr/board-metadata.md. */
+/**
+ * Change the name, sessions folder, repositories or Linear team keys of a board.
+ *
+ * @remarks Every check runs before the first write, so a refused request changes nothing. The
+ * default board keeps its sessions folder in `Config` and its repositories in the global workspace
+ * folders, so those two go there; its base branch and check command are dropped (D-1). An unchanged
+ * default sessions folder is not checked, because it can be a fallback that is not created yet.
+ * `onlyCheckRepository` limits the repository check to that path, so a stale entry elsewhere in
+ * the list cannot block adding a new one.
+ */
 export async function updateBoard(
   key: BoardKey,
   patch: BoardUpdateInput,
@@ -734,6 +809,12 @@ async function syncDefaultFolders(paths: readonly string[]): Promise<void> {
   }
 }
 
+/**
+ * Archive a board.
+ *
+ * @remarks The default board answers the typed 409 `default-board`. A board with a card that has a
+ * live or starting session answers the typed 409 `sessions-running` with the count.
+ */
 export async function archiveBoard(key: BoardKey): Promise<Board> {
   resolveBoard(key);
   if (key === DEFAULT_BOARD_KEY) throw new BoardConflictError("default-board");
@@ -741,6 +822,7 @@ export async function archiveBoard(key: BoardKey): Promise<Board> {
   return setArchived(key, true);
 }
 
+/** Throw the typed 409 `sessions-running` with the count when a card of the board has a live or starting session. */
 export function assertNoSessionsRunning(key: BoardKey): void {
   const running = activeSessionCount(key);
   if (running > 0) {
@@ -754,10 +836,12 @@ export function assertNoSessionsRunning(key: BoardKey): void {
 
 const deletingBoards = new Set<BoardKey>();
 
+/** True while a delete of the board runs. */
 export function isBoardDeleting(key: BoardKey | undefined): boolean {
   return key !== undefined && deletingBoards.has(key);
 }
 
+/** Throw the typed 409 `board-deleting` while a delete of the board runs. */
 export function assertBoardNotDeleting(key: BoardKey | undefined): void {
   if (isBoardDeleting(key)) {
     throw new BoardConflictError(
@@ -767,7 +851,12 @@ export function assertBoardNotDeleting(key: BoardKey | undefined): void {
   }
 }
 
-/** Run `work` with the board marked as deleting. See docs/adr/board-removal.md. */
+/**
+ * Run `work` with the board marked as deleting, and release the mark when it ends.
+ *
+ * @remarks The mark is set in the same tick as the call, so a check that `work` runs before its
+ * first await sees no restore or start that began after the mark.
+ */
 export async function whileBoardDeleting<T>(
   key: BoardKey,
   work: () => Promise<T>,
@@ -781,6 +870,7 @@ export async function whileBoardDeleting<T>(
   }
 }
 
+/** Restore an archived board; a board that is not archived stays as it is. */
 export function restoreBoard(key: BoardKey): Promise<Board> {
   resolveBoard(key);
   assertBoardNotDeleting(key);

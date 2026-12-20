@@ -3,6 +3,31 @@ import writeFileAtomic from "write-file-atomic";
 import { run } from "../shared/exec/index.js";
 import { DISPATCH_DIR, PTY_SHIM_PATH } from "../shared/config/index.js";
 
+/**
+ * Body of `~/.dispatch/pty-shim.py`: a stdin/stdout-transparent pty wrapper that strips DECSET
+ * 2026 (synchronized output) begin/end markers from the wrapped program's output.
+ *
+ * @remarks TERM-05: Claude Code probes its host with DECRQM(2026) and tmux always answers
+ * "supported", so the classic renderer wraps every frame in `?2026h`/`?2026l`. tmux implements a
+ * synchronized pane update as a full pane repaint, which never scrolls the attached client's
+ * terminal, so the web client accumulates no local scrollback and mobile touch scrolling has
+ * nothing local to scroll (probe-verified: identical 200-line output reached an attached client
+ * as 202 buffer lines unwrapped vs 78 wrapped). A marker split across reads is held back via the
+ * shared 7-byte prefix and re-examined with the next chunk. `String.raw` keeps the Python escape
+ * sequences literal.
+ * @remarks Three data-loss guards a future editor must not simplify away. `write_all` exists
+ * because `os.write` is a thin `write(2)` that returns a SHORT count when a signal lands after a
+ * partial transfer, and this shim handles SIGWINCH on every client attach, detach and phone
+ * rotation, so a dropped tail would be a truncated CSI/OSC sequence corrupting everything after it.
+ * The `pending` holdback is flushed on EOF, because breaking the loop with bytes still held would
+ * silently drop the child's final write whenever it ends on any 1-to-7-byte prefix of the marker
+ * (a bare `ESC`, or the `ESC[?2` that opens the very common `ESC[?25l`). And `IDLE_FLUSH_S` bounds
+ * the holdback: a `ESC[?2026$p` DECRQM probe split at exactly the 7-byte prefix would otherwise sit
+ * in `pending` forever with the child blocked on a reply that can never arrive. Its value must stay
+ * comfortably ABOVE the real split window (a genuine marker's two halves arrive microseconds apart;
+ * `--check pty-shim`'s own `split` case forces a deliberate 200ms gap), because flushing early
+ * would emit a partial marker instead of stripping it.
+ */
 const PTY_SHIM_SCRIPT = String.raw`#!/usr/bin/env python3
 import os, sys, pty, select, signal, fcntl, termios, tty, struct, time
 
@@ -93,7 +118,17 @@ except ChildProcessError:
     sys.exit(0)
 `;
 
-/** (Re)write `~/.dispatch/pty-shim.py` at boot, or remove it when python3 is broken. See docs/adr/pty-output.md. */
+/**
+ * Idempotently (re)write `~/.dispatch/pty-shim.py` at boot, or remove it when python3 is broken.
+ *
+ * @remarks A resolvable-but-broken python3 (the macOS CLT stub) would kill every pane at spawn,
+ * so the probe RUNS python3 rather than resolving its path. Removal on failure matters as much
+ * as the write: `newSession` treats file existence as the wrap capability, so a stale shim left
+ * behind after an OS change would break every future session instead of degrading scroll. The
+ * probe is time-bounded because it runs before the HTTP listener is up and the exact binary it
+ * exists to catch, the macOS CLT stub, can block on an install prompt: unbounded, that hangs boot
+ * with no output.
+ */
 export async function installPtyShim(): Promise<void> {
   try {
     await run("python3", ["-c", "pass"], { timeout: 5000 });

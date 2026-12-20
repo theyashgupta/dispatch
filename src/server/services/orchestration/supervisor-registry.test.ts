@@ -962,6 +962,7 @@ const PERMISSION_ALONE = pane("permission-prompt.txt")
   .join("\n")
   .replace(" · from the phase-qa-runner agent", "");
 
+/** Sample one unchanged pane `count` times, one minute apart, and return the next sample time. */
 async function sampleMinutes(
   ids: Ids,
   text: string,
@@ -986,6 +987,7 @@ async function withLastText(ids: Ids, text: string): Promise<void> {
   await store.setTranscriptPath(ids.cardId, ids.sessionId, file);
 }
 
+/** Start a card in In progress on a supervised or plain board, with every supervisor send and launch faked. */
 async function ruleCard(title: string, supervisor: "on" | "off") {
   const calls = { send: 0, resume: 0 };
   Object.assign(actionTools, realTools, {
@@ -1604,6 +1606,7 @@ void test("a DONE line right after an answer does not hide the next dialog", asy
 const REFUSED =
   /^Supervisor answered No: Dangerous rm operation on possibly-empty variable path/;
 
+/** Script the fake pane so `Down` moves the cursor to No and `Enter` closes the dialog. */
 function scriptDangerDialog(tmuxSession: string): void {
   const state = path.join(env.root, "fake-tmux");
   const onNo = DANGER.replace(" ❯ 1. Yes", "   1. Yes").replace(

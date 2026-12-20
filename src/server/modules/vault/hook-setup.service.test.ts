@@ -34,6 +34,7 @@ async function storeKeys(): Promise<void> {
   }
 }
 
+/** Read each key and value back, the proof that nothing was emptied. */
 async function storedState(): Promise<unknown> {
   const keys = (await listKeys()).map((k) => k.name);
   return { keys, values: await Promise.all(keys.map(readCurrent)) };
@@ -231,6 +232,7 @@ void test("a start with only a linked previous file warns and does not throw", a
   );
 });
 
+/** Run the generated runner for one key and return its exit code and error text. */
 async function runVault(): Promise<{ code: unknown; stderr: string }> {
   try {
     await run("sh", [
@@ -314,6 +316,7 @@ await import(pathToFileURL(script).href);
 `;
 const WRAPPER_LAUNCH_ARGS = ["--input-type=module", "-e", LAUNCHER];
 
+/** Keep the child arguments fixed while the installed wrapper reads its usual command line. */
 function runWrapper({
   script,
   repo,

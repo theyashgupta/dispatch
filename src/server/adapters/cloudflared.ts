@@ -17,17 +17,39 @@ export const TUNNEL_HOST_SENTINEL = "dispatch.invalid";
 
 const TUNNEL_URL_RE = /https:\/\/[a-zA-Z0-9-]+\.trycloudflare\.com/;
 
+/** Live cold-start was ~8s (research session); budget generously for network variance. */
 const TUNNEL_PARSE_TIMEOUT_MS = 15_000;
 
+/** The live cloudflared child, or null when no tunnel is running. Module-level, NOT persisted. */
 let child: ChildProcess | null = null;
 
+/** The caller-registered callback for an unexpected exit AFTER the tunnel reached `on`. */
 let onDropCallback: (() => void) | null = null;
 
+/**
+ * Register a callback fired when the live tunnel's cloudflared child exits unexpectedly (a mid-
+ * session drop) — the reachable path for the locked "show error, no auto-retry" decision. Only one
+ * callback is tracked at a time (tunnel.ts is the sole caller).
+ */
 export function onTunnelDrop(cb: (() => void) | null): void {
   onDropCallback = cb;
 }
 
-/** Spawn `cloudflared` against the local origin. See docs/adr/tunnel-lifetime.md. */
+/**
+ * Spawn `cloudflared` against the local origin and resolve with the parsed public tunnel URL.
+ * The child is never detached and the handle is never released early — the inverse of
+ * `adapters/ttyd.ts`'s survive-a-restart lifecycle: cloudflared MUST die with this process so a
+ * crash/restart cannot leave a public URL pointing at a server the token no longer recognizes
+ * (TUNNEL-04). `--no-autoupdate` stops cloudflared from swapping its own binary mid-session.
+ *
+ * Every failure path (parse timeout, spawn `error`, early `exit`) SIGTERMs the child and drops the
+ * module handle before rejecting, so a slow-but-alive cloudflared can never outlive the enable that
+ * spawned it and become an untracked public ingress no `killTunnel`/shutdown can reach. A late URL
+ * from a child that is no longer the tracked handle (superseded by a disable/re-enable) is likewise
+ * killed rather than adopted. The stderr accumulator is detached the instant the promise settles so
+ * a long-lived tunnel does not grow it unbounded. The `exit`/`error` listeners stay live after the
+ * URL resolves so a later unexpected exit invokes {@link onTunnelDrop}'s callback.
+ */
 export function spawnTunnel(localPort: number): Promise<string> {
   if (child) {
     return Promise.reject(
@@ -114,6 +136,10 @@ export function spawnTunnel(localPort: number): Promise<string> {
   });
 }
 
+/**
+ * Best-effort SIGTERM of the live tunnel child and clear the module handle. No adopted-pid
+ * branch (unlike `killTtyd`) — cloudflared is never adopted, so there is never a childless entry.
+ */
 export function killTunnel(): void {
   if (child) {
     try {

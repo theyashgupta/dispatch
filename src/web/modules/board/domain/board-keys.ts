@@ -4,17 +4,14 @@ export type BoardDirection = "j" | "k" | "h" | "l";
 
 export const CARD_DOM_PREFIX = "board-card-";
 
+/** True for a Done card that still holds a session or a worktree, listed above the cleaned ones. */
 export function awaitingCleanup(
   card: Pick<Card, "tmuxSession" | "workspacePath">,
 ): boolean {
   return card.tmuxSession != null || card.workspacePath != null;
 }
 
-/**
- * The board's card ids per column in display order.
- *
- * @remarks Ungrouped cards, Done cards awaiting first.
- */
+/** The board's card ids per column in display order: ungrouped cards, Done cards awaiting first. */
 export function boardLanes(cards: readonly Card[]): string[][] {
   return COLUMNS.map((column) => {
     const lane = cards.filter((c) => c.column === column && c.groupId == null);
@@ -29,6 +26,14 @@ export function boardLanes(cards: readonly Card[]): string[][] {
   });
 }
 
+/**
+ * The card id a board navigation key lands on, given the visible columns as ordered id lists.
+ *
+ * @remarks
+ * With no focused card, or one no longer on the board, any key lands on the first card of the
+ * first non-empty column from `startLane` on. j and k clamp inside the column; h and l skip empty
+ * columns, keep the row index clamped to the target column, and stay put at the edge of the board.
+ */
 export function nextFocusedCard(
   lanes: readonly (readonly string[])[],
   focused: string | null,

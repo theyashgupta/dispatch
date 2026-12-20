@@ -25,6 +25,9 @@ export function usageThresholdsQueryOptions() {
   });
 }
 
+/**
+ * Read the usage thresholds for Settings, re-reading them on every mount.
+ */
 export function useUsageThresholdsQuery() {
   return useQuery({
     ...usageThresholdsQueryOptions(),
@@ -32,6 +35,9 @@ export function useUsageThresholdsQuery() {
   });
 }
 
+/**
+ * Read the usage thresholds a usage display colours by, with the defaults until the read lands or when it fails.
+ */
 export function useUsageThresholds(): UsageThresholds {
   return (
     useQuery(usageThresholdsQueryOptions()).data ?? DEFAULT_USAGE_THRESHOLDS
@@ -41,8 +47,9 @@ export function useUsageThresholds(): UsageThresholds {
 /**
  * Build the mutation options that save the usage thresholds.
  *
- * @remarks An accepted save writes the saved value into the cache, so every usage display recolours at
- * once. A refusal (400) resolves `{ ok: false }` with the server's message and leaves the cache alone.
+ * @remarks
+ * An accepted save writes the saved value into the cache, so every usage display recolours at once.
+ * A refusal (400) resolves `{ ok: false }` with the server's message and leaves the cache alone.
  */
 export function saveUsageThresholdsMutationOptions(queryClient: QueryClient) {
   return {

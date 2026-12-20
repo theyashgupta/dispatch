@@ -36,9 +36,10 @@ type CalendarResult<T> =
   | { ok: false; error: CalendarErrorCode };
 
 /**
- * Read the iCal URL from the Vault.
+ * Read the iCal URL from the Vault, or null when the key is missing or empty.
  *
- * @remarks It is a secret address, so it never reaches a log, a status or an error body.
+ * @remarks The value goes straight to the calendar fetch; it is a secret address, so it never
+ * reaches a log, a status or an error body.
  */
 export async function resolveIcalUrl(): Promise<string | null> {
   const result = await readCurrent(CALENDAR_ICAL_KEY);
@@ -48,7 +49,8 @@ export async function resolveIcalUrl(): Promise<string | null> {
 /**
  * Whether the iCal key holds a value, for the status only.
  *
- * @remarks An unreadable vault reads as not filled, so the status of a macOS calendar, which needs no vault value, still loads.
+ * @remarks An unreadable vault reads as not filled, so the status of a macOS calendar, which
+ * needs no vault value, still loads.
  */
 async function icalKeyFilled(): Promise<boolean> {
   try {
@@ -59,6 +61,7 @@ async function icalKeyFilled(): Promise<boolean> {
   }
 }
 
+/** The iCal URL as the Vault credential the source registry hands the calendar source. */
 export async function resolveIcalCredential(): Promise<SourceCredential | null> {
   const token = await resolveIcalUrl();
   return token === null
@@ -83,14 +86,23 @@ let permissionCache: PermissionEntry | null = null;
 let permissionRefresh: Promise<PermissionEntry> | null = null;
 let permissionGeneration = 0;
 
-/** Drop the cached permission and the refresh in flight. See docs/adr/calendar-access.md. */
+/**
+ * Drop the cached permission and the refresh in flight, so the next status read starts from a fresh read.
+ *
+ * @remarks Bumping the generation keeps a refresh that already started from writing its older answer back.
+ */
 export function invalidatePermission(): void {
   permissionGeneration += 1;
   permissionCache = null;
   permissionRefresh = null;
 }
 
-/** The saved calendar titles that this Mac no longer lists. See docs/adr/calendar-access.md. */
+/**
+ * The saved calendar titles that this Mac no longer lists, in saved order.
+ *
+ * @remarks Lists only for a granted macOS connection with saved titles; any other state has none missing.
+ * A failed calendar list also gives none, so it never hides a permission that was read.
+ */
 async function missingTitles(
   permission: CalendarPermission,
 ): Promise<string[]> {
@@ -111,7 +123,11 @@ async function missingTitles(
   }
 }
 
-/** Read the permission and the missing titles now and cache them. See docs/adr/calendar-access.md. */
+/**
+ * Read the permission and the missing titles now and cache them.
+ *
+ * @remarks A failed permission read caches `unknown`, and a result that a newer check has overtaken is not cached.
+ */
 async function refreshPermission(): Promise<PermissionEntry> {
   const generation = permissionGeneration;
   let entry: PermissionEntry;
@@ -129,6 +145,7 @@ async function refreshPermission(): Promise<PermissionEntry> {
   return entry;
 }
 
+/** The permission a Check access cached in the last 60 s, else `unknown`; it never reads EventKit. */
 function icalPermission(): CalendarPermission {
   return permissionCache !== null &&
     Date.now() - permissionCache.at <= PERMISSION_MAX_AGE_MS
@@ -136,7 +153,11 @@ function icalPermission(): CalendarPermission {
     : "unknown";
 }
 
-/** The cached permission. See docs/adr/calendar-access.md. */
+/**
+ * The cached permission, read again when it is over 60 s old or a poll has run since it was read.
+ *
+ * @remarks Status reads never request access, so a poll or a page load cannot raise the macOS prompt.
+ */
 async function currentPermission(): Promise<PermissionEntry> {
   const polled = calendarReadStatus().lastPolledAt;
   const stale =
@@ -158,7 +179,11 @@ async function currentPermission(): Promise<PermissionEntry> {
 let accessRequest: Promise<CalendarPermission> | null = null;
 let accessCheck: Promise<void> | null = null;
 
-/** Ask macOS for Calendar access. See docs/adr/calendar-access.md. */
+/**
+ * Ask macOS for Calendar access, sharing one request among every caller while it waits.
+ *
+ * @remarks Check access and Connect both call it, so two clicks cannot start two helpers or raise two prompts.
+ */
 function requestAccessOnce(): Promise<CalendarPermission> {
   accessRequest ??= requestCalendarAccess().finally(() => {
     accessRequest = null;
@@ -166,7 +191,14 @@ function requestAccessOnce(): Promise<CalendarPermission> {
   return accessRequest;
 }
 
-/** The Calendar card's status. See docs/adr/calendar-access.md. */
+/**
+ * The Calendar card's status: saved settings, the permission state, and the last read.
+ *
+ * @remarks Filled asks the same resolver the read uses, so a blank value never shows as Filled while
+ * Connect answers ical-url-missing. The permission and missing titles show also while the connection is
+ * off. In iCal mode there is no EventKit read: the permission is the one a Check access cached in the
+ * last 60 s, else `unknown`.
+ */
 export async function calendarStatus(): Promise<CalendarStatus> {
   const settings = currentSettings();
   const enabled = settings.enabled === true;
@@ -185,7 +217,14 @@ export async function calendarStatus(): Promise<CalendarStatus> {
   };
 }
 
-/** Ask macOS for Calendar access and return the status that follows. See docs/adr/calendar-access.md. */
+/**
+ * Ask macOS for Calendar access and return the status that follows.
+ *
+ * @remarks One of the two calls that may raise the prompt, the other being Connect; both share one
+ * request. The answer is cached unless a later invalidate overtook it, so a `prompt-timeout` still shows
+ * in the next status read. A granted answer on an enabled macOS connection waits up to 5 s for one
+ * calendar poll, so the answered status no longer carries a stale read error.
+ */
 export async function checkCalendarAccess(): Promise<CalendarStatus> {
   accessCheck ??= recordAccessCheck().finally(() => {
     accessCheck = null;
@@ -194,7 +233,12 @@ export async function checkCalendarAccess(): Promise<CalendarStatus> {
   return calendarStatus();
 }
 
-/** Run the shared access request. See docs/adr/calendar-access.md. */
+/**
+ * Run the shared access request, then cache its answer and start the poll once for every caller.
+ *
+ * @remarks Two Check access calls that join one request must not each invalidate the cache, or the
+ * second invalidate drops the first answer and a `prompt-timeout` reads back as `not-asked`.
+ */
 async function recordAccessCheck(): Promise<void> {
   const permission = await requestAccessOnce();
   invalidatePermission();
@@ -215,6 +259,7 @@ async function recordAccessCheck(): Promise<void> {
   }
 }
 
+/** This Mac's calendars for the checklist, or the read's error code. */
 export async function listCalendars(): Promise<
   CalendarResult<{ calendars: CalendarChoice[] }>
 > {
@@ -257,9 +302,10 @@ async function applySettings(
 let applying: Promise<unknown> = Promise.resolve();
 
 /**
- * Save calendar settings. When the result is enabled, one test read must pass first.
+ * Save calendar settings; when the result is enabled, one test read must pass first.
  *
- * @remarks A failed test read writes nothing. Applies run one at a time, so two quick saves cannot interleave their test reads and config writes.
+ * @remarks A failed test read writes nothing (U4-09). Applies run one at a time, so two quick saves
+ * cannot interleave their test reads and config writes.
  */
 export function applyCalendarSettings(
   patch: CalendarSettingsPatch,

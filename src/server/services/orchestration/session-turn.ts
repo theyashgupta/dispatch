@@ -28,7 +28,7 @@ const limitListeners: LimitListener[] = [];
  * Register a listener for each limit signal.
  *
  * @remarks A signal is a rate limit `StopFailure` (pane `null`) or a pane check that first shows a
- * limit surface for a session. A listener must not throw. It runs inside the turn state read.
+ * limit surface for a session. A listener must not throw; it runs inside the turn state read.
  */
 export function onLimitSignal(listener: LimitListener): void {
   limitListeners.push(listener);
@@ -43,7 +43,7 @@ function signalLimit(
 }
 
 /**
- * Record the turn state one hook event implies for a session.
+ * Record the turn state one hook event implies for a session; other events change nothing.
  *
  * @remarks A `StopFailure` for any error other than a rate limit still ends the turn, so it reads
  * as idle.
@@ -71,7 +71,7 @@ export function recordTurnEvent(
 }
 
 /**
- * Record a turn that ended with no `Stop` hook in the hook state and the card state.
+ * Record a turn that ended with no `Stop` hook, as a pane interrupt does, in the hook state and the card state.
  *
  * @remarks Escape fires no `Stop` hook, so the supervisor would need three idle samples 60 s apart
  * before the card leaves `working`. The stop mark lets it read a pane with no busy sign as idle at
@@ -86,10 +86,12 @@ export async function recordTurnStopped(
   await store.setSessionStateIfSession(cardId, sessionId, "idle");
 }
 
+/** True while a recorded stop has not yet met a send or a busy pane. */
 export function turnStopped(cardId: string, sessionId: string): boolean {
   return stopped.has(keyOf(cardId, sessionId));
 }
 
+/** Drop the stop mark of a session. */
 export function clearTurnStopped(cardId: string, sessionId: string): void {
   stopped.delete(keyOf(cardId, sessionId));
 }
@@ -113,6 +115,7 @@ export function clearSessionCleared(cardId: string, sessionId: string): void {
   cleared.delete(keyOf(cardId, sessionId));
 }
 
+/** Note that Dispatch relaunched a session's Claude and saw it ready for input. */
 export function markRelaunched(cardId: string, sessionId: string): void {
   relaunched.add(keyOf(cardId, sessionId));
 }
@@ -128,6 +131,9 @@ export function turnKnownEnded(cardId: string, sessionId: string): boolean {
   return recorded.get(key) === "idle" || relaunched.has(key);
 }
 
+/**
+ * Read the state the hooks last recorded for a session; `unknown` before the first event since boot.
+ */
 export function recordedTurnState(
   cardId: string,
   sessionId: string,
@@ -135,6 +141,9 @@ export function recordedTurnState(
   return recorded.get(keyOf(cardId, sessionId)) ?? "unknown";
 }
 
+/**
+ * Drop a session's recorded state when its hook channel dies.
+ */
 export function forgetTurnState(
   cardId: string,
   sessionId: string | undefined,
@@ -147,6 +156,7 @@ export function forgetTurnState(
   clearSessionCleared(cardId, sessionId);
 }
 
+/** Read the turn state a Claude pane shows. */
 export function paneTurnState(pane: string): SessionTurnState {
   if (BUSY_PANE.test(pane)) return "busy";
   if (parseLimitSurface(pane) !== null) return "limit";
@@ -190,6 +200,9 @@ export function turnStateOf(
   );
 }
 
+/**
+ * Read the turn state of a live session from a fresh pane capture; `unknown` when the capture fails.
+ */
 export async function liveTurnState(
   cardId: string,
   sessionId: string,

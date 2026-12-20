@@ -1,7 +1,12 @@
 import { useEffect, useState } from "react";
 import { viewportNav } from "@/modules/shell/domain/nav-open";
 
-/** The state changes only when the breakpoint is crossed, so a resize inside one band does not re-render the shell. */
+/**
+ * Track whether the viewport is at or below the carousel breakpoint.
+ *
+ * @remarks The state changes only when the breakpoint is crossed, so a resize inside one band does
+ * not re-render the shell.
+ */
 export function useViewportNav(): { carousel: boolean } {
   const [nav, setNav] = useState(() => viewportNav(window.innerWidth));
   useEffect(() => {

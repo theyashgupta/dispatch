@@ -18,7 +18,8 @@ export class UploadsRefusedError extends Error {}
 /**
  * The uploads folder of a worktree, created 0o700 with a `.gitignore` of `*` when missing.
  *
- * @remarks The folder ignores itself so the repo `.gitignore` is never edited. Its real path must stay inside the worktree, so a symlinked folder is refused.
+ * @remarks The folder ignores itself so the repo `.gitignore` is never edited. Its real path must
+ * stay inside the worktree, so a symlinked folder is refused.
  */
 async function uploadsFolder(worktree: string): Promise<string> {
   const root = await fsp.realpath(worktree);
@@ -37,9 +38,11 @@ async function uploadsFolder(worktree: string): Promise<string> {
 }
 
 /**
- * Write uploaded files into `<worktree>/.dispatch-uploads/`.
+ * Write uploaded files into `<worktree>/.dispatch-uploads/` and return their absolute paths.
  *
- * @remarks A file is named `<sha256 first 12 hex>-<safe name>`, so the same bytes under the same name land on one path, and an existing plain file there is the same upload. The write never follows a link at the target, and no file is read.
+ * @remarks A file is named `<sha256 first 12 hex>-<safe name>`, so the same bytes under the same
+ * name land on one path, and an existing plain file there is the same upload. The write never
+ * follows a link at the target, and no file is read.
  */
 export async function saveUploads(
   worktree: string,

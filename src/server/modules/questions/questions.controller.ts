@@ -9,7 +9,12 @@ import {
   type HookReply,
 } from "./questions.service.js";
 
-/** Keep the request of the question script open until the chat answers. See docs/adr/question-hook.md. */
+/**
+ * Keep the request of the question script open until the chat answers.
+ *
+ * @remarks The `x-dispatch-token` header is the only identity, as on `/hook/claude`. A 204 and every
+ * error code make the script exit with no output. Tokens, payloads and answers are never logged.
+ */
 export const questionsRouter = Router();
 
 questionsRouter.post("/hook/question", (req, res) => {

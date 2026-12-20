@@ -6,6 +6,7 @@ export type ArchiveAction =
   | { kind: "disabled"; reason: string }
   | { kind: "enabled" };
 
+/** What the row menu shows for the Archive item: none for the default board, disabled while sessions run. */
 export function archiveAction(
   board: Pick<Board, "key">,
   running: number,
@@ -20,16 +21,19 @@ export function archiveAction(
   return { kind: "enabled" };
 }
 
+/** True when a board can be deleted: it is archived and it is not the default board. */
 export function canDeleteBoard(
   board: Pick<Board, "key" | "archived">,
 ): boolean {
   return board.archived && board.key !== DEFAULT_BOARD_KEY;
 }
 
+/** True when the typed text is the board name exactly, which unlocks Delete board. */
 export function deleteConfirmed(typed: string, name: string): boolean {
   return typed === name;
 }
 
+/** The toast after a delete: the board name, the cards removed and the folders removed. */
 export function deletedBoardText(
   name: string,
   result: Pick<BoardDeleteResult, "deletedCards" | "removedFolders">,
@@ -41,6 +45,7 @@ export function deletedBoardText(
     : `Board ${name} deleted with ${cards} and ${folders} workspace ${folders === 1 ? "folder" : "folders"}.`;
 }
 
+/** True when a non-default board has the key of a known Linear team (the D-2 warning). */
 export function keyClash(
   board: Pick<Board, "key">,
   knownLinearTeamKeys: readonly string[],

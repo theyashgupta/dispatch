@@ -752,6 +752,7 @@ void test("usage: a manual refresh inside a Retry-After window is refused withou
 const LABEL_A = "4a4a4a4a-0000-4000-8000-00000000000a";
 const LABEL_B = "4b4b4b4b-0000-4000-8000-00000000000b";
 
+/** Register a fake account for the label and masking tests. */
 async function seedLabelAccount(id: string, email: string): Promise<void> {
   await accounts.upsertAccount({
     id,
@@ -765,6 +766,7 @@ async function seedLabelAccount(id: string, email: string): Promise<void> {
   await accounts.materializeConfigDir(id);
 }
 
+/** The display name and label of one account in GET /accounts. */
 async function listed(id: string) {
   const { body } = await call("GET", "/accounts");
   return (

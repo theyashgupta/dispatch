@@ -1,5 +1,12 @@
 import { useLayoutEffect, useRef } from "react";
 
+/**
+ * Focus the element that held focus when the panel opened, once the panel closes.
+ *
+ * @remarks
+ * The legacy panel left focus on the body after every close; this returns it to the opener when the
+ * opener is still in the document. The panel adds no focus trap.
+ */
 export function useFocusReturn(open: boolean): void {
   const wasOpenRef = useRef(open);
   const openerRef = useRef<HTMLElement | null>(null);

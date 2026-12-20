@@ -12,6 +12,9 @@ const { awaitReplReady, READY } = await import("./steps.js");
 const DIALOG = (first: string, second: string): string =>
   ` Accessing workspace:\n\n Quick safety check: Is this a project you created or one you trust?\n\n ${first}\n   ${second}\n\n Enter to confirm · Esc to cancel\n`;
 
+/**
+ * Show a trust dialog on a fake pane, wait for readiness, and return the keys sent to it.
+ */
 async function keysFor(session: string, pane: string): Promise<string[]> {
   fake.reset({ [`pane.${session}`]: pane, [`next.${session}.1`]: IDLE_PANE });
   await awaitReplReady(session);

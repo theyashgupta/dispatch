@@ -42,22 +42,26 @@ function frame(snapshot: BoardSnapshot): string {
   return `data: ${JSON.stringify(snapshot)}\n\n`;
 }
 
+/** Serialize one durably-inserted event into a NAMED `activity` SSE frame, distinct from the board `data:` frame. */
 function activityFrame(event: ActivityEvent): string {
   return `event: activity\ndata: ${JSON.stringify(event)}\n\n`;
 }
 
+/** Serialize a tunnel status transition into a NAMED `tunnel` SSE frame. */
 function tunnelFrame(state: TunnelState): string {
   return `event: tunnel\ndata: ${JSON.stringify(state)}\n\n`;
 }
 
+/** Serialize a memory reading into a NAMED `memory` SSE frame. */
 function memoryFrame(memory: SystemMemory): string {
   return `event: memory\ndata: ${JSON.stringify(memory)}\n\n`;
 }
 
 /**
- * Write to a client only if its response stream is still alive.
- *
- * @remarks The socket can be torn down a tick BEFORE the req "close" handler runs. A write in that window emits a stream 'error' (ERR_STREAM_DESTROYED) that would crash the process if unhandled. Returns whether the client is still usable so callers can drop dead ones.
+ * Write to a client only if its response stream is still alive. The socket can be torn
+ * down a tick BEFORE the req "close" handler runs; a write in that window emits a stream
+ * 'error' (ERR_STREAM_DESTROYED) that would crash the process if unhandled. Returns
+ * whether the client is still usable so callers can drop dead ones.
  */
 function safeWrite(res: Response, payload: string): boolean {
   if (res.destroyed || res.writableEnded) return false;
@@ -68,7 +72,7 @@ function safeWrite(res: Response, payload: string): boolean {
 /**
  * Pick the board a stream client follows from its `board` query parameter.
  *
- * @remarks Never throws. An absent, malformed, unknown or archived key falls back to the default
+ * @remarks Never throws: an absent, malformed, unknown or archived key falls back to the default
  * board, because an `EventSource` retries a rejected connect forever.
  */
 function streamBoard(query: unknown): BoardKey {
@@ -79,7 +83,15 @@ function streamBoard(query: unknown): BoardKey {
   return board && !board.archived ? key : DEFAULT_BOARD_KEY;
 }
 
-/** Express handler for GET /api/stream. See docs/adr/board-stream-window.md. */
+/**
+ * Express handler for GET /api/stream.
+ * @remarks `BOARD-08` / `T-82-01`: `doneLimit` is parsed ONCE at connect and never re-derived from
+ * an un-windowed read of the store — an invalid or absent value falls back to
+ * {@link DONE_PAGE_SIZE} rather than rejecting the connection, deliberately unlike the REST
+ * route's 400: an `EventSource` retries a failed connect forever, so 400ing here would be an
+ * infinite reconnect loop, not an actionable error. The parsed window is stored alongside the
+ * client so every later broadcast (not just the resync frame below) re-applies it.
+ */
 export function sseHandler(req: Request, res: Response): void {
   res.on("error", () => {});
 
@@ -112,7 +124,14 @@ export function sseHandler(req: Request, res: Response): void {
   });
 }
 
-/** Board-change broadcast. See docs/adr/board-stream-window.md. */
+/**
+ * Board-change broadcast (`BOARD-08`). Unlike `activity`/`tunnel`, this listener receives NO
+ * snapshot argument (see `board.store.ts#enqueue`), so it must build one PER DISTINCT board and
+ * `doneLimit` among connected clients (a memo keyed by both, so N tabs on one board at the same
+ * window still serialize once, preserving the `## SSE fan-out` baseline's serialize-once-per-frame
+ * win in the common case) rather than trusting a single shared frame, which would silently prune
+ * every client back to the default window the moment their limits diverge (load-more amnesia).
+ */
 function broadcastChange(): void {
   const byWindow = new Map<string, string>();
   for (const [client, window] of clients) {
@@ -133,7 +152,9 @@ store.on("change", broadcastChange);
 /**
  * True when a client that follows `board` gets the activity frame.
  *
- * @remarks A board delete reaches every client, because a tab can still follow the deleted key from before the archive. A board move also reaches the source board, whose tab loses the card. An account move with no card names a chat or a review, which belong to no board, so it reaches every client.
+ * @remarks A board delete reaches every client, because a tab can still follow the deleted key
+ * from before the archive. A board move also reaches the source board, whose tab loses the card.
+ * An account move with no card names a chat or a review, which belong to no board, so it reaches every client.
  */
 function reachesBoard(event: ActivityEvent, board: BoardKey): boolean {
   if (event.type === "board_deleted") return true;
@@ -151,6 +172,7 @@ store.on("activity", (event: ActivityEvent) => {
   }
 });
 
+/** Write one frame to every client whatever its board, pruning dead ones. */
 function broadcastAll(payload: string): void {
   for (const client of clients.keys()) {
     if (!safeWrite(client, payload)) clients.delete(client);

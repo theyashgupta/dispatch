@@ -1,6 +1,7 @@
 import { useNavigate } from "@tanstack/react-router";
 import type { BoardKey } from "../../../../shared/types.js";
 
+/** Navigation of the boards pages: the create dialog parameter, "Open board", the settings page and the archive redirect. */
 export function useBoardsNavigation() {
   const navigate = useNavigate();
   return {

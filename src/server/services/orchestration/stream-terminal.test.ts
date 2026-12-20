@@ -59,6 +59,7 @@ beforeEach(() => {
   launchError = undefined;
 });
 
+/** A card whose active session runs on the stream runtime with Claude conversation `claudeId`. */
 async function chatCard(title: string, claudeId?: string, fork?: string) {
   const created = await store.createLocalCard(DEFAULT_BOARD_KEY, title, "");
   await store.completeStart(created.id, undefined, {
@@ -145,6 +146,7 @@ void test("returnToChat detaches, kills the fork, and sets the session idle", as
 
 const ACCOUNT_B = "22222222-2222-4222-8222-222222222222";
 
+/** Add account B and resolve each account to its own id for the length of `fn`. */
 async function withAccountB(fn: () => Promise<void>): Promise<void> {
   await upsertAccount({
     id: ACCOUNT_B,

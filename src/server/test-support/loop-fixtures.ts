@@ -27,9 +27,9 @@ function restoreNames(dir: string): void {
 }
 
 /**
- * Restores the real file and folder names.
+ * Copies a loop fixture folder into a fresh temp folder and restores the real file and folder names.
  *
- * @remarks Fixtures store ignored or guarded names under neutral names so the files can be committed.
+ * @remarks Fixtures store ignored or guarded names under neutral names so the files can be committed; one table maps each back.
  */
 export function materializeLoopFixture(name: string): string {
   const root = mkdtempSync(join(tmpdir(), "loop-fixture-"));

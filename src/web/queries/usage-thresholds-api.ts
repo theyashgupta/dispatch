@@ -1,6 +1,12 @@
 import type { UsageThresholds } from "../../shared/usage-thresholds.js";
 import { http, httpError } from "@/lib/http";
 
+/**
+ * Read the usage thresholds: GET /api/config/usage-thresholds.
+ *
+ * @remarks
+ * Throws on any non-2xx.
+ */
 export async function getUsageThresholds(): Promise<UsageThresholds> {
   const result = await http<UsageThresholds>("/api/config/usage-thresholds");
   if (!result.ok) {
@@ -9,6 +15,7 @@ export async function getUsageThresholds(): Promise<UsageThresholds> {
   return result.data;
 }
 
+/** Persist the usage thresholds: PUT /api/config/usage-thresholds, `saveCleanupDelay`'s shape. */
 export async function saveUsageThresholds(
   thresholds: UsageThresholds,
 ): Promise<{ ok: true } | { ok: false; error: string }> {

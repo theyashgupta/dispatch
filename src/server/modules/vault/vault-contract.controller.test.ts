@@ -61,7 +61,12 @@ const ok = (value: unknown) => JSON.stringify(value);
 const LONG_NAME = "A".repeat(65);
 const BAD_NAMES = ["lower", "A-B", "1ABC", "a b", LONG_NAME];
 
-/** The two timestamps are the only fields that change from run to run, so the rest of the body is compared as exact text, key order included. */
+/**
+ * Send one request and return the status and the body text with each timestamp replaced.
+ *
+ * @remarks The two timestamps are the only fields that change from run to run, so the rest of the
+ * body is compared as exact text, key order included.
+ */
 async function call(
   method: string,
   route: string,
@@ -81,6 +86,9 @@ async function call(
   return { status: res.status, text };
 }
 
+/**
+ * Run each case in order against the router and compare the status and the body text.
+ */
 function runCases(title: string, cases: Case[]): void {
   void test(title, async () => {
     for (const [method, route, body, status, text] of cases) {

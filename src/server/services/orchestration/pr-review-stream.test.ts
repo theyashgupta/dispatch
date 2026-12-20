@@ -155,6 +155,7 @@ Object.assign(doneStopTools, {
 
 const lastRun = async () => (await svc.getReview(ID)).runs.at(-1)!;
 
+/** Write the findings file of a run with the given status. */
 function writeFindings(file: string, status: "running" | "done"): void {
   fs.writeFileSync(
     file,
@@ -550,6 +551,7 @@ for (const id of [ACCOUNT_A, ACCOUNT_B, ACCOUNT_C, ACCOUNT_D]) {
   fs.mkdirSync(accounts.accountDir(id), { recursive: true });
 }
 
+/** Make `id` the active account, as a switch in the header does. */
 function setActive(id: string): void {
   setOrchestrationConfig({
     linearApiKey: "",
@@ -722,6 +724,7 @@ const launchesOf = (number: number) =>
 const alive = (number: number) => svc.prReviewTools.streamAlive(keyOf(number));
 const busy = (number: number) => svc.prReviewTools.streamBusy(keyOf(number));
 
+/** Start a review of pull request `number`, with an account pick when `accountId` is given. */
 function startPr(number: number, accountId?: string) {
   return svc.startReview({
     owner: "acme",
@@ -735,6 +738,7 @@ function startPr(number: number, accountId?: string) {
   });
 }
 
+/** Wait until the review is live with a child that runs no turn. */
 function idle(number: number): Promise<void> {
   return waitFor(
     async () =>
@@ -746,6 +750,7 @@ function idle(number: number): Promise<void> {
   );
 }
 
+/** Wait until the queued pick of a review is applied and its child stopped. */
 function applied(number: number, accountId: string): Promise<void> {
   return waitFor(
     async () =>
@@ -756,6 +761,7 @@ function applied(number: number, accountId: string): Promise<void> {
   );
 }
 
+/** True when the log of the `nth` child of a review shows a user message that holds `text`. */
 function childGot(number: number, nth: number, text: string): boolean {
   const log = path.join(cwd, `move-${String(number)}-${String(nth)}.json.log`);
   return (

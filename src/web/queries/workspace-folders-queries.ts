@@ -30,6 +30,7 @@ export function workspaceFoldersQueryOptions(board: BoardKey) {
   });
 }
 
+/** Build the query options that read the repos of a registered folder. */
 export function discoverWorkspaceFolderQueryOptions(
   board: BoardKey,
   path: string,
@@ -48,10 +49,11 @@ export function browseDirectoryQueryOptions(path?: string) {
 }
 
 /**
- * Read the registered workspace folders.
+ * Read the registered workspace folders, re-reading them on every mount.
  *
- * @remarks Settings shows the registry as the server holds it each time it opens, so a cached read from
- * an earlier visit never stands in for it.
+ * @remarks
+ * Settings shows the registry as the server holds it each time it opens, so a cached read from an
+ * earlier visit never stands in for it.
  */
 export function useWorkspaceFoldersQuery(board: BoardKey) {
   return useQuery({
@@ -61,11 +63,10 @@ export function useWorkspaceFoldersQuery(board: BoardKey) {
 }
 
 /**
- * Read the repos of a registered folder.
+ * Read the repos of a registered folder, idle while no folder is chosen.
  *
- * @remarks Every pick is read fresh, because a repo can vanish from disk between two picks. The key is
- * shared with the workspaces module's discovery, so both read one cache entry. `seeded` skips the read
- * for a folder whose repos a just-finished add put in the cache.
+ * @remarks
+ * Every pick is read fresh, because a repo can vanish from disk between two picks. The key is shared with the workspaces module's discovery, so both read one cache entry. `seeded` skips the read for a folder whose repos a just-finished add put in the cache, as legacy did.
  */
 export function useDiscoverFolderQuery(
   board: BoardKey,
@@ -82,7 +83,8 @@ export function useDiscoverFolderQuery(
 /**
  * List the child folders of a path for the folder browser.
  *
- * @remarks Every listing is read fresh, because a folder can change between two visits and the browser
+ * @remarks
+ * Every listing is read fresh, because a folder can change between two visits and the browser
  * must never show a stale tree. `path` left out lists the home folder.
  */
 export function useBrowseDirectoryQuery(
@@ -99,7 +101,9 @@ export function useBrowseDirectoryQuery(
 /**
  * Pick the browse target after the folder browser opens or closes.
  *
- * @remarks Closing keeps the target so the closing dialog does not record the home folder as the last folder browsed.
+ * @remarks
+ * Opening starts from the home folder. Closing keeps the target so the closing dialog does not
+ * record the home folder as the last folder browsed.
  */
 export function browseTargetOnOpenChange(
   next: boolean,
@@ -108,6 +112,13 @@ export function browseTargetOnOpenChange(
   return next ? undefined : current;
 }
 
+/**
+ * Own the folder browser state and return the props `WorkspaceAdd` takes.
+ *
+ * @remarks
+ * Opening resets the target, so each open lists the home folder first. Closing keeps it, so the
+ * closing dialog does not record the home folder as the last folder browsed.
+ */
 export function useFolderBrowser() {
   const [open, setOpen] = useState(false);
   const [target, setTarget] = useState<string | undefined>();
@@ -125,6 +136,14 @@ export function useFolderBrowser() {
   };
 }
 
+/**
+ * Build the mutation options that register a workspace folder.
+ *
+ * @remarks
+ * An accepted add appends the typed path to the cached registry unless it is already there, as the
+ * registry list did before, and caches the repos the add discovered. A refusal (400) resolves
+ * `{ ok: false }` with the server's message.
+ */
 export function addWorkspaceFolderMutationOptions(
   queryClient: QueryClient,
   board: BoardKey,
@@ -158,7 +177,9 @@ export function useAddWorkspaceFolderMutation(board: BoardKey) {
 /**
  * Build the mutation options that drop a workspace folder.
  *
- * @remarks The folder leaves the cached registry before the request answers and stays out if the request fails.
+ * @remarks
+ * The folder leaves the cached registry before the request answers and stays out if the request
+ * fails, as in the legacy picker.
  */
 export function removeWorkspaceFolderMutationOptions(
   queryClient: QueryClient,

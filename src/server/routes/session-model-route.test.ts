@@ -41,6 +41,7 @@ after(() => {
   env.cleanup();
 });
 
+/** Call a route and parse the JSON body. */
 async function call(method: "GET" | "POST", route: string, body?: unknown) {
   const res = await fetch(`${base}${route}`, {
     method,

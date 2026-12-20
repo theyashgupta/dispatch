@@ -2,10 +2,10 @@ const BOX_ROW = /^❯ ?/;
 const RULE = /^\s*─{3,}/;
 
 /**
- * The box row starts at the first column.
+ * Read the text in the input box of a CLI pane, or null when no box row shows.
  *
- * @remarks The slash command menu and the dialogs draw their pointer rows indented, so a `❯` row
- * of a menu under the box is never read as the box.
+ * @remarks The box row starts at the first column. The slash command menu and the dialogs draw
+ * their pointer rows indented, so a `❯` row of a menu under the box is never read as the box.
  */
 export function readComposerText(pane: string): string | null {
   const lines = pane.split("\n");

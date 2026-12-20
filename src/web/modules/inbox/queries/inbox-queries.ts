@@ -30,7 +30,7 @@ interface PromoteItemVariables {
 /**
  * Build the mutation options that set an item's state.
  *
- * @remarks The inbox rows come from the board stream, so the mutation writes no cache.
+ * @remarks The inbox rows come from the board stream, so the mutation writes no cache; the next frame carries the change.
  */
 export function setItemStateMutationOptions() {
   return {
@@ -39,6 +39,11 @@ export function setItemStateMutationOptions() {
   };
 }
 
+/**
+ * Build the mutation options that set or clear a card's Inbox dismissal.
+ *
+ * @remarks Like the item state mutation, it writes no cache; the next board frame carries the change.
+ */
 export function setCardInboxDismissedMutationOptions() {
   return {
     mutationFn: ({ id, dismissed }: SetCardInboxDismissedVariables) =>
@@ -46,12 +51,14 @@ export function setCardInboxDismissedMutationOptions() {
   };
 }
 
+/** Build the mutation options that snooze an item until an ISO time. */
 export function snoozeItemMutationOptions() {
   return {
     mutationFn: ({ id, until }: SnoozeItemVariables) => snoozeItem(id, until),
   };
 }
 
+/** Build the mutation options that promote an item to a local Inbox card. */
 export function promoteItemMutationOptions(board: BoardKey) {
   return {
     mutationFn: ({ id, context }: PromoteItemVariables) =>
@@ -63,6 +70,7 @@ export function useSetItemStateMutation() {
   return useMutation(setItemStateMutationOptions());
 }
 
+/** Dismiss or restore a Linear Inbox card, moving it out of or back into the waiting list. */
 export function useSetCardInboxDismissedMutation() {
   return useMutation(setCardInboxDismissedMutationOptions());
 }

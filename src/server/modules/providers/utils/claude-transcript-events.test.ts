@@ -9,6 +9,7 @@ const DIR = new URL(
   import.meta.url,
 );
 
+/** Map every line of a fixture and return the final state of each event in seq order. */
 function mapFixture(name: string) {
   const mapper = createTranscriptMapper({ cwd: "/work/repo" });
   const byId = new Map<string, ChatEvent>();
@@ -24,6 +25,7 @@ function mapFixture(name: string) {
   return { mapper, events, changed };
 }
 
+/** The one tool event of a fixture. */
 function tool(name: string) {
   const { events } = mapFixture(name);
   assert.equal(events.length, 1, JSON.stringify(events));
@@ -399,6 +401,7 @@ void test("a server tool maps to other and its encrypted result is never forward
   assert.ok(!JSON.stringify(event).includes("FAKE-ENCRYPTED"));
 });
 
+/** The tool events of a fixture with the event types in order and the format of the mapper. */
 function toolsOf(name: string) {
   const { events, mapper, changed } = mapFixture(name);
   assert.equal(mapper.format().unknownCount, 0);
@@ -915,6 +918,7 @@ void test("sidechain mode keeps a subagent's tool calls, results, thinking and t
   assert.equal(side.format().unknownCount, 0);
 });
 
+/** Map a Task call and one result entry, and return the task detail. */
 function taskAfter(result: object) {
   const mapper = createTranscriptMapper({ cwd: "/work/repo" });
   mapper.push(

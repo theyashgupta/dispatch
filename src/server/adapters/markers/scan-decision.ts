@@ -6,6 +6,11 @@ import {
   sameMarkerKey,
 } from "./parse.js";
 
+/**
+ * The at-most-one board mutation decideScan picks for a card this tick. `setOutputChanged` and
+ * `flipBack` carry NO timestamp — the shell stamps the ISO wall-clock time when it applies them,
+ * keeping the decision deterministic for the replay gate.
+ */
 export type Decision =
   | { kind: "nothing" }
   | { kind: "clearLastMarker" }
@@ -18,17 +23,37 @@ export type Decision =
   | { kind: "flipBack" }
   | { kind: "setOutputChanged" };
 
+/**
+ * The per-session state that is DECISION state (as opposed to I/O-outcome state — capture failures /
+ * warn-once — which stays in the shell). The two baselines are deliberately DISTINCT fields and are
+ * NEVER merged: `flip` is the MARK-03 flip-back baseline (deleted on flip-back / Agent Done) and
+ * `agentView` is the ATTN-02 unseen-dot baseline (seeded once, re-baselined forward on each fire).
+ * Entangling them corrupts both state machines and reopens the false-flip class (PITFALLS #6).
+ */
 export interface SessionState {
+  /** Flip-back baseline: the `⏺` agent-output view + the geometry it was snapshotted at + the
+   *  consecutive-divergence counter (2-tick debounce). Absent = no baseline (Agent Done / flipped). */
   flip?: {
     baseline: string;
     width: number;
     height: number;
     divergentTicks: number;
   };
+  /** Unseen-activity dot baseline: the last observed agent-output view. Absent = never observed
+   *  (seed on first sight, never fire on the seed). */
   agentView?: string;
+  /** Consecutive marker-free ticks while out of an attention column but still holding a dedup key
+   *  (2-tick clear debounce). 0 = no streak / reset. */
   markerFreeStreak: number;
 }
 
+/**
+ * Everything decideScan needs about this tick, all pre-fetched by the shell. `width`/`height` are the
+ * pane geometry probed by the shell; the shell passes `NaN` for BOTH when it did not fetch geometry
+ * this tick (the branch does not need it) OR when the geometry probe threw (the session vanished
+ * mid-tick) — the geometry-consuming branches guard on `Number.isFinite` and reproduce the original
+ * "no baseline this round" handling on `NaN`.
+ */
 export interface ScanInput {
   pane: string;
   width: number;

@@ -6,10 +6,11 @@ const ALWAYS_AVAILABLE = new Set<string>([FONT_FAMILY, "monospace"]);
 /**
  * The subset of `candidates` the browser can actually render, detected by advance width.
  *
- * @remarks An absent family falls back to the browser's default, whose width differs from any real
- * monospace, so a candidate whose width matches the no-such-font baseline is not installed. Width alone
- * cannot tell two present monospace fonts apart. The bundled font and `monospace` are forced in because
- * they always render in the terminal even when the probe page lacks them.
+ * @remarks An absent family falls back to the browser's default (a proportional serif), whose width
+ * differs from any real monospace, so a candidate whose width matches the no-such-font baseline is
+ * not installed. Width alone cannot tell two present monospace fonts apart, but it reliably
+ * separates "present" from "fell back", which is all this needs. The bundled font and `monospace`
+ * are forced in because they always render in the terminal even when the probe page lacks them.
  */
 export function detectInstalledFonts(
   candidates: readonly string[],

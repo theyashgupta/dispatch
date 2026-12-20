@@ -247,6 +247,7 @@ test("boardUpdated replaces the pin with the live selected card and its members"
   assert.equal(pinnedOnly.getState(), kept);
 });
 
+/** Open the loaded card c1, which is in no snapshot, with fake timers. */
 function openOffBoard(t: TestContext, over: Partial<AppState> = {}) {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   return createAppStore({ selectedCardId: "c1", pinned: live, ...over });

@@ -26,7 +26,9 @@ export const vaultKeys = {
 /**
  * Read the vault keys fresh on every page open, and drop it once the page closes.
  *
- * @remarks A cached list would show rows that a write made elsewhere already removed.
+ * @remarks
+ * The legacy page read on mount and showed nothing until the read answered; a cached list would show
+ * rows that a write made elsewhere (an unwind, an undo, another tab) already removed.
  */
 export function vaultKeysQueryOptions() {
   return queryOptions({
@@ -36,7 +38,12 @@ export function vaultKeysQueryOptions() {
   });
 }
 
-/** `gcTime: 0` drops the secret from the query cache as soon as no observer is mounted. */
+/**
+ * Build the query options for a key's current value.
+ *
+ * @remarks
+ * `gcTime: 0` drops the secret from the query cache as soon as no observer is mounted.
+ */
 export function vaultValueQueryOptions(name: string) {
   return queryOptions({
     queryKey: vaultKeys.value(name),
@@ -46,7 +53,12 @@ export function vaultValueQueryOptions(name: string) {
   });
 }
 
-/** `gcTime: 0` drops the secret from the query cache as soon as no observer is mounted. */
+/**
+ * Build the query options for the value a key held before its latest rotate.
+ *
+ * @remarks
+ * `gcTime: 0` drops the secret from the query cache as soon as no observer is mounted.
+ */
 export function vaultPreviousQueryOptions(name: string) {
   return queryOptions({
     queryKey: vaultKeys.previous(name),
@@ -71,7 +83,9 @@ export function useVaultPreviousQuery(name: string, enabled: boolean) {
 /**
  * Return a function that drops a key's previous value from the cache.
  *
- * @remarks Hiding the value only disables its query while the row stays mounted, so `gcTime: 0` never fires.
+ * @remarks
+ * Hiding the value only disables its query while the row stays mounted, so `gcTime: 0` never fires;
+ * the legacy page cleared the value from state on hide.
  */
 export function useForgetVaultPrevious() {
   const queryClient = useQueryClient();
@@ -83,6 +97,13 @@ function invalidateVaultList(queryClient: QueryClient) {
   return queryClient.invalidateQueries({ queryKey: vaultKeys.list });
 }
 
+/**
+ * Build the mutation options that create a vault key.
+ *
+ * @remarks
+ * A created key marks the list stale so it reloads. A refusal resolves `{ ok: false, error }` with
+ * the server's error code and leaves the cache alone.
+ */
 export function addVaultKeyMutationOptions(queryClient: QueryClient) {
   return {
     mutationFn: addVaultKey,
@@ -97,6 +118,13 @@ export function useAddVaultKeyMutation() {
   return useMutation(addVaultKeyMutationOptions(queryClient));
 }
 
+/**
+ * Build the mutation options that set or rotate a key's value.
+ *
+ * @remarks
+ * A saved value marks the list stale so the row shows its new state. A refusal resolves
+ * `{ ok: false, error }` and leaves the cache alone.
+ */
 export function setVaultValueMutationOptions(queryClient: QueryClient) {
   return {
     mutationFn: (vars: { name: string; value: string }) =>
@@ -113,6 +141,12 @@ export function useSetVaultValueMutation() {
   return useMutation(setVaultValueMutationOptions(queryClient));
 }
 
+/**
+ * Build the mutation options that edit a key's purpose.
+ *
+ * @remarks
+ * A saved purpose marks the list stale so it reloads. A refusal resolves `{ ok: false, error }`.
+ */
 export function editVaultPurposeMutationOptions(queryClient: QueryClient) {
   return {
     mutationFn: (vars: { name: string; purpose: string }) =>
@@ -128,6 +162,12 @@ export function useEditVaultPurposeMutation() {
   return useMutation(editVaultPurposeMutationOptions(queryClient));
 }
 
+/**
+ * Build the mutation options that delete a vault key.
+ *
+ * @remarks
+ * A delete marks the list stale so it reloads. A refused delete resolves `{ ok: false }`.
+ */
 export function deleteVaultKeyMutationOptions(queryClient: QueryClient) {
   return {
     mutationFn: deleteVaultKey,
@@ -142,6 +182,12 @@ export function useDeleteVaultKeyMutation() {
   return useMutation(deleteVaultKeyMutationOptions(queryClient));
 }
 
+/**
+ * Build the mutation options that import keys from the env vault.
+ *
+ * @remarks
+ * An import marks the list stale so the new keys appear. A refusal resolves `{ ok: false, error }`.
+ */
 export function importFromEnvVaultMutationOptions(queryClient: QueryClient) {
   return {
     mutationFn: importFromEnvVault,

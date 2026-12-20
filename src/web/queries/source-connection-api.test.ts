@@ -9,6 +9,7 @@ import {
 const realFetch = globalThis.fetch;
 const calls: { url: string; init?: RequestInit }[] = [];
 
+/** Replace fetch with one that answers every request with the given status and JSON body. */
 function answer(status: number, body: unknown = {}): void {
   globalThis.fetch = ((url: string, init?: RequestInit) => {
     calls.push({ url, init });

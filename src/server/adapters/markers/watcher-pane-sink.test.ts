@@ -104,10 +104,10 @@ store.on("activity", (e: { type: string; cardId?: string | null }) => {
 });
 
 /**
- * Start a pane-routed card whose pane shows an old status line.
+ * Start a pane-routed card whose pane shows an old status line, and open a permission dialog on the
+ * first sample that shows it.
  *
- * @remarks Open a permission dialog on the first sample that shows it. The sink runs before the
- * size probe of the same scan, so the dialog opens during it.
+ * @remarks The sink runs before the size probe of the same scan, so the dialog opens during it.
  */
 async function dialogOverOldLine(title: string) {
   const { id } = await store.createLocalCard(DEFAULT_BOARD_KEY, title, "");

@@ -6,6 +6,7 @@ import {
 } from "../../modules/providers/index.js";
 import { addTurnUsage, newTurnUsage, turnUsageCost } from "./turn-usage.js";
 
+/** The usage frame of one CLI line, or a failed assertion. */
 function usageOf(line: object): Extract<StreamFrame, { kind: "usage" }> {
   const frame = parseStreamLine(JSON.stringify(line));
   if (frame?.kind !== "usage") assert.fail("not a usage frame");

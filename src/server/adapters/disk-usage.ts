@@ -1,10 +1,10 @@
 import { run } from "../shared/exec/index.js";
 
 /**
- * Measure the disk usage of `dirPath` in KB.
+ * Measure the disk usage of `dirPath` in KB through `du -sk`, or null when du fails or times out.
  *
- * @remarks du exits 1 but still prints a total when a subdirectory is unreadable or files
- * vanish mid-walk, so a numeric exit keeps the printed total.
+ * @remarks Never throws. du exits 1 but still prints a total when a subdirectory is unreadable or
+ * files vanish mid-walk, so a numeric exit keeps the printed total.
  */
 export async function diskUsageKb(dirPath: string): Promise<number | null> {
   try {

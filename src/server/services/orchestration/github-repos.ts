@@ -26,6 +26,7 @@ async function boardRepositoryPaths(): Promise<string[]> {
   return paths;
 }
 
+/** The `owner/name` of the GitHub repository behind the `origin` of `repoPath`, or null. */
 export async function githubRepoAt(
   repoPath: string,
   readOrigin: (repoPath: string) => Promise<string | null> = originUrl,
@@ -37,7 +38,8 @@ export async function githubRepoAt(
 /**
  * Build the cached reader of the GitHub repositories behind the board repositories.
  *
- * @remarks The GitHub source and the repos route share one reader, because a second reader would hold a second cache and could answer a different list.
+ * @remarks
+ * The GitHub source and the repos route share one reader, because a second reader would hold a second cache and could answer a different list.
  */
 export function createGithubReposReader(
   readPaths: () => Promise<string[]> = boardRepositoryPaths,

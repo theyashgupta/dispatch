@@ -59,6 +59,10 @@ async function call(
   return { status: res.status, text: await res.text() };
 }
 
+/**
+ * Assert the exact status and the exact response bytes, so a refactor that keeps the status but
+ * changes the body shape fails here.
+ */
 async function expectError(
   method: string,
   route: string,

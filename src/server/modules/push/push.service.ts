@@ -46,7 +46,11 @@ function rawPoint(jwk: JsonWebKey): Buffer {
   ]);
 }
 
-/** Never cache or reuse a token across endpoints, since different push services reject each other's audience. */
+/**
+ * Sign a fresh ES256 VAPID JWT for one push endpoint.
+ * @remarks `aud` is derived per endpoint with `new URL(endpoint).origin`; never cache or reuse a
+ * token across endpoints, since different push services reject each other's audience.
+ */
 function signVapidJwt(endpoint: string, privateKeyJwk: JsonWebKey): string {
   const header = Buffer.from(
     JSON.stringify({ typ: "JWT", alg: "ES256" }),
@@ -71,11 +75,11 @@ function signVapidJwt(endpoint: string, privateKeyJwk: JsonWebKey): string {
 }
 
 /**
- * Generates a FRESH ephemeral P-256 keypair per call, never reused or persisted, for forward secrecy.
- *
- * @remarks Named distinctly from the VAPID keypair so the two can never be swapped. The VAPID key
- * identifies this server to the push service, the ephemeral key encrypts the payload for the
- * browser.
+ * Encrypt a plaintext payload per RFC 8291 for one subscriber.
+ * @remarks Generates a FRESH ephemeral P-256 keypair per call, never reused or persisted, for
+ * forward secrecy. Named distinctly from the VAPID keypair so the two can never be swapped: the
+ * VAPID key identifies this server to the push service, the ephemeral key encrypts the payload
+ * for the browser.
  */
 function encryptPayload(sub: PushSubscriptionRow, plaintext: Buffer): Buffer {
   if (plaintext.length + PADDING_DELIMITER.length + 16 > RECORD_SIZE) {
@@ -138,13 +142,22 @@ function encryptPayload(sub: PushSubscriptionRow, plaintext: Buffer): Buffer {
   return Buffer.concat([header, ciphertext, tag]);
 }
 
+/** `http` for a loopback host, `https` otherwise. */
 function schemeFor(host: string): "http" | "https" {
   return /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/.test(host)
     ? "http"
     : "https";
 }
 
-/** Build the deep-link URL a notification's click handler opens. See docs/adr/push-origin.md. */
+/**
+ * Build the deep-link URL a notification's click handler opens.
+ * @remarks Uses the SUBSCRIPTION ROW's own stored origin, not the live tunnel host: a service
+ * worker registration is origin-scoped, so only that origin's client can act on the URL. Accepted
+ * consequence: a row created under a rotated tunnel hostname still receives its push, but its
+ * deep link points at a dead host, which is the deliberate cost of pruning only on 404 and 410.
+ * Returns null for a stored value that is not a bare host[:port] (for example one smuggling
+ * userinfo through a poisoned Host header), so it can never become an open redirect.
+ */
 function deepLinkUrl(
   origin: string,
   target: { cardId?: string; url?: string },
@@ -164,12 +177,9 @@ function deepLinkUrl(
   }
 }
 
-/**
- * POST once, retrying exactly once on a thrown network error.
- *
- * @remarks Never on an HTTP status, and never on a timeout or abort. A slow service may have
- * accepted the first request, and a blind re-send would notify the user twice.
- */
+/** POST once, retrying exactly once on a thrown network error (never on an HTTP status, and
+ * never on a timeout or abort: a slow service may have accepted the first request, and a blind
+ * re-send would notify the user twice). */
 async function postOnce(
   endpoint: string,
   headers: Record<string, string>,
@@ -195,6 +205,13 @@ async function postOnce(
   throw lastErr;
 }
 
+/**
+ * Send one push to each stored subscription and prune the ones the push service reports gone.
+ *
+ * @remarks Sends to EVERY row regardless of its stored origin, with no suppression based on
+ * connected SSE clients. Every per-row send settles independently inside its own try/catch, so
+ * one malformed row or dead endpoint can never abort the others.
+ */
 export async function sendPush(message: {
   title: string;
   body: string;
@@ -250,10 +267,18 @@ export async function sendPush(message: {
   );
 }
 
+/**
+ * Read the VAPID public key that a client subscribes with, and make the key pair on first use.
+ */
 export function readPublicKey(): string {
   return loadOrCreateVapidKeys().publicKeyBase64Url;
 }
 
+/**
+ * Store a subscription for an origin that the server derived.
+ *
+ * @returns false when the store is at its subscription cap.
+ */
 export function subscribe(
   keys: { endpoint: string; p256dh: string; auth: string },
   origin: string,
@@ -265,10 +290,21 @@ export function subscribe(
   });
 }
 
+/**
+ * Remove the subscription of one endpoint.
+ *
+ * @returns false when no subscription had that endpoint.
+ */
 export function unsubscribe(endpoint: string): boolean {
   return removeSubscription(endpoint);
 }
 
+/**
+ * Send the needs-input notification of one card to every stored subscription.
+ *
+ * @remarks The title is the card identifier and the body is the trimmed reason, capped in length. A
+ * repeated notice of the card sends nothing.
+ */
 export async function sendPushForCard(
   card: Card,
   reason: string | undefined,

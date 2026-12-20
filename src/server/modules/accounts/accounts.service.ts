@@ -23,6 +23,7 @@ async function knownIds(): Promise<Set<string>> {
   return ids;
 }
 
+/** True when the id is `default` or an account in the registry. */
 export async function isKnownAccount(id: string): Promise<boolean> {
   return (await knownIds()).has(id);
 }
@@ -30,7 +31,8 @@ export async function isKnownAccount(id: string): Promise<boolean> {
 /**
  * The reason a start cannot run on the account the user chose, or null when it can.
  *
- * @remarks Reads the registry, the folder and the chain state only, so a check before the start writes nothing and never calls the Claude CLI.
+ * @remarks Reads the registry, the folder and the chain state only, so a check before the start
+ * writes nothing and never calls the Claude CLI.
  */
 export async function chosenAccountRefusal(
   id: string,
@@ -47,10 +49,10 @@ export async function chosenAccountRefusal(
 }
 
 /**
- * The typed 409 for an account a session cannot run on.
+ * The typed 409 for an account a session cannot run on; the message names the account.
  *
- * @remarks A launch refuses a removed account that the session already stored, so its copy points
- * to the composer. A pick of an unknown account gets the plain copy.
+ * @remarks A launch refuses a removed account that the session already stored, so its copy points to
+ * the composer; a pick of an unknown account gets the plain copy.
  */
 async function accountRefusal(
   accountId: string,
@@ -73,6 +75,7 @@ async function accountRefusal(
   });
 }
 
+/** Throw the typed 409 of {@link accountRefusal} when a session cannot run on the account. */
 export async function assertUsableAccount(
   accountId: string,
   stored = false,
@@ -84,7 +87,8 @@ export async function assertUsableAccount(
 /**
  * The account a start uses when the user chose none, by the precedence of `pickStartAccount`.
  *
- * @remarks A candidate passes the same check as a chosen account, so a restart never lands on a removed, folderless or signed-out account.
+ * @remarks A candidate passes the same check as a chosen account, so a restart never lands on a
+ * removed, folderless or signed-out account.
  */
 export async function startAccountFor(input: {
   sessionAccount: string | undefined;

@@ -64,8 +64,8 @@ export function parseHelperAnswer(stdout: string): {
 /**
  * The read error code for an answer that is not full access.
  *
- * @remarks A missing or invalid status is `unknown`. Status 3 here means the answer carried an
- * error of its own, so it is `failed`.
+ * @remarks A missing or invalid status is `unknown`; status 3 here means the answer carried an error
+ * of its own, so it is `failed`.
  */
 export function statusErrorCode(status: number | null): CalendarErrorCode {
   const permission = permissionFromStatus(status);
@@ -93,7 +93,7 @@ export function helperPath(
 }
 
 /**
- * Read the answer file once.
+ * Read the answer file once; return it when it is one whole JSON value, else null.
  *
  * @remarks A file over 16 MiB is `failed`, so a runaway helper cannot fill server memory.
  */
@@ -120,7 +120,12 @@ function readAnswer(file: string): HelperAnswer | null {
   }
 }
 
-/** `open -W` can exit before the helper has written, so only a parsable file counts as the answer. */
+/**
+ * Wait for the answer file to hold one whole JSON value, or throw `failed` at the deadline.
+ *
+ * @remarks `open -W` can exit before the helper has written, so only a parsable file counts as the
+ * answer; each poll reads and parses the file once.
+ */
 async function waitForAnswer(
   file: string,
   deadline: number,
@@ -139,7 +144,7 @@ async function waitForAnswer(
  * @remarks `open` makes the helper its own responsible process, which is what gives the Calendar
  * permission its own entry. After `open` exits 0 the answer gets 2 s more. A failed `open` whose
  * stderr says "Unable to block" means the helper had already exited, so its answer file is whole
- * and is read at once, and any other failure fails at once.
+ * and is read at once; any other failure fails at once.
  */
 async function runHelper(
   app: string,

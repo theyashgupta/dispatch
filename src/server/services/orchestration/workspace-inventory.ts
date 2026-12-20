@@ -36,8 +36,8 @@ const discoveries = createTtlCache<DiscoveredRepo[]>(DISCOVER_TTL_MS);
 /**
  * Runs queued tasks with at most `max` in flight.
  *
- * @remarks Bounds concurrent `du` and `git` children so a board with many worktrees cannot
- * fork dozens at once.
+ * @remarks Bounds concurrent `du` and `git` children so a board with many worktrees cannot fork
+ * dozens at once.
  */
 function createLimiter(max: number) {
   let active = 0;
@@ -72,6 +72,9 @@ async function cached<V>(
   return value;
 }
 
+/**
+ * Newest HEAD commit time across a workspace's repo worktrees, or null when none is readable.
+ */
 async function newestCommit(
   workspacePath: string,
   repoNames: string[],

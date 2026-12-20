@@ -10,6 +10,7 @@ const ASK_DROPPED_FLAGS = new Set([
   "--allowed-tools",
 ]);
 
+/** Drop each named flag and its value, in both the `--flag value` and the `--flag=value` form. */
 function withoutFlags(
   args: readonly string[],
   names: ReadonlySet<string>,
@@ -32,7 +33,9 @@ function withoutFlags(
 /**
  * The configured Claude arguments for a chat launch, with the permission mode that the chat chose.
  *
- * @remarks The configured arguments of the card sessions usually hold a bypass, and a chat can run in a real checkout. "ask" pins the manual mode on the command line, because a command line mode wins over a `defaultMode` in the settings of the folder.
+ * @remarks The configured arguments of the card sessions usually hold a bypass, and a chat can run in a
+ * real checkout. "ask" pins the manual mode on the command line, because a command line mode wins over a
+ * `defaultMode` in the settings of the folder.
  */
 export function chatClaudeArgs(
   configured: readonly string[],

@@ -54,6 +54,7 @@ function calls(): string[][] {
     .map((l) => l.split("\t"));
 }
 
+/** Create a card whose active session runs in tmux session `S` on `accountId` with a recorded conversation. */
 async function sessionCard(
   title: string,
   accountId = "default",
@@ -88,6 +89,7 @@ const trustOf = (file: string) =>
     }
   ).projects?.[workspace]?.hasTrustDialogAccepted;
 
+/** The exact calls of a move that stops an idle Claude and relaunches it on `configDir`. */
 function moveCalls(
   s: string,
   configDir: string | undefined,

@@ -92,6 +92,7 @@ void test("a stream start completes without a tmux name, keeps its launch model 
   assert.equal(store.getCard(card.id)?.sessions?.length, 1);
 });
 
+/** Set the board default account of the default board. */
 async function boardDefault(id: string | null): Promise<void> {
   const board = store.getBoard(DEFAULT_BOARD_KEY);
   assert.ok(board);
@@ -285,6 +286,7 @@ void test("a chosen account on a card whose stream session runs is refused, a ne
   assert.equal(activeOf(card.id)?.accountPinned, true);
 });
 
+/** Wait until the fire-and-forget start of a dialog start has finished. */
 async function sessionStarterIdle(cardId: string): Promise<void> {
   for (let i = 0; i < 200 && store.isStarting(cardId); i++) {
     await new Promise((resolve) => setTimeout(resolve, 10));

@@ -6,6 +6,9 @@ export interface HeadingEntry {
   id: string;
 }
 
+/**
+ * GitHub-style heading slug: lowercase, punctuation stripped, spaces to hyphens.
+ */
 export function slugify(text: string): string {
   return text
     .toLowerCase()
@@ -21,9 +24,11 @@ function toText(node: Nodes): string {
 }
 
 /**
- * Rehype plugin assigning slugified ids to h1-h6.
+ * Rehype plugin assigning slugified ids to h1-h6 and reporting the document-order heading list.
  *
- * @remarks Ids and the TOC come from this single pass so they can never drift. Callers store it in a ref since this runs during React render.
+ * @remarks Ids and the TOC come from this single pass so they can never drift; duplicate slugs
+ * get `-1`, `-2` suffixes like GitHub. `collect` receives the full list after the walk; callers
+ * store it in a ref since this runs during React render, not inside an effect.
  */
 export function rehypeHeadingIds(collect: (headings: HeadingEntry[]) => void) {
   return (tree: Root): void => {

@@ -37,7 +37,8 @@ export function isTokenReadFailed(usage: ClaudeUsageSnapshot): boolean {
 /**
  * Tell whether a registry account holds the same login as the home `~/.claude` login.
  *
- * @remarks The emails must match and both organisation ids must be non-empty and equal. A missing id on either side is not a match, since a wrong shadow hides a live account from the chain.
+ * @remarks The emails must match and both organisation ids must be non-empty and equal. A missing
+ * id on either side is not a match, since a wrong shadow hides a live account from the chain.
  */
 export function isShadowOfHome(
   record: { email: string; orgId: string },
@@ -49,7 +50,12 @@ export function isShadowOfHome(
   return record.email === home.email && record.orgId === home.orgId;
 }
 
-/** Pick the stored chain state of one account. See docs/adr/account-limits.md. */
+/**
+ * Pick the stored chain state of one account from the signals of a read.
+ *
+ * @remarks A home login shadow wins over every other state, then `needs-login`, then a limited
+ * hold with its prior limit source, and the derived state is the last resort.
+ */
 export function chainStateOf(input: {
   shadowed: boolean;
   needsLogin: boolean;
@@ -70,7 +76,12 @@ export function chainStateOf(input: {
   return input.derived;
 }
 
-/** Count consecutive reads whose token the server rejected. See docs/adr/account-limits.md. */
+/**
+ * Count consecutive reads whose token the server rejected.
+ *
+ * @remarks A rejected read adds one. An ok read or an expired access token resets the count, since
+ * the next launch renews that token. A 429 or a network error says nothing about the token.
+ */
 export function nextRejectedReads(
   prior: number | undefined,
   usage: ClaudeUsageSnapshot,
@@ -86,7 +97,7 @@ export function nextRejectedReads(
  *
  * @remarks The CLI prints only a local clock time such as `10:40am`, so a time at or before `now`
  * means the same time tomorrow. The last match wins because the newest surface is lowest in the
- * pane. `shortly` or no surface gives `null`.
+ * pane; `shortly` or no surface gives `null`.
  */
 export function parseSurfaceResetAt(pane: string, now: Date): string | null {
   const match = [...pane.matchAll(SURFACE_TIME)].at(-1);
@@ -125,7 +136,12 @@ export function isStaleSurface(
   );
 }
 
-/** Return the windows of the last good read. See docs/adr/account-limits.md. */
+/**
+ * Return the windows of the last good read, or none when no good read exists or the token failed.
+ *
+ * @remarks A 401 or 403 marks the snapshot `stale` and keeps the old windows, but such a read must
+ * not set the state, so it gives no windows. A 429 or network error keeps the last good read.
+ */
 function usableWindows(usage: ClaudeUsageSnapshot): ClaudeUsageWindow[] {
   if (usage.status === "stale" || usage.fetchedAt === null) return [];
   return usage.windows;
@@ -137,7 +153,14 @@ function latest(times: (string | null)[]): string | null {
   return valid.reduce((a, b) => (Date.parse(b) > Date.parse(a) ? b : a));
 }
 
-/** Derive the chain state of one account. See docs/adr/account-limits.md. */
+/**
+ * Derive the chain state of one account, its `limitedUntil` and, when limited, its `limitSource`.
+ *
+ * @remarks `limitedUntil` is the latest reset of the buckets at or above their limit percent, so a 7 day
+ * bucket at the limit holds the account until the 7 day reset even when a shorter bucket is also
+ * full, and a bucket whose reset has passed is not full. A logged out folder with a rejected or
+ * missing token is `login-expired` before any other signal, so the selection never launches on it.
+ */
 export function deriveAccountState(
   usage: ClaudeUsageSnapshot,
   signals: AccountSignals,
@@ -170,7 +193,13 @@ export function deriveAccountState(
   return { state: near ? "near-limit" : "available", limitedUntil: null };
 }
 
-/** Tell whether a snapshot shows a new usage period. See docs/adr/account-limits.md. */
+/**
+ * Tell whether a snapshot shows a new usage period for an account held as limited.
+ *
+ * @remarks A not ok read keeps the last good windows and `fetchedAt`, so only a `fetchedAt` newer than
+ * the stored one counts as fresh. The windows must all be below their limit percent, and either a period
+ * started after the stored read or no reset still equals `limitedUntil`.
+ */
 export function showsNewPeriod(
   usage: ClaudeUsageSnapshot,
   prior: { fetchedAt?: string | null; limitedUntil: string | null },
@@ -202,6 +231,9 @@ export function showsNewPeriod(
   return startedAfterRead || resetMoved;
 }
 
+/**
+ * Read a stored chain state as of `now`, so a `limited` state whose `limitedUntil` passed is `unknown`.
+ */
 export function expireLimit(
   entry: DerivedAccountState,
   now: Date,

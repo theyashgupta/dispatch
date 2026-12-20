@@ -33,12 +33,14 @@ const cards = new Map<string, Card>();
 setBoardRepository(fakeBoardRepository({ getCard: (id) => cards.get(id) }));
 transcriptTiming.pollMs = 5;
 
+/** Copy a fixture into the temp tree and return its path. */
 function copy(name: string, as = `${name}-${cards.size}.jsonl`): string {
   const file = path.join(env.root, as);
   fs.copyFileSync(new URL(`${name}.jsonl`, FIXTURES), file);
   return file;
 }
 
+/** Register a card whose active session reads `transcriptPath`. */
 function card(
   id: string,
   transcriptPath?: string,
@@ -69,6 +71,7 @@ function card(
 
 const line = (entry: object): string => JSON.stringify(entry) + "\n";
 
+/** Wait until `check` returns true, failing after two seconds. */
 async function until(check: () => boolean): Promise<void> {
   for (let i = 0; i < 400 && !check(); i++)
     await new Promise((r) => setTimeout(r, 5));
@@ -402,6 +405,7 @@ const STEPS = fs
   .filter((l) => l !== "")
   .map((l) => l + "\n");
 
+/** An Agent tool call line of the main transcript. */
 const agentCall = (id: string): string =>
   line({
     type: "assistant",
@@ -419,6 +423,7 @@ const agentCall = (id: string): string =>
     },
   });
 
+/** A main transcript in the temp tree with a subagents folder, and writers for its agent files. */
 function withAgents(name: string, main: string) {
   const file = path.join(env.root, `${name}.jsonl`);
   const dir = path.join(env.root, name, "subagents");
@@ -439,6 +444,7 @@ function withAgents(name: string, main: string) {
   };
 }
 
+/** The tool event with an id in a list of events. */
 function toolIn(events: ChatEvent[], id: string) {
   const event = events.find((e) => e.id === id);
   assert.ok(event?.type === "tool" && event.detail.kind === "task");
@@ -782,6 +788,7 @@ void test("a failed read leaves the last usage snapshot intact", async () => {
 const said = (uuid: string, text: string): string =>
   line({ type: "user", uuid, message: { role: "user", content: text } });
 
+/** The first lines the CLI writes to the file of the conversation a `/clear` starts. */
 const clearedHead = (id: string, from: string): string =>
   line({
     type: "derived-from",
@@ -799,6 +806,7 @@ const clearedHead = (id: string, from: string): string =>
     },
   });
 
+/** Write a chain of conversation files in one project folder, each cleared from the one before. */
 function clearChain(folder: string, ids: string[], said_ = 2): string[] {
   const dir = path.join(env.root, "projects", folder);
   fs.mkdirSync(dir, { recursive: true });
@@ -812,6 +820,7 @@ function clearChain(folder: string, ids: string[], said_ = 2): string[] {
   });
 }
 
+/** The type and text of each event, for a compact compare. */
 const shape = (events: ChatEvent[]) =>
   events.map((e) => ("text" in e ? `${e.type}:${e.text}` : e.type));
 

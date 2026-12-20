@@ -41,6 +41,10 @@ afterEach(restoreFetch);
 
 const MANAGED_ID = "66666666-6666-4666-8666-666666666666";
 
+/**
+ * Run `call` once without a managed default and once after adopting one, then assert the stub saw
+ * the baseline config dir first and the managed account dir second.
+ */
 async function assertRunsOnManagedLogin(
   stubOutput: string,
   call: () => Promise<unknown>,

@@ -153,11 +153,35 @@ const SESSION_INPUT_BODY_LIMIT =
   Math.ceil((SESSION_ATTACHMENTS_TOTAL_BYTES * 4) / 3) + 64 * 1024;
 const BODY_TOO_LARGE = "The request is too large. Send fewer or smaller files.";
 
+/**
+ * Absolute path to the built SPA, resolved relative to this module so it is
+ * `dist/web` when running the emitted `dist/server/bootstrap/index.js` and `src/web`
+ * in dev — the sibling `../../web` shape is identical in both layouts and independent of cwd.
+ */
 const webRoot = fileURLToPath(new URL("../../web", import.meta.url));
 
+/**
+ * Basenames under `webRoot` exempted from the production static handler's default 1-year
+ * immutable cache.
+ *
+ * @remarks
+ * Everything else under `webRoot` is served with `maxAge: "1y", immutable: true`; an immutably
+ * cached service worker would never re-fetch, so a later `sw.js` fix would never reach an
+ * already-installed client.
+ */
 const NO_CACHE_BASENAMES = new Set(["index.html", "sw.js"]);
 
-/** Serve the built SPA's index.html for client-routed deep links. See docs/adr/web-routing.md. */
+/**
+ * Serve the built SPA's index.html for client-routed deep links in production. Registered after
+ * the API router and guarded on GET + non-`/api/` paths so it never shadows `/api/*` or the SSE
+ * stream: an unknown `/api/*` still gets Express's default 404 rather than HTML. Sent no-cache so
+ * a rebuilt asset graph is always re-fetched (hashed assets under assets/ stay immutable). Served
+ * via the `root` option (never a joined absolute path): send's dotfile policy inspects every
+ * segment of a bare absolute path, so an npx install under `~/.npm/_npx/...` (or nvm's
+ * `~/.nvm/...`) 404s on the `.npm` segment; with `root` set, only the relative `index.html` is
+ * inspected. A GET under `/boards/` redirects to the hash route instead, because the build uses
+ * relative asset URLs and `/boards/<KEY>` would load `/boards/assets/*` as HTML.
+ */
 export const spaFallback: express.RequestHandler = (req, res, next) => {
   if (req.method !== "GET") {
     next();
@@ -175,7 +199,18 @@ export const spaFallback: express.RequestHandler = (req, res, next) => {
   res.sendFile("index.html", { root: webRoot });
 };
 
-/** Anti-clickjacking headers on every response. See docs/adr/web-routing.md. */
+/**
+ * Anti-clickjacking headers on every response, set as the FIRST middleware so it covers the gate
+ * page, the board UI, and the terminal proxy alike. `SAMEORIGIN` / `frame-ancestors 'self'` (not
+ * `DENY`/`'none'`) is deliberate: the app frames its OWN same-origin terminal at
+ * `/sessions/<id>/terminal/`, so a same-origin allowance must survive while every third-party
+ * origin is refused — the relevant threat once Phase 74 makes the app publicly reachable.
+ * `nosniff` rides along here rather than on one route: `/sessions/:id/terminal/scrollback` serves
+ * raw, pane-derived bytes as a document-loadable same-origin `text/plain` response, and that
+ * content is transitively attacker-influenced (anything the agent echoed). Modern browsers do not
+ * sniff `text/plain; charset=utf-8` into HTML, so this is hardening rather than a live hole, but a
+ * global header costs one line and covers every future byte-serving route too.
+ */
 const frameGuardHeaders: express.RequestHandler = (_req, res, next) => {
   res.setHeader("X-Frame-Options", "SAMEORIGIN");
   res.setHeader("Content-Security-Policy", "frame-ancestors 'self'");
@@ -183,7 +218,15 @@ const frameGuardHeaders: express.RequestHandler = (_req, res, next) => {
   next();
 };
 
-/** Turn ANY body-parser failure into a clean JSON error. See docs/adr/request-errors.md. */
+/**
+ * Turn ANY body-parser failure into a clean JSON error so a malformed or oversized request body
+ * returns `{ error }` instead of Express's default HTML error page (which leaks a stack). Matches on
+ * the body-parser error shape (an `entity.*` `type` string) rather than `SyntaxError` alone, so it
+ * also normalizes the `express.urlencoded` failures on the unauthenticated `/__remote/verify` route
+ * — e.g. a `PayloadTooLargeError` (`entity.too.large`, 413) from a body over its 1KB limit — which a
+ * `SyntaxError`-only guard would fall through to the default handler. Registered after the router so
+ * it only catches parse errors that fell through the API.
+ */
 const jsonBodyErrorHandler: express.ErrorRequestHandler = (
   err,
   _req,
@@ -208,7 +251,15 @@ const jsonBodyErrorHandler: express.ErrorRequestHandler = (
   next(err);
 };
 
-/** Scoped parse-error handler for the `/api` mount. See docs/adr/request-errors.md. */
+/**
+ * Scoped parse-error handler for the `/api` mount, placed between `express.json` and `apiRouter`
+ * so it catches a bad body before any route handler runs. Express 5's default handler renders
+ * V8's `JSON.parse` error message, and for a body that is valid UTF-8 but not JSON at all, that
+ * message quotes the submitted bytes back, so a client that POSTs a bare secret to any `/api`
+ * route would have it reflected in the 400 body and in the server's stderr (T-103-03). Scoped to
+ * the whole `/api` mount deliberately: every `/api` route shares the one `express.json` parser, so
+ * a vault-only handler would leave the identical leak on `/api/cards` and every other route.
+ */
 export const apiJsonParseErrorHandler: express.ErrorRequestHandler = (
   err,
   _req,
@@ -258,6 +309,7 @@ let stopSupervisorPass: (() => void) | undefined;
 let stopCardStatus: (() => void) | undefined;
 let stopCardWatchdog: (() => void) | undefined;
 
+/** Check all work that a service exit would interrupt outside card sessions. */
 const shutdownProbes = {
   ask: askBusy,
   granola: granolaBusy,
@@ -274,11 +326,7 @@ const shutdownTools = {
   exit: (): void => process.exit(0),
 };
 
-/**
- * Stop listeners and revoke the tunnel.
- *
- * @remarks Before ending children for either kind of exit.
- */
+/** Stop listeners and revoke the tunnel before ending children for either kind of exit. */
 export async function shutdown(
   signal: NodeJS.Signals | "update",
   tools = shutdownTools,
@@ -297,10 +345,11 @@ export async function shutdown(
 }
 
 /**
- * A route with its own body limit gets its parser before the shared 1 MB one, because the first parser that reads a body wins.
+ * Mount the JSON parsers and the API router.
  *
- * @remarks The question route parses before its token check, so its limit stays near the 256 KiB
- * input cap.
+ * @remarks A route with its own body limit gets its parser before the shared 1 MB one, because the
+ * first parser that reads a body wins. The question route parses before its token check, so its
+ * limit stays near the 256 KiB input cap.
  */
 export function mountApi(app: express.Express, router: express.Router): void {
   app.use(serverVersionHeader);
@@ -322,14 +371,16 @@ export function mountApi(app: express.Express, router: express.Router): void {
   );
 }
 
+/** Options for {@link main}; `desiredPort` overrides the configured port (the CLI's `--port`). */
 export interface MainOptions {
   desiredPort?: number;
 }
 
 /**
- * Listen on `desiredPort`.
- *
- * @remarks Both the primary and fallback bind loopback only so the port-selection change never widens exposure. Using the real socket avoids the TOCTOU race a separate free-port probe would introduce.
+ * Listen on `desiredPort`, falling back to an OS-assigned free port on EADDRINUSE, and resolve the
+ * REAL bound port from `server.address()`. Both the primary and fallback bind loopback only so the
+ * port-selection change never widens exposure; using the real socket avoids the TOCTOU race a
+ * separate free-port probe would introduce.
  */
 function listenWithFallback(
   app: express.Express,
@@ -357,6 +408,7 @@ function listenWithFallback(
   });
 }
 
+/** Use the same work owners and teardown for the update scheduler and normal shutdown. */
 export function startServiceUpdates(
   probes = shutdownProbes,
   tools = shutdownTools,
@@ -379,11 +431,7 @@ export function startServiceUpdates(
   });
 }
 
-/**
- * Publish the replacement PID.
- *
- * @remarks Before preflight when starting the backend directly.
- */
+/** Publish the replacement PID before preflight when starting the backend directly. */
 export async function main(opts: MainOptions = {}): Promise<{ port: number }> {
   markStarting();
   const preflight = await probePreflight();

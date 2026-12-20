@@ -12,6 +12,7 @@ const { reconcileSessions } = await import("./reconcile.js");
 await store.load();
 after(() => env.cleanup());
 
+/** A card in In progress with one session in `state`, on the stream runtime unless `stream` is false. */
 async function card(
   title: string,
   state: SupervisorState,

@@ -91,7 +91,12 @@ const RECORD_STRING_FIELDS = [
   "lastLoginAt",
 ] as const;
 
-/** Whether a home `.claude` entry is per-login state or a credential. See docs/adr/account-folders.md. */
+/**
+ * Whether a home `.claude` entry is per-login state or a credential and must never be linked into
+ * an account dir.
+ * @remarks Everything else (settings, skills, agents, plugins, projects, memory) is shared on
+ * purpose so an account changes billing only; the blocklist is the whole fork.
+ */
 export function isBlocklisted(name: string): boolean {
   return (
     BLOCKLIST_EXACT.has(name) ||
@@ -123,7 +128,13 @@ function isAccountRecord(raw: unknown): raw is ClaudeAccountRecord {
   );
 }
 
-/** Read the test harness map of account ids to config dirs. See docs/adr/account-folders.md. */
+/**
+ * Read the test harness map of account ids to config dirs that live outside the Dispatch folder.
+ *
+ * @remarks `DISPATCH_ACCOUNT_DIRS` (`<id>=<absolute path>`, comma separated) lets a sandbox use an
+ * account that another Dispatch logged in, because the keychain item is keyed by the dir path. It
+ * is never set in a real install.
+ */
 function externalAccountDirs(): Map<string, string> {
   const dirs = new Map<string, string>();
   for (const pair of (process.env.DISPATCH_ACCOUNT_DIRS ?? "").split(",")) {
@@ -143,9 +154,8 @@ export function isExternalAccountDir(id: string): boolean {
 }
 
 /**
- * The `CLAUDE_CONFIG_DIR` an added account runs under.
- *
- * @remarks Throws on a malformed id so a client string can never become a path segment.
+ * The `CLAUDE_CONFIG_DIR` an added account runs under. Throws on a malformed id so a client string
+ * can never become a path segment.
  */
 export function accountDir(id: string): string {
   if (!isAccountId(id)) {
@@ -160,7 +170,11 @@ export function accountDir(id: string): string {
   return dir;
 }
 
-/** The macOS keychain service Claude Code stores an account's OAuth blob under. See docs/adr/account-folders.md. */
+/**
+ * The macOS keychain service Claude Code stores an account's OAuth blob under.
+ * @remarks Claude Code 2.1+ suffixes the service with the first 8 hex chars of sha256 of the
+ * config dir path when `CLAUDE_CONFIG_DIR` is set; the home login uses the bare service name.
+ */
 export function keychainServiceName(configDir?: string): string {
   const base = "Claude Code-credentials";
   if (!configDir) return base;
@@ -171,7 +185,14 @@ export function keychainServiceName(configDir?: string): string {
   return `${base}-${suffix}`;
 }
 
-/** Decide whether the account dir needs a new link, a replacement, or nothing. See docs/adr/account-folders.md. */
+/**
+ * Decide, per home entry, whether the account dir needs a new link, a replacement, or nothing.
+ * Pure so the truth table is testable without a filesystem.
+ * @remarks Home wins: a regular file or directory sitting where a link belongs is replaced, which
+ * discards edits made from inside an account session. That is the accepted cost of keeping one
+ * source of truth for settings and skills. A blocked name is never linked, and an old link of it
+ * to the home folder is removed, because the state of one login must not reach another.
+ */
 export function planLinks(
   homeNames: string[],
   existing: Record<string, ExistingEntry>,
@@ -223,7 +244,10 @@ async function readExisting(
   return out;
 }
 
-/** Copy the home `.claude.json` into an account dir once. See docs/adr/account-folders.md. */
+/**
+ * Copy the home `.claude.json` into an account dir once, minus the login identity, so the account's
+ * first REPL skips onboarding and inherits the trust map and user MCP servers.
+ */
 async function seedClaudeJson(dir: string): Promise<void> {
   const dest = path.join(dir, ".claude.json");
   if (fs.existsSync(dest)) return;
@@ -314,6 +338,10 @@ async function materializeConfigDirNow(id: string): Promise<string> {
   return dir;
 }
 
+/**
+ * Remove an account's config dir. Best effort and idempotent; the caller decides whether the
+ * registry record goes too.
+ */
 export async function removeConfigDir(id: string): Promise<void> {
   if (isExternalAccountDir(id)) return;
   await fsp
@@ -335,16 +363,28 @@ interface RegistryFile {
 
 let managedDefaultId: string | undefined;
 
+/**
+ * Refresh the cached managed default from a registry file, keeping it only while its record exists.
+ */
 function cacheManagedDefault(file: RegistryFile): void {
   managedDefaultId = file.accounts.some((a) => a.id === file.managedDefaultId)
     ? file.managedDefaultId
     : undefined;
 }
 
+/**
+ * The account id that stands in for Default, `undefined` when Default is the home login.
+ *
+ * @remarks Synchronous and cached; every registry write refreshes it, and
+ * `loadManagedDefault` fills it at boot.
+ */
 export function getManagedDefaultId(): string | undefined {
   return managedDefaultId;
 }
 
+/**
+ * Fill the managed default cache from the registry file.
+ */
 export async function loadManagedDefault(): Promise<void> {
   cacheManagedDefault(await readRegistryFile());
 }
@@ -356,11 +396,11 @@ function hasPosition(
 }
 
 /**
- * Order the records of a registry file.
+ * Order the records of a registry file and give each a position.
  *
- * @remarks A version 2 file keeps its stored positions. A version 1 file, or a version 2 file
- * where a record lacks a position, is numbered 1..n by creation time with Default at 0, so the
- * order never depends on the array order of the file.
+ * @remarks A version 2 file keeps its stored positions. A version 1 file, or a version 2 file where
+ * a record lacks a position, is numbered 1..n by creation time with Default at 0, so the order
+ * never depends on the array order of the file.
  */
 function orderRecords(
   accounts: ClaudeAccountRecord[],
@@ -420,13 +460,19 @@ async function readRegistryFile(): Promise<RegistryFile> {
 /**
  * Read the registry fresh on every call.
  *
- * @remarks A missing file is an empty registry. A malformed one throws so a corrupt file surfaces as a 500 instead of hiding accounts that still have config dirs and keychain items on disk.
+ * @remarks A missing file is an empty registry; a malformed one throws so a corrupt file surfaces
+ * as a 500 instead of hiding accounts that still have config dirs and keychain items on disk.
  */
 export async function readRegistry(): Promise<ClaudeAccountRecord[]> {
   return (await readRegistryFile()).accounts;
 }
 
-/** Read the chain order. See docs/adr/managed-default.md. */
+/**
+ * Read the chain order: every account id, Default included, from the lowest position up.
+ *
+ * @remarks Default sorts before an added account at the same position. Once Default is managed,
+ * `default` is left out and the managed account keeps its own position.
+ */
 export async function readChainOrder(): Promise<string[]> {
   const { accounts, defaultPosition } = await readRegistryFile();
   return [
@@ -439,6 +485,9 @@ export async function readChainOrder(): Promise<string[]> {
     .map((a) => a.id);
 }
 
+/**
+ * Read the last seen Default identity, `undefined` before the first recorded read.
+ */
 export async function readDefaultIdentity(): Promise<
   DefaultIdentity | undefined
 > {
@@ -476,6 +525,11 @@ export function writeDefaultIdentity(identity: DefaultIdentity): Promise<void> {
   });
 }
 
+/**
+ * Insert or replace a registry record by id, serialized behind the module mutation chain.
+ *
+ * @remarks A new record goes to the end of the chain order; a replaced record keeps its position.
+ */
 export function upsertAccount(record: ClaudeAccountRecord): Promise<void> {
   accountDir(record.id);
   return serialized(async () => {
@@ -494,6 +548,9 @@ export function upsertAccount(record: ClaudeAccountRecord): Promise<void> {
   });
 }
 
+/**
+ * Keep the label a person gave an account when a new login rewrites its record.
+ */
 function withLabelOf(
   previous: ClaudeAccountRecord | undefined,
   record: ClaudeAccountRecord,
@@ -503,6 +560,9 @@ function withLabelOf(
     : { ...record, label: previous.label };
 }
 
+/**
+ * Set or clear the label of a registered account.
+ */
 export function setAccountLabel(
   id: string,
   label: string | undefined,
@@ -543,17 +603,22 @@ export function permissionAccountLabel(
 }
 
 /**
- * Name an account for an activity row ("Default" for the home login, else its display name).
+ * Name an account for an activity row: "Default" for the home login, else its display name.
  *
- * @remarks Falls back to the id for an account the registry no longer lists. Never reads a path or
- * a token.
+ * @remarks Falls back to the id for an account the registry no longer lists. Never reads a path
+ * or a token.
  */
 export async function accountLabel(id: string): Promise<string> {
   if (id === DEFAULT_CLAUDE_ACCOUNT_ID) return HOME_LABEL;
   return (await registryDisplayNames()).get(id) ?? id;
 }
 
-/** The display name of each known account, keyed by its exact email. See docs/adr/managed-default.md. */
+/**
+ * The display name of each known account, keyed by its exact email.
+ *
+ * @remarks The home login counts only while no record is the managed default, because a managed
+ * default record already holds that email.
+ */
 export async function registryEmailNames(
   homeEmail: string | undefined,
 ): Promise<Map<string, string>> {
@@ -568,7 +633,12 @@ export async function registryEmailNames(
   return byEmail;
 }
 
-/** Name the records and the home Default the same way. See docs/adr/managed-default.md. */
+/**
+ * Name the records and the home Default the same way on every surface.
+ *
+ * @remarks The home Default joins the clash check only while no record is the managed default,
+ * because a managed default record stands for it.
+ */
 function displayNamesOf(
   accounts: readonly ClaudeAccountRecord[],
 ): Map<string, string> {
@@ -580,7 +650,12 @@ function displayNamesOf(
   ]);
 }
 
-/** Make a record the managed default. See docs/adr/managed-default.md. */
+/**
+ * Make a record the managed default in one registry write, and move a stored `default` pointer to it.
+ *
+ * @remarks The record takes the position Default held, unless it is already the managed record. The
+ * pointer moves inside the same serialized block, so no reader sees a managed id without it.
+ */
 export function adoptManagedDefault(
   record: ClaudeAccountRecord,
 ): Promise<void> {
@@ -608,9 +683,10 @@ export function adoptManagedDefault(
 }
 
 /**
- * Store a new chain order.
+ * Store a new chain order, Default included, and return it.
  *
- * @remarks The list is checked against the registry inside the registry lock, so an account added or removed meanwhile makes it invalid and nothing is written.
+ * @remarks The list is checked against the registry inside the registry lock, so an account added
+ * or removed meanwhile makes it invalid and nothing is written.
  */
 export function setChainOrder(
   order: readonly string[],
@@ -639,7 +715,10 @@ export function setChainOrder(
   });
 }
 
-/** Drop a registry record and its config dir. See docs/adr/account-folders.md. */
+/**
+ * Drop a registry record and its config dir, and reset the active pointer when it named this
+ * account. Signing the dir out first is the orchestration layer's job.
+ */
 export function removeAccount(
   id: string,
 ): Promise<{ ok: true } | { ok: false; error: "not-found" }> {
@@ -700,14 +779,24 @@ export function resolveLaunchAccount(id: string): Promise<LaunchAccount> {
   });
 }
 
-/** The env that points a headless `claude` call at the managed default login. See docs/adr/managed-default.md. */
+/**
+ * The env that points a headless `claude` call at the managed default login.
+ *
+ * @remarks Uses the managed default, not the active account, because the claude.ai connectors
+ * belong to the terminal identity. A missing managed dir falls back to the home login.
+ */
 export function managedClaudeEnv(): Record<string, string> {
   if (managedDefaultId === undefined) return {};
   const dir = accountDir(managedDefaultId);
   return fs.existsSync(dir) ? { CLAUDE_CONFIG_DIR: dir } : {};
 }
 
-/** The account id a session's recorded id stands for. See docs/adr/managed-default.md. */
+/**
+ * The account id a session's recorded id stands for in the chain, usage and move checks.
+ *
+ * @remarks A session recorded on `default` before the move runs on the same Claude identity as the
+ * managed account, so the chain treats it as that account.
+ */
 export function canonicalAccountId(id: string | undefined): string {
   const v = id ?? DEFAULT_CLAUDE_ACCOUNT_ID;
   return v === DEFAULT_CLAUDE_ACCOUNT_ID && managedDefaultId !== undefined
@@ -715,6 +804,11 @@ export function canonicalAccountId(id: string | undefined): string {
     : v;
 }
 
+/**
+ * The id new sessions launch on, `default` when the config carries none.
+ *
+ * @remarks A stored `default` reads as the managed default once one exists.
+ */
 export function getActiveAccountId(): string {
   const stored =
     getOrchestrationConfig()?.activeClaudeAccountId ??
@@ -724,6 +818,9 @@ export function getActiveAccountId(): string {
     : stored;
 }
 
+/**
+ * Switch the active account after proving the id is in the registry.
+ */
 export function setActiveAccount(
   id: string,
 ): Promise<{ ok: true } | { ok: false; error: "not-found" }> {
@@ -744,6 +841,10 @@ export function setActiveAccount(
   });
 }
 
+/**
+ * Every account for the wire, usage aside: the virtual Default built from the home login's
+ * identity first, then registry records sorted by email.
+ */
 export async function listAccounts(
   homeIdentity: ClaudeIdentity,
 ): Promise<AccountSummaryWithoutUsage[]> {
@@ -775,7 +876,7 @@ export async function listAccounts(
 /**
  * The full email of each account, for the Settings, Accounts screen only.
  *
- * @remarks This is the one answer with full emails. A person must see them to tell two accounts
+ * @remarks This is the one answer with full emails: a person must see them to tell two accounts
  * with the same masked email apart and label them.
  */
 export async function listAccountIdentities(

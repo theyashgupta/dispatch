@@ -78,6 +78,12 @@ const sandbox: Board = {
   archived: false,
 };
 
+/**
+ * Write a version 3 `board.db` in the shape an orchestrator build left behind.
+ *
+ * @remarks The current open creates the base tables; the raw steps add the column, the two tables
+ * and the rows that only the older build wrote.
+ */
 function seedOldDatabase(): void {
   openBoardDb().persist(
     [orchestratorCard, ticketCard],
@@ -140,6 +146,7 @@ function seedOldDatabase(): void {
   conn.close();
 }
 
+/** Run one read on a fresh raw connection and close it. */
 function rawRead<T>(read: (conn: DatabaseSync) => T): T {
   const conn = new DatabaseSync(BOARD_DB_PATH);
   try {

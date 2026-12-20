@@ -101,6 +101,7 @@ let readMode: "fresh" | "cached" | "throw" = "fresh";
 
 const iso = (ms: number): string => new Date(ms).toISOString();
 
+/** A good usage read with one session bucket at `percent` that resets at `resetsAt`. */
 function usage(
   percent: number,
   resetsAt: string | null = iso(clock + 60 * MIN),
@@ -122,6 +123,7 @@ function usage(
   };
 }
 
+/** A surface (a) line that prints the local clock time of `ms`, as the CLI prints a reset. */
 function surfaceAt(ms: number): string {
   const at = new Date(ms);
   const minutes = String(at.getMinutes()).padStart(2, "0");
@@ -157,6 +159,7 @@ const fakeDeps = {
   scanMs: 0,
 };
 
+/** Move the fake clock forward by `ms`, firing each due timer in order and waiting for its work. */
 async function advance(ms: number): Promise<void> {
   const until = clock + ms;
   for (;;) {
@@ -175,6 +178,7 @@ async function advance(ms: number): Promise<void> {
 const made: { cardId: string; sessionId: string }[] = [];
 let stop: () => void = () => undefined;
 
+/** Reset the board, the clock, the chain file and the pointer, then start the controller. */
 async function begin(
   settings: Partial<ClaudeAccountsSettings> = {},
   deps: Partial<typeof fakeDeps> = {},
@@ -205,6 +209,7 @@ async function begin(
   stop = await startAccountChain({ ...fakeDeps, ...deps });
 }
 
+/** A card whose active session runs in tmux session `dsp-<title>` on `accountId`. */
 async function sessionCard(
   title: string,
   pane?: string,
@@ -225,6 +230,7 @@ async function sessionCard(
   return { cardId: created.id, sessionId, title };
 }
 
+/** Script the pane a session shows after its next key send. */
 function nextPane(title: string, pane: string): void {
   fs.writeFileSync(path.join(fake.state, `next.dsp-${title}.1`), pane);
 }
@@ -243,6 +249,7 @@ function claudeInForeground(): void {
 const sessionOf = (ref: { cardId: string; sessionId: string }) =>
   store.getCard(ref.cardId)?.sessions?.find((s) => s.id === ref.sessionId);
 
+/** Every tmux call sent to one session's pane, as tab-joined argument lines. */
 function paneCalls(title: string): string[] {
   const log = path.join(fake.state, "calls.log");
   if (!fs.existsSync(log)) return [];
@@ -600,6 +607,7 @@ void test("requestFailover ignores autoMove and the dwell, skips pinned sessions
   });
 });
 
+/** A read of `percent` with a status other than ok, which keeps the old `fetchedAt`. */
 const failedRead = (
   status: ClaudeUsageSnapshot["status"],
   percent = 10,
@@ -1590,6 +1598,7 @@ const TICKET_WEEKLY_RESET = "2026-10-27T07:00:00.000Z";
 const TICKET_OLD_FETCH = "2026-10-19T10:00:00.000Z";
 const WEEK = 7 * 24 * 60 * MIN;
 
+/** A usage window of `kind` at `percent` whose period began `spanMs` before `resetsAt`. */
 function periodWindow(
   kind: string,
   label: string,
@@ -1608,6 +1617,7 @@ function periodWindow(
   };
 }
 
+/** The windows of the 2026-10-20 ticket snapshot, where the weekly buckets just started a new period. */
 function newPeriodWindows(): ClaudeUsageWindow[] {
   return [
     periodWindow(
@@ -1622,12 +1632,14 @@ function newPeriodWindows(): ClaudeUsageWindow[] {
   ];
 }
 
+/** The windows the account showed when it hit the weekly limit. */
 function oldPeriodWindows(): ClaudeUsageWindow[] {
   return [
     periodWindow("weekly_all", "Weekly", 100, TICKET_LIMITED_UNTIL, WEEK),
   ];
 }
 
+/** Start the controller with `default` stored as limited by a weekly bucket read at `TICKET_OLD_FETCH`. */
 async function beginWithStoredWeeklyLimit(): Promise<void> {
   await begin();
   const state = emptyChainState();
@@ -2043,12 +2055,14 @@ void test("removing a shadowed account clears its shadow, so a later read of the
   );
 });
 
+/** Read every account at its limit, the earliest reset at `BASE + 30 min`, and hold those reads. */
 function holdAllLimited(): void {
   reads.set(ACCOUNT_A, usage(100, iso(BASE + 30 * MIN)));
   reads.set(ACCOUNT_B, usage(100, iso(BASE + 90 * MIN)));
   reads.set("default", usage(100, iso(BASE + 120 * MIN)));
 }
 
+/** Start the controller with every account limited and the chain exhausted. */
 async function beginExhausted(): Promise<void> {
   await begin();
   await sessionCard("ex-held");
@@ -2159,6 +2173,7 @@ void test("a home identity noted while the chain is stopped resolves and changes
   assert.equal(saved.accounts[ACCOUNT_B], undefined);
 });
 
+/** A good usage read with a session bucket at 10 and a weekly_all bucket at `percent`. */
 function weeklyUsage(percent: number): ClaudeUsageSnapshot {
   const base = usage(10);
   return {
@@ -2170,6 +2185,7 @@ function weeklyUsage(percent: number): ClaudeUsageSnapshot {
   };
 }
 
+/** Run `body` with weekly_all limited at 85 and the default board on the given loop policy. */
 async function withWeeklyLimit85(
   body: () => Promise<void>,
   usageLimit: "wait" | "stop" = "wait",
@@ -2303,6 +2319,7 @@ const { assertRule, columnOf } =
 const LIMIT_MENU_PANE =
   "What do you want to do?\n\n ❯ 1. Stop and wait for limit to reset\n   2. Switch to usage credits\n";
 
+/** An In progress card on a supervisor off board whose claude shows the usage limit menu. */
 async function limitedCard(title: string, accountId?: string) {
   assert.equal(
     store.getBoard(DEFAULT_BOARD_KEY)?.policy.supervisor,

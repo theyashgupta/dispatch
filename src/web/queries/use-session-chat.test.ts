@@ -78,6 +78,7 @@ const streamCard = {
   sessionRuntime: "stream",
 } as const;
 
+/** Render the hook once over a cache that holds the server's answers. */
 function read(
   over: Partial<Input> = {},
   client = new QueryClient({
@@ -241,11 +242,13 @@ afterEach(() => {
   globalThis.fetch = realFetch;
 });
 
+/** Answer the next request with a JSON body. */
 function reply(status: number, body: unknown): void {
   globalThis.fetch = () =>
     Promise.resolve(new Response(JSON.stringify(body), { status }));
 }
 
+/** Send one message and report the result, the hook callbacks and the refreshed queries. */
 async function sendOnce(over: Partial<Input> = {}) {
   const client = new QueryClient();
   const refreshed: unknown[] = [];
@@ -333,6 +336,7 @@ const QUESTION_PAGE: TranscriptPage = {
   ],
 };
 
+/** Render a terminal card at needs input; `polls` lists the status answers, one for each render. */
 function readTerminal(
   polls: (StreamStatus | "failed" | undefined)[],
   over: Partial<Input> = {},

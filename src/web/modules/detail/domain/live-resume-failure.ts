@@ -2,9 +2,11 @@ import { hasLiveSession } from "../../../../shared/stream-session.js";
 import type { Card } from "../../../../shared/types.js";
 
 /**
- * The alert copy for a live session whose supervisor resume failed.
+ * The alert copy for a live session whose supervisor resume failed, or null.
  *
- * @remarks A lost session shows its refusal in the lost-session panel instead. Only a status reason with the supervisor `resume: ` lead is shown, because a card already in Needs input keeps its older reason.
+ * @remarks A lost session shows its refusal in the lost-session panel instead. Only a status reason
+ * with the supervisor `resume: ` lead is shown, because a card already in Needs input keeps its
+ * older reason.
  */
 export function liveResumeFailure(card: Card): string | null {
   if (!hasLiveSession(card)) return null;
@@ -19,11 +21,7 @@ export interface SessionNoticeView {
   action: "move" | "open" | null;
 }
 
-/**
- * The card projects only its selected session.
- *
- * @remarks A sibling's move must never supply an action.
- */
+/** The card projects only its selected session. A sibling's move must never supply an action. */
 export function sessionNotice(
   card: Card,
   targetName: string,

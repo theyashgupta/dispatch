@@ -91,6 +91,12 @@ const resolver = createFileTreeIconResolver({ set: "complete" });
 
 const GENERIC = "file-tree-icon-file";
 
+/**
+ * Resolves a file path to its colored file type icon from the `@pierre/trees` set.
+ *
+ * @remarks The hue table copies the package's own per-token colors, so a type the table does not
+ * name falls back to gray as it does in the package.
+ */
 export function fileIcon(path: string): FileIcon {
   const resolved = resolver.resolveIcon(GENERIC, path);
   const token = resolved.token ?? "default";

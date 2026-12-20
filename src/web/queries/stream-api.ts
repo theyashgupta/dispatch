@@ -15,10 +15,12 @@ export type StreamActionResult =
   | { ok: true }
   | { ok: false; status: number; error: string | null };
 
+/** The base path of a chat owner's stream routes. */
 function streamPath(owner: ChatOwner): string {
   return `${sessionPath(owner)}/stream`;
 }
 
+/** The stream status of a chat owner: GET <owner path>/stream. */
 export async function getStreamStatus(owner: ChatOwner): Promise<StreamStatus> {
   const result = await http<StreamStatus>(streamPath(owner));
   if (!result.ok) throw httpError("getStreamStatus", result);
@@ -53,6 +55,7 @@ async function streamAction<T>(
   }
 }
 
+/** Answer one open request: POST <owner path>/stream/requests/:requestId. */
 export async function postStreamAnswer(
   owner: ChatOwner,
   requestId: string,
@@ -66,6 +69,7 @@ export async function postStreamAnswer(
   return result.ok ? { ok: true } : result;
 }
 
+/** Give a held question back to the terminal: POST <owner path>/stream/requests/:requestId/release. */
 export async function postStreamRelease(
   owner: ChatOwner,
   requestId: string,
@@ -77,6 +81,7 @@ export async function postStreamRelease(
   return result.ok ? { ok: true } : result;
 }
 
+/** Stop the running turn: POST <owner path>/stream/interrupt. */
 export async function postStreamInterrupt(
   owner: ChatOwner,
 ): Promise<
@@ -95,6 +100,7 @@ export async function postStreamInterrupt(
     : result;
 }
 
+/** Open the terminal (POST) or return to chat (DELETE): /api/sessions/:cardId/stream/terminal. */
 export async function setStreamTerminal(
   cardId: string,
   open: boolean,
@@ -110,6 +116,7 @@ function modelPath(owner: ChatOwner): string {
   return `${sessionPath(owner)}/model`;
 }
 
+/** The model, effort and options of a chat owner's session: GET <owner path>/model. */
 export async function getSessionModel(
   owner: ChatOwner,
 ): Promise<SessionModelState> {
@@ -118,6 +125,7 @@ export async function getSessionModel(
   return result.data;
 }
 
+/** Choose the model or effort of the next turn: POST <owner path>/model. */
 export async function postSessionModel(
   owner: ChatOwner,
   choice: SessionModelChoice,
@@ -137,6 +145,7 @@ type MoveToChatResult =
   | { ok: true; queued: boolean }
   | Extract<StreamActionResult, { ok: false }>;
 
+/** Move a live terminal session to chat: POST /api/sessions/:cardId/move-to-chat. */
 export async function postMoveToChat(
   cardId: string,
   whenIdle: boolean,

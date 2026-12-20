@@ -1,6 +1,9 @@
 import { useState } from "react";
 import { useFolderBrowser } from "@/queries/workspace-folders-queries";
 
+/**
+ * Own the folder browser of a repository list: which row opened it and what a pick does.
+ */
 export function useRepositoryBrowser(
   onPick: (index: number, path: string) => void,
 ) {

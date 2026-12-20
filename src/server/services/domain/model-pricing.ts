@@ -17,7 +17,12 @@ const USAGE_RATES = [
   ["cache_read_input_tokens", "input", 0.1],
 ] as const;
 
-/** The price of a model in USD per million tokens. See docs/adr/usage-cost.md. */
+/**
+ * The price of a model in USD per million tokens.
+ *
+ * @remarks If the model has no exact price, use the highest known price in its family.
+ * If the family is unknown, use the highest price in the table.
+ */
 function pricePerMTok(model: string): { input: number; output: number } {
   const id = model.toLowerCase();
   if (id === "claude-fable-5-2") return { input: 8, output: 40 };
@@ -27,11 +32,18 @@ function pricePerMTok(model: string): { input: number; output: number } {
   );
 }
 
+/** The USD price of one output token of a model. */
 export function outputUsdPerToken(model: string): number {
   return pricePerMTok(model).output / MTOK;
 }
 
-/** The USD cost of one model response. See docs/adr/usage-cost.md. */
+/**
+ * The USD cost of one model response from its usage, or null when a usage field is not a finite
+ * number of at least zero or the cost overflows.
+ *
+ * @remarks A cache write is priced at the 1-hour rate of 2x input, so the cost stays an upper bound
+ * whichever cache lifetime the CLI used. An absent field counts as zero tokens.
+ */
 export function usageCostUsd(
   model: string,
   usage: Readonly<Record<string, unknown>>,

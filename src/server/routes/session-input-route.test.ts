@@ -87,6 +87,7 @@ async function setState(
   );
 }
 
+/** Assert a refused call and that it sent no key and changed no state. */
 async function refused(
   s: Supervised,
   route: string,
