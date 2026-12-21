@@ -186,18 +186,21 @@ test("a merge during an account move of the review is refused before GitHub, and
   });
   let release = () => {};
   let stopping = false;
+  let signalStop = () => {};
+  const stopStarted = new Promise<void>((resolve) => {
+    signalStop = resolve;
+  });
   const stopStream = review.prReviewTools.stopStream;
   review.prReviewTools.stopStream = () => {
     stopping = true;
+    signalStop();
     return new Promise<void>((resolve) => {
       release = resolve;
     });
   };
   try {
     const moving = review.moveReviewAccount("acme__api__14", ACCOUNT_B);
-    for (let i = 0; !stopping && i < 1000; i++) {
-      await new Promise((resolve) => setImmediate(resolve));
-    }
+    await Promise.race([stopStarted, moving]);
     assert.equal(stopping, true, "the move reached the stop of the child");
     await assert.rejects(squashMerge("acme", "api", 14, SHA), {
       code: "review-busy",
