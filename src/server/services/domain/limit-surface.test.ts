@@ -19,7 +19,6 @@ function pane(name: string): string {
   return readFileSync(new URL(name, PANES), "utf8");
 }
 
-/** Render a titled limit menu with the pointer on row `cursor`. */
 function menu(rows: readonly string[], cursor: number): string {
   const body = rows.map(
     (r, i) => `  ${i === cursor ? "❯" : " "} ${i + 1}. ${r}`,
@@ -41,7 +40,6 @@ function permutations<T>(rows: readonly T[]): T[][] {
   );
 }
 
-/** Replay planned keys from `cursor` and return the row index under the cursor at Enter. */
 function selectedRow(keys: readonly string[], cursor: number): number | null {
   let at = cursor;
   for (const key of keys) {

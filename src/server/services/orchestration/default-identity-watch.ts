@@ -23,9 +23,7 @@ const WATCH_INTERVAL_MS = 5 * 60 * 1000;
 /**
  * Compare the stored Default identity with a fresh read.
  *
- * @remarks A logged out or failed read is `ignore` so a CLI hiccup never marks a session stale.
- * Only the email and the organisation id count as a change, and a read with no organisation id
- * compares the email alone, so a CLI answer that omits the field is not a change.
+ * @remarks A logged out or failed read is `ignore` so a CLI hiccup never marks a session stale. Only the email and the organisation id count as a change, and a read with no organisation id compares the email alone, so a CLI answer that omits the field is not a change.
  */
 export function compareIdentity(
   stored: DefaultIdentity | undefined,
@@ -73,8 +71,7 @@ async function runCheck(): Promise<void> {
 /**
  * Say how the home login changed, with masked emails.
  *
- * @remarks Two different emails can mask to the same text, so that case says "another login"
- * instead of naming the same mask twice.
+ * @remarks Two different emails can mask to the same text, so that case says "another login" instead of naming the same mask twice.
  */
 function loginChangedText(stored: string, read: string): string {
   if (stored === read) {
@@ -101,9 +98,6 @@ export function checkDefaultIdentity(): Promise<void> {
   return next;
 }
 
-/**
- * Check the home login on a timer and return the stop function.
- */
 export function startDefaultIdentityWatch(
   intervalMs = WATCH_INTERVAL_MS,
 ): () => void {

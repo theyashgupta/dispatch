@@ -27,7 +27,6 @@ const QUALIFYING = new Set<ChainAccountState>([
 type Until = "none" | "past" | "future";
 const UNTILS: Until[] = ["none", "past", "future"];
 
-/** Every tuple of length `n` drawn from `items`. */
 function tuples<T>(items: T[], n: number): T[][] {
   if (n === 0) return [[]];
   return tuples(items, n - 1).flatMap((t) => items.map((i) => [...t, i]));

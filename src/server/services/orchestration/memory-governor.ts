@@ -49,7 +49,6 @@ export function recordSample(sample: MemorySample): void {
   memoryEmitter.emit("change", systemMemory());
 }
 
-/** Answer the latest reading with its stale flag, as the endpoint and the stream frame serve it. */
 export function systemMemory(now = Date.now()): SystemMemory {
   if (latest === null) return { supported: false };
   return {
@@ -130,9 +129,9 @@ function pauseCandidates(): PauseCandidate[] {
 /**
  * Pause or resume at most one loop card for the latest reading.
  *
- * @remarks Never throws. A refused or failed signal leaves the run state as it was, so the next
- * reading tries again, and the same refusal is logged once. The first fresh reading after start rebuilds
- * the run from the persisted governor marks, because a restart loses the in-memory run.
+ * @remarks A refused or failed signal leaves the run state as it was, so the next reading tries
+ * again, and the same refusal is logged once. The first fresh reading after start rebuilds the run
+ * from the persisted governor marks, because a restart loses the in-memory run.
  */
 export async function memoryPauseStep(memory = systemMemory()): Promise<void> {
   let action: PauseAction = { kind: "none" };
@@ -200,7 +199,6 @@ export function memoryCheck(boardKey: BoardKey): PolicyCheck {
   return memoryCheckFor(boardPolicy(boardKey));
 }
 
-/** Throw the 409 `memory-pressure` with its reason when a board has no memory headroom for a loop start. */
 export function assertMemoryHeadroom(boardKey: BoardKey): void {
   const check = memoryCheck(boardKey);
   if (!check.ok) {

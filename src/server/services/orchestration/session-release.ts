@@ -63,13 +63,13 @@ function dueNow(
 }
 
 /**
- * Exit Claude in a finished loop session once it has idled long enough, and mark the session `released`.
+ * Exit Claude in a finished loop session once it has idled long enough.
  *
- * @remarks
- * The tmux session, the pane text, the column and the DONE marker stay, so nothing is killed and
- * `resume_session` or Run Claude can bring Claude back. The state is written before `/exit` is typed, so
- * `send_prompt` refuses during the exit window. A `/exit` that does not reach the shell in 15 s restores the
- * state, records `busy`, presses Escape on the background work menu, and is not tried again for the same period.
+ * @remarks The tmux session, the pane text, the column and the DONE marker stay, so nothing is
+ * killed and `resume_session` or Run Claude can bring Claude back. The state is written before
+ * `/exit` is typed, so `send_prompt` refuses during the exit window. A `/exit` that does not reach
+ * the shell in 15 s restores the state, records `busy`, presses Escape on the background work
+ * menu, and is not tried again for the same period.
  */
 export async function releaseIfDue(
   card: Card,

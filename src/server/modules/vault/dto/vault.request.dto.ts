@@ -5,7 +5,6 @@ const MAX_NAME_LEN = 64;
 const MAX_PURPOSE_LEN = 200;
 const MAX_VALUE_BYTES = 8192;
 
-/** A key name: exact match, no trimming, env-var shaped and at most 64 characters. */
 export const nameSchema = z
   .string("invalid-name")
   .refine(
@@ -14,7 +13,6 @@ export const nameSchema = z
     "invalid-name",
   );
 
-/** A purpose: trimmed, non-empty, single line and at most 200 characters. */
 export const purposeSchema = z
   .string("invalid-purpose")
   .transform((raw) => raw.trim())
@@ -27,12 +25,7 @@ export const purposeSchema = z
     "invalid-purpose",
   );
 
-/**
- * A value: a missing or empty one is `missing-value`, any other failure is `invalid-value`.
- *
- * @remarks Newlines are refused because `values.env` is rewritten by line, and the cap counts
- * bytes, since a multi-byte value would slip past a character cap.
- */
+/** Newlines are refused because `values.env` is rewritten by line, and the cap counts bytes, since a multi-byte value would slip past a character cap. */
 export const valueSchema = z
   .string("missing-value")
   .refine((raw) => raw !== "", "missing-value")
@@ -47,7 +40,7 @@ export const valueSchema = z
 /** The `POST /vault` body's name alone, so the later 400s can carry it. */
 export const nameBodySchema = z.object({ name: nameSchema }, "invalid-name");
 
-/** The `POST /vault` body; the name is checked first, then the purpose, then an optional value. */
+/** The name is checked first, then the purpose, then an optional value. */
 export const createBodySchema = z.object(
   { name: nameSchema, purpose: purposeSchema, value: valueSchema.optional() },
   "invalid-name",

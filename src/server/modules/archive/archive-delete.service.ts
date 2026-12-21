@@ -23,7 +23,7 @@ export type ArchiveDeleteOutcome =
   | "busy";
 
 /**
- * Hard-delete an archived group's worktrees and folders (LOCAL-17); branches always survive.
+ * Hard-delete an archived group's worktrees and folders; branches always survive.
  * @remarks Every workspace the archived sessions own goes through the Done cleanup saga's steps,
  * and the row is dropped only after every workspace is gone. Without `force` the dirty-worktree
  * preflight refuses and records the reason so the UI can offer Delete anyway; a failed removal

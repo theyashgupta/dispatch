@@ -24,7 +24,6 @@ import { MARKER_EXPIRY_MS, readMarker, restoreVersion } from "./utils/index.js";
 
 export { readOutcome };
 
-/** Return the update preference and the installation details used to enable idle updates. */
 export function settings() {
   return {
     updateMode: getUpdateMode(),
@@ -33,7 +32,6 @@ export function settings() {
   };
 }
 
-/** Persist a validated preference and return the live settings. */
 export function saveSettings(updateMode: UpdateMode) {
   patchConfig({ updateMode });
   return settings();
@@ -57,11 +55,7 @@ const initialActivity: Activity = {
   exit: unavailable,
 };
 
-/**
- * Refresh the idle install target hourly.
- * @remarks Sharing an hour of registry results keeps five-minute ticks from polling npm
- * on every pass while discovering new releases sooner than the daily banner check.
- */
+/** Sharing an hour of registry results keeps five-minute ticks from polling npm on every pass. */
 function idleUpdateStatus() {
   return checkForUpdate({ liveCheck: false, maxAgeMs: 60 * 60 * 1000 });
 }
@@ -109,14 +103,11 @@ function markerActive() {
   return false;
 }
 
-/** Report whether a server install currently blocks new turns. */
 export function updateInstalling(): boolean {
   return installState === "automatic";
 }
 
-/**
- * Invalidate an idle sample if a new turn arrives while panes are being read.
- */
+/** Invalidate an idle sample if a new turn arrives while panes are being read. */
 export function admitTurn(): void {
   if (updateInstalling())
     throw new ConflictError("update-installing", {
@@ -127,7 +118,9 @@ export function admitTurn(): void {
 
 /**
  * Reserve a send while its record and attachments are prepared.
- * @remarks A new chat stores a failed first message, so the hold must come before creating the row.
+ *
+ * @remarks A new chat stores a failed first message, so the hold must come before creating the
+ * row.
  */
 export async function withTurnAdmission<T>(
   send: () => Promise<T>,
@@ -145,7 +138,6 @@ export async function withTurnAdmission<T>(
   }
 }
 
-/** Require idle sessions and no pending sends, launches or active reviews. */
 export async function isIdle(): Promise<boolean> {
   if (waiting.size || pendingTurns || updateTools.active()) return false;
   const [sessions, reviews] = await Promise.all([
@@ -182,7 +174,6 @@ async function installLatest() {
   return result;
 }
 
-/** Manual installs replace files without stopping any running sessions. */
 export async function manualUpdate() {
   if (installState || markerActive()) throw new ConflictError("update-busy");
   installState = "manual";
@@ -200,7 +191,6 @@ function eligible(): boolean {
   return updateMode === "idle" && installMode === "global" && hasService;
 }
 
-/** Install an eligible release once and hand restart verification to the detached watcher. */
 export async function autoUpdateTick(): Promise<void> {
   if (installState || !eligible()) return;
   const {
@@ -297,7 +287,6 @@ export function markBooted(): void {
   }
 }
 
-/** Connect the activity checks and schedule updates without keeping the server alive. */
 export function startAutoUpdate(activity: Activity): void {
   Object.assign(updateTools, activity);
   setInterval(() => {

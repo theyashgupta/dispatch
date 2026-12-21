@@ -70,7 +70,7 @@ async function mergeHeld(
 const merging = new Map<string, { sha: string; promise: Promise<void> }>();
 
 /**
- * Squash merge a pull request once, however many requests ask for it at the same time.
+ * Squash merge a pull request once.
  *
  * @remarks A second request for the same pull request and head while a merge runs joins that merge,
  * so a double click or a second tab sends one merge to GitHub. A request for another head gets the

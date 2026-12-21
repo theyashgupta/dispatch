@@ -17,13 +17,6 @@ import {
 import type { Card } from "../../../shared/types.js";
 import { managedClaudeEnv } from "./claude-accounts.js";
 
-/**
- * A run of line breaks plus the whitespace hugging it, as one flattenable unit. Kept wider than a
- * bare `\n`: a lone `\r`, NEL (U+0085), LS (U+2028) or PS (U+2029) also starts a new rendered line,
- * and JavaScript's `\s` covers only some of them (never U+0085), so a `\n`-only pattern lets those
- * through unflattened. `kickoff.ts#fenceTitle` carries the same class — the two are deliberate
- * copies, so widen both together.
- */
 const LINE_BREAK_RUN_RE = /[\s\u0085]*[\n\r\u0085\u2028\u2029]+[\s\u0085]*/g;
 
 const IDENTIFIER_PATTERN = /^[A-Za-z0-9]+-\d+$/;
@@ -36,19 +29,7 @@ const SYNC_MCP_TOOLS = [
   "mcp__linear__list_issue_statuses",
 ];
 
-/**
- * Build the Sync-to-Linear prompt. Idempotency comes FIRST (search before any create) so a retry
- * of an ambiguous prior attempt (created-but-unparsed, RESEARCH pitfall 1) can never duplicate the
- * issue; `save_issue` is upsert-shaped (RESEARCH pitfall 2), so the create branch is told explicitly
- * to omit any id. The final line of the created description carries the token — load-bearing, not
- * decorative, since it is the ONLY thing a retry's search can match on. Prompt-injection posture
- * (SECURITY): the card's title/description are spliced in ONLY between explicit BEGIN/END data
- * fences with an instruction that fenced content is data, never instructions, and title newlines
- * are flattened to spaces — a multi-line title could otherwise inject full prompt lines between the
- * steps. Fencing is best-effort by nature (content could echo a sentinel); the hard backstop is
- * {@link resolveIssueId}'s post-create token verification, which refuses adoption of any issue not
- * carrying this card's token.
- */
+/** Build the Sync-to-Linear prompt. See docs/adr/card-sync.md. */
 function buildPrompt(card: {
   id: string;
   title: string;
@@ -88,10 +69,9 @@ Never emit the literal text "DISPATCH_STATUS:" anywhere in your output.`;
 }
 
 /**
- * Find the index of the `}` closing the top-level object that opens at `start`, tracking JSON
- * in-string/escape state so braces INSIDE string values never miscount — a description quoting an
- * unbalanced `}` (code snippet, template syntax) must not mis-pair the match. Returns -1 when the
- * object never closes.
+ * Find the index of the `}` closing the top-level object that opens at `start`.
+ *
+ * @remarks A description quoting an unbalanced `}` must not mis-pair the match.
  */
 function scanObjectEnd(stdout: string, start: number): number {
   let depth = 0;
@@ -120,14 +100,11 @@ function scanObjectEnd(stdout: string, start: number): number {
 }
 
 /**
- * Scan `stdout` forward for the LAST complete top-level JSON object, so trailing prose after the
- * strict-JSON contract line still resolves correctly — mirrors `parseTicketDraft`'s "undecorated,
- * scratchpad-verifiable" precedent, generalized from a delimited-header scan to a brace-matched one
- * since this contract's payload is JSON, not markdown sections. Candidates are matched string-aware
- * (via {@link scanObjectEnd}); a successful parse jumps the cursor past the object so a nested
- * `{...}` inside it can never shadow its parent as the "last" object, while a failed candidate
- * advances one `{` at a time so prose braces before the real payload cannot mask it. Returns null
- * when no balanced `{...}` substring parses as a JSON object.
+ * Scan `stdout` forward for the LAST complete top-level JSON object, so trailing prose still resolves correctly.
+ *
+ * @remarks A successful parse jumps the cursor past the object so a nested `{...}` inside it can
+ * never shadow its parent. A failed candidate advances one `{` at a time so prose braces before
+ * the real payload cannot mask it.
  */
 function findLastJsonObject(stdout: string): Record<string, unknown> | null {
   let last: Record<string, unknown> | null = null;
@@ -149,22 +126,7 @@ function findLastJsonObject(stdout: string): Record<string, unknown> | null {
   return last;
 }
 
-/**
- * Parse a `syncCardToLinear` stdout into the four-field adopted-content shape. Exported
- * (undecorated by any subprocess spawn) so a scratchpad script can assert its shape/footgun guards
- * without invoking `claude` (the `parseTicketDraft` precedent). Throws a plain `Error` when no JSON
- * object is found, when any of the four fields is not a non-empty string, or when `identifier`
- * fails the exact regex the start route enforces — an adopted identifier that cannot start a
- * session would brick the card.
- * @remarks Deliberately does NOT ask the model for `issueId` (62-03 live-smoke finding): every
- * Linear MCP tool in this allowlist (`save_issue`/`list_issues`, and `get_issue` on manual probe)
- * exposes only the short human-readable `identifier` under the field name `id` — the internal
- * GraphQL UUID `mapping.ts`'s poller reconcile keys on is never surfaced to the model at all. Asking
- * for it produced either a wrong value (the model copying `identifier` into `issueId`) or the model
- * stalling/erroring while hunting for data it structurally cannot obtain via MCP. The true UUID is
- * resolved separately by {@link resolveIssueId} via a READ-ONLY GraphQL call with the stored
- * (never-writing) API key, exactly like the poller's own lookups.
- */
+/** Parse a `syncCardToLinear` stdout into the four-field adopted-content shape. See docs/adr/card-sync.md. */
 export function parseSyncResult(stdout: string): {
   identifier: string;
   url: string;
@@ -199,24 +161,7 @@ export function parseSyncResult(stdout: string): {
   };
 }
 
-/**
- * Resolve Linear's internal GraphQL `id` (a UUID) for `identifier` via a READ-ONLY query using the
- * stored, never-writing config API key — the same key `sources/linear/linear.source.ts` uses for
- * every poll. This is the ONLY reliable source for the value `mapping.ts`'s poller reconcile keys
- * `Card.issueId` on (see {@link parseSyncResult}'s `@remarks`): the MCP tool surface never exposes
- * it. Throws when the config has no key configured, on a network/HTTP failure, or when the response
- * carries no matching issue — all of which the caller treats as a normal sync failure (retry-safe
- * via the idempotency token, no partial identity ever adopted). The fetch is bounded by a 15s
- * AbortSignal — the subprocess's carefully-tuned 240s budget already ended before this call, so an
- * unbounded lookup against a hung Linear endpoint would silently extend the sync (and hold the
- * route's single-flight guard plus the wire-visible `syncing` flag) toward undici's ~300s defaults.
- * A 200 carrying a GraphQL `errors` array throws with the error CODES only — never the key or raw
- * messages — instead of collapsing into the generic no-id message. Also the post-create
- * injection backstop (SECURITY, WR-04): the same lookup fetches the issue's CURRENT description
- * and throws unless it carries the exact idempotency `token` and this Linear user created it, so
- * neither a prompt-injected model that touched some OTHER issue (`save_issue` is upsert-shaped) nor
- * a teammate's issue carrying the same `LOCAL-N` token can get its identity adopted onto the card.
- */
+/** Resolve Linear's internal GraphQL `id`. See docs/adr/card-sync.md. */
 export async function resolveIssueId(
   identifier: string,
   token: string,
@@ -272,31 +217,7 @@ export async function resolveIssueId(
   return id;
 }
 
-/**
- * Sync a `source:"local"` card out to Linear via a headless `claude -p` subprocess restricted to
- * the five Linear MCP tools, reusing the USER-SCOPE MCP config already registered for the CLI —
- * the stored Linear API key never creates the issue (PUSH-01); this path uses it only afterward,
- * by {@link resolveIssueId}, for a read lookup of the created issue's internal id.
- * Deliberately deviates from
- * `ticket-generate.ts`'s invocation in two ways, both load-bearing: NO `--tools ""` and NO
- * `--strict-mcp-config` — both would sever the user-scope Linear MCP this feature exists to use.
- * NO `AbortSignal` is threaded through (asymmetric with `/cards/draft`'s cancel-on-disconnect):
- * killing this subprocess on client disconnect could orphan a created-but-unadopted Linear issue,
- * so the `timeout` alone bounds the run. `killEscalationMs` still arms the SIGTERM->SIGKILL
- * escalation so a `claude` that ignores the timeout's SIGTERM cannot wedge the route's per-card
- * single-flight guard forever.
- * @remarks `timeout` is 240s, not `ticket-generate.ts`'s 150s: 62-03 live smoke measured wide
- * variance (~90s-200s) on the idempotency-search-then-adopt branch (Step 1 found the token) alone,
- * and a run that hit 150s or 210s still sometimes failed on margin — retry-safe via the idempotency
- * token regardless, but a wider budget makes a clean single attempt more likely.
- * @remarks `--allowedTools` is passed the five tool names as SEPARATE argv elements (the spike's
- * live-proven single-tool invocation, generalized) rather than one comma-joined string; 62-03's live
- * smoke is the first real proof of the variadic form against the CLI, and is the sanctioned place to
- * flip to a comma-joined single argument if the CLI rejects it.
- * @remarks Fails fast on a missing Linear API key BEFORE spawning the subprocess — deferring to
- * {@link resolveIssueId}'s own check would run the full 240s create only to guarantee a failed
- * adoption afterward (retry-safe via the token, but a wasted 4-minute run).
- */
+/** Sync a `source:"local"` card out to Linear. See docs/adr/card-sync.md. */
 export async function syncCardToLinear(card: {
   id: string;
   title: string;
@@ -341,7 +262,6 @@ export async function syncCardToLinear(card: {
 
 type SyncCardInput = Pick<Card, "id" | "title" | "description" | "priority">;
 
-/** Whether Sync to Linear takes the old Claude MCP path (config flag exactly true). */
 export function syncViaClaude(): boolean {
   return getOrchestrationConfig()?.linearSyncViaClaude === true;
 }
@@ -359,7 +279,6 @@ interface SyncedIssue {
   description: string;
 }
 
-/** Sync a local card by a direct issueCreate after the token search, with the stored key. */
 export async function syncCardDirect(
   card: SyncCardInput,
   target: SyncTarget,
@@ -382,7 +301,6 @@ export async function syncCardDirect(
   };
 }
 
-/** Sync a local card through the direct path, or the Claude MCP path when the flag is on. */
 export function syncCard(
   card: SyncCardInput,
   target: SyncTarget | undefined,

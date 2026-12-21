@@ -8,10 +8,8 @@ import {
 import { checkCloudflaredPresence } from "../infra/preflight.js";
 import { clearToken, mintToken } from "../infra/remote-auth.js";
 
-/** Runtime-only tunnel status. In memory, never persisted (matches remote-auth.ts's contract). */
 let status: TunnelState = { status: "off" };
 
-/** The hostname of the currently-live tunnel URL, or null when off — read by the GATE-04 CSRF fix. */
 let publicHost: string | null = null;
 
 /**
@@ -24,30 +22,23 @@ let publicHost: string | null = null;
  */
 let epoch = 0;
 
-/**
- * Fired with the new {@link TunnelState} on every transition (starting/on/error/binary-missing/
- * off) — `sse.route.ts` subscribes this to the `tunnel` named SSE frame, mirroring the board
- * store's `activity` emitter shape.
- */
 export const tunnelEmitter = new EventEmitter();
 
-/** Set the live status and broadcast the transition to every subscriber. */
 function setStatus(next: TunnelState): void {
   status = next;
   tunnelEmitter.emit("change", status);
 }
 
-/** The current tunnel status, as broadcast over the `tunnel` SSE frame. */
 export function getTunnelState(): TunnelState {
   return status;
 }
 
 /**
- * The real, currently-live public tunnel hostname (parsed from cloudflared's stderr URL), or null
- * when no tunnel is up. Consumed ONLY by `remote-auth-gate.ts`'s `originMatchesHost`: once
- * cloudflared's `--http-host-header` sentinel rewrites every tunnel request's `Host`, the gate can
- * no longer trust `req.headers.host` for a non-loopback request and must compare against this
- * instead (GATE-04 CSRF fix).
+ * The real, currently-live public tunnel hostname, or null when no tunnel is up.
+ *
+ * @remarks Once cloudflared's sentinel rewrites every tunnel request's `Host`, the gate can no
+ * longer trust `req.headers.host` for a non-loopback request and must compare against this
+ * instead.
  */
 export function getKnownPublicHost(): string | null {
   return publicHost;

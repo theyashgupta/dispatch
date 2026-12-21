@@ -2,16 +2,12 @@ import { createHmac, randomInt, timingSafeEqual } from "node:crypto";
 import type { IncomingMessage } from "node:http";
 import { WORDS } from "./remote-wordlist.js";
 
-/** Number of EFF-wordlist words joined into one passphrase (~51.7 bits at 7776 words/word). */
 const WORD_COUNT = 4;
 
-/** Fixed message signed under the live token — the cookie carries no per-session data of its own. */
 const SESSION_LABEL = "dispatch-remote-session-v1";
 
-/** Name of the signed session cookie the gate reads/writes. */
 export const COOKIE_NAME = "dispatch_remote_session";
 
-/** Upper bound on an accepted submitted-code string, ahead of any comparison — cheap DoS/parse hardening (V5). */
 const MAX_CODE_LENGTH = 64;
 
 const BURST_ALLOWANCE = 5;
@@ -32,11 +28,7 @@ let failureCount = 0;
 let lastFailureAt = 0;
 let blockedUntil = 0;
 
-/**
- * Pick {@link WORD_COUNT} words from the bundled EFF large wordlist via `crypto.randomInt`, which
- * performs rejection sampling internally — the unbiased-selection primitive; never hand-roll a
- * rejection loop over `randomBytes` for this.
- */
+/** Pick {@link WORD_COUNT} words from the bundled EFF large wordlist. See docs/adr/remote-entry.md. */
 export function mintPassphrase(): string {
   const words: string[] = [];
   for (let i = 0; i < WORD_COUNT; i++) {
@@ -45,46 +37,27 @@ export function mintPassphrase(): string {
   return words.join("-");
 }
 
-/**
- * Mint a fresh passphrase and make it the live credential, invalidating every cookie signed under
- * the previous token (the HMAC recomputed below no longer matches once `currentToken` changes).
- */
+/** Mint a fresh passphrase. See docs/adr/remote-entry.md. */
 export function mintToken(): string {
   currentToken = mintPassphrase();
   return currentToken;
 }
 
-/** The live credential, or null if none has been minted yet. */
 export function getCurrentToken(): string | null {
   return currentToken;
 }
 
-/**
- * Invalidate the live credential — every cookie/code check collapses back to the same
- * `currentToken == null` fail-closed path {@link mintToken} exists to leave, with no separate
- * disabled branch anywhere in this module.
- */
+/** Invalidate the live credential. See docs/adr/remote-entry.md. */
 export function clearToken(): void {
   currentToken = null;
 }
 
-/**
- * Deterministic HMAC-SHA256 of a fixed label keyed by the live token — the cookie's entire value.
- * SECURITY: the passphrase itself is the HMAC key, so there is no separate signing secret to
- * generate, store, or rotate; recomputing this under a rotated or absent token no longer matches
- * an outstanding cookie, which is what makes rotation/disable self-invalidating with no session
- * store or TTL sweep.
- */
+/** Deterministic HMAC-SHA256 of a fixed label keyed by the live token. See docs/adr/remote-entry.md. */
 export function signSessionValue(token: string): string {
   return createHmac("sha256", token).update(SESSION_LABEL).digest("base64url");
 }
 
-/**
- * Hand-rolled `Cookie:` header parse — both an Express `Request` and a raw upgrade
- * `IncomingMessage` expose the same plain string, so one parser serves both call sites and no
- * `cookie-parser` dependency is needed. Never throws on malformed input; a decode failure is
- * treated as absent.
- */
+/** Hand-rolled `Cookie:` header parse. See docs/adr/remote-entry.md. */
 export function parseCookie(header: string, name: string): string | null {
   for (const part of header.split(";")) {
     const eq = part.indexOf("=");
@@ -138,12 +111,7 @@ export function verifyCode(submitted: string): boolean {
   return timingSafeEqual(expected, actual);
 }
 
-/**
- * Whether a credential submission is currently allowed under the single global progressive
- * backoff bucket. A shared bucket (not per-IP) is deliberate: the immediate TCP peer of every
- * request this handler can see is always `127.0.0.1` (a local forwarder or curl), so a per-source
- * map would only ever populate one key.
- */
+/** Whether a credential submission is currently allowed. See docs/adr/remote-entry.md. */
 export function checkRateLimit(): { allowed: boolean; retryAfterMs: number } {
   const now = Date.now();
   if (now - lastFailureAt > DECAY_WINDOW_MS) failureCount = 0;
@@ -152,11 +120,7 @@ export function checkRateLimit(): { allowed: boolean; retryAfterMs: number } {
   return { allowed: true, retryAfterMs: 0 };
 }
 
-/**
- * Record a failed submission, extending the backoff window past {@link BURST_ALLOWANCE} attempts.
- * Delay grows exponentially and is capped at {@link MAX_DELAY_MS} — a ceiling, never a permanent
- * lock, sized to the ~51-bit passphrase this guards.
- */
+/** Record a failed submission. See docs/adr/remote-entry.md. */
 export function recordFailure(): void {
   const now = Date.now();
   failureCount += 1;
@@ -170,7 +134,6 @@ export function recordFailure(): void {
   }
 }
 
-/** Reset the backoff bucket on a successful submission. */
 export function recordSuccess(): void {
   failureCount = 0;
   blockedUntil = 0;

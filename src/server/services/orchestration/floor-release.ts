@@ -98,9 +98,10 @@ function liveSession(cardId: string, sessionId: string) {
 /**
  * Exit Claude in one finished session and mark it `released`, or only stop a stream child, or answer false.
  *
- * @remarks The tmux session, the pane text, the column and the DONE marker stay. A legacy session has no
- * shell under Claude, so it is skipped. The state is written before `/exit` so `send_prompt` refuses in
- * the exit window, and an exit that does not reach the shell in 15 s restores it.
+ * @remarks The tmux session, the pane text, the column and the DONE marker stay. A legacy session
+ * has no shell under Claude, so it is skipped. The state is written before `/exit` so
+ * `send_prompt` refuses in the exit window, and an exit that does not reach the shell in 15 s
+ * restores it.
  */
 async function releaseOne(card: Card, session: Session): Promise<boolean> {
   const tools = floorReleaseTools;
@@ -179,12 +180,6 @@ async function releaseOne(card: Card, session: Session): Promise<boolean> {
   return true;
 }
 
-/**
- * Exit Claude in every finished session on a board and answer how many were released.
- *
- * @remarks Only the active session of each card is a candidate. The exits run in parallel, so the
- * call takes about one 15 s exit timeout at most.
- */
 export async function releaseFinished(boardKey: BoardKey): Promise<number> {
   const candidates = store.listCards(boardKey).flatMap((card) => {
     const session = card.sessions?.find((s) => s.id === card.activeSessionId);

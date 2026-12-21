@@ -22,12 +22,7 @@ const QUALIFYING: readonly ChainAccountState[] = [
   "unknown",
 ];
 
-/**
- * Select the account in use: the first qualifying account of a chain in position order.
- *
- * @remarks `earliestReset` skips `login-expired` accounts, since no time brings them back. It is
- * `null` when no other account carries a `limitedUntil`.
- */
+/** Select the account in use. See docs/adr/account-limits.md. */
 export function selectAccount(
   chain: readonly ChainCandidate[],
   now: Date,
@@ -51,13 +46,6 @@ export function selectAccount(
   return { exhausted: true, earliestReset };
 }
 
-/**
- * Tell whether an account sits far enough below its limits to take work on a usage trigger.
- *
- * @remarks Hysteresis 0 passes every account. Otherwise the binding bucket is the one with the
- * least headroom below its own limit percent, and an account with no buckets or an `unknown` state
- * never passes.
- */
 export function passesHysteresis(
   buckets: readonly { kind: string; percent: number }[],
   state: ChainAccountState,
@@ -70,9 +58,6 @@ export function passesHysteresis(
   return headroom > hysteresisPercent;
 }
 
-/**
- * Keep the usage-trigger candidates whose binding bucket has more headroom than the hysteresis.
- */
 export function filterByHysteresis<
   T extends ChainCandidate & {
     buckets: readonly { kind: string; percent: number }[];
@@ -83,14 +68,6 @@ export function filterByHysteresis<
   );
 }
 
-/**
- * Pick the account with the most weekly headroom below its own limits to take a session off a limited account.
- *
- * @remarks Only `available` and `near-limit` accounts count, so `limited`, `login-expired` and
- * `unknown` never win. The weekly headroom is the least headroom among the buckets whose kind starts
- * with `weekly`, and it must be greater than the hysteresis. The most headroom wins and a tie keeps
- * chain order.
- */
 export function pickHeadroomAccount(
   chain: readonly BucketedCandidate[],
   fromId: string,

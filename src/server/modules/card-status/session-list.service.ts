@@ -22,8 +22,7 @@ export type ListedSession = z.infer<typeof sessionListSchema>[number];
 /**
  * Ask the Claude CLI for the list of running conversations, or null when the read fails.
  *
- * @remarks Each config dir has its own list. The home dir sets no variable, as a launch does. A
- * failure logs no output, because the list holds local paths.
+ * @remarks Each config dir has its own list. The home dir sets no variable, as a launch does. A failure logs no output, because the list holds local paths.
  */
 export async function readSessionList(
   configDir: string,
@@ -47,7 +46,6 @@ export async function readSessionList(
   }
 }
 
-/** Ask the Claude CLI for its entry of one conversation, or null when the list has none or fails. */
 export async function readListedSession(
   claudeSessionId: string,
   configDir: string,

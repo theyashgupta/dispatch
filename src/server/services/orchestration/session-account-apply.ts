@@ -114,7 +114,6 @@ async function planSessions(): Promise<PlanSession[]> {
   return [...terminals.filter((t) => t !== null), ...chats];
 }
 
-/** True when the session is recorded on the account. */
 function onAccount(session: Session | undefined, accountId: string): boolean {
   return (
     canonicalAccountId(session?.claudeAccountId) ===
@@ -122,19 +121,11 @@ function onAccount(session: Session | undefined, accountId: string): boolean {
   );
 }
 
-/** True for a stream session with no terminal open; a terminal rides the tmux flow. */
 function isChatStream(session: Session | undefined): boolean {
   return session?.runtime === "stream" && session.tmuxSession == null;
 }
 
-/**
- * Move a stream session to another account: stop its process and record the new account.
- *
- * @remarks The turn is read before the first await: the held lock refuses each new message, so a
- * session read as idle stays idle until the stop. A running turn answers `busy` so it is queued,
- * unless the session waits on a usage limit. Such a session gets the continue prompt after the lock
- * is released, and that send starts the process again on the new account.
- */
+/** Move a stream session to another account. See docs/adr/chat-account-switch.md. */
 async function moveStreamSession(
   cardId: string,
   sessionId: string,
@@ -165,7 +156,6 @@ async function moveStreamSession(
   return outcome;
 }
 
-/** Take the terminal off a stream session when its tmux session is gone, so it moves as a chat. */
 async function detachDeadTerminal(
   cardId: string,
   sessionId: string,
@@ -176,12 +166,7 @@ async function detachDeadTerminal(
   await store.detachSessionTerminal(cardId, sessionId);
 }
 
-/**
- * Move one session on whichever runtime it runs.
- *
- * @remarks The runtime is read in the same tick that takes the card lock, so a terminal that opens
- * or closes at the same time answers `busy` and cannot send the move down the wrong path.
- */
+/** Move one session on whichever runtime it runs. See docs/adr/chat-account-switch.md. */
 async function moveAnySession(
   cardId: string,
   accountId: string,
@@ -196,7 +181,6 @@ async function moveAnySession(
     : moveSessionAccount(cardId, accountId, id, cause, seen);
 }
 
-/** Every stream session with no terminal open, on any board. */
 export function chatStreamSessions(): { card: Card; session: Session }[] {
   return store
     .listCards(ALL_BOARDS)
@@ -210,7 +194,7 @@ export function chatStreamSessions(): { card: Card; session: Session }[] {
 /**
  * Send the continue prompt to every chat session waiting on a limit on `accountId`.
  *
- * @remarks The tmux path reads the pane; a stream session has no pane, so its state is the signal.
+ * @remarks A stream session has no pane, so its state is the signal.
  */
 export async function continueStreamsAtLimit(accountId: string): Promise<void> {
   for (const { card, session } of chatStreamSessions()) {
@@ -226,7 +210,6 @@ export async function continueStreamsAtLimit(accountId: string): Promise<void> {
   }
 }
 
-/** Every session a queued move can run on: the tmux ones and the chat stream ones. */
 function movableSessions(): { card: Card; session: Session }[] {
   return [...store.sessionsWithTmux(ALL_BOARDS), ...chatStreamSessions()];
 }
@@ -263,14 +246,7 @@ async function tryMove(
   }
 }
 
-/**
- * Apply an account switch to the running sessions: move the planned ones, queue the busy ones.
- *
- * @remarks Moves run one at a time because two moves on one card cannot overlap. `none` leaves the
- * queued move of a pinned session, because the switch is for new sessions only and the move is the
- * user's own pick. A queued move whose card lock was held while it was planned or tried runs once
- * the lock frees, because no turn end comes for it.
- */
+/** Apply an account switch to the running sessions. See docs/adr/chat-account-switch.md. */
 export async function applyAccountChoice(
   choice: ApplyChoice,
   targetId: string,
@@ -316,9 +292,6 @@ export async function applyAccountChoice(
   return result;
 }
 
-/**
- * Type `Continue.` after a move that left a limit surface on screen and reached a ready Claude.
- */
 async function continueAfterMove(
   ref: SessionRef,
   seen: MoveSeen,
@@ -327,12 +300,7 @@ async function continueAfterMove(
   await sendContinuePrompt(ref.cardId, ref.sessionId);
 }
 
-/**
- * Point each unpinned queued move that targets `fromId` at `targetId`, and return those sessions.
- *
- * @remarks A chain-queued move keeps its chain tracking, so it still gets `Continue.` and the pin
- * check when it runs.
- */
+/** Point each unpinned queued move that targets `fromId` at `targetId`. See docs/adr/chat-account-switch.md. */
 async function retargetPendingMoves(
   fromId: string,
   targetId: string,
@@ -448,9 +416,6 @@ function skipFailed(
   result.skipped.push({ ...ref, reason: "error" });
 }
 
-/**
- * Drop every queued move the chain made, for `autoMove` turned off.
- */
 export async function clearAutomaticPendingMoves(): Promise<void> {
   for (const [key, ref] of [...automaticQueued]) {
     automaticQueued.delete(key);
@@ -458,13 +423,7 @@ export async function clearAutomaticPendingMoves(): Promise<void> {
   }
 }
 
-/**
- * Record a new account on a terminal session whose tmux session is gone, for its next Resume.
- *
- * @remarks Only the user's own move records: the header apply and the chain keep `no-session`, so
- * they never retag a stopped session. A stream session is left alone, since it moves as a chat. A
- * tmux session that came back during the call answers `busy`.
- */
+/** Record a new account on a terminal session whose tmux session is gone. See docs/adr/chat-account-switch.md. */
 async function recordStoppedAccount(
   cardId: string,
   sessionId: string,
@@ -506,16 +465,7 @@ const REFUSALS = new Set<string>([
   "not-started",
 ]);
 
-/**
- * Move one session now, queue the move when the session is busy, or record it when the session is
- * stopped.
- *
- * @remarks A queued move runs at the turn end, or in the background once a view change or another
- * move that held the card ended. Any outcome that settles the session drops its older queued move
- * unless a newer one was queued during the move. `pin` marks the user's choice before the move
- * starts, so a chain run during the move leaves the session alone; a refusal or a throw before the
- * account was written restores the pin.
- */
+/** Move one session now, queue the move when the session is busy, or record it when the session is stopped. See docs/adr/chat-account-switch.md. */
 export async function moveOrQueue(
   cardId: string,
   accountId: string,
@@ -630,15 +580,7 @@ export async function moveOrQueue(
   return "queued";
 }
 
-/**
- * Run a session's queued move, if it has one, and clear it once the move settles.
- *
- * @remarks A `busy` or `limit-unknown` outcome keeps the queued move for the next try, a
- * `no-session` outcome keeps it for the next launch, and the clear is skipped when a newer move was
- * queued while this one ran. A chain-queued move is dropped when the session is now pinned, and
- * gets `Continue.` when it left a limit surface. The queued account is read after the card lock is
- * free, so a second call for the same turn end never repeats an older move.
- */
+/** Run a session's queued move. See docs/adr/chat-account-switch.md. */
 export async function runPendingMove(
   cardId: string,
   sessionId: string,
@@ -686,7 +628,6 @@ function pendingOf(cardId: string, sessionId: string): string | undefined {
   return sessionOf(cardId, sessionId)?.pendingClaudeAccountId;
 }
 
-/** Run a session's queued move; a move that throws is logged and stays queued. */
 function tryPendingMove(cardId: string, sessionId: string): Promise<void> {
   return runPendingMove(cardId, sessionId).catch((err: unknown) => {
     console.warn(
@@ -717,9 +658,6 @@ export async function settleCardMove(
     throw new ConflictError("session-busy");
 }
 
-/**
- * Run the queued move of every live session that has one.
- */
 export async function sweepPendingMoves(): Promise<void> {
   for (const { card, session } of movableSessions()) {
     if (terminalMoveActive(session)) {

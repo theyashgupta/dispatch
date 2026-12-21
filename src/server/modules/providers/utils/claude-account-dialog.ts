@@ -18,12 +18,11 @@ export interface AccountCopyChoice {
 }
 
 /**
- * Read the dialog that the CLI shows when a resumed conversation was started on another account,
- * or null when the pane does not show exactly that dialog.
+ * Read the dialog that the CLI shows when a resumed conversation was started on another account.
  *
  * @remarks Any other text, an extra row or a second pointer reads as null, so Dispatch answers
  * only the dialog it knows. `copyRow` is the row that copies the conversation to the signed-in
- * account; the row that also stops future questions changes a setting of the person.
+ * account. The row that also stops future questions changes a setting of the person.
  */
 export function readAccountCopyChoice(pane: string): AccountCopyChoice | null {
   const lines = pane

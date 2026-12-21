@@ -25,7 +25,6 @@ const meetingSchema = boundedText(MEETING_MAX, "invalid-meeting");
 const titleSchema = boundedText(ITEM_TITLE_MAX, "invalid-drafts");
 const descriptionSchema = boundedText(ITEM_DESCRIPTION_MAX, "invalid-drafts");
 
-/** Pasted notes: non-blank text of at most 100000 characters, kept untrimmed. */
 const notesSchema = z
   .string("invalid-notes")
   .refine(
@@ -33,7 +32,6 @@ const notesSchema = z
     "invalid-notes",
   );
 
-/** A draft with every field bounded, or null when any field is out of range. */
 function toDraft(value: unknown): ActionDraft | null {
   if (typeof value !== "object" || value === null) return null;
   const raw = value as Record<string, unknown>;
@@ -45,7 +43,6 @@ function toDraft(value: unknown): ActionDraft | null {
   return { key, title: title.data, description: description.data };
 }
 
-/** One to fifteen drafts, each bounded; the list comes out as `ActionDraft[]`. */
 const draftsSchema = z
   .array(z.unknown(), "invalid-drafts")
   .refine(
@@ -65,7 +62,6 @@ const draftsSchema = z
     return drafts;
   });
 
-/** The `POST /cards/draft-many` body; a meeting that carries the status marker is invalid. */
 export const draftManyBodySchema = z.object(
   {
     meeting: meetingSchema.refine(
@@ -81,12 +77,7 @@ export const draftManyBodySchema = z.object(
   "invalid-meeting",
 );
 
-/**
- * The `POST /meetings/items` body, checked in field order with the cross-field checks last.
- *
- * @remarks The cross-field checks run in a transform, which zod skips when a field already failed,
- * so a field code always wins over the marker or duplicate code.
- */
+/** The cross-field checks run in a transform, which zod skips when a field already failed, so a field code always wins over the marker or duplicate code. */
 export const createItemsBodySchema = z
   .object(
     {
@@ -113,7 +104,6 @@ export const createItemsBodySchema = z
     return body;
   });
 
-/** The `GET /meetings/transcript` `meetingId` query value. */
 export const meetingIdSchema = z
   .string("invalid-meeting-id")
   .refine((id) => isMeetingId(id), "invalid-meeting-id");
@@ -121,8 +111,7 @@ export const meetingIdSchema = z
 /**
  * The `PUT /meetings/granola` body, with at least one of `enabled` and `windowHours`.
  *
- * @remarks A body without a usable field fails with `no-fields`, so the route never writes an
- * empty `sources.meeting` block to config.json.
+ * @remarks A body without a usable field fails with `no-fields`, so the route never writes an empty `sources.meeting` block to config.json.
  */
 export const granolaBodySchema = z.preprocess(
   fieldsOf,

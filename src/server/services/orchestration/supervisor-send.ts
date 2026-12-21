@@ -58,7 +58,6 @@ const ECHO_CHARS = 40;
 const normalize = (text: string) => text.replace(/\s+/g, " ").trim();
 const compact = (text: string) => text.replace(/\s+/g, "");
 
-/** Poll a check until it holds or the time is up; resolves whether it held. */
 export async function waitFor(
   check: () => Promise<boolean>,
   ms: number,
@@ -117,7 +116,6 @@ export async function sendConfirmed(
     .result;
 }
 
-/** Type one line like `sendConfirmed` and also return the reason of an unconfirmed result. */
 export async function sendLine(
   card: Card,
   session: Session,

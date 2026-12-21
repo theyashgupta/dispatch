@@ -12,7 +12,6 @@ function cap(text: string): string {
     : text;
 }
 
-/** Read the text of the last status line whose word is not one of the two known words. */
 function unknownStatus(lines: readonly string[]): string | null {
   const status = lines
     .map((line) => STATUS_LINE.exec(line))

@@ -37,7 +37,6 @@ const HELD_REASONS: ReadonlySet<string | undefined> = new Set([
 const activeSession = (card: Card) =>
   card.sessions?.find((s) => s.id === card.activeSessionId);
 
-/** True for a lost card in In progress or Needs input whose board has the supervisor on. */
 function eligible(card: Card): boolean {
   const session = activeSession(card);
   return (
@@ -65,9 +64,10 @@ function candidates(): Card[] {
 /**
  * Resume the supervised cards that a boot marked lost, oldest first, one card at a time.
  *
- * @remarks Each card is re-read and re-checked on its turn, and each resume runs after a fresh memory
- * reading, because a parallel sweep would pass every memory check before memory drops. The cap gates
- * only cards that hold a loop slot, and the first memory refusal stops the rest of the sweep.
+ * @remarks Each card is re-read and re-checked on its turn, and each resume runs after a fresh
+ * memory reading, because a parallel sweep would pass every memory check before memory drops. The
+ * cap gates only cards that hold a loop slot, and the first memory refusal stops the rest of the
+ * sweep.
  */
 export async function resumeLostAtBoot(
   overrides: Partial<BootDeps> = {},

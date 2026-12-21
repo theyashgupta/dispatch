@@ -41,7 +41,6 @@ function memberIneligibleReason(
   return null;
 }
 
-/** The loaded config, or the typed 400 `orchestration config is not loaded`. */
 export function requireOrchestrationConfig(): Config {
   const config = getOrchestrationConfig();
   if (!config) {
@@ -52,13 +51,7 @@ export function requireOrchestrationConfig(): Config {
   return config;
 }
 
-/**
- * Mint a group card from the member cards and give it its workspace, without starting a session.
- *
- * @remarks The checks run in this order: members, config, playbook, workspace, repositories
- * present, base branch, repositories. The store repeats the member check inside its write queue,
- * so a member that was raced ineligible still answers the same 409.
- */
+/** Mint a group card from the member cards. See docs/adr/start-capacity.md. */
 export async function createGroup(
   board: BoardKey,
   input: GroupInput,
@@ -113,12 +106,7 @@ export async function createGroup(
 
 export type GroupStartOutcome = { ok: true } | { ok: false; reason: string };
 
-/**
- * Create a group from the start dialog and start its session in the background.
- *
- * @remarks The chosen account check and the memory check run before the group card exists, so a
- * refusal leaves no group.
- */
+/** Create a group from the start dialog. See docs/adr/start-capacity.md. */
 export async function createAndStartGroup(
   board: BoardKey,
   input: GroupInput,
@@ -143,13 +131,7 @@ export async function createAndStartGroup(
   return card;
 }
 
-/**
- * Start the session of a group card and resolve how the start ended.
- *
- * @remarks The session starter runs synchronously up to its in-flight mark, so a caller that checks
- * the cap right before this call holds the slot in the same tick. A thrown error or a start error
- * left on the card resolves as a failure; nothing rejects. `start` is a seam for tests.
- */
+/** Start the session of a group card. See docs/adr/start-capacity.md. */
 export function startGroup(
   cardId: string,
   opts: {

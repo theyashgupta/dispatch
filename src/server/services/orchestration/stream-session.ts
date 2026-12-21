@@ -201,7 +201,6 @@ let shuttingDown = false;
 let launcher: StreamLauncher | null = null;
 let controlSeq = 0;
 
-/** Register the launch builder `sendStream` uses to start a card session's process lazily. */
 export function setStreamLauncher(fn: StreamLauncher): void {
   launcher = fn;
 }
@@ -263,14 +262,14 @@ const ports = new Map<string, StreamOwnerPort>();
 /**
  * Register the records and launcher of the sessions whose id starts with `<prefix>:`.
  *
- * @remarks The port is picked by session id, because `stopStream` and `streamBusy` get only the
- * session id. A card session id is a UUID with no colon, so it always maps to the card port.
+ * @remarks The port is picked by session id, because `stopStream` and `streamBusy` get only
+ * the session id. A card session id is a UUID with no colon, so it always maps to the card
+ * port.
  */
 export function setStreamOwner(prefix: string, port: StreamOwnerPort): void {
   ports.set(prefix, port);
 }
 
-/** The port of a session id: the one its prefix names, else the card port. */
 function portOf(sessionId: string): StreamOwnerPort {
   const colon = sessionId.indexOf(":");
   return (colon > 0 && ports.get(sessionId.slice(0, colon))) || cardPort;
@@ -293,7 +292,6 @@ function publishStreamActivity(
   );
 }
 
-/** Publish the live activity of the running turn. */
 function publishLive(entry: LiveStream): void {
   publishStreamActivity(entry, {
     items: liveActivityItems(entry.live),
@@ -301,14 +299,13 @@ function publishLive(entry: LiveStream): void {
   });
 }
 
-/** Log a failed record write; a write never throws into the frame loop. */
 function logWrite(what: string, write: Promise<unknown>): void {
   void write.catch((err: unknown) =>
     console.warn(`[stream] ${what} write failed: ${(err as Error).message}`),
   );
 }
 
-/** Write a session state in frame order; a failed write is logged, never thrown. */
+/** Write a session state in frame order. A failed write is logged, never thrown. */
 function setState(entry: LiveStream, state: SupervisorState): void {
   logWrite(
     "state",
@@ -321,7 +318,6 @@ function setState(entry: LiveStream, state: SupervisorState): void {
   );
 }
 
-/** The session record, or undefined for an unknown owner or session. */
 function findSession(
   cardId: string,
   sessionId: string,
@@ -329,7 +325,6 @@ function findSession(
   return portOf(sessionId).find(cardId, sessionId);
 }
 
-/** Tell the owner that a permission request opened, or with null that no request is open. */
 function permissionWait(entry: LiveStream, toolName: string | null): void {
   if (entry.port.permissionWait) {
     logWrite(
@@ -339,7 +334,6 @@ function permissionWait(entry: LiveStream, toolName: string | null): void {
   }
 }
 
-/** Set the state that the open requests, or a running turn without any, call for. */
 function syncRequestState(entry: LiveStream): void {
   const [first] = entry.requests.values();
   if (![...entry.requests.values()].some((r) => r.view.kind === "permission"))
@@ -348,7 +342,6 @@ function syncRequestState(entry: LiveStream): void {
   else if (entry.turn === "running") setState(entry, "working");
 }
 
-/** Drop every open request, and set `working` when the turn still runs. */
 function settleRequests(entry: LiveStream): void {
   if (entry.requests.size === 0) return;
   entry.requests.clear();
@@ -364,8 +357,8 @@ function textParts(content: UserContent): string[] {
 /**
  * Keep the text of dropped messages, so the chat can put it back in the composer.
  *
- * @remarks The text stays until the person sends a message, so a relaunch or a system message such
- * as Continue does not clear it before the chat reads it.
+ * @remarks The text stays until the person sends a message, so a relaunch or a system message
+ * such as Continue does not clear it before the chat reads it.
  */
 function keepUnsent(sessionId: string, dropped: UserContent[]): void {
   const text = dropped.flatMap(textParts).join("\n\n");
@@ -374,7 +367,6 @@ function keepUnsent(sessionId: string, dropped: UserContent[]): void {
   unsent.set(sessionId, earlier ? `${earlier}\n\n${text}` : text);
 }
 
-/** Say how many queued messages were not sent, in the singular or the plural. */
 function unsentText(count: number): string {
   return count === 1
     ? "1 queued message was not sent"
@@ -386,8 +378,8 @@ const STOP_REASON = "the turn was stopped";
 /**
  * Keep only the queued messages the composer can restore and report the rest.
  *
- * @remarks The composer retains files for the last send only. An empty string restores
- * those files only when there is no other text to return.
+ * @remarks The composer retains files for the last send only. An empty string restores those
+ * files only when there is no other text to return.
  */
 function dropHeld(
   entry: LiveStream,
@@ -442,8 +434,8 @@ export function streamRestoreText(
 /**
  * End the turn a `result` frame closes, then write the next held message after a clean turn.
  *
- * @remarks A turn that was interrupted, failed or hit a limit drops the held messages with a notice,
- * because the user stopped it or the next turn would fail the same way.
+ * @remarks A turn that was interrupted, failed or hit a limit drops the held messages with a
+ * notice, because the user stopped it or the next turn would fail the same way.
  */
 function endTurn(
   entry: LiveStream,
@@ -511,8 +503,8 @@ function endTurn(
 /**
  * Apply one stdout line of the child to the registry and the session state.
  *
- * @remarks Lines after a stop or exit are dropped: the caller of the stop owns the state, and an exit can
- * fire before readline drains the last lines.
+ * @remarks Lines after a stop or exit are dropped. The caller of the stop owns the state, and an
+ * exit can fire before readline drains the last lines.
  */
 function onLine(entry: LiveStream, line: string): void {
   if (entry.stopping || streams.get(entry.sessionId) !== entry) return;
@@ -603,9 +595,6 @@ function onLine(entry: LiveStream, line: string): void {
   }
 }
 
-/**
- * Apply the CLI answer to a `set_model` request, keeping the old model with a notice on an error.
- */
 function applyModelResult(
   entry: LiveStream,
   requestId: string,
@@ -628,17 +617,16 @@ function applyModelResult(
   );
 }
 
-/** The start of a message for a notice, on one line. */
 function preview(text: string): string {
   const line = text.replace(/\s+/g, " ").trim();
   return line.length > 200 ? `${line.slice(0, 200)}...` : line;
 }
 
 /**
- * Drop a child that exited; an exit nobody asked for sets `idle` and a notice.
+ * Drop a child that exited. An exit nobody asked for sets `idle` and a notice.
  *
- * @remarks The entry leaves the registry here, before `stopStream` resolves, so a send right after a
- * stop starts a new process instead of writing to the dead one.
+ * @remarks The entry leaves the registry here, before `stopStream` resolves, so a send right
+ * after a stop starts a new process instead of writing to the dead one.
  */
 function onExit(entry: LiveStream, exit: StreamExit): void {
   if (streams.get(entry.sessionId) === entry) streams.delete(entry.sessionId);
@@ -785,9 +773,9 @@ async function sentFiles(
  * Write one user message, or hold it while a turn runs.
  *
  * @remarks The CLI runs a mid-turn message as its own turn after a text turn but folds it into a
- * tool turn, so Dispatch writes one message per turn to keep each `result` matched to one message.
- * The hold is bounded by count and by summed text and image data length, because a held message can
- * carry images.
+ * tool turn, so Dispatch writes one message per turn to keep each `result` matched to one
+ * message. The hold is bounded by count and by summed text and image data length, because a held
+ * message can carry images.
  */
 function writeMessage(
   entry: LiveStream,
@@ -819,7 +807,6 @@ function writeMessage(
   return "sent";
 }
 
-/** The summed length of a message's text and base64 image data. */
 function contentSize(content: UserContent): number {
   if (typeof content === "string") return content.length;
   return content.reduce(
@@ -834,7 +821,6 @@ function settle<T>(step: () => T): Promise<T> {
   return new Promise((resolve) => resolve(step()));
 }
 
-/** Start a session's child with its first message. */
 export async function startStream(
   cardId: string,
   sessionId: string,
@@ -853,7 +839,7 @@ export async function startStream(
   }
 }
 
-/** The live child of a session, started through the launcher when none runs; one launch at a time. */
+/** The live child of a session, one launch at a time. */
 function ensureStream(
   cardId: string,
   sessionId: string,
@@ -877,8 +863,8 @@ function ensureStream(
 /**
  * Refuse a send while the session is being stopped, started, moved or shut down.
  *
- * @remarks Checked again after the launch await, because a stop that began during the launch would
- * otherwise kill the child right after the message was written and reported sent.
+ * @remarks Checked again after the launch await, because a stop that began during the launch
+ * would otherwise kill the child right after the message was written and reported sent.
  */
 function assertSettled(cardId: string, sessionId: string): void {
   if (
@@ -893,8 +879,9 @@ function assertSettled(cardId: string, sessionId: string): void {
 /**
  * Send a user message, starting the child on the stored conversation when none runs.
  *
- * @remarks Refused while an open terminal holds the conversation, since two writers would split it.
- * A message Dispatch writes passes `fromSystem`, which keeps the unsent text of the chat.
+ * @remarks Refused while an open terminal holds the conversation, since two writers would
+ * split it. A message Dispatch writes passes `fromSystem`, which keeps the unsent text of the
+ * chat.
  */
 export async function sendStream(
   cardId: string,
@@ -934,8 +921,8 @@ export async function sendStream(
  * Persist a model or effort choice and apply it to the live child, if one runs.
  *
  * @remarks The CLI has no effort control request (`set_effort` is unsupported), so an effort
- * change goes as its own `/effort` turn. A model sent as `set_model` is kept and persisted only when
- * the CLI answers success. With no child the choice applies at the next spawn.
+ * change goes as its own `/effort` turn. A model sent as `set_model` is kept and persisted only
+ * when the CLI answers success. With no child the choice applies at the next spawn.
  */
 export async function setStreamModel(
   cardId: string,
@@ -966,7 +953,6 @@ export async function setStreamModel(
     await portOf(sessionId).setModelChoice(cardId, sessionId, persist);
 }
 
-/** The model list the live child reported and its current model and effort; undefined with no child. */
 export function streamModelState(
   sessionId: string,
 ): StreamModelState | undefined {
@@ -979,8 +965,8 @@ export function streamModelState(
 /**
  * The model list the last stream child on an account reported, or undefined when none ran on it.
  *
- * @remarks Keyed by the account the child was spawned on, because a move writes the new account
- * to the session before the old child stops.
+ * @remarks Keyed by the account the child was spawned on, because a move writes the new
+ * account to the session before the old child stops.
  */
 export function accountModelList(
   accountId: string,
@@ -989,10 +975,10 @@ export function accountModelList(
 }
 
 /**
- * Interrupt the running turn; false when no turn runs.
+ * Interrupt the running turn.
  *
- * @remarks The CLI cancels its open requests itself and ends the turn with an error `result`, which
- * maps to `idle` because the turn is marked interrupted.
+ * @remarks The CLI cancels its open requests itself and ends the turn with an error `result`,
+ * which maps to `idle` because the turn is marked interrupted.
  */
 export function interruptStream(
   cardId: string,
@@ -1005,7 +991,7 @@ export function interruptStream(
  * Interrupt the running turn and hand back the typed text of the turn and of the dropped queued messages.
  *
  * @remarks Resolves null when no turn runs or an interrupt was already sent for this turn, so a
- * second fast stop writes no control line. The dropped text is not kept in `unsent`: the caller
+ * second fast stop writes no control line. The dropped text is not kept in `unsent`. The caller
  * returns it in the interrupt result, one channel for the composer.
  */
 export function interruptStreamTurn(
@@ -1032,7 +1018,6 @@ function interruptNow(
   return { turnText: entry.turnText, files: entry.files, ...queue };
 }
 
-/** Answer one open request from its stored input. */
 export function answerStream(
   cardId: string,
   sessionId: string,
@@ -1059,9 +1044,9 @@ export function answerStream(
 /**
  * The chat view of a session's stream.
  *
- * @remarks While no process runs, the owner's `endedNotice` replaces the exit notice only, because
- * that notice asks for a send to resume a turn the owner already failed, as a review does with its
- * run. A later notice, such as a cap stop, stays.
+ * @remarks While no process runs, the owner's `endedNotice` replaces the exit notice only,
+ * because that notice asks for a send to resume a turn the owner already failed. A later
+ * notice, such as a cap stop, stays.
  */
 export function streamStatus(cardId: string, sessionId: string): StreamStatus {
   const session = findSession(cardId, sessionId);
@@ -1097,12 +1082,10 @@ export function streamStatus(cardId: string, sessionId: string): StreamStatus {
   };
 }
 
-/** The account the live child of a session was launched on, or undefined with no child. */
 export function streamAccountId(sessionId: string): string | undefined {
   return streams.get(sessionId)?.accountId;
 }
 
-/** True while the child of a session is being started. */
 export function streamLaunching(sessionId: string): boolean {
   return launching.has(sessionId);
 }
@@ -1110,7 +1093,8 @@ export function streamLaunching(sessionId: string): boolean {
 /**
  * True while a turn runs, a request is open, or the child starts or stops.
  *
- * @remarks A child is started only to take a message, so a launch counts as the start of its turn.
+ * @remarks A child is started only to take a message, so a launch counts as the start of its
+ * turn.
  */
 export function streamBusy(sessionId: string): boolean {
   const entry = streams.get(sessionId);
@@ -1123,10 +1107,10 @@ export function streamBusy(sessionId: string): boolean {
 }
 
 /**
- * Deny open requests, end stdin, then SIGTERM and SIGKILL; resolves once the child exited.
+ * Deny open requests, end stdin, then SIGTERM and SIGKILL.
  *
- * @remarks A stop with a reason also drops the message the turn runs on, because the caller stops
- * the child before Claude answers it, as the spend cap does right after a held message was written.
+ * @remarks A stop with a reason also drops the message the turn runs on, because the caller
+ * stops the child before Claude answers it.
  */
 export async function stopStream(
   sessionId: string,
@@ -1163,14 +1147,12 @@ export async function stopStream(
   }
 }
 
-/** Stop every live child, for server shutdown. */
 export async function stopAllStreams(): Promise<void> {
   shuttingDown = true;
   const ids = new Set([...streams.keys(), ...launching.keys()]);
   await Promise.all([...ids].map((id) => stopStream(id)));
 }
 
-/** Include launching streams and pending requests in the idle check. */
 export function streamsBusy(): boolean {
   return launching.size > 0 || [...streams.keys()].some(streamBusy);
 }

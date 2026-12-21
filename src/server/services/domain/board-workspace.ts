@@ -9,12 +9,6 @@ export interface BoardWorkspace {
   repositories: BoardWorkspaceRepo[];
 }
 
-/**
- * The sessions folder and repositories a session of this board uses.
- *
- * @remarks The default board keeps both where they live today, `Config.workspaceRoot` and the
- * global workspace folders, with no stored base branch (D-1 amendment of 2026-10-06).
- */
 export function boardWorkspace(
   board: Board,
   configWorkspaceRoot: string | null | undefined,

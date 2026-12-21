@@ -14,7 +14,7 @@ export type ResetOutcome =
   | { ok: false; status: 404 | 409 | 500; error: string };
 
 /**
- * Reset a started card (LOCAL-20): kill its sessions, remove its workspaces and local branches,
+ * Reset a started card: kill its sessions, remove its workspaces and local branches,
  * then hand the store one mutation that detaches everything and moves the card to the Inbox.
  * @remarks Every teardown step is idempotent, and the store is touched only once all of them
  * succeeded, so a failed step leaves the card exactly as resettable as before. Runs inside the

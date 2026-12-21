@@ -22,15 +22,7 @@ const KILL_GRACE_MS = 3_000;
 const STDERR_BYTES = 2048;
 const STDERR_GRACE_MS = 250;
 
-/**
- * Spawn a long-lived `claude -p` stream-json child with `opts.env` as its whole environment, and
- * hand each stdout line to `onLine`.
- *
- * @remarks `stop` ends stdin and sends SIGTERM only after a short wait, so the child can still read
- * the answers written just before. Stderr is drained and only a redacted 2 KB tail is kept, because
- * an unread pipe stalls the child and its text can carry paths. Stdin errors are swallowed, because
- * EPIPE after the child died would otherwise take the server down.
- */
+/** Spawn a long-lived `claude -p` stream-json child. See docs/adr/stream-shutdown.md. */
 export function spawnClaudeStream(
   argv: string[],
   opts: { cwd: string; env: Record<string, string> },

@@ -1036,7 +1036,6 @@ test("BT-ADV-26: at boot a run waiting on a question gets the cost of its lost t
   assert.equal((await svc.getReview(ID)).cost, session.cost);
 });
 
-/** The transcript folder of the review under its private claude config. */
 function reviewTranscriptDir(worktreePath: string): string {
   let cwd = worktreePath;
   try {
@@ -1054,7 +1053,6 @@ function haikuLine(at: number, id: string, usageJson: string): string {
   return `{"type":"assistant","timestamp":"${new Date(at).toISOString()}","message":{"id":"${id}","model":"claude-haiku-5-5","usage":${usageJson}}}`;
 }
 
-/** Put the review on a running last run, a new claude session id and the given marker. */
 async function lostTurnSetup(
   claudeSessionId: string,
   costCountedAt: string | undefined,
@@ -1852,7 +1850,6 @@ test("the review launch adds each context worktree with --add-dir after the fixe
 
 const MAX_OUT = "CLAUDE_CODE_MAX_OUTPUT_TOKENS";
 
-/** The output token limit that the `env` argv prefix before `claudePath` and the env map of a launch give the child. */
 function maxOut(
   launch: { argv: string[]; env: Record<string, string> },
   claudePath = "/bin/claude",
@@ -1972,7 +1969,6 @@ Object.assign(tools, {
   },
 });
 
-/** A real git repository at the review worktree path of pull request `number`. */
 async function reReviewRepo(number: number) {
   const dir = path.join(root, `pr-acme-api-${number}`);
   fs.mkdirSync(dir, { recursive: true });
@@ -2004,7 +2000,6 @@ async function reReviewRepo(number: number) {
   return { dir, commit };
 }
 
-/** One open GitHub review thread whose first comment saw `base`. */
 function rawThread(
   id: string,
   base: string,
@@ -2043,7 +2038,6 @@ function rawThread(
   };
 }
 
-/** Point the pull request, the first checkout and the worktree update at `head`; answer the restore. */
 function atHead(head: string) {
   const saved = {
     prepareWorktree: tools.prepareWorktree,

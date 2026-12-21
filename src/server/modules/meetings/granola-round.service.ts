@@ -51,9 +51,6 @@ let last: Pick<
   "lastRunAt" | "lastError" | "lastCount" | "server"
 > = {};
 
-/**
- * The meeting source settings from the held config, with the default window.
- */
 export function granolaSettings(): { enabled: boolean; windowHours: number } {
   const meeting = getOrchestrationConfig()?.sources?.meeting;
   return {
@@ -62,16 +59,11 @@ export function granolaSettings(): { enabled: boolean; windowHours: number } {
   };
 }
 
-/**
- * The polledAt of the last successful round, if any.
- */
 function polledAt(): string | undefined {
   return getSourceCursors("meeting")[CURSOR_KEY]?.polledAt;
 }
 
-/**
- * The status the Granola routes answer; it never carries model output or stderr.
- */
+/** The status never carries model output or stderr. */
 export function granolaStatus(): GranolaStatus {
   const at = polledAt();
   return {
@@ -82,17 +74,11 @@ export function granolaStatus(): GranolaStatus {
   };
 }
 
-/**
- * Drop the pending timer, if any.
- */
 function clearTimer(): void {
   if (timer !== null) clearTimeout(timer);
   timer = null;
 }
 
-/**
- * Arm the timer for the next round, or leave it cleared when the source is off.
- */
 function schedule(delayMs: number): void {
   clearTimer();
   if (!granolaSettings().enabled) return;
@@ -103,9 +89,6 @@ function schedule(delayMs: number): void {
   timer.unref();
 }
 
-/**
- * Start a round unless one is running or the source is off.
- */
 function startRound(): void {
   if (current !== null || !granolaSettings().enabled) return;
   const round = new AbortController();
@@ -119,18 +102,12 @@ function startRound(): void {
   });
 }
 
-/**
- * Stop the running round and wait until its child process has exited.
- */
 async function abortRound(): Promise<void> {
   const running = current;
   controller?.abort("settings");
   await running;
 }
 
-/**
- * Run `claude mcp list` and read the Granola line from it.
- */
 async function listGranola(
   claude: string,
   signal?: AbortSignal,
@@ -138,13 +115,7 @@ async function listGranola(
   return parseMcpList(await readMcpList(claude, signal), GRANOLA_SERVER);
 }
 
-/**
- * One Granola round: gate on `claude mcp list`, ask Claude with only the Granola tool allowed,
- * then upsert the items and advance the cursor.
- *
- * @remarks The round owns its 300 s limit as an abort with reason "timeout", because the exec
- * wrapper does not report which of a timeout or an abort ended the child.
- */
+/** One Granola round. See docs/adr/meeting-rounds.md. */
 async function runRound(round: AbortController): Promise<void> {
   const signal = round.signal;
   const limit = setTimeout(() => round.abort("timeout"), ROUND_TIMEOUT_MS);
@@ -219,24 +190,15 @@ async function runRound(round: AbortController): Promise<void> {
   }
 }
 
-/**
- * Arm the hourly round at boot; it runs at once only when the last success is over an hour old.
- */
 export function startGranolaRound(): void {
   schedule(nextRunDelay(polledAt(), new Date()));
 }
 
-/**
- * Clear the timer and stop a running round, for disable and shutdown.
- */
 export async function stopGranolaRound(): Promise<void> {
   clearTimer();
   await abortRound();
 }
 
-/**
- * Analyze now: start a round unless the source is off or a round is running.
- */
 export function runGranolaNow(): GranolaRunResult {
   if (!granolaSettings().enabled) return "disabled";
   if (current !== null) return "running";
@@ -244,13 +206,7 @@ export function runGranolaNow(): GranolaRunResult {
   return "started";
 }
 
-/**
- * React to a settings write that already reached the held config.
- *
- * @remarks Applies run one at a time in arrival order, so two overlapping writes can never start a
- * round while the source is off or leave it on with no timer. A window change drops the cursor so
- * the next round reads the whole new window; disabling stops the timer and kills a running round.
- */
+/** React to a settings write. See docs/adr/meeting-rounds.md. */
 export function applyGranolaSettings(previous: {
   enabled: boolean;
   windowHours: number;
@@ -277,12 +233,7 @@ export function applyGranolaSettings(previous: {
   return next;
 }
 
-/**
- * Check connection: a fresh `claude mcp list`, then the round call with a probe prompt.
- *
- * @remarks The answer is never model output. A listed connector that the call does not load answers
- * `connector-unavailable`.
- */
+/** Check connection. See docs/adr/connector-tools.md. */
 export async function checkGranolaConnection(): Promise<GranolaCheckResult> {
   const claude = await resolveBinaryPath("claude");
   if (claude === null) return { state: "claude-missing" };

@@ -70,7 +70,6 @@ const tmuxCalls = () => {
   return fs.existsSync(log) ? fs.readFileSync(log, "utf8").split("\n") : [];
 };
 
-/** A card whose active session runs Claude in tmux pane `dsp-<title>`. */
 async function terminalCard(title: string, claudeId: string | null = "conv") {
   const created = await store.createLocalCard(DEFAULT_BOARD_KEY, title, "");
   await store.completeStart(created.id, undefined, {
@@ -279,7 +278,6 @@ void test("a failed pane kill leaves the terminal session as it was", async () =
   assert.equal(c.card().tmuxSession, "dsp-killfail");
 });
 
-/** Write a transcript for a session and age it by `ageMs`. */
 async function transcript(
   c: { id: string; sessionId: string },
   lines: unknown[],

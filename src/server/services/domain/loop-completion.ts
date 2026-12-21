@@ -38,7 +38,7 @@ export function loopCompletionOf(
 /**
  * Reports whether the promise alone completes a single PRD loop whose engine is open.
  *
- * @remarks The promise decides only when the loop prompt names no PRD and no phases were read. When a PRD path is known or phases are read, they decide.
+ * @remarks The promise decides only when the loop prompt names no PRD and no phases were read.
  */
 export function promiseCompletes(
   progress: LoopProgress | undefined,

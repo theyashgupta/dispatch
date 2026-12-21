@@ -11,9 +11,6 @@ Rules:
 
 Each line is one JSON record: kind "card" is a ticket on the board, kind "item" is an inbox item from a source, kind "session" is an agent session on a ticket, kind "sync" holds the last sync time, the enabled sources and the current time.`;
 
-/**
- * Build the Ask prompt: fixed instructions, the fenced data, the earlier turns, then the question.
- */
 export function buildAskPrompt(
   contextLines: readonly string[],
   history: readonly AskTurn[],

@@ -70,7 +70,6 @@ beforeEach(() => {
 });
 afterEach(() => dropQuestions(S));
 
-/** Post one question and collect what the script would get. */
 function post(over: Record<string, unknown> = {}) {
   const replies: (HookReply | null)[] = [];
   const close = holdQuestion(

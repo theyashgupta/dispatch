@@ -38,11 +38,7 @@ export const COMMENTS_MAX = 20;
 
 const REVIEW_URL_RE = /#pullrequestreview-(\d+)$/;
 
-/**
- * The GitHub review ids of the reviews that Dispatch posted.
- *
- * @remarks An old post has no `reviewId`, so its id comes from the `#pullrequestreview-<id>` anchor of its URL.
- */
+/** An old post has no `reviewId`, so its id comes from the `#pullrequestreview-<id>` anchor of its URL. */
 export function dispatchReviewIds(posts: readonly ReviewPost[]): Set<number> {
   const ids = new Set<number>();
   for (const post of posts) {
@@ -57,10 +53,9 @@ export function dispatchReviewIds(posts: readonly ReviewPost[]): Set<number> {
 }
 
 /**
- * Who started a thread, from its first comment.
+ * Dispatch posts with the token of the user, so the review id join comes before the login check.
  *
- * @remarks Dispatch posts with the token of the user, so the review id join comes before the login
- * check. A failed join shows as the user, which has the same Approve rules.
+ * @remarks A failed join shows as the user, which has the same Approve rules.
  */
 export function threadOrigin(
   first: Pick<ThreadComment, "reviewId" | "author" | "isBot">,
@@ -74,21 +69,15 @@ export function threadOrigin(
   return "other";
 }
 
-/**
- * The time of a timestamp in milliseconds.
- *
- * @remarks GitHub writes `...00Z` and `toISOString` writes `...00.000Z`, so a text compare puts the
- * same second in the wrong order.
- */
+/** GitHub writes `...00Z` and `toISOString` writes `...00.000Z`, so a text compare puts the same second in the wrong order. */
 function ms(iso: string): number {
   return Date.parse(iso);
 }
 
 /**
- * The newest `createdAt` of the comments that another person wrote, else of the first comment.
+ * Dispatch replies with the token of the user, so a comment of the user never makes a thread due again.
  *
- * @remarks Dispatch replies with the token of the user, so a comment of the user never makes a
- * thread due again. Only an answer of the author or another reviewer does.
+ * @remarks Only an answer of the author or another reviewer does.
  */
 function lastCommentAt(
   comments: readonly ThreadComment[],
@@ -104,10 +93,9 @@ function lastCommentAt(
 }
 
 /**
- * Turn the open GitHub review threads into re-review threads.
+ * Over the limit the threads with the newest comments stay, because an old thread that nobody touched is the least likely to have changed.
  *
- * @remarks Over the limit the threads with the newest comments stay, because an old thread that
- * nobody touched is the least likely to have changed. The kept threads keep the GitHub order.
+ * @remarks The kept threads keep the GitHub order.
  */
 export function toReReviewThreads(
   input: readonly ThreadInput[],
@@ -150,9 +138,9 @@ export function toReReviewThreads(
 /**
  * One re-review item for each Dispatch finding that went in a review body.
  *
- * @remarks A body finding has no GitHub thread, so it is checked like a thread with the head of its
- * post as the diff base. The text is the edited comment when the user edited it before the post.
- * Finding ids are unique only in one run, so for a repeated id the latest post wins.
+ * @remarks A body finding has no GitHub thread, so it is checked like a thread with the head of
+ * its post as the diff base. The text is the edited comment when the user edited it before the
+ * post. Finding ids are unique only in one run, so for a repeated id the latest post wins.
  */
 export function bodyItems(
   posts: readonly ReviewPost[],
@@ -188,10 +176,9 @@ export function bodyItems(
 }
 
 /**
- * The last check of each thread: the head and start time of the latest finished re-review that gave it a verdict.
+ * The start time of the latest finished re-review is used, not the finish time, so a comment that came while the run worked makes the thread due again.
  *
- * @remarks The start time is used, not the finish time, so a comment that came while the run worked
- * makes the thread due again. A capped run counts, because its verdicts so far are kept.
+ * @remarks A capped run counts, because its verdicts so far are kept.
  */
 export function lastChecks(
   runs: readonly ReviewRun[],
@@ -209,7 +196,6 @@ export function lastChecks(
   return checks;
 }
 
-/** True when a thread needs a new check at this head. */
 export function isDue(
   thread: Pick<ReReviewThread, "diffBase" | "lastCommentAt">,
   check: ThreadCheck | undefined,
@@ -220,12 +206,7 @@ export function isDue(
   return ms(thread.lastCommentAt) > ms(check.at);
 }
 
-/**
- * Keep at most `max` comments of a thread: the first and the newest.
- *
- * @remarks The first comment holds the request and the newest ones hold the answer of the author,
- * so the middle of a long talk is the part to lose.
- */
+/** The first comment holds the request and the newest ones hold the answer of the author, so the middle of a long talk is the part to lose. */
 export function trimComments<T>(list: readonly T[], max = COMMENTS_MAX): T[] {
   if (list.length <= max) return [...list];
   if (max <= 1) return list.slice(0, max);
