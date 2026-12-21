@@ -1,6 +1,5 @@
 import type { Element } from "hast";
-
-type CopyClipboard = Pick<Clipboard, "writeText"> | undefined;
+import { writeClipboard } from "./clipboard";
 
 export type CopyStatus = "Copied" | "Copy failed";
 export type CopySource = Element | { command: string };
@@ -14,7 +13,8 @@ function elementText(element: Element): string {
     .join("");
 }
 
-function sourceText(source: CopySource): string {
+function sourceText(source: string | CopySource): string {
+  if (typeof source === "string") return source;
   if ("command" in source) return source.command;
   const code = source.children.find(
     (child) => child.type === "element" && child.tagName === "code",
@@ -23,21 +23,9 @@ function sourceText(source: CopySource): string {
   return elementText(code).replace(/\n$/, "");
 }
 
-export async function copySource(
-  source: CopySource,
-  clipboard: CopyClipboard,
-): Promise<CopyStatus> {
-  if (!clipboard) return "Copy failed";
-  try {
-    await clipboard.writeText(sourceText(source));
-    return "Copied";
-  } catch {
-    return "Copy failed";
-  }
-}
-
 export function createCopyFeedback(
   setStatus: (status: CopyStatus | null) => void,
+  write = writeClipboard,
 ) {
   let attempt = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -47,11 +35,17 @@ export function createCopyFeedback(
     clearTimeout(timer);
   }
 
-  async function copy(source: CopySource, clipboard: CopyClipboard) {
+  async function copy(source: string | CopySource) {
     cancel();
     const current = attempt;
     setStatus(null);
-    const result = await copySource(source, clipboard);
+    let result: CopyStatus;
+    try {
+      await write(sourceText(source));
+      result = "Copied";
+    } catch {
+      result = "Copy failed";
+    }
     if (current !== attempt) return;
     setStatus(result);
     timer = setTimeout(() => setStatus(null), 2000);

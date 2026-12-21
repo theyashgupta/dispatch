@@ -11,7 +11,7 @@ import { Field } from "@/components/ui/field";
 import { Caption } from "@/modules/settings/components/Caption";
 import { LoadingButton } from "@/components/LoadingButton";
 import { StatusRow } from "@/modules/settings/components/StatusRow";
-import { useCopyFlash } from "@/modules/settings/hooks/use-copy-flash";
+import { useCopy } from "@/components/ui/hooks/use-copy";
 
 interface RemoteSectionProps {
   tunnelState: TunnelState;
@@ -29,7 +29,7 @@ interface CopyRowProps {
 }
 
 function CopyRow({ value, copyLabel, href }: CopyRowProps) {
-  const [copied, copy] = useCopyFlash();
+  const { status, copy } = useCopy();
   return (
     <div className="flex items-center gap-1">
       {href ? (
@@ -48,8 +48,8 @@ function CopyRow({ value, copyLabel, href }: CopyRowProps) {
         type="button"
         variant="ghost"
         size="icon-sm"
-        aria-label={copied ? "Copied" : copyLabel}
-        onClick={() => copy(value)}
+        aria-label={status === "Copied" ? "Copied" : copyLabel}
+        onClick={() => void copy(value)}
       >
         <Copy aria-hidden="true" />
       </Button>

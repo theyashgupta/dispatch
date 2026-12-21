@@ -9,12 +9,12 @@ interface CopyButtonProps {
 }
 
 export function CopyButton({ source }: CopyButtonProps) {
-  const { status, copy } = useCopy(source);
+  const { status, copy } = useCopy();
   return (
     <CopyButtonControl
       label={"command" in source ? "Copy command" : "Copy code"}
       status={status}
-      onCopy={() => void copy()}
+      onCopy={() => void copy(source)}
     />
   );
 }

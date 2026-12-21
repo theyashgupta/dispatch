@@ -5,7 +5,11 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { copySource, createCopyFeedback, type CopyStatus } from "./copy.js";
+import {
+  createCopyFeedback,
+  type CopySource,
+  type CopyStatus,
+} from "./copy.js";
 
 test("copy reads current code text including tabs, fences and trailing newlines", async () => {
   const code: Element = {
@@ -20,42 +24,17 @@ test("copy reads current code text including tabs, fences and trailing newlines"
     properties: {},
     children: [code],
   };
-  const writes: string[] = [];
-  const clipboard = {
-    writeText: (value: string) => {
-      writes.push(value);
-      return Promise.resolve();
-    },
-  };
-  assert.equal(await copySource(pre, clipboard), "Copied");
+  assert.equal(await copiedText(pre), "\tfirst");
   code.children.push({ type: "text", value: "```\n\n" });
-  assert.equal(await copySource(pre, clipboard), "Copied");
-  assert.deepEqual(writes, ["\tfirst", "\tfirst\n```\n"]);
+  assert.equal(await copiedText(pre), "\tfirst\n```\n");
 });
 
 test("command copy preserves a trailing newline and omits the displayed prompt", async () => {
-  const writes: string[] = [];
-  await copySource(
-    { command: "echo $HOME\n" },
-    {
-      writeText: (value) => {
-        writes.push(value);
-        return Promise.resolve();
-      },
-    },
-  );
-  assert.deepEqual(writes, ["echo $HOME\n"]);
+  assert.equal(await copiedText({ command: "echo $HOME\n" }), "echo $HOME\n");
 });
 
-test("missing and rejected clipboard writes report failure", async () => {
-  const source = { command: "pwd" };
-  assert.equal(await copySource(source, undefined), "Copy failed");
-  assert.equal(
-    await copySource(source, {
-      writeText: () => Promise.reject(new Error("Denied")),
-    }),
-    "Copy failed",
-  );
+test("plain text is copied verbatim", async () => {
+  assert.equal(await copiedText(" 123456\n"), " 123456\n");
 });
 
 test("copy feedback lasts exactly two seconds and unmount cancels the reset", async ({
@@ -63,20 +42,22 @@ test("copy feedback lasts exactly two seconds and unmount cancels the reset", as
 }) => {
   mock.timers.enable({ apis: ["setTimeout"] });
   let status: CopyStatus | null = null;
-  const feedback = createCopyFeedback((value) => {
-    status = value;
-  });
+  const feedback = createCopyFeedback(
+    (value) => {
+      status = value;
+    },
+    () => Promise.resolve(),
+  );
   const source = { command: "pwd" };
-  const clipboard = { writeText: () => Promise.resolve() };
   assert.equal(status, null);
-  await feedback.copy(source, clipboard);
+  await feedback.copy(source);
   assert.equal(status, "Copied");
   mock.timers.tick(1999);
   assert.equal(status, "Copied");
   mock.timers.tick(1);
   assert.equal(status, null);
 
-  await feedback.copy(source, clipboard);
+  await feedback.copy(source);
   feedback.cancel();
   mock.timers.tick(2000);
   assert.equal(status, "Copied");
@@ -85,28 +66,29 @@ test("copy feedback lasts exactly two seconds and unmount cancels the reset", as
 test("a rejected write shows temporary failure feedback", async ({ mock }) => {
   mock.timers.enable({ apis: ["setTimeout"] });
   let status: CopyStatus | null = null;
-  const feedback = createCopyFeedback((value) => {
-    status = value;
-  });
-  await feedback.copy(
-    { command: "pwd" },
-    {
-      writeText: () => Promise.reject(new Error("Denied")),
+  const feedback = createCopyFeedback(
+    (value) => {
+      status = value;
     },
+    () => Promise.reject(new Error("Denied")),
   );
+  await feedback.copy({ command: "pwd" });
   assert.equal(status, "Copy failed");
   mock.timers.tick(2000);
   assert.equal(status, null);
 });
 
-async function copiedText(pre: Element) {
+async function copiedText(source: CopySource | string) {
   const writes: string[] = [];
-  await copySource(pre, {
-    writeText: (value) => {
+  const feedback = createCopyFeedback(
+    () => {},
+    (value) => {
       writes.push(value);
       return Promise.resolve();
     },
-  });
+  );
+  await feedback.copy(source);
+  feedback.cancel();
   assert.equal(writes.length, 1);
   return writes[0];
 }
@@ -169,15 +151,24 @@ test("each copy attempt emits one nonempty status for announcement", async ({
 }) => {
   mock.timers.enable({ apis: ["setTimeout"] });
   const announcements: CopyStatus[] = [];
-  const feedback = createCopyFeedback((status) => {
-    if (status !== null) announcements.push(status);
-  });
-  const source = { command: "pwd" };
-  await feedback.copy(source, { writeText: () => Promise.resolve() });
+  const feedback = createCopyFeedback(
+    (status) => {
+      if (status !== null) announcements.push(status);
+    },
+    (text) =>
+      text === "pwd" ? Promise.resolve() : Promise.reject(new Error("Denied")),
+  );
+  await feedback.copy("pwd");
   mock.timers.tick(2000);
-  await feedback.copy(source, {
-    writeText: () => Promise.reject(new Error("Denied")),
-  });
+  await feedback.copy("ls");
   mock.timers.tick(2000);
   assert.deepEqual(announcements, ["Copied", "Copy failed"]);
+});
+
+test("the shared writer reports failure without a browser clipboard", async () => {
+  const statuses: (CopyStatus | null)[] = [];
+  const feedback = createCopyFeedback((status) => statuses.push(status));
+  await feedback.copy("pwd");
+  feedback.cancel();
+  assert.deepEqual(statuses, [null, "Copy failed"]);
 });
