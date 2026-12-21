@@ -55,6 +55,17 @@ test("a remote /api request with a valid session passes the gate", async () => {
   assert.deepEqual(await res.json(), { ok: true });
 });
 
+test("the CSRF check refuses a code POST from another localhost port", async () => {
+  const res = await fetch(`${base}/__remote/verify`, {
+    method: "POST",
+    headers: { Origin: "http://localhost:3000" },
+    body: new URLSearchParams({ code: mintToken() }),
+    redirect: "manual",
+  });
+  assert.equal(res.status, 403);
+  assert.deepEqual(await res.json(), { error: "forbidden" });
+});
+
 test("the WebSocket gate refuses a different localhost port", () => {
   const req = {
     method: "GET",

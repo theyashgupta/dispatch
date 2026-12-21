@@ -26,9 +26,8 @@ export function originMatchesHostHeader(
 }
 
 /**
- * A request is accepted only when both the Origin (if the browser sent one) and the
- * Host header resolve to loopback. curl / same-origin tools that omit Origin are allowed;
- * a cross-origin browser request (foreign Origin) or a rebinding Host is rejected.
+ * Host and Origin must each specify a loopback address if present.
+ * If both are present, the Origin host and port must match the Host header.
  *
  * @remarks Typed at `IncomingMessage` (not Express's `Request`) so the same function composes,
  * byte-for-byte, into both the Express app pipeline and the raw `http.Server` upgrade handler —

@@ -18,6 +18,7 @@ for (const [host, origin, expected] of [
   ["LOCALHOST:4700", "http://localhost:4700", true],
   ["localhost:4700", "http://LOCALHOST:4700", true],
   [undefined, "http://localhost:4700", true],
+  ["", "http://localhost:4700", false],
   [undefined, "https://example.com", false],
   ["abc.trycloudflare.com", "https://abc.trycloudflare.com", false],
 ] as const) {
