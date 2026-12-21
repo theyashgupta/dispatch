@@ -6,7 +6,7 @@ The comment-hygiene standard for `src/` TypeScript and TSX code in Dispatch. Thi
 
 Comments explain **WHY** — intent, rationale, non-obvious constraints, invariants — never **WHAT** or **HOW**, which the code already states. A comment that restates the code is noise: it drifts out of sync and becomes a lie.
 
-The code in this repo is comment-heavy with mostly genuine why/invariant rationale (tmux traps, the single-writer contract, the `⏺` marker protocol, PANEL-03). The task is not naive deletion — it is **relocation**: move each invariant to where it stays discoverable and enforceable (JSDoc `@remarks` for function-local rationale, `docs/ARCHITECTURE.md` for cross-module invariants), then strip the body comment. Nothing WHY-shaped is deleted without a home.
+The code in this repo had mostly genuine why/invariant rationale (tmux traps, the single-writer contract, the `⏺` marker protocol, PANEL-03). The task is not naive deletion — it is **relocation**: move each invariant to where it stays discoverable and enforceable (JSDoc `@remarks` for function-local rationale, `docs/ARCHITECTURE.md` for cross-module invariants), then strip the body comment. Nothing WHY-shaped is deleted without a home.
 
 ## Where migrated knowledge goes
 
@@ -17,7 +17,7 @@ The code in this repo is comment-heavy with mostly genuine why/invariant rationa
 | Cross-module invariant / protocol / trap (single-writer store, `DISPATCH_STATUS`/`⏺` marker protocol, tmux `-l` literal-send trap, PANEL-03 no-remount rule, loopback/DNS-rebinding threat model) | `docs/ARCHITECTURE.md` with a stable anchor, referenced from JSDoc via a short `@see docs/ARCHITECTURE.md#anchor` pointer |
 | A subtle in-body ordering the code cannot express                                                                                                                                                 | The rare in-body exception — see rule 9                                                                                   |
 
-## The nine rules
+## The ten rules
 
 1. **Comments explain WHY, never WHAT/HOW.** If a comment restates what the code does, delete it and let the code speak.
    _Enforcement: review; rules 2–5 make most violations structurally impossible._
@@ -34,7 +34,7 @@ The code in this repo is comment-heavy with mostly genuine why/invariant rationa
 5. **No file-header banner comments.** A file's purpose is expressed by its path plus the JSDoc on its leading exported declaration, not a top-of-file essay. Existing header essays migrate to `docs/ARCHITECTURE.md` (module role) or the first exported symbol's JSDoc.
    _Enforcement: custom `comments-jsdoc-only` rule — flag `Line`/`Block` comments before the first import or declaration._
 
-6. **JSDoc minimal shape — required only on NON-OBVIOUS functions; skip it when the function is self-documenting.** A JSDoc block is REQUIRED only when a function has a non-obvious contract: side-effects, throwing behavior, an invariant a caller must honor, a non-trivial param/return, or membership in a module's public surface (a route handler, an exported store method, an orchestrator step). A one-line pure util whose name and signature say everything (e.g. `function hostnameIsLocal(hostname: string): boolean`) MAY omit JSDoc. **Do not write JSDoc that only restates the signature** — an empty block or `@param {string} id The id` is a rule-1 violation. Minimal shape when present:
+6. **JSDoc minimal shape — required only on NON-OBVIOUS functions; skip it when the function is self-documenting.** A JSDoc block is allowed only when a function has a non-obvious contract: side-effects, throwing behavior, an invariant a caller must honor, a non-trivial param/return, A function whose name and signature say everything (e.g. `function hostnameIsLocal(hostname: string): boolean`) carries no JSDoc. Membership in a public surface is not a reason by itself. **Do not write JSDoc that only restates the signature** — an empty block or `@param {string} id The id` is a rule-1 violation. Minimal shape when present:
 
    ```
    /**
@@ -46,7 +46,7 @@ The code in this repo is comment-heavy with mostly genuine why/invariant rationa
     */
    ```
 
-   _Enforcement: `eslint-plugin-jsdoc` — `jsdoc/require-jsdoc` with `publicOnly` so only exported declarations are required to carry JSDoc; `jsdoc/require-description`; `jsdoc/check-param-names`; `jsdoc/no-blank-block-descriptions`; `jsdoc/no-bad-blocks`; `jsdoc/require-param` and `jsdoc/require-returns` off to avoid forcing redundant tags. Lint cannot decide "non-obvious" — that judgment stays with review._
+   _Enforcement: `eslint-plugin-jsdoc` — `jsdoc/require-description`; `jsdoc/check-param-names`; `jsdoc/no-blank-block-descriptions`; `jsdoc/no-bad-blocks`; `jsdoc/require-param` and `jsdoc/require-returns` off to avoid forcing redundant tags. Lint cannot decide "non-obvious" — that judgment stays with review._
 
 7. **TODOs do not live in code.** No `// TODO`, `// FIXME`, `// XXX`, or `// HACK` in committed source. Actionable work becomes a Linear ticket or a line in the "Known residuals" section of `docs/ARCHITECTURE.md`.
    _Enforcement: oxlint `no-warning-comments` on `todo|fixme|xxx|hack` with `location: "anywhere"` at `error`, so markers inside JSDoc blocks are caught too._
@@ -63,20 +63,24 @@ The code in this repo is comment-heavy with mostly genuine why/invariant rationa
    General "why I wrote it this way" does NOT qualify — that goes to `@remarks`. This exception is deliberately narrow: it exists so the standard never forces you to delete a landmine warning. Expect fewer than ~5 in the whole repo.
    _Enforcement: allowlist in the custom rule and the `no-inline-comments` `ignorePattern` — a single-line comment passes when it carries a URL, a `#123` issue number, or a ticket key — plus review. A sparing, justified `// eslint-disable-next-line <rule> -- <reason>` is permitted for these residues; the trailing justification is mandatory._
 
+10. **The comment ratchet and the classes.** Each comment has one class. A tool pragma is kept. A JSDoc on a function, method, hook, schema or validator that gives a reason that the code cannot show is kept, with one summary line and `@remarks` of 3 sentences at most. A reason that is longer goes to `docs/adr/<slug>.md`, and the code keeps one line: `See docs/adr/<slug>.md.`. A comment that guards a real workaround keeps one line that names the cause. Every other comment is deleted: a tautology, a stale note, a ticket id, a phase name, a hack or a TODO. A kept comment must be complete when read alone: it keeps the consequence, the rule for the next change, the security or data-loss fact and the subject. The skill `.claude/skills/delete-comment/SKILL.md` has the steps.
+    _Enforcement: `npm run comment-ratchet` (`scripts/check-comment-ratchet.mjs`) measures the density: comment lines for each 100 code lines of `src`, `scripts` and `tests`. A code line is a line with a token that is not a comment. The gate fails when the density, rounded to 2 places, is higher than the density in `scripts/comment-baseline.json`. A change that adds a reason together with the code that it explains does not raise the density. A pass with a lower density tells the person to run `node scripts/check-comment-ratchet.mjs --update`. The check run never writes the file, and the update command refuses a higher density. A comment in a form that is not allowed (a plain line comment, a JSDoc not attached to a declaration, any comment in a function body or in a `.tsx` component) is blocked by `local/comments-jsdoc-only` at `error`, so no second gate counts it._
+
 ## Enforcement summary
 
 Stock ESLint cannot express "only JSDoc, nothing else": comments are not AST nodes selectable by `no-restricted-syntax`. Rules 2, 3, and 5 therefore need a small custom flat-config rule (`Program:exit` + `sourceCode.getAllComments()`, ~20–30 lines). This is build configuration, not application code, so it lives alongside `eslint.config.ts` rather than in `src/`. Rules 4, 6, and 7 are covered by oxlint `no-inline-comments` and `no-warning-comments`, and by `eslint-plugin-jsdoc` in the ESLint rest pass; rule 8's mechanical part is `jsdoc/check-alignment`, its wording is review. The comment-form rules (2–5, 7) are enforced at `error` and gate the build; the `jsdoc/*` shape rules stay `warn` (reviewer judgment).
 
-| Rule                               | Mechanism                                                                                                                                             |
-| ---------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1: WHY not WHAT                    | Review (rules 2–5 make most violations impossible)                                                                                                    |
-| 2: JSDoc-only form                 | Custom `comments-jsdoc-only` rule (attachment-checked)                                                                                                |
-| 3: no body comments                | Custom `comments-jsdoc-only` rule                                                                                                                     |
-| 4: no inline comments              | oxlint `no-inline-comments` + custom rule (closes JSX gap)                                                                                            |
-| 5: no header banners               | Custom `comments-jsdoc-only` rule                                                                                                                     |
-| 6: minimal JSDoc, non-obvious only | `eslint-plugin-jsdoc` (`require-jsdoc` with `publicOnly`, `require-description`, `check-param-names`, `no-blank-block-descriptions`, `no-bad-blocks`) |
-| 7: no TODOs                        | oxlint `no-warning-comments` (warn on `todo`/`fixme`/`xxx`/`hack`, `location: "anywhere"`, including inside JSDoc)                                    |
-| 8: JSDoc style                     | `jsdoc/check-alignment` + review (sentence case, terminal period, tense)                                                                              |
-| 9: narrow exception                | Custom-rule / `no-inline-comments` `ignorePattern` (URL/issue token) + justified `eslint-disable-next-line` + review                                  |
+| Rule                               | Mechanism                                                                                                            |
+| ---------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| 1: WHY not WHAT                    | Review (rules 2–5 make most violations impossible)                                                                   |
+| 2: JSDoc-only form                 | Custom `comments-jsdoc-only` rule (attachment-checked)                                                               |
+| 3: no body comments                | Custom `comments-jsdoc-only` rule                                                                                    |
+| 4: no inline comments              | oxlint `no-inline-comments` + custom rule (closes JSX gap)                                                           |
+| 5: no header banners               | Custom `comments-jsdoc-only` rule                                                                                    |
+| 6: minimal JSDoc, non-obvious only | `eslint-plugin-jsdoc` (`require-description`, `check-param-names`, `no-blank-block-descriptions`, `no-bad-blocks`)   |
+| 7: no TODOs                        | oxlint `no-warning-comments` (warn on `todo`/`fixme`/`xxx`/`hack`, `location: "anywhere"`, including inside JSDoc)   |
+| 8: JSDoc style                     | `jsdoc/check-alignment` + review (sentence case, terminal period, tense)                                             |
+| 9: narrow exception                | Custom-rule / `no-inline-comments` `ignorePattern` (URL/issue token) + justified `eslint-disable-next-line` + review |
+| 10: ratchet and classes            | `scripts/check-comment-ratchet.mjs` against `scripts/comment-baseline.json`; skill `delete-comment`                  |
 
 This standard applies to `src/` code only. Markdown documents (including this one) are exempt.
