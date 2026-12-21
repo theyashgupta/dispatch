@@ -14,9 +14,12 @@ import {
 
 const app = express();
 app.use(remoteAuthRouter);
-app.all(["/", "/api", "/api/x", "/api/board"], (_req, res) => {
-  res.json({ ok: true });
-});
+app.all(
+  ["/", "/api", "/api/x", "/api/board", "/api/hook/claude"],
+  (_req, res) => {
+    res.json({ ok: true });
+  },
+);
 app.use(httpErrorHandler);
 const server = app.listen(0, "127.0.0.1");
 await once(server, "listening");
@@ -145,6 +148,15 @@ for (const path of ["/api", "/api/x", "/API/x"]) {
 test("the local gate refuses a cross-site frame", async () => {
   const headers = { ...crossSiteLoad, "Sec-Fetch-Dest": "iframe" };
   assert.equal(await requestStatus("/", headers), 403);
+});
+
+test("the local gate refuses a cross-site document request in no-cors mode", async () => {
+  const headers = { ...crossSiteLoad, "Sec-Fetch-Mode": "no-cors" };
+  assert.equal(await requestStatus("/", headers), 403);
+});
+
+test("the local gate accepts a hook POST without Sec-Fetch-Site", async () => {
+  assert.equal(await requestStatus("/api/hook/claude", {}, "POST"), 200);
 });
 
 test("the local gate refuses a same-site POST without Origin", async () => {
