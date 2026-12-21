@@ -1,5 +1,5 @@
 import { SessionChat } from "@/components/chat/SessionChat";
-import { ChatActivityGallery } from "@/components/chat/ChatActivityGallery";
+import type { ActivityItem } from "../shared/session-activity.js";
 import type { ChatEvent } from "../shared/transcript-events.js";
 import { ChatComposer } from "@/components/chat/ChatComposer";
 import { useCssVars } from "@/components/ui/hooks/use-css-vars";
@@ -1475,6 +1475,72 @@ function ComposerRow() {
 const rootEl = document.getElementById("gallery");
 if (!rootEl) {
   throw new Error("Missing #gallery element");
+}
+
+const thinkingEvents: ChatEvent[] = [
+  { id: "send", seq: 1, type: "user", text: "Check the file name." },
+  {
+    id: "tool",
+    seq: 2,
+    type: "tool",
+    name: "Read",
+    summary: "index.md",
+    detail: { kind: "read", path: "index.md" },
+  },
+  {
+    id: "reply",
+    seq: 3,
+    type: "assistant",
+    text: "The file name is index.md.",
+  },
+];
+
+const thinkingFrames: ActivityItem[][] = [
+  [],
+  [{ kind: "status", label: "Pondering", thinking: true }],
+  [{ kind: "tool", label: "Read", detail: "index.md" }],
+  [],
+];
+
+function ChatActivityGallery() {
+  const [step, setStep] = useState(-1);
+  const items = thinkingFrames[step];
+  useEffect(() => {
+    if (!items) return;
+    const timer = setTimeout(() => setStep(step + 1), 1500);
+    return () => clearTimeout(timer);
+  }, [step, items]);
+  return (
+    <main className="flex h-dvh flex-col bg-background text-foreground">
+      <Button
+        className="self-center"
+        disabled={!!items}
+        onClick={() => setStep(0)}
+      >
+        Play
+      </Button>
+      <SessionChat
+        live
+        working={!!items}
+        activity={
+          items?.length ? { items, at: new Date().toISOString() } : null
+        }
+        events={thinkingEvents.slice(0, step < 0 ? 0 : Math.max(1, step))}
+        load="success"
+        found={step >= 0}
+        hasOlder={false}
+        loadingOlder={false}
+        formatNote={null}
+        status={null}
+        composer={{ enabled: true }}
+        sendPending={false}
+        sendFeedback={null}
+        onLoadOlder={() => {}}
+        onRetry={() => {}}
+        onSend={() => Promise.resolve(false)}
+      />
+    </main>
+  );
 }
 
 createRoot(rootEl).render(
