@@ -1,25 +1,18 @@
-/*
- * Design tokens. Values and rationale are ratified in
- * docs/standards/design-contract.md, the single source of visual direction
- * for the current milestone; this file is its implementation.
- */
-
 :root {
-  /* Color — 60/30/10 dark theme, one accent + one semantic (destructive). */
-  --bg: #000000; /* Dominant (60%): app background, error screens */
-  --surface-column: #111111; /* Secondary (30%): column surface, slide-over */
-  --surface-card: #1a1a1a; /* Secondary (30%): elevated card surface */
-  --surface-card-hover: #1f1f1f; /* Card hover lift (no accent) */
-  --border: #262626; /* Borders / dividers */
-  --accent: #346bf1; /* interactive/selected-state signal only: active view toggle, active inbox badge, drag-target highlight, needs-attention card border, resize-handle hover, active search result row; the full job list is docs/standards/design-contract.md ## Color roles, Accent row */
-  --destructive: #fb414a; /* Sync-failure / disconnected / config error: fills, stripes, borders, icon glyphs, status dots (non-text only) */
-  --destructive-text: #ff6467; /* Destructive TEXT role only, split from --destructive (LUI-07): the T3 Code error foreground, 4.5:1 or more on every tier and on the Lost-chip tint */
-  --destructive-button-fill: #c10007; /* Danger Button fill only, split from --destructive (115 review WR-01): red-700, so the white label clears the 4.5:1 text floor at rest and on the hover darken; guarded by contrast-113's derived pair set */
-  --text: #f5f5f5; /* Primary text: titles, headings, description body */
-  --text-muted: #a1a1a1; /* Muted: identifiers, headers, counts, timestamps */
+  --bg: #000000;
+  --surface-column: #111111;
+  --surface-card: #1a1a1a;
+  --surface-card-hover: #1f1f1f;
+  --border: #262626;
+  --accent: #346bf1;
+  --destructive: #fb414a;
+  --destructive-text: #ff6467;
+  --destructive-button-fill: #c10007;
+  --text: #f5f5f5;
+  --text-muted: #a1a1a1;
   color-scheme: dark;
-  --surface-inset: #0a0a0a; /* Recessed tier for inputs and pills, below the column tier */
-  --border-strong: #333333; /* Stronger hairline for a control edge */
+  --surface-inset: #0a0a0a;
+  --border-strong: #333333;
   --accent-soft: color-mix(
     in srgb,
     var(--accent) 16%,
@@ -34,72 +27,65 @@
   --glow-current:
     0 0 0 4px var(--accent-soft),
     0 0 16px color-mix(in srgb, var(--accent) 45%, transparent);
-  --on-accent: #ffffff; /* Label on the accent fill */
-  --on-danger: #ffffff; /* Label on the danger fill */
-  --scrim: rgba(0, 0, 0, 0.4); /* Modal and panel scrim */
-  --edge-highlight: rgba(255, 255, 255, 0.02); /* Column top edge */
-  --qr-surface: #ffffff; /* QR code surface, white in both themes so the code scans */
-  --press-shade: black; /* The shade the IconButton press mix takes over a caller background */
+  --on-accent: #ffffff;
+  --on-danger: #ffffff;
+  --scrim: rgba(0, 0, 0, 0.4);
+  --edge-highlight: rgba(255, 255, 255, 0.02);
+  --qr-surface: #ffffff;
+  --press-shade: black;
 
-  /* Spacing — 8-point scale. */
-  --space-xs: 4px; /* icon-to-text gaps, inline badge padding */
-  --space-sm: 8px; /* inter-card gap, column inner gap, card padding */
-  --space-md: 12px; /* toast and archive row gap and padding */
-  --space-lg: 16px; /* column inner padding, board gutter */
-  --space-xl: 24px; /* slide-over/error screen block spacing */
-  --space-2xl: 32px; /* error screen outer padding */
-  --space-3xl: 48px; /* empty-state vertical centering offset */
-  --panel-section-gap: 16px; /* LUI-05: the detail panel's single reading-surface section rhythm, docs/standards/design-contract.md ## Spacing rhythm; replaces ReferenceBlocks/PrList/CardTimeline's own ad hoc per-block margins */
+  --space-xs: 4px;
+  --space-sm: 8px;
+  --space-md: 12px;
+  --space-lg: 16px;
+  --space-xl: 24px;
+  --space-2xl: 32px;
+  --space-3xl: 48px;
+  --panel-section-gap: 16px;
 
-  /* Density scale (v3.4), board card/gap dimensions - see
-     docs/standards/design-contract.md ### Density scale (v3.4). */
   --card-padding: 6px 8px;
-  --card-padding-compact: 6px; /* the done column's flat compact variant */
+  --card-padding-compact: 6px;
   --inter-card-gap: 6px;
 
-  /* Typography — 5 chrome sizes + 1 markdown heading cap, 3 weights. */
-  --font-body: 14px; /* card title, description body; T3 Code text-sm, its message and tool row size */
-  --font-label: 14px; /* identifier, column header, count, sidebar, badges; T3 Code text-sm */
-  --font-micro: 12px; /* card timestamps, column count chips, mono one-step-down; T3 Code text-xs */
-  --font-heading: 18px; /* panel title, modal heading; T3 Code text-lg */
-  --font-md-h1: 20px; /* markdown h1, T3 Code chat-markdown h1 1.25rem */
-  --font-md-h2: 18px; /* markdown h2, T3 Code 1.125rem */
-  --font-md-h3: 16px; /* markdown h3, T3 Code 1rem */
-  --font-code: 13px; /* code blocks and tool output, T3 Code default code size */
-  --font-display: 22px; /* wordmark, startup-error title */
+  --font-body: 14px;
+  --font-label: 14px;
+  --font-micro: 12px;
+  --font-heading: 18px;
+  --font-md-h1: 20px;
+  --font-md-h2: 18px;
+  --font-md-h3: 16px;
+  --font-code: 13px;
+  --font-display: 22px;
   --font-page-title: 26px;
   --font-rail-headline: 18px;
-  --font-mono-size: var(--font-micro); /* machine values: IDs, costs, times */
+  --font-mono-size: var(--font-micro);
 
   --weight-regular: 400;
-  --weight-medium: 500; /* column headers, panel section labels, sidebar sync status text */
+  --weight-medium: 500;
   --weight-semibold: 600;
 
-  --line-body: 1.4286; /* T3 Code text-sm, 20px on 14px */
-  --line-label: 1.4286; /* T3 Code text-sm, 20px on 14px */
-  --line-micro: 1.3333; /* T3 Code text-xs, 16px on 12px */
-  --line-relaxed: 1.625; /* T3 Code leading-relaxed, chat markdown and tool rows */
+  --line-body: 1.4286;
+  --line-label: 1.4286;
+  --line-micro: 1.3333;
+  --line-relaxed: 1.625;
   --line-heading: 1.3;
   --line-display: 1.2;
 
-  --tracking-label: 0.04em; /* uppercase and small labels */
-  --tracking-display: 0.18em; /* wordmark */
+  --tracking-label: 0.04em;
+  --tracking-display: 0.18em;
 
-  /* Font stacks. */
   --font-ui: Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-mono: ui-monospace, "SF Mono", Menlo, monospace;
 
-  /* Chrome dimensions. */
   --column-header-height: 28px;
-  --nav-width: 240px; /* sidebar, expanded */
-  --nav-width-collapsed: 56px; /* sidebar, icons only; forced at or below 1023px */
-  --page-header-height: 52px; /* per-page header row; swapped per breakpoint below */
-  /* A dialog with a scrolling body keeps 1rem of viewport above and below. */
+  --nav-width: 240px;
+  --nav-width-collapsed: 56px;
+  --page-header-height: 52px;
   --dialog-max-height: calc(100dvh - 2rem);
-  --radius-sm: 4px; /* chips and badges, up to ~19-27px tall */
+  --radius-sm: 4px;
   --radius: 8px;
-  --radius-lg: 12px; /* modal dialog, ~200px tall and above */
-  --radius-pill: 999px; /* pill shape (the drag count badge); a chip keeps --radius-sm */
+  --radius-lg: 12px;
+  --radius-pill: 999px;
   --shadow-float: 0 6px 16px rgba(0, 0, 0, 0.45); /* the only float shadow value; the ring tokens below compose it; see docs/ARCHITECTURE.md#design-system-invariants for the consumer list */
   --shadow-ring-attention: 0 0 0 1px var(--accent);
   --shadow-ring-multi: 0 0 0 1px var(--text);
@@ -108,13 +94,11 @@
   --shadow-ring-multi-float: var(--shadow-ring-multi), var(--shadow-float);
   --shadow-column-edge: inset 0 1px 0 var(--edge-highlight);
 
-  /* Priority signal palette (card stripe) */
   --prio-urgent: #fb2c36;
   --prio-high: #ff6900;
   --prio-medium: #f0b100;
   --prio-low: #71717b;
 
-  /* Column-identity signal palette (header underline + count chip) */
   --col-todo: #a1a1a1;
   --col-in-progress: #346bf1;
   --col-needs-input: #fe9a00;
@@ -123,11 +107,9 @@
   --col-parked: #a6a09b;
   --col-done: #71717b;
 
-  /* Status signal palette (sidebar sync status dot) */
   --status-ok: #00d492;
   --status-stale: #ffb900;
   --status-down: #fb2c36;
-  /* Session status palette */
   --status-running: #346bf1;
   --status-idle: #a1a1a1;
   --status-waiting: #fe9a00;
@@ -137,29 +119,19 @@
   --warn-soft: color-mix(in srgb, var(--status-stale) 16%, transparent);
   --danger-soft: color-mix(in srgb, var(--status-down) 16%, transparent);
 
-  /* Source signal palette (SourceBadge text and tint), consumed only through
-     SOURCE_ACCENT in src/web/components/badges/source-accent.ts (NEW-24); see
-     docs/standards/design-contract.md ## Source colors for the contrast record. */
   --src-github: #69b1ff;
   --src-linear: #9d6afb;
   --src-meeting: #d568ea;
   --src-calendar: #ffa359;
   --src-agent: #64d1db;
 
-  /* Editor brand mark (the VS Code button in the detail panel header), the
-     same value in both themes. */
   --editor-vscode: #007acc;
 
-  /* Connection marks of the sidebar and the bottom bar, from the official asset files
-     (LOCAL-281): Linear logo-light.svg, GitHub_Invertocat_White.svg, and the granola.ai
-     favicon (green tile, near black spiral, the same in both themes). */
   --mark-linear: #ffffff;
   --mark-github: #ffffff;
   --mark-granola-tile: #b2c248;
   --mark-granola-ink: #1e1e1e;
 
-  /* Claude provider mark in the model picker. The light value is darker for 3:1 on the light
-     surfaces. */
   --icon-claude: #d97757;
 
   /* File, tool and source icon hues, from the @pierre/trees icon palette (Apache-2.0, see
@@ -178,7 +150,6 @@
   --icon-vermilion: #d5512f;
   --icon-yellow: #ffd452;
 
-  /* Syntax highlight palette for the markdown viewer (rehype-highlight hljs-* classes), built from the signal-palette hues. */
   --hl-keyword: #d568ea;
   --hl-string: #5ecc71;
   --hl-number: #ffd452;
@@ -186,10 +157,6 @@
   --hl-title: #69b1ff;
   --hl-attr: #ffa359;
 
-  /* Motion (v3.4), CSS-only transition/animation durations and easings, so the
-     prefers-reduced-motion kill-switch above reaches every motion this phase
-     ships - see docs/standards/design-contract.md ## Motion. Duration scale and
-     the one named curve; loop lengths stay literal. */
   --motion-instant: 80ms;
   --motion-message: 180ms;
   --motion-rise: 6px;
@@ -220,10 +187,7 @@
     border-left-color var(--motion-instant) var(--easing-enter),
     border-right-color var(--motion-instant) var(--easing-enter);
 
-  /* State palette (v3.4), hover/pressed colors as color-mix() formulas over
-     base surface tokens, never a resolved hex, so the single-source
-     relationship survives a palette change - see
-     docs/standards/design-contract.md ## State palette. */
+  /** State palette. See docs/adr/theme-contrast.md. */
   --hover-button-primary: color-mix(in srgb, black 12%, var(--accent));
   /* prettier-ignore */
   --hover-button-danger: color-mix(in srgb, black 12%, var(--destructive-button-fill));
@@ -235,17 +199,14 @@
   /* prettier-ignore */
   --pressed-button-danger: color-mix(in srgb, black 24%, var(--destructive-button-fill));
 
-  /* Dimensions */
   --stripe-width: 3px;
-  --panel-width: 480px; /* desktop default; swapped per breakpoint below */
+  --panel-width: 480px;
   --centre-pane-width: 420px;
-  --board-gutter-lg: 24px; /* wider board gutter at >=1600px (large displays) */
-  --orca-nav-width: 280px; /* settings sidebar fixed width and the docked panel offset; not resizable */
+  --board-gutter-lg: 24px;
+  --orca-nav-width: 280px;
 
-  /* Chat geometry from T3 Code (apps/web/src/components/chat), for the chat
-     column, its rows and its composer. */
-  --chat-content-width: 46rem; /* --chat-content-max-width */
-  --chat-content-width-wide: 72rem; /* the comfortable width */
+  --chat-content-width: 46rem;
+  --chat-content-width-wide: 72rem;
   --chat-status-context: 14ch;
   --chat-status-weekly: 9ch;
   --chat-status-amount: 7ch;
@@ -255,28 +216,23 @@
   --chat-status-name-min: 6ch;
   --chat-status-name-max: 22ch;
   --chat-status-sheet: 85dvh;
-  --chat-message-gap: 16px; /* pb-4 after a message */
-  --chat-row-gap: 8px; /* pb-2 after an assistant row without meta, an event or a fold */
-  --chat-grouped-gap: 4px; /* pb-1 inside a message group */
-  --chat-bubble-padding: 12px; /* user bubble p-3 */
-  --chat-bubble-max-width: 80%; /* user bubble max-w-[80%] */
-  --radius-surface: 16px; /* rounded-2xl: user bubble and composer */
-  --composer-padding-x: 16px; /* px-4 */
-  --composer-padding-top: 14px; /* pt-3.5 */
-  --composer-padding-bottom: 8px; /* pb-2 */
-  --composer-send-size: 36px; /* size-9 round send button */
-  --tool-row-min-height: 24px; /* WorkLog min-h-6 */
-  --tool-icon-slot: 24px; /* WorkLog w-6 icon slot */
-  --tool-detail-indent: 28px; /* WorkLog details ms-7 */
-  --tool-detail-max-height: 384px; /* WorkLog details max-h-96 */
+  --chat-message-gap: 16px;
+  --chat-row-gap: 8px;
+  --chat-grouped-gap: 4px;
+  --chat-bubble-padding: 12px;
+  --chat-bubble-max-width: 80%;
+  --radius-surface: 16px;
+  --composer-padding-x: 16px;
+  --composer-padding-top: 14px;
+  --composer-padding-bottom: 8px;
+  --composer-send-size: 36px;
+  --tool-row-min-height: 24px;
+  --tool-icon-slot: 24px;
+  --tool-detail-indent: 28px;
+  --tool-detail-max-height: 384px;
 }
 
-/* Light theme. The html element carries data-theme with the resolved value;
-   this block holds the light values of these tokens. A signal token keeps its
-   hex in the root block and is redefined here as a mix of the same hex with
-   black, with a share per token, so the status colour gate (NEW-24) still
-   reads one hex per name. Measured values: docs/standards/design-contract.md
-   ## Contrast floor. */
+/** Light theme. See docs/adr/theme-contrast.md. */
 :root[data-theme="light"] {
   color-scheme: light;
   --bg: #efebe3;
@@ -327,7 +283,6 @@
   --icon-vermilion: #d5512f;
   --icon-yellow: #9b7b0c;
 
-  /* Syntax highlight colours, each 4.5:1 or more on every light surface tier. */
   --hl-keyword: #9749a6;
   --hl-string: #367642;
   --hl-number: #7c6828;
@@ -339,8 +294,7 @@
   --shadow-float: 0 6px 16px rgba(15, 17, 21, 0.16);
 }
 
-/* Panel-width breakpoint swaps — DetailPanel reads --panel-width; PANEL-03
-   holds because only the token value changes, never the JSX tree. */
+/* Only the token value changes, never the JSX tree. */
 @media (min-width: 1600px) {
   :root {
     --panel-width: 560px;
@@ -354,9 +308,7 @@
 @media (max-width: 767px) {
   :root {
     --panel-width: 100vw;
-    /* 56px costs a card row below 768px but zero rows at the three wider
-       breakpoints, so the page header only shrinks back to 44px here (the rule the
-       sync strip established before it retired). */
+    /* 56px costs a card row below 768px but zero rows at the three wider breakpoints. */
     --page-header-height: 44px;
   }
 }
@@ -369,35 +321,21 @@ html,
 body {
   margin: 0;
   height: 100%;
-  /* The page root itself never scrolls (the board owns its own overflow), so opt it
-     out of the global stable gutter below to avoid a dead reserved strip at the window edge. */
   scrollbar-gutter: auto;
 }
 
-/* Thin, translucent, theme-consistent scrollbars app-wide (columns, panels,
-   modals, drawers all use overflowY:auto). scrollbar-width/scrollbar-color are
-   cosmetic-only and safe to apply universally. scrollbar-gutter:stable is NOT
-   applied here — it reserves space on any overflow:auto/scroll/hidden element,
-   not just actively-scrolling ones, which dead-reserved a gutter on plain
-   overflow:hidden clipping containers app-wide. It is scoped instead to the
-   .scroll-stable-y utility below, applied only to genuine vertical scrollers. */
 * {
   scrollbar-width: thin;
   scrollbar-color: color-mix(in srgb, var(--text-muted) 40%, transparent)
     transparent;
 }
 
-/* Opt-in for genuine vertical (overflowY:auto) scroll containers only, so the
-   scrollbar never paints over card/content chrome without reserving a dead
-   gutter on non-scrolling overflow:hidden clipping containers. */
+/** Opt-in for genuine vertical (overflowY:auto) scroll containers only. See docs/adr/scroll-gutters.md. */
 .scroll-stable-y {
   scrollbar-gutter: stable;
 }
 
-/* Scoping a custom property to a subtree cannot be expressed as an inline
-   style object, so the detail-panel and modal body scroll regions opt into
-   the looser reading rhythm through this class instead. --line-body only
-   applies to this class's own descendants, so scan surfaces keep the root value. */
+/* Scoping a custom property to a subtree cannot be expressed as an inline style object. */
 .reading-surface {
   padding: var(--space-xl) var(--space-lg);
   --line-body: var(--line-relaxed);
@@ -421,8 +359,6 @@ body {
   background: color-mix(in srgb, var(--text-muted) 50%, transparent);
 }
 
-/* Without a rule a placeholder keeps the browser grey, which is below the text
-   floor on the column tier in light and on every tier in dark. */
 ::placeholder {
   color: var(--text-muted);
   opacity: 1;
@@ -438,15 +374,11 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
-/* Full-viewport, no page scroll — the board owns the remaining height. */
 #root {
   height: 100vh;
   overflow: hidden;
 }
 
-/* A theme switch is instant. The theme hook sets this attribute for two frames
-   while the theme attribute changes, so no element with a hover transition
-   lags behind its neighbours. */
 :root[data-theme-switching],
 :root[data-theme-switching] *,
 :root[data-theme-switching] *::before,
@@ -561,10 +493,7 @@ body {
   }
 }
 
-/* count-pulse (v3.4), the column count chip's motion-count-change mechanism.
-   Animates transform only, never background-color: a color flash on a chip
-   this small reads ambiguously as a state change - see
-   docs/standards/design-contract.md ## Motion, motion-count-change row. */
+/* A color flash on a chip this small reads ambiguously as a state change. */
 @keyframes count-pulse {
   0%,
   100% {
@@ -575,10 +504,7 @@ body {
   }
 }
 
-/* Markdown description body margin-collapse rule — the first and last
-   rendered blocks must not leak their outer margins into the panel's own
-   block spacing. Inline styles cannot express child-position selectors, so
-   this one structural rule lives here beside the tokens it complements. */
+/* The first and last rendered blocks must not leak their outer margins into the panel's own block spacing. */
 .md-body > :first-child {
   margin-top: 0;
 }

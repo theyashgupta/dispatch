@@ -61,7 +61,6 @@ export function prCiDotColor(ci: PrInfo["ci"]): string {
   return "var(--status-ok)";
 }
 
-/** Return the Tailwind background class for the CI dot, matching the colour `prCiDotColor` returns. */
 export function prCiDotClass(ci: PrInfo["ci"]): string {
   if (ci === "fail") return "bg-destructive";
   if (ci === "pending") return "bg-(--status-stale)";

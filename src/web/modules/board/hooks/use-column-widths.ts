@@ -44,7 +44,6 @@ function getSnapshot(): ColumnWidthsMap {
   return widths;
 }
 
-/** Replace the saved width map, persist it and notify every subscriber. */
 function commit(next: ColumnWidthsMap): void {
   widths = next;
   try {
@@ -53,26 +52,16 @@ function commit(next: ColumnWidthsMap): void {
   for (const cb of listeners) cb();
 }
 
-/** Save a column width and notify every subscriber. */
 function setColumnWidth(column: ColumnId, px: number): void {
   commit({ ...widths, [column]: px });
 }
 
-/** Forget a column width so the column returns to flexible sizing. */
 function clearColumnWidth(column: ColumnId): void {
   const next = { ...widths };
   delete next[column];
   commit(next);
 }
 
-/**
- * Own the resize state of one board column: its measured width, the saved width and the drag.
- *
- * @remarks
- * The width reaches the column through the `--column-width` custom property written on the node,
- * so no inline style prop is needed. A drag that moved at most the click threshold restores the
- * width the column had before it.
- */
 export function useColumnResize(column: ColumnId, disabled: boolean) {
   const persistedWidth = useSyncExternalStore(
     subscribe,

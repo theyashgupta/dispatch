@@ -24,13 +24,7 @@ interface PushRowInput {
   hasSubscription: boolean | null;
 }
 
-/**
- * Pick the state of the push row from the device, the permission and the pending action.
- *
- * @remarks
- * The order is the contract: an iOS browser outside the Home Screen app cannot push at all, so it
- * outranks every other state, and a pending action outranks the permission it is about to change.
- */
+/** An iOS browser outside the Home Screen app cannot push at all, so it outranks every other state, and a pending action outranks the permission it is about to change. */
 export function pushRowState(input: PushRowInput): PushRowState {
   if (input.ios && !input.standalone) return "ios-needs-install";
   if (!input.supported) return "unsupported";
@@ -42,13 +36,7 @@ export function pushRowState(input: PushRowInput): PushRowState {
   return "default";
 }
 
-/**
- * Pick the error to show after an enable attempt.
- *
- * @remarks
- * A blocked permission already has its own row, so it clears the error instead of adding a second
- * message for the same cause.
- */
+/** A blocked permission already has its own row, so it clears the error instead of adding a second message for the same cause. */
 export function pushEnableError(
   result:
     | { ok: true }

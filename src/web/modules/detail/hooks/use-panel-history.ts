@@ -6,18 +6,12 @@ import {
   panelHistoryPushed,
 } from "@/modules/detail/domain/panel-history";
 
-/**
- * The router index of the current history entry.
- *
- * @remarks A router push raises it and a router replace keeps it, so it tells a navigation from a
- * changed search on the panel entry.
- */
+/** The router index of the current history entry. See docs/adr/panel-history.md. */
 function routerIndex(): number | undefined {
   const state = window.history.state as { __TSR_index?: number } | null;
   return state?.__TSR_index;
 }
 
-/** True when a router push has put a newer entry above the panel entry. */
 function navigatedPast(pushedIndex: number | undefined): boolean {
   const index = routerIndex();
   return (
@@ -25,14 +19,7 @@ function navigatedPast(pushedIndex: number | undefined): boolean {
   );
 }
 
-/**
- * Give the takeover panel a `dspPanel` history entry so the back button closes it, and return the
- * close request every other close path uses.
- *
- * @remarks
- * A `dspPanel` entry left by a reload is replaced on mount, so a stale entry never needs a second
- * back. Every back the panel calls itself is counted, so its popstate echo never closes a card.
- */
+/** Give the takeover panel a `dspPanel` history entry so the back button closes it. See docs/adr/panel-history.md. */
 export function usePanelHistory(
   active: boolean,
   onClose: () => void,

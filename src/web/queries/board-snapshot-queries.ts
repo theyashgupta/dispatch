@@ -37,8 +37,7 @@ export const tunnelKeys = {
 /**
  * Build the query options for the snapshot of a board at a done limit.
  *
- * @remarks
- * A stream frame written during the fetch wins, so an older GET never rolls the board back.
+ * @remarks A stream frame written during the fetch wins, so an older GET never rolls the board back.
  */
 export function boardSnapshotQueryOptions(board: BoardKey, doneLimit: number) {
   return queryOptions({
@@ -55,10 +54,10 @@ export function boardSnapshotQueryOptions(board: BoardKey, doneLimit: number) {
 }
 
 /**
- * Read the snapshot of a board at a done limit, keeping the previous snapshot while a new limit loads.
+ * Read the snapshot of a board at a done limit.
  *
- * @remarks The previous snapshot is kept only when it is of the same board, so a board change never
- * shows the cards of the board the user left.
+ * @remarks The previous snapshot is kept only when it is of the same board, so a board change never shows
+ * the cards of the board the user left.
  */
 export function useBoardSnapshotQuery(board: BoardKey, doneLimit: number) {
   return useQuery({
@@ -69,12 +68,11 @@ export function useBoardSnapshotQuery(board: BoardKey, doneLimit: number) {
 }
 
 /**
- * Read the board snapshot for a reader that mounts with a page, keeping a board on screen while a new limit loads.
+ * Read the board snapshot for a reader that mounts with a page.
  *
- * @remarks
- * The shell holds the always-mounted observer, so a page reader never refetches on mount and adds
- * no request when it opens. A reader that mounts during a done-limit fetch has no previous data, so
- * it starts from the newest cached board, as the legacy app-wide last board did.
+ * @remarks The shell holds the always-mounted observer, so a page reader never refetches on mount and adds no request
+ * when it opens. A reader that mounts during a done-limit fetch has no previous data, so it starts from the newest
+ * cached board.
  */
 export function useBoardSnapshot(
   board: BoardKey,
@@ -91,7 +89,7 @@ export function useBoardSnapshot(
   return data ?? null;
 }
 
-/** True when a snapshot belongs to a board; a snapshot with no board key is the default board. */
+/** A snapshot with no board key is the default board. */
 export function sameBoard(
   snapshot: BoardSnapshot | undefined,
   board: BoardKey,
@@ -101,7 +99,6 @@ export function sameBoard(
   );
 }
 
-/** Return the most recently updated snapshot of a board in the cache, at any done limit. */
 export function newestBoardSnapshot(
   queryClient: QueryClient,
   board: BoardKey,
@@ -121,8 +118,8 @@ export function newestBoardSnapshot(
 /**
  * Decide whether the root route should start the first board fetch.
  *
- * @remarks
- * Any cached data, in-flight fetch or error means the board already has an owner, so a prefetch would duplicate the GET or hide the error.
+ * @remarks Any cached data, in-flight fetch or error means the board already has an owner, so a prefetch would
+ * duplicate the GET or hide the error.
  */
 export function shouldPrefetchBoard(
   queries: ReadonlyArray<{
@@ -138,10 +135,9 @@ export function shouldPrefetchBoard(
 }
 
 /**
- * Pick the board to render, keeping the previous snapshot of the same board while the current one is missing.
+ * Pick the board to render.
  *
- * @remarks
- * A done-limit change briefly has no data, and showing the last board avoids a blank flash. A
+ * @remarks A done-limit change briefly has no data, and showing the last board avoids a blank flash. A
  * board change drops the previous snapshot, because it shows the cards of another board.
  */
 export function latestBoard(
@@ -168,7 +164,8 @@ export function applyBoardSnapshot(
 /**
  * Merge an activity event into the cached feed of a board.
  *
- * @remarks A frame never creates the cache on its own, so a reader that mounts later fetches the full feed. During an in-flight fetch the frame is kept and merged into the fetch result.
+ * @remarks A frame never creates the cache on its own, so a reader that mounts later fetches the full feed. During an
+ * in-flight fetch the frame is kept and merged into the fetch result.
  */
 export function applyActivityEvent(
   queryClient: QueryClient,
@@ -187,11 +184,10 @@ export function applyActivityEvent(
 }
 
 /**
- * Refresh the caches a cross-board event changes and report whether the event was one.
+ * Refresh the caches a cross-board event changes.
  *
- * @remarks The server sends these events past the board filter, so the stream of any board reacts:
- * a moved card leaves its source board and joins its target board, and a deleted board leaves the list.
- * An account move marks the chats and the reviews stale, so a tab that did not make the move shows it at once.
+ * @remarks The server sends these events past the board filter, so the stream of any board reacts. An account move
+ * marks the chats and the reviews stale, so a tab that did not make the move shows it at once.
  */
 function applyBoardChangeEvent(
   queryClient: QueryClient,
@@ -264,12 +260,6 @@ const SSE_IDLE_MS = 7_000;
 const POLL_MS = 4_000;
 const POLL_MAX_MS = 30_000;
 
-/**
- * Own the single `/api/stream` connection for a board and a done limit and write every frame into the query cache.
- *
- * @remarks
- * It opens one source at a time and the returned dispose closes it and clears the timers it holds, so a remount leaks nothing (T-01-04c).
- */
 export function connectBoardStream(
   options: ConnectBoardStreamOptions,
 ): () => void {
@@ -452,10 +442,10 @@ export function connectBoardStream(
 }
 
 /**
- * Keep the query cache in step with the live stream of a board and report the connection state.
+ * Keep the query cache in step with the live stream of a board.
  *
- * @remarks
- * Callbacks are read from refs refreshed every render, so only the board, `doneLimit` or the client reopens the connection.
+ * @remarks Callbacks are read from refs refreshed every render, so only the board, `doneLimit` or the client reopens
+ * the connection.
  */
 export function useBoardLiveUpdates(
   board: BoardKey,

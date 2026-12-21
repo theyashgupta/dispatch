@@ -6,10 +6,9 @@ import type {
 import { http, httpError } from "@/lib/http";
 
 /**
- * Fetch every archived group, newest first: GET /api/archive.
+ * Fetch every archived group.
  *
- * @remarks
- * Throws on any non-2xx.
+ * @remarks Newest first.
  */
 export async function listArchive(
   board: BoardKey,
@@ -24,11 +23,9 @@ export async function listArchive(
 }
 
 /**
- * Hard-delete an archived group's worktrees: DELETE /api/archive/:id.
+ * Hard-delete an archived group's worktrees.
  *
- * @remarks
- * `force` overrides the dirty-worktree preflight that otherwise answers a 409 with the reason the
- * server recorded on the row.
+ * @remarks `force` overrides the dirty-worktree preflight that otherwise answers a 409 with the reason the server recorded on the row.
  */
 export async function deleteArchived(
   id: string,

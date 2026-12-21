@@ -5,7 +5,6 @@ import {
 import { useRestartSession } from "@/modules/detail/queries/detail-queries";
 import type { Card } from "../../../../shared/types.js";
 
-/** Offer a restart only for a live process missing a chat feature. */
 export function useSessionRestart(card: Card, live: boolean) {
   const sessionId = card.activeSessionId;
   const restart = useRestartSession();

@@ -86,7 +86,6 @@ const CLOSED_PANEL = {
   pinnedHydrating: false,
 } satisfies Partial<AppState>;
 
-/** True while the open, fully loaded card is the pinned one and no visible load runs. */
 function pinLoaded(state: AppState): boolean {
   return (
     state.pinned?.kind === "hydrated" &&
@@ -96,7 +95,7 @@ function pinLoaded(state: AppState): boolean {
 }
 
 /**
- * Create the store for the UI state that several modules or the shell share.
+ * Create the store for the UI state.
  *
  * @remarks An open card that is not in the board snapshot is read again `PIN_REFRESH_MS` after an
  * update, so one read covers many quick updates and comes after the last one. Every action goes through one `set`, which changes nothing and notifies no listener

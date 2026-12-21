@@ -9,12 +9,7 @@ export const CALENDAR_MODE_LABELS: Record<CalendarMode, string> = {
   ical: "iCal URL",
 };
 
-/**
- * Keep the first calendar of each title.
- *
- * @remarks Selection is stored by title (U4-03), so two calendars with one title would be two
- * checkboxes that always toggle together.
- */
+/** Keep the first calendar of each title. See docs/adr/calendar-selection.md. */
 export function uniqueChoices(
   loaded: readonly CalendarChoice[],
 ): CalendarChoice[] {
@@ -26,13 +21,6 @@ export function uniqueChoices(
   });
 }
 
-/**
- * The picks after a Load.
- *
- * @remarks
- * A first load with nothing saved picks the calendars not ignored by default. Any other load keeps
- * the current picks that are still in the loaded list.
- */
 export function selectionAfterLoad(
   loaded: readonly CalendarChoice[],
   selected: ReadonlySet<string>,
@@ -48,13 +36,7 @@ export function selectionAfterLoad(
   return new Set([...selected].filter((title) => titles.has(title)));
 }
 
-/**
- * The settings patch for Connect or Save.
- *
- * @remarks Calendars are sent only once the list was loaded, so saving without loading keeps the
- * saved selection. With nothing saved, picks that equal the default are sent as [], which the reader
- * reads as every calendar not ignored (U4-02), so a Mac with more than 50 calendars still connects.
- */
+/** The settings patch for Connect or Save. See docs/adr/calendar-selection.md. */
 export function settingsDraft(
   mode: CalendarMode,
   choices: readonly CalendarChoice[] | null,

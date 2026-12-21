@@ -5,7 +5,11 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { SourceBadge } from "./SourceBadge.js";
 import { SourceIcon } from "./SourceIcon.js";
 
-/** Returns the text of static markup, so a nested tag cannot survive a single pass. */
+/**
+ * Returns the text of static markup.
+ *
+ * @remarks A nested tag cannot survive a single pass.
+ */
 function textOf(html: string): string {
   let text = "";
   let inTag = false;

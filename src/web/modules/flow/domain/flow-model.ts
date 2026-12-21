@@ -60,10 +60,9 @@ export const POLLER_TONE_COLOR: Record<PollerTone, string> = {
 const CARD_SCORE: Record<number, number> = { 1: 100, 2: 75, 3: 50, 4: 25 };
 
 /**
- * The rows the diagram counts: non-done items and Inbox cards, on one score scale.
+ * The rows the diagram counts.
  *
- * @remarks Card priority maps onto the item scale the same way the Inbox ranks them, so a card and
- * an item with the same urgency land in the same tray.
+ * @remarks Card priority maps onto the item scale the same way the Inbox ranks them, so a card and an item with the same urgency land in the same tray.
  */
 export function flowRows(
   items: readonly Item[],
@@ -87,7 +86,6 @@ export function flowRows(
   ];
 }
 
-/** The tray a score lands in: urgent from 90, today from 70, this week from 40, FYI below. */
 export function trayOf(score: number): TrayId {
   if (score >= 90) return "urgent";
   if (score >= 70) return "today";
@@ -95,7 +93,6 @@ export function trayOf(score: number): TrayId {
   return "fyi";
 }
 
-/** The fixed source list, each lit only when its id is enabled, with its row count. */
 export function sourceNodes(
   enabledSources: readonly string[],
   rows: readonly FlowRow[],
@@ -108,7 +105,6 @@ export function sourceNodes(
   }));
 }
 
-/** Count the rows in each tray. */
 export function trayCounts(rows: readonly FlowRow[]): Record<TrayId, number> {
   const counts: Record<TrayId, number> = {
     urgent: 0,
@@ -123,8 +119,7 @@ export function trayCounts(rows: readonly FlowRow[]): Record<TrayId, number> {
 /**
  * The rows that were not in the previous frame.
  *
- * @remarks A null previous set marks the first frame, which is a baseline: rows present at mount
- * never animate.
+ * @remarks A null previous set marks the first frame. Rows present at mount never animate.
  */
 export function diffArrivals(
   previousIds: ReadonlySet<string> | null,
@@ -134,11 +129,6 @@ export function diffArrivals(
   return rows.filter((r) => !previousIds.has(r.id));
 }
 
-/**
- * The poller dot tone: down while unreachable, stale past two poll intervals, ok otherwise.
- *
- * @remarks The stale rule matches SyncStatus, which keeps it inline with no export to share.
- */
 export function pollerTone(
   syncedAt: string | null,
   pollIntervalMs: number | undefined,
@@ -157,14 +147,12 @@ export function pollerTone(
   return "ok";
 }
 
-/** The poller's last sync line: "Last sync 3m ago", or "Never synced" before the first poll. */
 export function syncLine(syncedAt: string | null, now: number): string {
   if (syncedAt === null) return "Never synced";
   const age = formatAge(syncedAt, now);
   return age === "" ? "Never synced" : `Last sync ${age}`;
 }
 
-/** The path a row's token rides: its source node, the poller, triage, then its tray. */
 export function ridePath(row: FlowRow): string {
   const head = Object.hasOwn(SOURCE_RECTS, row.source)
     ? [SOURCE_RECTS[row.source]]
@@ -177,7 +165,6 @@ export function ridePath(row: FlowRow): string {
   ]);
 }
 
-/** The newest row by createdAt, or null when there are none. */
 export function latestRow(rows: readonly FlowRow[]): FlowRow | null {
   let latest: FlowRow | null = null;
   let latestAt = -Infinity;
@@ -209,11 +196,6 @@ export function admitAll<T extends { id: string }>(
   return next;
 }
 
-/**
- * Turn the settled source polls into the sources that started and the notice line to show.
- *
- * @remarks A failed poll names its source and the error message, or "server unreachable" when the failure carries none.
- */
 export function syncOutcome(
   ids: readonly string[],
   results: readonly PromiseSettledResult<unknown>[],

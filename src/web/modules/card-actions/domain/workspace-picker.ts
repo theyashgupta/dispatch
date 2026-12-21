@@ -24,7 +24,6 @@ export function resolveFolder(
     : (folders[0] ?? null);
 }
 
-/** Tell whether a repo is ticked: an untouched repo takes `defaultChecked`, which is on for a start. */
 export function isRepoChecked(
   toggles: Readonly<Record<string, boolean>>,
   path: string,
@@ -33,7 +32,11 @@ export function isRepoChecked(
   return toggles[path] ?? defaultChecked;
 }
 
-/** Return the ticked repos with their base branch, in discovery order. */
+/**
+ * Return the ticked repos with their base branch.
+ *
+ * @remarks In discovery order.
+ */
 export function chosenRepos(
   repos: readonly DiscoveredRepo[] | null,
   toggles: Readonly<Record<string, boolean>>,
@@ -46,7 +49,7 @@ export function chosenRepos(
 }
 
 /**
- * The path of the repository in the folder that is a clone of the reviewed repository, or null.
+ * The path of the repository in the folder that is a clone of the reviewed repository.
  *
  * @remarks `clones` comes from the server, which matches each repository by its origin. When the folder holds two clones, the kept one wins, else the first.
  */

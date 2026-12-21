@@ -3,8 +3,7 @@ import type { Card } from "../../../../shared/types.js";
 /**
  * Determines what a drag actually moves when the grabbed card sits inside a selection.
  *
- * @remarks
- * A `null` result tells every caller to take the untouched single-card path. A grabbed card
+ * @remarks A `null` result tells every caller to take the untouched single-card path. A grabbed card
  * outside the current selection drags alone and clears the selection first, so the drag always
  * matches what the user sees highlighted.
  */
@@ -16,7 +15,6 @@ export function dragSelectionIds(
   return [...selectedIds];
 }
 
-/** Whether a resting (not physically grabbed) card should dim as if it were being dragged too. */
 export function isForceDimmed(
   cardId: string,
   activeCardId: string | null,
@@ -30,7 +28,6 @@ export function isForceDimmed(
   );
 }
 
-/** Whether a card can join a multi-selection: an ungrouped, non-group To Do card. */
 export function isMultiSelectable(
   card: Pick<Card, "column" | "groupId" | "source">,
 ): boolean {
@@ -42,8 +39,7 @@ export function isMultiSelectable(
 /**
  * The selection kept after a board update, as the same set when nothing was removed.
  *
- * @remarks
- * A card with a move still in flight keeps its place, because its column is only the optimistic
+ * @remarks A card with a move still in flight keeps its place, because its column is only the optimistic
  * write until the server answers. Returning the same reference lets a state setter skip a
  * re-render when nothing was removed.
  */

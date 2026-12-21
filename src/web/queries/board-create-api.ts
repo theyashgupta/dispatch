@@ -28,7 +28,6 @@ function text(value: unknown): string | undefined {
   return typeof value === "string" ? value : undefined;
 }
 
-/** The copy for a server error text: the UI copy of a schema code, else the text as is. */
 export function boardErrorText(raw: string): string {
   return Object.hasOwn(BOARD_ERROR_COPY, raw) ? BOARD_ERROR_COPY[raw] : raw;
 }
@@ -36,8 +35,8 @@ export function boardErrorText(raw: string): string {
 /**
  * Read a board refusal from a failed response.
  *
- * @remarks The body `code`, `suggestion`, `field`, `path`, `detail` and a string array `folders` pass on,
- * so a form can place the copy on its field and a dialog can list the folders.
+ * @remarks The body `code`, `suggestion`, `field`, `path`, `detail` and a string array `folders` pass on, so a form
+ * can place the copy on its field and a dialog can list the folders.
  */
 export function parseBoardRefusal(failure: ApiFailure): BoardRefusal {
   const body = (failure.body ?? {}) as Record<string, unknown>;
@@ -64,7 +63,7 @@ export function parseBoardRefusal(failure: ApiFailure): BoardRefusal {
 }
 
 /**
- * Send a board request and resolve its data or a typed refusal.
+ * Send a board request.
  *
  * @remarks Any non-OK status and any network failure resolve as a refusal, so a caller handles one shape.
  */
@@ -85,7 +84,6 @@ export async function boardRequest<T>(
   }
 }
 
-/** Create a board: POST /api/boards. */
 export async function createBoard(
   input: CreateBoardInput,
 ): Promise<CreateBoardResult> {

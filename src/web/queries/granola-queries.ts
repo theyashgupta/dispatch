@@ -26,9 +26,8 @@ export function granolaQueryOptions() {
 /**
  * Build the mutation options that save Granola settings.
  *
- * @remarks
- * The mutation cancels any in-flight status read first, so a slow poll cannot bring back an older
- * status after the save answered. A failed save re-reads the status instead of keeping a guess.
+ * @remarks The mutation cancels any in-flight status read first, so a slow poll cannot bring back an
+ * older status after the save answered. A failed save re-reads the status instead of keeping a guess.
  */
 export function putGranolaMutationOptions(queryClient: QueryClient) {
   return {
@@ -58,9 +57,8 @@ export function useCheckGranolaMutation() {
 /**
  * Build the mutation options that start a Granola round now.
  *
- * @remarks
- * A refused run (running or off) needs no message of its own, so the mutation always re-reads the
- * status, which then shows the round running or the card Off.
+ * @remarks A refused run (running or off) needs no message of its own, so the mutation always re-reads the status,
+ * which then shows the round running or the card Off.
  */
 export function runGranolaMutationOptions(queryClient: QueryClient) {
   return {

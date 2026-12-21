@@ -34,12 +34,10 @@ const TIME_FORMAT = new Intl.DateTimeFormat("en-GB", {
   hourCycle: "h23",
 });
 
-/** Format the long local date at the top of the list, for example "Friday 25 September". */
 export function longDate(now: Date): string {
   return DATE_FORMAT.format(now);
 }
 
-/** Slice one page of rows, clamping the page number into the 1 to page-count range. */
 export function paginate<T>(
   rows: readonly T[],
   page: number,
@@ -69,9 +67,9 @@ export function sourceCounts(pool: readonly TodayEntry[]): SourceCount[] {
 /**
  * Derive everything the Today page renders from the ranked pool.
  *
- * @remarks The picks always come from the unfiltered pool (the chip filter never touches the P0
- * card), and a filter whose source has left the pool reads as no filter, so the list can never be
- * stranded empty behind a chip that no longer renders.
+ * @remarks The picks always come from the unfiltered pool (the chip filter never touches the P0 card), and
+ * a filter whose source has left the pool reads as no filter, so the list can never be stranded empty
+ * behind a chip that no longer renders.
  */
 export function buildTodayModel(
   pool: readonly TodayEntry[],
@@ -112,8 +110,8 @@ export function agendaItems(items: readonly Item[], now: Date): Item[] {
 /**
  * Return the agenda rows to render, empty unless a calendar source is enabled.
  *
- * @remarks Calendar items stay in the board after the source is turned off, so the enabled-source
- * check keeps the agenda hidden until the Calendar source is on again.
+ * @remarks Calendar items stay in the board after the source is turned off, so the enabled-source check
+ * keeps the agenda hidden until the Calendar source is on again.
  */
 export function visibleAgenda(
   enabledSources: readonly string[] | undefined,
@@ -124,7 +122,6 @@ export function visibleAgenda(
   return agendaItems(items, now);
 }
 
-/** Format an event start as local 24-hour HH:MM. */
 export function agendaTime(iso: string): string {
   return TIME_FORMAT.format(new Date(iso));
 }
@@ -132,15 +129,14 @@ export function agendaTime(iso: string): string {
 /**
  * Return an event's join link only when it is an http or https URL.
  *
- * @remarks The link is provider data that reaches window.open; any other scheme (javascript:,
- * data:, a relative path) would run in the app's origin, so it gets no Join button at all.
+ * @remarks The link is provider data that reaches window.open. `javascript:` would run in the app's origin,
+ * so it gets no Join button at all.
  */
 export function joinLink(item: Item): string | null {
   const url = item.meta.joinUrl;
   return isWebUrl(url) ? url : null;
 }
 
-/** Read a stored window choice, falling back to "today" for anything but "week". */
 export function parseRange(raw: string | null): TodayWindow {
   return raw === "week" ? "week" : "today";
 }

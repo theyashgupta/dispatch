@@ -13,7 +13,7 @@ import { samePrTarget, type PrTarget } from "./pr-query.js";
 import { lastRun, prReviewStatus } from "./pr-review.js";
 
 /**
- * The first two letters of an author, uppercased, for an avatar fallback; "?" when there is no author.
+ * The first two letters of an author, uppercased, for an avatar fallback.
  *
  * @remarks It splits by code point, so an emoji is never cut into a lone surrogate.
  */
@@ -69,7 +69,7 @@ const NEXT_STEPS: readonly { step: NextStep; label: string }[] = [
 /**
  * The next step of a pull request and the one action its row shows.
  *
- * @remarks A run stopped at its spend cap, or waiting for an answer, reads as reviewing, since the review continues from there. A run the person stopped with no finding, also one at its cap, reads as not reviewed, because a stopped session does not continue on a raise. Findings that are all dismissed or fixed read as done.
+ * @remarks A run stopped at its spend cap, or waiting for an answer, reads as reviewing, since the review continues from there. A run the person stopped with no finding, also one at its cap, reads as not reviewed, because a stopped session does not continue on a raise.
  */
 export function nextStepOf(session: PrReviewSession | undefined): {
   step: NextStep;
@@ -130,8 +130,7 @@ const NO_SESSIONS: readonly PrReviewSession[] = [];
 /**
  * The review sessions the list groups its rows by, or null while the first read is still pending.
  *
- * @remarks Grouping before the read lands paints every row as not reviewed and then moves it. A
- * failed read groups every row as not reviewed, so the list still shows.
+ * @remarks Grouping before the read lands paints every row as not reviewed and then moves it. A failed read groups every row as not reviewed, so the list still shows.
  */
 export function listSessions(
   status: "pending" | "error" | "success",
@@ -164,12 +163,6 @@ export function findListedPrRow(
   return rows.find((row) => samePrTarget(row, target)) ?? null;
 }
 
-/**
- * Keep rows whose title, repository or author contains the query, or whose number it names.
- *
- * @remarks Text matches ignore case. A leading "#" is optional for an exact number match,
- * so "#14" and "14" both find pull request 14. An empty query keeps every row.
- */
 export function searchPrRows(rows: readonly PrRow[], query: string): PrRow[] {
   const q = query.trim().toLowerCase();
   if (q === "") return [...rows];
@@ -183,7 +176,6 @@ export function searchPrRows(rows: readonly PrRow[], query: string): PrRow[] {
   );
 }
 
-/** Count the open findings of the last run by severity, leaving out fixed and dismissed ones. */
 export function openSeverityCounts(
   session: PrReviewSession | undefined,
 ): { severity: FindingSeverity; count: number }[] {
@@ -232,9 +224,7 @@ export function rowStateText(session: PrReviewSession | undefined): string {
 /**
  * Find the selected row, or keep the last one shown while its key stays selected.
  *
- * @remarks A merged or closed pull request leaves the list, but the user may still be reading
- * it, so its detail stays open until the user picks another row. A link to a pull request with no
- * row gets a row built from its key, so the detail reads its state from GitHub.
+ * @remarks A merged or closed pull request leaves the list, but the user may still be reading it, so its detail stays open until the user picks another row. A link to a pull request with no row gets a row built from its key, so the detail reads its state from GitHub.
  */
 export function pinnedRow(
   rows: readonly PrRow[],

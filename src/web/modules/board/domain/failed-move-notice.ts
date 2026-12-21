@@ -17,10 +17,7 @@ export const AUTO_DISMISS_MS = 3200;
 /**
  * Next alert state for a group move event.
  *
- * @remarks
- * An event for an id that is no longer the current notice changes nothing, so a late compensation
- * result from a superseded move never edits or clears a newer alert. `failed` always replaces the
- * current notice, and `succeeded` always clears it.
+ * @remarks An event for an id that is no longer the current notice changes nothing, so a late compensation result from a superseded move never edits or clears a newer alert. `failed` always replaces the current notice, and `succeeded` always clears it.
  */
 export function failedMoveReducer(
   prev: FailedMoveNotice | null,
@@ -45,12 +42,10 @@ export function failedMoveReducer(
   }
 }
 
-/** The alert text for a failed group move. */
 export function noticeLabel(count: number): string {
   return `Couldn't move ${count} ${count === 1 ? "ticket" : "tickets"}`;
 }
 
-/** True once compensation has settled and left no stranded card, the only state that clears itself. */
 export function shouldAutoDismiss(notice: FailedMoveNotice | null): boolean {
   return notice != null && notice.settled && !notice.stranded;
 }

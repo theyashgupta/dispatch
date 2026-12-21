@@ -5,7 +5,6 @@ import { getProfile, saveProfile } from "./settings-api.js";
 const realFetch = globalThis.fetch;
 const calls: { url: string; init?: RequestInit }[] = [];
 
-/** Replace fetch with one that answers every request with the given status and raw body. */
 function answer(status: number, body: string): void {
   globalThis.fetch = ((url: string, init?: RequestInit) => {
     calls.push({ url, init });

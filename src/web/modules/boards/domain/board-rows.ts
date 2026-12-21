@@ -15,7 +15,6 @@ export interface BoardRow {
   archive: ArchiveAction;
 }
 
-/** Build the table rows of the active boards, with the counts of each board when they are known. */
 export function boardRows(
   boards: readonly Board[],
   counts: readonly BoardCount[] | undefined,

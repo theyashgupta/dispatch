@@ -84,27 +84,24 @@ export const crossSessionInboundOptions: SelectOption[] = [
   { value: "hold", label: "Hold for review" },
 ];
 
-/** Show a stored `refuse` and an unset value as the same Refuse (default) item. */
 export function crossSessionInboundSelectValue(
   stored: CrossSessionInbound | null,
 ): string {
   return stored === null || stored === "refuse" ? POLICY_INBOUND_UNSET : stored;
 }
 
-/** Map the Refuse (default) item back to null, so a policy never stores `refuse`. */
+/**
+ * Map the Refuse (default) item back to null.
+ *
+ * @remarks A policy never stores `refuse`.
+ */
 export function crossSessionInboundFromSelect(
   value: string,
 ): CrossSessionInbound | null {
   return CROSS_SESSION_INBOUND_VALUES.find((v) => v === value) ?? null;
 }
 
-/**
- * Build the Group playbook options: None, each playbook name, then the stored name if unlisted.
- *
- * @remarks
- * While `names` is undefined (the picker query is loading or failed) the stored name shows as a plain option.
- * Once the names are known, an unlisted stored name reads "<name> (not found)", so the select still shows it and a save keeps it.
- */
+/** Build the Group playbook options. See docs/adr/board-policy-values.md. */
 export function groupPlaybookOptions(
   names: readonly string[] | undefined,
   stored: string | null,
@@ -122,17 +119,14 @@ export function groupPlaybookOptions(
   return options;
 }
 
-/** Map the stored group playbook to the value of the select item. */
 export function groupPlaybookSelectValue(stored: string | null): string {
   return stored ?? NO_GROUP_PLAYBOOK;
 }
 
-/** Map the value of the select item back to the group playbook, null for None. */
 export function groupPlaybookFromSelect(value: string): string | null {
   return value === NO_GROUP_PLAYBOOK ? null : value;
 }
 
-/** Fill the form values from the stored board policy. */
 export function policyFormValues(policy: BoardPolicy): PolicyFormValues {
   return {
     concurrencyCap: String(policy.concurrencyCap),
@@ -153,12 +147,7 @@ export function policyFormValues(policy: BoardPolicy): PolicyFormValues {
   };
 }
 
-/**
- * Replace a loop model that is not on the shared list with Session settings.
- *
- * @remarks
- * The saved values keep the stored model, so the form counts as changed and Save writes a valid value, which the policy route requires.
- */
+/** Replace a loop model that is not on the shared list with Session settings. See docs/adr/board-policy-values.md. */
 export function listedModels(values: PolicyFormValues): PolicyFormValues {
   return isLoopModel(storedLoopModel(values.loopModel))
     ? values
@@ -182,10 +171,9 @@ function budgetAmount(text: string): number | null {
 }
 
 /**
- * Check the number fields of the policy form and return the contract error for each bad one.
+ * Check the number fields of the policy form.
  *
- * @remarks
- * The hard handoff has to be above the handoff percent, so it stays clean while the handoff percent itself is not a number.
+ * @remarks The hard handoff has to be above the handoff percent, so it stays clean while the handoff percent itself is not a number.
  */
 export function validatePolicyForm(values: PolicyFormValues): PolicyFormErrors {
   const errors: PolicyFormErrors = {};
@@ -218,7 +206,6 @@ export function validatePolicyForm(values: PolicyFormValues): PolicyFormErrors {
   return errors;
 }
 
-/** Map a refusal code of the policy route to the field error it belongs to, or none. */
 export function serverFieldErrors(code: string | undefined): PolicyFormErrors {
   if (code === "invalid-memoryFloorMb") {
     return { memoryFloorMb: POLICY_ERRORS.memoryFloorMb };
@@ -232,7 +219,6 @@ export function serverFieldErrors(code: string | undefined): PolicyFormErrors {
   return {};
 }
 
-/** True when a field of the form differs from the saved values. */
 export function isPolicyDirty(
   values: PolicyFormValues,
   saved: PolicyFormValues,
@@ -242,12 +228,7 @@ export function isPolicyDirty(
   );
 }
 
-/**
- * Build the body of the policy save: the thirteen policy fields, plus the default account when it changed.
- *
- * @remarks
- * The route keeps the stored default account when the key is absent, so an unchanged default is never sent and never refused while the account list is unknown. The route uses a strict schema, so a retired key in the body is refused.
- */
+/** Build the body of the policy save. See docs/adr/board-policy-values.md. */
 export function policyPayload(
   values: PolicyFormValues,
   saved: PolicyFormValues = values,
@@ -308,8 +289,7 @@ const GENERIC_REFUSAL = "the request failed";
 /**
  * Turn a refusal code of the policy route and its optional server reason into plain text.
  *
- * @remarks
- * A mapped code wins over the server reason. An unmapped code with no reason names the code, so support can trace it.
+ * @remarks A mapped code wins over the server reason. An unmapped code with no reason names the code, so support can trace it.
  */
 export function policyRefusalText(
   code: string | null,
@@ -322,12 +302,10 @@ export function policyRefusalText(
   return code === null ? GENERIC_REFUSAL : `${GENERIC_REFUSAL} (${code})`;
 }
 
-/** The toast of a failed save, for example "Save policy failed: the request failed.". */
 export function policySaveFailedText(message: string): string {
   return `Save policy failed: ${message.replace(/\.+$/, "")}.`;
 }
 
-/** True when a save turns the board runtime to chat from anything else. */
 export function runtimeTurnedStream(
   saved: Pick<PolicyFormValues, "sessionRuntime">,
   next: Pick<PolicyFormValues, "sessionRuntime">,
@@ -335,14 +313,12 @@ export function runtimeTurnedStream(
   return saved.sessionRuntime !== "stream" && next.sessionRuntime === "stream";
 }
 
-/** The title of the prompt that offers to move idle terminal sessions to chat. */
 export function chatMovePromptTitle(count: number): string {
   return count === 1
     ? "Move 1 idle terminal session to chat"
     : `Move ${count} idle terminal sessions to chat`;
 }
 
-/** The toast after a board move, for example "Moved 2 to chat. 1 stayed in the terminal.". */
 export function chatMovedText(moved: number, refused: number): string {
   const base = `Moved ${moved} to chat.`;
   return refused === 0 ? base : `${base} ${refused} stayed in the terminal.`;

@@ -18,19 +18,11 @@ type ChatRef = Pick<
   "id" | "title" | "folder" | "scratch" | "state" | "pinnedAt"
 >;
 
-/** The text of a refused chat change for the person. */
 function refusalText(refusal: ChatRefusal): string {
   return refusal.message ?? refusal.reason ?? "The request failed.";
 }
 
-/**
- * The rename, pin and delete state and handlers of the chat rows of one region.
- *
- * @remarks A delete of the chat that is open moves the page to the chat home before the cache drops
- * the chat, so the page never shows a chat that is gone or a failed load. The open chat is read when
- * the delete ends, so a move to another chat during the delete stays. A second pin of a chat is
- * refused until the first one is done, because it reads the pin state from the list.
- */
+/** The rename, pin and delete state and handlers of the chat rows of one region. See docs/adr/chat-deletion.md. */
 export function useChatActions(activeId: string | null) {
   const router = useRouter();
   const { appStore } = useRouteContext({ from: "__root__" });

@@ -35,9 +35,7 @@ function verdictIn(text: string | undefined): string | null {
 /**
  * Build the pull request block shown in the header of a review card.
  *
- * @remarks
- * Checks come from the matching GitHub item first, then from `card.prs`. The verdict is the text
- * after "Review verdict: " in the last marker, else in the status reason.
+ * @remarks Checks come from the matching GitHub item first, then from `card.prs`. The verdict is the text after "Review verdict: " in the last marker, else in the status reason.
  */
 export function reviewHeader(card: Card, items: Item[]): ReviewHeader | null {
   const pr = card.reviewPr;

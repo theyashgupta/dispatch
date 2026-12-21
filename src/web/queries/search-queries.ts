@@ -14,9 +14,6 @@ export function searchCardsQueryOptions(board: BoardKey, q: string) {
   });
 }
 
-/**
- * Run the card search for a term, skipping the request while `enabled` is false.
- */
 export function useSearchCardsQuery(
   board: BoardKey,
   q: string,

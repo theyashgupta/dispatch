@@ -14,8 +14,7 @@ import { workspaceFoldersKeys } from "./workspace-folders-queries.js";
 /**
  * Build the mutation options that make a git repository in a board folder.
  *
- * @remarks
- * The board list (which holds the board detail) and the folder list of that board refresh before
+ * @remarks The board list (which holds the board detail) and the folder list of that board refresh before
  * the mutation resolves, so a caller that selects the new repository finds it in the folder list.
  */
 export function initRepositoryMutationOptions(queryClient: QueryClient) {
@@ -37,11 +36,6 @@ export function useInitRepositoryMutation() {
   return useMutation(initRepositoryMutationOptions(useQueryClient()));
 }
 
-/**
- * The error text of an init repository mutation, or null when it has none.
- *
- * @remarks A refusal shows its copy and, when the server sent one, the git message after it.
- */
 export function initRepositoryErrorText(
   data: InitRepositoryResult | undefined,
   error: Error | null,

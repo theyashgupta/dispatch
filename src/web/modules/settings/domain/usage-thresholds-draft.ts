@@ -17,9 +17,6 @@ export type UsageThresholdsDraft = Record<UsageThresholdField, string>;
 
 export const USAGE_THRESHOLDS_EMPTY_ERROR = "Fill in every field.";
 
-/**
- * Turn saved thresholds into the five text fields of the form.
- */
 export function usageThresholdsDraftFrom(
   thresholds: UsageThresholds,
 ): UsageThresholdsDraft {
@@ -32,12 +29,7 @@ export function usageThresholdsDraftFrom(
   };
 }
 
-/**
- * Parse the five text fields into thresholds, or the first message that tells the user what to fix.
- *
- * @remarks Only plain digits count as a number, so "1e2" or "0x10" fail with the range message
- * instead of turning into a value the user did not type.
- */
+/** Only plain digits count as a number, so "1e2" or "0x10" fail with the range message instead of turning into a value the user did not type. */
 export function parseUsageThresholdsDraft(
   draft: UsageThresholdsDraft,
 ): { ok: true; value: UsageThresholds } | { ok: false; error: string } {

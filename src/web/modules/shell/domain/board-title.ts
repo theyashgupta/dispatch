@@ -10,7 +10,6 @@ export const BOARD_PAGES: readonly Page[] = [
   "archive",
 ];
 
-/** Append the board name to the title of a board page, or return the title unchanged (U3-12). */
 export function boardPageTitle(
   page: Page,
   title: string,

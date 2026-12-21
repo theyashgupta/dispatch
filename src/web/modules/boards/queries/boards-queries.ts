@@ -36,8 +36,7 @@ export const boardsKeys = {
 /**
  * Read one board fresh each time the settings page opens.
  *
- * @remarks The default board's folders come from Settings, so a cached copy could show a list
- * that Settings already changed.
+ * @remarks The default board's folders come from Settings, so a cached copy could show a list that Settings already changed.
  */
 export function boardDetailQueryOptions(key: BoardKey) {
   return queryOptions({
@@ -55,8 +54,7 @@ export function useBoardDetailQuery(key: BoardKey) {
 /**
  * Refresh the board list and counts before the mutation resolves.
  *
- * @remarks A navigation right after a write must see the fresh list, or the root route would
- * reject a board that was just created or keep one that was just archived.
+ * @remarks A navigation right after a write must see the fresh list, or the root route would reject a board that was just created or keep one that was just archived.
  */
 function refreshBoards(queryClient: QueryClient) {
   return async (result: BoardWriteResult) => {
@@ -69,8 +67,7 @@ function refreshBoards(queryClient: QueryClient) {
 /**
  * Build the mutation options that change a board.
  *
- * @remarks A saved repository list changes the folders the Start dialog reads for that board. The
- * folder list is reset, not invalidated, so a closed dialog never opens on the old list.
+ * @remarks A saved repository list changes the folders the Start dialog reads for that board. The folder list is reset, not invalidated, so a closed dialog never opens on the old list.
  */
 export function updateBoardMutationOptions(queryClient: QueryClient) {
   const refresh = refreshBoards(queryClient);
@@ -116,8 +113,7 @@ export function useRestoreBoardMutation() {
 /**
  * Read what deleting a board removes, fresh each time the dialog opens.
  *
- * @remarks The key sits outside the board list keys, so the list refresh after a delete never asks
- * for the preview of a board that is gone.
+ * @remarks The key sits outside the board list keys, so the list refresh after a delete never asks for the preview of a board that is gone.
  */
 export function boardDeletePreviewQueryOptions(key: BoardKey) {
   return queryOptions({
@@ -129,12 +125,10 @@ export function boardDeletePreviewQueryOptions(key: BoardKey) {
   });
 }
 
-/** Read what deleting the board removes. */
 export function useBoardDeletePreviewQuery(key: BoardKey) {
   return useQuery(boardDeletePreviewQueryOptions(key));
 }
 
-/** Build the mutation options that delete an archived board, then refresh the board list. */
 export function deleteBoardMutationOptions(queryClient: QueryClient) {
   return {
     mutationFn: (vars: { key: BoardKey; deleteWorkspaceFolders: boolean }) =>
@@ -147,7 +141,6 @@ export function deleteBoardMutationOptions(queryClient: QueryClient) {
   };
 }
 
-/** Delete an archived board. */
 export function useDeleteBoardMutation() {
   return useMutation(deleteBoardMutationOptions(useQueryClient()));
 }
@@ -155,8 +148,7 @@ export function useDeleteBoardMutation() {
 /**
  * Build the mutation options of Save policy.
  *
- * @remarks
- * The saved policy goes into the cached board detail and board list at once, so the form never shows the old values before the next refetch. The orchestration summary refreshes too, because its group budgets come from the policy.
+ * @remarks The saved policy goes into the cached board detail and board list at once, so the form never shows the old values before the next refetch. The orchestration summary refreshes too, because its group budgets come from the policy.
  */
 export function savePolicyMutationOptions(
   queryClient: QueryClient,
@@ -184,7 +176,6 @@ export function savePolicyMutationOptions(
   };
 }
 
-/** Save the loop policy of the board. */
 export function useSavePolicyMutation(key: BoardKey) {
   return useMutation(savePolicyMutationOptions(useQueryClient(), key));
 }
@@ -204,13 +195,11 @@ export function chatMovesQueryOptions(key: BoardKey) {
   });
 }
 
-/** Return a function that reads the movable sessions of a board fresh. */
 export function useFetchChatMoves() {
   const queryClient = useQueryClient();
   return (key: BoardKey) => queryClient.fetchQuery(chatMovesQueryOptions(key));
 }
 
-/** Build the mutation options that move sessions of a board to chat, then refresh its cards. */
 export function chatMovesMutationOptions(
   queryClient: QueryClient,
   key: BoardKey,
@@ -227,7 +216,6 @@ export function chatMovesMutationOptions(
   };
 }
 
-/** Move the listed sessions of the board to chat. */
 export function useChatMovesMutation(key: BoardKey) {
   return useMutation(chatMovesMutationOptions(useQueryClient(), key));
 }

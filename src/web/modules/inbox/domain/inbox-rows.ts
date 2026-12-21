@@ -9,7 +9,6 @@ export const INBOX_RANGES = ["all", "today", "3d", "week"] as const;
 export type InboxRange = (typeof INBOX_RANGES)[number];
 export type InboxGroupBy = "none" | "source" | "type" | "state";
 
-/** Tell whether a select value names an inbox range. */
 export function isInboxRange(value: string): value is InboxRange {
   return (INBOX_RANGES as readonly string[]).includes(value);
 }
@@ -50,8 +49,7 @@ function cardRow(card: Card, opened: boolean): InboxRowModel {
 /**
  * One ranked list from items and Inbox cards.
  *
- * @remarks Card priority maps onto the item scale (1 to 100, 2 to 75, 3 to 50, 4 to 25, 0 to 0) so
- * one comparator orders both kinds: priority descending, then time descending, id as the tiebreak.
+ * @remarks Card priority maps onto the item scale so one comparator orders both kinds: priority descending, then time descending, id as the tiebreak.
  */
 export function mergeInboxRows(
   items: readonly Item[],
@@ -89,7 +87,6 @@ function matchesQuery(row: InboxRowModel, q: string): boolean {
   );
 }
 
-/** Keep the rows inside the source set, the time range, the unread toggle and the text query. */
 export function filterInboxRows(
   rows: readonly InboxRowModel[],
   filter: InboxFilter,
@@ -110,8 +107,7 @@ const NO_STATE = "No state";
 /**
  * Bucket rows by source, type or Linear state, keeping the incoming order inside each group.
  *
- * @remarks State groups run in workflow order (type, then name), and rows without a Linear state,
- * items included, land in a "No state" group placed last.
+ * @remarks State groups run in workflow order (type, then name), and rows without a Linear state, items included, land in a "No state" group placed last.
  */
 export function groupInboxRows(
   rows: readonly InboxRowModel[],
@@ -151,12 +147,10 @@ function groupByState(rows: readonly InboxRowModel[]): InboxGroup[] {
     .map(({ key, label, rows: members }) => ({ key, label, rows: members }));
 }
 
-/** Ids of the item rows a Mark all read call should touch: visible and unread, never a card. */
 export function visibleUnreadIds(rows: readonly InboxRowModel[]): string[] {
   return rows.filter((r) => r.kind === "item" && r.unread).map((r) => r.id);
 }
 
-/** The PRIORITY_DOT key for a merged priority: 100 to 1, 75 to 2, 50 to 3, 25 to 4, below that none. */
 export function priorityDotKey(priority: number): number | undefined {
   if (priority >= 100) return 1;
   if (priority >= 75) return 2;
@@ -165,7 +159,6 @@ export function priorityDotKey(priority: number): number | undefined {
   return undefined;
 }
 
-/** The source filter's options: every source present in the rows, capitalised, sorted. */
 export function rowSourceOptions(
   rows: readonly InboxRowModel[],
 ): FilterOption[] {

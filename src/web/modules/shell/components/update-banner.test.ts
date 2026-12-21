@@ -8,7 +8,6 @@ import type {
 } from "../../../../shared/types.js";
 import { UpdateBanner } from "./UpdateBanner.js";
 
-/** Returns the text of static markup with the apostrophe entity decoded. */
 function textOf(html: string): string {
   let text = "";
   let inTag = false;

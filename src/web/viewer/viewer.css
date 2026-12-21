@@ -1,13 +1,4 @@
-/*
- * Viewer-scoped design tokens and layout. Values are ratified in
- * .planning/phases/112-markdown-viewer-frontend-terminal-integration/112-UI-SPEC.md;
- * this file is its implementation. Re-scopes tokens.css font tokens the same way
- * .reading-surface re-scopes --line-body, never touching the global :root block.
- */
-
-/* The board root is a fixed, clipped frame (tokens.css). The viewer is a plain
-   scrolling document, so its root grows with the content. This stylesheet
-   loads on the viewer page only. */
+/* The board root is a fixed, clipped frame (tokens.css). The viewer is a plain scrolling document, so its root grows with the content. */
 html body #root {
   height: auto;
   min-height: 100%;
@@ -106,7 +97,6 @@ html body #root {
   }
 }
 
-/* hljs-* class map: unlisted classes fall through to the prose text color. */
 .hljs-keyword,
 .hljs-selector-tag,
 .hljs-built_in {

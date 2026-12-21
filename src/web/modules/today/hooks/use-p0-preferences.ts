@@ -28,11 +28,7 @@ function store(key: string, value: string): void {
   } catch {}
 }
 
-/**
- * Read and store the P0 card's window and pick count under `dsp.p0Window` and `dsp.p0Count`.
- *
- * @remarks Each value is written in its setter. A blocked or missing `localStorage` falls back to Today and 3 picks.
- */
+/** A blocked or missing `localStorage` falls back to Today and 3 picks. */
 export function useP0Preferences(): {
   range: TodayWindow;
   setRange: (next: TodayWindow) => void;

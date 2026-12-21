@@ -1,6 +1,5 @@
 let ctx: AudioContext | null = null;
 
-/** The shared `AudioContext`, or null when Web Audio is unsupported. */
 function getContext(): AudioContext | null {
   if (typeof window === "undefined") return null;
   const Ctor: typeof AudioContext | undefined = window.AudioContext;
@@ -9,7 +8,11 @@ function getContext(): AudioContext | null {
   return ctx;
 }
 
-/** One short sine tone with a linear attack and an exponential decay, to avoid clicks. */
+/**
+ * One short sine tone.
+ *
+ * @remarks A linear attack and an exponential decay, to avoid clicks.
+ */
 function tone(
   audioCtx: AudioContext,
   frequencyHz: number,
@@ -30,11 +33,9 @@ function tone(
 }
 
 /**
- * Play the gentle attention chime: a short ascending fifth, A5 then E6.
+ * Play the gentle attention chime.
  *
- * @remarks Web Audio oscillators make the sound, so there is no asset to fetch or license. It
- * never throws: a missing or blocked Web Audio API is a silent no-op, so the chime never crashes
- * the board.
+ * @remarks Web Audio oscillators make the sound, so there is no asset to fetch or license. A missing or blocked Web Audio API is a silent no-op, so the chime never crashes the board.
  */
 export function playChime(): void {
   const audioCtx = getContext();

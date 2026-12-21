@@ -18,7 +18,6 @@ interface Dated {
   pinnedAt?: string;
 }
 
-/** The local midnight `days` days before the day of `now`. */
 function midnight(now: Date, days: number): number {
   return new Date(
     now.getFullYear(),
@@ -27,7 +26,6 @@ function midnight(now: Date, days: number): number {
   ).getTime();
 }
 
-/** The group of one chat on the local calendar of `now`. */
 function groupOf(chat: Dated, now: Date): ChatGroupName {
   if (chat.pinnedAt !== undefined) return "Pinned";
   const at = Date.parse(chat.lastMessageAt);
@@ -40,8 +38,7 @@ function groupOf(chat: Dated, now: Date): ChatGroupName {
 /**
  * The chats in their history groups, in the order of the list.
  *
- * @remarks The server order is kept, so a pinned chat never moves when it gets a message. A time
- * after `now`, from a clock that is ahead, counts as today.
+ * @remarks The server order is kept, so a pinned chat never moves when it gets a message. A time after `now`, from a clock that is ahead, counts as today.
  */
 export function chatGroups<T extends Dated>(
   chats: readonly T[],
@@ -62,9 +59,7 @@ export const SIDEBAR_CHAT_LIMIT = 8;
 /**
  * The chats that the sidebar shows, in the order of the list, and the count of the chats it leaves out.
  *
- * @remarks The first `SIDEBAR_CHAT_LIMIT` chats show, plus each later chat that needs you, runs or is
- * open. So a marked or open chat never pushes a pinned chat out, and the sidebar then shows more rows
- * than the limit.
+ * @remarks The first `SIDEBAR_CHAT_LIMIT` chats show, plus each later chat that needs you, runs or is open. So a marked or open chat never pushes a pinned chat out, and the sidebar then shows more rows than the limit.
  */
 export function sidebarChats<T extends { id: string; mark: ChatMark | null }>(
   chats: readonly T[],
@@ -85,9 +80,7 @@ export interface SidebarSection<T> {
 /**
  * The sections of the sidebar chat list: the pinned chats under "Pinned", then the other chats under "Recent".
  *
- * @remarks The sidebar has no day labels, so a short list of chats from many days stays short. The day
- * groups stay on the chat list page. With no pinned chat the other chats get no label, because no row
- * can read as pinned.
+ * @remarks The sidebar has no day labels, so a short list of chats from many days stays short. The day groups stay on the chat list page. With no pinned chat the other chats get no label, because no row can read as pinned.
  */
 export function sidebarSections<T extends { pinnedAt?: string }>(
   chats: readonly T[],
@@ -110,7 +103,6 @@ export const RENAME_ERROR_COPY: Record<RenameError, string> = {
   "too-long": `Use at most ${CHAT_TITLE_MAX} characters.`,
 };
 
-/** Why a typed title cannot be saved, or null when it can. */
 export function renameError(text: string): RenameError | null {
   const title = text.trim();
   if (title === "") return "empty";
@@ -120,9 +112,7 @@ export function renameError(text: string): RenameError | null {
 /**
  * The text of the delete confirmation: what goes, that it is permanent, and what stays.
  *
- * @remarks `files` is 0 or absent until the server counts the scratch folder, so the text then names
- * the folder with no count. A null count means the delete keeps the scratch folder, so the text
- * keeps it as it keeps a picked folder.
+ * @remarks `files` is 0 or absent until the server counts the scratch folder, so the text then names the folder with no count. A null count means the delete keeps the scratch folder, so the text keeps it as it keeps a picked folder.
  */
 export function deleteChatCopy(chat: {
   title: string;

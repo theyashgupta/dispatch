@@ -6,11 +6,10 @@ import type {
 import { http, httpError } from "@/lib/http";
 
 /**
- * Read the cached update status: GET /api/update.
+ * Read the cached update status.
  *
- * @remarks
- * The server serves its 24h-cached registry check, never a fresh network hit per page load. Throws
- * on any non-2xx so the banner stays hidden on failure.
+ * @remarks The server serves its 24h-cached registry check, never a fresh network hit per page load.
+ * Throws on any non-2xx so the banner stays hidden on failure.
  */
 export async function getUpdateStatus(): Promise<UpdateStatus> {
   const result = await http<UpdateStatus>("/api/update");
@@ -21,12 +20,10 @@ export async function getUpdateStatus(): Promise<UpdateStatus> {
 }
 
 /**
- * Run the loopback update: POST /api/update/run.
+ * Run the loopback update.
  *
- * @remarks
- * Sends no body, because install mode and the target package are entirely server-resolved. Throws
- * only on a genuine non-2xx, since a 200 body with `ok` true or false is an application state the
- * banner renders.
+ * @remarks Sends no body, because install mode and the target package are entirely server-resolved. Throws only on a
+ * genuine non-2xx, since a 200 body with `ok` true or false is an application state the banner renders.
  */
 export async function runUpdate(): Promise<UpdateRunResult> {
   const result = await http<UpdateRunResult>("/api/update/run", {
@@ -44,7 +41,6 @@ interface UpdateSettings {
   installMode: UpdateStatus["installMode"];
 }
 
-/** Read the saved mode and whether the installation supports automatic restarts. */
 export async function getUpdateSettings() {
   const result = await http<UpdateSettings>("/api/update/settings");
   if (!result.ok) throw httpError("getUpdateSettings", result);

@@ -28,7 +28,6 @@ export type PreviewState =
   | { status: "ready"; count: number; more: boolean }
   | { status: "unavailable" };
 
-/** The line under the filters that says how many tickets the draft matches. */
 export function previewText(preview: PreviewState): string {
   if (preview.status === "counting") return "counting…";
   if (preview.status === "unavailable") return "preview unavailable";
@@ -36,7 +35,6 @@ export function previewText(preview: PreviewState): string {
   return `Matches ${preview.count} ${preview.count === 1 ? "ticket" : "tickets"}`;
 }
 
-/** The preview state for a draft, given the debounced draft and the latest count read. */
 export function previewStateFrom(
   draft: SourceFilters | null,
   settled: SourceFilters | null,
@@ -51,19 +49,16 @@ export function previewStateFrom(
     : { status: "unavailable" };
 }
 
-/** The trigger text of a multi-select: the selected count, or its placeholder when none. */
 export function selectionLabel(selected: number, placeholder: string): string {
   return selected > 0 ? `${selected} selected` : placeholder;
 }
 
-/** Toggle one id in a selection, keeping the order of the others. */
 export function toggleId(selected: readonly string[], id: string): string[] {
   return selected.includes(id)
     ? selected.filter((s) => s !== id)
     : [...selected, id];
 }
 
-/** The options whose label contains the search text, ignoring case. */
 export function filterOptions(
   options: readonly FilterOption[],
   search: string,

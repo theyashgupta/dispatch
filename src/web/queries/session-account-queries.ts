@@ -33,9 +33,8 @@ const RECORDED_NOTE: SessionNote = {
 /**
  * Build the mutation options that move a session onto an account.
  *
- * @remarks
- * The accounts list carries each session's account and turn, so it is marked stale after the call
- * settles, whether it was accepted or refused. A refusal resolves `{ ok: false, error, message }`.
+ * @remarks The accounts list carries each session's account and turn, so it is marked stale after the call settles,
+ * whether it was accepted or refused.
  */
 export function moveSessionAccountMutationOptions(queryClient: QueryClient) {
   return {
@@ -45,17 +44,15 @@ export function moveSessionAccountMutationOptions(queryClient: QueryClient) {
   };
 }
 
-/** Move a session onto an account. */
 export function useMoveSessionAccountMutation() {
   const queryClient = useQueryClient();
   return useMutation(moveSessionAccountMutationOptions(queryClient));
 }
 
 /**
- * Move sessions onto accounts one at a time and keep each session's result note.
+ * Move sessions onto accounts one at a time.
  *
- * @remarks
- * Notes are keyed by session, so a result never lands on another card or session. A move started
+ * @remarks Notes are keyed by session, so a result never lands on another card or session. A move started
  * while another is in flight is dropped and leaves `pending` on the first one.
  */
 export function useSessionAccountMove() {

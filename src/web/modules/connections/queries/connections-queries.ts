@@ -85,13 +85,6 @@ export function linearPreviewQueryOptions(filters: SourceFilters) {
   });
 }
 
-/**
- * Read the Granola status, polling only while a round runs.
- *
- * @remarks
- * The status is re-read on mount, after every action and every 5 s only while a round runs, so an
- * idle Settings page makes no background requests.
- */
 export function useGranolaStatusQuery() {
   return useQuery({
     ...granolaQueryOptions(),
@@ -138,10 +131,7 @@ export function useLinearPreviewQuery(filters: SourceFilters | null) {
 /**
  * Re-read the Linear filters, the three option lists and the match preview.
  *
- * @remarks
- * Used when the connected Linear account changes, so the lists and the count belong to the new
- * account. The preview is keyed by the draft value, so a reload with equal filters would otherwise
- * keep the old account's count.
+ * @remarks Used when the connected Linear account changes, so the lists and the count belong to the new account. The preview is keyed by the draft value, so a reload with equal filters would otherwise keep the old account's count.
  */
 export function refreshLinearFilters(queryClient: QueryClient): Promise<void> {
   return queryClient.invalidateQueries({ queryKey: ["connections", "linear"] });
@@ -152,13 +142,6 @@ export function useRefreshLinearFilters() {
   return useCallback(() => refreshLinearFilters(queryClient), [queryClient]);
 }
 
-/**
- * Build the mutation options that save the Linear filter draft.
- *
- * @remarks
- * An accepted save writes the draft into the cached filters, so the next read starts from what was
- * saved. A refused save (400) resolves `{ ok: false }` and leaves the cache alone.
- */
 export function saveLinearFiltersMutationOptions(queryClient: QueryClient) {
   return {
     mutationFn: (filters: SourceFilters) => saveLinearFilters(filters),
@@ -188,13 +171,6 @@ export function useLinearStateMapQuery() {
   });
 }
 
-/**
- * Build the mutation options that save the whole column-to-state map.
- *
- * @remarks
- * An accepted save writes the saved map into the cache. A refusal resolves `{ ok: false }` with the
- * message to show.
- */
 export function saveLinearStateMapMutationOptions(queryClient: QueryClient) {
   return {
     mutationFn: (stateMap: LinearStateMap) => saveLinearStateMap(stateMap),
@@ -232,10 +208,7 @@ export function useListCalendarsMutation() {
 /**
  * Build the mutation options that save Calendar settings.
  *
- * @remarks
- * The mode and calendars show in the cached status at once. A refusal or an error restores only
- * those two fields, so a permission an access check wrote in the meantime survives. `enabled`
- * waits for the answer because a Connect depends on the server's test read.
+ * @remarks The mode and calendars show in the cached status at once. A refusal or an error restores only those two fields, so a permission an access check wrote in the meantime survives. `enabled` waits for the answer because a Connect depends on the server's test read.
  */
 export function saveCalendarSettingsMutationOptions(queryClient: QueryClient) {
   const restore = (snapshot: CalendarStatus | undefined) => {
@@ -284,12 +257,6 @@ export function saveCalendarSettingsMutationOptions(queryClient: QueryClient) {
   };
 }
 
-/**
- * Build the mutation options that check the Calendar permission.
- *
- * @remarks An answered check writes its status into the shared calendar status. A refusal leaves
- * the cache alone.
- */
 export function checkCalendarAccessMutationOptions(queryClient: QueryClient) {
   return {
     mutationFn: () => checkCalendarAccess(),
@@ -312,12 +279,9 @@ export function useSaveCalendarSettingsMutation() {
 }
 
 /**
- * One source's connection behind a connection card: the read, the form error, and the actions.
+ * One source's connection behind a connection card.
  *
- * @remarks
- * `startedConnected` freezes the first read of this mount so a card picks its initial open state
- * once and never collapses under the user after that. The request order of every action matches
- * the legacy hook: the call, then one re-read.
+ * @remarks `startedConnected` freezes the first read of this mount so a card picks its initial open state once and never collapses under the user after that. The request order of every action: the call, then one re-read.
  */
 export function useSourceConnectionState(source: string) {
   const query = useSourceConnectionQuery(source);

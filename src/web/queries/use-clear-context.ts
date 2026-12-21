@@ -16,10 +16,10 @@ type ClearCard = Parameters<typeof composerState>[0] &
 const NO_CARD = { id: "" } as ClearCard;
 
 /**
- * Whether a clear must ask first: a running turn, or a stream turn whose status has not loaded.
+ * Whether a clear must ask first.
  *
- * @remarks An unloaded status is treated as running, because a clear sent into a live turn waits
- * behind it and the user should agree to that.
+ * @remarks An unloaded status is treated as running, because a clear sent into a live turn waits behind it and the
+ * user should agree to that.
  */
 export function clearNeedsConfirm(
   stream: boolean,
@@ -30,11 +30,11 @@ export function clearNeedsConfirm(
 }
 
 /**
- * The "Clear context" action of one chat owner: it sends `/clear` through the normal send.
+ * The "Clear context" action of one chat owner.
  *
  * @remarks A running turn asks one confirmation first, because the clear waits behind that turn. The
- * action is disabled with the composer reason whenever the composer takes no input, which covers an
- * open request.
+ * action is disabled with the composer reason whenever the composer takes no input, which covers an open
+ * request.
  */
 export function useClearContext({
   owner,
