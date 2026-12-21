@@ -75,7 +75,7 @@ The `PreToolUse` hook also denies some edits before they happen. `scripts/check-
 ## Repo-wide rules
 
 1. Put a `node:test` file beside each file that it tests.
-2. Write comments as JSDoc on a declaration. Explain why, not what. `docs/standards/comments.md` has the rules.
+2. Write no new comment unless it is a tool pragma, a one-line pointer to `docs/adr/`, or a JSDoc on a function, method, hook, schema or validator that gives a reason that the code cannot show. Use one summary line and `@remarks` with 3 sentences at most. `npm run comment-ratchet` fails when the density (comment lines for each 100 code lines) is higher than the density in `scripts/comment-baseline.json`. A new reason does not need a deleted reason, but it must not raise the density. The skill `delete-comment` and `docs/standards/comments.md` have the classes and the rules.
 3. Do not write planning words, phase names or ticket plans in `src/`. `npm run doc-drift` checks this.
 4. Write rule files, skills, hook messages and error messages in Simplified Technical English.
 5. A test never calls the real Claude CLI. Use the stubs in `src/server/test-support/`.
