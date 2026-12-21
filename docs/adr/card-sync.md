@@ -56,6 +56,8 @@ Send the workflow state without redaction.
 Remove missing issues in To Do.
 Flag cards past To Do and clear the flag on return.
 Check and acquire the guard for one card without an intervening wait.
+Do not use `await` between the `store.isSyncing` check and `store.beginSync`.
+This prevents a second request for the same card from passing the guard.
 Let the server own the timeout.
 A disconnect after issue creation must not interrupt adoption.
 Remove the hook token from the response.

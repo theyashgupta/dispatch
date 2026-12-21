@@ -109,19 +109,7 @@ cardsRouter.post("/cards/:id/move-board", async (req, res) => {
   res.status(200).json({ card: redactCard(card) });
 });
 
-/**
- * `GET /api/cards/:id` — a single-card fetch for a search result outside the loaded window
- * (SCALE-03). Answers an unknown id exactly the way `/move`, `/start`, `/resume`, `/terminal`,
- * `/open-editor`, and `/cleanup` already do in THIS file, a plain 400, a
- * DELIBERATE, VERIFIED choice that corrects RESEARCH and UI-SPEC, which each assumed the
- * REST-conventional not-found status for a GET; `sync-linear`'s use of that different status is
- * the sole documented deviation in this file and is not a precedent to extend here. Routes through
- * {@link redactCard} — the store's single sanctioned redaction site — so a single-card fetch can
- * never re-implement the `hookToken` strip via its own drift-prone copy, and can never widen what
- * `store.snapshot()` already redacts (`T-82-03`). The `members` array in the response routes
- * through that same single sanctioned redaction site as `card` — every entry passes through
- * {@link redactCard} below, never a second inline strip (`T-82-03`).
- */
+/** Redact the full card (T-82-03) and every member (T-82-03) with `redactCard`. See docs/adr/card-search-results.md. */
 function getCardById(req: Request<{ id: string }>, res: Response): void {
   const { id } = req.params;
   const card = store.getCard(id);
@@ -201,11 +189,6 @@ cardsRouter.post("/cards/:id/start", async (req, res) => {
   res.status(202).json({ started: true });
 });
 
-/**
- * `GET /api/cards/:id/resume-target` - report which conversation Resume would launch.
- *
- * @remarks Read-only: the board is not written.
- */
 async function getResumeTarget(
   req: Request<{ id: string }>,
   res: Response,
@@ -434,18 +417,7 @@ cardsRouter.post("/cards/:id/cleanup", (req, res) => {
   res.status(202).json({ cleaning: true });
 });
 
-/**
- * Fans a single manual `/cleanup` click out over EVERY session the card owns (USER DECISION,
- * `93-CONTEXT.md`): one mental model for "clean up this ticket", matching what reaching Done
- * already schedules. Deliberately sequential (never `Promise.all`) with a per-session `try/catch`
- * so a throw from one session's teardown cannot abort siblings that already succeeded — the
- * blocked and warned outcomes are recorded terminal branches inside `cleanupWorkspace` that return
- * normally, not throws, so partial success falls out of the loop naturally. The card and its
- * session list are re-read fresh on every iteration because the card can leave Done mid-fan-out
- * and a session can already have been removed by the scheduler's own concurrent tick. The
- * in-flight guard (`beginCleanup`/`endCleanup`) stays card-scoped for the WHOLE fan-out by locked
- * decision, so it is begun/ended once by the caller, not per iteration.
- */
+/** The card and its session list are re-read fresh on every iteration. See docs/adr/cleanup-outcomes.md. */
 async function runCleanupFanOut(id: string, force: boolean): Promise<void> {
   const card = store.getCard(id);
   const sessionIds = (card?.sessions ?? []).map((s) => s.id);
@@ -486,9 +458,10 @@ async function createGroupHandler(req: Request, res: Response): Promise<void> {
 }
 
 /**
- * `POST /cards/:id/unwind` (LOCAL-17): take a group apart from the group card or any member.
- * @remarks `to` picks where the members land, To Do by default or the Inbox. The service owns
- * every guard; this handler validates the body and maps the outcome to a status.
+ * Allow a group or any member to request an unwind.
+ *
+ * @remarks Members return to To Do unless the caller selects the Inbox.
+ * Keep the checks in the service so the route only validates input and maps the result.
  * @see docs/ARCHITECTURE.md#unwind-and-archive
  */
 async function unwindHandler(req: Request, res: Response): Promise<void> {
@@ -502,8 +475,9 @@ async function unwindHandler(req: Request, res: Response): Promise<void> {
 cardsRouter.post("/cards/:id/unwind", unwindHandler);
 
 /**
- * `POST /cards/:id/reset` (LOCAL-20): undo a start. The card returns to the Inbox with no session,
- * workspace or local branch. The service owns every guard; this handler maps the outcome.
+ * Return the card to the Inbox without its session, workspace or local branch.
+ *
+ * @remarks The service owns the checks and the route maps the result.
  * @see docs/ARCHITECTURE.md#reset
  */
 async function resetHandler(req: Request, res: Response): Promise<void> {
@@ -517,24 +491,7 @@ cardsRouter.post("/cards/:id/reset", resetHandler);
 
 cardsRouter.post("/cards/group", createGroupHandler);
 
-/**
- * Module-level single-flight guard for `POST /cards/draft`, deliberately its OWN state — NEVER
- * shared with `playbooks.controller.ts`'s `generateInFlight` (mirrors that file's precedent exactly,
- * but the two draft-generation surfaces are unrelated features a user could legitimately have
- * open at once). Rejects a concurrent call with 409 rather than fanning out parallel `claude -p`
- * subprocesses (a denial-of-service concern for this endpoint, per the phase's threat register).
- *
- * @remarks Live-smoke-discovered fix (61-03): the handler's abort-on-disconnect wiring listens on
- * `res`, not `req`. `req.on("close")` fires as soon as the request's readable stream is fully
- * consumed (i.e. once `express.json()` finishes reading the body) — well before any response is
- * sent — regardless of whether the client is still connected and waiting. That made every real
- * invocation abort itself within milliseconds of entering the handler, silently dropping the
- * response (the catch block returns early on an aborted signal instead of throwing the
- * `UpstreamError`), so the client hung until its own timeout. `res.on("close")` only fires when
- * the underlying connection ends WITHOUT the response having been fully written, which is what
- * "the client disconnected before generation finished" actually means; the existing
- * `!res.writableEnded` guard still excludes the normal-completion case.
- */
+/** Module-level single-flight guard for `POST /cards/draft`. See docs/adr/card-generation.md. */
 let draftInFlight = false;
 
 cardsRouter.post("/cards/draft", async (req, res) => {
@@ -565,11 +522,6 @@ cardsRouter.post("/cards/draft", async (req, res) => {
   }
 });
 
-/**
- * The one in-flight `POST /cards/group-title` generation, shared by every caller waiting on the
- * SAME member set. `key` is the sorted member-id list; `waiters` counts the responses still
- * connected and expecting this run's phrase.
- */
 interface GroupTitleRun {
   key: string;
   controller: AbortController;
@@ -577,38 +529,7 @@ interface GroupTitleRun {
   waiters: number;
 }
 
-/**
- * Module-level single-flight state for `POST /cards/group-title` (`ORCH-05`), DELIBERATELY its OWN
- * state — never shared with `draftInFlight` above: the two draft-generation surfaces (a local
- * ticket draft, a group title phrase) are unrelated features a user could legitimately have open
- * at once, mirroring that precedent's own split from `playbooks.controller.ts`'s `generateInFlight`.
- * A concurrent call for a DIFFERENT member set still gets a 409 rather than fanning out parallel
- * `claude -p` subprocesses; a concurrent call for the SAME member set JOINS the run in flight.
- *
- * @remarks Joining, rather than rejecting, is what makes this route usable from a modal-mount
- * effect. React StrictMode mounts, unmounts and remounts in a single commit, so the development
- * build issues a request, aborts it about a millisecond later, and issues its replacement — and the
- * replacement is the one whose result the user would actually see. A plain single-flight boolean
- * rejected that replacement with a 409 and the client silently kept its deterministic fallback, so
- * a generated title never landed at all. Releasing the boolean from the disconnect handler instead
- * of the settle handler was measured and is NOT sufficient: it only wins when the aborted request's
- * socket close is processed before the replacement's request arrives, which on loopback is a coin
- * flip (measured 5/10). Joining removes the ordering question entirely — either the replacement
- * finds the run and rides it, or it finds none and starts its own, and both outcomes are a 200.
- * The two-tab and close-then-reopen paths have the same shape and are fixed by the same property.
- * @remarks The subprocess-fan-out defence is strictly preserved: one member set, one `claude`. The
- * run is aborted as soon as its LAST waiter disconnects, so closing the modal still kills the
- * subprocess rather than letting it hold the slot for its full timeout.
- * @remarks Joined waiters receive the phrase computed from the FIRST caller's card snapshot. The
- * key is the member-id set, not the resolved titles, so a store mutation landing between two joined
- * requests yields a phrase describing the marginally older titles. That is deliberate: the phrase
- * is an editable suggestion, and the window is the few milliseconds between a request and its
- * StrictMode replacement.
- * @remarks Abort listens on `res`, NOT `req` — `req.on("close")` fires the instant the request
- * body is fully read, well before any response is sent, which is exactly the bug `draftInFlight`'s
- * own JSDoc above records as having silently aborted every real `/cards/draft` invocation until it
- * was fixed. This route is written correctly from its first commit.
- */
+/** Share one title request for the same member IDs (ORCH-05). See docs/adr/card-generation.md. */
 let groupTitleRun: GroupTitleRun | null = null;
 
 cardsRouter.post("/cards/group-title", async (req, res) => {
@@ -717,8 +638,7 @@ cardsRouter.get("/cards/:id/attachments/:name", serveAttachment);
  * Adoption-time footgun screen (RESEARCH pitfall 4): the adopted title/description come back from
  * Linear's canonical copy, which could theoretically carry the reserved marker (e.g. a
  * pre-existing issue found via the idempotency search). A field carrying it falls back to the
- * card's CURRENT local value instead of failing the sync — the issue already exists, so identity
- * must still adopt.
+ * card's current local value. The issue already exists, so keep its identity even if a field is unsafe.
  */
 function screenAdoptedFields(
   result: {
@@ -747,24 +667,7 @@ function screenAdoptedFields(
   };
 }
 
-/**
- * Promote a `source:"local"` card to a real Linear issue (PUSH-01/02/03). Mounted on `cardsRouter`
- * -> already behind the single app-level gate hoisted in `bootstrap/index.ts` (loopback OR a valid
- * remote session) — no new gate code needed here. Uses a 404 for an unknown card id, a DELIBERATE
- * deviation from this file's other routes' 400-for-unknown-card (documented per the RESEARCH
- * contract). The per-card single-flight
- * guard follows the `isStarting` discipline EXACTLY: `store.isSyncing` is checked and
- * `store.beginSync` is called SYNCHRONOUSLY with no `await` between them, so a concurrent request
- * for the SAME card can never race past the guard; a DIFFERENT card's sync is unaffected (the guard
- * is keyed by card id, never a global flag). The sync call (direct or Claude path) carries NO abort-on-disconnect
- * wiring — the service's own no-signal decision — so the server owns the full timeout bound and a
- * client disconnect can never orphan a created-but-unadopted Linear issue mid-flight. The 200 body
- * passes the card through `redactCard()` — the same redaction applied by `snapshot()`, reached
- * directly rather than by building a whole board to find one card — never the live Map entry, so a
- * started local card's `hookToken` can never ride the response (SECURITY).
- * The direct path (the default) needs a `teamId` in the body (400 otherwise) and a connected
- * Linear source (409 "Linear is not connected").
- */
+/** Use `redactCard` after Linear adoption to keep the hook token private. See docs/adr/card-sync.md. */
 async function syncLinearHandler(
   req: Request<{ id: string }>,
   res: Response,

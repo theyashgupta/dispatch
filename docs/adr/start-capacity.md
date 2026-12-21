@@ -10,6 +10,8 @@ A timer can run during an asynchronous wait.
 ## Decision
 
 Serialize cap checks.
+One cap lock chain serves the entire process.
+If start throughput becomes a concern, use a separate lock for each board.
 Keep store writes inside the lock on microtasks.
 Prepare a blocked start before checking memory and capacity.
 Commit without a wait after the checks.

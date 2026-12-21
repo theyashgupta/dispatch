@@ -19,19 +19,9 @@ const querySchema = z.object(
 );
 
 /**
- * Realpath-containment-gated `.md` file reader behind the shared `/api` guard.
+ * Enforce the Markdown link boundary behind the shared `/api` guard. See docs/adr/viewer-files.md.
  *
- * @remarks The allowed roots (the sessions folder of each board plus every live session's
- * workspace path) are derived fresh per request, never cached, and both the requested path and each root are
- * realpath'd before comparison so a symlink or `../` segment cannot escape the boundary, this
- * route is the trust boundary Phase 112's client-side link handler will rely on. Every
- * filesystem-derived rejection returns a uniform 404, so a response status can never be used as
- * an existence oracle for paths outside the boundary. The live session objects read here for the
- * extra roots must never be mutated. The open-stat-read tail opens `O_NONBLOCK` (a blocking
- * `open(2)` on a `.md`-named FIFO would park the handler and a libuv threadpool thread forever)
- * and holds one descriptor so the file-type and size-cap checks cannot be raced against the
- * read; the realpath-to-open window
- * (a directory component swapped for a symlink after containment) is a known residual that
+ * @remarks A directory swap to a symbolic link after the path check leaves a race that
  * would need per-component `O_NOFOLLOW` to close.
  * @see docs/ARCHITECTURE.md#security-threat-model
  */
