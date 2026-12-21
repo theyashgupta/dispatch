@@ -2098,7 +2098,9 @@ async function launch(
   const { boardKey, playbookBody, prBase } = input;
   const key = reviewKey(session.id);
   const ended = async () =>
-    (await isStopped(session.id)) || (await replaced(session.id, run.id));
+    (await isStopped(session.id)) ||
+    (await replaced(session.id, run.id)) ||
+    stopping.has(session.id);
   try {
     const memory = await prReviewTools.waitForMemory(boardKey);
     if (!memory.ok) throw new Error(memory.reason);
