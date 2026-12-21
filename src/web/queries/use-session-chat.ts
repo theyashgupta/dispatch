@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { clientCommandAction } from "../../shared/chat-command-actions.js";
 import { resolveCommand } from "../../shared/chat-commands.js";
 import {
@@ -93,6 +93,7 @@ type ChatCard = Pick<
 > &
   Partial<Pick<Card, "column">>;
 
+const TERMINAL_START_GRACE_MS = 3_000;
 const ATTACHED_COMMAND_NOTE = "Send the command without attachments";
 
 interface SessionChatInput {
@@ -148,12 +149,22 @@ export function useSessionChat({
   const asks = terminalAsks(card);
   const streamRunning = isStream && status?.turn === "running";
   const inTerminal = card.tmuxSession != null;
+  const selected = shown && sessionId === card.activeSessionId;
+  const active = selected && hasLiveSession(card);
   const turnRunning =
-    shown &&
-    sessionId === card.activeSessionId &&
-    (isStream
-      ? streamRunning
-      : hasLiveSession(card) && card.state === "working");
+    active && (isStream ? streamRunning : card.state === "working");
+  const [submission, setSubmission] = useState<{
+    sessionId: string | undefined;
+    state: ChatCard["state"];
+    accepted: boolean;
+  } | null>(null);
+  useEffect(() => {
+    if (!submission?.accepted) return;
+    const timer = setTimeout(() => {
+      setSubmission((current) => (current === submission ? null : current));
+    }, TERMINAL_START_GRACE_MS);
+    return () => clearTimeout(timer);
+  }, [submission]);
 
   const readId = starting ? undefined : sessionId;
   const transcript = useTranscriptQuery(owner, readId);
@@ -479,12 +490,22 @@ export function useSessionChat({
       return true;
     }
     setFeedback(null);
+    const attempt = { sessionId, state: card.state, accepted: false };
+    if (!turnRunning) setSubmission(attempt);
     const result = await send.mutateAsync({
       cardId: owner,
       text,
       attachments,
     });
-    if (isStream) void refreshStream(owner);
+    const refresh = isStream ? refreshStream(owner) : null;
+    const finish = () =>
+      setSubmission((current) => (current === attempt ? null : current));
+    if (!result.ok || result.result === "queued") finish();
+    else if (refresh !== null) void refresh.then(finish, finish);
+    else
+      setSubmission((current) =>
+        current === attempt ? { ...attempt, accepted: true } : current,
+      );
     void refreshModel(owner);
     onSent?.(result);
     if (!result.ok) {
@@ -544,6 +565,19 @@ export function useSessionChat({
   };
   const requestOpen = question !== null || requests.length > 0;
   const sessionStatus = chatStatus(card);
+  const submitting =
+    submission !== null &&
+    selected &&
+    !requestOpen &&
+    !turnRunning &&
+    submission.sessionId === sessionId &&
+    (isStream ||
+      card.state === "released" ||
+      (submission.state === "released" && card.state === "idle") ||
+      submission.state === card.state);
+  if (submission !== null && !submitting) setSubmission(null);
+  const beforePoll =
+    active && isStream && poll.isPending && card.state === "working";
 
   return {
     card,
@@ -561,7 +595,7 @@ export function useSessionChat({
       formatNote: newest === undefined ? null : formatNotice(newest.format),
       status: sessionStatus,
       activityStatus:
-        requestOpen && sessionStatus?.tone === "attention"
+        submitting || (requestOpen && sessionStatus?.tone === "attention")
           ? null
           : sessionStatus,
       composer,
@@ -583,7 +617,7 @@ export function useSessionChat({
       account,
       localAnswers:
         answered.sessionId === sessionId ? answered.answers : undefined,
-      working: turnRunning && !requestOpen,
+      working: (submitting || turnRunning || beforePoll) && !requestOpen,
       activity,
     },
   };
