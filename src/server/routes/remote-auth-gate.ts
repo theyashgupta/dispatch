@@ -6,7 +6,10 @@ import {
   type Response,
 } from "express";
 import express from "express";
-import { isLocalRequest } from "../shared/http/index.js";
+import {
+  isLocalRequest,
+  originMatchesHostHeader,
+} from "../shared/http/index.js";
 import { getKnownPublicHost } from "../services/orchestration/tunnel.js";
 import {
   COOKIE_NAME,
@@ -77,11 +80,7 @@ function originMatchesHost(req: Request): boolean {
   }
   const origin = req.headers.origin;
   if (typeof origin === "string" && origin !== "null") {
-    try {
-      return new URL(origin).host === expectedHost;
-    } catch {
-      return false;
-    }
+    return originMatchesHostHeader(origin, expectedHost);
   }
   if (req.method === "GET") return true;
   const referer = req.headers.referer;

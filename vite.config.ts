@@ -52,21 +52,21 @@ export default defineConfig({
       // page. Anchoring to /api/ ensures only backend API paths are proxied.
       "^/api/": {
         target: "http://localhost:4700",
-        changeOrigin: true,
+        changeOrigin: false,
       },
       // Same anchoring rationale as /api/ above; ws:true also proxies the
       // terminal's WebSocket upgrade, or the relative iframe src 404s/blanks
       // under `npm run dev` even though the production single-origin build works.
       "^/sessions/": {
         target: "http://localhost:4700",
-        changeOrigin: true,
+        changeOrigin: false,
         ws: true,
       },
       // Same anchoring rationale as /api/ above; no ws needed, the viewer page
       // has no WebSocket, only its HTML/asset GETs and the /api/ file fetch.
       "^/viewer/": {
         target: "http://localhost:4700",
-        changeOrigin: true,
+        changeOrigin: false,
       },
     },
   },
