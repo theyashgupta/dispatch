@@ -15,6 +15,7 @@ export {
   paneTerminal,
   paneTtyCooked,
   pasteBuffer,
+  pasteText,
   pinMouseOff,
   pinPaneBorderOff,
   pinStatusOff,

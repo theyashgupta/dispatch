@@ -6,6 +6,7 @@ import { isolateEnv, waitFor } from "../../test-support/fixtures.js";
 import { WARMING_ROW } from "../../test-support/fake-tmux.js";
 import { writeFakeClaudeTui } from "../../test-support/fake-claude-tui.js";
 import { holdTestQuestion } from "../../test-support/held-question.js";
+import type { SendReason } from "./supervisor-send.js";
 import type {
   Card,
   OrchestrationEvent,
@@ -95,7 +96,7 @@ async function startPane(
     "-x",
     "120",
     "-y",
-    "30",
+    "60",
     `FAKE_CLAUDE_SCENARIO='${scenarioFile}' '${bin}'`,
   ]);
   const session = {
@@ -237,109 +238,72 @@ void test(
   },
 );
 
-void test(
-  "a text over 500 characters is written to a file and sent as a one line pointer",
-  { skip: !hasTmux },
-  async () => {
-    const pane = await startPane("send-long", {});
-    const text = "Long brief. ".repeat(50);
-    assert.ok(text.length > 500);
-    const result = await sendConfirmed(
-      pane.card,
-      pane.session,
-      text,
-      "handoff",
-      FAST,
-    );
-    assert.equal(result, "confirmed");
-    const dir = path.join(pane.root, ".dispatch-input");
-    const files = fs.readdirSync(dir);
-    assert.equal(files.length, 1);
-    assert.match(files[0], /-handoff\.md$/);
-    assert.equal(fs.readFileSync(path.join(dir, files[0]), "utf8"), text);
-    const sent = userTexts(pane);
-    assert.equal(sent.length, 1);
-    assert.ok(sent[0].includes(path.join(dir, files[0])));
-    assert.ok(sent[0].length < 500);
-  },
-);
+async function assertNoBuffers() {
+  const { stdout } = await run("tmux", [...TMUX_SERVER_ARGS, "list-buffers"]);
+  assert.equal(stdout.trim(), "");
+}
+
+for (const [name, text, expected] of [
+  ["500", "a".repeat(498) + "\tb", "a".repeat(498) + " b"],
+  ["501", "a".repeat(499) + "\tb"],
+  ["600", "a".repeat(600)],
+  ["5000", "0123456789".repeat(500)],
+  ["lines", "first\n\nsecond\nthird"],
+  ["tree", "tree\n├── src │ a\n───\n─── end"],
+  ["slash", "/example\nnext"],
+  ["quotes", "'\" `echo hello` $(date) $HOME\nend"],
+  ["escape", "one\r\n\u001b[201~two\rthree", "one\n[201~two\nthree"],
+  ["marker", "[Pasted text #1 +12 lines]"],
+]) {
+  void test(
+    `user input reaches the transcript once for ${name}`,
+    { skip: !hasTmux },
+    async () => {
+      const pane = await startPane("send-" + name, {});
+      const result = await sendLine(
+        pane.card,
+        pane.session,
+        text,
+        "user_input",
+        FAST,
+      );
+      assert.deepEqual(result, { result: "confirmed" });
+      assert.equal(
+        fs.existsSync(path.join(pane.root, ".dispatch-input")),
+        false,
+      );
+      assert.deepEqual(userTexts(pane), [expected ?? text]);
+      assert.equal(enters(pane), 1);
+      await assertNoBuffers();
+    },
+  );
+}
 
 void test(
-  "no key is sent while a startup prompt is queued",
+  "a matching prefix in a new transcript cannot confirm a paste",
   { skip: !hasTmux },
   async () => {
-    const before = events.length;
-    const pane = await startPane("send-warm", {
-      prompt: "❯ queued",
-      statusRows: [WARMING_ROW],
-    });
-    const result = await sendConfirmed(
-      pane.card,
-      pane.session,
-      "hello",
-      "continue",
-      FAST,
-    );
-    assert.equal(result, "unconfirmed");
-    assert.deepEqual(readJsonl(pane.keyLog), []);
-    assert.deepEqual(userTexts(pane), []);
-    assert.equal(events.length, before + 1);
-    assert.equal(events.at(-1)?.data.reason, "not ready");
-  },
-);
-
-void test(
-  "the keys reach only the exact session name, never a session whose name extends it",
-  { skip: !hasTmux },
-  async () => {
-    const longer = await startPane("send-prefix", {});
-    const missing = {
-      ...longer.session,
-      id: "send-pre-session",
-      tmuxSession: "send-pre",
-    } as Session;
-    const result = await sendConfirmed(
-      longer.card,
-      missing,
-      "not for prefix",
-      "continue",
-      FAST,
-    );
-    assert.equal(result, "unconfirmed");
-    assert.deepEqual(readJsonl(longer.keyLog), []);
-    assert.deepEqual(userTexts(longer), []);
-  },
-);
-
-void test(
-  "a pointer line is confirmed in a new transcript although the old one holds a pointer with the same first 80 characters",
-  { skip: !hasTmux },
-  async () => {
-    const pane = await startPane(`send-clear-${"r".repeat(60)}`, {});
-    const dir = path.join(pane.root, ".dispatch-input");
-    const old = path.join(pane.root, "old.jsonl");
+    const pane = await startPane("send-prefix-match", {});
+    const other = path.join(pane.root, "other.jsonl");
+    const prefix = "a".repeat(600);
     fs.writeFileSync(
-      old,
-      `${JSON.stringify({
-        type: "user",
-        message: {
-          content: `Read ${dir}/2026-01-01T00-00-00-000Z-handoff.md and follow it.`,
-        },
-      })}\n`,
+      other,
+      JSON.stringify({ type: "user", message: { content: prefix + "wrong" } }) +
+        "\n",
     );
     let reads = 0;
-    const transcriptOf = () =>
-      Promise.resolve(reads++ === 0 ? old : pane.transcript);
-    const result = await sendConfirmed(
+    const result = await sendLine(
       pane.card,
       pane.session,
-      "Resume brief. ".repeat(50),
+      prefix + "right",
       "resume",
-      FAST,
-      transcriptOf,
+      { ...FAST, confirmMs: 300 },
+      () => Promise.resolve(reads++ === 0 ? pane.transcript : other),
     );
-    assert.equal(result, "confirmed");
-    assert.equal(enters(pane), 1);
+    assert.equal(result.reason, "not in transcript");
+    assert.equal(enters(pane), 2);
+    assert.deepEqual(userTexts(pane), [prefix + "right"]);
+    await assertNoBuffers();
   },
 );
 
@@ -351,7 +315,7 @@ void test(
     const result = await sendConfirmed(
       pane.card,
       pane.session,
-      "go\r\u001bon",
+      "go\t\u001bon",
       "continue",
       FAST,
     );
@@ -449,28 +413,152 @@ function ownPane(pane: Pane): void {
   );
 }
 
-void test(
-  "a session with a held question gets no key although its pane is ready",
-  { skip: !hasTmux },
-  async (t) => {
-    const pane = await startPane("send-question", {});
-    ownPane(pane);
-    const held = await holdTestQuestion(t, pane.card.id, pane.session.id);
-    const outcome = await sendLine(
-      pane.card,
-      pane.session,
-      "run the next phase",
-      "continue",
-      FAST,
+const permissionDialog = {
+  title: "Do you want to proceed?",
+  rows: ["1. Yes", "2. No"],
+  cursor: 0,
+};
+
+async function assertPasteRefused(
+  pane: Pane,
+  text: string,
+  reason: SendReason,
+  session = pane.session,
+  kind = "user_input",
+) {
+  const result = await sendLine(pane.card, session, text, kind, FAST);
+  assert.deepEqual(result, { result: "unconfirmed", reason });
+  assert.deepEqual(readJsonl(pane.keyLog), []);
+  assert.deepEqual(userTexts(pane), []);
+  await assertNoBuffers();
+}
+
+for (const [size, text] of [
+  ["600-character", "a".repeat(600)],
+  ["multiline", "first\nsecond"],
+]) {
+  for (const [name, scenario, reason] of [
+    ["draft", { prompt: "❯ unfinished" }, "draft"],
+    [
+      "permission",
+      { prompt: "", dialog: permissionDialog },
+      "permission dialog",
+    ],
+  ] as const) {
+    void test(
+      `a ${size} paste sends no keys for ${reason}`,
+      { skip: !hasTmux },
+      async () => {
+        const pane = await startPane(`send-${name}-${size}`, scenario);
+        await assertPasteRefused(pane, text, reason);
+      },
     );
-    assert.deepEqual(outcome, {
-      result: "unconfirmed",
-      reason: "question open",
-    });
-    assert.deepEqual(readJsonl(pane.keyLog), []);
-    await held.end();
-  },
-);
+  }
+
+  void test(
+    `a queued startup prompt blocks a ${size} paste`,
+    { skip: !hasTmux },
+    async () => {
+      const before = events.length;
+      const pane = await startPane(`send-warm-${size}`, {
+        prompt: "❯ queued",
+        statusRows: [WARMING_ROW],
+      });
+      await assertPasteRefused(
+        pane,
+        text,
+        "not ready",
+        pane.session,
+        "continue",
+      );
+      assert.equal(events.length, before + 1);
+      assert.equal(events.at(-1)?.data.reason, "not ready");
+    },
+  );
+
+  void test(
+    `a ${size} paste never reaches a session whose name extends the target`,
+    { skip: !hasTmux },
+    async () => {
+      const name = `send-${size}-pre`;
+      const longer = await startPane(name + "fix", {});
+      const missing = {
+        ...longer.session,
+        id: name + "-session",
+        tmuxSession: name,
+      };
+      await assertPasteRefused(longer, text, "no tmux session", missing);
+      assert.equal(events.at(-1)?.data.reason, "no tmux session");
+    },
+  );
+
+  void test(
+    `a held question blocks a ${size} paste on a ready pane`,
+    { skip: !hasTmux },
+    async (t) => {
+      const pane = await startPane(`send-question-${size}`, {});
+      ownPane(pane);
+      const held = await holdTestQuestion(t, pane.card.id, pane.session.id);
+      await assertPasteRefused(pane, text, "question open");
+      await held.end();
+    },
+  );
+
+  void test(
+    `a waiting terminal move blocks a stale session's ${size} paste`,
+    { skip: !hasTmux },
+    async () => {
+      const pane = await startPane(`send-move-${size}`, {});
+      ownPane(pane);
+      const stale = { ...pane.session };
+      pane.session.terminalMove = { accountId: "other", phase: "waiting" };
+      await assertPasteRefused(pane, text, "dialog opened", stale);
+    },
+  );
+
+  void test(
+    `a permission dialog after a ${size} paste blocks Enter`,
+    { skip: !hasTmux },
+    async () => {
+      const pane = await startPane(`send-late-${size}`, {});
+      ownPane(pane);
+      const sending = sendLine(pane.card, pane.session, text, "user_input", {
+        ...FAST,
+        settleMs: 1_500,
+      });
+      const capture = () => capturePane(`=${pane.session.tmuxSession}:`);
+      await waitFor(
+        async () =>
+          (await capture())
+            .replace(/\s/g, "")
+            .includes(text.replace(/\s/g, "")),
+        5_000,
+        "the full paste reaches the prompt",
+      );
+      const file = path.join(pane.root, "scenario.json");
+      const scenario = JSON.parse(fs.readFileSync(file, "utf8")) as Record<
+        string,
+        unknown
+      >;
+      fs.writeFileSync(
+        file,
+        JSON.stringify({
+          ...scenario,
+          menuBelowBox: true,
+          dialog: permissionDialog,
+        }),
+      );
+      assert.deepEqual(await sending, {
+        result: "unconfirmed",
+        reason: "dialog opened",
+      });
+      assert.ok((await capture()).includes(permissionDialog.title));
+      assert.equal(enters(pane), 0);
+      assert.deepEqual(userTexts(pane), []);
+      await assertNoBuffers();
+    },
+  );
+}
 
 void test(
   "a question held after the line was typed gets no Enter",
@@ -497,26 +585,6 @@ void test(
     assert.equal((await sending).reason, "dialog opened");
     assert.equal(enters(pane), 0);
     await held.end();
-  },
-);
-
-void test(
-  "a stale session cannot send through a waiting terminal move",
-  { skip: !hasTmux },
-  async () => {
-    const pane = await startPane("send-move", {});
-    ownPane(pane);
-    const stale = { ...pane.session };
-    pane.session.terminalMove = { accountId: "other", phase: "waiting" };
-    const result = await sendLine(
-      pane.card,
-      stale,
-      "continue",
-      "continue",
-      FAST,
-    );
-    assert.equal(result.reason, "dialog opened");
-    assert.deepEqual(readJsonl(pane.keyLog), []);
   },
 );
 
@@ -705,3 +773,59 @@ void test("send confirmation follows new user entries beyond the transcript tail
   const log = fs.readFileSync(path.join(fake.state, "calls.log"), "utf8");
   assert.equal(log.match(/Enter$/gm)?.length, 1);
 });
+
+for (const held of [true, false]) {
+  void test(
+    held
+      ? "a marker in the box prevents confirmation after both Enters"
+      : "a paste confirms when Enter clears its marker",
+    async (t) => {
+      const { card, session, fake, keys } = await draftPane(t, "marker");
+      const file = path.join(fake.state, "chat.jsonl");
+      const text = "first\nsecond";
+      const ready = "❯ \n──────\n  ⏵⏵ bypass permissions on";
+      const marker = ready.replace("❯ ", "❯ [Pasted text #1 +1 line]");
+      fake.reset({
+        pane: ready,
+        "polling.term": "",
+        "poll.term.0": ready,
+        "poll.term.1": ready,
+        "poll.term.2": marker,
+        ...(!held && { "poll.term.3": ready }),
+      });
+      fs.writeFileSync(file, "");
+      let reads = 0;
+      const outcome = await sendLine(
+        card,
+        session,
+        text,
+        "user_input",
+        { readyMs: 0, settleMs: 0, confirmMs: 0, pollMs: 1 },
+        () => {
+          if (++reads === 2)
+            fs.appendFileSync(
+              file,
+              JSON.stringify({ type: "user", message: { content: text } }) +
+                "\n",
+            );
+          return Promise.resolve(file);
+        },
+      );
+      if (held) {
+        assert.deepEqual(outcome, {
+          result: "unconfirmed",
+          reason: "held in prompt box",
+        });
+        assert.deepEqual(keys(), ["C-u", "Enter", "Enter"]);
+      } else {
+        assert.deepEqual(outcome, { result: "confirmed" });
+        assert.deepEqual(keys(), ["C-u", "Enter"]);
+      }
+      const log = fs.readFileSync(path.join(fake.state, "calls.log"), "utf8");
+      assert.match(log, /^paste-buffer\t.*\t-p\t-d$/m);
+      const temp = /^load-buffer\t-b\t[^\t]+\t(.+)$/m.exec(log)?.[1];
+      assert.ok(temp);
+      assert.equal(fs.existsSync(temp), false);
+    },
+  );
+}

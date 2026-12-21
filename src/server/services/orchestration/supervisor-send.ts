@@ -12,12 +12,7 @@ import {
 } from "../../modules/providers/index.js";
 import { inputLineAt } from "../domain/limit-surface.js";
 import { permissionHeld, questionOpen } from "../../modules/questions/index.js";
-import {
-  record,
-  rootOf,
-  sessionOf,
-  terminalMoveActive,
-} from "./supervisor-record.js";
+import { record, sessionOf, terminalMoveActive } from "./supervisor-record.js";
 import { clearTurnStopped, turnStopped } from "./session-turn.js";
 import { sessionTranscriptPath } from "./supervisor-transcript.js";
 
@@ -30,7 +25,6 @@ export type SendReason =
   | "not ready"
   | "draft"
   | "question open"
-  | "no session root"
   | "dialog opened"
   | "held in prompt box"
   | "not in transcript";
@@ -50,13 +44,11 @@ export const SEND_TIMING: SendTiming = {
   confirmMs: 10_000,
   pollMs: 500,
 };
-const POINTER_OVER = 500;
+const TYPE_LIMIT = 500;
 const HEAD_BYTES = 64 * 1024;
 const MATCH_CHARS = 80;
-const ECHO_CHARS = 40;
 
 const normalize = (text: string) => text.replace(/\s+/g, " ").trim();
-const compact = (text: string) => text.replace(/\s+/g, "");
 
 export async function waitFor(
   check: () => Promise<boolean>,
@@ -82,19 +74,6 @@ async function transcriptNames(file: string): Promise<Set<string> | null> {
       .filter((entry) => entry.isFile() && entry.name.endsWith(".jsonl"))
       .map((entry) => entry.name),
   );
-}
-
-async function pointerLine(
-  root: string,
-  text: string,
-  kind: string,
-): Promise<string> {
-  const dir = path.join(root, ".dispatch-input");
-  await fsp.mkdir(dir, { recursive: true });
-  const stamp = new Date().toISOString().replace(/[:.]/g, "-");
-  const file = path.join(dir, `${stamp}-${kind}.md`);
-  await fsp.writeFile(file, text);
-  return `Read ${file} and follow it.`;
 }
 
 /**
@@ -203,22 +182,15 @@ async function deliverLine(
   );
   if (refusal) return report(refusal, text);
 
-  const pointer = text.length > POINTER_OVER;
-  const root = rootOf(card, session);
-  if (pointer && root === "") return report("no session root", text);
-  const line = terminal.typedLine(
-    pointer ? await pointerLine(root, text, kind) : text,
-  );
-  const needle = pointer
+  const paste = text.length > TYPE_LIMIT || /[\r\n]/.test(text);
+  const line = paste ? terminal.pastedText(text) : terminal.typedLine(text);
+  const needle = paste
     ? normalize(line)
     : normalize(line).slice(0, MATCH_CHARS);
-  const head = compact(line).slice(0, ECHO_CHARS);
   const held = async () => {
     const capture = await terminal.capturePane(target).catch(() => "");
     return (
-      terminal.paneReady(capture, line) &&
-      head !== "" &&
-      compact(terminal.inputBoxText(capture)).includes(head)
+      terminal.paneReady(capture, line) && terminal.inputBoxText(capture) !== ""
     );
   };
   const matches = (text: string) => normalize(text).includes(needle);
@@ -289,7 +261,8 @@ async function deliverLine(
   await terminal.sendKeys(target, ["C-u"]);
   const beforeText = await beforeKey();
   if (beforeText) return report(beforeText, line);
-  await terminal.sendLiteral(target, line);
+  if (paste) await terminal.pasteText(target, line);
+  else await terminal.sendLiteral(target, line);
   await sleep(timing.settleMs);
   if (!(await enterIfReady())) return report("dialog opened", line);
 

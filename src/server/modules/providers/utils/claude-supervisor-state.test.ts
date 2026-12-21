@@ -1448,3 +1448,49 @@ void test("transcript growth with a busy pane indicates work even after a stop",
     assert.equal(sample.busy, true, sign);
   }
 });
+
+void test("paste markers allow Enter only after sending text", () => {
+  const marker = "[Pasted text #1 +12 lines]";
+  const prompt = boxed("❯ " + marker);
+  const text = "row\n".repeat(12) + "last";
+  assert.equal(paneReady(prompt), false);
+  assert.equal(paneReady(prompt, text), true);
+  assert.equal(paneReady(prompt, marker), true);
+  assert.equal(paneReady(boxed("❯ " + marker + " draft"), text), false);
+  assert.equal(paneReady(prompt + "\nEsc to cancel", text), false);
+  assert.equal(paneReady(boxed("❯ [Pasted text #2]"), "sent"), true);
+  assert.equal(paneReady(boxed("❯ [Pasted text #2 +1 line]"), "a\nb"), true);
+});
+
+void test("paste markers refuse a different line count or multiple pastes", () => {
+  const marker = "[Pasted text #1 +2 lines]";
+  const prompt = boxed("❯ " + marker);
+  assert.equal(paneReady(prompt, "a\nb"), false);
+  assert.equal(paneReady(prompt, "sent"), false);
+  assert.equal(paneReady(boxed("❯ [Pasted text #2]"), "a\nb"), false);
+  for (const gap of ["", " ", "\n"]) {
+    assert.equal(
+      paneReady(boxed("❯ " + marker + gap + marker), "a\nb\nc"),
+      false,
+    );
+  }
+});
+
+void test("paneReady reads box drawing characters inside a multiline paste", () => {
+  for (const text of [
+    "tree\n├── src │ a\nlast",
+    "tree\n───\n─── end",
+    "tree\n───\n├── src │ a",
+  ]) {
+    const prompt = boxed("❯ " + text);
+    assert.equal(paneReady(prompt, text), true);
+    assert.equal(paneReady(prompt, text + " changed"), false);
+    assert.equal(paneReady(prompt + "\nEsc to cancel", text), false);
+  }
+});
+
+void test("paneReady matches a paste across blank lines", () => {
+  const text = "first\n\nsecond";
+  assert.equal(paneReady(boxed("❯ " + text), text), true);
+  assert.equal(paneReady(boxed("❯ first\n\nother"), text), false);
+});

@@ -19,3 +19,7 @@ export async function captureForInput(
 export function typedLine(text: string): string {
   return text.replace(CONTROL, " ").trim();
 }
+
+export function pastedText(text: string): string {
+  return text.replace(/\r\n?/g, "\n").replace(/(?![\n\t])\p{Cc}/gu, "");
+}

@@ -11,6 +11,7 @@ import {
   capturePane,
   sendKeys,
   sendLiteral,
+  pasteText,
 } from "../../shared/tmux/index.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -36,6 +37,7 @@ import {
   detectState,
   captureForInput,
   typedLine,
+  pastedText,
   ingestClaudeHook,
   isTranscriptPath,
   isInsideRoot,
@@ -99,9 +101,11 @@ void test("Claude uses one adapter with exclusive runtime access", () => {
       diffFingerprint,
       captureForInput,
       typedLine,
+      pastedText,
       capturePane,
       sendKeys,
       sendLiteral,
+      pasteText,
     },
     history: {
       isPath: isTranscriptPath,

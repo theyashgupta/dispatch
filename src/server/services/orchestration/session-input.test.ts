@@ -208,7 +208,7 @@ function workspace(name: string): string {
   return dir;
 }
 
-void test("a terminal reply saves every attachment and names the paths on one line", async () => {
+void test("a terminal reply saves every attachment and keeps line breaks before the paths", async () => {
   sends.length = 0;
   const root = workspace("term");
   const card = cardWith({ workspacePath: root });
@@ -232,7 +232,7 @@ void test("a terminal reply saves every attachment and names the paths on one li
     lastChatSend(card.id)?.line,
     sends[0]?.slice("user_input:".length),
   );
-  assert.match(sends[0] ?? "", /^user_input:look here Attached files: \//);
+  assert.match(sends[0] ?? "", /^user_input:look\nhere Attached files: \//);
 });
 
 void test("a stream reply sends images as blocks and names saved PDF and text files", async () => {

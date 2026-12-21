@@ -2774,10 +2774,10 @@ the supervisor types into a running Claude session goes through
 same ready check. The ready check (`modules/providers/utils/claude-supervisor-state.ts#paneReady`) waits up to 60 s for the input
 box with no `warming up` row and no dialog or menu open under it, because a key typed into a
 dialog would pick a row, and with the prompt line as the input box row, so a box left in bash
-mode does not run the line. The send replaces control characters in the line with spaces, sends
-`C-u`, the line with `sendLiteral` and a separate `Enter` after 1.5 s, and then reads the
-transcript for the line. Text over 500 characters goes to a file under
-`<session root>/.dispatch-input/`, and the typed line is a pointer to that file. The targets use
+mode does not run the line. The supervisor sends `C-u` first. It uses `pasteText` for a bracketed
+paste if the text exceeds 500 characters or contains a line break. It types a single line of
+up to 500 characters with `sendLiteral`. In both cases, it waits 1.5 s for the input to settle.
+It then sends `Enter` and checks the transcript for the text. The targets use
 the `=<name>:` form of contract 5. Do not add a second typed surface for the supervisor.
 
 **Closed (Phase 96 plan 11, R2): `steps.ts`'s own kickoff-sending calls now use the colon-qualified

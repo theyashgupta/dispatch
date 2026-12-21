@@ -11,6 +11,7 @@ import type {
   capturePane,
   sendKeys,
   sendLiteral,
+  pasteText,
 } from "../../../shared/tmux/index.js";
 import type { CommandItem } from "../../../../shared/chat-commands.js";
 import type { SessionModelOption } from "../../../../shared/session-model.js";
@@ -30,6 +31,7 @@ import type {
   detectState,
   captureForInput,
   typedLine,
+  pastedText,
   ClaudeStreamProcess,
   PendingRequest,
   StreamFrame,
@@ -88,9 +90,11 @@ export interface ProviderAdapter {
     readonly diffFingerprint: typeof diffFingerprint;
     readonly captureForInput: typeof captureForInput;
     readonly typedLine: typeof typedLine;
+    readonly pastedText: typeof pastedText;
     readonly capturePane: typeof capturePane;
     readonly sendKeys: typeof sendKeys;
     readonly sendLiteral: typeof sendLiteral;
+    readonly pasteText: typeof pasteText;
   };
   readonly history: ProviderHistory;
   readonly events: (

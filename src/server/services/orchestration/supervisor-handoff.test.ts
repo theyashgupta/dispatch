@@ -116,15 +116,13 @@ void test(
     await checkHandoffThreshold(s.card(), s.session(), POLICY);
     const sent = s.userTexts(s.first);
     assert.equal(sent.length, 1);
-    assert.match(sent[0], /-handoff\.md and follow it\.$/);
-    const file = sent[0].replace(/^Read /, "").replace(/ and follow it\.$/, "");
-    const request = fs.readFileSync(file, "utf8");
+    assert.equal(fs.existsSync(path.join(s.root, ".dispatch-input")), false);
     assert.ok(
-      request.startsWith("Context handoff request. Your context is high."),
+      sent[0].startsWith("Context handoff request. Your context is high."),
     );
-    assert.ok(request.includes(`HANDOFF_READY ${LOOP_PROGRESS.slug}`));
+    assert.ok(sent[0].includes(`HANDOFF_READY ${LOOP_PROGRESS.slug}`));
     assert.ok(
-      request.includes(path.join(s.root, ".claude", "ralph-loop.local.md")),
+      sent[0].includes(path.join(s.root, ".claude", "ralph-loop.local.md")),
     );
     const requests = s
       .actions()
@@ -144,7 +142,8 @@ void test(
     await checkHandoffThreshold(s.card(), s.session(), POLICY);
     const sent = s.userTexts(s.first);
     assert.equal(sent.length, 1);
-    assert.match(sent[0], /-handoff-hard\.md and follow it\.$/);
+    assert.ok(sent[0].startsWith("Context handoff request (hard limit)"));
+    assert.equal(fs.existsSync(path.join(s.root, ".dispatch-input")), false);
     assert.deepEqual(
       s.actions().map((e) => e.data.hard),
       [true],
@@ -335,15 +334,14 @@ void test(
     await checkHandoffThreshold(s.card(), s.session(), POLICY);
     const sent = s.userTexts();
     assert.equal(sent.length, 1);
-    const file = sent[0].replace(/^Read /, "").replace(/ and follow it\.$/, "");
-    const request = fs.readFileSync(file, "utf8");
+    assert.equal(fs.existsSync(path.join(s.root, ".dispatch-input")), false);
     assert.ok(
-      request.includes(
+      sent[0].includes(
         path.join(s.root, "repo/.planning/demo-feature/resume.md"),
       ),
     );
-    assert.ok(request.includes("HANDOFF_READY demo-feature"));
-    assert.ok(!request.includes("progress.md"));
+    assert.ok(sent[0].includes("HANDOFF_READY demo-feature"));
+    assert.ok(!sent[0].includes("progress.md"));
     assert.equal(
       s.actions().filter((e) => e.data.action === "handoff_request").length,
       1,
@@ -409,24 +407,26 @@ void test(
     await s.setScenario({ prompt: "❯ ", transcript: [] });
     timers[0]();
     await waitUntil(() => s.actions().some((e) => e.data.action === "handoff"));
-    const typed = s
-      .keys()
-      .map((k) => String(k.key))
+    const keys = s.keys().map((k) => String(k.key));
+    const typed = keys
       .filter((k) => k.startsWith("char:"))
       .map((k) => k.slice(5))
       .join("");
     assert.equal(typed.split("/clear").length - 1, 1);
-    assert.match(typed, /-resume\.md and follow it\.$/);
+    assert.ok(typed.startsWith("/clear"));
+    assert.ok(typed.includes("Resume the sbx-loop loop."));
     const fresh = s.session().transcriptPath!;
     assert.notEqual(fresh, s.first);
-    assert.equal(s.userTexts(fresh).length, 1);
-    const file = s
-      .userTexts(fresh)[0]
-      .replace(/^Read /, "")
-      .replace(/ and follow it\.$/, "");
-    assert.ok(
-      fs.readFileSync(file, "utf8").startsWith("Resume the sbx-loop loop."),
+    const sent = s.userTexts(fresh);
+    assert.equal(sent.length, 1);
+    assert.ok(sent[0].startsWith("Resume the sbx-loop loop."));
+    assert.ok(!sent[0].includes("/clear"));
+    const charKeys = (text: string) => text.split("").map((c) => `char:${c}`);
+    assert.deepEqual(
+      keys.filter((key) => key.startsWith("char:") || key === "enter"),
+      [...charKeys("/clear"), "enter", ...charKeys(sent[0]), "enter"],
     );
+    assert.equal(fs.existsSync(path.join(s.root, ".dispatch-input")), false);
     assert.deepEqual(
       s
         .actions()
