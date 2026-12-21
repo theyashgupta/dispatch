@@ -979,6 +979,7 @@ async function applyPendingAtLaunch(
 }
 
 async function continueAfterLimit(id: string): Promise<void> {
+  if (stopping.has(id) || known.get(id)?.state === "stopped") return;
   await prReviewTools.sendStream(id, reviewKey(id), CONTINUE_PROMPT, true);
 }
 
@@ -1188,7 +1189,7 @@ export const reviewStreamPort: StreamOwnerPort = {
         lastRun(s)?.error === LOST_RUN_ERROR ? LOST_RUN_ERROR : undefined,
     };
   },
-  isStarting: (id) => known.get(id)?.state === "starting",
+  isStarting: (id) => stopping.has(id) || known.get(id)?.state === "starting",
   setState: async (id, _key, state) => {
     if (state === "usage_limit_wait") limitedReviews.add(id);
     else limitedReviews.delete(id);
