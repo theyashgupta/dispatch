@@ -475,11 +475,7 @@ export async function userSendInput(
       const line =
         files.length === 0
           ? text
-          : withPaths(
-              getProvider(DEFAULT_PROVIDER_ID).pane.typedLine(text),
-              await saveAll(rootOf(card, session), files),
-              " ",
-            );
+          : withPaths(text, await saveAll(rootOf(card, session), files), " ");
       const path = await currentTranscriptPath(card, session);
       const before =
         path === null

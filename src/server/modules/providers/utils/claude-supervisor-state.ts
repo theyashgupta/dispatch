@@ -222,10 +222,14 @@ export function paneReady(pane: string, typed = ""): boolean {
   }
   if (inputAt < 0 || !promptIsInputRow(lines, inputAt)) return false;
   const below = lines.slice(inputAt + 1);
-  const box = /^\s*❯\s*$/.test(lines[inputAt]) ? "" : boxTextAt(lines, inputAt);
+  const box = /^\s*❯\s*$/.test(lines[inputAt])
+    ? ""
+    : boxTextAt(lines, inputAt, typed);
   return (
     (!box ||
-      (typed !== "" && box.replace(/\s/g, "") === typed.replace(/\s/g, ""))) &&
+      (typed !== "" &&
+        (box.replace(/\s/g, "") === typed.replace(/\s/g, "") ||
+          /^(?:\[Pasted text #\d+(?: \+\d+ lines?)?\]\s*)+$/.test(box)))) &&
     openDialog(below) === null &&
     !below.some(
       (l) =>
@@ -255,16 +259,21 @@ export function unsentBoxText(
     : box;
 }
 
-function boxTextAt(lines: readonly string[], inputAt: number): string {
+function boxTextAt(
+  lines: readonly string[],
+  inputAt: number,
+  typed = "",
+): string {
   if (inputAt < 0) return "";
+  let blanks = typed.match(/\n[ \t]*(?=\n)/g)?.length ?? 0;
   const parts = [lines[inputAt].slice(lines[inputAt].indexOf("❯") + 1)];
   for (const line of lines.slice(inputAt + 1)) {
-    if (
-      line.trim() === "" ||
-      line.includes("│") ||
-      MODE_FOOTER.test(line) ||
-      RULE_LINE.test(line)
-    )
+    if (line.trim() === "") {
+      if (blanks === 0) break;
+      blanks -= 1;
+      continue;
+    }
+    if (line.includes("│") || MODE_FOOTER.test(line) || RULE_LINE.test(line))
       break;
     parts.push(line);
   }

@@ -19,7 +19,7 @@ export {
   initialMemory,
   detectState,
 } from "./claude-supervisor-state.js";
-export { captureForInput, typedLine } from "./claude-pane-input.js";
+export { captureForInput, typedLine, pastedText } from "./claude-pane-input.js";
 export {
   ingestClaudeHook,
   type ClaudeHookBody,

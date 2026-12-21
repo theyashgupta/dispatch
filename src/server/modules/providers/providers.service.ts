@@ -11,6 +11,7 @@ import {
   capturePane,
   sendKeys,
   sendLiteral,
+  pasteText,
 } from "../../shared/tmux/index.js";
 import { settingsModelOptions } from "../../../shared/session-model.js";
 import {
@@ -33,6 +34,7 @@ import {
   detectState,
   captureForInput,
   typedLine,
+  pastedText,
   ingestClaudeHook,
   isTranscriptPath,
   isInsideRoot,
@@ -95,9 +97,11 @@ const claude: ProviderAdapter = {
     diffFingerprint,
     captureForInput,
     typedLine,
+    pastedText,
     capturePane,
     sendKeys,
     sendLiteral,
+    pasteText,
   },
   history: {
     isPath: isTranscriptPath,

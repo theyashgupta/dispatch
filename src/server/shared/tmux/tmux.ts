@@ -1,7 +1,8 @@
 import { existsSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { createHash } from "node:crypto";
+import { writeFile, unlink } from "node:fs/promises";
+import { createHash, randomUUID } from "node:crypto";
 import { isTestProcess } from "../../../shared/test-process.js";
 import { run } from "../exec/index.js";
 
@@ -499,6 +500,21 @@ export async function pasteBuffer(
   target: string,
 ): Promise<void> {
   await tmux(["paste-buffer", "-b", bufferName, "-t", target, "-p", "-d"]);
+}
+
+export async function pasteText(target: string, text: string): Promise<void> {
+  const name = `dispatch-${randomUUID()}`;
+  const file = path.join(os.tmpdir(), name);
+  try {
+    await writeFile(file, text, { flag: "wx", mode: 0o600 });
+    await loadBuffer(name, file);
+    await pasteBuffer(name, target);
+  } catch (error) {
+    await tmux(["delete-buffer", "-b", name]).catch(() => undefined);
+    throw error;
+  } finally {
+    await unlink(file).catch(() => undefined);
+  }
 }
 
 /**

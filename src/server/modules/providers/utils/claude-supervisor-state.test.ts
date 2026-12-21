@@ -1448,3 +1448,19 @@ void test("transcript growth with a busy pane indicates work even after a stop",
     assert.equal(sample.busy, true, sign);
   }
 });
+
+void test("paste markers allow Enter only after sending text", () => {
+  const marker = "[Pasted text #1 +12 lines]";
+  const prompt = boxed("❯ " + marker + "[Pasted text #2]");
+  assert.equal(paneReady(prompt), false);
+  assert.equal(paneReady(prompt, "first\nsecond"), true);
+  assert.equal(paneReady(boxed("❯ " + marker), marker), true);
+  assert.equal(paneReady(boxed("❯ " + marker + " draft"), "sent"), false);
+  assert.equal(paneReady(prompt + "\nEsc to cancel", "sent"), false);
+});
+
+void test("paneReady matches a paste across blank lines", () => {
+  const text = "first\n\nsecond";
+  assert.equal(paneReady(boxed("❯ " + text), text), true);
+  assert.equal(paneReady(boxed("❯ first\n\nother"), text), false);
+});
