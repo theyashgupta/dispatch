@@ -338,7 +338,10 @@ function remoteAuthMiddleware(
         !/^\/api(?:\/|$)/i.test(req.path);
       if (!pageLoad) {
         console.warn(
-          `[remote-auth] refused ${req.method} ${req.url} sec-fetch-site=${JSON.stringify(site)}`,
+          "[remote-auth] refused %s %s sec-fetch-site=%s",
+          JSON.stringify(req.method),
+          JSON.stringify(req.path),
+          JSON.stringify(site),
         );
         next(new HttpError(403, "forbidden"));
         return;
