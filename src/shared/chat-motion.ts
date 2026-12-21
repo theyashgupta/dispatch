@@ -76,7 +76,6 @@ export function followState(
   return { following: moving, pinned: bottom || moving };
 }
 
-/** Keep only the visual copy while the old request closes. */
 export function requestPanel<T>(
   previous: T | null,
   current: T | null,

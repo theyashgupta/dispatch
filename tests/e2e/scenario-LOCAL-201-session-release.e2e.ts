@@ -49,7 +49,7 @@ function writeLowSwap(): void {
 }
 
 /**
- * Post a hook event to the server with the hook token of one tmux session.
+ * Post a hook event to the server.
  *
  * @remarks The token is read from the tmux session environment, the same place the hook script of a real session reads it.
  */
@@ -101,7 +101,6 @@ async function setup(sb: Sandbox): Promise<string> {
   return sample.repo;
 }
 
-/** Writes the replay file of the group card, whose fake Claude ends on `/exit`. */
 function writeScenario(sb: Sandbox): string {
   const card = path.join(sb.scenarios, `${CARD}.json`);
   fs.writeFileSync(
@@ -111,7 +110,6 @@ function writeScenario(sb: Sandbox): string {
   return card;
 }
 
-/** Start the loop card as a user group of two To Do tickets. */
 async function startCard(sb: Sandbox, repo: string): Promise<Card> {
   const group = await startUserGroup(sb, BOARD, {
     title: "Build the LOCAL-201 feature",
@@ -300,11 +298,6 @@ async function finishCard(
   return { since: Math.max(...stamps), pids };
 }
 
-/**
- * Check the release of a finished loop card: the row, the state, the exited process, the kept pane, the running count and the quiet minute after.
- *
- * @remarks The process check lists the processes on the pane tty with `ps`. The fake claude script is in the list while it runs and gone after `/exit`, and the login shell stays.
- */
 async function assertReleased(
   sb: Sandbox,
   session: string,
@@ -373,11 +366,6 @@ async function assertReleased(
   note("still released after 60 s, no resume row");
 }
 
-/**
- * Run one launched loop card from an open engine to a released session.
- *
- * @remarks The only inputs are the user group route, the Stop hook, a transcript file and the engine file.
- */
 async function runScenario(sb: Sandbox): Promise<void> {
   const repo = await setup(sb);
   const scenarioFile = writeScenario(sb);

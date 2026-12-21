@@ -70,7 +70,6 @@ function resumedIdOf(argv: string[]): string {
   return argv.includes("--continue") ? "continue" : "none";
 }
 
-/** Report a session start for `id` by hook and write the one-line transcript file it names. */
 async function startSessionRecord(
   sb: Sandbox,
   session: string,
@@ -154,7 +153,6 @@ async function startCard(sb: Sandbox): Promise<string> {
   return live.tmuxSession ?? "";
 }
 
-/** Clear the conversation, let the old one send a late Stop, kill the tmux server and resume the card. */
 async function runScenario(sb: Sandbox): Promise<void> {
   const session = await startCard(sb);
   const card = await cardOf(sb, BOARD, CARD);

@@ -39,8 +39,7 @@ const RULE_DOC = "docs/standards/frontend-architecture.md";
 /**
  * Tell whether a repository-relative web path has a place in the layer layout.
  *
- * @remarks
- * Only a view name ends in View and only a container name ends in Container, so the name check is part of the place check.
+ * @remarks Only a view name ends in View and only a container name ends in Container, so the name check is part of the place check.
  */
 export function isWebLayoutPath(rel) {
   return ALLOWED.test(rel);
@@ -49,8 +48,7 @@ export function isWebLayoutPath(rel) {
 /**
  * Split web paths into the files with no place and the exemptions that no longer match a break.
  *
- * @remarks
- * A stale exemption fails the gate, so the list only shrinks as legacy files are fixed.
+ * @remarks A stale exemption fails the gate, so the list only shrinks as legacy files are fixed.
  */
 export function findLayoutBreaks(files, exempt) {
   const misplaced = files.filter(
@@ -63,9 +61,6 @@ export function findLayoutBreaks(files, exempt) {
   };
 }
 
-/**
- * Check the tracked and the untracked web files and return the exit code.
- */
 function main() {
   const files = execFileSync(
     "git",

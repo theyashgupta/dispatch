@@ -15,23 +15,15 @@ const LEGACY_ALIASES: Readonly<Record<string, string>> = {
   opus: ORCHESTRATOR_MODELS[0].id,
 };
 
-/** Map the legacy stored name `opus` to Opus 5.5 and keep every other value as it is. */
 export function normalizeOrchestratorModel(value: string): string {
   return Object.hasOwn(LEGACY_ALIASES, value) ? LEGACY_ALIASES[value] : value;
 }
 
-/**
- * True when a value is an orchestrator model of the list, the legacy name `opus` included.
- *
- * @remarks
- * The policy route uses it, so no board policy can hold a model that the list does not name.
- */
 export function isOrchestratorModel(value: string): boolean {
   const id = normalizeOrchestratorModel(value);
   return ORCHESTRATOR_MODELS.some((m) => m.id === id);
 }
 
-/** True when a value is `null` (session settings) or one of the loop model values of the list. */
 export function isLoopModel(value: string | null): boolean {
   return value === null || LOOP_MODEL_VALUES.includes(value);
 }

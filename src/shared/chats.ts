@@ -24,7 +24,6 @@ export interface ChatSettings {
   processCap: number;
 }
 
-/** The refusal of a send when every chat process of the cap runs a turn. */
 export function chatCapRefusal(cap: number): string {
   return cap === 1
     ? "1 chat is working. Wait for it to finish, or stop it."

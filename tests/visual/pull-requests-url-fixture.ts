@@ -51,7 +51,6 @@ interface Lookup {
 
 const tools = "/api/github/pr/visual/tools/";
 
-/** Keep the loading response pending and reject unexpected requests before they leave the browser. */
 export const test = base.extend<{ lookup: Lookup }>({
   lookup: async ({ page, colorScheme }, use) => {
     const reads: string[] = [];

@@ -89,8 +89,7 @@ interface UsageServer {
 /**
  * Serve the usage endpoint on an ephemeral loopback port from a mutable answer map, with a 401 for any token the map does not hold.
  *
- * @remarks The Default account token comes from the machine keychain and can reach this server, so the handler reads the
- * authorization header only to pick the answer and never logs or stores a header.
+ * @remarks The Default account token comes from the machine keychain and can reach this server, so the handler reads the authorization header only to pick the answer and never logs or stores a header.
  */
 async function startUsageServer(
   answers: Record<string, UsageLimit[]>,
@@ -158,7 +157,6 @@ function seedAccounts(dir: string): void {
   );
 }
 
-/** Write the two identity files the fake `claude auth` reads into the sandbox root. */
 function writeIdentityFiles(): void {
   fs.writeFileSync(
     LOGIN_IDENTITY_FILE,
@@ -240,11 +238,6 @@ async function setupBoard(sb: Sandbox): Promise<string> {
   return sample.repo;
 }
 
-/**
- * Write the replay file of the card and return the transcript path it appends to.
- *
- * @remarks The card answers every prompt with one normal reply and never stops at a limit.
- */
 function writeScenarios(sb: Sandbox): { loop: string } {
   const loopDir = path.join(sb.home, ".claude", "projects", "lam");
   fs.mkdirSync(loopDir, { recursive: true });
@@ -274,8 +267,7 @@ async function setActive(sb: Sandbox, id: string): Promise<void> {
 /**
  * Start the card through the user start route on account A, then make Default the account in use.
  *
- * @remarks A user start takes the account in use, so A is made active for the start only. Auto move
- * is off, so the chain never moves the session away from A when A needs a login.
+ * @remarks A user start takes the account in use, so A is made active for the start only. Auto move is off, so the chain never moves the session away from A when A needs a login.
  */
 async function startLoopOnAccount(sb: Sandbox, repo: string): Promise<Card> {
   const off = await sb.api("PUT", "/api/accounts/chain/settings", {
@@ -320,7 +312,6 @@ const readTranscript = (file: string): TranscriptRow[] =>
       };
     });
 
-/** Read the account of the active session of the card from the board. */
 const sessionRow = async (sb: Sandbox): Promise<SessionRow | undefined> => {
   const card = await cardOf(sb, BOARD, CARD);
   if (card === undefined) return undefined;
@@ -355,9 +346,6 @@ async function finish(
   await usage.close();
 }
 
-/**
- * Check the loop session runs on account A with that account's config dir in its tmux environment.
- */
 async function assertLoopOnAccount(
   sb: Sandbox,
   tmuxSession: string,
@@ -374,7 +362,7 @@ async function assertLoopOnAccount(
 }
 
 /**
- * Reject account A until it reads needs-login, log it in again through the accounts API with code `good`, and check the session kept running.
+ * Reject account A until it reads needs-login, log it in again through the accounts API, and check the session kept running.
  *
  * @remarks The account notice lives on the Accounts page only, so the evidence is the account state on `GET /api/accounts`.
  */

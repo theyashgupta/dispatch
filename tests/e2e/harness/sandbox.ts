@@ -93,7 +93,6 @@ export interface OrchestrationEventRow {
 export const sleep = (ms: number): Promise<void> =>
   new Promise((resolve) => setTimeout(resolve, ms));
 
-/** Return a logger that prefixes each line with `tag` and the seconds since this call. */
 export function makeNote(tag: string): (text: string) => void {
   const started = Date.now();
   return (text) => {
@@ -103,10 +102,9 @@ export function makeNote(tag: string): (text: string) => void {
 }
 
 /**
- * Poll `fn` until it returns a truthy value, and throw naming `label` on timeout.
+ * Poll `fn` until it returns a truthy value.
  *
- * @remarks A thrown error inside `fn` counts as "not yet", and the last one is attached to the timeout message.
- * A `fatal` error ends the poll at once, and an aborted `signal` ends it too, so a watcher never outlives its test.
+ * @remarks A thrown error inside `fn` counts as "not yet". A `fatal` error ends the poll at once, and an aborted `signal` ends it too, so a watcher never outlives its test.
  */
 export async function waitFor<T>(
   fn: () => T | Promise<T>,
@@ -156,7 +154,6 @@ export function assertSafePort(port: number): void {
   }
 }
 
-/** Parse a response text as JSON, and return the text itself when it is not JSON and null when it is empty. */
 function parseBody(text: string): unknown {
   if (text === "") return null;
   try {
@@ -210,9 +207,9 @@ function processAlive(pid: number): boolean {
 /**
  * Claim the first port in 48931..48939 that is free and not locked by a live test process.
  *
- * @remarks Two spec files run in parallel under `node --test`, so a free port alone is not enough:
- * each claim writes a lock file with the owner pid, and a lock of a dead pid is taken over. A release
- * runs once and removes only a lock that still holds this pid.
+ * @remarks Two spec files run in parallel, so a free port alone is not enough. Each claim writes a lock
+ * file with the owner pid, and a lock of a dead pid is taken over. A release runs once and removes only a
+ * lock that still holds this pid.
  */
 async function claimPort(): Promise<{ port: number; release: () => void }> {
   fs.mkdirSync(PORT_LOCKS, { recursive: true });
@@ -243,7 +240,6 @@ async function claimPort(): Promise<{ port: number; release: () => void }> {
   throw new Error(`no free port in ${PORT_FIRST}..${PORT_LAST}`);
 }
 
-/** Return the tmux server label the product derives from a data folder (`src/server/shared/tmux/tmux.ts`). */
 function tmuxLabelOf(dispatchDir: string): string {
   const id = createHash("sha256")
     .update(path.resolve(dispatchDir))
@@ -252,11 +248,7 @@ function tmuxLabelOf(dispatchDir: string): string {
   return `dsp-${id}`;
 }
 
-/**
- * Run one read-only tmux verb against the sandbox server and return its stdout.
- *
- * @remarks `has-session`, `list-sessions` and `list-panes` exit 1 when no server or session exists, which is a normal answer and returns an empty string.
- */
+/** `has-session`, `list-sessions` and `list-panes` exit 1 when no server or session exists, which is a normal answer and returns an empty string. */
 function runTmux(label: string, args: string[]): string {
   const verb = args.find((a) => !a.startsWith("-"));
   if (verb === undefined || !READ_ONLY_TMUX.has(verb)) {
@@ -300,8 +292,7 @@ function assertFakeClaude(env: NodeJS.ProcessEnv, launcher: string): string {
 /**
  * SIGTERM the ttyd processes of this sandbox and any fake claude left under its own bin folder.
  *
- * @remarks Both are matched by a marker that only this sandbox puts on a command line: the ttyd
- * instance key of its data folder, and the path of its own fake launcher script.
+ * @remarks Both are matched by a marker that only this sandbox puts on a command line: the ttyd instance key of its data folder, and the path of its own fake launcher script.
  */
 function killOwnProcesses(label: string, bin: string): void {
   const instance = `DISPATCH_TTYD_INSTANCE_${label.slice(4)}`;
@@ -340,10 +331,10 @@ function waitForExit(child: ChildProcess, ms: number): Promise<boolean> {
 /**
  * Start the built server on a sandbox folder with the fake `claude` and the fake `gh` first on its PATH.
  *
- * @remarks By default the root is made from nothing under `SANDBOX_ROOT`, and an older root of the same name is
- * removed after its own tmux server is stopped. `reuseDir` keeps the root and its `dispatch-dir` and changes only
- * the port in `config.json`, and `buildRoot` names the folder whose `dist/` runs (this repository by default).
- * `HOME` points into the root so the fake transcripts, the trust file and the hook files never touch the real home folder.
+ * @remarks By default the root is made from nothing under `SANDBOX_ROOT`, and an older root of the same
+ * name is removed after its own tmux server is stopped. `reuseDir` keeps the root and its `dispatch-dir`
+ * and changes only the port in `config.json`. `HOME` points into the root so the fake transcripts, the
+ * trust file and the hook files never touch the real home folder.
  */
 export async function startSandbox(opts: SandboxOptions): Promise<Sandbox> {
   if (!/^[a-z0-9][a-z0-9-]*$/.test(opts.name)) {

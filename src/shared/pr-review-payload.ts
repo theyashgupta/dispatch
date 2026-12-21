@@ -14,7 +14,6 @@ export interface ReviewPayload {
   comments: ReviewPayloadComment[];
 }
 
-/** The review body GitHub shows: the trimmed summary, then one bullet per finding whose line is not in the diff. */
 export function reviewBodyText(
   summary: string,
   body: readonly { file: string; line: number; comment: string }[],

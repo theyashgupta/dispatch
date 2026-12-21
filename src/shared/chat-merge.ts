@@ -7,11 +7,7 @@ import type {
 /**
  * Upsert the events of a stream delta into the loaded pages, newest page first.
  *
- * @remarks
- * A known id is replaced in the page that holds it, so a tool event gains its result in place.
- * A new event goes into the newest page in seq order, unless it is older than the loaded window
- * while older pages exist, because the next "Load earlier" fetch brings it. Returns null when the
- * delta is of another generation, which means the caller must refetch.
+ * @remarks A known id is replaced in the page that holds it, so a tool event gains its result in place. A new event goes into the newest page in seq order, unless it is older than the loaded window while older pages exist, because the next "Load earlier" fetch brings it. Returns null when the delta is of another generation, which means the caller must refetch.
  */
 export function mergeTranscriptDelta(
   pages: TranscriptPage[],
@@ -45,7 +41,6 @@ export function mergeTranscriptDelta(
   return next;
 }
 
-/** All loaded events in seq order, oldest first, from pages stored newest first. */
 export function chatEvents(pages: readonly TranscriptPage[]): ChatEvent[] {
   return [...pages].reverse().flatMap((page) => page.events);
 }

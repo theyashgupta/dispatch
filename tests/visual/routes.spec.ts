@@ -89,17 +89,13 @@ test("the theme control flips the live theme and stores it", async ({
   expect(errors).toEqual([]);
 });
 
-/**
- * Keep the seeded server unchanged: reads pass, every write aborts.
- */
+/** Keep the seeded server unchanged: reads pass, every write aborts. */
 const readOnly = (page: Page) =>
   page.route("**/api/**", (route) =>
     route.request().method() === "GET" ? route.fallback() : route.abort(),
   );
 
-/**
- * Wait until the boot splash is gone and a page heading shows, so every redirect has run.
- */
+/** Wait until the boot splash is gone and a page heading shows, so every redirect has run. */
 const settled = async (page: Page) => {
   await expect(page.locator("div.z-9999")).toHaveCount(0);
   await expect(page.getByRole("heading").first()).toBeVisible();

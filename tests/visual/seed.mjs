@@ -22,8 +22,7 @@ const { kind, port, now } = parseSeedArgs(process.argv.slice(2), process.env);
 /**
  * Resolves when nothing listens on the loopback port, rejects when the port is taken.
  *
- * @remarks
- * The server silently falls back to a random port on EADDRINUSE, so a busy port must stop the run here.
+ * @remarks The server silently falls back to a random port on EADDRINUSE, so a busy port must stop the run here.
  */
 function assertPortFree() {
   return new Promise((resolve, reject) => {
@@ -33,12 +32,6 @@ function assertPortFree() {
   });
 }
 
-/**
- * Throw when the real dispatch service answers on port 4700.
- *
- * @remarks
- * Server boot sweeps every unadopted dsp-ttyd process on the machine, so a run beside the live service would kill its terminals.
- */
 async function assertNoLiveService() {
   try {
     const res = await fetch("http://127.0.0.1:4700/api/board");
@@ -52,14 +45,7 @@ async function assertNoLiveService() {
   }
 }
 
-/**
- * Start the built server on `dir` with the given stdio.
- *
- * @remarks
- * HOME points into the folder and the usage URL at a closed loopback port, so no account, usage or vault file of this machine reaches a screenshot and no usage request leaves it.
- * The darwin keychain is not isolated: the server still reads the Claude Code credential from it at boot.
- * The parent env loses every `DISPATCH_`, `CLAUDE_` and `ANTHROPIC_` variable plus the tmux and `NODE_ENV` ones, so no key or account folder of the shell reaches the server, and the memory sample file is a missing path so no memory line appears on any platform.
- */
+/** Start the built server on `dir`. See docs/adr/test-isolation.md. */
 function boot(dir, stdio) {
   const env = {};
   for (const [key, value] of Object.entries(process.env)) {
@@ -99,7 +85,6 @@ function seedUpdateCache(dir) {
   );
 }
 
-/** Poll `/api/board` until it answers 200. */
 async function waitReady() {
   const end = Date.now() + 30_000;
   while (Date.now() < end) {
@@ -115,7 +100,6 @@ async function waitReady() {
 
 const iso = (minutesAgo) => new Date(now - minutesAgo * 60_000).toISOString();
 
-/** One board card with the fields every column view reads. */
 function card(id, identifier, title, column, minutesAgo, extra = {}) {
   return {
     id,
@@ -140,7 +124,7 @@ function card(id, identifier, title, column, minutesAgo, extra = {}) {
 }
 
 /**
- * Card with one active session record and no tmux session behind it (U4-21).
+ * Card with one active session record and no tmux session behind it.
  *
  * @remarks The session gets the chat fixture as its transcript, with the fixture cwd set to the workspace so the chat shows workspace relative paths.
  */
@@ -175,7 +159,6 @@ function withSession(c, dir) {
   };
 }
 
-/** One inbox item in the shape the source adapters write. */
 function item(id, source, type, title, minutesAgo, meta) {
   return {
     id,
@@ -191,7 +174,6 @@ function item(id, source, type, title, minutesAgo, meta) {
   };
 }
 
-/** One ORC board card: a group with loop progress, or a local ticket. */
 function orcCard(id, title, column, minutesAgo, source, extra) {
   return {
     id,
@@ -209,7 +191,6 @@ function orcCard(id, title, column, minutesAgo, source, extra) {
   };
 }
 
-/** One session record with the supervisor state and the meters the board reads. */
 function orcSession(id, minutesAgo, extra) {
   return {
     id,
@@ -266,7 +247,6 @@ function orcUnit(
   };
 }
 
-/** The loop model of a group card in the shape the progress reader stores. */
 function orcLoop(slug, units, completion, currentUnit, currentPhase, lastGate) {
   return {
     slug,
@@ -287,7 +267,7 @@ function orcLoop(slug, units, completion, currentUnit, currentPhase, lastGate) {
 }
 
 /**
- * Write the second board, ORC, with running loops, session states, events and costs.
+ * Write the second board, ORC.
  *
  * @remarks The group cards have no workspace path, so the loop progress reader never replaces the stored loop model.
  */
@@ -476,7 +456,6 @@ function seedOrchestrated(db) {
     );
 }
 
-/** Merge the sync time and the given fields into the store meta row. */
 function writeMeta(db, extra) {
   const meta = JSON.parse(
     db.prepare("SELECT data FROM meta WHERE id = 0").get()?.data ?? "{}",
@@ -486,7 +465,6 @@ function writeMeta(db, extra) {
   ).run(JSON.stringify({ ...meta, syncedAt: iso(1), ...extra }));
 }
 
-/** Write the board rows into the schema the warm boot created. */
 function seedRows(dir) {
   const members = ["v-gm-1", "v-gm-2", "v-gm-3"];
   const cards = [
@@ -559,7 +537,6 @@ function seedRows(dir) {
   db.close();
 }
 
-/** Write the ORC board rows into the schema the warm boot created. */
 function seedOrchestratedRows(dir) {
   const db = new DatabaseSync(join(dir, "board.db"));
   seedOrchestrated(db);

@@ -61,17 +61,10 @@ export function cardStatusFrom(
   return { kind: "disconnected" };
 }
 
-/** Append GitHub's SAML authorization URL to an error message when GitHub sent one. */
 export function withSsoUrl(message: string, ssoUrl?: string): string {
   return ssoUrl ? `${message} Authorize it at ${ssoUrl}` : message;
 }
 
-/**
- * The label of the button that connects with a credential Dispatch already has, or none.
- *
- * @remarks Shown only while the source is switched off and a credential exists, so an enabled card
- * never offers to connect again and a card with nothing to reuse never offers an empty connect.
- */
 export function existingCredentialLabel(
   connection: SourceConnection | null,
 ): string | undefined {
@@ -125,9 +118,6 @@ export function granolaCardStatus(
     : { kind: "connected" };
 }
 
-/**
- * The status line under the Granola controls: running, the last run, or not run yet.
- */
 export function granolaRunLine(status: GranolaStatus, now: number): string {
   if (status.running) return "Analyzing meetings";
   if (status.lastRunAt === undefined) return "Not run yet";
@@ -163,10 +153,9 @@ export const CALENDAR_ERROR_COPY: Record<CalendarErrorCode, string> = {
 };
 
 /**
- * The message for a Calendar permission, or null when access is granted.
+ * The message for a Calendar permission.
  *
- * @remarks `denied` is the permission name, `calendar-denied` is its error code; every other
- * permission shares its code.
+ * @remarks `denied` is the permission name, `calendar-denied` is its error code. Every other permission shares its code.
  */
 export function calendarPermissionCopy(
   permission: CalendarPermission,
@@ -188,12 +177,9 @@ const CALENDAR_BLOCKING_PERMISSIONS: ReadonlySet<CalendarPermission> = new Set([
 ]);
 
 /**
- * Map the Calendar status to the status its connection card shows (U4-10).
+ * Map the Calendar status to the status its connection card shows.
  *
- * @remarks A refused Connect or Load outranks the saved state, so the card shows why the click
- * failed instead of a stale Not connected. In macOS mode an enabled card shows the permission copy
- * only for not-asked, denied, restricted and write-only; any other permission falls through to
- * `lastError` and Connected.
+ * @remarks A refused Connect or Load outranks the saved state, so the card shows why the click failed instead of a stale Not connected. In macOS mode an enabled card shows the permission copy only for not-asked, denied, restricted and write-only. Any other permission falls through to `lastError` and Connected.
  */
 export function calendarCardStatus(
   status: CalendarStatus | null,

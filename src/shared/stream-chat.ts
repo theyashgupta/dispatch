@@ -57,8 +57,7 @@ type TerminalAskCard = Pick<
 /**
  * Whether a live terminal card is at needs input, so a question can be open in it.
  *
- * @remarks The question hook moves only the column, and a session without hooks gets only the state,
- * so either one counts.
+ * @remarks The question hook moves only the column, and a session without hooks gets only the state, so either one counts.
  */
 export function terminalAsks(card: TerminalAskCard): boolean {
   if (isStreamCard(card) || !hasLiveSession(card) || card.paused != null) {
@@ -73,7 +72,6 @@ export function terminalAsks(card: TerminalAskCard): boolean {
   );
 }
 
-/** Whether the stream status should poll: a live stream card or an asking terminal card, shown on a visible page. */
 export function streamPollEnabled(
   card: TerminalAskCard,
   shown: boolean,
@@ -171,7 +169,6 @@ export function terminalQuestion({
   };
 }
 
-/** The notice above the composer: the status notice, else the lost-turn copy, else null. */
 export function streamNotice(
   card: Pick<Card, "stateReason">,
   status: Pick<StreamStatus, "notice"> | undefined,
@@ -180,7 +177,6 @@ export function streamNotice(
   return card.stateReason === "turn_lost" ? TURN_LOST_NOTICE : null;
 }
 
-/** The queued count hint under the composer, or null when nothing waits. */
 export function queuedHint(queued: number): string | null {
   if (queued <= 0) return null;
   return queued === 1
@@ -189,10 +185,9 @@ export function queuedHint(queued: number): string | null {
 }
 
 /**
- * The terminal action a stream card offers, or null.
+ * The terminal action a stream card offers.
  *
- * @remarks Continue shows only once the status reads idle with no open request, because the server
- * refuses the terminal while a turn runs or a request waits.
+ * @remarks Continue shows only once the status reads idle with no open request, because the server refuses the terminal while a turn runs or a request waits.
  */
 export function terminalAction(
   card: StreamCard,
@@ -207,7 +202,6 @@ export function terminalAction(
     : null;
 }
 
-/** Why the Terminal tab is disabled, or null when it has a terminal to show. */
 export function terminalTabDisabledReason(
   card: Pick<Card, "tmuxSession" | "sessionRuntime" | "sessionLost">,
 ): string | null {
@@ -217,7 +211,6 @@ export function terminalTabDisabledReason(
     : TERMINAL_FINISHED_REASON;
 }
 
-/** A decline of any request, with the trimmed message when one is given. */
 export function denyAnswer(message: string): StreamAnswer {
   const text = message.trim().slice(0, STREAM_DENY_MESSAGE_MAX);
   return text === "" ? { choice: "deny" } : { choice: "deny", message: text };
@@ -250,7 +243,6 @@ export function questionAnswer(
   return { choice: "answer", answers };
 }
 
-/** The copy under a request card or the terminal action when the server refuses it. */
 export function streamActionFailureCopy(failure: {
   status: number;
   error: string | null;
@@ -268,10 +260,6 @@ export function streamActionFailureCopy(failure: {
   return "That didn't work. Try again.";
 }
 
-/**
- * Whether the chat offers Switch to chat view: a live terminal session that is not a stream session
- * and not paused, with no open question.
- */
 export function moveToChatAvailable(
   card: StreamCard & Pick<Card, "sessions" | "activeSessionId">,
   questionOpen = false,
@@ -317,7 +305,6 @@ export function moveRefusalCopy(failure: {
   return "That didn't work. Try again.";
 }
 
-/** Keep layout whitespace while exposing characters that can hide or reorder a command. */
 export function visibleText(text: string): string {
   return text.replace(
     /[\p{Cc}\p{Cf}\u2028\u2029\u{E0000}-\u{E007F}]/gu,

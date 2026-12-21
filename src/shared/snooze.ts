@@ -51,8 +51,7 @@ export function snoozeUntil(preset: SnoozePreset, now: Date): Date {
 /**
  * The client twin of the server wake rule for a rendered list.
  *
- * @remarks An expired snooze, or a snoozed row with no time, presents unread before the next
- * server frame, exactly as the server wakes it; a live snooze and a done row stay out of the list.
+ * @remarks An expired snooze, or a snoozed row with no time, presents unread before the next server frame, exactly as the server wakes it.
  */
 export function wakeItems(items: readonly Item[], now: number): Item[] {
   const woken: Item[] = [];

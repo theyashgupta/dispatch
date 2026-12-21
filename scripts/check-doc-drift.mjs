@@ -1,53 +1,3 @@
-/**
- * Doc-drift gate (dev tooling, NOT test code): mechanically catches three classes of stale
- * documentation drift between docs/ARCHITECTURE.md and src/ — the same category as
- * check-invariants.mjs (plain Node ESM, no assertion framework, no test runner, lives outside
- * src/). It answers narrow, grep-shaped questions only, never "is this paragraph still true":
- *
- *   1. STALE REFERENCES — do the doc's own pointers still resolve?
- *      1a. Every `@see docs/ARCHITECTURE.md#anchor` in src/**\/*.{ts,tsx} must name a real
- *          heading anchor in this doc (a renamed section silently orphans its pointers).
- *      1b. Every backtick-quoted `*.ts`/`*.tsx`/`*.mjs`/`*.js` path this doc cites (optionally
- *          with a `#symbol` suffix, e.g. `board.store.ts#applyMarker`) must resolve, by path
- *          SUFFIX, to a real file under src/, scripts/, or the repo root (`eslint.config.ts`,
- *          `vite.config.ts`). `.json` is deliberately excluded from this check — the doc also
- *          cites RUNTIME data files (`board.json`, `config.json`) that never exist in the repo
- *          itself, and a filename-pattern check has no way to tell those apart from a real
- *          repo-relative config file.
- *   2. PLANNING VOCABULARY IN SHIPPED SOURCE — src/** must not carry this project's own
- *      internal planning-process vocabulary where it can leak into what a user reads or a
- *      future maintainer relies on. Patterns (case-insensitive): `this phase`,
- *      `pre-this-phase`, `Plan NN-NN`, `Phase <number>`, `phase-smoke-tester`, `ROADMAP`,
- *      `.planning/`.
- *   3. SCENARIO NAMES - no numbered scenario file, reference or label; the doc list is current.
- *
- * TRADEOFF (read before "fixing" a Class-2 finding away): `Phase <number>` / `Plan NN-NN` fire
- * everywhere EXCEPT inside a JSDoc block — the same JSDoc-vs-body distinction
- * check-invariants.mjs already uses, for an analogous reason: JSDoc `@remarks` is this repo's
- * OWN sanctioned home for engineering rationale (docs/standards/comments.md), and an ABSOLUTE,
- * numbered phase/plan citation there — "added in Phase 61" — does not rot the way a RELATIVE
- * one does; it stays true forever. A dry run against the real tree found ~40 such numbered
- * JSDoc citations, all legitimate history, none the bug class this gate exists to catch —
- * rewriting them would degrade real documentation just to chase a clean grep. `this phase`,
- * `pre-this-phase`, `phase-smoke-tester`, `ROADMAP`, and `.planning/` have no legitimate
- * permanent form anywhere in src/ (a self-referencing "this phase" or an internal-only tool
- * name is exactly the shape that rotted into the shipped SettingsModal bug this gate was
- * written for), so those five fire in JSDoc too, not just in strings/JSX.
- *
- * Bare `phase`/`plan` are deliberately NOT matched on their own — that would also fire on
- * legitimate English prose (a hypothetical "phase of the moon") — every Class-2 pattern is a
- * specific multi-word or numbered shape instead.
- *
- * OUT OF SCOPE, DELIBERATELY: BEHAVIORAL claims are not mechanizable and this gate does not
- * attempt them. `LIFE-03` once asserted the scheduler "never dispatches for a card outside
- * Done" while the dispatch-time check was exactly what was missing — no grep catches "the code
- * does not do what this paragraph says." A green run of this gate means the doc's own
- * cross-references resolve and no planning vocabulary leaked into src — nothing more. Do not
- * read a green run as proof "the docs are true".
- *
- * Usage: `node scripts/check-doc-drift.mjs` — exits 0 with a `PASS: ...` summary line iff all
- * checks are clean, exits 1 with a per-violation file:line report otherwise.
- */
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { scenarioDrift } from "./scenario-names.mjs";
@@ -59,12 +9,6 @@ const SKIP_DIRS = new Set([join("src", "web", "dist")]);
 
 const SOURCE_EXT_RE = /\.(ts|tsx|mjs|js)$/;
 
-/**
- * Recursively list every file under `dir` as a repo-relative path, skipping the built web
- * bundle and any `node_modules` that sneaks under a scanned root.
- * @param dir Directory to walk.
- * @returns Repo-relative file paths using forward slashes.
- */
 function walkAll(dir) {
   const out = [];
   for (const entry of readdirSync(dir)) {
@@ -77,20 +21,14 @@ function walkAll(dir) {
   return out;
 }
 
-/**
- * Recursively list every `.ts`/`.tsx` file under `dir`, skipping the built web bundle.
- * @param dir Directory to walk.
- * @returns Repo-relative file paths.
- */
 function walkTsFiles(dir) {
   return walkAll(dir).filter((f) => /\.(ts|tsx)$/.test(f));
 }
 
 /**
- * List top-level repo-root config files (non-recursive) matching the source extensions — the
- * doc cites a handful of these (`eslint.config.ts`, `vite.config.ts`) alongside its src/scripts
- * references, and they are real repo-relative paths too, just rooted one level up from src/.
- * @returns Repo-root file paths matching SOURCE_EXT_RE.
+ * List top-level repo-root config files.
+ *
+ * @remarks The doc cites a handful of these alongside its src/scripts references.
  */
 function listRootConfigFiles() {
   return readdirSync(".")
@@ -99,12 +37,10 @@ function listRootConfigFiles() {
 }
 
 /**
- * GitHub-flavored heading slug: lowercase, strip everything but word chars/hyphens/spaces, then
- * turn runs of whitespace into a single hyphen.
- * @remarks Does not handle GitHub's duplicate-heading `-1`/`-2` suffixing — this doc has no
- * duplicate heading text today, so that edge case is knowingly unhandled rather than guarded.
- * @param heading Raw heading text (without the leading `#` markers).
- * @returns The anchor slug GitHub would generate for this heading.
+ * GitHub-flavored heading slug.
+ *
+ * @remarks Does not handle GitHub's duplicate-heading `-1`/`-2` suffixing. This doc has no
+ * duplicate heading text.
  */
 function slugify(heading) {
   return heading
@@ -114,11 +50,6 @@ function slugify(heading) {
     .replace(/\s+/g, "-");
 }
 
-/**
- * Collect every `##`/`###` heading anchor in docs/ARCHITECTURE.md.
- * @param docText Full doc contents.
- * @returns Set of valid anchor slugs.
- */
 function collectDocAnchors(docText) {
   const anchors = new Set();
   for (const line of docText.split("\n")) {
@@ -128,12 +59,6 @@ function collectDocAnchors(docText) {
   return anchors;
 }
 
-/**
- * Class 1a — find every `@see docs/ARCHITECTURE.md#anchor` in src/**\/*.{ts,tsx} whose anchor
- * is not a real heading in the doc.
- * @param anchors Valid anchor slugs from the doc.
- * @returns Violation report lines.
- */
 function checkDanglingSeeAnchors(anchors) {
   const violations = [];
   for (const file of walkTsFiles(SRC_DIR)) {
@@ -154,13 +79,7 @@ function checkDanglingSeeAnchors(anchors) {
   return violations;
 }
 
-/**
- * Class 1b — find every backtick-quoted source-file reference in docs/ARCHITECTURE.md that
- * does not resolve, by path suffix, to a real file under src/ or scripts/.
- * @param realFiles Every repo-relative file path under src/ and scripts/.
- * @param docText Full doc contents.
- * @returns Violation report lines.
- */
+/** Find every backtick-quoted source-file reference that does not resolve. See docs/adr/doc-drift-scope.md. */
 function checkDanglingDocPaths(realFiles, docText) {
   const violations = [];
   const lines = docText.split("\n");
@@ -186,10 +105,6 @@ function checkDanglingDocPaths(realFiles, docText) {
   return violations;
 }
 
-/**
- * Class 2 patterns. `phaseNumbered` entries are suppressed inside JSDoc blocks (see the
- * module-level TRADEOFF note); the rest fire everywhere.
- */
 const ALWAYS_PATTERNS = [
   { name: "this phase", re: /this phase/i },
   { name: "pre-this-phase", re: /pre-this-phase/i },
@@ -237,10 +152,9 @@ const ROADMAP_TOOL_FILES = [
 ];
 
 /**
- * Class 2 — scan every src/**\/*.{ts,tsx} line for planning-process vocabulary.
- * @remarks Files in `LOOP_FORMAT_FILES` parse roadmap loop files, so `.planning/`, ROADMAP and phase lines are their input format and skip those patterns only.
- * Files in `ROADMAP_TOOL_FILES` name roadmaps on purpose, for example the "Roadmap Loop" playbook name, so they skip ROADMAP only.
- * @returns Violation report lines.
+ * Scan for planning-process vocabulary.
+ *
+ * @remarks Files in `LOOP_FORMAT_FILES` parse roadmap loop files, so `.planning/`, ROADMAP and phase lines are their input format and skip those patterns only. Files in `ROADMAP_TOOL_FILES` name roadmaps on purpose, for example the "Roadmap Loop" playbook name, so they skip ROADMAP only.
  */
 function checkPlanningVocabulary() {
   const violations = [];
@@ -276,10 +190,6 @@ function checkPlanningVocabulary() {
   return violations;
 }
 
-/**
- * Run all checks and set the process exit code.
- * @returns Nothing; exits 0 iff every check is clean, 1 otherwise.
- */
 function run() {
   const docText = readFileSync(DOCS_PATH, "utf8");
   const anchors = collectDocAnchors(docText);

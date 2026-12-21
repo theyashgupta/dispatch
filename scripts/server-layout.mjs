@@ -21,9 +21,7 @@ const ALLOWED = new RegExp(
 /**
  * Tell whether a repository-relative server path has a place in the module layout.
  *
- * @remarks
- * The layout test and the PreToolUse hook share this one pattern, so an agent gets the same answer
- * when it writes the file and when the check runs.
+ * @remarks The layout test and the PreToolUse hook share this one pattern, so an agent gets the same answer when it writes the file and when the check runs.
  */
 export function isServerLayoutPath(rel) {
   return ALLOWED.test(rel);

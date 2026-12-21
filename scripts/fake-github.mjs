@@ -50,18 +50,20 @@ if (port === 4700 || port === 4710) {
 }
 const requestsPath = join(dirname(statePath), "requests.jsonl");
 
-/** Read the current fake state from disk. */
 function readState() {
   return JSON.parse(readFileSync(statePath, "utf8"));
 }
 
-/** Write the fake state through a temp file so a concurrent read never sees a partial file. */
+/**
+ * Write the fake state through a temp file.
+ *
+ * @remarks A concurrent read never sees a partial file.
+ */
 function writeState(state) {
   writeFileSync(`${statePath}.fake-tmp`, JSON.stringify(state, null, 2));
   renameSync(`${statePath}.fake-tmp`, statePath);
 }
 
-/** The search category a query string names, or null. */
 function categoryOf(q) {
   if (q.includes("review-requested:@me")) return "review";
   if (q.includes("mentions:@me")) return "mention";
@@ -69,7 +71,6 @@ function categoryOf(q) {
   return null;
 }
 
-/** A PR as a search result item. */
 function searchItem(pr) {
   return {
     number: pr.number,
@@ -87,7 +88,6 @@ function searchItem(pr) {
   };
 }
 
-/** A PR as a node of the open pull request GraphQL search. */
 function graphqlNode(state, pr) {
   const requested = pr.categories.includes("review") ? [state.login] : [];
   return {
@@ -128,7 +128,6 @@ function graphqlNode(state, pr) {
   };
 }
 
-/** Find the PR a REST path names. */
 function findPr(state, owner, repo, number) {
   return state.prs.find(
     (p) => p.owner === owner && p.repo === repo && p.number === Number(number),
@@ -138,8 +137,7 @@ function findPr(state, owner, repo, number) {
 /**
  * Answer the GraphQL review thread query with one page of the PR's threads.
  *
- * @remarks The page size comes from the `first:` literal in the query text, so a QA step sees the
- * same page size the app asks for.
+ * @remarks The page size comes from the `first:` literal in the query text, so a QA step sees the same page size the app asks for.
  */
 function reviewThreadsAnswer(state, body) {
   const v = body?.variables ?? {};
@@ -193,8 +191,7 @@ function reviewThreadsAnswer(state, body) {
 /**
  * One thread comment in the REST shape of GET /pulls/:n/comments.
  *
- * @remarks GitHub sets `in_reply_to_id` on each reply, so a comment after the first one replies to
- * the first comment when the fixture gives no `inReplyTo`.
+ * @remarks GitHub sets `in_reply_to_id` on each reply, so a comment after the first one replies to the first comment when the fixture gives no `inReplyTo`.
  */
 function restComment(pr, thread, c) {
   const top = thread.comments[0];
@@ -215,7 +212,11 @@ function restComment(pr, thread, c) {
   };
 }
 
-/** Answer one request from the current state as [status, body, headers]. */
+/**
+ * Answer one request from the current state as [status, body, headers].
+ *
+ * @remarks A token is valid when auth is true and, if state.token is set, the bearer equals it.
+ */
 function answer(state, method, url, body, bearer) {
   if (!state.auth || (state.token && bearer !== state.token)) {
     return [401, { message: "Bad credentials" }, {}];

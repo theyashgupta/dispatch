@@ -63,18 +63,18 @@ import type { Column } from "./types.js";
  *     `board.store.ts#hydrateFromParsed`, one-way, deliberately skips `mirrorMemberColumn`.
  * 15. `completeStart` moves to In Progress. After `attachExistingSession` records the attach,
  *     settle with "Attached, no turn runs". A failed start settles with the start error.
- * 16. Marker while Parked (LOCAL-17): column-PRESERVING. `applyMarker` records the marker key on
+ * 16. Marker while Parked: column-PRESERVING. `applyMarker` records the marker key on
  *     the session (and the card mirror) but never moves the card and emits no event. Sources:
  *     `MARKER_CONSUMED_SOURCES`. Recording the key is what keeps the level-triggered pane scan
  *     from applying the still-visible marker the moment a prompt flips the card back (#3), which
  *     is why Parked is a consumed source rather than an excluded one.
  *
- * 17. Unwind (LOCAL-17) archives the group and moves members to To Do or Inbox through
+ * 17. Unwind archives the group and moves members to To Do or Inbox through
  *     `archiveGroup` and `board.store.ts#unwindGroup`.
- * 18. Restore (LOCAL-17) uses `restoreArchivedGroup` and `board.store.ts#restoreGroup`.
+ * 18. Restore uses `restoreArchivedGroup` and `board.store.ts#restoreGroup`.
  *     The group and members return to the archived column unless it was In Progress and no
  *     session is live. In that case they return to Needs Input.
- * 19. Reset (LOCAL-20) uses `resetCardStatus` and `board.store.ts#resetCard` to return the
+ * 19. Reset uses `resetCardStatus` and `board.store.ts#resetCard` to return the
  *     card to Inbox and forget all sessions.
  *
  * 20. Moving between chat and terminal ends the old process. Forget its work before settling
@@ -122,22 +122,11 @@ export const FLIP_BACK_SOURCES: readonly Column[] = [
  */
 export const MARKER_CONSUMED_SOURCES: readonly Column[] = ["parked"] as const;
 
-/**
- * The subset of {@link FLIP_BACK_SOURCES} whose flip ALSO clears `card.lastMarker`. `needs_input`
- * is deliberately EXCLUDED — flipping out of `needs_input` must stay byte-identical to today
- * (FLOW-05). Read by `board.store.ts#flipBack`.
- */
 export const FLIP_BACK_CLEARS_LAST_MARKER: readonly Column[] = [
   "agent_done",
   "in_review",
 ] as const;
 
-/**
- * Source columns `applyMarker` refuses to move a card out of. `inbox` is the new member this plan
- * adds (an inbox card structurally never carries a `tmuxSession` so no live caller reaches this
- * path today, but the guard must not rely on that accident); To Do and Done are unchanged from
- * today. Read by `board.store.ts#applyMarker`.
- */
 export const APPLY_MARKER_EXCLUDED_SOURCES: readonly Column[] = [
   "todo",
   "done",
@@ -155,9 +144,9 @@ export function blocksAgentDoneManualEntry(to: Column): boolean {
 }
 
 /**
- * `BOARD-07`: To Do -> In Progress is reserved for the start saga (`completeStart` /
- * `attachExistingSession`), which provisions a session; a manual move would park a card in In
- * Progress with none. Read by the same two call sites as {@link blocksAgentDoneManualEntry}.
+ * To Do -> In Progress is reserved for the start saga, which provisions a session.
+ *
+ * @remarks A manual move would park a card in In Progress with none.
  */
 export function blocksTodoToInProgressManualMove(
   from: Column,

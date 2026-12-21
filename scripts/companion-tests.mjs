@@ -10,9 +10,6 @@ const SERVER_SUBJECT =
   /^src\/server\/(?:(?:routes|services)\/.+|modules\/[^/]+\/(?:(?:controllers\/)?[^/]+\.controller|(?:services\/)?[^/]+\.service|utils\/(?!index\.ts$)[^/]+))(?<!\.test|\.d)\.ts$/;
 const GATED_COMMAND = /\bgit\s+commit\b|\bgh\s+pr\s+create\b/;
 
-/**
- * Return the path of the test file that must sit beside a subject file.
- */
 export function companionOf(rel) {
   return rel.replace(/\.ts$/, ".test.ts");
 }
@@ -20,8 +17,7 @@ export function companionOf(rel) {
 /**
  * List the subject files that have no companion test, and the exemptions that match no missing test.
  *
- * @remarks
- * Every web subject is judged, but only the server subjects in `added`, because the legacy server tree has tests with other names.
+ * @remarks Every web subject is judged, but only the server subjects in `added`, because the legacy server tree has tests with other names.
  */
 export function findMissing({ files, added, exempt }) {
   const present = new Set(files);
@@ -37,9 +33,6 @@ export function findMissing({ files, added, exempt }) {
   };
 }
 
-/**
- * Run git in a folder and return the non-empty output lines.
- */
 function git(cwd, args) {
   return execFileSync("git", ["-C", cwd, ...args], {
     encoding: "utf8",
@@ -52,8 +45,7 @@ function git(cwd, args) {
 /**
  * List the files that the branch adds since its merge base with origin/main, or null when there is no merge base.
  *
- * @remarks
- * A shallow clone has no merge base. Then the server half is skipped and the web half still runs.
+ * @remarks A shallow clone has no merge base. Then the server half is skipped and the web half still runs.
  */
 function branchAdded(cwd) {
   let base;
@@ -75,9 +67,6 @@ function branchAdded(cwd) {
   ];
 }
 
-/**
- * Collect the gate input for one mode.
- */
 function collect(cwd, mode) {
   const files = git(cwd, [
     "ls-files",
@@ -95,9 +84,6 @@ function collect(cwd, mode) {
   return { files, added: added ?? [], exempt: exemptFiles("companion-tests") };
 }
 
-/**
- * Format the missing list as one line per file.
- */
 function report({ missing, stale }) {
   return [
     ...missing.map(
@@ -114,8 +100,7 @@ function report({ missing, stale }) {
 /**
  * Decide a PreToolUse Bash call and return the exit code.
  *
- * @remarks
- * Only a commit or a PR create is gated. Bad input exits 0, because a hook fails open.
+ * @remarks Only a commit or a PR create is gated. Bad input exits 0, because a hook fails open.
  */
 function hook() {
   let payload;
@@ -136,9 +121,6 @@ function hook() {
   }
 }
 
-/**
- * Run one mode and return the exit code.
- */
 function main(mode) {
   if (mode === "hook") return hook();
   if (mode !== "check" && mode !== "all") {

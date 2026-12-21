@@ -62,7 +62,7 @@ export const TURN_LOST_NOTICE =
 /**
  * True when the card's active session runs on the stream runtime.
  *
- * @remarks The wire card carries `sessionRuntime`; a store card only has it on the session record.
+ * @remarks The wire card carries `sessionRuntime`. A store card only has it on the session record.
  */
 export function isStreamCard(
   card: Pick<Card, "sessionRuntime" | "sessions" | "activeSessionId">,
@@ -74,13 +74,6 @@ export function isStreamCard(
   );
 }
 
-/**
- * True when a session still counts as running: a tmux name, or a stream session not stopped.
- *
- * @remarks A stream session has no tmux name and its process may be down between turns, so only a
- * stop ends it. ponytail: a stream sibling lost earlier still counts as alive; track per-session
- * loss if multi-session stream cards appear.
- */
 export function sessionAlive(
   s: Pick<Session, "tmuxSession" | "runtime" | "state">,
 ): boolean {
@@ -90,10 +83,9 @@ export function sessionAlive(
 }
 
 /**
- * True when the card has a session that can take input: a tmux session, or a stream session.
+ * True when the card has a session that can take input.
  *
- * @remarks A stream session has no tmux name, and its process may be down between turns, so the
- * card's live mark for it is the runtime plus the lost flag.
+ * @remarks A stream session has no tmux name, and its process may be down between turns, so the card's live mark for it is the runtime plus the lost flag.
  */
 export function hasLiveSession(
   card: Pick<

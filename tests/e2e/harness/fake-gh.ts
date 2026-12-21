@@ -180,13 +180,9 @@ function shellQuote(value: string): string {
 }
 
 /**
- * Write a fake `gh` into `binDir` that logs each argv and acts on a scenario file.
+ * Write a fake `gh` into `binDir`.
  *
- * @remarks Each argv is one JSON line in `<dir>/gh-calls.jsonl`; PR numbers and poll counts live
- * in `<dir>/gh-state.json`. A merge squashes the PR head into the local bare `origin` of the
- * calling worktree, so nothing reaches a network remote. A stored PR may set `base`, `cross` and
- * `headRefOid`; the list answers the head commit of `origin` when it sets none. A head view answers
- * the stored `headRefOid` for the first `staleViews` reads, then the head commit of `origin`.
+ * @remarks Each argv is one JSON line in `<dir>/gh-calls.jsonl`. A merge squashes the PR head into the local bare `origin` of the calling worktree, so nothing reaches a network remote. A head view answers the stored `headRefOid` for the first `staleViews` reads, then the head commit of `origin`.
  */
 export function writeFakeGh(
   binDir: string,

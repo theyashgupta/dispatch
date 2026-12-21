@@ -43,25 +43,16 @@ after(() => {
   for (const dir of scratch) rmSync(dir, { recursive: true, force: true });
 });
 
-/**
- * Make a scratch directory that the `after` hook removes.
- */
 function scratchDir() {
   const dir = mkdtempSync(join(tmpdir(), "with-check-slot-test-"));
   scratch.push(dir);
   return dir;
 }
 
-/**
- * Start the gate and return the child process with a promise for its exit.
- */
 function startGate(lockDir, extraEnv, command, ...args) {
   return startCopy(script, lockDir, extraEnv, command, ...args);
 }
 
-/**
- * Start the gate from the given copy of the script, the way a second repository on the machine does.
- */
 function startCopy(gateScript, lockDir, extraEnv, command, ...args) {
   const gate = spawn(process.execPath, [gateScript, command, ...args], {
     env: { ...baseEnv, DISPATCH_CHECK_LOCK_DIR: lockDir, ...extraEnv },
@@ -75,25 +66,16 @@ function startCopy(gateScript, lockDir, extraEnv, command, ...args) {
   return { gate, done };
 }
 
-/**
- * List the slot files left in a lock directory.
- */
 function slotsLeft(lockDir) {
   return readdirSync(lockDir).filter((name) => name.startsWith("check-slot-"));
 }
 
-/**
- * Create a slot file that names the given pid as owner.
- */
 function holdSlot(lockDir, index, pid) {
   const slot = join(lockDir, `check-slot-${index}`);
   writeFileSync(slot, String(pid));
   return slot;
 }
 
-/**
- * Tell if a process with this pid exists.
- */
 function isAlive(pid) {
   try {
     process.kill(pid, 0);
@@ -103,9 +85,6 @@ function isAlive(pid) {
   }
 }
 
-/**
- * Poll until the check returns a truthy value or the timeout passes.
- */
 async function waitFor(check, timeoutMs = 10000) {
   const end = Date.now() + timeoutMs;
   for (;;) {
@@ -499,9 +478,6 @@ const WAIT_FOR_FILE = `
 `;
 const APPEND_NAME = `require("node:fs").appendFileSync(process.argv[1], process.argv[2] + " ")`;
 
-/**
- * Start a gate that holds the slot until the returned release function creates its go file.
- */
 async function holdUntilReleased(lockDir) {
   const go = join(scratchDir(), "go");
   const run = startGate(lockDir, {}, process.execPath, "-e", WAIT_FOR_FILE, go);
@@ -509,9 +485,6 @@ async function holdUntilReleased(lockDir) {
   return { run, release: () => writeFileSync(go, "") };
 }
 
-/**
- * Start a gate that appends its name to the order file, and wait until its queue entry exists.
- */
 async function queueWaiter(
   lockDir,
   order,
@@ -536,9 +509,6 @@ async function queueWaiter(
   return run;
 }
 
-/**
- * Write a queue entry for a pid, with its arrival time and its file age in seconds.
- */
 function writeEntry(lockDir, pid, ageSeconds) {
   const dir = join(lockDir, "check-queue");
   mkdirSync(dir, { recursive: true });

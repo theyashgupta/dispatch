@@ -5,11 +5,6 @@ export interface ActionRefusal {
   text?: string;
 }
 
-/**
- * Build the sentence shown when the memory gate refuses an action.
- *
- * @remarks An empty or missing reason reads as "memory is low", so callers pass the server reason through untouched.
- */
 export function memoryRefusalCopy(
   subject: "start" | "start the group" | "resume",
   reason: string | undefined,

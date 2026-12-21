@@ -1,4 +1,3 @@
-/** What the detail read knows about a squash merge of an open pull request. */
 export interface PrMergeInfo {
   mergeableState: string | null;
   canMerge: boolean;

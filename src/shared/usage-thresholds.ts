@@ -51,9 +51,9 @@ function isPercent(value: unknown): value is number {
 }
 
 /**
- * Validate a usage thresholds object: whole numbers 1 to 100, warning below critical, critical at or below every limit.
+ * Validate a usage thresholds object. Whole numbers 1 to 100, warning below critical, critical at or below every limit.
  *
- * @returns The thresholds with only the known keys, or the first rule that fails as a user message.
+ * @remarks The thresholds with only the known keys, or the first rule that fails as a user message.
  */
 export function validateUsageThresholds(input: unknown): Validation {
   if (typeof input !== "object" || input === null || Array.isArray(input)) {
@@ -94,9 +94,6 @@ export function validateUsageThresholds(input: unknown): Validation {
   return { ok: true, value };
 }
 
-/**
- * Map a used percent to a colour tone: calm below warning, warning below critical, critical from there.
- */
 export function toneForPercent(
   percent: number,
   thresholds: Pick<UsageThresholds, "warningPercent" | "criticalPercent">,
@@ -123,9 +120,6 @@ export function limitPercentFor(
   return Math.min(own, chainThresholdPercent);
 }
 
-/**
- * Name who set a limit: Claude when it reported the limit or a window is full, else the user's threshold.
- */
 export function limitSourceOf(
   fullWindows: readonly { percent: number }[],
   claudeReported: boolean,

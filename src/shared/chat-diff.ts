@@ -20,7 +20,6 @@ export interface SplitRow {
   right: DiffCell | null;
 }
 
-/** The kind of a hunk line from its prefix, or null for a marker such as "\ No newline". */
 function lineKind(line: string): DiffLineKind | null {
   switch (line.charAt(0)) {
     case "+":
@@ -63,13 +62,6 @@ export function unifiedRows(hunk: DiffHunk): UnifiedRow[] {
   return rows;
 }
 
-/**
- * The rows of one hunk for the split view.
- *
- * @remarks
- * Context fills both sides, and each run of removed lines pairs line by line with the run of added
- * lines that follows it.
- */
 export function splitRows(hunk: DiffHunk): SplitRow[] {
   const rows: SplitRow[] = [];
   let removed: DiffCell[] = [];
@@ -99,7 +91,6 @@ export function splitRows(hunk: DiffHunk): SplitRow[] {
   return rows;
 }
 
-/** The added and removed line counts of hunks, for the stat beside a diff header. */
 export function diffStat(hunks: readonly DiffHunk[]): {
   added: number;
   removed: number;

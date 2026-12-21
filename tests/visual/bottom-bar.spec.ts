@@ -18,10 +18,9 @@ const guardWrites = (page: Page) =>
   );
 
 /**
- * Answer every read that can deliver a board with a 500, and return the undo.
+ * Answer every read that can deliver a board with a 500.
  *
- * @remarks
- * The stream sends a board snapshot on connect, and that frame fills the board query before a failed GET can surface its error.
+ * @remarks The stream sends a board snapshot on connect, and that frame fills the board query before a failed GET can surface its error.
  */
 const failBoardReads = async (page: Page, board: string) => {
   const reads = new RegExp(`/api/(board|stream)\\?(.*&)?board=${board}(&|$)`);

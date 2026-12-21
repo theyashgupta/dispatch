@@ -34,7 +34,6 @@ type Context = {
   max: number | null;
   panePercent: number | null;
 };
-/** The terminal percentage fills in when the window size is unknown. */
 export function contextPercent({
   used,
   max,
@@ -56,7 +55,6 @@ function count(n: number): string {
   if (n >= 1000000) return (n / 1000000).toFixed(1) + "M";
   return n >= 1000 ? Math.round(n / 1000) + "k" : String(n);
 }
-/** A missing window leaves the known token count visible. */
 export function contextText(context: Context): string {
   const percent = contextPercent(context);
   const { used, max } = context;
@@ -71,7 +69,6 @@ export function contextText(context: Context): string {
   return [Math.round(percent) + "%", tokens].filter(Boolean).join(" ");
 }
 
-/** Only session and weekly limits belong in the row. */
 export function usageWindows(
   account:
     | { usage: { windows: readonly ClaudeUsageWindow[] } }
@@ -87,7 +84,6 @@ export function usageWindows(
     }));
 }
 
-/** Keep the displayed labels independent of provider settings. */
 export function permissionText(mode: Mode): string {
   return {
     ask: "Ask",

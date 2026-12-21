@@ -22,9 +22,7 @@ const COMMAND_RE =
 /**
  * Report every tmux command in a line of text whose kill verb has no -L or -S before it.
  *
- * @remarks Each `;`, `&&`, `||` or `|` part is scanned alone so an option of one command never
- * covers the next, and the `(?=\s)` lookahead keeps a socket path such as `/tmp/tmux-501/x` from
- * counting as the command.
+ * @remarks Each `;`, `&&`, `||` or `|` part is scanned alone so an option of one command never covers the next, and the `(?=\s)` lookahead keeps a socket path such as `/tmp/tmux-501/x` from counting as the command.
  */
 function scanCommandText(text) {
   const reasons = [];
@@ -48,8 +46,7 @@ const SERVER_BOOT = /bootstrap(?:\/|["'],\s*["'])(?:index|cli)\.(?:js|ts)/;
 /**
  * Tell whether an argv list names its server with a literal -L/-S, or a TMUX_SERVER_ARGS spread in a test file.
  *
- * @remarks `TMUX_SERVER_ARGS` is empty in the home instance, so only a test process, where it is
- * always a private `-L` label, may rely on it.
+ * @remarks `TMUX_SERVER_ARGS` is empty in the home instance, so only a test process, where it is always a private `-L` label, may rely on it.
  */
 function namesServer(elements, file) {
   return elements.some(
@@ -64,8 +61,7 @@ function namesServer(elements, file) {
 /**
  * Report a script under scripts/ that boots a Dispatch server or runs the CLI without isolating tmux.
  *
- * @remarks A server booted with a sandbox HOME has an empty `TMUX_SERVER_ARGS`, so its bare tmux
- * calls reach the default server unless the script sets `TMUX_TMPDIR`, usually through `isolateTmux()`.
+ * @remarks A server booted with a sandbox HOME has an empty `TMUX_SERVER_ARGS`, so its bare tmux calls reach the default server unless the script sets `TMUX_TMPDIR`, usually through `isolateTmux()`.
  */
 function scanServerBoot(file, text) {
   if (!/^scripts\/.*\.(mjs|js|ts)$/.test(file) || TEST_FILE.test(file))
@@ -84,8 +80,7 @@ function scanServerBoot(file, text) {
 /**
  * Scan one file's text for tmux kills that do not name their server and for unisolated server boots.
  *
- * @remarks JS and TS files are walked as an AST so comments never match; shell, Markdown and JSON
- * files are checked line by line.
+ * @remarks JS and TS files are walked as an AST so comments never match.
  */
 export function scanSource(file, text) {
   const violations = scanServerBoot(file, text);
@@ -143,8 +138,7 @@ export function scanSource(file, text) {
 /**
  * Scan every tracked or new file and print one `file:line: reason` per violation.
  *
- * @remarks `src/server/shared/tmux/tmux.ts` is exempt because the production home instance uses the
- * default server on purpose, so its existing sessions survive an upgrade.
+ * @remarks `src/server/shared/tmux/tmux.ts` is exempt because the production home instance uses the default server on purpose, so its existing sessions survive an upgrade.
  */
 function main() {
   const files = execFileSync(

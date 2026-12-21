@@ -59,8 +59,7 @@ export const GATE_EXEMPTIONS = {
 /**
  * Return the exempt files of one gate.
  *
- * @remarks
- * The script gates and `oxlint.config.ts` read this one list, so `scripts/check-exemptions.mjs` can check every exemption in one place.
+ * @remarks The script gates and `oxlint.config.ts` read this one list, so `scripts/check-exemptions.mjs` can check every exemption in one place.
  */
 export function exemptFiles(gate) {
   return GATE_EXEMPTIONS[gate].map((entry) => entry.file);

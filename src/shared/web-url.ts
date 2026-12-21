@@ -1,9 +1,8 @@
 /**
  * Tell whether a url is an http or https url.
  *
- * @remarks
- * Anything else never reaches window.open or the clipboard. Connector urls are third-party input, so
- * a javascript: or data: scheme would run in the app's origin through the Open link action; the
+ * @remarks Anything else never reaches window.open or the clipboard. Connector urls are third-party input, so
+ * a javascript: or data: scheme would run in the app's origin through the Open link action. The
  * allow-list closes that at the action gate.
  */
 export function isWebUrl(url: string | undefined): url is string {

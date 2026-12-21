@@ -3,12 +3,10 @@ import type { InboxRowModel } from "./item-actions.js";
 
 const ACRONYMS: Record<string, string> = { pr: "PR", ci: "CI", dm: "DM" };
 
-/** Upper-case the first character. */
 export function capitalize(s: string): string {
   return s.charAt(0).toUpperCase() + s.slice(1);
 }
 
-/** Turn a connector type key such as `pr_review` into the label `PR review`. */
 export function humanizeType(type: string): string {
   return capitalize(
     type
@@ -19,7 +17,6 @@ export function humanizeType(type: string): string {
   );
 }
 
-/** Build the Inbox row model for one item. */
 export function itemRow(item: Item): InboxRowModel {
   return {
     kind: "item",

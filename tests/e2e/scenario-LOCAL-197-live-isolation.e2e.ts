@@ -26,7 +26,6 @@ const REPO_ROOT = path.resolve(import.meta.dirname, "../..");
 
 const note = makeNote("local-197-live-isolation");
 
-/** Answer the board policy body with the supervisor on. */
 const policy = () => ({
   concurrencyCap: 2,
   loopModel: "claude-sonnet-5-5:high",
@@ -53,7 +52,6 @@ function writeMemorySample(): void {
   );
 }
 
-/** Run one read-only query against a sandbox database file and return the first row. */
 function readRow(
   dbFile: string,
   sql: string,
@@ -69,11 +67,9 @@ function readRow(
   }
 }
 
-/** Answer the highest `events.id` of the database file, or 0 when the table is empty. */
 const maxEventId = (dbFile: string): number =>
   Number(readRow(dbFile, "SELECT max(id) AS n FROM events").n ?? 0);
 
-/** Create board LIS with the supervisor on, start card LIS-1 and answer its tmux session once the fake claude prompt shows. */
 async function startSupervisedCard(sb: Sandbox): Promise<string> {
   const sample = makeSampleRepo(sb.root, sb.home);
   fs.writeFileSync(
@@ -127,8 +123,7 @@ async function startSupervisedCard(sb: Sandbox): Promise<string> {
 /**
  * Lose the session of the loop sandbox and check that the live stand-in records nothing for its own card.
  *
- * @remarks Both sandboxes hold card LIS-1 under the same tmux session name, the collision of the Oct 23 incident.
- * Each data folder gets its own tmux server label, so the live supervisor must not see the loop's lost session.
+ * @remarks Both sandboxes hold card LIS-1 under the same tmux session name. Each data folder gets its own tmux server label, so the live supervisor must not see the loop's lost session.
  */
 async function runIsolation(live: Sandbox, loop: Sandbox): Promise<void> {
   const liveSession = await startSupervisedCard(live);

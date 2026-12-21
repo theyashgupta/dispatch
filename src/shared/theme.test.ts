@@ -17,7 +17,6 @@ const WEB_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "web");
 const SHELLS = ["index.html", "viewer.html", "gallery.html"];
 const STORED_VALUES = ["system", "light", "dark", null, "garbage", "LIGHT", ""];
 
-/** Returns the text of the pre-paint script of an html shell, one trimmed line per line. */
 function prepaintScript(shell: string): string {
   const html = readFileSync(join(WEB_ROOT, shell), "utf8");
   const match = /<script>([\s\S]*?)<\/script>/i.exec(html);
@@ -34,7 +33,6 @@ interface Painted {
   scheme: string | undefined;
 }
 
-/** Runs the pre-paint script against fakes of the three browser objects it touches. */
 function paint(
   script: string,
   stored: string | null,

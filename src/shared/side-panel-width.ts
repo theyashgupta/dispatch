@@ -21,7 +21,6 @@ export function clampPanelWidth(
   );
 }
 
-/** The widest overlay panel: 90 percent of the viewport, and never over the sidebar. */
 export function panelMaxWidth(viewportWidth: number, navWidth = 0): number {
   return Math.min(
     viewportWidth * PANEL_MAX_WIDTH_RATIO,
@@ -51,17 +50,11 @@ export function isTapGesture(delta: number, pointerType: string): boolean {
   );
 }
 
-/**
- * Whether a pointer button may start a resize drag.
- *
- * @remarks A secondary press opens the native context menu and the browser then sends no end
- * event, so the drag overlay would never be removed.
- */
+/** A secondary press opens the native context menu and the browser then sends no end event, so the drag overlay would never be removed. */
 export function startsResizeDrag(button: number): boolean {
   return button === 0;
 }
 
-/** The CSS width of a persisted panel width, clamped again by the browser on every viewport change. */
 export function persistedWidthCss(px: number): string {
   return `clamp(${PANEL_MIN_WIDTH_PX}px, ${px}px, ${PANEL_MAX_WIDTH_RATIO * 100}vw)`;
 }

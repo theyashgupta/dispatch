@@ -8,9 +8,8 @@ const LEGACY_LIST = "scripts/server-layout-legacy.txt";
 /**
  * Read the frozen list of server files that predate the module layout.
  *
- * @remarks
- * The list only shrinks: a module move deletes its lines, and the test fails on a line whose file is
- * gone, so a stale line cannot hide a new file at the same path later.
+ * @remarks The list only shrinks. A module move deletes its lines, and the test fails on a line
+ * whose file is gone, so a stale line cannot hide a new file at the same path later.
  */
 function legacyFiles() {
   return readFileSync(LEGACY_LIST, "utf8")

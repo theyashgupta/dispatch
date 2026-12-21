@@ -58,10 +58,9 @@ const UNIT_PASSES = [
 ];
 
 /**
- * Run `node --test` on the files and return the exit code.
+ * Run the files and return the exit code.
  *
- * @remarks
- * Only TypeScript files load tsx, so the `.mjs` script tests run under plain Node as they always did.
+ * @remarks Only TypeScript files load tsx, so the `.mjs` script tests run under plain Node.
  */
 function nodeTest(files, env = {}) {
   const tsx = files.some((file) => file.endsWith(".ts"))
@@ -74,9 +73,6 @@ function nodeTest(files, env = {}) {
   return result.status ?? 1;
 }
 
-/**
- * Run each unit pass on its files minus the timing files, and stop at the first failed pass.
- */
 function unit() {
   const timing = new Set(TIMING_FILES);
   for (const { patterns, env } of UNIT_PASSES) {
@@ -93,8 +89,7 @@ function unit() {
 /**
  * Run each timing file alone, one after another, and run a failed file one more time.
  *
- * @remarks
- * A timing file fails the run only when it fails twice in a row, because a single failure of a tmux or wall-clock test is most often load from another suite on the machine. A listed file that does not exist fails the run, so a rename never drops a test from both suites.
+ * @remarks A timing file fails the run only when it fails twice in a row, because a single failure of a tmux or wall-clock test is most often load from another suite on the machine. A listed file that does not exist fails the run, so a rename never drops a test from both suites.
  */
 function timing(files) {
   const missing = files.filter((file) => !existsSync(file));

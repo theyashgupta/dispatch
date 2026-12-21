@@ -9,12 +9,6 @@ export type Side = "left" | "right" | "top" | "bottom";
 
 export const TOKEN_CAP = 40;
 
-/**
- * Pick the facing sides an edge leaves `from` and enters `to` by.
- *
- * @remarks Compares the distance between centers, not between edges, so a node offset diagonally
- * still joins side to side; a tie picks the horizontal sides.
- */
 export function anchorSides(from: Rect, to: Rect): { from: Side; to: Side } {
   const dx = to.x + to.w / 2 - (from.x + from.w / 2);
   const dy = to.y + to.h / 2 - (from.y + from.h / 2);
@@ -41,12 +35,10 @@ function anchor(rect: Rect, side: Side): { x: number; y: number } {
   }
 }
 
-/** A cubic SVG path from the facing anchor of `from` to the facing anchor of `to`. */
 export function edgePath(from: Rect, to: Rect): string {
   return chainPath([from, to]);
 }
 
-/** One continuous path through every rect in order, for a token that rides several edges. */
 export function chainPath(rects: readonly Rect[]): string {
   const parts: string[] = [];
   for (let i = 1; i < rects.length; i++) {
@@ -68,11 +60,6 @@ export function chainPath(rects: readonly Rect[]): string {
   return parts.join(" ");
 }
 
-/**
- * Whether one more token may start while `inFlight` are travelling.
- *
- * @remarks A token over the cap is dropped, not queued, so a burst never builds a backlog.
- */
 export function admitToken(inFlight: number, cap = TOKEN_CAP): boolean {
   return inFlight < cap;
 }

@@ -47,10 +47,9 @@ export function buildChainReason(reason: ChainReason): string {
 }
 
 /**
- * Read the facts of a chain activity row, or `null` when the reason is not a chain reason.
+ * Read the facts of a chain activity row.
  *
- * @remarks A row written before the JSON form reads as `<from> to <to>` with an optional held or
- * Switch now suffix and no session count.
+ * @remarks A row written before the JSON form reads as `<from> to <to>` with an optional held or Switch now suffix and no session count.
  */
 export function parseChainReason(reason: string | null): ChainReason | null {
   if (reason === null) return null;
@@ -89,9 +88,6 @@ export function parseChainReason(reason: string | null): ChainReason | null {
     : null;
 }
 
-/**
- * Encode the account label and expiry of a login-expiring activity row as its `reason` text.
- */
 export function buildLoginExpiryReason(
   label: string,
   expiresAt: string,
@@ -100,8 +96,7 @@ export function buildLoginExpiryReason(
 }
 
 /**
- * Read the account label and expiry of a login-expiring activity row, or `null` when the reason is
- * not the JSON form.
+ * Read the account label and expiry of a login-expiring activity row.
  *
  * @remarks A row written before the JSON form holds the bare ISO expiry and reads as `null`.
  */
@@ -123,9 +118,6 @@ export function parseLoginExpiryReason(
   }
 }
 
-/**
- * Describe a chain failover or return in one sentence, for the activity feed and the push body.
- */
 export function describeChainMove(
   kind: "failover" | "return",
   { trigger, from, to, sessions }: ChainReason,

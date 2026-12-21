@@ -29,7 +29,7 @@ export const IDLE_TOAST: UndoToastState = {
 };
 
 /**
- * The undo toast's state machine (LOCAL-17).
+ * The undo toast's state machine.
  *
  * @remarks A fresh `show` replaces whatever was on screen, a failed undo keeps the toast open with
  * the reason, and `dismiss` always clears it. Undo outcomes carry the id of the toast they started
@@ -60,14 +60,12 @@ export function reduceUndoToast(
   }
 }
 
-/** The toast's one-line copy for an unwound group. */
 export function undoToastCopy(archived: ArchivedGroupSummary): string {
   const n = archived.members.length;
   const where = archived.destination === "inbox" ? "Inbox" : "To Do";
   return `Unwound ${archived.identifier}: ${n} ticket${n === 1 ? "" : "s"} sent to ${where}`;
 }
 
-/** True while the toast has something to display. */
 export function isToastVisible(state: UndoToastState): boolean {
   return state.toast != null || state.error != null;
 }

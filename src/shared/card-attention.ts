@@ -18,24 +18,10 @@ const ATTENTION_TITLES: ReadonlyArray<(card: CardModel) => string | null> = [
       : null,
 ];
 
-/**
- * Whether a card needs attention: a start failure, a lost session outside In Review, Parked and Done, or blocked cleanup.
- *
- * @remarks
- * `checkAttentionSingleSource` (NEW-22) fails any other `src/web` or `src/shared` file that exports a
- * rival predicate.
- */
 export function needsAttention(card: CardModel): boolean {
   return ATTENTION_TITLES.some((title) => title(card) != null);
 }
 
-/**
- * Maps a `startError` variant to the heading/detail copy for the board card Notice.
- *
- * @remarks
- * Takes the `StartError` itself, not the card, so the "error exists" precondition lives in the
- * signature and callers need no non-null assertion.
- */
 export function errorCopy(
   err: StartError,
   identifier: string,

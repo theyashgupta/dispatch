@@ -135,7 +135,6 @@ const CHECKS_QUESTION = {
   multiSelect: true,
 };
 
-/** A question request for the seeded chat card. */
 function questionRequest(questions: object[]) {
   return {
     id: "req-q",
@@ -149,11 +148,9 @@ function questionRequest(questions: object[]) {
   };
 }
 
-/** Turn the seeded chat card into a live stream session with one open permission request. */
 const chatApprovalRoutes = (page: Page) =>
   chatRequestRoutes(page, [APPROVAL_REQUEST]);
 
-/** Turn the seeded chat card into a live stream session with the given open requests. */
 async function chatRequestRoutes(page: Page, requests: object[]) {
   await page.route(
     (url) => url.pathname === "/api/stream",
@@ -187,12 +184,6 @@ async function chatRequestRoutes(page: Page, requests: object[]) {
   );
 }
 
-/**
- * Turn the seeded chat card into a live terminal session at its prompt.
- *
- * @remarks The model state is what the server reports for a terminal session launched with
- * `--model claude-sonnet-5-5 --effort high` from Settings (LOCAL-272).
- */
 async function terminalChatRoutes(page: Page, extra: object = {}) {
   const launched: SessionModelState = {
     model: "claude-sonnet-5-5",

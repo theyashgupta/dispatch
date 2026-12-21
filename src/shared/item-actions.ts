@@ -71,7 +71,6 @@ export interface InboxAction {
 const isItem = (row: InboxRowModel) => row.kind === "item";
 const priorState = (row: RowRef) => (row.unread ? "unread" : "read");
 
-/** Whether a row is hidden under Dismissed, so the Inbox offers only Restore on it. */
 export const isDismissedRow = (row: InboxRowModel) =>
   row.kind === "item"
     ? row.item?.state === "dismissed"
@@ -194,16 +193,10 @@ export const INBOX_ACTIONS: readonly InboxAction[] = [
   },
 ];
 
-/** The actions a row's menu lists, in table order. */
 export function actionsFor(row: InboxRowModel): InboxAction[] {
   return INBOX_ACTIONS.filter((a) => a.appliesTo(row));
 }
 
-/**
- * Run one action and resolve whether it ran and succeeded.
- *
- * @remarks A refusal or failure becomes a notice instead of an unhandled rejection.
- */
 export function runAction(
   action: InboxAction,
   ctx: ActionContext,
@@ -219,7 +212,6 @@ export function runAction(
   );
 }
 
-/** Mark an item done and offer Undo back to its prior read state. */
 export async function markDone(
   ctx: ActionServices,
   row: RowRef,
@@ -230,7 +222,6 @@ export async function markDone(
   );
 }
 
-/** Dismiss an Inbox row and offer Undo back to its prior state. */
 export async function dismissRow(
   ctx: ActionServices,
   row: RowRef & { kind: InboxRowModel["kind"] },
@@ -243,7 +234,6 @@ export async function dismissRow(
   ctx.showUndo(`${row.title} dismissed`, () => set(false));
 }
 
-/** Snooze an item to a preset and offer Undo back to its prior read state. */
 export async function snoozeWithUndo(
   ctx: ActionServices,
   row: RowRef,
@@ -256,7 +246,6 @@ export async function snoozeWithUndo(
   );
 }
 
-/** Snooze an item row to a preset, offer Undo, and resolve whether it snoozed; a refusal becomes a notice. */
 export function snoozeRow(
   ctx: ActionContext,
   row: InboxRowModel,
@@ -273,12 +262,6 @@ export function snoozeRow(
     });
 }
 
-/**
- * Poll every enabled source now and say which ones were asked.
- *
- * @remarks With no enabled source nothing is posted; a refused source is named in the notice
- * instead of failing the rest.
- */
 export async function syncSources(
   api: Pick<ActionApi, "pollSource">,
   enabled: readonly string[],
@@ -303,11 +286,6 @@ export interface StartAgentDeps {
   notice: (text: string) => void;
 }
 
-/**
- * Open the Start dialog for an item or a card, promoting an item to a To Do card first.
- *
- * @remarks A card target opens a new session at once; any failure shows one notice.
- */
 export async function startAgentFor(
   deps: StartAgentDeps,
   target: { itemId?: string; cardId?: string },

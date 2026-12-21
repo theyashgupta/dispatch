@@ -28,18 +28,12 @@ after(() => {
   for (const dir of scratch) rmSync(dir, { recursive: true, force: true });
 });
 
-/**
- * Creates a scratch directory that the `after` hook removes.
- */
 function scratchDir() {
   const dir = mkdtempSync(join(tmpdir(), "release-skill-"));
   scratch.push(dir);
   return dir;
 }
 
-/**
- * Returns the dedented lines of the first `run: |` block in the workflow.
- */
 function runBlock() {
   const lines = readFileSync(workflowPath, "utf8").split("\n");
   const start = lines.findIndex((l) => /^\s*run: \|\s*$/.test(l));
@@ -53,9 +47,6 @@ function runBlock() {
   return block.join("\n");
 }
 
-/**
- * Runs the workflow step script with a fake curl first on PATH.
- */
 function runStep({ token, tag, curlExit = 0 }) {
   const dir = scratchDir();
   const bin = join(dir, "bin");
@@ -92,9 +83,6 @@ exit ${curlExit}
 
 const hasJq = spawnSync("jq", ["--version"]).status === 0;
 
-/**
- * Returns the text of the CONTRIBUTING.md changelog subsection of `## Releasing`.
- */
 function changelogSubsection() {
   const text = readFileSync(contributingPath, "utf8");
   const section = text.indexOf("## Releasing");

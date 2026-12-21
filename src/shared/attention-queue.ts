@@ -166,9 +166,6 @@ function pushoverItem(
 
 /**
  * A Needs Input card that no supervisor state explains, as on a board with the supervisor off.
- *
- * @remarks The boards page counted these cards before the queue existed, so the queue keeps them;
- * the wait starts when the card entered its column, or at its update time when no entry time is set.
  */
 function columnItem(
   card: Card,
@@ -202,9 +199,7 @@ function byWait(a: AttentionItem, b: AttentionItem): number {
 /**
  * Builds the attention queue of a board: every item that waits for the user, oldest wait first.
  *
- * @remarks Each item reads from the active session or the last gate of a group card, so a state
- * that moves on or a later passing gate drops its item with no extra step.
- * A group mirrors its column onto its members, so a member gets no column item of its own.
+ * @remarks Each item reads from the active session or the last gate of a group card, so a state that moves on or a later passing gate drops its item with no extra step. A group mirrors its column onto its members, so a member gets no column item of its own.
  */
 export function buildAttentionQueue(input: {
   boardKey: BoardKey;

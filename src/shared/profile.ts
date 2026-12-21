@@ -14,7 +14,7 @@ type TextField = "name" | "email" | "role" | "brief";
 /**
  * Validate and normalize an untrusted About you profile.
  *
- * @remarks Strings are trimmed and a blank field is stored as absent; handles are trimmed,
+ * @remarks Strings are trimmed and a blank field is stored as absent. Handles are trimmed,
  * blanks dropped and duplicates collapsed before the count limit applies. Unknown keys are
  * dropped, so the stored profile only ever holds the five known fields.
  */

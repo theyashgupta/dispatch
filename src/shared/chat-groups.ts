@@ -47,18 +47,15 @@ const STANDALONE_KINDS: ReadonlySet<ToolDetail["kind"]> = new Set([
   "todos",
 ]);
 
-/** Whether an event joins a work group run. */
 function isWorkEvent(event: ChatEvent): event is WorkChatEvent {
   if (event.type === "thinking") return true;
   return event.type === "tool" && !STANDALONE_KINDS.has(event.detail.kind);
 }
 
-/** The count word and its plural, such as "1 file" or "3 files". */
 function counted(count: number, one: string, many: string): string {
   return `${count} ${count === 1 ? one : many}`;
 }
 
-/** The sentence case label of one action with its count. */
 function actionLabel(action: ToolAction, count: number): string {
   switch (action) {
     case "bash":
@@ -78,15 +75,11 @@ function actionLabel(action: ToolAction, count: number): string {
   }
 }
 
-/** The rank of an action for the summary, lower first: changes before lookups before other tools. */
 function actionPriority(action: ToolAction): number {
   if (action === "bash" || action === "edit" || action === "task") return 0;
   return action === "other" ? 2 : 1;
 }
 
-/**
- * The count shown for an action: distinct paths for read and edit, else the number of calls.
- */
 function actionCount(action: ToolAction, tools: ToolChatEvent[]): number {
   if (action !== "read" && action !== "edit") return tools.length;
   return new Set(
@@ -142,7 +135,7 @@ export function summarizeWorkGroup(events: WorkChatEvent[]): string {
 }
 
 /**
- * The label of one tool row: its summary, or its name when the summary is empty.
+ * The label of one tool row.
  *
  * @remarks An edit summary ends in its `+n -m` counts, which the row already shows as a colored stat, so the label drops that exact suffix.
  */
@@ -159,13 +152,11 @@ function awaitingResult(event: ChatEvent): boolean {
   return event.type === "tool" && event.result === undefined;
 }
 
-/** The header of a group with a running tool: the tool name and its short input. */
 function runningSummary(event: ToolChatEvent): string {
   const label = toolRowLabel(event);
   return `Running ${label.startsWith(event.name) ? label : `${event.name} ${label}`}`;
 }
 
-/** A work group item from a run of two or more work events. */
 function workGroup(events: WorkChatEvent[], trailing: boolean): ChatWorkGroup {
   const ids = events.map((event) => event.id);
   const runningIds = trailing
@@ -194,11 +185,9 @@ function workGroup(events: WorkChatEvent[], trailing: boolean): ChatWorkGroup {
 }
 
 /**
- * The items of one flow of events: work runs fold into groups, runs of subagent calls into one item.
+ * The items of one flow of events.
  *
- * @remarks A subagent call ends a work run, so its steps never fold into the parent's group. A tool
- * with no result counts as running only in the last run of a live session, because a later event or
- * a finished session means its result never came.
+ * @remarks A subagent call ends a work run, so its steps never fold into the parent's group. A tool with no result counts as running only in the last run of a live session, because a later event or a finished session means its result never came.
  */
 function flowItems(
   events: ChatEvent[],

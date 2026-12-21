@@ -104,7 +104,6 @@ test("Move in terminal submits the selected session and opens Terminal", async (
   await terminal(page);
 });
 
-/** Server coverage in supervisor-send.test.ts ("a stale session cannot send through a waiting terminal move") and interrupt.service.test.ts ("tmux: stop while a terminal move is waiting"). */
 async function recordWaitingWrites(page: Page) {
   const writes: string[] = [];
   await page.route("**/*", (route) => {

@@ -105,10 +105,10 @@ function isActivatable(target: ShortcutEvent["target"]): boolean {
 }
 
 /**
- * Pick the binding a key event fires, or null.
+ * Pick the binding a key event fires.
  *
  * @remarks Inert outside the owning view and while a modal or a row menu is open. A plain binding
- * never fires with a modifier held or while the user types; a meta binding fires only with Cmd or
+ * never fires with a modifier held or while the user types, and a meta binding fires only with Cmd or
  * Ctrl held, even from an input. Enter and Space stay with a focused button or link.
  */
 export function resolveShortcut(
@@ -135,13 +135,7 @@ export function resolveShortcut(
 
 const EDITABLE_ROLES = new Set(["combobox", "listbox"]);
 
-/**
- * Tell whether a focused element is a combobox or listbox.
- *
- * @remarks
- * The shared resolver treats only fields as editable, but a Radix Select trigger is a button with
- * the combobox role, so a key typed there must not act on the cursor row.
- */
+/** A Radix Select trigger is a button with the combobox role, so a key typed there must not act on the cursor row. */
 export function isEditableRole(target: ShortcutEvent["target"]): boolean {
   return EDITABLE_ROLES.has(target?.getAttribute?.("role") ?? "");
 }

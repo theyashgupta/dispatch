@@ -4,9 +4,8 @@ import type { Sandbox } from "./sandbox.js";
 /**
  * Create one To Do card per member title, then start them as one user group.
  *
- * @remarks A user group is the loop card that a user can start (`source === "group"`). Pause,
- * memory pause and session release act only on loop cards, so a scenario for these needs a group.
- * @returns The group card id, read from the 202 body, and the member ids in title order.
+ * @remarks Pause, memory pause and session release act only on loop cards, so a scenario for these needs a group.
+ * @returns The group card id and the member ids in title order.
  */
 export async function startUserGroup(
   sb: Sandbox,

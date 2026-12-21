@@ -45,8 +45,7 @@ function nonEmpty(text: string | undefined): string | null {
 /**
  * The picked answer of each question, read from an AskUserQuestion result.
  *
- * @remarks The result reads like `Your questions have been answered: "Pick a color"="Red". ...`.
- * Each question is found by its own known text, so an answer that holds commas or quotes still
+ * @remarks Each question is found by its own known text, so an answer that holds commas or quotes still
  * reads whole up to the closing quote before the next question or the end. A question not found is left out.
  */
 export function parseQuestionAnswers(
@@ -69,7 +68,6 @@ export function parseQuestionAnswers(
   return lines;
 }
 
-/** The answer lines from a local answer, in the order of the questions. */
 function localLines(
   questions: readonly QuestionItem[],
   answers: Readonly<Record<string, string>>,
@@ -79,7 +77,6 @@ function localLines(
     .map((q) => ({ question: q.question, answer: answers[q.question] }));
 }
 
-/** The card of a question tool, from its result or else the local answer. */
 function questionCard(
   questions: readonly QuestionItem[],
   result: ToolEvent["result"],
@@ -127,7 +124,6 @@ function questionCard(
   return null;
 }
 
-/** The card of a plan tool, from its result or else the local answer. */
 function planCard(
   result: ToolEvent["result"],
   local: StreamAnswer | undefined,
@@ -158,10 +154,9 @@ function planCard(
 }
 
 /**
- * The answered card of a tool event, or null when the user did not answer a prompt for it.
+ * The answered card of a tool event.
  *
- * @remarks The transcript wins over the local answer, which only bridges the time until the result
- * with its decision lands.
+ * @remarks The transcript wins over the local answer, which only bridges the time until the result with its decision lands.
  */
 export function resolvedCard(
   event: ToolEvent,
@@ -195,11 +190,7 @@ export function resolvedCard(
   };
 }
 
-/**
- * The local answer of a tool event, looked up by the tool_use id the prompt carried.
- *
- * @remarks A subagent step's id is `<agentId>:<tool_use id>`, while the prompt names the bare tool_use id.
- */
+/** A subagent step's id is `<agentId>:<tool_use id>`, while the prompt names the bare tool_use id. */
 export function localAnswerFor(
   answers: Readonly<Record<string, StreamAnswer>> | undefined,
   event: ChatEvent,

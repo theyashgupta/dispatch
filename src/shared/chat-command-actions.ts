@@ -8,10 +8,9 @@ const MODEL_HINT = "Name a model, for example /model opus";
 const EFFORT_HINT = "Name a level, for example /effort high";
 
 /**
- * What a `/model` or `/effort` draft does: a pick for the model control, a hint or an error line.
+ * What a `/model` or `/effort` draft does.
  *
- * @remarks The picks go through the same mutation as the model menu, so the command and the menu
- * cannot disagree on what is allowed. Nothing is sent to the session as text.
+ * @remarks The picks go through the same mutation as the model menu, so the command and the menu cannot disagree on what is allowed. Nothing is sent to the session as text.
  */
 export function clientCommandAction(
   name: string,

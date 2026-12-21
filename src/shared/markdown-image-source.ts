@@ -6,10 +6,7 @@ const ATTACHMENT_NAME = /^[A-Za-z0-9._-]+$/;
 /**
  * Pick the URL an inline markdown image loads from, or null when the source renders as a link.
  *
- * @remarks
- * An `attachments/` path loads from the attachment base when one is given and the rest is one plain
- * file name, so dot segments cannot resolve to another route. A Linear upload loads
- * through the same-origin image proxy, because the upload host needs the server's credentials.
+ * @remarks An `attachments/` path loads from the attachment base when one is given and the rest is one plain file name, so dot segments cannot resolve to another route. A Linear upload loads through the same-origin image proxy, because the upload host needs the server's credentials.
  */
 export function markdownImageSource(
   src: string,

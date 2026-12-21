@@ -49,7 +49,6 @@ export function settingsModelOptions(): SessionModelOption[] {
   }));
 }
 
-/** True when a value is one of the effort levels the CLI accepts. */
 export function isSessionEffort(value: string): value is SessionEffort {
   return (SESSION_EFFORTS as readonly string[]).includes(value);
 }

@@ -1,67 +1,3 @@
-/**
- * Phase 113 instrument script (LUI-01, dev/ops tooling, NOT test code): no test framework, no
- * assertion library, lives outside src/, the same category as panel-92 through panel-112.
- * `scripts/**` is eslint-ignored, so the JSDoc-only comment rule does not apply here, but prettier
- * still formats this file.
- *
- * SCOPE. Pure computation over `src/web/styles/tokens.css` (or an overridden path). It parses
- * every color custom-property declaration, computes the WCAG 2.x contrast ratio of every
- * text-role and non-text-role token pair against every surface tier, and asserts the four
- * elevation-ladder tiers strictly increase in relative luminance. It boots no server, spawns no
- * process, claims no port, and touches nothing under `src/` when run in check mode.
- *
- * THEMES (G9, LOCAL-55). Every check runs once per theme, against that theme's own token map and
- * ladder order. The rules are in docs/ARCHITECTURE.md, Theme Engine, "The instrument".
- *
- * DEVIATION FROM PRECEDENT. Every `panel-*.mjs` break mutates the real artifact it checks, in
- * place, then restores the captured bytes in a `finally`. This script's break deliberately does
- * NOT do that: this phase's hard invariant is that no `src/` file is ever touched, at any point,
- * so the break instead writes a mutated COPY of the token file under a private mkdtemp directory
- * and drives the exact same check function against that copy via the `tokens` flag. Each break
- * leg creates its own private directory via fs.mkdtempSync, so concurrent runs cannot clobber
- * each other and a pre-planted symlink at a predictable path is never followed. Do not
- * "correct" this back to in-place mutation; it would violate the phase's own acceptance criteria
- * (a clean git status for `src/` must hold through every task).
- *
- * PORT CLAIMS. None. This script never listens on or dials a network port.
- *
- * Usage:
- *   node scripts/contrast-113.mjs                 every registered check on both themes, exits
- *                                                    non-zero on any violation in either theme,
- *                                                    and on a token file with no light block.
- *                                                    Refuses to exit 0 if CHECKS is empty, so an
- *                                                    accidentally emptied map can never read as a
- *                                                    vacuous pass.
- *   node scripts/contrast-113.mjs --theme <name>   one theme only: "dark" or "light".
- *   node scripts/contrast-113.mjs --check <name>   one named leg only: "pairs" or "ladder".
- *                                                    Unknown name exits non-zero and lists the
- *                                                    registered names.
- *   node scripts/contrast-113.mjs --break <name>   that leg's own break ("pairs", "ladder",
- *                                                    "light", or "all"): mutates a COPY of the token
- *                                                    file under /tmp, confirms the SAME check
- *                                                    function used by the real run reports the
- *                                                    violation by name (TRIP leg), removes the
- *                                                    temporary directory in a `finally`, then
- *                                                    re-runs the full check against the real,
- *                                                    unmodified token file and asserts a clean pass
- *                                                    (RESTORE leg). The "light" leg mutates a
- *                                                    token inside the light block and asserts the
- *                                                    light run trips while the dark run of the same
- *                                                    copy still passes.
- *   node scripts/contrast-113.mjs --tokens <path>  parse a different token file instead of the
- *                                                    default `src/web/styles/tokens.css`.
- *   node scripts/contrast-113.mjs --extra-bg name=hex   repeatable. Appends an additional
- *                                                    background tier to the pair set (NOT the
- *                                                    ladder assertion, which always checks the
- *                                                    fixed four tiers by name), so a later plan can
- *                                                    measure a new surface value against the same
- *                                                    pair set without editing this file.
- *
- * Exit-code contract: 0 when every pair passes or is a sound residual and the ladder holds, or
- * when a break's trip leg correctly fired and its restore leg re-passed. 1 on any violation, any
- * unknown check/break name, or a break whose trip/restore leg did not behave as expected.
- */
-
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -76,19 +12,6 @@ const LADDER_ORDER = {
 };
 const BACKGROUND_NAMES = [...LADDER_ORDER.dark, "--surface-inset"];
 
-/**
- * Known, named pre-existing contrast failures. A failing pair present here is reported as
- * RESIDUAL rather than FAIL, subject to three guards: a measured ratio below `recordedRatio` is a
- * regression, a measured ratio meeting its floor is a stale entry that must be retired, and an
- * entry naming a pair absent from the generated pair set is stale too.
- *
- * Deliberately empty (Phase 115): the two entries that lived here (--destructive on
- * --surface-card at 4.40, --destructive on --surface-card-hover at 4.11) were retired by
- * splitting --destructive into a fill role (unchanged, non-text, 3:1 floor) and a new
- * --destructive-text role (4.5:1+ on every tier, measured). This array staying empty is the
- * tripwire: any future pair violation is a hard FAIL with nowhere to hide, never silently
- * re-absorbed into a residual entry.
- */
 const RESIDUALS = [];
 const STATE_INK_NAMES = [
   "col-todo",
@@ -120,10 +43,6 @@ const MARK_NAMES = [
   "src-agent",
 ];
 
-// ---------------------------------------------------------------------------
-// WCAG relative luminance and contrast ratio
-// ---------------------------------------------------------------------------
-
 function hexToRgb(hex) {
   const clean = hex.replace("#", "");
   const n = parseInt(clean, 16);
@@ -151,10 +70,6 @@ function round2(x) {
   return Math.round(x * 100) / 100;
 }
 
-// ---------------------------------------------------------------------------
-// Token parsing
-// ---------------------------------------------------------------------------
-
 function readWithoutComments(tokensPath) {
   return fs.readFileSync(tokensPath, "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
 }
@@ -162,8 +77,7 @@ function readWithoutComments(tokensPath) {
 /**
  * Returns the declarations of the first rule that starts with this selector, or null.
  *
- * @remarks A plain slice to the next closing brace, so the palette must stay the first `:root {`
- * rule of the file and a token block must hold no nested rule.
+ * @remarks A plain slice to the next closing brace, so the palette must stay the first `:root {` rule of the file and a token block must hold no nested rule.
  */
 function declarationsOf(text, selector) {
   const at = text.indexOf(`${selector} {`);
@@ -180,7 +94,6 @@ function declarationsOf(text, selector) {
   return found;
 }
 
-/** Splits the token file into the dark palette and the light block, `light` null when absent. */
 function parseBlocks(tokensPath) {
   const text = readWithoutComments(tokensPath);
   return {
@@ -267,8 +180,7 @@ function isNontextRole(name) {
 /**
  * Builds the resolved token map of one theme.
  *
- * @remarks A missing light block, an unresolved color role and fewer than 20 tokens each push a
- * violation, so an emptied or renamed token file can never read as a vacuous pass.
+ * @remarks A missing light block, an unresolved color role and fewer than 20 tokens each push a violation, so an emptied or renamed token file can never read as a vacuous pass.
  */
 function loadTokensOrViolate(tokensPath, theme, violations) {
   const blocks = parseBlocks(tokensPath);
@@ -308,8 +220,7 @@ function findResidual(fg, bg) {
 /**
  * Generates every background x foreground pair of one theme.
  *
- * @remarks The status-ok and status-stale tokens sit in the text set because chips and status badges render
- * them as text. --border and a pair of one name with itself are left out.
+ * @remarks The status-ok and status-stale tokens sit in the text set because chips and status badges render them as text.
  */
 function buildPairSet(tokens, extraBgs) {
   const backgrounds = new Map();
@@ -342,9 +253,9 @@ function buildPairSet(tokens, extraBgs) {
 }
 
 /**
- * The exact sRGB mix a browser's `color-mix(in srgb, A p%, B)` computes for two opaque hex
- * colors, so derived-pair backgrounds below re-derive from the live token values rather than
- * pinning a resolved hex that would go stale on a base-token retune.
+ * The exact sRGB mix a browser's `color-mix(in srgb, A p%, B)` computes for two opaque hex colors.
+ *
+ * @remarks Derived-pair backgrounds re-derive from the live token values rather than pinning a resolved hex that would go stale on a base-token retune.
  */
 function srgbMix(hexA, hexB, pctA) {
   const a = hexToRgb(hexA);
@@ -353,35 +264,7 @@ function srgbMix(hexA, hexB, pctA) {
   return "#" + mixed.map((v) => v.toString(16).padStart(2, "0")).join("");
 }
 
-/**
- * Real rendered pairs whose background (or foreground) is not itself a raw token, so the
- * generated ladder-tier cross-product can never produce them (115 review WR-01/WR-02):
- *
- * 1. The filled Button labels, `--on-accent` and `--on-danger`, on their fill at rest, on the
- *    hover state token and on the pressed state token (Button.tsx primary and danger variants),
- *    and `--accent-text` on the 16% accent tint over every background tier.
- * 2. `--destructive-text` on the Lost-chip tint, `color-mix(in srgb, var(--destructive) 16%,
- *    var(--surface-card))` (CardView.tsx:149). The chip's background is this one opaque computed
- *    color: it is deliberately pinned to the resting `--surface-card` tier and does NOT re-base
- *    when the card behind it hovers, so the hover-tier mix is not a rendered text background and
- *    is excluded here. Measured for the record: at 16% over `--surface-card-hover` the mix would
- *    be #40272c and `--destructive-text` on it 4.48:1, BELOW the text floor, so any future
- *    re-base of the chip tint onto the hover tier must change the tint formula and this list.
- * 3. The Badge `success`, `warning` and `danger` tones (`src/web/components/ui/badge.tsx`, used by
- *    ChainRow.tsx, CardView.tsx and AgendaRow.tsx): the status-ok and status-stale tokens
- *    as text on their own 16% tint over `--surface-column`, and `--destructive-text` on the
- *    `--status-down` 16% tint, because `--status-down` itself is below the text floor there.
- * 4. A column colour as text (the count chip in `ColumnHeader.tsx`): 35% of the `--col-*` token
- *    mixed with `--text`, on the 16% tint of the same token over every background tier. The
- *    column tokens themselves stay graphic tokens.
- * 5. A source mark (SourceBadge.tsx, SourceIcon.tsx): the `--src-*` token as a graphic on the 16%
- *    tint of the same token over every background tier, at the 3:1 floor.
- * 6. A soft tint surface: `--text` and the state text role on the 16%
- *    tint over the card and column tiers. Muted text never sits on a soft tint, so it has no pair.
- *
- * A referenced token missing from the parsed file is pushed as a violation, never silently
- * skipped, so deleting a token cannot retire its guard.
- */
+/** Real rendered pairs whose background or foreground is not itself a raw token. See docs/adr/theme-contrast.md. */
 function buildDerivedTextPairs(tokens, violations) {
   const pairs = [];
   const need = (name) => {
@@ -533,10 +416,6 @@ function buildDerivedTextPairs(tokens, violations) {
   return pairs;
 }
 
-// ---------------------------------------------------------------------------
-// Checks
-// ---------------------------------------------------------------------------
-
 const VERDICT_RANK = { FAIL: 0, RESIDUAL: 1, PASS: 2 };
 
 function checkPairs(tokensPath, extraBgs, violations, theme = "dark") {
@@ -637,10 +516,6 @@ function checkLadder(tokensPath, violations, theme = "dark") {
   return { rows };
 }
 
-// ---------------------------------------------------------------------------
-// Output
-// ---------------------------------------------------------------------------
-
 function printPairsTable(rows) {
   const lines = [
     "| Pair | Role | Ratio | Floor | Verdict |",
@@ -662,17 +537,7 @@ function printLadderTable(rows) {
   console.log(lines.join("\n"));
 }
 
-// ---------------------------------------------------------------------------
-// Break legs
-// ---------------------------------------------------------------------------
-
-/**
- * --break pairs: writes a copy of the real token file with --text-muted rewritten to a value
- * whose contrast against --surface-card drops below the 4.5 text floor, runs the same pair check
- * function against that copy, and asserts the trip fires naming both tokens. Restores nothing on
- * disk (the real file was never opened for writing) and always re-confirms the real file still
- * passes clean.
- */
+/** Writes a copy of the real token file and runs the same pair check function against that copy. See docs/adr/contrast-fixtures.md. */
 async function runBreakPairs(realPath) {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "contrast-113-break-"));
   try {
@@ -710,11 +575,6 @@ async function runBreakPairs(realPath) {
   }
 }
 
-/**
- * --break ladder: writes a copy of the real token file with --surface-card rewritten darker than
- * --surface-column, runs the same ladder check function against that copy, and asserts the trip
- * fires naming both tiers. Always re-confirms the real file still passes clean afterward.
- */
 async function runBreakLadder(realPath) {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "contrast-113-break-"));
   try {
@@ -753,10 +613,9 @@ async function runBreakLadder(realPath) {
 }
 
 /**
- * --break light: rewrites --text-muted inside the light block of a copy of the token file.
+ * Rewrites the light block of a copy of the token file.
  *
- * @remarks The light run of the copy must name the pair while its dark run stays clean. The copy
- * is comment-free, so a brace inside a comment cannot move the block boundary.
+ * @remarks The light run of the copy must name the pair while its dark run stays clean. The copy is comment-free, so a brace inside a comment cannot move the block boundary.
  */
 async function runBreakLight(realPath) {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "contrast-113-break-"));
@@ -847,10 +706,6 @@ const BREAKS = {
   all: runBreakAll,
 };
 
-// ---------------------------------------------------------------------------
-// argv
-// ---------------------------------------------------------------------------
-
 function readFlag(argv, flag) {
   const idx = argv.indexOf(flag);
   if (idx < 0) return null;
@@ -877,10 +732,6 @@ function readAllFlags(argv, flag) {
   }
   return values;
 }
-
-// ---------------------------------------------------------------------------
-// main
-// ---------------------------------------------------------------------------
 
 async function main() {
   const argv = process.argv.slice(2);

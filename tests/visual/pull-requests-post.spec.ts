@@ -90,9 +90,7 @@ async function openDetail(
   return posts;
 }
 
-/**
- * Read the review session again, as a focus does once its 2 s stale time passed.
- */
+/** Read the review session again, as a focus does once its 2 s stale time passed. */
 async function refetchSession(page: Page) {
   await page.clock.fastForward(3_000);
   await page.evaluate(() =>
@@ -368,8 +366,7 @@ const FORTY_PREVIEW: PostPreview = {
 /**
  * Scroll the comment list box to its end and report whether the last item shows in full.
  *
- * @remarks It probes the top and bottom edge of the item with `elementFromPoint`, so an item that an
- * outer scroll box clips counts as hidden.
+ * @remarks It probes the top and bottom edge of the item with `elementFromPoint`, so an item that an outer scroll box clips counts as hidden.
  */
 function lastItemShown(page: Page) {
   return page

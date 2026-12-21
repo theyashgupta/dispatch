@@ -23,7 +23,7 @@ const TYPE_FALLBACK: Record<string, string> = {
 /**
  * Pick the color a Linear state chip renders in.
  *
- * @remarks Linear's own color is API data, so it is used only when it is a 6-digit hex; anything
+ * @remarks Linear's own color is API data, so it is used only when it is a 6-digit hex. Anything
  * else falls back to a token by state type, which keeps an arbitrary string out of a style value.
  */
 export function stateChipColor(
@@ -33,7 +33,6 @@ export function stateChipColor(
   return TYPE_FALLBACK[state.type] ?? "var(--text-muted)";
 }
 
-/** Build the muted "<team key> · Cycle <n>" text, or null when neither part is known. */
 export function teamCycleLabel(
   team: Pick<LinearTeam, "key"> | undefined | null,
   cycle: number | undefined | null,
@@ -45,17 +44,11 @@ export function teamCycleLabel(
   return parts.length > 0 ? parts.join(" · ") : null;
 }
 
-/** Rank a Linear state type in workflow order (triage first, canceled last, unknown types after). */
 export function stateTypeRank(type: string): number {
   const i = STATE_TYPE_ORDER.indexOf(type);
   return i === -1 ? STATE_TYPE_ORDER.length : i;
 }
 
-/**
- * The team to preselect for Sync to Linear.
- *
- * @remarks The team of the most recently updated card with a known team wins, else the first team.
- */
 export function defaultTeamId(
   cards: readonly Pick<Card, "team" | "updatedAt">[],
   teams: readonly { id: string }[],
@@ -73,7 +66,7 @@ export function defaultTeamId(
 /**
  * Whether a card is a Linear ticket the Tickets page lists.
  *
- * @remarks Local cards and group cards are never Linear tickets; the check lives here, outside the
+ * @remarks Local cards and group cards are never Linear tickets. The check lives here, outside the
  * lazy tickets chunk, so the sidebar count can use it without loading the page.
  */
 export function isTicketCard(

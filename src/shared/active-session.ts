@@ -23,9 +23,7 @@ export interface ActiveSessionView {
 /**
  * Reads the active session of a card from either the server shape or the wire shape.
  *
- * @remarks The browser never receives `card.sessions`; it gets the flat mirror fields and
- * `sessionSummaries`. Each field takes the flat mirror first, then the `sessions` entry, then the
- * active summary. `metersAt` exists only on `sessions`, so it falls back to `updatedAt`.
+ * @remarks The browser never receives `card.sessions`. Each field takes the flat mirror first, then the `sessions` entry, then the active summary. `metersAt` exists only on `sessions`, so it falls back to `updatedAt`.
  */
 export function activeSessionView(card: Card): ActiveSessionView | null {
   const summary = card.sessionSummaries?.find((s) => s.active);

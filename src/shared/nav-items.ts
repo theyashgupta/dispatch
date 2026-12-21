@@ -61,7 +61,6 @@ export const NAV_ITEMS: readonly NavItem[] = [
   { page: "flow", label: "Flow", group: "System" },
 ];
 
-/** Groups the nav rows in display order, dropping every group that has no row. */
 export function navGroups(
   items: readonly NavItem[],
 ): { group: NavGroup; items: NavItem[] }[] {
@@ -82,7 +81,6 @@ const PALETTE_ONLY_PAGES: ReadonlySet<Page> = new Set<Page>([
   "flow",
 ]);
 
-/** Return the rows the sidebar and the collapsed rail draw: the palette list without the palette-only pages. */
 export function sidebarNavItems(items: readonly NavItem[]): NavItem[] {
   return items.filter((item) => !PALETTE_ONLY_PAGES.has(item.page));
 }

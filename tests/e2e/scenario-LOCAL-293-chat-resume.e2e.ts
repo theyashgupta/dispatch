@@ -60,15 +60,12 @@ child.on("exit", (code) => process.exit(code ?? 0));
 for (const signal of ["SIGTERM", "SIGINT"]) process.on(signal, () => child.kill(signal));
 `;
 
-/** Quote one value for a POSIX shell line. */
 const quote = (value: string): string => `'${value.replaceAll("'", `'\\''`)}'`;
 
 /**
  * Point the sandbox `claude` at the stream fake for a stream-json launch, and at the TUI fake for every other call.
  *
- * @remarks The sandbox writes the TUI launcher at each start, so a restart must call this again. The
- * stream fake writes no conversation file, so a pass-through in front of it writes the one the chat page
- * and the resume check read, at the `projectsDirOf` path.
+ * @remarks The sandbox writes the TUI launcher at each start, so a restart must call this again. The stream fake writes no conversation file, so a pass-through in front of it writes the one the chat page and the resume check read, at the `projectsDirOf` path.
  */
 function useStreamFake(sb: Sandbox): void {
   const stream = writeFakeClaudeStream(STREAM_DIR);
@@ -118,21 +115,18 @@ function resumedIdOf(argv: string[]): string {
   return at >= 0 ? (argv[at + 1] ?? "none") : "none";
 }
 
-/** Read one chat through the API. */
 async function chatOf(sb: Sandbox, id: string): Promise<ChatDetail> {
   const res = await sb.api<ChatDetail>("GET", `/api/chats/${id}`);
   assert.equal(res.status, 200, `GET /api/chats/${id}`);
   return res.body;
 }
 
-/** Read the stream view of one chat through the API. */
 async function streamOf(sb: Sandbox, id: string): Promise<StreamStatus> {
   const res = await sb.api<StreamStatus>("GET", `/api/chats/${id}/stream`);
   assert.equal(res.status, 200, `GET /api/chats/${id}/stream`);
   return res.body;
 }
 
-/** Type one message in the composer and send it. */
 async function send(page: Page, text: string): Promise<void> {
   const box = page.getByRole("textbox", { name: "Message Claude" });
   await box.fill(text);

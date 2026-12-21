@@ -20,9 +20,6 @@ after(() => {
   for (const dir of dirs) rmSync(dir, { recursive: true, force: true });
 });
 
-/**
- * Create a git repository with two files that import each other and return its path.
- */
 function fixture() {
   const dir = mkdtempSync(join(tmpdir(), "move-files-test-"));
   dirs.push(dir);
@@ -52,9 +49,6 @@ function fixture() {
   return dir;
 }
 
-/**
- * Return the type errors of the fixture project.
- */
 function diagnostics(dir) {
   const config = ts.getParsedCommandLineOfConfigFile(
     join(dir, "tsconfig.json"),

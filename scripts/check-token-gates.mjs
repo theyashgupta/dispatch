@@ -26,12 +26,6 @@ const VALUE_BRACKET_RES = [
   /^-?[a-z][a-z0-9-]*\/\[.+\]$/,
 ];
 
-/**
- * List the repo-relative files the gate scans under `<root>/src/web` and `<root>/src/server`.
- *
- * @remarks
- * Only regular files count, so a symlink or a dangling link is skipped.
- */
 function listFiles(root) {
   return ["src/web", "src/server"]
     .map((dir) => join(root, dir))
@@ -54,18 +48,12 @@ function listFiles(root) {
     .sort();
 }
 
-/**
- * Collect the lower-case hex colour values that `tokens.css` defines.
- */
 export function tokenColours(tokensText) {
   return new Set(
     [...tokensText.matchAll(HEX_RE)].map((m) => m[0].toLowerCase()),
   );
 }
 
-/**
- * List the millisecond durations and the `cubic-bezier(` call found in a value.
- */
 function motionHits(text) {
   const hits = [...text.matchAll(MS_RE)].map((m) => m[0]);
   if (text.includes("cubic-bezier(")) hits.push("cubic-bezier(");
@@ -75,8 +63,8 @@ function motionHits(text) {
 /**
  * Classify one whitespace-separated class token, or return null when it is clean.
  *
- * @remarks
- * Only the last variant-free segment is judged, and a `:` inside brackets or parentheses does not split, so `[--x:0px]` stays one utility.
+ * @remarks Only the last variant-free segment is judged, and a `:` inside brackets or parentheses
+ * does not split, so `[x:0px]` stays one utility.
  */
 function classifyClass(token) {
   const stripped = token.replace(/^!/, "").replace(/!$/, "");
@@ -143,9 +131,6 @@ function scanScript(path, text) {
   return out;
 }
 
-/**
- * Blank every character of `text` except newlines, so offsets and line numbers hold.
- */
 function blank(text) {
   return text.replace(/[^\n]/g, " ");
 }
@@ -186,8 +171,7 @@ function scanCss(path, text) {
 /**
  * Collect the violations in the `<style>` blocks of an HTML file.
  *
- * @remarks
- * Everything outside a style block is blanked rather than cut, so the CSS scan reports file-relative line numbers.
+ * @remarks Everything outside a style block is blanked rather than cut, so the CSS scan reports file-relative line numbers.
  */
 function scanHtml(path, text) {
   let masked = blank(text);
@@ -201,8 +185,7 @@ function scanHtml(path, text) {
 /**
  * Collect the violations in the `<style>` blocks of the string literals of a server file.
  *
- * @remarks
- * A server page cannot load tokens.css, so a hex colour that equals a token value is a copy and passes. A colour that matches no token is drift and fails.
+ * @remarks A server page cannot load tokens.css, so a hex colour that equals a token value is a copy and passes. A colour that matches no token is drift and fails.
  */
 function scanServerScript(path, text, tokens) {
   const out = [];
@@ -231,9 +214,6 @@ function scanServerScript(path, text, tokens) {
   return out;
 }
 
-/**
- * Collect the `*_color` values of the web manifest that equal no token value.
- */
 export function scanManifest(text, tokens) {
   const lines = text.split("\n");
   return Object.entries(JSON.parse(text))
@@ -252,8 +232,7 @@ export function scanManifest(text, tokens) {
 /**
  * Scan one file and return its violations as `{ path, line, kind, match }`.
  *
- * @remarks
- * `tokens` holds the token colour values. Only a server file reads it.
+ * @remarks `tokens` holds the token colour values. Only a server file reads it.
  */
 export function scanFile(relPath, text, tokens = new Set()) {
   if (relPath === TOKENS_PATH) return [];
@@ -268,8 +247,7 @@ export function scanFile(relPath, text, tokens = new Set()) {
 /**
  * Match violations against the allowlist text and return the unlisted violations, the stale entries and the format errors.
  *
- * @remarks
- * An entry is keyed by exact path and match, so one line covers every occurrence in that file and an edit to the value makes the entry stale.
+ * @remarks An entry is keyed by exact path and match, so one line covers every occurrence in that file and an edit to the value makes the entry stale.
  */
 export function reconcile(violations, allowlistText) {
   const errors = [];
@@ -309,8 +287,7 @@ export function reconcile(violations, allowlistText) {
 /**
  * Run the gate over a repo root and return the process exit code.
  *
- * @remarks
- * Exits 1 on an unlisted violation or a stale allowlist entry, so the allowlist can only shrink.
+ * @remarks Exits 1 on an unlisted violation or a stale allowlist entry, so the allowlist can only shrink.
  */
 function main(argv) {
   const flag = argv.indexOf("--root");

@@ -54,7 +54,6 @@ interface CardFacts {
 const rows: Row[] = [];
 const note = makeNote("local-93-upgrade");
 
-/** Record one assertion with its expected and observed value, then fail the test when they differ. */
 function expectEqual(assertion: string, expected: unknown, observed: unknown) {
   const text = (v: unknown): string =>
     typeof v === "string" ? v : JSON.stringify(v);
@@ -68,7 +67,6 @@ function expectEqual(assertion: string, expected: unknown, observed: unknown) {
   assert.deepEqual(observed, expected, assertion);
 }
 
-/** Write the table of every recorded assertion, one row each, to the evidence folder. */
 function writeReport(extra: string[]): void {
   const cell = (s: string): string =>
     (s.length > 160 ? `${s.slice(0, 160)}...` : s).replaceAll("|", "\\|");
@@ -113,7 +111,6 @@ const hasSession = (sb: Sandbox, name: string): boolean =>
   spawnSync("tmux", ["-L", sb.tmuxLabel, "has-session", "-t", `=${name}`])
     .status === 0;
 
-/** The text the fake shows on its pane, which is where it echoes each line a user submits. */
 const paneOf = (sb: Sandbox, name: string): string =>
   spawnSync(
     "tmux",
@@ -142,7 +139,6 @@ function folderListing(dir: string): string[] {
 const backupListing = (dir: string): string[] =>
   folderListing(dir).filter((f) => f.startsWith("board.db"));
 
-/** Run `fn` against a read-only handle of a database file, and close the handle after. */
 function withDb<T>(file: string, fn: (db: DatabaseSync) => T): T {
   const db = new DatabaseSync(file, { readOnly: true });
   try {
@@ -169,7 +165,6 @@ const dumpCards = (file: string): string =>
     ),
   );
 
-/** Start a session through the v4.2.0 route and wait until the card shows its tmux session. */
 async function startSession(
   sb: Sandbox,
   id: string,
@@ -189,7 +184,6 @@ async function startSession(
   );
 }
 
-/** Make a card through the v4.2.0 API for each column, then start two sessions, one after the other. */
 async function seedOldBuild(old: Sandbox): Promise<void> {
   fs.writeFileSync(
     path.join(old.scenarios, "default.json"),
@@ -210,7 +204,6 @@ async function seedOldBuild(old: Sandbox): Promise<void> {
   for (const id of SESSION_CARDS) await startSession(old, id, sample.repo);
 }
 
-/** Read the server log of one run, which is the text of a boot. */
 const logOf = (sb: Sandbox): string => fs.readFileSync(sb.serverLog, "utf8");
 
 void test(

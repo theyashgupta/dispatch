@@ -51,7 +51,6 @@ function writeLowSwap(): void {
   );
 }
 
-/** Answer the board policy body with the supervisor on. */
 const policy = () => ({
   concurrencyCap: 2,
   loopModel: "claude-sonnet-5-5:high",
@@ -63,7 +62,6 @@ const policy = () => ({
   groupPlaybook: null,
 });
 
-/** Post one hook event for a session with the hook token of its tmux environment. */
 async function postHook(
   sb: Sandbox,
   session: string,

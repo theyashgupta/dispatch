@@ -9,8 +9,7 @@ const bin = (tool) => join(root, "node_modules", ".bin", tool);
 /**
  * List the repo-relative files that differ from the base ref, sorted and de-duplicated.
  *
- * @remarks
- * The union covers commits since the merge base, staged edits, unstaged edits and untracked files. Paths missing on disk are dropped so a file deleted at any stage never reaches oxfmt, oxlint or ESLint. Git runs at the repository root, because `git diff` prints root-relative paths from any subdirectory.
+ * @remarks Paths missing on disk are dropped so a file deleted at any stage never reaches oxfmt, oxlint or ESLint. Git runs at the repository root, because `git diff` prints root-relative paths from any subdirectory.
  */
 export function changedFiles(dir, base = "origin/main") {
   const cwd = execFileSync("git", ["rev-parse", "--show-toplevel"], {
@@ -44,9 +43,6 @@ export function changedFiles(dir, base = "origin/main") {
   return [...paths].filter((p) => existsSync(join(cwd, p))).sort();
 }
 
-/**
- * Keep the files that oxlint and ESLint can parse.
- */
 export function lintable(files) {
   return files.filter((file) => /\.(?:[cm]?[jt]sx?)$/.test(file));
 }
@@ -54,8 +50,7 @@ export function lintable(files) {
 /**
  * Run oxfmt, oxlint, the ESLint rest pass over the changed `src/` files and the typecheck, and return the exit code.
  *
- * @remarks
- * Every step runs even when an earlier one fails, so one run reports every problem.
+ * @remarks Every step runs even when an earlier one fails, so one run reports every problem.
  */
 function main() {
   let files;

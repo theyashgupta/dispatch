@@ -19,11 +19,9 @@ function activeBoard(
 }
 
 /**
- * Resolve the `board` search parameter to the board the app shows (U3-02).
+ * Resolve the `board` search parameter to the board the app shows.
  *
- * @remarks While the board list is still loading, a parameter that is a valid board key is trusted
- * as given, so a deep link does not wait for the list. Once the list is known, an unknown or archived key falls back
- * to `LOCAL` and names the rejected key for the toast.
+ * @remarks While the board list is still loading, a parameter that is a valid board key is trusted as given, so a deep link does not wait for the list. Once the list is known, an unknown or archived key falls back to `LOCAL` and names the rejected key for the toast.
  */
 export function selectBoard(
   param: unknown,
@@ -56,16 +54,10 @@ export function unavailableBoardMessage(unavailable: string): string {
     : `Board ${unavailable} is not available.`;
 }
 
-/** The search parameters of a link to a board: `LOCAL` drops the parameter (U3-03). */
 export function boardSearch(board: BoardKey): { board: BoardKey | undefined } {
   return { board: board === DEFAULT_BOARD_KEY ? undefined : board };
 }
 
-/**
- * The `router.navigate` options that move a page to another board.
- *
- * @remarks A keyed page gets the board in its path. Any other page keeps its other search parameters and sets `board`.
- */
 export function boardSwitchTarget(
   page: Page,
   board: BoardKey,
@@ -81,13 +73,11 @@ export function boardSwitchTarget(
     : { to: ".", search: (prev) => ({ ...prev, ...boardSearch(board) }) };
 }
 
-/** Add the `board` query parameter to an API path, or return it unchanged for `LOCAL` (U3-03). */
 export function withBoard(path: string, board: BoardKey): string {
   if (board === DEFAULT_BOARD_KEY) return path;
   return `${path}${path.includes("?") ? "&" : "?"}board=${encodeURIComponent(board)}`;
 }
 
-/** The board a card deep link must switch to, or null when the card already belongs to the selected board or the open split board (U3-13). */
 export function cardBoardSwitch(
   cardBoard: BoardKey | undefined,
   selected: BoardKey,
@@ -97,7 +87,6 @@ export function cardBoardSwitch(
   return board === selected || board === split ? null : board;
 }
 
-/** The board the bare app entry goes to: the remembered board when it is active and not `LOCAL` (U3-01). */
 export function entryBoard(
   remembered: string | null,
   boards: readonly BoardEntry[] | undefined,
@@ -106,7 +95,6 @@ export function entryBoard(
   return boards === undefined ? null : activeBoard(remembered, boards);
 }
 
-/** The "Counts from <time>" text when the latest counts refetch failed and older counts stay on screen, else null (U3-07). */
 export function staleCountsLabel(counts: {
   isError: boolean;
   data: { at: string } | undefined;
@@ -119,16 +107,16 @@ export function staleCountsLabel(counts: {
 }
 
 /**
- * The raw board key in a `/boards/<key>` path, or null for any other path.
+ * The raw board key in a `/boards/<key>` path.
  *
- * @remarks The key is not validated here; callers run it through `parseBoardKey`.
+ * @remarks The key is not validated here.
  */
 export function boardKeyFromPath(pathname: string): string | null {
   return parseRoute(`#${pathname}`).board ?? null;
 }
 
 /**
- * Pick the board parameter the root resolves, and whether a `board` search parameter must be stripped.
+ * Pick the board parameter the root resolves.
  *
  * @remarks A key in a `/boards/<key>` path wins, and a keyed path must not carry a `board` search parameter.
  */

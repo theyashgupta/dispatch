@@ -234,12 +234,10 @@ function prReviewSlug(owner: string, repo: string, number: number): string {
   return `${slug}-${number.toFixed(0)}`;
 }
 
-/** True for the tmux session name of a pull request review, which no card owns. */
 export function isPrReviewTmuxName(name: string): boolean {
   return name.startsWith("dsp-pr-");
 }
 
-/** The folder name of a pull request review worktree. */
 export function prReviewWorktreeName(
   owner: string,
   repo: string,
@@ -248,7 +246,6 @@ export function prReviewWorktreeName(
   return `pr-${prReviewSlug(owner, repo, number)}`;
 }
 
-/** The store id of a pull request review session. */
 export function prReviewSessionId(
   owner: string,
   repo: string,
@@ -257,48 +254,48 @@ export function prReviewSessionId(
   return `${owner}__${repo}__${number}`;
 }
 
-/** An owner or repo name: 1 to 100 name characters that start with a letter or digit, so never `.` or `..`. */
 export const REPO_PART_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
 
 const REPO_PART = REPO_PART_PATTERN.source.slice(1, -1);
 
-/** A review session id `<owner>__<repo>__<number>` built from {@link REPO_PART_PATTERN}. */
 export const SESSION_ID_PATTERN = new RegExp(
   `^${REPO_PART}__${REPO_PART}__[1-9][0-9]{0,9}$`,
 );
 
-/** A run or post id in the format `newId` of the review service makes. */
 export const REVIEW_ID_PATTERN = /^[0-9a-z]{1,12}-[0-9a-f]{6}$/;
 
-/** True for an owner or repo name a review accepts. */
+/**
+ * True for an owner or repo name a review accepts.
+ *
+ * @remarks 1 to 100 name characters that start with a letter or digit, so never `.` or `..`.
+ */
 export function isRepoPart(s: string): boolean {
   return REPO_PART_PATTERN.test(s);
 }
 
-/** True for a review session id. */
 export function isSessionId(s: string): boolean {
   return SESSION_ID_PATTERN.test(s);
 }
 
-/** True for a run id Dispatch made. */
 export function isRunId(s: string): boolean {
   return REVIEW_ID_PATTERN.test(s);
 }
 
-/** True for a post id Dispatch made. */
 export function isPostId(s: string): boolean {
   return REVIEW_ID_PATTERN.test(s);
 }
 
-/** True for a pull request number a review accepts. */
 export function isPrNumber(n: number): boolean {
   return Number.isSafeInteger(n) && n > 0 && n <= 9_999_999_999;
 }
 
-/** A branch name from GitHub that is safe as a git argv value: no leading dash, no `..`, ref characters only. */
 export const BASE_BRANCH_PATTERN = /^(?!-)(?!.*\.\.)[A-Za-z0-9._/-]{1,255}$/;
 
-/** True for a pull request base branch name that a review fetches. */
+/**
+ * True for a pull request base branch name that a review fetches.
+ *
+ * @remarks A branch name from GitHub that is safe as a git argv value. No leading dash, no `..`, ref characters only.
+ */
 export function isBaseBranch(s: string): boolean {
   return (
     BASE_BRANCH_PATTERN.test(s) && !s.endsWith("/") && !s.endsWith(".lock")

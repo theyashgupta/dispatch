@@ -49,21 +49,18 @@ function writeLowSwap(): void {
   );
 }
 
-/** Return the `ps` state letters of `pid`, or an empty string when the process is gone. */
 function stateOf(pid: number): string {
   return spawnSync("ps", ["-o", "stat=", "-p", String(pid)], {
     encoding: "utf8",
   }).stdout.trim();
 }
 
-/** Return the first child pid of `pid`, or undefined when it has none. */
 function childOf(pid: number): number | undefined {
   const out = spawnSync("pgrep", ["-P", String(pid)], { encoding: "utf8" });
   const first = out.stdout.split("\n").find((l) => l.trim() !== "");
   return first === undefined ? undefined : Number(first);
 }
 
-/** Post one hook event for a session with the hook token of its tmux environment. */
 async function postHook(
   sb: Sandbox,
   session: string,
@@ -85,11 +82,7 @@ async function postHook(
   assert.equal(res.status, 204);
 }
 
-/**
- * Start one loop as a user group, pause it and resume it through the user routes, then send one line.
- *
- * @remarks The fake inserts a line feed into its prompt box, so a pane tty left cooked by the shell would hold the line and the send would answer unconfirmed.
- */
+/** The fake inserts a line feed into its prompt box, so a pane tty left cooked by the shell would hold the line and the send would answer unconfirmed. */
 async function runScenario(sb: Sandbox): Promise<void> {
   const transcript = path.join(
     sb.root,

@@ -36,8 +36,7 @@ const search = (page: Page) =>
 /**
  * Stub the detail and the review of each generated row.
  *
- * @remarks The shared fixture stubs only visual/app#12, and a row of the generated list must not
- * reach the seed server for its detail.
+ * @remarks The shared fixture stubs only visual/app#12, and a row of the generated list must not reach the seed server for its detail.
  */
 async function stubRowDetails(page: Page) {
   await page.route(
@@ -58,8 +57,7 @@ async function stubRowDetails(page: Page) {
 /**
  * Wait out the start dialog exit.
  *
- * @remarks The dialog reports its close 120 ms after it hides, and a click on Start review before
- * that does not open it again.
+ * @remarks The dialog reports its close 120 ms after it hides, and a click on Start review before that does not open it again.
  */
 async function waitForDialogExit(page: Page) {
   await page.waitForTimeout(300);
@@ -80,9 +78,7 @@ async function nextFrame(page: Page) {
   );
 }
 
-/**
- * Enter the list from the board, so a browser Back has a page to land on.
- */
+/** Enter the list from the board, so a browser Back has a page to land on. */
 async function enterList(page: Page, items: Item[]) {
   await page.goto(`${seeded}/`);
   await expect(page).not.toHaveURL(/pull-requests/);
@@ -90,12 +86,6 @@ async function enterList(page: Page, items: Item[]) {
   await expect(rows(page)).toHaveCount(items.length);
 }
 
-/**
- * Search, filter and scroll the 30 row list, then open the lowest row in view.
- *
- * @remarks No filter keeps 10 of the 12 rows that match "2", so the repository filter leaves 9 and
- * the test opens the last row that shows in full after the scroll.
- */
 async function openFromList(page: Page) {
   await stubPullRequests(page, null, THIRTY);
   await stubRowDetails(page);
