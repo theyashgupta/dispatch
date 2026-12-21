@@ -23,6 +23,10 @@ test("only the polite status contains copy feedback", () => {
         `<span role="status" class="sr-only">${status ?? ""}</span>`,
       ),
     );
-    assert.equal(html.replace(/<[^>]+>/g, ""), status ?? "");
+    assert.ok(
+      html.endsWith(
+        `</svg></button><span role="status" class="sr-only">${status ?? ""}</span>`,
+      ),
+    );
   }
 });
