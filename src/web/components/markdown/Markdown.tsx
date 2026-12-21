@@ -134,7 +134,7 @@ const components: Components = {
     <div
       className={cn(
         BLOCK,
-        "group/copy relative min-h-9 rounded-md border border-border bg-card pr-28",
+        "group/copy relative min-h-9 rounded-md border border-border bg-card pr-10",
       )}
     >
       <pre className="relative m-0 overflow-x-auto px-3 py-2 font-mono">

@@ -115,7 +115,7 @@ export function ChatToolDetail({
       return (
         <>
           <Section label={detail.description ?? "Command"}>
-            <div className="group/copy relative min-h-9 rounded-md border border-border bg-(--surface-inset) pr-28">
+            <div className="group/copy relative min-h-9 rounded-md border border-border bg-(--surface-inset) pr-10">
               <pre className="relative m-0 max-h-80 overflow-x-auto px-3 py-2 font-mono text-sm whitespace-pre text-foreground">{`$ ${detail.command}`}</pre>
               <CopyButton source={detail} />
             </div>

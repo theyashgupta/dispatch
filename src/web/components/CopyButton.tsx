@@ -1,6 +1,6 @@
 import { Check, Copy, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import type { CopySource } from "@/components/ui/hooks/copy";
+import type { CopySource, CopyStatus } from "@/components/ui/hooks/copy";
 import { useCopy } from "@/components/ui/hooks/use-copy";
 import { cn } from "@/lib/utils";
 
@@ -10,24 +10,42 @@ interface CopyButtonProps {
 
 export function CopyButton({ source }: CopyButtonProps) {
   const { status, copy } = useCopy(source);
+  return (
+    <CopyButtonControl
+      label={"command" in source ? "Copy command" : "Copy code"}
+      status={status}
+      onCopy={() => void copy()}
+    />
+  );
+}
+
+interface CopyButtonControlProps {
+  label: "Copy code" | "Copy command";
+  status: CopyStatus | null;
+  onCopy: () => void;
+}
+
+export function CopyButtonControl({
+  label,
+  status,
+  onCopy,
+}: CopyButtonControlProps) {
   const Icon = status === null ? Copy : status === "Copied" ? Check : X;
   return (
     <>
       <Button
         type="button"
-        aria-label={"command" in source ? "Copy command" : "Copy code"}
+        aria-label={label}
         variant="ghost"
-        size={status ? "sm" : "icon-sm"}
+        size="icon-sm"
         className={cn(
           "absolute top-1 right-1 motion-reduce:transition-none",
-          status && "px-1 text-xs",
           !status &&
             "group-focus-within/copy:opacity-100 group-hover/copy:opacity-100 focus-visible:opacity-100 [@media(hover:hover)]:opacity-0",
         )}
-        onClick={() => void copy()}
+        onClick={onCopy}
       >
         <Icon aria-hidden="true" />
-        {status}
       </Button>
       <span role="status" className="sr-only">
         {status}
