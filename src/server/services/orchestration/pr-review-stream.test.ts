@@ -1013,9 +1013,11 @@ test("chat input during worktree removal cannot launch a child", async () => {
   await idle(66);
   await duringMergedStop(66, async (stop) => {
     await stop();
-    await svc.sendReviewInput(idOf(66), "go on", []).catch((error) => {
-      assert.equal(error.code, "session-busy");
-    });
+    await svc
+      .sendReviewInput(idOf(66), "go on", [])
+      .catch((error: { code?: string }) => {
+        assert.equal(error.code, "session-busy");
+      });
   });
 });
 
@@ -1024,7 +1026,7 @@ test("a merged stop during a queued account change at a usage limit prevents a n
   const key = keyOf(67);
   await startPr(67, ACCOUNT_A);
   await waitFor(
-    async () => stream.streamStatus(id, key).requests.length === 1,
+    () => Promise.resolve(stream.streamStatus(id, key).requests.length === 1),
     5000,
     "question open",
   );
@@ -1048,7 +1050,7 @@ test("a merged stop during a queued account change at a usage limit prevents a n
           ({ arguments: [owner, , state] }) =>
             owner === id && state === "usage_limit_wait",
         )
-        .map((call) => call.result),
+        .map((call) => Promise.resolve(call.result)),
     );
     assert.equal((await svc.getReview(id)).claudeAccountId, ACCOUNT_B);
   });
