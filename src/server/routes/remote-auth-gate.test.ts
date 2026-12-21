@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
-import type { Server } from "node:http";
+import type { IncomingMessage, Server } from "node:http";
 import express from "express";
-import { remoteAuthRouter } from "./remote-auth-gate.js";
+import { isRequestAllowed, remoteAuthRouter } from "./remote-auth-gate.js";
 import { httpErrorHandler } from "../shared/http/index.js";
 import {
   clearToken,
@@ -53,4 +53,30 @@ test("a remote /api request with a valid session passes the gate", async () => {
   });
   assert.equal(res.status, 200);
   assert.deepEqual(await res.json(), { ok: true });
+});
+
+test("the WebSocket gate refuses a different localhost port", () => {
+  const req = {
+    method: "GET",
+    url: "/sessions/terminal",
+    headers: {
+      upgrade: "websocket",
+      host: "localhost:4700",
+      origin: "http://localhost:3000",
+    },
+  } as IncomingMessage;
+  assert.equal(isRequestAllowed(req), false);
+  req.headers.origin = "http://localhost:4700";
+  assert.equal(isRequestAllowed(req), true);
+});
+
+test("the gate accepts a tunnel request with a valid session", () => {
+  const req = {
+    headers: {
+      host: "abc.trycloudflare.com",
+      origin: "https://abc.trycloudflare.com",
+      cookie: `${COOKIE_NAME}=${signSessionValue(mintToken())}`,
+    },
+  } as IncomingMessage;
+  assert.equal(isRequestAllowed(req), true);
 });

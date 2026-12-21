@@ -11,6 +11,21 @@ function hostnameIsLocal(hostname: string): boolean {
 }
 
 /**
+ * Check that the Origin host and port match the Host header.
+ *
+ * @remarks A browser sends the Origin of its own page. For a same-origin
+ * request, the host and port match the Host header. A page on another port
+ * sends a different port.
+ */
+export function originMatchesHostHeader(
+  origin: string | URL,
+  host: string,
+): boolean {
+  const url = typeof origin === "string" ? URL.parse(origin) : origin;
+  return url?.host === host.toLowerCase();
+}
+
+/**
  * A request is accepted only when both the Origin (if the browser sent one) and the
  * Host header resolve to loopback. curl / same-origin tools that omit Origin are allowed;
  * a cross-origin browser request (foreign Origin) or a rebinding Host is rejected.
@@ -31,18 +46,13 @@ function hostnameIsLocal(hostname: string): boolean {
  * @see docs/ARCHITECTURE.md#known-residuals
  */
 export function isLocalRequest(req: IncomingMessage): boolean {
-  const origin = req.headers.origin;
-  if (origin) {
-    try {
-      if (!hostnameIsLocal(new URL(origin).hostname)) return false;
-    } catch {
-      return false;
-    }
-  }
-  const host = req.headers.host;
-  if (host) {
-    const hostname = host.replace(/:\d+$/, "");
+  const { host, origin } = req.headers;
+  if (host !== undefined) {
+    const hostname = host.replace(/:\d+$/, "").toLowerCase();
     if (!hostnameIsLocal(hostname)) return false;
   }
-  return true;
+  if (origin === undefined) return true;
+  const url = URL.parse(origin);
+  if (!url || !hostnameIsLocal(url.hostname)) return false;
+  return host === undefined || originMatchesHostHeader(url, host);
 }
