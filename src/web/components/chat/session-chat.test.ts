@@ -207,12 +207,17 @@ test("the dock places agents between a question and the input", () => {
   );
 });
 
-function emptyChat(agentLabel?: string) {
+function emptyChat(
+  agentLabel?: string,
+  working = false,
+  load: "pending" | "success" = "success",
+) {
   const session = { sessionId: "s", agentLabel };
   return renderToStaticMarkup(
     createElement(SessionChat, {
       ...session,
-      load: "success",
+      working,
+      load,
       found: false,
       events: [],
       hasOlder: false,
@@ -252,3 +257,12 @@ test("The empty chat uses Claude for a session with no label", () => {
     ),
   );
 });
+
+for (const load of ["pending", "success"] as const) {
+  test(`the first turn shows one working line with a ${load} transcript`, () => {
+    const html = emptyChat("Helper", true, load);
+    assert.equal(html.match(/Working…/g)?.length ?? 0, 1);
+    assert.match(html, /motion-safe:animate-activity-spin/);
+    assert.doesNotMatch(emptyChat("Helper", false, load), /Working…/);
+  });
+}

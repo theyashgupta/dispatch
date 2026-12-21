@@ -285,7 +285,7 @@ export function SessionChat({
           {formatNote}
         </div>
       )}
-      {load === "pending" ? (
+      {load === "pending" && !working ? (
         <div className="flex flex-auto items-center justify-center gap-(--space-sm) text-sm text-muted-foreground">
           <Spinner aria-hidden={true} />
           Loading conversation
@@ -297,7 +297,8 @@ export function SessionChat({
             Try again
           </Button>
         </div>
-      ) : (!found && events === transcriptEvents) || events.length === 0 ? (
+      ) : !working &&
+        ((!found && events === transcriptEvents) || events.length === 0) ? (
         <Empty className="flex-auto">
           <EmptyHeader>
             <EmptyTitle className="text-base font-semibold">
