@@ -563,7 +563,15 @@ const SLOW_TURN = [
   { type: "wait", ms: 800 },
   { type: "result", cost: 0.1 },
 ];
+const LIMIT_END = [
+  { type: "rate_limit", status: "rejected" },
+  { type: "result", error: true, text: "usage limit", cost: 0.05 },
+];
 const MOVE_SCENARIOS: Record<number, object[]> = {
+  64: [{ turns: [LIMIT_END] }],
+  65: [{ turns: [LIMIT_END] }],
+  66: [{}],
+  67: [{ turns: [[QUESTION, ...LIMIT_END]] }],
   40: [{ turns: [SLOW_TURN] }],
   41: [
     {
@@ -930,6 +938,120 @@ test("a pick during a turn that hits a usage limit is queued and the turn end mo
     "failed",
   );
   await svc.stopReview(idOf(52), "user");
+});
+
+function signal() {
+  let release = () => {};
+  const promise = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  return { promise, release };
+}
+
+async function duringMergedStop(
+  number: number,
+  action: (stop: () => Promise<void>) => Promise<void>,
+) {
+  const removing = signal();
+  const finish = signal();
+  const { removeWorktree, stopStream, resolvePrItem } = svc.prReviewTools;
+  svc.prReviewTools.resolvePrItem = () => Promise.resolve(true);
+  let stopping: ReturnType<typeof svc.stopReview> | undefined;
+  svc.prReviewTools.removeWorktree = () => {
+    removing.release();
+    return finish.promise;
+  };
+  try {
+    await action(() => {
+      stopping = svc.stopReview(idOf(number), "merged");
+      return removing.promise;
+    });
+    assert.ok(stopping);
+    await removing.promise;
+  } finally {
+    finish.release();
+    svc.prReviewTools.resolvePrItem = resolvePrItem;
+    svc.prReviewTools.removeWorktree = removeWorktree;
+    svc.prReviewTools.stopStream = stopStream;
+    await stopping;
+  }
+  const result = { launches: launchesOf(number).length, alive: alive(number) };
+  if (result.alive) await stream.stopStream(keyOf(number));
+  assert.deepEqual(result, { launches: 1, alive: false });
+}
+
+function mergeDuringMove(stop: () => Promise<void>) {
+  const { stopStream } = svc.prReviewTools;
+  svc.prReviewTools.stopStream = async (...args) => {
+    svc.prReviewTools.stopStream = stopStream;
+    await stopStream(...args);
+    await stop();
+  };
+}
+
+test("a merged stop during a move out of a usage limit wait prevents a new child", async () => {
+  await startPr(64, ACCOUNT_A);
+  await idle(64);
+  await duringMergedStop(64, async (stop) => {
+    mergeDuringMove(stop);
+    assert.equal(await svc.moveReviewAccount(idOf(64), ACCOUNT_B), "moved");
+  });
+});
+
+test("a move just after a merged stop begins cannot resume a usage limit wait", async () => {
+  await startPr(65, ACCOUNT_A);
+  await idle(65);
+  await duringMergedStop(65, async (stop) => {
+    const removing = stop();
+    await svc.moveReviewAccount(idOf(65), ACCOUNT_B);
+    await removing;
+  });
+});
+
+test("chat input during worktree removal cannot launch a child", async () => {
+  await startPr(66, ACCOUNT_A);
+  await idle(66);
+  await duringMergedStop(66, async (stop) => {
+    await stop();
+    await svc.sendReviewInput(idOf(66), "go on", []).catch((error) => {
+      assert.equal(error.code, "session-busy");
+    });
+  });
+});
+
+test("a merged stop during a queued account change at a usage limit prevents a new child", async (t) => {
+  const id = idOf(67);
+  const key = keyOf(67);
+  await startPr(67, ACCOUNT_A);
+  await waitFor(
+    async () => stream.streamStatus(id, key).requests.length === 1,
+    5000,
+    "question open",
+  );
+  assert.equal(await svc.moveReviewAccount(id, ACCOUNT_B), "queued");
+  const [request] = stream.streamStatus(id, key).requests;
+  const updates = t.mock.method(svc.reviewStreamPort, "setState", {});
+  const removing = signal();
+  await duringMergedStop(67, async (stop) => {
+    mergeDuringMove(async () => {
+      await stop();
+      removing.release();
+    });
+    await stream.answerStream(id, key, request.id, {
+      choice: "answer",
+      answers: { "Review the tests too?": "Yes" },
+    });
+    await removing.promise;
+    await Promise.all(
+      updates.mock.calls
+        .filter(
+          ({ arguments: [owner, , state] }) =>
+            owner === id && state === "usage_limit_wait",
+        )
+        .map((call) => call.result),
+    );
+    assert.equal((await svc.getReview(id)).claudeAccountId, ACCOUNT_B);
+  });
 });
 
 test("a send right at the turn end with a pick queued is refused or answered, and the run never fails", async () => {

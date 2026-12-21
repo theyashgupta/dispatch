@@ -219,6 +219,68 @@ test(
   },
 );
 
+test("a move holds the merge lock after the account write until the child stops", async () => {
+  const accounts = await import("./claude-accounts.js");
+  const { readReviewSession, writeReviewSession } =
+    await import("../../store/review.store.js");
+  const { waitFor } = await import("../../test-support/fixtures.js");
+  const fs = await import("node:fs");
+  const accountId = "55555555-5555-4555-8555-555555555555";
+  const id = "acme__api__15";
+  await accounts.upsertAccount({
+    id: accountId,
+    email: "c@example.com",
+    orgId: "org",
+    orgName: "Org",
+    subscriptionType: "max",
+    createdAt: "2026-12-01T00:00:00.000Z",
+    lastLoginAt: "2026-12-01T00:00:00.000Z",
+  });
+  fs.mkdirSync(accounts.accountDir(accountId), { recursive: true });
+  await writeReviewSession({
+    id,
+    owner: "acme",
+    repo: "api",
+    number: 15,
+    author: "mchen",
+    isMine: false,
+    repoPath: "/repo",
+    worktreePath: "/repo-15",
+    runtime: "stream",
+    state: "live",
+    latestHeadSha: SHA,
+    runs: [],
+    posts: [],
+  });
+  let release = () => {};
+  const stopped = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const { stopStream } = review.prReviewTools;
+  review.prReviewTools.stopStream = () => stopped;
+  let settled = false;
+  const moving = review.moveReviewAccount(id, accountId).finally(() => {
+    settled = true;
+  });
+  try {
+    await waitFor(
+      async () => (await readReviewSession(id))?.claudeAccountId === accountId,
+      5000,
+      "account written while the child stops",
+    );
+    await assert.rejects(squashMerge("acme", "api", 15, SHA), {
+      code: "review-busy",
+    });
+    assert.equal(settled, false);
+    assert.deepEqual(calls, []);
+  } finally {
+    release();
+    review.prReviewTools.stopStream = stopStream;
+    await moving;
+  }
+  assert.equal(await moving, "moved");
+});
+
 test("a GitHub refusal reaches the caller and nothing is stopped or resolved", async () => {
   session = { id: "acme__api__12", state: "live" };
   tools.merge = () => Promise.reject(new Error("Head branch was modified"));
