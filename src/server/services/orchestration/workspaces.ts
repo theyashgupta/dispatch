@@ -16,10 +16,10 @@ import {
 } from "../../shared/git/index.js";
 
 /**
- * Normalize a user-supplied folder path to a canonical absolute form BEFORE any validate/persist/
- * remove, so the registry never stores two spellings of the same folder and traversal tricks can't
- * survive the round-trip. Expands a leading `~` (the shell would, but this input never hits a shell),
- * resolves to absolute, and drops a trailing slash so `/foo` and `/foo/` collapse to one key.
+ * Normalize folder paths before validation, storage or removal.
+ *
+ * @remarks Expand `~` here because no shell reads the path. Resolve path segments and remove
+ * the trailing slash to prevent traversal and duplicate entries.
  */
 export function expandPath(input: string): string {
   const trimmed = input.trim();
@@ -32,9 +32,10 @@ export function expandPath(input: string): string {
 }
 
 /**
- * Classify a folder without leaking its path: "missing" when it does not exist, "not-a-folder" when
- * it exists but is a file, "ok" otherwise. Any stat error collapses to "missing" so the caller maps a
- * fixed, value-free string rather than surfacing an errno.
+ * Classify a folder without leaking its path.
+ *
+ * @remarks Any stat error collapses to "missing" so the caller maps a fixed, value-free string
+ * rather than surfacing an errno.
  */
 export async function validateFolder(
   absPath: string,
@@ -110,9 +111,10 @@ export async function discoverRepos(
 }
 
 /**
- * Resolve the base branch to cut a worktree from, in the locked fallback order: the remote default
- * (`origin/HEAD`, frequently unset locally) → a local `main` → a local `master` → the currently
- * checked-out branch. This orchestration lives in the service; the adapter exposes only the probes.
+ * Resolve the base branch to cut a worktree from, in the locked fallback order.
+ *
+ * @remarks Local clones can lack `origin/HEAD`. If it is missing, try `main`, then `master`,
+ * then the current branch.
  */
 export async function detectBase(repoPath: string): Promise<string> {
   const origin = await originHeadRef(repoPath);
@@ -123,9 +125,11 @@ export async function detectBase(repoPath: string): Promise<string> {
 }
 
 /**
- * Re-stat a start payload's repos just before the saga: true only when every path still exists AND
- * still carries a `.git` entry. Returns a bare boolean (no path) so the start route can answer with
- * fixed, value-free copy when a selected repo vanished between discovery and start.
+ * Re-stat a start payload's repos just before the saga.
+ *
+ * @remarks True only when every path still exists AND still carries a `.git` entry. Returns a
+ * bare boolean (no path) so the start route can answer with fixed, value-free copy when a
+ * selected repo vanished between discovery and start.
  */
 export async function restatRepos(
   repos: { path: string; base: string }[],
@@ -137,11 +141,10 @@ export async function restatRepos(
 }
 
 /**
- * True when `absPath` resolves inside the user's home directory subtree. Resolves symlinks on BOTH
- * sides (mirrors git.ts's worktreeRegistered realpath-both-sides comparison) before comparing, so a
- * symlink inside `~` pointing outside it can never pass. Case-folds both sides with `.toLowerCase()`:
- * empirically verified this session that `fsp.realpath` does NOT normalize casing on this machine's
- * default case-insensitive APFS volume, so a bare case-sensitive compare would spuriously reject a
+ * Reject links that lead outside the home folder. See docs/adr/workspace-browser.md.
+ *
+ * @remarks Resolve both paths and compare them in lower case. On the tested APFS volume,
+ * `realpath` preserves case, so a case-sensitive check can reject a
  * legitimate in-home path whose casing drifted from the on-disk original.
  */
 export async function isWithinHome(absPath: string): Promise<boolean> {
@@ -155,24 +158,9 @@ export async function isWithinHome(absPath: string): Promise<boolean> {
   return targetFold === homeFold || targetFold.startsWith(homeFold + path.sep);
 }
 
-/**
- * Cap on concurrent `.git` stats per batch in `browseDirectory`. Bounds the fan-out so a directory
- * with thousands of children can't exhaust file descriptors — under EMFILE, `hasGitEntry` swallows
- * the error to `false`, which would otherwise silently mislabel real repos as plain folders.
- */
 const DIR_STAT_BATCH_SIZE = 32;
 
-/**
- * List the immediate child directories of `rawPath` (default `~`) for the folder-browser picker.
- * Rejects any resolved target outside the home subtree (symlinks resolved first, defense-in-depth —
- * the UI never constructs an out-of-bound request) rather than silently clamping to home. The
- * returned `path`/`parent`/entry paths are all the CANONICAL (realpath'd) form, so every path the
- * client echoes back into a later request stays canonical and in-bound. EACCES/ENOENT on the target
- * itself yields `{ readable: false, entries: [] }` (still `ok: true`) rather than throwing, matching
- * discoverRepos' registered-but-deleted-folder tolerance. Symlinked directories are deliberately
- * excluded from `entries` (isDirectory() is false for a symlink Dirent) so every listed entry is
- * itself a real, already-in-bound path — no separate per-entry bound check is needed.
- */
+/** List the immediate child directories of `rawPath` (default `~`) for the folder-browser picker. See docs/adr/workspace-browser.md. */
 export async function browseDirectory(
   rawPath: string | undefined,
 ): Promise<{ ok: true; listing: DirListing } | { ok: false }> {

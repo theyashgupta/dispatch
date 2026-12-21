@@ -9,14 +9,7 @@ export interface ExecResult {
 }
 
 /**
- * Env-gated measurement instrumentation for the perf-subproc harness (PERF-01b), dead on every
- * normal path: `perfExec` and `perfCalls` are the only two allocations that exist when
- * `DISPATCH_PERF_EXEC` is unset, and neither is read nor written anywhere else in {@link run}.
- * @remarks This is the sole subprocess chokepoint (NEW-11: execa was never installed), so wrapping
- * `run()` alone captures effectively all `git`/`tmux`/`ttyd` load system-wide without touching those
- * adapters individually. `shape` bounds each record to `cmd` plus the first two args (`gh pr list`,
- * `git worktree`), enough to count an invocation kind and never enough to carry a branch name, a
- * repo path, or a token (T-98-05); `opts.cwd` is deliberately never recorded here.
+ * Keep paths and tokens out of measurements (NEW-11, T-98-05). See docs/adr/exec-results.md.
  * @see docs/ARCHITECTURE.md#exec-chokepoint
  */
 const perfExec = process.env.DISPATCH_PERF_EXEC === "1";
@@ -26,12 +19,10 @@ const owned = new Set<ChildProcess>();
 const OWNED_KILL_GRACE_MS = 5_000;
 
 /**
- * Arm SIGTERM→grace→SIGKILL escalation for one child: schedule a `SIGKILL` `graceMs` after each
- * event that makes `execFile` send its default `SIGTERM` (an `opts.signal` abort, or the
- * `opts.timeout` deadline), mirroring the perf-harness kill pattern (`scripts/perf-boot.mjs`).
- * Without this, a child that ignores SIGTERM keeps the promisified `execFile` promise pending
- * forever — a caller's single-flight guard then wedges until backend restart. Returns a disarm
- * callback the caller MUST run on settle so a normally-exiting child's PID is never re-signalled.
+ * Send SIGKILL after the grace period if a child ignores SIGTERM.
+ *
+ * @remarks A pending `execFile` call can block the next request until the server restarts.
+ * Disarm the timers on exit so they cannot signal a reused process ID.
  */
 function armKillEscalation(
   child: ChildProcess,
@@ -56,26 +47,7 @@ function armKillEscalation(
 }
 
 /**
- * Run an argv command and capture stdout/stderr.
- * On non-zero exit / spawn failure, throws an Error carrying `.stderr` and `.stdout`
- * (both always strings) so callers can surface the underlying git/tmux stderr on the card, plus
- * `.code` — a NUMBER for a real exit status, a STRING for a spawn failure such as `ENOENT`. That
- * distinction is load-bearing for probes whose success path can still exit non-zero: `lsof` exits 1
- * with perfectly valid stdout when its `-p` list names a pid that has since died, so a caller must
- * be able to tell "exited 1, parse the stdout anyway" from "binary missing, give up".
- * `killEscalationMs` (opt-in, inert when unset) arms {@link armKillEscalation} for callers whose
- * child may ignore the abort/timeout SIGTERM (headless `claude -p` drafts). `env` adds variables on
- * top of the inherited process environment (a per-account `CLAUDE_CONFIG_DIR`), never replaces it.
- * With escalation armed, an aborted run settles only once the child has exited, so a caller's
- * single flight never releases while the old child still runs. `onStdout` and `onStderr` receive
- * each chunk as it arrives, for a caller that reacts to progress lines before the child exits.
- * @param input written to the child's stdin, which is then closed; for stream-json requests. The
- * stdin error event is swallowed because a child that exits before draining a large input raises
- * EPIPE outside the awaited promise, which would otherwise take the whole server down.
- * @remarks Uses the Node built-in `execFile`, NOT execa — execa is not installed and none is
- * added (NEW-11). The promisified `execFile` rejects with `.stderr`/`.stdout` populated on Node
- * 22, and that captured stderr IS the card's error payload; swapping in a library whose rejection
- * omits `.stderr` would silently blank every card error (ORCH-02/04).
+ * Preserve output on failure for card errors (NEW-11, ORCH-02/04). See docs/adr/exec-results.md.
  * @see docs/ARCHITECTURE.md#exec-chokepoint
  */
 export async function run(
@@ -149,7 +121,7 @@ export async function run(
 }
 
 /**
- * Resolves once the child has exited; at once for one that already exited or never spawned.
+ * Resolves once the child has exited, at once for one that already exited or never spawned.
  *
  * @remarks An abort rejects the exec promise before the child is gone, so escalation timers are
  * released on exit instead, which is what lets the SIGKILL reach a child that ignores SIGTERM.
@@ -166,12 +138,11 @@ function childExit(child: ChildProcess): Promise<void> {
 }
 
 /**
- * Dump every {@link run} call recorded since boot to stderr as one `DISPATCH_PERF_EXEC_DUMP` JSON
- * line, then exit. Invoked only when `DISPATCH_PERF_EXEC=1` — the perf-subproc harness SIGTERMs the
- * sandboxed server it drove and reads this line back to build the per-cmd breakdown table.
- * @remarks Exits inside the write callback, not synchronously after it: the harness pipes stderr,
- * pipe writes are asynchronous on macOS/Linux, and a synchronous `process.exit(0)` can discard the
- * pending dump line — the harness would then misread a delivery race as dead instrumentation.
+ * Dump every {@link run} call recorded since boot to stderr, then exit.
+ *
+ * @remarks Exits inside the write callback. The harness pipes stderr, pipe writes are
+ * asynchronous on macOS/Linux, and a synchronous `process.exit(0)` can discard the pending dump
+ * line. The harness would then misread a delivery race as dead instrumentation.
  */
 function registerPerfExecDump(): void {
   process.on("SIGTERM", () => {
@@ -192,17 +163,15 @@ function registerPerfExecDump(): void {
 
 if (perfExec) registerPerfExecDump();
 
-/** Resolve after `ms` milliseconds. Used by Plan 03's readiness poll and paste settle. */
 export function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 /**
- * Run an argv command with the terminal inherited so interactive package-manager/npm output
- * streams live to the user, resolving the exit code instead of capturing stdout/stderr.
- * @remarks The stdio-inherit foreground-streaming counterpart to {@link run}'s capture-and-await
- * shape — used by `dispatch doctor` installs and interactive self-update, where the user needs to
- * see live output. Never rejects: resolves `-1` on spawn error, `code ?? -1` on exit.
+ * Show live output during interactive installs and updates.
+ *
+ * @remarks Return the exit code or -1 if the child fails to start or has no exit code.
+ * The promise never rejects.
  * @see docs/ARCHITECTURE.md#exec-chokepoint
  */
 export function runInherit(cmd: string, args: string[]): Promise<number> {
@@ -214,12 +183,10 @@ export function runInherit(cmd: string, args: string[]): Promise<number> {
 }
 
 /**
- * Spawn a long-lived argv-only child with every stdio stream piped, for the one adapter that must
- * write to a child's stdin (the Claude login's pasted code). Same no-shell guarantee as {@link run};
- * the caller owns the lifetime.
+ * Use pipes so Claude login can read a pasted code from standard input.
  *
- * @remarks `replaceEnv` makes `env` the whole child environment, for a caller that built it without
- * server-only variables; by default `env` adds to the inherited environment.
+ * @remarks Pass arguments without a shell as in {@link run}. The caller owns the child.
+ * Use `replaceEnv` to exclude server variables because the default merges both environments.
  */
 export function spawnPiped(
   cmd: string,
@@ -250,7 +217,7 @@ export function ownedChildrenBusy() {
   return owned.size > 0;
 }
 
-/** Throw instead of a spawn once {@link stopOwnedChildren} has run, so no child starts after it. */
+/** Refuse new managed children once {@link stopOwnedChildren} starts. */
 function refuseAtShutdown(cmd: string): void {
   if (shuttingDown.signal.aborted) {
     throw Object.assign(
@@ -265,15 +232,13 @@ function refuseAtShutdown(cmd: string): void {
   }
 }
 
-/** Track a child until it exits, so {@link stopOwnedChildren} can end it. */
 function own(child: ChildProcess): void {
   owned.add(child);
   void childExit(child).then(() => owned.delete(child));
 }
 
 /**
- * End each child started with `stopAtShutdown` and resolve when all have exited, for server
- * shutdown; a later start with the flag throws.
+ * End each child started with `stopAtShutdown` and resolve when all have exited. A later start with the flag throws.
  *
  * @remarks SIGTERM first, then SIGKILL after 5 s, because a claude child can ignore SIGTERM.
  */
