@@ -21,6 +21,7 @@ import {
   moveToAttention,
   moveToWork,
   recordPendingWork,
+  recordTurnEnded,
   releasePause as clearPause,
 } from "./data/index.js";
 import type { Card, Column, Session } from "../../../shared/types.js";
@@ -199,6 +200,7 @@ async function turnRuns(
     dispatchWorks: false,
   });
   await recordPendingWork(ref, undefined);
+  await recordTurnEnded(ref, undefined);
 }
 
 export function factsSeq(ref: SessionRef): number {
@@ -362,6 +364,7 @@ export function turnEnded(
       pending:
         tasks.length + wakes.length > 0 ? { tasks, wakes, receivedAt } : null,
     } satisfies Partial<SessionFacts>);
+    await recordTurnEnded(ref, facts.pending === null ? receivedAt : undefined);
 
     if (marker !== null) {
       const key = markerKey(marker);
@@ -381,6 +384,10 @@ export function turnEnded(
       armCheck(ref, session, end.claudeSessionId, true);
     return null;
   });
+}
+
+export function turnFailed(ref: SessionRef): Promise<void> {
+  return inOrder(() => recordTurnEnded(ref, new Date().toISOString()));
 }
 
 export interface SubagentEnd {

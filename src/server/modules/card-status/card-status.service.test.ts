@@ -420,6 +420,11 @@ void test("the captured background shell keeps the card until the turn that its 
   for (const event of BACKGROUND_SHELL) {
     await applyHookEvent(ref.cardId, ref.sessionId, event);
     assert.equal(card().column, "in_progress");
+    assert.equal(
+      card().sessions?.find((s) => s.id === ref.sessionId)?.turnEndedAt !==
+        undefined,
+      event === BACKGROUND_SHELL.at(-1),
+    );
     if (event === BACKGROUND_SHELL[2]) assertStoredShell(stored(card, ref));
     if (event !== BACKGROUND_SHELL.at(-1)) await pass(DELAY);
   }
@@ -446,6 +451,7 @@ void test("a non-active session records and clears its shell while the active se
     setClaudeSessionId: store.setClaudeSessionId.bind(store),
     setOutputChanged: store.setOutputChanged.bind(store),
     setPendingWork: store.setPendingWork.bind(store),
+    setTurnEnded: store.setTurnEnded.bind(store),
     applyMarker: store.applyMarker.bind(store),
     flipBack: store.flipBack.bind(store),
   });
@@ -461,6 +467,11 @@ void test("a non-active session records and clears its shell while the active se
   for (const event of BACKGROUND_SHELL.slice(2)) {
     await applyHookEvent(ref.cardId, ref.sessionId, event);
     assert.equal(card().column, "needs_input");
+    assert.equal(
+      card().sessions?.find((s) => s.id === ref.sessionId)?.turnEndedAt !==
+        undefined,
+      event === BACKGROUND_SHELL.at(-1),
+    );
     if (event === BACKGROUND_SHELL[2]) assertStoredShell(stored(read, ref));
     else assert.equal(stored(read, ref), undefined);
     assert.equal(stored(read, second), undefined);
@@ -478,6 +489,7 @@ void test("the card stays in progress after the active session reports DONE unti
     setClaudeSessionId: store.setClaudeSessionId.bind(store),
     setOutputChanged: store.setOutputChanged.bind(store),
     setPendingWork: store.setPendingWork.bind(store),
+    setTurnEnded: store.setTurnEnded.bind(store),
     applyMarker: store.applyMarker.bind(store),
     flipBack: store.flipBack.bind(store),
   });
@@ -1164,3 +1176,18 @@ for (const active of ["stream", "terminal"]) {
     },
   );
 }
+
+void test("a pending Stop clears a previous end and a running turn skips empty clears", async (t) => {
+  const { ref } = await startedCard("pending-after-end");
+  const writes = t.mock.method(store, "setTurnEnded");
+  await turnStarted(ref, "Check");
+  await toolFinished(ref, { pause: false, failed: false });
+  assert.equal(writes.mock.callCount(), 0);
+  await turnEnded(ref, end("Ready."));
+  await turnEnded(
+    ref,
+    end("Running.", { tasks: [{ id: "job", type: "shell" }] }),
+  );
+  assert.equal(writes.mock.callCount(), 2);
+  assert.equal(writes.mock.calls[1].arguments[2], undefined);
+});

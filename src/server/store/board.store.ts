@@ -268,6 +268,7 @@ export function redactCard(card: Card): Card {
       workspaceFolder:
         s.workspace == null ? undefined : path.basename(s.workspace.folder),
       lastMarker: s.lastMarker,
+      ...(s.turnEndedAt !== undefined && { turnEndedAt: s.turnEndedAt }),
       claudeAccountId: s.claudeAccountId,
       claudeAccountStale: s.claudeAccountStale,
       ...(s.terminalMove && { terminalMove: s.terminalMove }),
@@ -3281,6 +3282,21 @@ class BoardStore extends EventEmitter {
         (s) => s.id === (sessionId ?? c.activeSessionId),
       );
       if (target) target.pendingWork = value;
+      return [];
+    });
+  }
+
+  setTurnEnded(
+    id: string,
+    sessionId: string | undefined,
+    value: Session["turnEndedAt"],
+  ): Promise<void> {
+    return this.enqueue(() => {
+      const c = this.cards.get(id);
+      const target = c?.sessions?.find(
+        (s) => s.id === (sessionId ?? c.activeSessionId),
+      );
+      if (target) target.turnEndedAt = value;
       return [];
     });
   }

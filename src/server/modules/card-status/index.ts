@@ -13,6 +13,7 @@ export {
   supervisorStopped,
   toolFinished,
   turnEnded,
+  turnFailed,
   turnStarted,
   settleCard,
   resetCardStatus,

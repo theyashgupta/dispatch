@@ -9,6 +9,7 @@ export {
   moveToAttention,
   moveToWork,
   recordPendingWork,
+  recordTurnEnded,
   showStatusReason,
   supervisorOn,
   writeManualMove,

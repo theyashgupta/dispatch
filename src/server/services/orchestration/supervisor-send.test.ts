@@ -658,6 +658,7 @@ async function draftPane(t: TestContext, id: string) {
   setBoardRepository(
     fakeBoardRepository({
       getCard: () => card,
+      setTurnEnded: () => Promise.resolve(),
       setSessionStateIfSession: () => Promise.resolve(true),
       appendOrchestrationEvent: (event) => ({ ...event, id: 1 }),
     }),

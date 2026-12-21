@@ -141,6 +141,7 @@ void test("a recorded stop holds until the next prompt, a send clear or a reaped
     await import("../../test-support/fake-board-repository.js");
   setBoardRepository(
     fakeBoardRepository({
+      setTurnEnded: () => Promise.resolve(),
       setSessionStateIfSession: () => Promise.resolve(true),
     }),
   );
@@ -173,6 +174,7 @@ void test("a clear ends the turn without permission to erase a draft", async () 
     await import("../../test-support/fake-board-repository.js");
   setBoardRepository(
     fakeBoardRepository({
+      setTurnEnded: () => Promise.resolve(),
       setSessionStateIfSession: () => Promise.resolve(true),
     }),
   );

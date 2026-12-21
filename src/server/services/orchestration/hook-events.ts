@@ -20,6 +20,7 @@ import {
   subagentEnded,
   toolFinished,
   turnEnded,
+  turnFailed,
   turnStarted,
 } from "../../modules/card-status/index.js";
 import type { Session } from "../../../shared/types.js";
@@ -178,6 +179,8 @@ async function reportToCardStatus(
         pause: pauseTool !== undefined,
         failed: body.hook_event_name === "PostToolUseFailure",
       });
+    case "StopFailure":
+      return turnFailed(ref);
     case "Stop": {
       const text = textOf(body.last_assistant_message);
       const marker = await turnEnded(ref, {

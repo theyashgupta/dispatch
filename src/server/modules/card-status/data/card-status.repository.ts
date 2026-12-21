@@ -80,6 +80,19 @@ export function recordPendingWork(
   return store.setPendingWork(ref.cardId, ref.sessionId, value);
 }
 
+export function recordTurnEnded(
+  ref: { cardId: string; sessionId: string },
+  value: Session["turnEndedAt"],
+): Promise<void> {
+  if (
+    value === undefined &&
+    store.getCard(ref.cardId)?.sessions?.find((s) => s.id === ref.sessionId)
+      ?.turnEndedAt === undefined
+  )
+    return Promise.resolve();
+  return store.setTurnEnded(ref.cardId, ref.sessionId, value);
+}
+
 export function forgetMarker(
   cardId: string,
   sessionId: string,

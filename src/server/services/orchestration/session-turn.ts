@@ -83,6 +83,7 @@ export async function recordTurnStopped(
 ): Promise<void> {
   recordTurnEvent(cardId, sessionId, "Stop", undefined);
   stopped.add(keyOf(cardId, sessionId));
+  await store.setTurnEnded(cardId, sessionId, new Date().toISOString());
   await store.setSessionStateIfSession(cardId, sessionId, "idle");
 }
 

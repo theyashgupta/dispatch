@@ -1297,3 +1297,16 @@ void test("The session summary carries the agent label", () => {
   );
   assert.equal(wire.sessionSummaries?.[0]?.agentLabel, "Helper");
 });
+
+void test("the active session summary carries the turn end until the next turn", async () => {
+  const { store, cardId, sessionId } = await parkedCardWithSession("turn-end");
+  const end = "2026-01-01T00:00:00.000Z";
+  const read = () =>
+    redactCard(store.getCard(cardId)!).sessionSummaries?.find(
+      (s) => s.id === sessionId,
+    )?.turnEndedAt;
+  await store.setTurnEnded(cardId, sessionId, end);
+  assert.equal(read(), end);
+  await store.setTurnEnded(cardId, sessionId, undefined);
+  assert.equal(read(), undefined);
+});

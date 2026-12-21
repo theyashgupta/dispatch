@@ -356,6 +356,8 @@ export interface Session {
    */
   hookRoutedAt?: string;
   lastMarker?: string;
+  /** Non-secret ISO time so chat can hide work before the supervisor reports idle. */
+  turnEndedAt?: string;
   pendingWork?: {
     description: string;
     since: string;
@@ -436,6 +438,7 @@ export interface ClaudeSession {
  * @see docs/ARCHITECTURE.md#session-projection-chokepoint
  */
 export interface SessionSummary {
+  turnEndedAt?: string;
   agentLabel?: string;
   id: string;
   /** 1-indexed position among the card's sessions. See docs/adr/session-fields.md. */

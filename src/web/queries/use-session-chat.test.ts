@@ -1266,3 +1266,42 @@ for (const [status, result] of [
     assert.equal(view.chat().working, false);
   });
 }
+
+for (const observeStart of [true, false]) {
+  test(`a new send shows work until the next end when the start is ${observeStart ? "seen" : "missed"}`, async (t) => {
+    const old = "2026-01-01T00:00:00.000Z";
+    let state: "idle" | "working" = observeStart ? "working" : "idle";
+    let turnEndedAt: string | undefined = old;
+    const view = mountChat(t, () => ({
+      ...idleCard,
+      state,
+      sessionSummaries: [
+        {
+          id: SESSION,
+          active: true,
+          ordinal: 1,
+          lost: false,
+          createdAt: old,
+          updatedAt: old,
+          turnEndedAt,
+        },
+      ],
+    }));
+    assert.equal(view.chat().working, true);
+    await view.reply();
+    assert.equal(view.chat().working, true);
+    state = "working";
+    view.render();
+    assert.equal(view.chat().working, true);
+    if (observeStart) {
+      turnEndedAt = undefined;
+      view.render();
+      act(() => t.mock.timers.tick(5000));
+      assert.equal(view.chat().working, true);
+    }
+    turnEndedAt = "2026-01-01T00:00:01.000Z";
+    view.render();
+    assert.equal(view.chat().working, false);
+    assert.equal(view.chat().stop, null);
+  });
+}
