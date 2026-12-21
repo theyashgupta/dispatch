@@ -1310,3 +1310,25 @@ void test("the active session summary carries the turn end until the next turn",
   await store.setTurnEnded(cardId, sessionId, undefined);
   assert.equal(read(), undefined);
 });
+
+void test("an empty turn end clear does not broadcast a board change", async () => {
+  const { store, cardId, sessionId } =
+    await parkedCardWithSession("turn-empty");
+  let changes = 0;
+  const onChange = () => changes++;
+  store.on("change", onChange);
+  try {
+    await store.setTurnEnded(cardId, sessionId, undefined);
+    assert.equal(changes, 0);
+    const stop = store.setTurnEnded(
+      cardId,
+      sessionId,
+      new Date().toISOString(),
+    );
+    const clear = store.setTurnEnded(cardId, sessionId, undefined);
+    await Promise.all([stop, clear]);
+    assert.equal(changes, 2);
+  } finally {
+    store.off("change", onChange);
+  }
+});

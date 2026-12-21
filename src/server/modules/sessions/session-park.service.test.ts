@@ -68,6 +68,7 @@ beforeEach(() => {
     fakeBoardRepository({
       getCard: () => card,
       flipBack: () => Promise.resolve(true),
+      setTurnEnded: () => Promise.resolve(),
       setSessionLaunchModel: (_, __, value) => {
         session.launchModel = value;
         return Promise.resolve(true);

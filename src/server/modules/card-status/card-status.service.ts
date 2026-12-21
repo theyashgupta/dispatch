@@ -235,7 +235,8 @@ export function turnStarted(
 ): Promise<void> {
   return inOrder(async () => {
     const session = trackedOf(ref);
-    if (session.facts.waits?.kind === "dialog") return;
+    if (session.facts.waits?.kind === "dialog")
+      return recordTurnEnded(ref, undefined);
     await turnRuns(ref, session, "prompted");
     await move(ref, session, stamped("turn"));
     if (isUserReply(prompt) && findCard(ref.cardId)?.notice !== undefined)
@@ -386,6 +387,10 @@ export function turnEnded(
   });
 }
 
+export function toolActive(ref: SessionRef): Promise<void> {
+  return inOrder(() => recordTurnEnded(ref, undefined));
+}
+
 export function turnFailed(ref: SessionRef): Promise<void> {
   return inOrder(() => recordTurnEnded(ref, new Date().toISOString()));
 }
@@ -452,6 +457,8 @@ export function subagentEnded(
       ref,
       pendingWorkOf(tasks, wakes, pending.receivedAt),
     );
+    if (session.facts.pending === null)
+      await recordTurnEnded(ref, new Date().toISOString());
   });
 }
 

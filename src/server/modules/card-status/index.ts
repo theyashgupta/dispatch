@@ -11,6 +11,7 @@ export {
   startCardStatus,
   subagentEnded,
   supervisorStopped,
+  toolActive,
   toolFinished,
   turnEnded,
   turnFailed,

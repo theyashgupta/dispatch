@@ -18,6 +18,7 @@ import {
   permissionWaitOf,
   sessionActive,
   subagentEnded,
+  toolActive,
   toolFinished,
   turnEnded,
   turnFailed,
@@ -246,7 +247,15 @@ export async function applyHookEvent(
   const event = body?.hook_event_name;
   const fromSubagent =
     typeof body?.agent_id === "string" && body.agent_id !== "";
-  if (!fromSubagent && MAIN_EVENTS.has(event)) sessionActive(cardId, sessionId);
+  if (!fromSubagent && MAIN_EVENTS.has(event)) {
+    sessionActive(cardId, sessionId);
+    if (
+      event === "PreToolUse" ||
+      event === "PostToolUse" ||
+      event === "PostToolUseFailure"
+    )
+      await toolActive({ cardId, sessionId });
+  }
   const local =
     event === "UserPromptSubmit" &&
     typeof body?.prompt === "string" &&

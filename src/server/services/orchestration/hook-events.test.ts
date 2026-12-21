@@ -1966,6 +1966,16 @@ const failedFrame = { hook_event_name: "StopFailure", error: "api_error" };
 
 for (const [name, endIndex, frames] of [
   ["short", 1, [promptFrame, stopFrame]],
+  ["child-stop", -1, [promptFrame, { ...stopFrame, agent_id: "child" }]],
+  [
+    "last-agent",
+    2,
+    [
+      promptFrame,
+      { ...stopFrame, background_tasks: [saAgent("a")] },
+      { hook_event_name: "SubagentStop", agent_id: "a", background_tasks: [] },
+    ],
+  ],
   ["thinking", -1, [promptFrame]],
   [
     "tool",

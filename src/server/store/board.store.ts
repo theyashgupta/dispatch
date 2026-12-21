@@ -793,11 +793,9 @@ class BoardStore extends EventEmitter {
    * never break the queue for subsequent mutations. Ahead of the write, an hourly best-effort
    * SQLite snapshot is folded into the backup chain (backupTick is itself never-throw, so a
    * backup failure can never fail the write or the broadcast; it is a no-op the rest of the hour).
-   * @remarks The mutator RETURNS the events it wants appended (`[]` for a no-op), which persist
-   * inserts in the SAME transaction as the card write. The two broadcasts are ASYMMETRIC: the
-   * board `change` frame fires unconditionally from the in-memory Map (source of truth), but each
-   * `activity` frame fires ONLY after a durable insert (persist returned matching ids) — a persist
-   * failure must not advertise an event GET /api/events will never return (Pitfall 5).
+   * @remarks Return `null` only when nothing changed, so the queue can skip the write and broadcast.
+   * An empty event list still saves the card and sends `change` even if the write fails.
+   * Send `activity` only for saved events so clients can read them from GET /api/events.
    * @remarks `BOARD-08`: `change` is emitted with NO payload — deliberately, since Plan 82-02.
    * Once different SSE connections legitimately want different `doneLimit` windows, a single
    * pre-built snapshot can no longer serve them all; leaving one attached to the event would be a
@@ -807,11 +805,12 @@ class BoardStore extends EventEmitter {
    * @see docs/ARCHITECTURE.md#single-writer-store
    */
   private enqueue(
-    mutator: () => Omit<ActivityEvent | AccountActivityEvent, "id">[],
+    mutator: () => Omit<ActivityEvent | AccountActivityEvent, "id">[] | null,
   ): Promise<void> {
     this.queue = this.queue
       .then(async () => {
         const events = mutator();
+        if (events === null) return;
         this.rebuildAliases();
         const itemUpserts = this.pendingItemUpserts;
         this.pendingItemUpserts = [];
@@ -3296,7 +3295,8 @@ class BoardStore extends EventEmitter {
       const target = c?.sessions?.find(
         (s) => s.id === (sessionId ?? c.activeSessionId),
       );
-      if (target) target.turnEndedAt = value;
+      if (!target || target.turnEndedAt === value) return null;
+      target.turnEndedAt = value;
       return [];
     });
   }

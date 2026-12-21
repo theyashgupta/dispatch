@@ -1177,17 +1177,81 @@ for (const active of ["stream", "terminal"]) {
   );
 }
 
-void test("a pending Stop clears a previous end and a running turn skips empty clears", async (t) => {
-  const { ref } = await startedCard("pending-after-end");
-  const writes = t.mock.method(store, "setTurnEnded");
-  await turnStarted(ref, "Check");
-  await toolFinished(ref, { pause: false, failed: false });
-  assert.equal(writes.mock.callCount(), 0);
+void test("a pending Stop clears a previous end", async () => {
+  const { ref, card } = await startedCard("pending-after-end");
+  const endedAt = () =>
+    card().sessions?.find((s) => s.id === ref.sessionId)?.turnEndedAt;
   await turnEnded(ref, end("Ready."));
+  assert.ok(endedAt());
   await turnEnded(
     ref,
     end("Running.", { tasks: [{ id: "job", type: "shell" }] }),
   );
-  assert.equal(writes.mock.callCount(), 2);
-  assert.equal(writes.mock.calls[1].arguments[2], undefined);
+  assert.equal(endedAt(), undefined);
+});
+
+for (const previous of ["Stop", "StopFailure", "restart", "Escape"]) {
+  for (const tool of ["PreToolUse", "PostToolUse", "PostToolUseFailure"]) {
+    void test(`a main ${tool} without a prompt clears the end after ${previous}`, async () => {
+      const { ref, card } = await startedCard(`wake-${previous}-${tool}`);
+      const endedAt = () =>
+        card().sessions?.find((s) => s.id === ref.sessionId)?.turnEndedAt;
+      const send = (body: Record<string, unknown>) =>
+        applyHookEvent(ref.cardId, ref.sessionId, body);
+      await send({ hook_event_name: "UserPromptSubmit", prompt: "Check" });
+      if (previous === "Escape") {
+        const { recordTurnStopped } =
+          await import("../../services/orchestration/session-turn.js");
+        await recordTurnStopped(ref.cardId, ref.sessionId);
+      } else
+        await send({
+          hook_event_name: previous === "StopFailure" ? "StopFailure" : "Stop",
+          last_assistant_message: "Ready.",
+        });
+      if (previous === "restart") forgetCardStatus(ref.cardId, ref.sessionId);
+      assert.ok(endedAt());
+      const frame = { hook_event_name: tool, tool_name: "Bash" };
+      await send({ ...frame, agent_id: "child" });
+      assert.ok(endedAt());
+      await send(frame);
+      assert.equal(endedAt(), undefined);
+    });
+  }
+}
+
+void test("a prompt during a dialog clears the end and keeps the dialog open", async () => {
+  const { ref, card } = await startedCard("dialog-end");
+  const send = (body: Record<string, unknown>) =>
+    applyHookEvent(ref.cardId, ref.sessionId, body);
+  const endedAt = () =>
+    card().sessions?.find((s) => s.id === ref.sessionId)?.turnEndedAt;
+  await send({
+    hook_event_name: "PreToolUse",
+    tool_name: "AskUserQuestion",
+    tool_use_id: "ask",
+  });
+  await send({ hook_event_name: "StopFailure", error: "api_error" });
+  assert.ok(endedAt());
+  await send({
+    hook_event_name: "UserPromptSubmit",
+    prompt: "Also check this.",
+  });
+  assert.equal(endedAt(), undefined);
+  assert.equal(card().column, "needs_input");
+});
+
+void test("a prompt clears a Stop write still in the store queue", async () => {
+  const { ref, card } = await startedCard("queued-stop");
+  const earlier = store.clearNotice(ref.cardId);
+  const stop = store.setTurnEnded(
+    ref.cardId,
+    ref.sessionId,
+    new Date().toISOString(),
+  );
+  const prompt = turnStarted(ref, "Continue");
+  await Promise.all([earlier, stop, prompt]);
+  assert.equal(
+    card().sessions?.find((s) => s.id === ref.sessionId)?.turnEndedAt,
+    undefined,
+  );
 });
