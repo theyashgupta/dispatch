@@ -978,8 +978,19 @@ async function applyPendingAtLaunch(
   return writeAccount(session.id, pending, true);
 }
 
+async function waitForReviewStop(id: string): Promise<void> {
+  for (;;) {
+    const stop = stopping.get(id);
+    if (!stop) return;
+    await stop.promise.catch(() => {});
+  }
+}
+
 async function continueAfterLimit(id: string): Promise<void> {
-  if (stopping.has(id) || known.get(id)?.state === "stopped") return;
+  do {
+    await waitForReviewStop(id);
+    if (await isStopped(id)) return;
+  } while (stopping.has(id));
   await prReviewTools.sendStream(id, reviewKey(id), CONTINUE_PROMPT, true);
 }
 
@@ -1189,6 +1200,12 @@ export const reviewStreamPort: StreamOwnerPort = {
         lastRun(s)?.error === LOST_RUN_ERROR ? LOST_RUN_ERROR : undefined,
     };
   },
+  /**
+   * Refuse launches while a review starts or stops.
+   *
+   * @remarks A merge holds the review locks when it calls stopReview.
+   * If the stop took those locks, the merge would deadlock.
+   */
   isStarting: (id) => stopping.has(id) || known.get(id)?.state === "starting",
   setState: async (id, _key, state) => {
     if (state === "usage_limit_wait") limitedReviews.add(id);
@@ -2097,10 +2114,14 @@ async function launch(
 ): Promise<void> {
   const { boardKey, playbookBody, prBase } = input;
   const key = reviewKey(session.id);
-  const ended = async () =>
-    (await isStopped(session.id)) ||
-    (await replaced(session.id, run.id)) ||
-    stopping.has(session.id);
+  const ended = async () => {
+    do {
+      await waitForReviewStop(session.id);
+      if (await isStopped(session.id)) return true;
+      if (await replaced(session.id, run.id)) return true;
+    } while (stopping.has(session.id));
+    return false;
+  };
   try {
     const memory = await prReviewTools.waitForMemory(boardKey);
     if (!memory.ok) throw new Error(memory.reason);

@@ -569,6 +569,8 @@ const LIMIT_END = [
 ];
 const MOVE_SCENARIOS: Record<number, object[]> = {
   64: [{ turns: [LIMIT_END] }],
+  71: [{ turns: [LIMIT_END] }],
+  72: [{}],
   68: [{}],
   69: [{}],
   70: [{}],
@@ -952,22 +954,24 @@ function signal() {
 
 async function duringMergedStop(
   number: number,
-  action: (stop: () => Promise<void>) => Promise<void>,
+  action: (stop: () => Promise<void>, release: () => void) => Promise<void>,
+  failure?: Error,
 ) {
   const removing = signal();
   const finish = signal();
   const { removeWorktree, stopStream, resolvePrItem } = svc.prReviewTools;
   svc.prReviewTools.resolvePrItem = () => Promise.resolve(true);
   let stopping: ReturnType<typeof svc.stopReview> | undefined;
-  svc.prReviewTools.removeWorktree = () => {
+  svc.prReviewTools.removeWorktree = async () => {
     removing.release();
-    return finish.promise;
+    await finish.promise;
+    if (failure) throw failure;
   };
   try {
     await action(() => {
       stopping = svc.stopReview(idOf(number), "merged");
       return removing.promise;
-    });
+    }, finish.release);
     assert.ok(stopping);
     await removing.promise;
   } finally {
@@ -975,8 +979,10 @@ async function duringMergedStop(
     svc.prReviewTools.resolvePrItem = resolvePrItem;
     svc.prReviewTools.removeWorktree = removeWorktree;
     svc.prReviewTools.stopStream = stopStream;
-    await stopping;
+    if (failure && stopping) await assert.rejects(stopping, failure);
+    else await stopping;
   }
+  if (failure) return;
   const result = { launches: launchesOf(number).length, alive: alive(number) };
   if (result.alive) await stream.stopStream(keyOf(number));
   assert.deepEqual(result, { launches: 1, alive: false });
@@ -991,54 +997,121 @@ function mergeDuringMove(stop: () => Promise<void>) {
   };
 }
 
+async function moveDuringStop(number: number, failure?: Error) {
+  await startPr(number, ACCOUNT_A);
+  await idle(number);
+  await duringMergedStop(
+    number,
+    async (stop, release) => {
+      let removing = false;
+      mergeDuringMove(async () => {
+        await stop();
+        removing = true;
+      });
+      const moving = svc.moveReviewAccount(idOf(number), ACCOUNT_B);
+      await waitFor(
+        async () =>
+          removing &&
+          (await svc.getReview(idOf(number))).claudeAccountId === ACCOUNT_B,
+        5000,
+        "account written during worktree removal",
+      );
+      release();
+      assert.equal(await moving, "moved");
+    },
+    failure,
+  );
+}
+
 test("a merged stop during a move out of a usage limit wait prevents a new child", async () => {
-  await startPr(64, ACCOUNT_A);
-  await idle(64);
-  await duringMergedStop(64, async (stop) => {
-    mergeDuringMove(stop);
-    assert.equal(await svc.moveReviewAccount(idOf(64), ACCOUNT_B), "moved");
-  });
+  await moveDuringStop(64);
 });
 
-test("a merged stop while the first launch is preparing prevents the kickoff", async (t) => {
-  const id = idOf(68);
-  const gate = signal();
-  const { launch } = svc.prReviewTools;
-  const preparing = t.mock.method(
-    svc.prReviewTools,
-    "launch",
-    async (input: Parameters<typeof launch>[0]) => {
-      await gate.promise;
-      return launch(input);
-    },
-  );
-  const starts = t.mock.method(svc.prReviewTools, "startStream", {});
-  await startPr(68, ACCOUNT_A);
-  await waitFor(
-    () => Promise.resolve(preparing.mock.callCount() === 1),
-    5000,
-    "launch preparing",
-  );
-  await duringMergedStop(68, async (stop) => {
-    await stop();
-    const reads = t.mock.method(fs.promises, "readdir", {});
-    const checks = () =>
-      reads.mock.calls.filter(
-        (call) => call.arguments[0] === insideReviews(id, "posts"),
-      );
-    gate.release();
+test("a failed stop during a move out of a usage limit wait still sends Continue", async () => {
+  try {
+    await moveDuringStop(71, new Error("worktree removal failed"));
     await waitFor(
-      () => Promise.resolve(checks().length >= 2),
+      () => Promise.resolve(childGot(71, 1, "Continue.")),
       5000,
-      "stop and replacement checks",
+      "continue prompt after a failed stop",
     );
-    await Promise.allSettled(
-      checks().map((call) => Promise.resolve(call.result)),
-    );
-    await new Promise<void>((resolve) => setImmediate(resolve));
-    assert.equal(starts.mock.callCount(), 0);
-  });
+    assert.equal(launchesOf(71)[1].accountId, ACCOUNT_B);
+  } finally {
+    await svc.stopReview(idOf(71), "user");
+  }
 });
+
+for (const [number, failure] of [
+  [68, undefined],
+  [72, new Error("worktree removal failed")],
+] as const) {
+  const title = failure
+    ? "a failed stop during the first launch lets the review start and send its kickoff"
+    : "a merged stop while the first launch is preparing prevents the kickoff";
+  test(title, async (t) => {
+    const id = idOf(number);
+    const gate = signal();
+    const { launch } = svc.prReviewTools;
+    const preparing = t.mock.method(
+      svc.prReviewTools,
+      "launch",
+      async (input: Parameters<typeof launch>[0]) => {
+        await gate.promise;
+        return launch(input);
+      },
+    );
+    const starts = t.mock.method(svc.prReviewTools, "startStream", {});
+    await startPr(number, ACCOUNT_A);
+    await waitFor(
+      () => Promise.resolve(preparing.mock.callCount() === 1),
+      5000,
+      "launch preparing",
+    );
+    await duringMergedStop(
+      number,
+      async (stop) => {
+        await stop();
+        gate.release();
+        await waitFor(
+          () => Promise.resolve(launchesOf(number).length === 1),
+          5000,
+          "launch prepared during worktree removal",
+        );
+        assert.equal(starts.mock.callCount(), 0);
+      },
+      failure,
+    );
+    if (!failure) {
+      const reads = t.mock.method(fs.promises, "readdir", {});
+      const stateRead = () =>
+        reads.mock.calls.find(
+          (call) => call.arguments[0] === insideReviews(id, "posts"),
+        );
+      await waitFor(
+        () => Promise.resolve(stateRead() !== undefined),
+        5000,
+        "launch checks the stored state after the stop",
+      );
+      await Promise.allSettled([Promise.resolve(stateRead()?.result)]);
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      assert.equal(starts.mock.callCount(), 0);
+      assert.equal(alive(number), false);
+      return;
+    }
+    try {
+      await waitFor(
+        async () =>
+          (await svc.getReview(id)).state === "live" &&
+          childGot(number, 0, "Review it."),
+        5000,
+        "live review with a kickoff after a failed stop",
+      );
+      assert.equal(starts.mock.callCount(), 1);
+    } finally {
+      await svc.stopReview(id, "user");
+    }
+  });
+}
 
 for (const [number, code] of [
   [69, "session-busy"],
@@ -1114,7 +1187,7 @@ test("a merged stop during a queued account change at a usage limit prevents a n
   const [request] = stream.streamStatus(id, key).requests;
   const updates = t.mock.method(svc.reviewStreamPort, "setState", {});
   let removing = false;
-  await duringMergedStop(67, async (stop) => {
+  await duringMergedStop(67, async (stop, release) => {
     mergeDuringMove(async () => {
       await stop();
       removing = true;
@@ -1124,6 +1197,7 @@ test("a merged stop during a queued account change at a usage limit prevents a n
       answers: { "Review the tests too?": "Yes" },
     });
     await waitFor(() => Promise.resolve(removing), 5000, "worktree removal");
+    release();
     await Promise.all(
       updates.mock.calls
         .filter(
