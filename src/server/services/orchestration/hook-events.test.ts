@@ -1959,3 +1959,106 @@ for (const state of ["needs_input", "permission_prompt"] as const) {
     assert.equal(sessionCleared(cardId, sessionId), false);
   });
 }
+
+const promptFrame = { hook_event_name: "UserPromptSubmit", prompt: "Check" };
+const stopFrame = { hook_event_name: "Stop", last_assistant_message: "Ready" };
+const failedFrame = { hook_event_name: "StopFailure", error: "api_error" };
+
+for (const [name, endIndex, frames] of [
+  ["short", 1, [promptFrame, stopFrame]],
+  ["child-stop", -1, [promptFrame, { ...stopFrame, agent_id: "child" }]],
+  [
+    "last-agent",
+    2,
+    [
+      promptFrame,
+      { ...stopFrame, background_tasks: [saAgent("a")] },
+      { hook_event_name: "SubagentStop", agent_id: "a", background_tasks: [] },
+    ],
+  ],
+  ["thinking", -1, [promptFrame]],
+  [
+    "tool",
+    3,
+    [
+      promptFrame,
+      { hook_event_name: "PreToolUse", tool_name: "Bash" },
+      { hook_event_name: "PostToolUse", tool_name: "Bash" },
+      stopFrame,
+    ],
+  ],
+  [
+    "shell",
+    -1,
+    [promptFrame, { ...stopFrame, background_tasks: [runningTask("shell")] }],
+  ],
+  [
+    "wake",
+    -1,
+    [promptFrame, { ...stopFrame, session_crons: [{ id: "wake" }] }],
+  ],
+  [
+    "agent",
+    3,
+    [
+      promptFrame,
+      { ...stopFrame, background_tasks: [saAgent("a"), saAgent("b")] },
+      {
+        hook_event_name: "SubagentStop",
+        agent_id: "a",
+        background_tasks: [saAgent("b")],
+      },
+      stopFrame,
+    ],
+  ],
+  [
+    "question",
+    1,
+    [
+      promptFrame,
+      {
+        ...stopFrame,
+        last_assistant_message: "DISPATCH_STATUS: NEEDS_INPUT - Choose a file",
+      },
+    ],
+  ],
+  [
+    "done",
+    1,
+    [
+      promptFrame,
+      { ...stopFrame, last_assistant_message: "DISPATCH_STATUS: DONE - Ready" },
+    ],
+  ],
+  ["failure", 2, [promptFrame, { ...failedFrame, agent_id: "a" }, failedFrame]],
+  ["queued", 1, [promptFrame, stopFrame, promptFrame]],
+  ["no-hooks", -1, []],
+] satisfies [string, number, saBody[]][]) {
+  void test(`the session records the end of a turn with no pending work: ${name}`, async () => {
+    const ids = await cardWithSession(`turn-${name}`);
+    await store.setSessionStateIfSession(ids.cardId, ids.sessionId, "working");
+    const current = () =>
+      store.getCard(ids.cardId)?.sessions?.find((s) => s.id === ids.sessionId);
+    assert.equal(current()?.turnEndedAt, undefined);
+    for (const [index, frame] of frames.entries()) {
+      await saSend(ids, frame);
+      assert.equal(current()?.state, "working");
+      if (index === endIndex) {
+        const value = current()?.turnEndedAt;
+        assert.ok(value);
+        assert.equal(new Date(value).toISOString(), value);
+      } else assert.equal(current()?.turnEndedAt, undefined);
+    }
+  });
+}
+
+void test("Escape records an end without a Stop hook", async () => {
+  const ids = await cardWithSession("turn-escape");
+  await saPrompt(ids);
+  const { recordTurnStopped } = await import("./session-turn.js");
+  await recordTurnStopped(ids.cardId, ids.sessionId);
+  assert.ok(
+    store.getCard(ids.cardId)?.sessions?.find((s) => s.id === ids.sessionId)
+      ?.turnEndedAt,
+  );
+});

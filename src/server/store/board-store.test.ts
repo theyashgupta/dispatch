@@ -1297,3 +1297,70 @@ void test("The session summary carries the agent label", () => {
   );
   assert.equal(wire.sessionSummaries?.[0]?.agentLabel, "Helper");
 });
+
+void test("the active session summary carries the turn end until the next turn", async () => {
+  const { store, cardId, sessionId } = await parkedCardWithSession("turn-end");
+  const end = "2026-01-01T00:00:00.000Z";
+  const read = () =>
+    redactCard(store.getCard(cardId)!).sessionSummaries?.find(
+      (s) => s.id === sessionId,
+    )?.turnEndedAt;
+  await store.setTurnEnded(cardId, sessionId, end);
+  assert.equal(read(), end);
+  await store.setTurnEnded(cardId, sessionId, undefined);
+  assert.equal(read(), undefined);
+});
+
+void test("50 tool events in one turn make no write and no change notice after the first clear, and a Stop makes one", async () => {
+  const { store, cardId, sessionId } = await parkedCardWithSession("turn-50");
+  const db = (
+    store as unknown as { db: { persist: (...args: unknown[]) => unknown } }
+  ).db;
+  const persist = db.persist.bind(db);
+  let writes = 0;
+  let changes = 0;
+  db.persist = (...args) => {
+    writes += 1;
+    return persist(...args);
+  };
+  const onChange = () => changes++;
+  store.on("change", onChange);
+  try {
+    await store.setTurnEnded(cardId, sessionId, new Date().toISOString());
+    await store.setTurnEnded(cardId, sessionId, undefined);
+    assert.deepEqual([writes, changes], [2, 2]);
+    await Promise.all(
+      Array.from({ length: 50 }, () =>
+        store.setTurnEnded(cardId, sessionId, undefined),
+      ),
+    );
+    assert.deepEqual([writes, changes], [2, 2]);
+    await store.setTurnEnded(cardId, sessionId, new Date().toISOString());
+    assert.deepEqual([writes, changes], [3, 3]);
+  } finally {
+    store.off("change", onChange);
+    db.persist = persist;
+  }
+});
+
+void test("an empty turn end clear does not broadcast a board change", async () => {
+  const { store, cardId, sessionId } =
+    await parkedCardWithSession("turn-empty");
+  let changes = 0;
+  const onChange = () => changes++;
+  store.on("change", onChange);
+  try {
+    await store.setTurnEnded(cardId, sessionId, undefined);
+    assert.equal(changes, 0);
+    const stop = store.setTurnEnded(
+      cardId,
+      sessionId,
+      new Date().toISOString(),
+    );
+    const clear = store.setTurnEnded(cardId, sessionId, undefined);
+    await Promise.all([stop, clear]);
+    assert.equal(changes, 2);
+  } finally {
+    store.off("change", onChange);
+  }
+});

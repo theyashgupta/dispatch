@@ -371,6 +371,11 @@ export interface BoardRepository {
     sessionId: string | undefined,
     value: NonNullable<Session["pendingWork"]> | undefined,
   ): Promise<void>;
+  setTurnEnded(
+    id: string,
+    sessionId: string | undefined,
+    value: Session["turnEndedAt"],
+  ): Promise<void>;
   listCards(scope: BoardScope): Card[];
   sessionsWithTmux(scope: BoardScope): {
     card: Card;

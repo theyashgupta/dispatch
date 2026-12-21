@@ -65,6 +65,7 @@ beforeEach(() => {
       },
       clearNotice: () => Promise.resolve(),
       clearLastMarker: () => Promise.resolve(),
+      setTurnEnded: () => Promise.resolve(),
     }),
   );
 });

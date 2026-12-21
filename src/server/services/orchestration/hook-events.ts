@@ -18,8 +18,10 @@ import {
   permissionWaitOf,
   sessionActive,
   subagentEnded,
+  toolActive,
   toolFinished,
   turnEnded,
+  turnFailed,
   turnStarted,
 } from "../../modules/card-status/index.js";
 import type { Session } from "../../../shared/types.js";
@@ -178,6 +180,8 @@ async function reportToCardStatus(
         pause: pauseTool !== undefined,
         failed: body.hook_event_name === "PostToolUseFailure",
       });
+    case "StopFailure":
+      return turnFailed(ref);
     case "Stop": {
       const text = textOf(body.last_assistant_message);
       const marker = await turnEnded(ref, {
@@ -243,7 +247,15 @@ export async function applyHookEvent(
   const event = body?.hook_event_name;
   const fromSubagent =
     typeof body?.agent_id === "string" && body.agent_id !== "";
-  if (!fromSubagent && MAIN_EVENTS.has(event)) sessionActive(cardId, sessionId);
+  if (!fromSubagent && MAIN_EVENTS.has(event)) {
+    sessionActive(cardId, sessionId);
+    if (
+      event === "PreToolUse" ||
+      event === "PostToolUse" ||
+      event === "PostToolUseFailure"
+    )
+      await toolActive({ cardId, sessionId });
+  }
   const local =
     event === "UserPromptSubmit" &&
     typeof body?.prompt === "string" &&

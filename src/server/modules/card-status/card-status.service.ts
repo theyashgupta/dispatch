@@ -21,6 +21,7 @@ import {
   moveToAttention,
   moveToWork,
   recordPendingWork,
+  recordTurnEnded,
   releasePause as clearPause,
 } from "./data/index.js";
 import type { Card, Column, Session } from "../../../shared/types.js";
@@ -199,6 +200,7 @@ async function turnRuns(
     dispatchWorks: false,
   });
   await recordPendingWork(ref, undefined);
+  await recordTurnEnded(ref, undefined);
 }
 
 export function factsSeq(ref: SessionRef): number {
@@ -233,7 +235,8 @@ export function turnStarted(
 ): Promise<void> {
   return inOrder(async () => {
     const session = trackedOf(ref);
-    if (session.facts.waits?.kind === "dialog") return;
+    if (session.facts.waits?.kind === "dialog")
+      return recordTurnEnded(ref, undefined);
     await turnRuns(ref, session, "prompted");
     await move(ref, session, stamped("turn"));
     if (isUserReply(prompt) && findCard(ref.cardId)?.notice !== undefined)
@@ -362,6 +365,7 @@ export function turnEnded(
       pending:
         tasks.length + wakes.length > 0 ? { tasks, wakes, receivedAt } : null,
     } satisfies Partial<SessionFacts>);
+    await recordTurnEnded(ref, facts.pending === null ? receivedAt : undefined);
 
     if (marker !== null) {
       const key = markerKey(marker);
@@ -381,6 +385,14 @@ export function turnEnded(
       armCheck(ref, session, end.claudeSessionId, true);
     return null;
   });
+}
+
+export function toolActive(ref: SessionRef): Promise<void> {
+  return inOrder(() => recordTurnEnded(ref, undefined));
+}
+
+export function turnFailed(ref: SessionRef): Promise<void> {
+  return inOrder(() => recordTurnEnded(ref, new Date().toISOString()));
 }
 
 export interface SubagentEnd {
@@ -445,6 +457,8 @@ export function subagentEnded(
       ref,
       pendingWorkOf(tasks, wakes, pending.receivedAt),
     );
+    if (session.facts.pending === null)
+      await recordTurnEnded(ref, new Date().toISOString());
   });
 }
 

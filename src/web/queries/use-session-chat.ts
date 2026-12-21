@@ -71,6 +71,7 @@ import {
   useStreamReleaseMutation,
   useStreamStatusQuery,
 } from "./stream-queries.js";
+import { terminalTurn } from "./terminal-turn.js";
 import type { ChatOwner, SendInputResult } from "./transcript-api.js";
 import {
   useSendInputMutation,
@@ -89,6 +90,7 @@ type ChatCard = Pick<
   | "sessionRuntime"
   | "sessionLost"
   | "sessions"
+  | "sessionSummaries"
   | "activeSessionId"
 > &
   Partial<Pick<Card, "column">>;
@@ -151,11 +153,12 @@ export function useSessionChat({
   const inTerminal = card.tmuxSession != null;
   const selected = shown && sessionId === card.activeSessionId;
   const active = selected && hasLiveSession(card);
-  const turnRunning =
-    active && (isStream ? streamRunning : card.state === "working");
+  const terminal = terminalTurn(card);
+  const turnRunning = active && (isStream ? streamRunning : terminal.running);
   const [submission, setSubmission] = useState<{
     sessionId: string | undefined;
     state: ChatCard["state"];
+    endedAt: string | undefined;
     accepted: boolean;
   } | null>(null);
   useEffect(() => {
@@ -490,7 +493,12 @@ export function useSessionChat({
       return true;
     }
     setFeedback(null);
-    const attempt = { sessionId, state: card.state, accepted: false };
+    const attempt = {
+      sessionId,
+      state: card.state,
+      endedAt: terminal.endedAt,
+      accepted: false,
+    };
     if (!turnRunning) setSubmission(attempt);
     const result = await send.mutateAsync({
       cardId: owner,
@@ -572,8 +580,12 @@ export function useSessionChat({
     !turnRunning &&
     submission.sessionId === sessionId &&
     (isStream ||
+      terminal.endedAt === undefined ||
+      terminal.endedAt === submission.endedAt) &&
+    (isStream ||
       card.state === "released" ||
       (submission.state === "released" && card.state === "idle") ||
+      card.state === "working" ||
       submission.state === card.state);
   if (submission !== null && !submitting) setSubmission(null);
   const beforePoll =

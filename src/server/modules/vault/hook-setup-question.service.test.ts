@@ -56,6 +56,7 @@ setBoardRepository(
     flipBack: () => Promise.resolve(true),
     clearNotice: () => Promise.resolve(),
     clearLastMarker: () => Promise.resolve(),
+    setTurnEnded: () => Promise.resolve(),
   }),
 );
 registerHookToken(TOKEN, "c1", S);
