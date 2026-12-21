@@ -16,17 +16,6 @@ const DATA_DIR = ((): string => {
   return HOME_DATA_DIR;
 })();
 
-/**
- * Leading tmux argv that pins this instance to its own tmux server.
- *
- * @remarks Empty for the home instance (`~/.dispatch`), so its existing sessions on the default
- * server survive an upgrade. Every other data directory (a `DISPATCH_DIR` override, or the
- * throwaway folder of a Node test process with no override) gets `-L dsp-<id>`, a private
- * server, so a test instance can never capture, attach to, or kill the real instance's sessions
- * even when both name a session `dsp-LOCAL-9`. The id is the same 12-hex sha256 of the resolved
- * data directory the ttyd instance key uses; re-derived here because this adapter may import
- * nothing but itself and shared.
- */
 export const TMUX_SERVER_ARGS: readonly string[] =
   DATA_DIR === HOME_DATA_DIR
     ? []
@@ -40,7 +29,7 @@ const END_OF_OPTIONS = "-".repeat(2);
 /**
  * Run tmux against this instance's server.
  *
- * @remarks Single chokepoint for the per-instance `-L` server label, see `TMUX_SERVER_ARGS`.
+ * @remarks Empty for the home instance (`~/.dispatch`), so its existing sessions on the default server survive an upgrade. Every other data directory gets a private server, so a test instance can never capture, attach to, or kill the real instance's sessions.
  */
 function tmux(
   args: string[],
@@ -49,38 +38,14 @@ function tmux(
   return run("tmux", [...TMUX_SERVER_ARGS, ...args], opts);
 }
 
-/**
- * The tmux terminal-features entry that grants the `xterm-256color` terminal type (ttyd's
- * declared TERM, RESEARCH-confirmed) the `hyperlinks` capability. tmux's own default
- * `terminal-features[0]` entry for `xterm*` (`clipboard:ccolour:cstyle:focus:title`) omits
- * `hyperlinks`, so without this grant tmux's client-facing byte stream never carries a real
- * Claude Code `⏺` OSC 8 hyperlink escape at all — proven live (59-02-SUMMARY.md): `capture-pane
- * -e` shows tmux's own grid DOES track the hyperlink server-side, but an attached ttyd client
- * never receives the OSC 8 bytes without this terminal-feature, so xterm.js's `OscLinkProvider`
- * has nothing to resolve regardless of any browser-side patch.
- */
 const HYPERLINKS_FEATURE_ENTRIES = [
   "xterm-256color:hyperlinks",
   "tmux-256color:hyperlinks",
 ] as const;
 
-/**
- * tmux stderr signatures for "no server to talk to": `no server running on <sock>` and
- * `error connecting to <sock> (No such file or directory)`. tmux never auto-starts a server for
- * `show`/`set`, so a grant failing this way is the normal no-server-yet state (cold boot after a
- * machine restart) and self-heals on the next `newSession` — not worth a warning.
- */
 const NO_SERVER_STDERR = /no server running|error connecting/;
 
-/**
- * The entries of a tmux ARRAY server option as an exact-match Set (`show -g -v <name>` prints one
- * unquoted entry per line).
- *
- * @remarks Exact entries, never a substring scan of the raw `show` output: a user's own superset
- * entry (`tmux-256color:smcup@:rmcup@:hyperlinks`) contains Dispatch's entry as a substring and
- * would make a substring guard skip a grant that was never actually made. An empty Set on any
- * failure is the no-server-yet state every caller already treats as "not configured".
- */
+/** A user's own superset entry contains Dispatch's entry as a substring and would make a substring guard skip a grant that was never actually made. */
 async function serverOptionEntries(name: string): Promise<Set<string>> {
   try {
     const { stdout } = await tmux(["show", "-g", "-v", name]);
@@ -139,31 +104,9 @@ export async function ensureHyperlinksTerminalFeature(): Promise<void> {
   }
 }
 
-/**
- * The terminal-overrides entry that stops tmux from switching Dispatch's web clients to the
- * alternate screen.
- *
- * @remarks TERM-05: `tmux attach` itself owns the outer terminal's alt screen, and xterm.js
- * keeps no scrollback there, so an attached web client could never scroll locally regardless of
- * what the pane runs. Cancelling smcup/rmcup keeps tmux drawing on the primary screen, where
- * linefeed scrolling feeds the client's local scrollback. Keyed to `tmux-256color` because that is
- * the TERM ttyd.ts spawns with (`-T tmux-256color`), which narrows the blast radius but does NOT
- * eliminate it: `tmux-256color` is also the TERM tmux exports inside its own panes, so a nested
- * `tmux attach` run from inside any pane on this shared server, and any user whose own terminal is
- * configured to that TERM, matches the override too and loses smcup/rmcup (vim/less/man stop
- * restoring the screen on exit). That is a known, accepted cost of mutating a shared server, not an
- * exclusivity guarantee. Nothing removes the entry either; like every server option it dies only
- * with the tmux server.
- */
 const NO_ALT_SCREEN_OVERRIDE_ENTRY = "tmux-256color:smcup@:rmcup@";
 
-/**
- * Idempotently append {@link NO_ALT_SCREEN_OVERRIDE_ENTRY} to the server's terminal-overrides.
- *
- * @remarks Same shape and call sites as {@link ensureHyperlinksTerminalFeature}: server options
- * die with the tmux server, and immediately after `new-session` (plus boot) is the only moment a
- * live server is guaranteed.
- */
+/** Idempotently append {@link NO_ALT_SCREEN_OVERRIDE_ENTRY} to the server's terminal-overrides. See docs/adr/terminal-scrollback.md. */
 export async function ensureNoAltScreenOverride(): Promise<void> {
   const current = await serverOptionEntries("terminal-overrides");
   if (current.has(NO_ALT_SCREEN_OVERRIDE_ENTRY)) return;
@@ -183,22 +126,9 @@ export async function ensureNoAltScreenOverride(): Promise<void> {
   }
 }
 
-/**
- * `<data dir>/pty-shim.py`, derived locally: the subprocess adapters may only import themselves
- * and shared, so this mirrors `store/data-dir.ts` instead of importing it.
- */
 const PTY_SHIM_PATH = path.join(DATA_DIR, "pty-shim.py");
 
-/**
- * Wraps the pane command in the ?2026-stripping pty shim boot installed under the data dir.
- *
- * @remarks TERM-05: Claude Code wraps every classic-renderer frame in synchronized-output
- * markers (DECSET 2026) because tmux answers its DECRQM probe with "supported". tmux then
- * repaints the pane per frame instead of scrolling, so an attached web client never accumulates
- * local scrollback. Stripping the markers restores linefeed scrolling, which is what makes
- * zero-round-trip touch scrolling possible on the phone. File absence means boot's python3
- * probe failed (see pty-shim-setup.ts) and the spawn degrades to unwrapped.
- */
+/** Stripping the markers restores linefeed scrolling. See docs/adr/pty-output.md. */
 export function wrapWithPtyShim(commandArgv: string[]): string[] {
   if (commandArgv.length === 0 || !existsSync(PTY_SHIM_PATH))
     return commandArgv;
@@ -208,44 +138,28 @@ export function wrapWithPtyShim(commandArgv: string[]): string[] {
 /**
  * Pin tmux `mouse off` at session scope for `name`, idempotently.
  *
- * @remarks LOCAL-3/LOCAL-7: the session-scope pin overrides a later server-global `set -g mouse on`
- * from anyone on the shared server, which would otherwise make tmux capture the mouse and turn a
- * web-terminal drag into a copy-mode selection (the yellow `mode-style` highlight) that never
- * reaches the clipboard. Re-asserted on every reattach so a session created before the pin existed
- * (a pane resumed from an older Dispatch) is healed without relaunching its Claude process.
+ * @remarks The session-scope pin overrides a later server-global `set -g mouse on` from anyone
+ * on the shared server, which would otherwise make tmux capture the mouse and turn a
+ * web-terminal drag into a copy-mode selection that never reaches the clipboard.
  */
 export async function pinMouseOff(name: string): Promise<void> {
   await tmux(["set", "-t", name, "mouse", "off"]);
 }
 
 /**
- * Pin tmux `status off` at session scope for `name`, idempotently.
+ * Pin tmux `status off` at session scope for `name`.
  *
- * @remarks LOCAL-7: Dispatch cancels the alternate screen (see {@link ensureNoAltScreenOverride})
- * so the web client keeps local scrollback, but that leaves tmux drawing its status bar on the
- * primary screen's bottom row. A scroll then carries that row up into xterm's scrollback, freezing
- * a green `[session] window` bar in the middle of long output. The web terminal has no use for the
- * bar (the app shows session identity in its own UI), so it is turned off at session scope, which
- * leaves the shared server's other clients' status bars untouched. Re-asserted on every reattach so
- * a session created before this pin is healed on reconnect.
+ * @remarks Dispatch cancels the alternate screen so the web client keeps local scrollback, but
+ * that leaves tmux drawing its status bar on the primary screen's bottom row. A scroll then
+ * carries that row up into xterm's scrollback, freezing a green `[session] window` bar in the
+ * middle of long output. The bar is turned off at session scope, which leaves the shared
+ * server's other clients' status bars untouched.
  */
 export async function pinStatusOff(name: string): Promise<void> {
   await tmux(["set", "-t", name, "status", "off"]);
 }
 
-/**
- * Reset `pane-border-status` to off whenever session `name`'s window is back to a single pane.
- *
- * @remarks LOCAL-16: Claude Code's tmux teammate backend runs `set -w pane-border-status top` on
- * the leader window when it spawns its first teammate and never reverts it, which leaves a title
- * row above the pane after the team ends, so tmux scrolls the pane as a partial region that
- * xterm.js never pushes into local scrollback and the viewport stops following streamed output.
- * The reset runs once now, so a reattach heals an already-affected session, and again from a
- * session-scoped `window-layout-changed` hook, which fires when the last teammate pane closes.
- * Targets use the `=name:` window form because a bare `=name` is an exact window-name match for
- * window and pane targets, and the hook carries explicit targets because its default context is
- * not guaranteed to be this session on a shared server.
- */
+/** Reset `pane-border-status` to off. See docs/adr/terminal-scrollback.md. */
 export async function pinPaneBorderOff(name: string): Promise<void> {
   const window = `=${name}:`;
   const onePane = "#{==:#{window_panes},1}";
@@ -274,7 +188,7 @@ const MIN_WINDOW_WIDTH = 120;
  * The tmux command list that resizes `target` to 200x50 and gives the size back to the clients.
  *
  * @remarks `resize-window` also sets `window-size manual` on the window, so the second command
- * sets `latest` again; otherwise the next client to attach would see a clipped 200x50 view.
+ * sets `latest` again. Otherwise the next client to attach would see a clipped 200x50 view.
  */
 function restoreWindowCommands(target: string): string[] {
   return [
@@ -296,13 +210,12 @@ function restoreWindowCommands(target: string): string[] {
 }
 
 /**
- * Size session `name`'s window to its latest client, and back to 200x50 when the last client
- * detaches, idempotently.
+ * Size session `name`'s window to its latest client, and back to 200x50 when the last client detaches.
  *
- * @remarks LOCAL-223: the ttyd client must show exactly the pane, so the window follows the client,
- * and a phone may shrink it while attached. The `client-detached` hook restores 200x50 when no
- * client is left, because `latest` keeps the last client's size and the pane parsers need at
- * least 120 columns (LOCAL-162).
+ * @remarks The ttyd client must show exactly the pane, so the window follows the client, and a
+ * phone may shrink it while attached. The `client-detached` hook restores 200x50 when no client
+ * is left, because `latest` keeps the last client's size and the pane parsers need at least 120
+ * columns.
  */
 export async function pinWindowSizeToClient(name: string): Promise<void> {
   const window = `=${name}:`;
@@ -323,12 +236,10 @@ export async function pinWindowSizeToClient(name: string): Promise<void> {
 }
 
 /**
- * Resize session `name`'s window to 200x50 when it is narrower than 120 columns and no client is
- * attached, and log it.
+ * Resize session `name`'s window to 200x50 when it is narrower than 120 columns and no client is attached.
  *
- * @remarks Heals a window that a client shrank before {@link pinWindowSizeToClient} installed the
- * detach hook. An attached client keeps its size, so a phone is not resized under its user.
- * Never throws: a failed probe leaves the window as it is for the next caller to try.
+ * @remarks An attached client keeps its size, so a phone is not resized under its user. A failed
+ * probe leaves the window as it is for the next caller to try.
  */
 export async function widenNarrowWindow(name: string): Promise<void> {
   const target = `=${name}:`;
@@ -397,13 +308,12 @@ export async function listSessions(): Promise<Set<string>> {
 }
 
 /**
- * Every live pane's PID, grouped by owning session (`list-panes -a -F "#{session_name}
- * #{pane_pid}"`, one call for every session, live-verified: a session can hold more than one
- * pane so each session name maps to an array). Returns `null`, NOT an empty Map, on any
- * throw, deliberately diverging from listSessions' empty-Set-on-error tolerance: here `null`
- * means "unknown this tick, leave every card's derived state untouched", whereas an empty Map
- * would mean "no session owns any pane", which would incorrectly pause every live card on a
- * transient tmux hiccup.
+ * Every live pane's PID, grouped by owning session.
+ *
+ * @remarks A session can hold more than one pane so each session name maps to an array. Returns
+ * `null`, NOT an empty Map, on any throw ("unknown this tick, leave every card's derived state
+ * untouched"). An empty Map would mean "no session owns any pane", which would incorrectly pause
+ * every live card.
  */
 export async function panePidsBySession(): Promise<Map<
   string,
@@ -428,36 +338,11 @@ export async function panePidsBySession(): Promise<Map<
   }
 }
 
-/**
- * Forces Claude Code's classic main-screen renderer, with mouse tracking off, in every Dispatch pane.
- *
- * @remarks TERM-05: the fullscreen renderer (`tui: "fullscreen"`, the default for installs first
- * launched on 2.1.239+) owns the alt screen with mouse tracking on, so a phone flick becomes one
- * round-trip mouse report per row and tmux history stays at 0. The classic renderer writes the
- * transcript to the normal buffer, where xterm.js scrolls it locally with zero round trips.
- * @remarks Mouse tracking is disabled outright, not left to the renderer choice: tmux forwards the
- * active pane's mouse mode to every attached client even with tmux `mouse off`, and once xterm.js
- * is in that mode a drag is handed to Claude Code instead of making a native selection, so
- * copy in the web terminal silently stops working (LOCAL-3).
- */
 const CLAUDE_PANE_ENV = {
   CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN: "1",
   CLAUDE_CODE_DISABLE_MOUSE: "1",
 } as const;
 
-/**
- * Lines of pane history every Dispatch pane is given, matching the scrollback seed budget the
- * endpoint and the web client's xterm buffer are both sized to.
- *
- * @remarks TERM-05: tmux's default is 2,000, and it allocates a pane's history buffer AT PANE
- * CREATION, so this has to be set before `new-session` builds the window, not after it like the
- * two `ensure*` grants. It rides in the SAME tmux invocation as `new-session` (`set ... ; ...`, a
- * tmux command sequence) because that is the only form that works from cold: `set -g` needs a live
- * server, and tmux's `exit-empty on` kills a sessionless one, so a separate pre-call would fail on
- * exactly the boot where it matters. Honest shared-server consequence: `history-limit` is a
- * server-global option, so every pane created on this tmux server afterwards, including the
- * user's own, gets the same 10,000-line buffer (more memory per pane) until the server exits.
- */
 const HISTORY_LIMIT = "10000";
 
 /**
@@ -541,28 +426,9 @@ export async function capturePane(
   return stdout;
 }
 
-/**
- * stdout ceiling for one scrollback capture, following `ttyd.ts`'s `PS_MAX_BUFFER` precedent.
- *
- * @remarks `run()` is `promisify(execFile)`, whose default 1 MiB ceiling REJECTS the whole call
- * rather than truncating, so an over-budget capture answers the seed endpoint 502 and the client
- * silently gets nothing. A colour-preserving (`-e`) capture of a 10,000-line, 200-column pane
- * exceeds 1 MiB routinely (about 105 bytes/line is all 1 MiB buys), so the ceiling is sized to the
- * documented budget instead of the Node default.
- */
 const SCROLLBACK_MAX_BUFFER = 32 * 1024 * 1024;
 
-/**
- * Capture the pane's HISTORY, the rows above the visible screen, as colour-preserving ANSI text
- * (`capture-pane -p -e -S -<limit> -E -1`).
- *
- * @remarks TERM-05: the attach-time scrollback seed. `-E -1` deliberately excludes the visible
- * rows because tmux's attach redraw paints those; including them would duplicate one screenful at
- * the seam between seeded history and the live stream. The `timeout` is not optional hardening:
- * the web client awaits this response BEFORE it opens its WebSocket, so a tmux server that accepts
- * the connection and never answers would leave the terminal permanently unconnected with no
- * reconnect path (`panePidsBySession`'s own 5s bound exists for the same tmux state).
- */
+/** Capture the pane's HISTORY. See docs/adr/terminal-scrollback.md. */
 export async function captureHistory(
   name: string,
   limit: number,
@@ -662,13 +528,6 @@ export async function sendLiteral(target: string, text: string): Promise<void> {
 
 export const SHELL_SESSION_ENV = "DISPATCH_SHELL_SESSION";
 
-/**
- * Whether session `name` carries `key` in its tmux environment (`show-environment -t <name> KEY`).
- *
- * @remarks Tolerant swallow-to-default (`NEW-10`): an unknown variable exits 1 and reads as
- * absent. Used to tell a login-shell session created by this build (`DISPATCH_SHELL_SESSION`)
- * from a pre-upgrade session whose pane root is claude itself.
- */
 export async function sessionEnvHas(
   name: string,
   key: string,
@@ -676,7 +535,6 @@ export async function sessionEnvHas(
   return (await sessionEnvValue(name, key)) !== undefined;
 }
 
-/** The value of `key` in session `name`'s tmux environment, or undefined when it is absent or unreadable. */
 export async function sessionEnvValue(
   name: string,
   key: string,
@@ -691,7 +549,11 @@ export async function sessionEnvValue(
   }
 }
 
-/** A missing key and a failed lookup both return undefined. Only a successful listing proves absence. */
+/**
+ * A missing key and a failed lookup both return undefined.
+ *
+ * @remarks Only a successful listing proves absence.
+ */
 export async function sessionEnvMatches(
   name: string,
   key: string,
@@ -707,12 +569,7 @@ export async function sessionEnvMatches(
   }
 }
 
-/**
- * Set `key` in session `name`'s tmux environment, or remove it when `value` is undefined.
- *
- * @remarks Only processes started after the call inherit the change, so a running shell also
- * needs the matching export or unset typed into it.
- */
+/** Only processes started after the call inherit the change, so a running shell also needs the matching export or unset typed into it. */
 export async function setSessionEnv(
   name: string,
   key: string,
@@ -726,14 +583,11 @@ export async function setSessionEnv(
 }
 
 /**
- * The process group of a pane's root process and the process group that owns its terminal, or
- * null when the pane or the `ps` read is gone.
+ * The process group of a pane's root process and the process group that owns its terminal.
  *
- * @remarks Read as `ps -o pgid=,tpgid= -p <pane_pid>` (`#{pane_pid}` is the login shell of a
- * command-less session). A tmux error throws. Process names are deliberately not compared: tmux
- * reports the exec'd image (`bash` for macOS `/bin/sh`) while `ps` reports argv0 (`-sh`), whereas
- * the foreground group is exact for any program the rc or the user runs (an ssh-agent PIN prompt,
- * a pager, claude).
+ * @remarks Process names are deliberately not compared. tmux reports the exec'd image (`bash`
+ * for macOS `/bin/sh`) while `ps` reports argv0 (`-sh`), whereas the foreground group is exact
+ * for any program the rc or the user runs.
  */
 export async function paneTerminal(
   target: string,
@@ -756,21 +610,12 @@ export async function paneTerminal(
   }
 }
 
-/**
- * Whether a pane's root process owns the terminal's foreground process group, i.e. the shell is
- * at its prompt.
- */
 export async function paneAtPrompt(target: string): Promise<boolean> {
   const terminal = await paneTerminal(target);
   return terminal !== null && terminal.pgid === terminal.tpgid;
 }
 
-/**
- * Whether the pane tty is in cooked (`icanon`) mode, or null when it cannot be read.
- *
- * @remarks The shell restores cooked mode when its job stops, and a REPL needs raw mode, so a
- * cooked tty under a non-shell job is a stuck REPL.
- */
+/** The shell restores cooked mode when its job stops, and a REPL needs raw mode, so a cooked tty under a non-shell job is a stuck REPL. */
 export async function paneTtyCooked(target: string): Promise<boolean | null> {
   try {
     const { stdout } = await tmux([

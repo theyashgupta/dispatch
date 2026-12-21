@@ -26,18 +26,14 @@ export interface ClaudeCredential {
   accessExpiresAt?: number;
 }
 
-/**
- * Tell whether a credential field is a positive epoch ms number a `Date` can hold.
- */
 function validEpochMs(value: unknown): value is number {
   return typeof value === "number" && value > 0 && value <= MAX_DATE_MS;
 }
 
 /**
- * Parse a credential text into the OAuth access token, the login expiry as an ISO string and the
- * access token expiry in epoch ms.
+ * Parse a credential text into the OAuth access token, the login expiry as an ISO string and the access token expiry in epoch ms.
  *
- * @remarks The login expiry is the refresh token's `refreshTokenExpiresAt`; anything but a finite
+ * @remarks The login expiry is the refresh token's `refreshTokenExpiresAt`. Anything but a finite
  * positive number reads as unknown (`null`). `accessExpiresAt` is the access token's `expiresAt`,
  * omitted when invalid, and it stays in memory only.
  */
@@ -67,10 +63,10 @@ export function parseCredential(raw: string): ClaudeCredential | null {
 /**
  * Read an account's OAuth token and login expiry into memory.
  *
- * @remarks Sources in order: the macOS keychain item for the service (with the OS username, then
- * without, since Claude Code substitutes a fixed name for unusual usernames), then the config dir's
- * credentials file. Both values come from the first source that holds a token, and the token is
- * never logged.
+ * @remarks Sources in order, the macOS keychain item for the service (with the OS username, then
+ * without, since Claude Code substitutes a fixed name for unusual usernames), then the config
+ * dir's credentials file. Both values come from the first source that holds a token, and the
+ * token is never logged.
  */
 export async function readCredential(
   keychainService: string,
@@ -104,10 +100,6 @@ export async function readCredential(
   }
 }
 
-/**
- * Call the OAuth usage endpoint with a bearer token. Resolves for every HTTP status (the caller
- * classifies); rejects only on network failure or timeout.
- */
 export async function fetchUsage(
   token: string,
   userAgent: string,
@@ -155,10 +147,9 @@ function toIso(raw: unknown): string | null {
 type Period = Pick<ClaudeUsageWindow, "periodStart" | "periodEnd">;
 
 /**
- * The period a rolling window covers, its known length back from the reset instant.
+ * The period a rolling window covers.
  *
- * @remarks The API reports only the reset, so an unknown kind or a missing reset yields no
- * period rather than a guessed one.
+ * @remarks The API reports only the reset, so an unknown kind or a missing reset yields no period.
  */
 function periodFor(kind: string, resetsAt: string | null): Period {
   const length = WINDOW_LENGTH_MS[kind];
@@ -172,8 +163,9 @@ function periodFor(kind: string, resetsAt: string | null): Period {
 }
 
 /**
- * The local calendar month around `now`, used as the spend budget's period because the API
- * returns no billing boundaries for it.
+ * The local calendar month around `now`, used as the spend budget's period.
+ *
+ * @remarks The API returns no billing boundaries for it.
  */
 function monthPeriod(now: Date): Period {
   return {
@@ -203,9 +195,9 @@ interface RawSpend {
 /**
  * Map the `spend` block to a single usage window, or null when spend tracking is off.
  *
- * @remarks Enterprise and team seats have no per-account rate-limit windows (`limits` is empty and
- * the legacy buckets are null); their usage is a monthly credit budget reported under `spend`.
- * Without this the endpoint's 200 yields zero windows and the UI mislabels it as stale.
+ * @remarks Enterprise and team seats have no per-account rate-limit windows (`limits` is empty
+ * and the legacy buckets are null). Their usage is a monthly credit budget reported under
+ * `spend`. Without this the endpoint's 200 yields zero windows and the UI mislabels it as stale.
  */
 function mapSpendWindow(spend: unknown, now: Date): ClaudeUsageWindow | null {
   const s = (spend ?? {}) as RawSpend;
@@ -233,9 +225,11 @@ function labelFor(kind: string, limit: RawLimit): string {
 }
 
 /**
- * Map a usage endpoint payload to the wire windows: the `limits` array when present, else the
- * legacy `five_hour` and `seven_day` buckets, else the enterprise `spend` credit budget. Unknown
- * kinds are kept with a humanised label so a new limit type shows up instead of vanishing.
+ * Map a usage endpoint payload to the wire windows.
+ *
+ * @remarks The `limits` array when present, else the legacy `five_hour` and `seven_day` buckets,
+ * else the enterprise `spend` credit budget. Unknown kinds are kept with a humanised label so a
+ * new limit type shows up instead of vanishing.
  */
 export function mapUsageResponse(
   body: unknown,

@@ -30,7 +30,6 @@ export function parseVmStat(
   };
 }
 
-/** Read swap used, swap total and the 1-minute load average from `sysctl -n vm.swapusage vm.loadavg` output. */
 export function parseSysctl(
   text: string,
 ): { swapUsedMb: number; swapTotalMb: number; load1: number } | null {
@@ -88,9 +87,9 @@ export async function readMemory(
 /**
  * Read one sample from a JSON file, or null when the file is missing, too large, not JSON or lacks a field.
  *
- * @remarks A test seam that a scenario sets through `DISPATCH_MEMORY_SAMPLE_FILE` to drive swap on
- * a machine that is not macOS. It is unset in production, like `DISPATCH_USAGE_URL`, and logs once
- * per process when used. Never throws.
+ * @remarks A test seam that a scenario sets through `DISPATCH_MEMORY_SAMPLE_FILE` to drive swap
+ * on a machine that is not macOS. It is unset in production and logs once per process when used.
+ * Never throws.
  */
 export async function readSampleFile(
   path: string,
@@ -113,7 +112,6 @@ export async function readSampleFile(
   return { at: new Date().toISOString(), ...parsed.data };
 }
 
-/** Log the first failure of a run of failed reads and answer no reading. */
 function readFailed(why: string): null {
   if (!failing) console.warn(`[memory] read failed: ${why}`);
   failing = true;

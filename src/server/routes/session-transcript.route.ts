@@ -69,14 +69,17 @@ const lastEventIdSchema = z
     return { generation: raw.slice(0, at), since: Number(raw.slice(at + 1)) };
   });
 
-/** Write to a stream only while it is open, and report whether it is. */
 function safeWrite(res: Response, payload: string): boolean {
   if (res.destroyed || res.writableEnded) return false;
   res.write(payload);
   return true;
 }
 
-/** Serialize a transcript frame as a named SSE event whose id is `<generation>:<rev>`. */
+/**
+ * Serialize a transcript frame.
+ *
+ * @remarks A named SSE event whose id is `<generation>:<rev>`.
+ */
 function sseFrame(frame: TranscriptFrame): string {
   if (frame.kind === "delta") {
     const { generation, rev } = frame.delta;
@@ -87,11 +90,6 @@ function sseFrame(frame: TranscriptFrame): string {
   return `id: ${generation}:${rev}\nevent: reset\ndata: ${JSON.stringify({ generation, rev })}\n\n`;
 }
 
-/**
- * Write to a stream unless a slow client already holds more than `bufferBytes` unsent.
- *
- * @remarks Such a client is destroyed, and its EventSource reconnects and resyncs from its cursor.
- */
 function guardedWrite(res: Response, payload: string): boolean {
   if (res.writableLength > transcriptStreamLimits.bufferBytes) {
     res.destroy();
@@ -103,9 +101,7 @@ function guardedWrite(res: Response, payload: string): boolean {
 /**
  * Write a frame to a stream and report whether the stream stays open.
  *
- * @remarks
- * An end frame closes the stream. A client still holding more than `bufferBytes` unsent from earlier
- * frames is dropped, and its EventSource reconnects with Last-Event-ID, which resyncs it from its cursor.
+ * @remarks An end frame closes the stream. A client still holding more than `bufferBytes` unsent from earlier frames is dropped, and its EventSource reconnects with Last-Event-ID, which resyncs it from its cursor.
  */
 function sendFrame(res: Response, frame: TranscriptFrame): boolean {
   if (!guardedWrite(res, sseFrame(frame))) return false;
@@ -127,10 +123,6 @@ sessionTranscriptRouter.get(
   },
 );
 
-/**
- * Stream the transcript of the session under `key` as SSE, from the cursor of the query or the
- * Last-Event-ID header.
- */
 export function serveTranscriptStream(
   req: Request,
   res: Response,

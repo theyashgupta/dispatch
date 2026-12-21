@@ -29,14 +29,7 @@ import {
 } from "../shared/errors/index.js";
 import { httpErrorHandler, parseOrThrow } from "../shared/http/index.js";
 
-/**
- * Source connection surface: status with the account behind the stored key, replace key, disable, disconnect.
- *
- * @remarks Replace is test-before-persist, so a rejected or unreachable key never reaches disk, and
- * a disconnect that lands while a replace is still checking its key wins. Linear keeps its key in
- * config.json while the token source GitHub uses the Vault or the gh login. A key
- * is never echoed, logged or placed in an error body.
- */
+/** Replace is test-before-persist. See docs/adr/board-secrets.md. */
 export const connectionRouter = Router();
 
 const keyGenerations = new Map<string, number>();
@@ -44,7 +37,6 @@ const keyGenerations = new Map<string, number>();
 const generationOf = (source: string): number =>
   keyGenerations.get(source) ?? 0;
 
-/** Throw 404 for any source that stores no credential; answers the token source, or undefined for Linear. */
 function requireSource(source: string): TokenSourceDef | undefined {
   const def = tokenSource(source);
   if (!def && source !== "linear") throw new NotFoundError("unknown source");
@@ -66,14 +58,12 @@ const FAILURE_STATUS: Record<TokenFailure["error"], number> = {
   failed: 500,
 };
 
-/** Build the typed error for a token-source failure, with its status and error kind, never the token. */
 function failureError(failure: TokenFailure): HttpError {
   if (failure.error === "failed") return new InternalError("save-failed");
   const { error, ...details } = failure;
   return new HttpError(FAILURE_STATUS[error], error, details);
 }
 
-/** The `PUT /sources/:source/key` body; the key comes out trimmed. */
 const keyBodySchema = z.object(
   {
     apiKey: z

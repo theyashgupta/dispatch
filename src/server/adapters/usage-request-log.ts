@@ -27,8 +27,8 @@ export interface UsageRequestLine {
 /**
  * Append one usage request as a JSONL line, rotating the file to `<file>.1` before it passes 1 MB.
  *
- * @remarks Every fs error is swallowed so logging can never break a usage read. The line holds the
- * five fields of `UsageRequestLine` only, never a token or a header.
+ * @remarks Every fs error is swallowed so logging can never break a usage read. The line holds
+ * the five fields of `UsageRequestLine` only, never a token or a header.
  */
 export function appendUsageRequest(
   line: UsageRequestLine,

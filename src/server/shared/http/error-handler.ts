@@ -4,11 +4,10 @@ import { HttpError, InternalError } from "../errors/index.js";
 /**
  * Turn a typed `HttpError` into its status and the `{ error: code, ...details }` body.
  *
- * @remarks The body keeps `error` as the first key and as the code string, because the web client
- * reads `body.error` as a string; a board error puts its UI copy there and its variant in `code`.
- * The second assignment stops a `details` field named `error` from replacing the code without
- * moving the key. Any other error goes to the next handler, so routes that still answer by hand
- * keep the Express default behaviour.
+ * @remarks The body keeps `error` as the first key and as the code string, because the web
+ * client reads `body.error` as a string. A board error puts its UI copy there and its variant in
+ * `code`. The second assignment stops a `details` field named `error` from replacing the code
+ * without moving the key.
  */
 export const httpErrorHandler: ErrorRequestHandler = (err, _req, res, next) => {
   if (!(err instanceof HttpError) || res.headersSent) {
@@ -20,17 +19,15 @@ export const httpErrorHandler: ErrorRequestHandler = (err, _req, res, next) => {
   res.status(err.status).json(body);
 };
 
-/** The first line of an error message, which never carries request text, for a log line. */
+/**
+ * The first line of an error message.
+ *
+ * @remarks Never carries request text.
+ */
 export function firstLine(err: unknown): string {
   return err instanceof Error ? err.message.split("\n")[0] : "unknown error";
 }
 
-/**
- * Run a service call, turning an unexpected throw into `InternalError(code)`.
- *
- * @remarks A typed `HttpError` passes through untouched. When `label` is given, the failure's first
- * line is logged under it before the 500.
- */
 export async function orFail<T>(
   code: string,
   run: () => Promise<T> | T,

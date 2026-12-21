@@ -24,7 +24,6 @@ function statusRow(pane: string) {
   return null;
 }
 
-/** Keep the effort separate from display labels and optional speed indicators. */
 export function statusModel(pane: string) {
   const row = statusRow(pane);
   if (!row) return null;
@@ -36,11 +35,9 @@ export function statusModel(pane: string) {
 }
 
 /**
- * Parse the two-row Claude status line from a captured pane into session meters.
+ * Parse the two-row Claude status line.
  *
- * @remarks Scans from the bottom so a status-like row quoted in the transcript above the live
- * footer never wins. Row 1 can carry a Claude Code banner after the token count, such as the weekly
- * limit or update notice. Returns null when no row 1 matches the full shape.
+ * @remarks Scans from the bottom so a status-like row quoted in the transcript above the live footer never wins. Row 1 can carry a Claude Code banner after the token count.
  */
 export function parseStatusLine(pane: string): SessionMeters | null {
   const row = statusRow(pane);

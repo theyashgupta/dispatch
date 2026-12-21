@@ -93,7 +93,6 @@ const send = async (method: string, url: string, body?: unknown) => {
   };
 };
 
-/** A card whose active session runs Claude in tmux pane `dsp-<title>`. */
 async function terminalCard(title: string) {
   const created = await store.createLocalCard(DEFAULT_BOARD_KEY, title, "");
   await store.completeStart(created.id, undefined, {

@@ -3,47 +3,29 @@ import path from "node:path";
 import { DISPATCH_DATA_DIR } from "../store/data-dir.js";
 import type { Duplex } from "node:stream";
 
-/**
- * True only when the opt-in telemetry environment variable is set to `"1"`, read exactly once at
- * module import and never re-read anywhere else in this file, so no request can ever flip it. When
- * false, the default on every real terminal session, this boolean is the ONLY allocation this
- * module makes: no listener is attached, no timer is armed, no buffer is held, no file is created,
- * and the sink directory is never created.
- * @remarks Mirrors the `DISPATCH_PERF_EXEC` opt-in shape (`exec.ts:22`): one module-level `const`
- * guarding every side effect below behind a single `if`.
- */
 export const telemetryOn = process.env.DISPATCH_TERM_TELEMETRY === "1";
 
 const TELEMETRY_PATH = path.join(DISPATCH_DATA_DIR, "terminal-telemetry.jsonl");
 
 const SCHEMA_VERSION = 1;
 
-/** Hard stop, never a rotation, so a forgotten flag cannot fill a disk. */
 const FILE_CAP_BYTES = 2_097_152;
 
-/**
- * A burst closes this many milliseconds after the last frame in either direction. Chosen above the
- * largest legitimate intra-flick silence: the momentum loop runs on `requestAnimationFrame` for up
- * to `KINETIC.maxMomentumMs` (1200ms) and emits no tick at all in frames where the decayed velocity
- * has not yet accumulated a full row, so a tighter window would split one flick into several
- * records.
- */
 const BURST_GAP_MS = 300;
 
-/** Hard ceiling on one burst's own span, independent of {@link BURST_GAP_MS}, so a pathological
- * stream of frames with no silence between them cannot hold one record open forever. */
 const BURST_MAX_MS = 10_000;
 
-/** Bound on `gapsMs` so a pathological burst cannot inflate one record line without bound. */
 const MAX_GAPS = 64;
 
 let bytesWritten = 0;
 let connCounter = 0;
 
 /**
- * Seed {@link bytesWritten} from the sink's existing size, so a restart resumes the cap instead of
- * resetting it, then ensure the sink directory exists. The single `statSync` this performs is the
- * only disk read this module ever makes, and it runs only when {@link telemetryOn} is true.
+ * Seed {@link bytesWritten} from the sink's existing size.
+ *
+ * @remarks A restart resumes the cap instead of resetting it. The single `statSync` this performs
+ * is the only disk read this module ever makes, and it runs only when {@link telemetryOn} is
+ * true.
  */
 function armSink(): void {
   mkdirSync(DISPATCH_DATA_DIR, { recursive: true });
@@ -76,9 +58,9 @@ interface TelemetryRecord {
 }
 
 /**
- * Append one record as a `JSON.stringify`'d line, swallowing any write failure so telemetry can
- * never break the terminal session it observes. Stops appending once {@link FILE_CAP_BYTES} is
- * reached.
+ * Append one record, swallowing any write failure so telemetry can never break the terminal session it observes.
+ *
+ * @remarks Stops appending once {@link FILE_CAP_BYTES} is reached.
  */
 function appendRecord(record: TelemetryRecord): void {
   if (bytesWritten >= FILE_CAP_BYTES) return;
@@ -92,13 +74,12 @@ function appendRecord(record: TelemetryRecord): void {
 }
 
 /**
- * Header-only WebSocket frame scanner (RFC 6455): reads byte 0 (opcode), byte 1 (mask bit plus a
- * 7-bit length), the 2- or 8-byte extended length when that 7-bit value is 126 or 127, and the
- * 4-byte mask key when present, then skips the payload by arithmetic. It never allocates a
- * payload-sized buffer, never indexes past the chunk it currently holds, and a frame it cannot yet
- * parse simply waits for the next chunk rather than throwing into the data path. Payload bytes
- * themselves are never read, copied, unmasked, or decoded, only counted, so terminal content cannot
- * reach {@link onFrame} even in principle.
+ * Header-only WebSocket frame scanner (RFC 6455).
+ *
+ * @remarks It never allocates a payload-sized buffer, never indexes past the chunk it currently
+ * holds, and a frame it cannot yet parse simply waits for the next chunk rather than throwing
+ * into the data path. Payload bytes themselves are never read, copied, unmasked, or decoded, only
+ * counted, so terminal content cannot reach {@link onFrame} even in principle.
  */
 function createFrameScanner(
   onFrame: (opcode: number, payloadLen: number) => void,
@@ -167,15 +148,7 @@ interface OpenBurst {
   maxTimer: NodeJS.Timeout;
 }
 
-/**
- * Attach one additional, non-consuming `data` listener to each already-piped socket and turn the
- * WebSocket frames crossing them into bounded, opt-in JSONL burst records. Passive observer only:
- * it never calls `.write`/`.end` on either socket and never injects a frame of its own, including a
- * ping, onto a live terminal stream.
- * @remarks Must be called AFTER both `pipe()` calls: the listeners this function attaches then run
- * after `pipe`'s own forwarding write for the same chunk, which is what makes
- * `clientSocket.writableLength` a meaningful backlog sample at observation time.
- */
+/** Attach one additional, non-consuming `data` listener to each already-piped socket. See docs/adr/terminal-telemetry.md. */
 export function armFlickTelemetry(
   clientSocket: Duplex,
   upstream: Duplex,

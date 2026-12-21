@@ -1,21 +1,12 @@
 import type { ClaudeSession } from "../../shared/types.js";
 
-/** Longest a latest-node `lastActiveAt` bump may be held back before it must persist. */
 export const CLAUDE_SESSION_TOUCH_MS = 60_000;
 
-/** When a conversation began: its `startedAt`, else the first event that named it. */
 export function startOf(node: ClaudeSession): string {
   return node.startedAt ?? node.createdAt;
 }
 
-/**
- * The conversation Resume should open: the newest node by `startedAt ?? createdAt` that is not
- * missing.
- *
- * @remarks Ordered by start, so a late event of an older conversation never changes the result.
- * A SessionStart with source resume of an older conversation makes it the latest again, so a
- * conversation the user reopens is followed. A tie goes to the node appended last.
- */
+/** The conversation Resume should open. See docs/adr/session-fields.md. */
 export function latestClaudeSession(
   nodes: ClaudeSession[] | undefined,
 ): ClaudeSession | undefined {
@@ -27,16 +18,7 @@ export function latestClaudeSession(
   return latest;
 }
 
-/**
- * Record activity for conversation `id` at `now`: returns the node list with a new node for an
- * unknown id or a bumped `lastActiveAt` for a known one, or `undefined` when nothing changes.
- *
- * @remarks Every store write persists the whole board and broadcasts a snapshot, so a bump on the
- * latest node is dropped until {@link CLAUDE_SESSION_TOUCH_MS} has elapsed. The clock clamp
- * applies to `lastActiveAt` only: it is stamped no earlier than the latest node's, and `startedAt`
- * is never changed, so a new node gets `startedAt: now`. The function is pure: the caller peeks
- * with it before enqueueing and applies the returned list inside the queue.
- */
+/** Record activity for conversation `id`. See docs/adr/session-fields.md. */
 export function touchClaudeSession(
   nodes: ClaudeSession[] | undefined,
   id: string,
@@ -62,13 +44,7 @@ export function touchClaudeSession(
   return current.map((n) => (n.id === id ? { ...n, lastActiveAt: stamp } : n));
 }
 
-/**
- * Record a SessionStart for conversation `id` at `now`: returns the node list with a new node or
- * the existing node restarted.
- *
- * @remarks A start proves the conversation exists, so it clears `missingAt`. Unlike
- * {@link touchClaudeSession} it is never throttled, because it changes the start order.
- */
+/** Record a SessionStart for conversation `id`. See docs/adr/session-fields.md. */
 export function startClaudeSession(
   nodes: ClaudeSession[] | undefined,
   id: string,

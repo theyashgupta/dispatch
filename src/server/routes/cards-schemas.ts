@@ -38,7 +38,6 @@ const optionalNonEmpty = z
   .optional()
   .catch(undefined);
 
-/** At least two distinct string ids, and at most `max`, with `code` as the issue. */
 export const distinctIds = (max: number, code: string) =>
   z
     .array(z.string(code), code)
@@ -50,7 +49,6 @@ export const distinctIds = (max: number, code: string) =>
       code,
     );
 
-/** Pasted images decoded, where an absent list means none. */
 const imagesSchema = z
   .unknown()
   .optional()
@@ -63,13 +61,11 @@ const imagesSchema = z
     return images;
   });
 
-/** A workspace payload: a folder and zero or more repos, each with a string path and base. */
 const workspaceSchema = z.object({
   folder: z.string(),
   repos: z.array(z.object({ path: z.string(), base: z.string() })),
 });
 
-/** Replace the raw `folder` and `repos` fields with the workspace they form, or undefined. */
 function withWorkspace<T extends { folder?: unknown; repos?: unknown }>({
   folder,
   repos,
@@ -81,7 +77,6 @@ function withWorkspace<T extends { folder?: unknown; repos?: unknown }>({
   };
 }
 
-/** The `POST /cards/:id/comment` body, checked by the shared comment validator. */
 export const commentBodySchema = z.object(
   {
     body: fromResult((body) => {
@@ -94,7 +89,6 @@ export const commentBodySchema = z.object(
   "Comment is empty.",
 );
 
-/** The `POST /cards/:id/linear-state` body. */
 export const linearStateBodySchema = z.object(
   {
     stateId: z
@@ -107,8 +101,7 @@ export const linearStateBodySchema = z.object(
 /**
  * The `POST /cards/:id/move` body.
  *
- * @remarks The Inbox is a move target (promote, demote) but never a board column, so the list is
- * `COLUMNS` plus the Inbox.
+ * @remarks The Inbox is a move target (promote, demote) but never a board column.
  */
 export const moveBodySchema = z.object(
   { column: z.enum(MOVABLE_COLUMNS, COLUMN_CODE) },
@@ -116,11 +109,9 @@ export const moveBodySchema = z.object(
 );
 
 /**
- * The `POST /cards/:id/start` body; every field is optional and a wrong type reads as absent.
+ * The `POST /cards/:id/start` body. Every field is optional and a wrong type reads as absent.
  *
- * @remarks The exceptions are `crossSessionInbound` and `accountId`: a value outside the known list
- * or a malformed account id answers 400, because a start must never run on another account than
- * the one the user chose.
+ * @remarks The exceptions are `crossSessionInbound` and `accountId`. A value outside the known list or a malformed account id answers 400, because a start must never run on another account than the one the user chose.
  */
 export const startBodySchema = z
   .preprocess(
@@ -165,7 +156,6 @@ export const sessionAccountBodySchema = z.object(
   "invalid-id",
 );
 
-/** Validates the Inbox dismiss or restore body. */
 export const inboxDismissBodySchema = z.object(
   { dismissed: z.boolean("invalid-dismissed") },
   "invalid-dismissed",
@@ -196,10 +186,9 @@ export const openEditorBodySchema = z.object(
 );
 
 /**
- * The `POST /cards/group` body: the title, then the member ids, fail in that order.
+ * The `POST /cards/group` body. The title, then the member ids, fail in that order.
  *
- * @remarks The workspace is not required here, because the route checks eligibility, config and
- * the playbook before it answers a missing workspace.
+ * @remarks The workspace is not required here, because the route checks eligibility, config and the playbook before it answers a missing workspace.
  */
 export const createGroupBodySchema = z
   .object(
@@ -219,7 +208,11 @@ export const createGroupBodySchema = z
   )
   .transform(withWorkspace);
 
-/** The `POST /cards/:id/unwind` body; an absent destination means To Do. */
+/**
+ * The `POST /cards/:id/unwind` body.
+ *
+ * @remarks An absent destination means To Do.
+ */
 export const unwindBodySchema = z.preprocess(
   fieldsOf,
   z.object({
@@ -243,8 +236,7 @@ export const groupTitleBodySchema = z.object(
 /**
  * The `POST /cards` body, with the description returned as `fullDescription` plus screenshot links.
  *
- * @remarks The marker, image and full-length checks run in a transform, which zod skips when a
- * field already failed, so the title and description codes always win.
+ * @remarks The marker, image and full-length checks run in a transform, which zod skips when a field already failed, so the title and description codes always win.
  */
 export const createCardBodySchema = z
   .object(
@@ -274,13 +266,11 @@ export const createCardBodySchema = z
     return { title, fullDescription, images: images.data };
   });
 
-/** The card id params of the `GET /cards/:id/resume-target`, `POST /cards/:id/pause` and `POST /cards/:id/unpause` routes. */
 export const cardIdParamsSchema = z.object(
   { id: z.string("invalid-id").regex(CARD_ID_RE, "invalid-id") },
   "invalid-id",
 );
 
-/** The `GET /cards/:id/attachments/:name` params. */
 export const attachmentParamsSchema = z.object(
   {
     id: z.string("invalid-attachment").regex(CARD_ID_RE, "invalid-attachment"),
@@ -291,11 +281,6 @@ export const attachmentParamsSchema = z.object(
   "invalid-attachment",
 );
 
-/**
- * The `POST /cards/:id/sync-linear` body as the direct-path target, or undefined without a teamId.
- *
- * @remarks A `stateId` is kept only when it is a non-empty string.
- */
 export const syncBodySchema = z
   .preprocess(
     fieldsOf,
@@ -308,10 +293,9 @@ export const syncBodySchema = z
   );
 
 /**
- * The `GET /cards` filters, each optional; a repeated or unknown value fails with its own code.
+ * The `GET /cards` filters, each optional. A repeated value fails with its own code.
  *
- * @remarks The `board` parameter is parsed apart by `parseBoardParam`. A `source` is any text, so
- * an unknown source returns an empty list rather than an error.
+ * @remarks A `source` is any text, so an unknown source returns an empty list rather than an error.
  */
 export const cardListQuerySchema = z.object(
   {

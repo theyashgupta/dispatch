@@ -1,7 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
 
-/** SIGKILL cannot be caught, so a child killed that way leaves no exit line. */
 const FAKE_STREAM_SCRIPT = String.raw`import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -195,39 +194,17 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
 }).on("close", () => process.exit(0));
 `;
 
-/**
- * Write a fake `claude -p` that speaks stream-json from a scripted scenario file.
- *
- * @remarks `FAKE_CLAUDE_STREAM_SCENARIO` names `{ sessionId?, startCost?, models?, modelsByConfigDir?, setModelError?, projectsDir?, clearIds?, turns: Step[][] }`, where turn n
- * runs on the n-th user message written while no turn runs and a mid-turn message is dropped. Steps are
- * `text`, `message` (partial frames in the CLI order, `usage` counts sent by `message_start` and by
- * the one `message_delta` at the end), `subagent` (a Task tool use, one frame with its
- * `parent_tool_use_id` and the tool result; `open` holds the result until a `subagent_done`
- * step), `ask` (`noWait` goes on with the request open), `wait` (until interrupt or `ms`; `interruptCost` adds to the total, `silent` sends no result),
- * `rate_limit`, `result` (`cost` adds to the total, `error` and
- * `text` set `is_error` and the result text) and `crash`. `models` is the `initialize` response list,
- * `modelsByConfigDir` replaces it for the `CLAUDE_CONFIG_DIR` it names, and
- * `setModelError` makes `set_model` answer an error with that text. `startupError` exits before the first frame. A `--resume <id>` argument keeps
- * that id. The message "/clear" runs no turn: it answers `conversation_reset`, a new `init` with the
- * next `clearIds` entry (else a random id) and a `result`, as the CLI does. With `projectsDir` each
- * user message and `text` step is appended to `<projectsDir>/<session id>.jsonl`, and a clear starts
- * the new file with the `derived-from` line, the command entry and the `local_command` entry.
- * `FAKE_CLAUDE_STREAM_LOG` gets one line per spawn with the argv and `CLAUDE_CONFIG_DIR`, every
- * stdin line, and one line when an `open` subagent starts and when it is done. An `auth` command
- * (a sign out) exits at once, so account removal never waits on a stream that never closes.
- */
+/** Write a fake `claude -p` that speaks stream-json from a scripted scenario file. See docs/adr/claude-scenarios.md. */
 export function writeFakeClaudeStream(binDir: string): string {
   const script = path.join(binDir, "fake-claude-stream.mjs");
   fs.writeFileSync(script, FAKE_STREAM_SCRIPT);
   return script;
 }
 
-/** Single-quote a value for a POSIX shell line. */
 function shellQuote(value: string): string {
   return `'${value.replaceAll("'", `'\\''`)}'`;
 }
 
-/** Write the fake as an executable `claude` in `binDir`, for a caller that builds a real launch argv. */
 export function writeFakeClaudeStreamBin(binDir: string): string {
   const script = writeFakeClaudeStream(binDir);
   const launcher = path.join(binDir, "claude");
@@ -239,7 +216,6 @@ export function writeFakeClaudeStreamBin(binDir: string): string {
   return launcher;
 }
 
-/** The launch argv that runs the fake script with the current node binary. */
 export function fakeStreamArgv(script: string, extra: string[] = []): string[] {
   return [process.execPath, script, ...extra];
 }

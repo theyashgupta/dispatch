@@ -1,20 +1,18 @@
 import type { CalendarErrorCode, Item } from "../../../shared/types.js";
 
-/**
- * A calendar read failure carrying only its code.
- *
- * @remarks The message is the code itself because the poller logs `err.message`, and an iCal URL or
- * a raw osascript stderr must never reach a log line.
- */
 export class CalendarReadError extends Error {
-  /** Wrap one error code. */
+  /**
+   * A calendar read failure carrying only its code.
+   *
+   * @remarks The message is the code itself because the poller logs `err.message`, and an iCal
+   * URL or a raw osascript stderr must never reach a log line.
+   */
   constructor(readonly code: CalendarErrorCode) {
     super(code);
     this.name = "CalendarReadError";
   }
 }
 
-/** The read failure code of a thrown value, `failed` for anything that is not a CalendarReadError. */
 export function calendarErrorCode(err: unknown): CalendarErrorCode {
   return err instanceof CalendarReadError ? err.code : "failed";
 }
@@ -56,10 +54,10 @@ function sameLocalDate(a: Date, b: Date): boolean {
 }
 
 /**
- * Rank an event for the item list: running or starting soon first, then later today, then the rest.
+ * Rank an event for the item list.
  *
- * @remarks An all-day event has no start time worth counting down to, so it only ranks as today or
- * not today (R-21).
+ * @remarks An all-day event has no start time worth counting down to, so it only ranks as today
+ * or not today.
  */
 export function calendarPriority(
   event: Pick<CalendarEvent, "start" | "end" | "allDay">,
@@ -99,7 +97,11 @@ function firstHttpsUrl(text: string | undefined): string | undefined {
   return undefined;
 }
 
-/** Pick the link a Join button opens: conference, event URL, location, then notes, https only. */
+/**
+ * Pick the link a Join button opens.
+ *
+ * @remarks Conference, event URL, location, then notes, https only.
+ */
 export function joinLink(
   event: Pick<CalendarEvent, "conference" | "url" | "location" | "notes">,
 ): string | undefined {
@@ -111,7 +113,6 @@ export function joinLink(
   );
 }
 
-/** Ticket ids and GitHub pull request references in text, de-duplicated in order of appearance. */
 export function extractRefs(text: string): string[] {
   const found = [TICKET_RE, PR_URL_RE, SHORT_PR_RE]
     .flatMap((re) => [...text.matchAll(re)])
@@ -121,10 +122,11 @@ export function extractRefs(text: string): string[] {
 }
 
 /**
- * Turn one calendar event into the item the Calendar page and the Today agenda read (R-19).
+ * Turn one calendar event into the item the Calendar page and the Today agenda read.
  *
- * @remarks Only the first 280 characters of the notes reach the item; the rest is read for refs and
- * the join link, then dropped, because invites often carry dial-in codes and private agendas.
+ * @remarks Only the first 280 characters of the notes reach the item. The rest is read for refs
+ * and the join link, then dropped, because invites often carry dial-in codes and private
+ * agendas.
  */
 export function eventToItem(event: CalendarEvent, now: Date): Item {
   const start = new Date(event.start).toISOString();

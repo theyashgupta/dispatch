@@ -19,7 +19,6 @@ const setStates: { id: string; stateId: string }[] = [];
 let server: Server;
 let base: string;
 
-/** Answer Linear by operation, holding SetState for 1500 ms; loopback calls reach the real fetch. */
 function stubSlowLinear(): void {
   const real = globalThis.fetch;
   globalThis.fetch = async (input, init) => {

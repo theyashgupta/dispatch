@@ -26,12 +26,7 @@ const VERIFY_PATH = "/__remote/verify";
 const GENERIC_ERROR = "That code didn't match. Try again.";
 const RATE_LIMITED_ERROR = "Too many attempts. Wait a moment and try again.";
 
-/**
- * Whether a request may proceed without a code prompt: local by the existing loopback predicate,
- * or carrying a valid session cookie. Typed at `IncomingMessage` (not Express's `Request`) so the
- * SAME function is reused, byte-for-byte, inside the raw `http.Server` upgrade handler that never
- * runs through Express middleware.
- */
+/** Whether a request may proceed without a code prompt. See docs/adr/remote-entry.md. */
 export function isRequestAllowed(req: IncomingMessage): boolean {
   return isLocalRequest(req) || hasValidSession(req);
 }
@@ -102,17 +97,7 @@ type CodeAttemptResult =
   | { ok: true }
   | { ok: false; reason: "csrf" | "rate-limited" | "invalid" };
 
-/**
- * Shared submission path for both the verify POST and the `?code=` GET consume: CSRF-checked,
- * then constant-time-verified, and only THEN — on a wrong code — consulted against the backoff.
- * SECURITY: the credential compare runs BEFORE the rate-limit check so a byte-correct code always
- * authenticates and resets the bucket, even while the global backoff is active; otherwise a
- * zero-knowledge attacker trickling wrong guesses could keep the bucket blocked and lock the real
- * user out of their own session (self-DoS). The compare runs identically regardless of block state,
- * so the reorder adds no timing oracle distinguishing "locked" from "wrong"; only a FAILED attempt
- * ever consults or advances the backoff, and a request with no matching Origin/Host never reaches
- * the compare at all.
- */
+/** Shared submission path for both the verify POST and the `?code=` GET. See docs/adr/remote-entry.md. */
 function attemptCode(req: Request, code: string): CodeAttemptResult {
   if (!originMatchesHost(req)) return { ok: false, reason: "csrf" };
   if (verifyCode(code)) {
@@ -126,9 +111,9 @@ function attemptCode(req: Request, code: string): CodeAttemptResult {
 }
 
 /**
- * Set the signed session cookie against the currently-live token. SECURITY: `secure: true` is a
- * hardcoded literal, never derived from `req.secure`/`trust proxy` — a spoofed
- * `X-Forwarded-Proto` on a direct loopback request must never flip this.
+ * Set the signed session cookie against the currently-live token.
+ *
+ * @remarks `secure: true` is a hardcoded literal, never derived from `req.secure`/`trust proxy`. A spoofed `X-Forwarded-Proto` on a direct loopback request must never flip this.
  */
 function setSessionCookie(res: Response): void {
   const token = getCurrentToken();
@@ -142,10 +127,9 @@ function setSessionCookie(res: Response): void {
 }
 
 /**
- * Self-contained, server-rendered code-entry page: inline `<style>` and an inlined logo only, so
- * it renders with zero external requests — it may be the only page a blocked remote client ever
- * sees. Feature-off and wrong-code render the identical page (optionally with the same generic
- * error text); nothing here discloses whether remote access is enabled.
+ * Self-contained, server-rendered code-entry page.
+ *
+ * @remarks It renders with zero external requests, as it may be the only page a blocked remote client ever sees. Feature-off and wrong-code render the identical page. Nothing here discloses whether remote access is enabled.
  */
 function codeEntryPageHtml(errorMessage?: string): string {
   const errorBlock = errorMessage
@@ -298,11 +282,7 @@ function codeEntryPageHtml(errorMessage?: string): string {
 `;
 }
 
-/**
- * POST /__remote/verify: the one deliberately-unauthenticated write this gate exposes (a code
- * submission is how a session becomes valid in the first place). Its own `express.urlencoded`
- * parser is mounted below since `express.json()` is scoped only under `/api`.
- */
+/** POST /__remote/verify. See docs/adr/remote-entry.md. */
 function verifyHandler(req: Request, res: Response): void {
   const code = (req.body as { code?: unknown } | undefined)?.code;
   if (typeof code !== "string" || code.length === 0) {
@@ -383,12 +363,6 @@ function remoteAuthMiddleware(
     .send(codeEntryPageHtml());
 }
 
-/**
- * The remote-auth gate router: mounted LIVE as the first `app.use()` in `bootstrap/index.ts`, ahead
- * of `/api`, `/sessions`, and the static/SPA fallback, so one gate covers them all. Registers the
- * verify POST first so it is exempted from `remoteAuthMiddleware`'s catch-all before that catch-all
- * is reached.
- */
 export const remoteAuthRouter = Router();
 
 remoteAuthRouter.post(

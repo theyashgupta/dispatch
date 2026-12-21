@@ -10,15 +10,9 @@ import {
 } from "../shared/config/index.js";
 import { parseProfile } from "../../shared/profile.js";
 
-/**
- * About you profile surface: read and save the user's profile in `~/.dispatch/config.json`.
- *
- * @remarks The profile lives only in config and on these two routes; it is never copied onto the
- * board snapshot or any SSE frame.
- */
+/** The profile lives only in config and on these two routes. See docs/adr/board-secrets.md. */
 export const profileRouter = Router();
 
-/** Run the shared `parseProfile` as a schema so its messages stay the client error codes. */
 const profileSchema = fromResult(parseProfile);
 
 profileRouter.get("/config/profile", (_req, res) => {

@@ -88,9 +88,6 @@ void test("every loop settings file turns idle compaction and prompt suggestions
   }
 });
 
-/**
- * Make an empty config dir under the test root and return its path.
- */
 function freshDir(name: string): string {
   const dir = path.join(env.root, name);
   fs.mkdirSync(dir);

@@ -134,14 +134,7 @@ const CLEARED_SHELL_VARS = [
   "DISPATCH_HOOK_TOKEN",
 ];
 
-/**
- * Point every path constant at a throwaway tree and put a fake `claude` first on PATH. Must run
- * before the module under test is imported, since `paths.ts` reads the environment once.
- * The provider API overrides a QA shell exports are cleared, so fetch mocks keyed on the real
- * provider hosts still match. The account and hook variables a loop shell exports are cleared,
- * because every spawned fake `claude` inherits them and would read the live account folder or
- * post to the live board.
- */
+/** Must run before the module under test is imported. See docs/adr/test-isolation.md. */
 export function isolateEnv(): IsolatedEnv {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "dispatch-test-"));
   const home = path.join(root, "home");
@@ -206,15 +199,7 @@ export interface TmuxEnv extends IsolatedEnv {
   killServer(): Promise<void>;
 }
 
-/**
- * An isolated env whose tmux calls hit a private server: `TMUX_TMPDIR` under the sandbox root,
- * `SHELL=/bin/zsh`, no inherited `TMUX`, and a `-L` label derived from the isolated DISPATCH_DIR.
- *
- * @remarks Call before the first dynamic import of `shared/tmux/tmux.js`, which computes its `-L`
- * label from `DISPATCH_DIR` at import time; the adapter is imported lazily here for that reason.
- * Empty zsh rc files are written into the isolated HOME so a zsh with no rc never opens its
- * first-run wizard (a builtin `read` that would swallow the typed launch line on Linux CI).
- */
+/** Call before the first dynamic import of `shared/tmux/tmux.js`. See docs/adr/test-isolation.md. */
 export async function isolateTmuxEnv(): Promise<TmuxEnv> {
   const env = isolateEnv();
   process.env.TMUX_TMPDIR = env.root;
@@ -245,11 +230,9 @@ export async function isolateTmuxEnv(): Promise<TmuxEnv> {
 }
 
 /**
- * Build the REPL body of {@link writeFakeRepl} in state folder mode, with `stateDir` baked in.
+ * Build the REPL body in state folder mode.
  *
- * @remarks The files in `stateDir` drive it, so a QA script changes its state with no access to
- * the pane environment. Keys are read one at a time, so Escape and the arrow keys reach the limit
- * surfaces the way they reach the real CLI.
+ * @remarks The files in `stateDir` drive it, so a QA script changes its state with no access to the pane environment. Keys are read one at a time, so Escape and the arrow keys reach the limit surfaces the way they reach the real CLI.
  */
 function stateDirRepl(stateDir: string, refuseContinue: string): string {
   const state = `'${stateDir.replace(/'/g, `'\\''`)}'`;
@@ -347,12 +330,7 @@ done
 /**
  * Install a fake `claude` REPL on the isolated PATH.
  *
- * @remarks It records its argv to `argvFile`, prints the READY footer, exits on SIGINT like the
- * real one, and refuses a `--resume missing-*` id with Claude's own "No conversation found"
- * message. With `stateDir` it also answers `auth` from the auth fake (the home identity from
- * `identity.json`), logs each launch to `launches.log` and each key to `keys.log`, exits on
- * `/exit`, and shows `esc to interrupt` while `busy` exists or the limit surface that
- * `limit-mode` names (`a`, `b`, `b-credits-first`, `b-nostop`).
+ * @remarks It prints the READY footer, exits on SIGINT like the real one, and refuses a `missing-*` id with Claude's own "No conversation found" message. With `stateDir` it shows `esc to interrupt` while `busy` exists or the limit surface that `limit-mode` names (`a`, `b`, `b-credits-first`, `b-nostop`).
  */
 export function writeFakeRepl(
   env: Pick<IsolatedEnv, "binDir">,
@@ -390,14 +368,12 @@ while :; do sleep 1; done
   );
 }
 
-/** The argv the fake REPL recorded, or null when it has not run since the file was removed. */
 export function readArgv(file: string): string[] | null {
   return fs.existsSync(file)
     ? fs.readFileSync(file, "utf8").trim().split("\n")
     : null;
 }
 
-/** Poll `probe` every 100ms until it is true, throwing with `label` at the deadline. */
 export async function waitFor(
   probe: () => Promise<boolean>,
   timeoutMs: number,

@@ -30,15 +30,6 @@ export const TTYD_RUNTIME_REVISION_RETAINED_KEY = `${TTYD_RUNTIME_REVISION_KEY}_
 
 const TTYD_INSTANCE_KEY = "DISPATCH_TTYD_INSTANCE";
 
-/**
- * Short stable id of THIS Dispatch instance, derived from its resolved data directory.
- *
- * @remarks Two instances on one machine (a dev checkout, a sandbox `HOME`, a `DISPATCH_DIR`
- * override) each own a distinct data directory, so hashing it is what keeps their ttyd processes
- * apart in a machine-wide `ps` scan. It hashes `DISPATCH_DATA_DIR`, the one resolver every layer
- * shares, never a re-derived `~/.dispatch`: a literal home path ignores `DISPATCH_DIR`, so two
- * instances under one HOME shared a key and swept each other's terminals on every boot.
- */
 const TTYD_INSTANCE_ID = createHash("sha256")
   .update(DISPATCH_DATA_DIR)
   .digest("hex")
@@ -51,10 +42,6 @@ const TTYD_INSTANCE_ID = createHash("sha256")
  */
 export const TTYD_INSTANCE_RETAINED_KEY = `${TTYD_INSTANCE_KEY}_${TTYD_INSTANCE_ID}`;
 
-/**
- * Captures whichever instance id a ttyd proctitle carries, ours or another instance's. Stops at
- * `=` as well as whitespace so an unrewritten `KEY_<id>=1` still yields the bare id.
- */
 const INSTANCE_RETAINED_KEY_RE = new RegExp(
   `(?:^|\\s)${TTYD_INSTANCE_KEY}_([^\\s=]+)`,
 );
