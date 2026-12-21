@@ -1,4 +1,5 @@
 import { SessionChat } from "@/components/chat/SessionChat";
+import { ChatActivityGallery } from "@/components/chat/ChatActivityGallery";
 import type { ChatEvent } from "../shared/transcript-events.js";
 import { ChatComposer } from "@/components/chat/ChatComposer";
 import { useCssVars } from "@/components/ui/hooks/use-css-vars";
@@ -1482,6 +1483,8 @@ createRoot(rootEl).render(
       <UpdateFlow />
     ) : location.hash === "#chat-motion" ? (
       <ChatMotion />
+    ) : location.hash === "#chat-thinking" ? (
+      <ChatActivityGallery />
     ) : location.hash === "#composer-row" ? (
       <ComposerRow />
     ) : (

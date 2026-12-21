@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { afterEach, test } from "node:test";
-import { createElement, useState } from "react";
+import { afterEach, test, type TestContext } from "node:test";
+import { act, createElement, useState } from "react";
+import { createRoot } from "react-dom/client";
 import { renderToString } from "react-dom/server";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { mergeTranscriptDelta } from "../../shared/chat-merge.js";
 import { emptySessionUsage } from "../../shared/session-usage.js";
-import { stoppedLabel } from "../../shared/chat-activity.js";
+import { activityView, stoppedLabel } from "../../shared/chat-activity.js";
 import { TERMINAL_QUESTION_REASON } from "../../shared/composer-state.js";
 import type { SessionModelState } from "../../shared/session-model.js";
 import { streamActionFailureCopy } from "../../shared/stream-chat.js";
@@ -15,7 +16,7 @@ import type { TranscriptPage } from "../../shared/transcript-events.js";
 import { accountsKeys } from "./accounts-queries.js";
 import { modelKeys, streamKeys } from "./stream-queries.js";
 import type { ChatOwner } from "./transcript-api.js";
-import { transcriptKeys } from "./transcript-queries.js";
+import { transcriptActivityKey, transcriptKeys } from "./transcript-queries.js";
 import { useSessionChat } from "./use-session-chat.js";
 
 type Input = Parameters<typeof useSessionChat>[0];
@@ -78,15 +79,8 @@ const streamCard = {
   sessionRuntime: "stream",
 } as const;
 
-function read(
-  over: Partial<Input> = {},
-  client = new QueryClient({
-    defaultOptions: { queries: { gcTime: Infinity, staleTime: Infinity } },
-  }),
-  page: TranscriptPage | null = PAGE,
-  status: StreamStatus = ASKING,
-): Output {
-  const input: Input = {
+function chatInput(over: Partial<Input>): Input {
+  return {
     meters: { costUsd: null, panePercent: null, budget: null },
     owner: "card-1",
     sessionId: SESSION,
@@ -101,6 +95,17 @@ function read(
     },
     ...over,
   };
+}
+
+function read(
+  over: Partial<Input> = {},
+  client = new QueryClient({
+    defaultOptions: { queries: { gcTime: Infinity, staleTime: Infinity } },
+  }),
+  page: TranscriptPage | null = PAGE,
+  status: StreamStatus = ASKING,
+): Output {
+  const input = chatInput(over);
   client.setQueryData(streamKeys.status(input.owner, SESSION), status);
   client.setQueryData(modelKeys.session(input.owner, SESSION), MODEL);
   const queryKey = transcriptKeys.pages(input.owner, SESSION);
@@ -333,15 +338,18 @@ const QUESTION_PAGE: TranscriptPage = {
   ],
 };
 
-function readTerminal(
+function readTurns(
   polls: (StreamStatus | "failed" | undefined)[],
   over: Partial<Input> = {},
   page = QUESTION_PAGE,
+  before?: (step: number, client: QueryClient) => void,
+  after?: (step: number, chat: Output["chat"]) => void,
 ): Output[] {
   const client = new QueryClient({
     defaultOptions: { queries: { gcTime: Infinity, staleTime: Infinity } },
   });
-  client.setQueryData(transcriptKeys.pages("card-1", SESSION), {
+  const owner = over.owner ?? "card-1";
+  client.setQueryData(transcriptKeys.pages(owner, SESSION), {
     pages: [page],
     pageParams: [undefined],
   });
@@ -373,14 +381,16 @@ function readTerminal(
     if (poll === "failed") {
       client
         .getQueryCache()
-        .find({ queryKey: streamKeys.status("card-1", SESSION) })
+        .find({ queryKey: streamKeys.status(owner, SESSION) })
         ?.setState({ status: "error", errorUpdatedAt: 1_000 + step });
     } else if (poll !== undefined) {
-      client.setQueryData(streamKeys.status("card-1", SESSION), poll, {
+      client.setQueryData(streamKeys.status(owner, SESSION), poll, {
         updatedAt: 1_000 + step,
       });
     }
+    before?.(step, client);
     seen[step] = useSessionChat(input);
+    after?.(step, seen[step].chat);
     if (step < polls.length - 1) setStep(step + 1);
     return null;
   };
@@ -430,13 +440,13 @@ test("a tmux question hides the activity label even during the first poll", () =
       state: "needs_input",
     }),
   };
-  for (const { chat, questionOpen } of readTerminal([undefined, HELD], input)) {
+  for (const { chat, questionOpen } of readTurns([undefined, HELD], input)) {
     assert.equal(questionOpen, true);
     assert.equal(chat.status?.label, "Needs input");
     assert.equal(activityLabel(chat), null);
   }
   assert.equal(
-    activityLabel(readTerminal([NOT_HELD], input, PAGE)[0].chat),
+    activityLabel(readTurns([NOT_HELD], input, PAGE)[0].chat),
     "Needs input",
   );
 });
@@ -450,7 +460,7 @@ test("an open stream question keeps error labels visible", () => {
 });
 
 test("a held question of a terminal card reaches the chat and can be answered there", () => {
-  const { chat, questionOpen } = readTerminal([HELD])[0];
+  const { chat, questionOpen } = readTurns([HELD])[0];
   assert.deepEqual(chat.stream?.requests, HELD.requests);
   assert.equal(chat.stream?.answerInTerminal?.readOnly, false);
   assert.equal(chat.stream?.stop, null);
@@ -460,7 +470,7 @@ test("a held question of a terminal card reaches the chat and can be answered th
 });
 
 test("a terminal question waits for the first status, then shows read only", () => {
-  const seen = readTerminal([undefined, NOT_HELD]);
+  const seen = readTurns([undefined, NOT_HELD]);
   assert.equal(seen[0].chat.stream, null);
   assert.equal(seen[0].chat.composer.enabled, false);
   assert.equal(seen[0].questionOpen, true);
@@ -476,7 +486,7 @@ test("a terminal question waits for the first status, then shows read only", () 
 });
 
 test("a failed status poll still shows the question with its terminal action", () => {
-  const { stream } = readTerminal([undefined, "failed"])[1].chat;
+  const { stream } = readTurns([undefined, "failed"])[1].chat;
   assert.equal(stream?.answerInTerminal?.readOnly, true);
 });
 
@@ -487,7 +497,7 @@ test("an answer to a held terminal question posts to the same request path as a 
     return Promise.resolve(new Response(null, { status: 204 }));
   };
   await new Promise<void>((resolve) => {
-    readTerminal([HELD], { onAnswered: resolve })[0].chat.stream?.onAnswer(
+    readTurns([HELD], { onAnswered: resolve })[0].chat.stream?.onAnswer(
       "hook:t1",
       { choice: "answer", answers: { "Pick a color": "Red" } },
     );
@@ -496,17 +506,13 @@ test("an answer to a held terminal question posts to the same request path as a 
 });
 
 test("a status from before the question does not show the read only panel", () => {
-  const seen = readTerminal([NOT_HELD, HELD]);
+  const seen = readTurns([NOT_HELD, HELD]);
   assert.equal(seen[0].chat.stream, null);
   assert.equal(seen[1].chat.stream?.answerInTerminal?.readOnly, false);
 });
 
 test("a terminal card at needs input with no question keeps its chat", () => {
-  const { chat, questionOpen } = readTerminal(
-    [NOT_HELD, NOT_HELD],
-    {},
-    PAGE,
-  )[1];
+  const { chat, questionOpen } = readTurns([NOT_HELD, NOT_HELD], {}, PAGE)[1];
   assert.equal(chat.stream, null);
   assert.deepEqual(chat.composer, { enabled: true });
   assert.equal(questionOpen, false);
@@ -515,7 +521,7 @@ test("a terminal card at needs input with no question keeps its chat", () => {
 test("Answer in terminal of a read only question opens the terminal with no request", () => {
   let opened = 0;
   globalThis.fetch = () => assert.fail("no request expected");
-  const { chat } = readTerminal([undefined, NOT_HELD], {
+  const { chat } = readTurns([undefined, NOT_HELD], {
     onOpenTerminal: () => opened++,
   })[1];
   chat.stream?.answerInTerminal?.onOpen("hook:t1");
@@ -536,7 +542,7 @@ test("Answer in terminal of a held question releases it, then opens the terminal
       );
     };
     let opened = 0;
-    const { chat } = readTerminal([HELD], {
+    const { chat } = readTurns([HELD], {
       onOpenTerminal: () => {
         assert.equal(urls.length, 1);
         opened++;
@@ -584,7 +590,7 @@ test("Open in terminal for a terminal permission never releases a request", asyn
     return Promise.resolve(new Response(null, { status: 204 }));
   };
   const request = { ...PERMISSION.requests[0], options: [] };
-  const { chat } = readTerminal(
+  const { chat } = readTurns(
     [{ ...PERMISSION, requests: [request] }],
     { onOpenTerminal: () => opened++ },
     PAGE,
@@ -609,7 +615,7 @@ test("a held permission releases before opening the terminal", async () => {
     actions.push(url);
     return Promise.resolve(new Response(null, { status: 204 }));
   };
-  const { chat } = readTerminal(
+  const { chat } = readTurns(
     [PERMISSION],
     { onOpenTerminal: () => actions.push("open") },
     PAGE,
@@ -623,7 +629,7 @@ test("a held permission releases before opening the terminal", async () => {
 });
 
 test("the composer waits for terminal status even without a transcript question", () => {
-  const [loading, held] = readTerminal([undefined, PERMISSION], {}, PAGE);
+  const [loading, held] = readTurns([undefined, PERMISSION], {}, PAGE);
   assert.equal(loading.chat.composer.enabled, false);
   assert.equal(held.chat.stream?.answerInTerminal?.readOnly, false);
 });
@@ -636,7 +642,7 @@ test("a held permission blocks typed sends in card, plain and review chat", asyn
   };
   const owners: ChatOwner[] = [{ chatId: "c1" }, { reviewId: "r1" }];
   const chats = [
-    readTerminal([PERMISSION], {}, PAGE)[0],
+    readTurns([PERMISSION], {}, PAGE)[0],
     ...owners.map((owner) =>
       read({ owner }, undefined, PAGE, { ...PERMISSION, terminal: false }),
     ),
@@ -733,7 +739,7 @@ test("terminal context uses the pane percentage and restart restores the saved w
     effort: "high",
   };
   const view = (contextMax: number | null) =>
-    readTerminal(
+    readTurns(
       [undefined],
       { meters },
       { ...PAGE, usage: { ...usage, contextMax } },
@@ -945,3 +951,318 @@ test("an install hold keeps the draft and shows the server message", async () =>
   assert.equal(sent, false);
   assert.equal(fallback, false);
 });
+
+for (const runtime of ["stream", "tmux"] as const) {
+  test(`${runtime} shows work from send through thought, tool and text until idle`, async () => {
+    reply(200, { result: "confirmed" });
+    const owner = runtime === "stream" ? { chatId: "c1" } : "card-1";
+    const word = runtime === "stream" ? "Working" : "Pondering";
+    const idle: StreamStatus = { ...NO_REQUEST, turn: "idle" };
+    let running = false;
+    let sent: Promise<boolean> | undefined;
+    const rows = readTurns(
+      [idle, idle, idle, NO_REQUEST, NO_REQUEST, NO_REQUEST, idle],
+      {
+        owner,
+        cardOf: () =>
+          runtime === "stream"
+            ? streamCard
+            : {
+                id: "card-1",
+                activeSessionId: SESSION,
+                tmuxSession: "dsp-1",
+                state: running ? "working" : "idle",
+              },
+      },
+      PAGE,
+      (step, client) => {
+        running = step >= 3 && step < 6;
+
+        const items =
+          step === 2
+            ? [{ kind: "status", label: word, thinking: true }]
+            : step === 4
+              ? [{ kind: "tool", label: "Read" }]
+              : [];
+        client.setQueryData(
+          transcriptActivityKey(owner, SESSION),
+          items.length ? { items, at: new Date(0).toISOString() } : null,
+        );
+        if (step === 5)
+          client.setQueryData(transcriptKeys.pages(owner, SESSION), {
+            pages: [
+              {
+                ...PAGE,
+                events: [{ id: "a", seq: 1, type: "assistant", text: "Done" }],
+              },
+            ],
+            pageParams: [undefined],
+          });
+      },
+      (step, chat) => {
+        if (step === 0) sent = chat.onSend("Check", []);
+      },
+    );
+    assert.equal(await sent, true);
+    assert.deepEqual(
+      rows.map(({ chat }) => {
+        if (!chat.working || activityLabel(chat) !== null) return null;
+        const view = activityView(chat.activity, chat.events, 0);
+        return [
+          view.word,
+          view.thinking,
+          view.tool?.label,
+          chat.events.at(-1)?.type,
+        ];
+      }),
+      [
+        null,
+        ["Working", false, undefined, undefined],
+        [word, true, undefined, undefined],
+        ["Working", false, undefined, undefined],
+        ["Working", false, "Read", undefined],
+        ["Working", false, undefined, "assistant"],
+        null,
+      ],
+    );
+  });
+}
+
+test("a new stream chat shows its active turn before the first status poll", () => {
+  const input: Partial<Input> = {
+    cardOf: () => ({ ...streamCard, state: "working" }),
+  };
+  const rows = readTurns([undefined, NOT_HELD], input, PAGE);
+  assert.deepEqual(
+    rows.map(({ chat }) => chat.working),
+    [true, false],
+  );
+});
+
+for (const kind of ["question", "permission", "plan"] as const) {
+  test(`a ${kind} request hides the line until the turn resumes`, async () => {
+    const asking = { ...ASKING, requests: [{ ...ASKING.requests[0], kind }] };
+    reply(200, { result: "confirmed" });
+    const idle: StreamStatus = { ...NO_REQUEST, turn: "idle" };
+    let sent: Promise<boolean> | undefined;
+    const rows = readTurns(
+      [idle, idle, asking, NO_REQUEST, idle],
+      { cardOf: () => streamCard },
+      PAGE,
+      undefined,
+      (step, chat) => {
+        if (step === 0) sent = chat.onSend("Check", []);
+      },
+    );
+    assert.equal(await sent, true);
+    assert.deepEqual(
+      rows.map(({ chat }) => chat.working),
+      [false, true, false, true, false],
+    );
+  });
+}
+
+for (const state of ["api_error", "stopped", "lost"] as const) {
+  test(`a terminal send clears its line at ${state}`, async () => {
+    reply(409, { error: "session-state-refused" });
+    let changed = false;
+    let sent: Promise<boolean> | undefined;
+    const rows = readTurns(
+      [NOT_HELD, NOT_HELD, NOT_HELD, NOT_HELD],
+      {
+        cardOf: () => ({
+          id: "card-1",
+          activeSessionId: SESSION,
+          tmuxSession: "dsp-1",
+          state: changed ? state : "needs_input",
+        }),
+      },
+      PAGE,
+      (step) => {
+        changed = step === 2;
+      },
+      (step, chat) => {
+        if (step === 0) sent = chat.onSend("Check", []);
+      },
+    );
+    assert.equal(await sent, false);
+    assert.equal(activityLabel(rows[1].chat), null);
+    assert.deepEqual(
+      rows.map(({ chat }) => chat.working),
+      [false, true, false, false],
+    );
+  });
+}
+
+test("a send cannot start a line in a different session", async () => {
+  reply(200, { result: "confirmed" });
+  const idle: StreamStatus = { ...NO_REQUEST, turn: "idle" };
+  let sent: Promise<boolean> | undefined;
+  let activeSessionId = SESSION;
+  const rows = readTurns(
+    [idle, idle, idle, idle],
+    { cardOf: () => ({ ...streamCard, activeSessionId }) },
+    PAGE,
+    (step) => {
+      activeSessionId = step === 2 ? "other" : SESSION;
+    },
+    (step, chat) => {
+      if (step === 0) sent = chat.onSend("Check", []);
+    },
+  );
+  assert.equal(await sent, true);
+  assert.deepEqual(
+    rows.map(({ chat }) => chat.working),
+    [false, true, false, false],
+  );
+});
+
+const idleCard = {
+  id: "card-1",
+  activeSessionId: SESSION,
+  tmuxSession: "dsp-1",
+  state: "idle",
+} as const;
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+
+function mountChat(t: TestContext, cardOf: Input["cardOf"]) {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const document = Object.assign(new EventTarget(), {
+    visibilityState: "hidden",
+  });
+  const window = { document, HTMLIFrameElement: class {} };
+  Object.assign(globalThis, {
+    document,
+    window,
+    IS_REACT_ACT_ENVIRONMENT: true,
+  });
+  const container = Object.assign(new EventTarget(), {
+    nodeType: 1,
+    tagName: "DIV",
+    ownerDocument: document,
+  });
+  const root = createRoot(container as unknown as Element);
+  const client = new QueryClient({
+    defaultOptions: {
+      queries: { gcTime: Infinity, retry: false, refetchOnMount: false },
+    },
+  });
+  const input = chatInput({ cardOf });
+  client.setQueryData(streamKeys.status(input.owner, SESSION), {
+    ...NO_REQUEST,
+    turn: "idle",
+  });
+  client.setQueryData(transcriptKeys.pages(input.owner, SESSION), {
+    pages: [PAGE],
+    pageParams: [undefined],
+  });
+  let chat: Output["chat"];
+  function Probe() {
+    chat = useSessionChat(input).chat;
+    return null;
+  }
+  const render = () =>
+    act(() => {
+      root.render(
+        createElement(QueryClientProvider, { client }, createElement(Probe)),
+      );
+    });
+  t.after(() => {
+    act(() => root.unmount());
+    client.clear();
+  });
+  t.after(() => {
+    for (const key of ["document", "window", "IS_REACT_ACT_ENVIRONMENT"])
+      Reflect.deleteProperty(globalThis, key);
+  });
+  const response = deferred<Response>();
+  const refresh = deferred<void>();
+  client.invalidateQueries = (filters) =>
+    filters?.queryKey?.at(-1) === "stream"
+      ? refresh.promise
+      : Promise.resolve();
+  globalThis.fetch = (url) =>
+    (url instanceof Request ? url.url : url.toString()).endsWith("/input")
+      ? response.promise
+      : Promise.resolve(Response.json({}));
+  render();
+  let sent: Promise<boolean>;
+  act(() => {
+    sent = chat.onSend("Check", []);
+  });
+  return {
+    chat: () => chat,
+    render,
+    reply: (status = 200, result = "confirmed") =>
+      act(async () => {
+        response.resolve(Response.json({ result }, { status }));
+        assert.equal(await sent, status === 200);
+      }),
+    refresh: () =>
+      act(async () => {
+        refresh.resolve();
+        await refresh.promise;
+      }),
+  };
+}
+
+test("a parked send shows work while the terminal resumes", async (t) => {
+  const parked = {
+    id: "card-1",
+    activeSessionId: SESSION,
+    state: "released",
+    claudeSessionId: "saved",
+  } as const;
+  let resumed = false;
+  const view = mountChat(t, () => (resumed ? idleCard : parked));
+  assert.equal(view.chat().composer.enabled, true);
+  assert.equal(view.chat().working, true);
+  act(() => t.mock.timers.tick(5000));
+  assert.equal(view.chat().working, true);
+  resumed = true;
+  view.render();
+  assert.equal(view.chat().working, true);
+  await view.reply();
+  assert.equal(view.chat().working, true);
+});
+
+test("a stream send stays visible when the board changes before the status refresh", async (t) => {
+  let state: "idle" | "working" = "idle";
+  const view = mountChat(t, () => ({ ...streamCard, state }));
+  assert.equal(view.chat().working, true);
+  state = "working";
+  view.render();
+  assert.equal(view.chat().working, true);
+  await view.reply();
+  assert.equal(view.chat().working, true);
+  await view.refresh();
+  assert.equal(view.chat().working, false);
+});
+
+test("the terminal grace period starts after the send reply", async (t) => {
+  const view = mountChat(t, () => idleCard);
+  await view.reply();
+  act(() => t.mock.timers.tick(2999));
+  assert.equal(view.chat().working, true);
+  act(() => t.mock.timers.tick(1));
+  assert.equal(view.chat().working, false);
+});
+
+for (const [status, result] of [
+  [409, "refused"],
+  [200, "queued"],
+] as const) {
+  test(`a ${result} send reply clears the line before refresh`, async (t) => {
+    const view = mountChat(t, () => streamCard);
+    assert.equal(view.chat().working, true);
+    await view.reply(status, result);
+    assert.equal(view.chat().working, false);
+  });
+}
