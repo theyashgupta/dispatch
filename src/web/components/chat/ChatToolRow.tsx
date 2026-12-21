@@ -20,6 +20,7 @@ import type {
 import { cn } from "@/lib/utils";
 import { FileTypeIcon } from "@/components/icons/FileTypeIcon";
 import { Markdown } from "@/components/markdown/Markdown";
+import { CopyButton } from "@/components/CopyButton";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Spinner } from "@/components/ui/spinner";
 import { toolRowLabel } from "../../../shared/chat-groups.js";
@@ -114,9 +115,10 @@ export function ChatToolDetail({
       return (
         <>
           <Section label={detail.description ?? "Command"}>
-            <pre
-              className={cn(MONO, "m-0 text-foreground")}
-            >{`$ ${detail.command}`}</pre>
+            <div className="group/copy relative min-h-9 rounded-md border border-border bg-(--surface-inset) pr-10">
+              <pre className="relative m-0 max-h-80 overflow-x-auto px-3 py-2 font-mono text-sm whitespace-pre text-foreground">{`$ ${detail.command}`}</pre>
+              <CopyButton source={detail} />
+            </div>
           </Section>
           <Output result={result} />
         </>

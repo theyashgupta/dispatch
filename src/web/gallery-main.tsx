@@ -1,3 +1,5 @@
+import { ChatToolDetail } from "@/components/chat/ChatToolRow";
+import { Markdown } from "@/components/markdown/Markdown";
 import { SessionChat } from "@/components/chat/SessionChat";
 import type { ActivityItem } from "../shared/session-activity.js";
 import type { ChatEvent } from "../shared/transcript-events.js";
@@ -1543,10 +1545,39 @@ function ChatActivityGallery() {
   );
 }
 
+function ChatCopy() {
+  const source = [
+    "Run `pwd` in the terminal.",
+    "```sh",
+    "pwd",
+    "```",
+    "",
+    "````markdown",
+    "```js",
+    "\tconsole.log('hello')",
+    "```",
+    "````",
+    "",
+    "```sh",
+    "echo " + "a long line of text ".repeat(16),
+    "```",
+  ].join("\n");
+  return (
+    <main className="min-h-dvh bg-background p-4 text-foreground">
+      <div className="mx-auto flex max-w-2xl flex-col gap-4">
+        <Markdown source={source} />
+        <ChatToolDetail detail={{ kind: "bash", command: "git status" }} />
+      </div>
+    </main>
+  );
+}
+
 createRoot(rootEl).render(
   <StrictMode>
     {location.hash === "#update-flow" ? (
       <UpdateFlow />
+    ) : location.hash === "#chat-copy" ? (
+      <ChatCopy />
     ) : location.hash === "#chat-motion" ? (
       <ChatMotion />
     ) : location.hash === "#chat-thinking" ? (

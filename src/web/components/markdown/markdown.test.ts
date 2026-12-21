@@ -51,3 +51,18 @@ test("text in a code span never becomes a link or markup", () => {
     assert.doesNotMatch(out, /<(strong|b|img)[ >]/, name);
   }
 });
+
+test("each code block has a named button and a polite status outside the pre", () => {
+  const out = html("```js\nx\n```\n\n````\n```\n````");
+  assert.equal(
+    out.match(/<button [^>]*type="button"[^>]*aria-label="Copy code"/g)?.length,
+    2,
+  );
+  assert.equal(out.match(/role="status"/g)?.length, 2);
+  for (const [block] of out.matchAll(/<pre[^>]*>.*?<\/pre>/gs))
+    assert.doesNotMatch(block, /<button/);
+});
+
+test("inline code has no copy button", () => {
+  assert.doesNotMatch(html("Run `pwd` here."), /<button/);
+});

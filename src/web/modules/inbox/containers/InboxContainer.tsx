@@ -33,6 +33,7 @@ import {
 } from "@/components/ui/hooks/use-last-opened";
 import { useShortcuts } from "@/components/ui/hooks/use-shortcuts";
 import { useAppStore } from "@/components/ui/hooks/use-app-store";
+import { writeClipboard } from "@/components/ui/hooks/clipboard";
 import { actionServices } from "@/queries/action-services";
 import { useBoardSnapshot } from "@/queries/board-snapshot-queries";
 import {
@@ -80,6 +81,7 @@ export function InboxContainer({ scopeId }: Pick<InboxPageProps, "scopeId">) {
   const services = useMemo(
     () =>
       actionServices({
+        writeClipboard,
         board: boardKey,
         showUndo: appStore.showUndo,
         notice: appStore.notice,

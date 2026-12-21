@@ -10,6 +10,7 @@ import { ErrorAlert } from "@/components/ErrorAlert";
 import { PageColumn } from "@/components/PageColumn";
 import { useAppStore } from "@/components/ui/hooks/use-app-store";
 import { useItems } from "@/components/ui/hooks/use-items";
+import { writeClipboard } from "@/components/ui/hooks/clipboard";
 import { actionServices } from "@/queries/action-services";
 import { useBoardSnapshot } from "@/queries/board-snapshot-queries";
 import { AgendaRowContainer } from "./AgendaRowContainer";
@@ -44,6 +45,7 @@ export function CalendarContainer() {
   const services = useMemo(
     () =>
       actionServices({
+        writeClipboard,
         board: boardKey,
         showUndo: appStore.showUndo,
         notice: appStore.notice,

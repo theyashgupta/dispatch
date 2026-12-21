@@ -21,13 +21,6 @@ export function actionApi(board: BoardKey): ActionApi {
   };
 }
 
-/** Copy text to the clipboard, refusing where the page has no clipboard (plain http). */
-export function copyText(text: string): Promise<void> {
-  return navigator.clipboard
-    ? navigator.clipboard.writeText(text)
-    : Promise.reject(new Error("Clipboard unavailable over http"));
-}
-
 /**
  * Build the services an item action runs with.
  *
@@ -35,6 +28,7 @@ export function copyText(text: string): Promise<void> {
  */
 export function actionServices(deps: {
   board: BoardKey;
+  writeClipboard: ActionServices["copyText"];
   showUndo: (label: string, undo: () => Promise<void>) => void;
   notice: (text: string) => void;
   openStart: (request: StartRequest) => void;
@@ -48,7 +42,7 @@ export function actionServices(deps: {
     openUrl: (url) => {
       if (isWebUrl(url)) window.open(url, "_blank", "noopener,noreferrer");
     },
-    copyText,
+    copyText: deps.writeClipboard,
     startAgent: (target, extraDirection) =>
       startAgentFor(
         { ...api, openStart: deps.openStart, notice: deps.notice },

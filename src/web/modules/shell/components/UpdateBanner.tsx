@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import { Copy, X } from "lucide-react";
 import type {
   UpdateMode,
@@ -7,6 +7,7 @@ import type {
 } from "../../../../shared/types.js";
 import { Alert, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { useCopy } from "@/components/ui/hooks/use-copy";
 import { Spinner } from "@/components/ui/spinner";
 
 const NPX_COMMAND = "npx @theyashgupta/dispatch@latest";
@@ -44,14 +45,8 @@ export function UpdateBanner({
   result,
   failed,
 }: UpdateBannerProps) {
-  const [copied, setCopied] = useState(false);
+  const { status: copyStatus, copy } = useCopy();
   const runButtonRef = useRef<HTMLButtonElement>(null);
-
-  useEffect(() => {
-    if (!copied) return;
-    const id = setTimeout(() => setCopied(false), 1500);
-    return () => clearTimeout(id);
-  }, [copied]);
 
   const settled = !pending && result !== undefined;
   const version = settled && result.ok ? result.version : null;
@@ -62,10 +57,6 @@ export function UpdateBanner({
     const id = requestAnimationFrame(() => runButtonRef.current?.focus());
     return () => cancelAnimationFrame(id);
   }, [errored]);
-
-  function handleCopy(command: string) {
-    void navigator.clipboard.writeText(command).then(() => setCopied(true));
-  }
 
   if (mode === "off") return null;
   if (version) {
@@ -135,8 +126,10 @@ export function UpdateBanner({
               variant="ghost"
               size="icon-sm"
               className="text-muted-foreground"
-              aria-label={copied ? "Copied" : "Copy update command"}
-              onClick={() => handleCopy(NPX_COMMAND)}
+              aria-label={
+                copyStatus === "Copied" ? "Copied" : "Copy update command"
+              }
+              onClick={() => void copy(NPX_COMMAND)}
             >
               <Copy />
             </Button>

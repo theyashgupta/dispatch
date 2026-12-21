@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { CopyButton } from "@/components/CopyButton";
 import { Checkbox } from "@/components/ui/checkbox";
 import { ImageWithFallback } from "@/components/icons/ImageWithFallback";
 import { cn } from "@/lib/utils";
@@ -129,15 +130,18 @@ const components: Components = {
       className="mr-1.5 align-middle"
     />
   ),
-  pre: ({ children }) => (
-    <pre
+  pre: ({ node, children }) => (
+    <div
       className={cn(
         BLOCK,
-        "overflow-x-auto rounded-md border border-border bg-card px-3 py-2 font-mono",
+        "group/copy relative min-h-9 rounded-md border border-border bg-card pr-10",
       )}
     >
-      {children}
-    </pre>
+      <pre className="relative m-0 overflow-x-auto px-3 py-2 font-mono">
+        {children}
+      </pre>
+      {node && <CopyButton source={node} />}
+    </div>
   ),
   code: ({ children }) => (
     <code
