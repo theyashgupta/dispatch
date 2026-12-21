@@ -6,6 +6,7 @@ import { isolateEnv, waitFor } from "../../test-support/fixtures.js";
 import { WARMING_ROW } from "../../test-support/fake-tmux.js";
 import { writeFakeClaudeTui } from "../../test-support/fake-claude-tui.js";
 import { holdTestQuestion } from "../../test-support/held-question.js";
+import type { SendReason } from "./supervisor-send.js";
 import type {
   Card,
   OrchestrationEvent,
@@ -277,90 +278,6 @@ for (const [name, text, expected] of [
   );
 }
 
-for (const [name, scenario, reason] of [
-  ["draft", { prompt: "❯ unfinished" }, "draft"],
-  [
-    "permission",
-    {
-      prompt: "",
-      dialog: {
-        title: "Do you want to proceed?",
-        rows: ["1. Yes", "2. No"],
-        cursor: 0,
-      },
-    },
-    "permission dialog",
-  ],
-] as const) {
-  void test(
-    `a paste sends no keys for ${reason}`,
-    { skip: !hasTmux },
-    async () => {
-      const pane = await startPane("send-" + name, scenario);
-      const result = await sendLine(
-        pane.card,
-        pane.session,
-        "first\nsecond",
-        "user_input",
-        FAST,
-      );
-      assert.deepEqual(result, { result: "unconfirmed", reason });
-      assert.deepEqual(readJsonl(pane.keyLog), []);
-      await assertNoBuffers();
-    },
-  );
-}
-
-void test(
-  "no key is sent while a startup prompt is queued",
-  { skip: !hasTmux },
-  async () => {
-    const before = events.length;
-    const pane = await startPane("send-warm", {
-      prompt: "❯ queued",
-      statusRows: [WARMING_ROW],
-    });
-    const result = await sendConfirmed(
-      pane.card,
-      pane.session,
-      "first\nsecond",
-      "continue",
-      FAST,
-    );
-    assert.equal(result, "unconfirmed");
-    await assertNoBuffers();
-    assert.deepEqual(readJsonl(pane.keyLog), []);
-    assert.deepEqual(userTexts(pane), []);
-    assert.equal(events.length, before + 1);
-    assert.equal(events.at(-1)?.data.reason, "not ready");
-  },
-);
-
-void test(
-  "the keys reach only the exact session name, never a session whose name extends it",
-  { skip: !hasTmux },
-  async () => {
-    const longer = await startPane("send-prefix", {});
-    const missing = {
-      ...longer.session,
-      id: "send-pre-session",
-      tmuxSession: "send-pre",
-    } as Session;
-    const result = await sendConfirmed(
-      longer.card,
-      missing,
-      "first\nsecond",
-      "continue",
-      FAST,
-    );
-    assert.equal(result, "unconfirmed");
-    await assertNoBuffers();
-    assert.equal(events.at(-1)?.data.reason, "no tmux session");
-    assert.deepEqual(readJsonl(longer.keyLog), []);
-    assert.deepEqual(userTexts(longer), []);
-  },
-);
-
 void test(
   "a matching prefix in a new transcript cannot confirm a paste",
   { skip: !hasTmux },
@@ -495,29 +412,152 @@ function ownPane(pane: Pane): void {
   );
 }
 
-void test(
-  "a session with a held question gets no key although its pane is ready",
-  { skip: !hasTmux },
-  async (t) => {
-    const pane = await startPane("send-question", {});
-    ownPane(pane);
-    const held = await holdTestQuestion(t, pane.card.id, pane.session.id);
-    const outcome = await sendLine(
-      pane.card,
-      pane.session,
-      "first\nsecond",
-      "continue",
-      FAST,
+const permissionDialog = {
+  title: "Do you want to proceed?",
+  rows: ["1. Yes", "2. No"],
+  cursor: 0,
+};
+
+async function assertPasteRefused(
+  pane: Pane,
+  text: string,
+  reason: SendReason,
+  session = pane.session,
+  kind = "user_input",
+) {
+  const result = await sendLine(pane.card, session, text, kind, FAST);
+  assert.deepEqual(result, { result: "unconfirmed", reason });
+  assert.deepEqual(readJsonl(pane.keyLog), []);
+  assert.deepEqual(userTexts(pane), []);
+  await assertNoBuffers();
+}
+
+for (const [size, text] of [
+  ["600-character", "a".repeat(600)],
+  ["multiline", "first\nsecond"],
+]) {
+  for (const [name, scenario, reason] of [
+    ["draft", { prompt: "❯ unfinished" }, "draft"],
+    [
+      "permission",
+      { prompt: "", dialog: permissionDialog },
+      "permission dialog",
+    ],
+  ] as const) {
+    void test(
+      `a ${size} paste sends no keys for ${reason}`,
+      { skip: !hasTmux },
+      async () => {
+        const pane = await startPane(`send-${name}-${size}`, scenario);
+        await assertPasteRefused(pane, text, reason);
+      },
     );
-    assert.deepEqual(outcome, {
-      result: "unconfirmed",
-      reason: "question open",
-    });
-    await assertNoBuffers();
-    assert.deepEqual(readJsonl(pane.keyLog), []);
-    await held.end();
-  },
-);
+  }
+
+  void test(
+    `a queued startup prompt blocks a ${size} paste`,
+    { skip: !hasTmux },
+    async () => {
+      const before = events.length;
+      const pane = await startPane(`send-warm-${size}`, {
+        prompt: "❯ queued",
+        statusRows: [WARMING_ROW],
+      });
+      await assertPasteRefused(
+        pane,
+        text,
+        "not ready",
+        pane.session,
+        "continue",
+      );
+      assert.equal(events.length, before + 1);
+      assert.equal(events.at(-1)?.data.reason, "not ready");
+    },
+  );
+
+  void test(
+    `a ${size} paste never reaches a session whose name extends the target`,
+    { skip: !hasTmux },
+    async () => {
+      const name = `send-${size}-pre`;
+      const longer = await startPane(name + "fix", {});
+      const missing = {
+        ...longer.session,
+        id: name + "-session",
+        tmuxSession: name,
+      };
+      await assertPasteRefused(longer, text, "no tmux session", missing);
+      assert.equal(events.at(-1)?.data.reason, "no tmux session");
+    },
+  );
+
+  void test(
+    `a held question blocks a ${size} paste on a ready pane`,
+    { skip: !hasTmux },
+    async (t) => {
+      const pane = await startPane(`send-question-${size}`, {});
+      ownPane(pane);
+      const held = await holdTestQuestion(t, pane.card.id, pane.session.id);
+      await assertPasteRefused(pane, text, "question open");
+      await held.end();
+    },
+  );
+
+  void test(
+    `a waiting terminal move blocks a stale session's ${size} paste`,
+    { skip: !hasTmux },
+    async () => {
+      const pane = await startPane(`send-move-${size}`, {});
+      ownPane(pane);
+      const stale = { ...pane.session };
+      pane.session.terminalMove = { accountId: "other", phase: "waiting" };
+      await assertPasteRefused(pane, text, "dialog opened", stale);
+    },
+  );
+
+  void test(
+    `a permission dialog after a ${size} paste blocks Enter`,
+    { skip: !hasTmux },
+    async () => {
+      const pane = await startPane(`send-late-${size}`, {});
+      ownPane(pane);
+      const sending = sendLine(pane.card, pane.session, text, "user_input", {
+        ...FAST,
+        settleMs: 1_500,
+      });
+      const capture = () => capturePane(`=${pane.session.tmuxSession}:`);
+      await waitFor(
+        async () =>
+          (await capture())
+            .replace(/\s/g, "")
+            .includes(text.replace(/\s/g, "")),
+        5_000,
+        "the full paste reaches the prompt",
+      );
+      const file = path.join(pane.root, "scenario.json");
+      const scenario = JSON.parse(fs.readFileSync(file, "utf8")) as Record<
+        string,
+        unknown
+      >;
+      fs.writeFileSync(
+        file,
+        JSON.stringify({
+          ...scenario,
+          menuBelowBox: true,
+          dialog: permissionDialog,
+        }),
+      );
+      assert.deepEqual(await sending, {
+        result: "unconfirmed",
+        reason: "dialog opened",
+      });
+      assert.ok((await capture()).includes(permissionDialog.title));
+      assert.equal(enters(pane), 0);
+      assert.deepEqual(userTexts(pane), []);
+      await assertNoBuffers();
+    },
+  );
+}
 
 void test(
   "a question held after the line was typed gets no Enter",
@@ -544,27 +584,6 @@ void test(
     assert.equal((await sending).reason, "dialog opened");
     assert.equal(enters(pane), 0);
     await held.end();
-  },
-);
-
-void test(
-  "a stale session cannot send through a waiting terminal move",
-  { skip: !hasTmux },
-  async () => {
-    const pane = await startPane("send-move", {});
-    ownPane(pane);
-    const stale = { ...pane.session };
-    pane.session.terminalMove = { accountId: "other", phase: "waiting" };
-    const result = await sendLine(
-      pane.card,
-      stale,
-      "first\nsecond",
-      "continue",
-      FAST,
-    );
-    assert.equal(result.reason, "dialog opened");
-    await assertNoBuffers();
-    assert.deepEqual(readJsonl(pane.keyLog), []);
   },
 );
 
