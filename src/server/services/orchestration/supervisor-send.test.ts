@@ -249,6 +249,7 @@ for (const [name, text, expected] of [
   ["600", "a".repeat(600)],
   ["5000", "0123456789".repeat(500)],
   ["lines", "first\n\nsecond\nthird"],
+  ["tree", "tree\n├── src │ a\n───\n─── end"],
   ["slash", "/example\nnext"],
   ["quotes", "'\" `echo hello` $(date) $HOME\nend"],
   ["escape", "one\r\n\u001b[201~two\rthree", "one\n[201~two\nthree"],

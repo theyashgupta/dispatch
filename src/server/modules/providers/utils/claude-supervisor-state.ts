@@ -197,10 +197,38 @@ function openDialog(region: readonly string[]): Dialog | null {
 export function promptIsInputRow(
   lines: readonly string[],
   inputAt: number,
+  pasteRows = 0,
 ): boolean {
-  const rules = lines.flatMap((l, i) => (RULE_LINE.test(l) ? [i] : []));
+  const rules = lines.flatMap((l, i) =>
+    (i <= inputAt || i > inputAt + pasteRows) && RULE_LINE.test(l) ? [i] : [],
+  );
   if (rules.length >= 2) return (rules.at(-2) ?? -1) + 1 === inputAt;
   return !lines.slice(inputAt + 1).some((l) => MODE_ROW.test(l));
+}
+
+function visiblePasteRows(
+  lines: readonly string[],
+  inputAt: number,
+  typed: string,
+  breaks: number,
+): number {
+  if (!breaks || inputAt + breaks >= lines.length) return 0;
+  const end = inputAt + breaks;
+  if (
+    RULE_LINE.test(lines[inputAt - 1]) &&
+    !lines.slice(end + 1).some((line) => RULE_LINE.test(line))
+  )
+    return 0;
+  const visible = lines
+    .slice(inputAt, end + 1)
+    .join("")
+    .replace(/^\s*❯/, "");
+  return visible.replace(/\s/g, "") === typed.replace(/\s/g, "") ? breaks : 0;
+}
+
+function matchesPasteMarker(box: string, breaks: number): boolean {
+  const marker = /^\[Pasted text #\d+(?: \+(\d+) lines?)?\]$/.exec(box);
+  return marker !== null && Number(marker[1] ?? 0) === breaks;
 }
 
 /**
@@ -220,16 +248,19 @@ export function paneReady(pane: string, typed = ""): boolean {
   ) {
     inputAt -= 2;
   }
-  if (inputAt < 0 || !promptIsInputRow(lines, inputAt)) return false;
+  if (inputAt < 0) return false;
+  const breaks = typed.split("\n").length - 1;
+  const pasteRows = visiblePasteRows(lines, inputAt, typed, breaks);
+  if (!promptIsInputRow(lines, inputAt, pasteRows)) return false;
   const below = lines.slice(inputAt + 1);
   const box = /^\s*❯\s*$/.test(lines[inputAt])
     ? ""
-    : boxTextAt(lines, inputAt, typed);
+    : boxTextAt(lines, inputAt, typed, pasteRows);
   return (
     (!box ||
       (typed !== "" &&
         (box.replace(/\s/g, "") === typed.replace(/\s/g, "") ||
-          /^(?:\[Pasted text #\d+(?: \+\d+ lines?)?\]\s*)+$/.test(box)))) &&
+          matchesPasteMarker(box, breaks)))) &&
     openDialog(below) === null &&
     !below.some(
       (l) =>
@@ -263,11 +294,14 @@ function boxTextAt(
   lines: readonly string[],
   inputAt: number,
   typed = "",
+  pasteRows = 0,
 ): string {
   if (inputAt < 0) return "";
-  let blanks = typed.match(/\n[ \t]*(?=\n)/g)?.length ?? 0;
+  let blanks = pasteRows ? 0 : (typed.match(/\n[ \t]*(?=\n)/g)?.length ?? 0);
   const parts = [lines[inputAt].slice(lines[inputAt].indexOf("❯") + 1)];
-  for (const line of lines.slice(inputAt + 1)) {
+  if (pasteRows)
+    parts.push(...lines.slice(inputAt + 1, inputAt + 1 + pasteRows));
+  for (const line of lines.slice(inputAt + 1 + pasteRows)) {
     if (line.trim() === "") {
       if (blanks === 0) break;
       blanks -= 1;
