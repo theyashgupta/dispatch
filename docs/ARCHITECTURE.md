@@ -1016,9 +1016,10 @@ the card's iCal choice is truthful while a macOS calendar is connected), the `pe
 `missingCalendars` and the last read (500 `status-failed` on a fault; in `ical` mode no EventKit
 read, see Status route);
 `POST /api/calendar/calendars` (no body) answers 200 `{ calendars }` (title, account and
-`ignoredByDefault`) or 409 `{ error }` with the reader's code. It is a POST because the list runs
-EventKit and a cross-site GET carries no Origin for the loopback gate to refuse. It never requests
-access; without full access it answers 409 with the permission's code. `POST /api/calendar/access/check`
+`ignoredByDefault`) or 409 `{ error }` with the reader's code. The route uses POST because it runs
+EventKit. A browser can send a cross-site GET without `Origin`. If the browser also omits
+`Sec-Fetch-Site`, the local gate cannot identify the site. The route never requests access.
+Without full access, it returns 409 with the permission code. `POST /api/calendar/access/check`
 (no body) requests access and answers 200 with the status (500 `check-failed` on a fault); `PUT
 /api/calendar/settings` validates `{ mode?, calendars?, enabled? }` (400 on a wrong shape), requests
 access first only on the off to on change in `macos` mode when the permission is `not-asked` (a
@@ -4966,6 +4967,12 @@ is a behavior change, not a refactor.
     `store → adapters` or `adapters → services` back-edge.
 
 ## Security Threat Model
+
+The HTTP gate in `remoteAuthMiddleware` checks `Sec-Fetch-Site` on local requests for all methods.
+It accepts a request if the header is absent or has the value `same-origin` or `none`.
+For any other value, the gate accepts only a GET for a top-level page outside `/api`.
+The request must have `Sec-Fetch-Mode: navigate` and `Sec-Fetch-Dest: document`.
+The gate ignores letter case in `/api` and returns 403 for each request that fails this check.
 
 One STRIDE row per threat ID, each stating the concrete control, not just the threat. This table
 is the **authoritative home** for every `T-*` invariant — the enforcing sites keep an `@see` back
