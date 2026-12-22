@@ -1,3 +1,4 @@
+import { sessionProvider } from "../../../shared/active-session.js";
 import {
   backgroundTurn,
   withTurnAdmission,
@@ -22,7 +23,7 @@ import {
 } from "../../../shared/session-input-rules.js";
 import { questionOpen, permissionHeld } from "../../modules/questions/index.js";
 import {
-  DEFAULT_PROVIDER_ID,
+  NO_SESSION_PROVIDER_ID,
   getProvider,
   chatCommands,
 } from "../../modules/providers/index.js";
@@ -166,8 +167,9 @@ async function assertTypable(
   text: string,
   cwd: string,
   runtime: "stream" | "tmux",
+  providerId: string,
 ): Promise<void> {
-  const line = getProvider(DEFAULT_PROVIDER_ID).pane.typedLine(text);
+  const line = getProvider(providerId).pane.typedLine(text);
   if (line === "") {
     throw new ValidationError("invalid-text", {
       reason: "text is empty after control characters are removed",
@@ -358,13 +360,14 @@ export async function checkedInput(
   uploads: SessionAttachmentUpload[],
   cwd: string,
   runtime: "stream" | "tmux" = "stream",
+  providerId: string = NO_SESSION_PROVIDER_ID,
 ): Promise<Attachment[]> {
   const files = decodeAttachments(uploads);
   if (
     files.length === 0 ||
-    getProvider(DEFAULT_PROVIDER_ID).pane.typedLine(text) !== ""
+    getProvider(providerId).pane.typedLine(text) !== ""
   ) {
-    await assertTypable(text, cwd, runtime);
+    await assertTypable(text, cwd, runtime, providerId);
   }
   return files;
 }
@@ -384,6 +387,7 @@ export async function cardCommands(card: Card) {
 }
 
 export interface StreamInputTarget {
+  provider: string;
   ownerId: string;
   sessionId: string;
   root: string;
@@ -425,6 +429,8 @@ export async function streamSendInput(
       text,
       uploads,
       target.commandRoot ?? target.root,
+      "stream",
+      target.provider,
     );
     return withCardBusy(target.ownerId, async () => {
       accepts();
@@ -447,11 +453,13 @@ export async function userSendInput(
   uploads: SessionAttachmentUpload[] = [],
 ): Promise<InputResult> {
   return withTurnAdmission(async () => {
+    const active = card.sessions?.find((s) => s.id === card.activeSessionId);
     const files = await checkedInput(
       text,
       uploads,
       cardCommandRoot(card),
       isStreamCard(card) ? "stream" : "tmux",
+      active ? sessionProvider(active) : NO_SESSION_PROVIDER_ID,
     );
     return withCardBusy(card.id, async () => {
       const session = liveSession(card);
@@ -459,6 +467,7 @@ export async function userSendInput(
         assertStreamAccepts(card, session);
         return sendStreamInput(
           {
+            provider: sessionProvider(session),
             ownerId: card.id,
             sessionId: session.id,
             root: rootOf(card, session),
@@ -469,7 +478,7 @@ export async function userSendInput(
       }
       assertKeysAllowed(card, session);
       const capture = await getProvider(
-        DEFAULT_PROVIDER_ID,
+        sessionProvider(session),
       ).pane.captureForInput(`=${session.tmuxSession}:`);
       if ("reason" in capture) refuseInput(capture.reason);
       const line =
@@ -480,7 +489,11 @@ export async function userSendInput(
       const before =
         path === null
           ? null
-          : await getProvider(DEFAULT_PROVIDER_ID).history.readFrom(path, 0, 0);
+          : await getProvider(sessionProvider(session)).history.readFrom(
+              path,
+              0,
+              0,
+            );
       const result = await sessionTools.send(card, session, line, "user_input");
       lastSends.set(card.id, {
         line,

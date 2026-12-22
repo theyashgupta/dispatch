@@ -1,4 +1,7 @@
-import { agentSessionId } from "../../../shared/active-session.js";
+import {
+  agentSessionId,
+  sessionProvider,
+} from "../../../shared/active-session.js";
 import { backgroundTurn } from "../../modules/updates/index.js";
 import {
   activeSessionParked,
@@ -51,7 +54,7 @@ import { waitForMemory } from "./memory-wait.js";
 
 import { DEFAULT_CLAUDE_ACCOUNT_ID } from "../../../shared/types.js";
 import {
-  DEFAULT_PROVIDER_ID,
+  NO_SESSION_PROVIDER_ID,
   getProvider,
   readParkActivity,
 } from "../../modules/providers/index.js";
@@ -350,7 +353,9 @@ export async function resumeSession(
       sessionId,
       tmuxSession: session,
       cwd: card.workspacePath,
-      leadingArgs: getProvider(DEFAULT_PROVIDER_ID).resume(attempted, {
+      leadingArgs: getProvider(
+        active ? sessionProvider(active) : NO_SESSION_PROVIDER_ID,
+      ).resume(attempted, {
         continueLast: true,
       }),
       account,
@@ -507,13 +512,17 @@ async function relaunch(
     sessionId,
     recorded?.workspacePath ?? card.workspacePath,
   );
+  const providerId = recorded
+    ? sessionProvider(recorded)
+    : NO_SESSION_PROVIDER_ID;
   const { argv } = await buildLaunch(
     account,
-    getProvider(DEFAULT_PROVIDER_ID).resume(attempted || undefined),
+    getProvider(providerId).resume(attempted || undefined),
     existingHooks(card),
     card,
     undefined,
     terminalLaunchModel(sessionOf(card.id, sessionId)),
+    providerId,
   );
   await typeLaunchLine(tmuxSession, argv, () => {
     if (wait) return assertParkedLaunch(card.id, sessionId, attempted);

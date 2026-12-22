@@ -26,6 +26,7 @@ void test("a model choice merges onto the session record and survives a reload",
   const want = { model: "claude-x", effort: "high" };
   const session = () =>
     store.getCard(card.id)!.sessions!.find((s) => s.id === sessionId)!;
+  assert.equal(session().provider, "claude");
   assert.deepEqual(session().modelChoice, want);
   assert.equal(
     await store.setSessionModelChoice(card.id, "no-such", { effort: "low" }),

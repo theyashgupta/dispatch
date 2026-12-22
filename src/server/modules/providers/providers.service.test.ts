@@ -21,7 +21,7 @@ import {
   readClaudeIdentity,
 } from "../../shared/claude/index.js";
 import { isolateEnv } from "../../test-support/fixtures.js";
-import { DEFAULT_PROVIDER_ID, getProvider } from "./providers.service.js";
+import { UnknownProviderError, getProvider } from "./providers.service.js";
 import {
   promptIsInputRow,
   paneReady,
@@ -142,24 +142,21 @@ void test("Claude lists the same commands as chatCommands", async () => {
 void test("an unknown provider error includes the requested id", () => {
   assert.throws(
     () => getProvider("missing"),
-    new Error("Unknown provider: missing"),
+    new UnknownProviderError("missing"),
   );
 });
 
 void test("detect resolves the same executable as claudeBinaryPath", async (t) => {
   const env = isolateEnv();
   t.after(() => env.cleanup());
-  assert.equal(
-    await getProvider(DEFAULT_PROVIDER_ID).detect(),
-    await claudeBinaryPath(),
-  );
+  assert.equal(await getProvider("claude").detect(), await claudeBinaryPath());
 });
 
 void test("a missing executable leaves the bare name and a logged-out account", async (t) => {
   const env = isolateEnv();
   t.after(() => env.cleanup());
   process.env.PATH = env.root;
-  const adapter = getProvider(DEFAULT_PROVIDER_ID);
+  const adapter = getProvider("claude");
   assert.equal(await adapter.detect(), "claude");
   assert.deepEqual(await adapter.account(env.home), {
     loggedIn: false,
@@ -172,10 +169,30 @@ void test("a missing executable leaves the bare name and a logged-out account", 
 
 void test("models preserves the settings choices and effort levels", () => {
   const efforts = ["low", "medium", "high", "xhigh", "max"];
-  assert.deepEqual(getProvider(DEFAULT_PROVIDER_ID).models(), [
+  assert.deepEqual(getProvider("claude").models(), [
     { value: "claude-opus-5-5", label: "Opus 5.5", efforts },
     { value: "claude-sonnet-5-5", label: "Sonnet 5.5", efforts },
     { value: "claude-fable-5-2", label: "Fable 5.2", efforts },
     { value: "claude-fable-5-1", label: "Fable 5.1", efforts },
   ]);
+});
+
+void test("Claude stream arguments and resume arguments stay in order for reviews", () => {
+  const provider = getProvider("claude");
+  assert.deepEqual(
+    [...provider.streamArgs, ...provider.resume("conv-1")],
+    [
+      "-p",
+      "--input-format",
+      "stream-json",
+      "--output-format",
+      "stream-json",
+      "--verbose",
+      "--include-partial-messages",
+      "--permission-prompt-tool",
+      "stdio",
+      "--resume",
+      "conv-1",
+    ],
+  );
 });
