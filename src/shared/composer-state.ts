@@ -1,3 +1,4 @@
+import { agentSessionId } from "./active-session.js";
 import {
   BUILTIN_COMMANDS,
   resolveCommand,
@@ -111,7 +112,7 @@ export function composerState(
     };
   }
   if (parked)
-    return card.claudeSessionId
+    return agentSessionId(card)
       ? { enabled: true }
       : {
           enabled: false,

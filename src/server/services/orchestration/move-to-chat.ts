@@ -1,3 +1,4 @@
+import { agentSessionId } from "../../../shared/active-session.js";
 import {
   DEFAULT_PROVIDER_ID,
   getProvider,
@@ -61,7 +62,7 @@ export function staticRefusal(card: Card): MoveRefusal | null {
   if (hooks?.capable !== true || hooks.statusChannel === "pane") {
     return "move-hooks-off";
   }
-  if (!session.claudeSessionId) return "move-no-conversation";
+  if (!agentSessionId(session)) return "move-no-conversation";
   return null;
 }
 

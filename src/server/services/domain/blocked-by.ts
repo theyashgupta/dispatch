@@ -1,3 +1,4 @@
+import { agentSessionId } from "../../../shared/active-session.js";
 import { DEFAULT_BOARD_KEY } from "../../../shared/board-key.js";
 import { canBeBlocked, openBlockers } from "../../../shared/blocked-by.js";
 import type { BoardKey, Card } from "../../../shared/types.js";
@@ -124,7 +125,7 @@ export function isReadyBlocked(
     !card.paused &&
     !card.startError &&
     !card.sessions?.some(
-      (s) => s.tmuxSession != null || s.claudeSessionId != null,
+      (s) => s.tmuxSession != null || agentSessionId(s) != null,
     )
   );
 }

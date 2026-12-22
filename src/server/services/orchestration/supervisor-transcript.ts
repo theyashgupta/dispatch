@@ -1,3 +1,4 @@
+import { agentSessionId } from "../../../shared/active-session.js";
 import {
   DEFAULT_PROVIDER_ID,
   getProvider,
@@ -29,6 +30,6 @@ export function sessionTranscriptPath(
     stored: session.transcriptPath,
     configDir: configDirOf(session),
     cwd: rootOf(card, session),
-    claudeSessionId: session.claudeSessionId,
+    claudeSessionId: agentSessionId(session),
   });
 }

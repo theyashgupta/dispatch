@@ -1,3 +1,4 @@
+import { agentSessionId } from "../../../shared/active-session.js";
 import { isDeepStrictEqual } from "node:util";
 import {
   contextUsed,
@@ -170,7 +171,8 @@ export function setTranscriptOwner(
  * the new path, and the old file stays, so the stored path alone would keep the old conversation.
  */
 async function followClear(session: Session): Promise<Session> {
-  const { transcriptPath, claudeSessionId } = session;
+  const { transcriptPath } = session;
+  const claudeSessionId = agentSessionId(session);
   if (
     transcriptPath === undefined ||
     claudeSessionId === undefined ||

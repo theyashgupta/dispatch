@@ -1,3 +1,4 @@
+import { agentSessionId } from "../../../shared/active-session.js";
 import { backgroundTurn } from "../../modules/updates/index.js";
 import { isParked } from "../../../shared/session-park.js";
 import type { Card, Session } from "../../../shared/types.js";
@@ -432,7 +433,7 @@ async function launchOnAccount(
   const { argv } = await buildLaunch(
     account,
     getProvider(DEFAULT_PROVIDER_ID).resume(
-      session.claudeSessionId || undefined,
+      agentSessionId(session) || undefined,
     ),
     existingHooks({ ...card, hookToken: session.hookToken }),
     card,
@@ -488,7 +489,7 @@ async function startFailed(
     await recoverShell(tmuxSession);
     shell = true;
     const from = restart ? null : await movableAccount(fromId, true);
-    if (from && session.claudeSessionId) {
+    if (from && agentSessionId(session)) {
       const { argv } = await launchOnAccount(card, session, tmuxSession, from, {
         timeoutMs: RECOVERY_READY_MS,
       });
@@ -520,7 +521,7 @@ async function startFailed(
     await setMovedAccount(card.id, session, to.id, cause);
     text = `${INCOMPLETE_MOVE_PREFIX}${toName} did not finish. The terminal is on ${toName}. Open the terminal.`;
   }
-  if (!restart && session.claudeSessionId) {
+  if (!restart && agentSessionId(session)) {
     await store.setTerminalMove(card.id, session.id, {
       accountId: to.id,
       ...(!shell && onTarget && { previousAccountId: fromId }),
@@ -580,7 +581,7 @@ export async function moveSessionAccount(
     if (terminalMoveActive(session)) return "waiting";
     if (
       inTerminal &&
-      (!session.claudeSessionId ||
+      (!agentSessionId(session) ||
         session.terminalMove?.accountId !== accountId)
     )
       return "not-started";
@@ -589,7 +590,7 @@ export async function moveSessionAccount(
     const restart =
       canonicalAccountId(session.claudeAccountId) ===
       canonicalAccountId(accountId);
-    if (updateRestart && (!restart || !session.claudeSessionId))
+    if (updateRestart && (!restart || !agentSessionId(session)))
       return "no-session";
     if (
       !updateRestart &&
