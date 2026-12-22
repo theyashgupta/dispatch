@@ -1,4 +1,5 @@
-import { defineConfig, devices } from "@playwright/test";
+import path from "node:path";
+import { chromium, defineConfig, devices } from "@playwright/test";
 
 process.env.DISPATCH_VISUAL_PORT ??= "48471";
 const seededPort = Number(process.env.DISPATCH_VISUAL_PORT);
@@ -8,6 +9,30 @@ const orchestratedPort = seededPort + 3;
 process.env.DISPATCH_VISUAL_NOW ??= "2026-10-01T12:00:00.000Z";
 
 const galleryOnly = process.env.DISPATCH_VISUAL_GALLERY_ONLY === "1";
+
+/**
+ * Launch options that force overlay scroll bars on macOS.
+ *
+ * @remarks Playwright rejects launch arguments without a leading hyphen, so a wrapper passes the preference.
+ */
+function macLaunchOptions() {
+  if (process.platform !== "darwin") return {};
+
+  const executable = chromium.executablePath();
+  process.env.DISPATCH_VISUAL_CHROMIUM = executable;
+  process.env.DISPATCH_VISUAL_HEADLESS_SHELL = executable.replace(
+    /\/chromium-(\d+)\/chrome-mac-(arm64|x64)\/.*$/,
+    "/chromium_headless_shell-$1/chrome-headless-shell-mac-$2/chrome-headless-shell",
+  );
+  return {
+    launchOptions: {
+      executablePath: path.resolve(
+        import.meta.dirname,
+        "tests/visual/overlay-scrollbars.sh",
+      ),
+    },
+  };
+}
 
 export default defineConfig({
   ...(galleryOnly ? { testMatch: "**/update-flow.spec.ts" } : {}),
@@ -28,6 +53,7 @@ export default defineConfig({
   },
   use: {
     ...devices["Desktop Chrome"],
+    ...macLaunchOptions(),
     colorScheme: "dark",
     reducedMotion: "reduce",
     timezoneId: "UTC",
