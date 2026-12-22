@@ -195,7 +195,7 @@ void test("permission settings keep observation separate from the silent hold", 
 });
 
 void test("display batches never block the session", () => {
-  const { hooks } = parse(hookSettingsJson("accept")) as Parsed & {
+  const { hooks } = parse(hookSettingsJson("accept", "2.1.356")) as Parsed & {
     hooks: { MessageDisplay: unknown };
   };
   assert.deepEqual(hooks.MessageDisplay, [
@@ -205,4 +205,40 @@ void test("display batches never block the session", () => {
       ],
     },
   ]);
+});
+
+for (const [version, enabled] of [
+  ["2.1.355", false],
+  ["2.1.356", true],
+  ["2.2.0", true],
+  [null, false],
+] as const) {
+  void test(`MessageDisplay is ${enabled ? "present" : "absent"} for CLI ${version ?? "unknown"}`, () => {
+    const { hooks } = parse(hookSettingsJson("accept", version));
+    assert.equal(Object.hasOwn(hooks as object, "MessageDisplay"), enabled);
+  });
+}
+
+void test("the vault deny rule and Bash guard stay identical with and without MessageDisplay", () => {
+  const guards = (version: string) => {
+    const { permissions, hooks } = parse(
+      hookSettingsJson("accept", version),
+    ) as Parsed & {
+      hooks: { PreToolUse: { matcher: string }[] };
+    };
+    const bash = hooks.PreToolUse.find((entry) => entry.matcher === "Bash");
+    assert.ok(bash);
+    assert.ok(permissions.deny.length);
+    return {
+      deny: permissions.deny,
+      bash,
+      display: Object.hasOwn(hooks, "MessageDisplay"),
+    };
+  };
+  const before = guards("2.1.355");
+  const after = guards("2.1.356");
+  assert.equal(before.display, false);
+  assert.equal(after.display, true);
+  assert.deepEqual(before.deny, after.deny);
+  assert.deepEqual(before.bash, after.bash);
 });
