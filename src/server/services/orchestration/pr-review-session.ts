@@ -3648,7 +3648,16 @@ export async function prReviewTick(checkPr: boolean): Promise<void> {
       } else if (await prReviewTools.hasSession(session.tmuxSession ?? "")) {
         await applyCap(session);
       } else {
-        await markLost(session);
+        const current = await readReviewSession(session.id);
+        if (
+          inFlight.has(`run:${session.id}`) ||
+          current?.state !== "live" ||
+          current.runtime === "stream" ||
+          current.tmuxSession !== session.tmuxSession
+        ) {
+          continue;
+        }
+        await markLost(current);
         continue;
       }
       if (checkPr) await checkPullRequest(session);

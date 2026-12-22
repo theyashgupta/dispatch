@@ -2899,3 +2899,96 @@ test("a review stream passes the remaining budget and optional conversation to t
     });
   }
 });
+
+async function cappedTmuxReview(number: number) {
+  const id = `team__repo__${number}`;
+  const tmuxSession = `dsp-pr-team-repo-${number}`;
+  await store.writeReviewSession({
+    id,
+    owner: "team",
+    repo: "repo",
+    number,
+    author: "writer",
+    isMine: false,
+    repoPath: root,
+    worktreePath: root,
+    state: "live",
+    tmuxSession,
+    latestHeadSha: SHA,
+    runs: [],
+    posts: [],
+  });
+  await store.createReviewRun(id, {
+    id: `mihx1a2b-0a1b${number}`,
+    headSha: SHA,
+    playbook: "check",
+    model: "sonnet",
+    effort: "high",
+    capUsd: 1,
+    status: "capped",
+    startedAt: "2026-01-01T00:00:00Z",
+    costAtStartUsd: 0,
+    costUsd: 1,
+    findingsPath: path.join(root, "findings.json"),
+    findings: [],
+    dismissed: [],
+    edits: {},
+  });
+  return { id, tmuxSession };
+}
+
+function deferred() {
+  let resolve!: () => void;
+  const promise = new Promise<void>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+
+async function assertLiveChat(id: string) {
+  const review = await svc.getReview(id);
+  assert.equal(review.state, "live");
+  assert.equal(review.stoppedReason, undefined);
+  assert.equal(review.runtime, "stream");
+  assert.equal(review.runs.at(-1)?.status, "running");
+}
+
+test("the tick keeps a review live if it moves to chat during the tmux check", async (t) => {
+  const { id, tmuxSession } = await cappedTmuxReview(51);
+  const checking = deferred();
+  const moved = deferred();
+  t.mock.method(tools, "hasSession", async (name: string) => {
+    if (name !== tmuxSession) return true;
+    checking.resolve();
+    await moved.promise;
+    return false;
+  });
+  const tick = svc.prReviewTick(false);
+  await checking.promise;
+  await svc.setCap(id, 2).finally(moved.resolve);
+  await tick;
+  await assertLiveChat(id);
+});
+
+test("the tick keeps a review live after tmux stops but before the move to chat ends", async (t) => {
+  const { id, tmuxSession } = await cappedTmuxReview(52);
+  const killedTmux = deferred();
+  const checked = deferred();
+  t.mock.method(
+    doneStopTools,
+    "kill",
+    () => {
+      killedTmux.resolve();
+      return checked.promise;
+    },
+    { times: 1 },
+  );
+  t.mock.method(tools, "hasSession", (name: string) =>
+    Promise.resolve(name !== tmuxSession),
+  );
+  const move = svc.setCap(id, 2);
+  await killedTmux.promise;
+  await svc.prReviewTick(false).finally(checked.resolve);
+  await move;
+  await assertLiveChat(id);
+});
