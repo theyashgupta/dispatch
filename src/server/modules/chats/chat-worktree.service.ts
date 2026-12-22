@@ -15,6 +15,7 @@ import {
   ValidationError,
 } from "../../shared/errors/index.js";
 import {
+  branchExists,
   countIgnoredEntries,
   cutWorktree,
   deleteBranchRefIfUnchanged,
@@ -89,12 +90,22 @@ async function undoChatWorktree(
   );
 }
 
+function branchConflict(branch: string, parent?: string): ConflictError {
+  return new ConflictError("branch-exists", {
+    branch,
+    message: parent
+      ? `Git cannot create the branch ${branch} because the branch ${parent} already exists.`
+      : `The branch ${branch} already exists. Send again to use a new branch.`,
+  });
+}
+
 export async function withChatWorktree(
   id: string,
   repo: string,
   insert: (folder: string, worktree: ChatWorktree) => Promise<void>,
 ): Promise<void> {
-  const branch = "chat/" + id.slice(0, 8);
+  const prefix = "chat";
+  const branch = prefix + "/" + id.slice(0, 8);
   await withRepoLock((await gitCommonDir(repo)) ?? repo, async () => {
     const workspace = await workspaceFor(id);
     const folder = worktreePath(workspace, repo);
@@ -123,7 +134,7 @@ export async function withChatWorktree(
           },
           warn: (message) => console.warn("[chats]", message),
         });
-        if (outcome !== "created") throw new ConflictError("branch-exists");
+        if (outcome !== "created") throw branchConflict(branch);
       } catch (err) {
         if (createdBranchCommit)
           await undoChatWorktree(chat, createdBranchCommit);
@@ -133,13 +144,18 @@ export async function withChatWorktree(
     } catch (err) {
       if (err instanceof ConflictError || err instanceof InternalError)
         throw err;
-      if (err instanceof WorktreeCutError && err.variant === "branch-exists")
-        throw new ConflictError("branch-exists");
+      if (err instanceof WorktreeCutError) {
+        console.warn("[chats]", err.stderr);
+        if (err.variant === "branch-exists") throw branchConflict(branch);
+        if (
+          err.variant === "generic" &&
+          !createdBranchCommit &&
+          (await branchExists(repo, prefix))
+        )
+          throw branchConflict(branch, prefix);
+      }
       throw new InternalError("worktree-failed", {
-        reason:
-          err instanceof WorktreeCutError
-            ? err.stderr
-            : "Git could not make the worktree.",
+        reason: "Git could not make the worktree.",
       });
     }
     try {

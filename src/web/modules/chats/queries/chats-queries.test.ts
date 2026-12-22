@@ -239,6 +239,29 @@ test("createChat posts the request and returns the chat", async () => {
   );
 });
 
+test("createChat preserves the branch and plain conflict message", async () => {
+  const branch = "chat/ab12cd34";
+  const message =
+    "The branch chat/ab12cd34 already exists. Send again to use a new branch.";
+  reply(409, { error: "branch-exists", branch, message });
+  assert.deepEqual(
+    await createChat({
+      text: "hi",
+      permissionMode: "ask",
+      worktree: true,
+      folder: "/w/app",
+    }),
+    {
+      ok: false,
+      status: 409,
+      error: "branch-exists",
+      reason: null,
+      branch,
+      message,
+    },
+  );
+});
+
 test("createChat returns a refusal as data with its message and reason", async () => {
   reply(409, { error: "chat-cap", message: "2 chats are working." });
   assert.deepEqual(await createChat({ text: "hi", permissionMode: "ask" }), {

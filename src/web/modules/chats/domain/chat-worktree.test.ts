@@ -178,3 +178,21 @@ test("a count conflict after confirmation does not assume changes remain", () =>
     "The worktree has changes. Check the changed files before you remove it.",
   );
 });
+
+test("branch conflicts name the attempted branch and support older responses", () => {
+  const branch = "chat/ab12cd34";
+  assert.equal(
+    worktreeFailure("branch-exists", 0, { branch }),
+    "The branch chat/ab12cd34 already exists. Send again to use a new branch.",
+  );
+  const message =
+    "Git cannot create the branch chat/ab12cd34 because the branch chat already exists.";
+  assert.equal(
+    worktreeFailure("branch-exists", 0, { branch, message }),
+    message,
+  );
+  assert.equal(
+    worktreeFailure("branch-exists"),
+    "The branch already exists. Send again to use a new branch.",
+  );
+});

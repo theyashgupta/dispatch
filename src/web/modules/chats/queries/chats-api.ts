@@ -18,6 +18,7 @@ export interface ChatRefusal {
   reason: string | null;
   message?: string;
   folder?: string;
+  branch?: string;
   changed?: number;
 }
 
@@ -39,6 +40,7 @@ function refusalOf(result: {
     reason?: unknown;
     message?: unknown;
     folder?: unknown;
+    branch?: unknown;
     changed?: unknown;
   } | null;
   return {
@@ -49,6 +51,7 @@ function refusalOf(result: {
     ...(typeof body?.message === "string" ? { message: body.message } : {}),
     ...(typeof body?.changed === "number" ? { changed: body.changed } : {}),
     ...(typeof body?.folder === "string" ? { folder: body.folder } : {}),
+    ...(typeof body?.branch === "string" ? { branch: body.branch } : {}),
   };
 }
 

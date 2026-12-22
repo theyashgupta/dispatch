@@ -25,10 +25,21 @@ test("a branch collision keeps the branch and does not insert", async (t) => {
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const id = randomUUID();
   const branch = "chat/" + id.slice(0, 8);
+  const warnings = captureChatWarnings(t);
   await gitOutput(repo, "branch", branch);
   await assert.rejects(
     withChatWorktree(id, repo, () => assert.fail()),
-    { code: "branch-exists" },
+    {
+      status: 409,
+      code: "branch-exists",
+      details: {
+        branch,
+        message: `The branch ${branch} already exists. Send again to use a new branch.`,
+      },
+    },
+  );
+  assert.ok(
+    warnings.some((message) => message.includes("refs/heads/" + branch)),
   );
   assert.equal(await gitOutput(repo, "branch", "--list", branch), branch);
 });

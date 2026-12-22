@@ -279,7 +279,8 @@ export function ChatHomeContainer({
             if (!result.ok) {
               setFeedback({
                 text:
-                  worktreeFailure(result.error) ?? chatSendFailureCopy(result),
+                  worktreeFailure(result.error, 0, result) ??
+                  chatSendFailureCopy(result),
                 error: true,
               });
               return false;

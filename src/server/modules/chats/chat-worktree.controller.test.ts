@@ -189,7 +189,7 @@ test("a missing repository path is refused before trust", async (t) => {
   });
 });
 
-test("a repository with no base returns a Git reason and no chat", async (t) => {
+test("a repository with no base returns a plain reason and no chat", async (t) => {
   const { root, repo } = await tempRepoWithWorkspace();
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   await gitOutput(repo, "update-ref", "-d", "refs/heads/main");
@@ -203,7 +203,7 @@ test("a repository with no base returns a Git reason and no chat", async (t) => 
   });
   assert.equal(response.status, 500);
   assert.equal(response.json.error, "worktree-failed");
-  assert.match(String(response.json.reason), /origin/);
+  assert.equal(response.json.reason, "Git could not make the worktree.");
   assert.deepEqual(await call("GET", "/chats"), before);
 });
 
@@ -233,34 +233,51 @@ test("an unknown status blocks discard and a default delete keeps the folder", a
   assert.ok(fs.existsSync(folder));
 });
 
-test("create refuses a branch collision without changing the branch", async (t) => {
-  const { default: crypto } = await import("node:crypto");
-  const { syncBuiltinESMExports } = await import("node:module");
-  const { root, repo } = await tempRepoWithWorkspace();
-  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
-  const id = crypto.randomUUID();
-  const branch = "chat/" + id.slice(0, 8);
-  await gitOutput(repo, "branch", branch);
-  const uuid = t.mock.method(crypto, "randomUUID", () => id);
-  syncBuiltinESMExports();
-  try {
-    const response = await call("POST", "/chats", {
-      folder: repo,
-      permissionMode: "ask",
-      text: "hi",
-      worktree: true,
-      trustFolder: true,
-    });
-    assert.deepEqual(response, {
-      status: 409,
-      json: { error: "branch-exists" },
-    });
-  } finally {
-    uuid.mock.restore();
-    syncBuiltinESMExports();
-  }
-  assert.equal(await gitOutput(repo, "branch", "--list", branch), branch);
-});
+for (const parent of [false, true]) {
+  test(
+    parent
+      ? "a parent branch blocking creation returns a plain conflict"
+      : "create refuses a branch collision without changing the branch",
+    async (t) => {
+      const { default: crypto } = await import("node:crypto");
+      const { syncBuiltinESMExports } = await import("node:module");
+      const { root, repo } = await tempRepoWithWorkspace();
+      t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+      const id = crypto.randomUUID();
+      const branch = "chat/" + id.slice(0, 8);
+      const existing = parent ? "chat" : branch;
+      await gitOutput(repo, "branch", existing);
+      const uuid = t.mock.method(crypto, "randomUUID", () => id);
+      syncBuiltinESMExports();
+      try {
+        const response = await call("POST", "/chats", {
+          folder: repo,
+          permissionMode: "ask",
+          text: "hi",
+          worktree: true,
+          trustFolder: true,
+        });
+        assert.deepEqual(response, {
+          status: 409,
+          json: {
+            error: "branch-exists",
+            branch,
+            message: parent
+              ? `Git cannot create the branch ${branch} because the branch chat already exists.`
+              : `The branch ${branch} already exists. Send again to use a new branch.`,
+          },
+        });
+      } finally {
+        uuid.mock.restore();
+        syncBuiltinESMExports();
+      }
+      assert.equal(
+        await gitOutput(repo, "branch", "--list", existing),
+        existing,
+      );
+    },
+  );
+}
 
 test("a count mismatch after stop answers 409 and allows a retry with the new count", async (t) => {
   const { root, repo } = await tempRepoWithWorkspace();

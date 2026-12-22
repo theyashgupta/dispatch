@@ -103,9 +103,14 @@ export function worktreeDeleteState(
 export function worktreeFailure(
   code: string | null,
   confirmedCount = 0,
+  details?: { branch?: string; message?: string },
 ): string | null {
   switch (code) {
     case "branch-exists":
+      if (details?.branch) {
+        if (details.message?.includes(details.branch)) return details.message;
+        return `The branch ${details.branch} already exists. Send again to use a new branch.`;
+      }
       return "The branch already exists. Send again to use a new branch.";
     case "not-a-repository":
       return "Pick the top folder of a git repository or turn off the worktree option.";
