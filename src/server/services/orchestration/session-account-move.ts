@@ -458,6 +458,7 @@ async function launchOnAccount(
   options.beforeInput?.();
   await typeLaunchLine(tmuxSession, argv, options.beforeInput);
   forgetTurnState(card.id, session.id);
+  await store.clearTurnStarted(card.id, session.id);
   if (options.inTerminal) return { argv, copied: false };
   const { copied } = await awaitReplReady(
     tmuxSession,
@@ -788,6 +789,8 @@ export async function reconcileTerminalMove(
         (await paneAtPrompt(target))
       )
         return;
+      if (move.phase === "waiting" || move.resumeAttempted)
+        await store.clearTurnStarted(cardId, sessionId);
       if (move.phase === "waiting") {
         await setMovedAccount(
           cardId,

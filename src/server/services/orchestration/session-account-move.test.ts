@@ -1099,6 +1099,7 @@ void test("an update restart requires the current account and a conversation", a
 
 void test("a terminal retry can relaunch on the same non-stale account", async () => {
   const { cardId, sessionId } = await sessionCard("retry-same", ACCOUNT_A);
+  await store.setTurnStarted(cardId, sessionId, new Date().toISOString());
   await store.setTerminalMove(cardId, sessionId, {
     accountId: ACCOUNT_A,
     phase: "available",
@@ -1116,11 +1117,27 @@ void test("a terminal retry can relaunch on the same non-stale account", async (
     ),
     "waiting",
   );
+  assert.equal(store.getCard(cardId)!.sessions![0].turnStartedAt, undefined);
   assert.ok(calls().some((c) => c.at(-1)?.includes("'--resume'")));
+});
+
+void test("terminal confirmation clears only the turn start", async () => {
+  const { reconcileTerminalMove } = await import("./session-account-move.js");
+  const { cardId, sessionId } = await sessionCard("confirm-turn");
+  await store.setTerminalMove(cardId, sessionId, {
+    accountId: ACCOUNT_A,
+    phase: "waiting",
+  });
+  await store.setTurnStarted(cardId, sessionId, new Date().toISOString());
+  fake.reset();
+  await reconcileTerminalMove(cardId, sessionId);
+  assert.equal(store.getCard(cardId)!.sessions![0].turnStartedAt, undefined);
 });
 
 void test("update restart waits for idle and resumes on the current account", async () => {
   const { cardId, sessionId, s } = await sessionCard("update-resume");
+  const end = new Date().toISOString();
+  await store.setTurnEnded(cardId, sessionId, end);
   const restart = () =>
     moveSessionAccount(cardId, "default", sessionId, "update restart");
   fake.reset({ pane: "* Working... (esc to interrupt)\n? for shortcuts" });
@@ -1133,6 +1150,7 @@ void test("update restart waits for idle and resumes on the current account", as
   const launched = store
     .getCard(cardId)
     ?.sessions?.find((row) => row.id === sessionId);
+  assert.equal(launched?.turnEndedAt, end);
   assert.equal(launched?.launchVersion, readCurrentVersion());
   assert.equal(launched?.agentLabel, "Claude");
 });

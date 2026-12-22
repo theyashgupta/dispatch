@@ -505,12 +505,7 @@ function dropOrchestratorFields(card: Card): void {
 
 function writeSessionState(session: Session, state: SupervisorState): void {
   session.state = state;
-  if (
-    state === "idle" ||
-    state === "lost" ||
-    state === "released" ||
-    state === "stopped"
-  )
+  if (state !== "working" && state !== "permission_prompt")
     delete session.turnStartedAt;
 }
 
@@ -1060,6 +1055,7 @@ class BoardStore extends EventEmitter {
         delete legacy.previewsUnknown;
         dropOrchestratorFields(card);
         for (const session of card.sessions ?? []) {
+          delete session.turnStartedAt;
           const legacySession = session as unknown as Record<string, unknown>;
           delete legacySession.previews;
           delete legacySession.previewsUnknown;
@@ -3296,6 +3292,17 @@ class BoardStore extends EventEmitter {
         (s) => s.id === (sessionId ?? c.activeSessionId),
       );
       if (target) target.pendingWork = value;
+      return [];
+    });
+  }
+
+  clearTurnStarted(id: string, sessionId: string): Promise<void> {
+    return this.enqueue(() => {
+      const target = this.cards
+        .get(id)
+        ?.sessions?.find((s) => s.id === sessionId);
+      if (target?.turnStartedAt === undefined) return null;
+      delete target.turnStartedAt;
       return [];
     });
   }
