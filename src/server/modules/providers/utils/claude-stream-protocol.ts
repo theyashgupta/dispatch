@@ -41,6 +41,7 @@ const SUMMARY_KEYS = [
 ];
 
 export type StreamFrame =
+  | { kind: "message_start"; messageId: string }
   | { kind: "init"; sessionId: string; model: string | null }
   | {
       kind: "request";
@@ -65,6 +66,7 @@ export type StreamFrame =
     }
   | {
       kind: "usage";
+      child?: boolean;
       from: "start" | "delta" | "message";
       messageId: string;
       model: string | null;
@@ -125,15 +127,21 @@ function usageFrame(
 }
 
 /** The usage of a partial message: `message_start` carries the message id and model, and the `message_delta` at the end of the message carries the cumulative counts without an id. */
-function partialUsage(event: unknown): StreamFrame {
+function partialUsage(event: unknown, child: boolean): StreamFrame {
   if (!isObject(event)) return { kind: "other" };
   if (event.type === "message_start" && isObject(event.message)) {
-    return usageFrame(
+    const messageId = str(event.message.id);
+    const frame = usageFrame(
       "start",
-      str(event.message.id),
+      messageId,
       str(event.message.model) || null,
       event.message.usage,
     );
+    if (child)
+      return frame.kind === "usage" ? { ...frame, child: true } : frame;
+    return frame.kind === "other" && messageId !== ""
+      ? { kind: "message_start", messageId }
+      : frame;
   }
   return event.type === "message_delta"
     ? usageFrame("delta", "", null, event.usage)
@@ -235,7 +243,10 @@ export function parseStreamLine(
         text: str(raw.result).slice(0, NOTICE_TEXT_MAX),
       };
     case "stream_event":
-      return readStreamActivity(raw) ?? partialUsage(raw.event);
+      return (
+        readStreamActivity(raw) ??
+        partialUsage(raw.event, raw.parent_tool_use_id != null)
+      );
     case "user":
       return readStreamActivity(raw) ?? { kind: "other" };
     case "assistant": {

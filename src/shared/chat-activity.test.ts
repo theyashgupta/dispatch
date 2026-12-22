@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { activityView, stoppedLabel } from "./chat-activity.js";
+import {
+  activityView,
+  stoppedLabel,
+  transcriptRunning,
+  canShowTurn,
+  observeChat,
+} from "./chat-activity.js";
 import type { SessionActivity } from "./session-activity.js";
 import type { ChatEvent } from "./transcript-events.js";
 
@@ -104,4 +110,84 @@ test("the last pending parallel tool supplies the missing activity without a sec
     "Bash · npm run build",
   );
   assert.equal(activityView(null, [...events, user(ago(1))], NOW).tool, null);
+});
+
+const pending: ChatEvent = {
+  id: "p",
+  seq: 1,
+  type: "tool",
+  name: "Read",
+  summary: "Read a",
+  detail: { kind: "read", path: "a" },
+  at: ago(1000),
+};
+test("an interrupted tool does not cross the end of a turn", () => {
+  for (const end of [ago(0), ago(1000)])
+    assert.equal(transcriptRunning([pending], end), false);
+  assert.equal(transcriptRunning([pending], ago(2000)), true);
+});
+test("only a pending last entry is evidence without an end time", () => {
+  assert.equal(transcriptRunning([pending]), true);
+  for (const next of [
+    user(ago(0)),
+    { id: "a", type: "assistant" as const, text: "done", seq: 2, at: ago(0) },
+  ])
+    assert.equal(transcriptRunning([pending, next]), false);
+  assert.equal(transcriptRunning([{ ...pending, parent: "agent" }]), false);
+});
+test("only model work after the last stop counts", () => {
+  for (const type of ["assistant", "thinking", "notice", "user"] as const)
+    assert.equal(
+      transcriptRunning(
+        [{ type, id: "n", seq: 2, text: "x", at: ago(0) }],
+        ago(1000),
+      ),
+      type === "assistant" || type === "thinking",
+    );
+  assert.equal(
+    transcriptRunning(
+      [
+        {
+          ...pending,
+          result: { text: "ok", isError: false, truncated: false },
+        },
+      ],
+      ago(2000),
+    ),
+    true,
+  );
+});
+
+test("a lost, paused or released session cannot show work from a cached turn", () => {
+  for (const state of [
+    "lost",
+    "released",
+    "stopped",
+    "paused",
+    "shell_prompt",
+  ] as const)
+    assert.equal(canShowTurn({ state, tmuxSession: "dsp" }), false);
+  assert.equal(canShowTurn({ state: "idle", tmuxSession: "dsp" }), true);
+});
+
+test("a stream result closes only the last observed event in that session", () => {
+  const running = observeChat(undefined, {
+    sessionId: "s",
+    streamRunning: true,
+    eventId: "t",
+  });
+  const idle = observeChat(running, {
+    sessionId: "s",
+    streamRunning: false,
+    eventId: "t",
+  });
+  assert.equal(idle.closedId, "t");
+  assert.equal(
+    observeChat(idle, {
+      sessionId: "other",
+      streamRunning: false,
+      eventId: "t",
+    }).closedId,
+    undefined,
+  );
 });
