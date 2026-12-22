@@ -3643,21 +3643,24 @@ export async function prReviewTick(checkPr: boolean): Promise<void> {
     }
     if (session.state !== "live") continue;
     try {
+      const key = `run:${session.id}`;
       if (session.runtime === "stream") {
-        await failLostRun(session, ["running"]);
+        if (!inFlight.has(key)) await failLostRun(session, ["running"]);
       } else if (await prReviewTools.hasSession(session.tmuxSession ?? "")) {
         await applyCap(session);
       } else {
         const current = await readReviewSession(session.id);
         if (
-          inFlight.has(`run:${session.id}`) ||
+          inFlight.has(key) ||
           current?.state !== "live" ||
           current.runtime === "stream" ||
           current.tmuxSession !== session.tmuxSession
         ) {
           continue;
         }
-        await markLost(current);
+        await once(key, "review-busy", "Wait until the review stops.", () =>
+          markLost(current),
+        );
         continue;
       }
       if (checkPr) await checkPullRequest(session);

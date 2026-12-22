@@ -2992,3 +2992,54 @@ test("the tick keeps a review live after tmux stops but before the move to chat 
   await move;
   await assertLiveChat(id);
 });
+
+test("the tick refuses a cap change while it marks a missing tmux review as lost", async (t) => {
+  const { id, tmuxSession } = await cappedTmuxReview(53);
+  const stopping = deferred();
+  const release = deferred();
+  t.mock.method(tools, "hasSession", (name: string) =>
+    Promise.resolve(name !== tmuxSession),
+  );
+  t.mock.method(
+    doneStopTools,
+    "kill",
+    () => {
+      stopping.resolve();
+      return release.promise;
+    },
+    { times: 1 },
+  );
+  const tick = svc.prReviewTick(false);
+  await stopping.promise;
+  try {
+    await assert.rejects(svc.setCap(id, 2), { code: "run-in-progress" });
+  } finally {
+    release.resolve();
+    await tick;
+  }
+  const review = await svc.getReview(id);
+  assert.equal(review.state, "stopped");
+  assert.equal(review.stoppedReason, "lost");
+});
+
+test("the tick keeps the run active while the move to chat starts the stream", async (t) => {
+  const { id } = await cappedTmuxReview(54);
+  const sending = deferred();
+  const release = deferred();
+  t.mock.method(tools, "sendStream", async () => {
+    sending.resolve();
+    await release.promise;
+    return "sent";
+  });
+  t.mock.method(tools, "streamAlive", (key: string) => key !== `review:${id}`);
+  const move = svc.setCap(id, 2);
+  await sending.promise;
+  try {
+    assert.equal((await svc.getReview(id)).runtime, "stream");
+    await svc.prReviewTick(false);
+  } finally {
+    release.resolve();
+    await move;
+  }
+  await assertLiveChat(id);
+});
