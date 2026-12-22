@@ -1,3 +1,4 @@
+import { pickedFolder } from "./chat-folder.service.js";
 import {
   requireChatRepository,
   withChatWorktree,
@@ -66,9 +67,6 @@ import {
   renamedTitle,
   ticketDraft,
 } from "./utils/index.js";
-
-const ROOT_FOLDER_REFUSAL =
-  "A chat cannot run in the root folder of the disk. Pick a project folder.";
 
 const TITLE_REFUSAL = `A chat title needs 1 to ${CHAT_TITLE_MAX} characters on one line.`;
 
@@ -293,23 +291,6 @@ export async function makeChatTicket(
   return { cardId: card.id, board: input.board };
 }
 
-/** The real path of a folder that the person picked. See docs/adr/chat-folders.md. */
-async function pickedFolder(folder: string): Promise<string> {
-  const invalid = new ValidationError("invalid-folder", {
-    reason: "The folder does not exist or is not a folder.",
-  });
-  if (!path.isAbsolute(folder)) throw invalid;
-  const real = await fsp.realpath(folder).catch(() => null);
-  if (real === null || !(await fsp.stat(real)).isDirectory()) throw invalid;
-  if (real === path.parse(real).root) {
-    throw new ValidationError("invalid-folder", {
-      reason: ROOT_FOLDER_REFUSAL,
-      message: ROOT_FOLDER_REFUSAL,
-    });
-  }
-  return real;
-}
-
 /** Refuse a picked folder that Claude does not trust yet and that is no repository of a board, unless the person confirmed the trust. See docs/adr/chat-folders.md. */
 async function assertFolderTrusted(
   folder: string,
@@ -347,7 +328,11 @@ export function createChat(input: CreateChatInput): Promise<ChatDetail> {
 
 async function createAndSend(input: CreateChatInput): Promise<ChatDetail> {
   const picked = input.worktree
-    ? await requireChatRepository(input.folder)
+    ? await requireChatRepository(input.folder).catch((err: unknown) => {
+        if (err instanceof ValidationError && err.code === "invalid-folder")
+          throw new ValidationError("not-a-repository");
+        throw err;
+      })
     : input.folder === undefined
       ? undefined
       : await pickedFolder(input.folder);

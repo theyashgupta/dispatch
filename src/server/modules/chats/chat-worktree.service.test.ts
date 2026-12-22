@@ -9,8 +9,12 @@ const env = isolateEnv();
 test.after(() => env.cleanup());
 const { tempRepoWithWorkspace, gitOutput } =
   await import("../../test-support/git-fixtures.js");
-const { withChatWorktree, worktreeStatusForChat, deleteWorktreeChat } =
-  await import("./chat-worktree.service.js");
+const {
+  withChatWorktree,
+  worktreeStatusForChat,
+  deleteWorktreeChat,
+  requireChatRepository,
+} = await import("./chat-worktree.service.js");
 
 function captureChatWarnings(t: TestContext): string[] {
   const warnings: string[] = [];
@@ -19,6 +23,15 @@ function captureChatWarnings(t: TestContext): string[] {
   });
   return warnings;
 }
+
+test("requiring a repository distinguishes invalid paths from ordinary directories", async () => {
+  await assert.rejects(requireChatRepository("relative/path"), {
+    code: "invalid-folder",
+  });
+  await assert.rejects(requireChatRepository(env.home), {
+    code: "not-a-repository",
+  });
+});
 
 test("a branch collision keeps the branch and does not insert", async (t) => {
   const { root, repo } = await tempRepoWithWorkspace();

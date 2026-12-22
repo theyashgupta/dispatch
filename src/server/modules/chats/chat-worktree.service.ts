@@ -27,6 +27,7 @@ import {
   worktreeRegistered,
   worktreePrune,
 } from "../../shared/git/index.js";
+import { pickedFolder } from "./chat-folder.service.js";
 import type { ChatRow } from "./data/index.js";
 import type {
   ChatRepository,
@@ -37,29 +38,26 @@ import type {
 
 type ChatLocation = Pick<ChatRow, "id" | "folder" | "worktree">;
 
-async function repositoryTop(
-  folder: string | undefined,
-): Promise<string | null> {
-  if (!folder || !path.isAbsolute(folder)) return null;
-  const real = await fs.realpath(folder).catch(() => null);
-  return real && real !== path.parse(real).root && (await isRepositoryTop(real))
-    ? real
-    : null;
-}
-
-export async function chatRepository(folder: string): Promise<ChatRepository> {
-  const repo = await repositoryTop(folder);
-  if (!repo) return { repository: false };
-  const base = await detectBase(repo).catch(() => null);
-  return base ? { repository: true, base } : { repository: true };
-}
-
 export async function requireChatRepository(
   folder: string | undefined,
 ): Promise<string> {
-  const repo = await repositoryTop(folder);
-  if (!repo) throw new ValidationError("not-a-repository");
-  return repo;
+  if (folder === undefined) throw new ValidationError("not-a-repository");
+  const real = await pickedFolder(folder);
+  if (!(await isRepositoryTop(real)))
+    throw new ValidationError("not-a-repository");
+  return real;
+}
+
+export async function chatRepository(folder: string): Promise<ChatRepository> {
+  let repo: string;
+  try {
+    repo = await requireChatRepository(folder);
+  } catch (err) {
+    if (err instanceof ValidationError) return { repository: false };
+    throw err;
+  }
+  const base = await detectBase(repo).catch(() => null);
+  return base ? { repository: true, base } : { repository: true };
 }
 
 async function workspaceFor(id: string): Promise<string> {

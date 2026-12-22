@@ -59,6 +59,28 @@ function call(
   });
 }
 
+test("the repository probe returns false for invalid folders", async () => {
+  const file = path.join(env.root, "probe-file");
+  fs.writeFileSync(file, "");
+  for (const folder of [
+    "relative/path",
+    path.parse(env.root).root,
+    path.join(env.root, "missing"),
+    file,
+  ]) {
+    assert.deepEqual(
+      await call(
+        "GET",
+        "/chats/repository?folder=" + encodeURIComponent(folder),
+      ),
+      {
+        status: 200,
+        json: { repository: false },
+      },
+    );
+  }
+});
+
 test("repository, create, status and delete enforce the worktree choices", async (t) => {
   const { root, repo, ws } = await tempRepoWithWorkspace();
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
