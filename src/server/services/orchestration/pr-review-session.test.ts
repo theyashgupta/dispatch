@@ -2118,19 +2118,83 @@ test("a re-review start on a pull request with no open thread refuses with nothi
   }
 });
 
+const replacementPlaybooks = () =>
+  Promise.resolve([
+    { name: start.playbook, review: "colleague", body: "Review it." },
+    { name: "Own review", review: "own", body: "Check it." },
+  ]);
+
+test("replacement start preserves the live session, stream and run on refusal", async (t) => {
+  t.mock.method(tools, "loadPlaybooks", replacementPlaybooks);
+  clones = { "acme/api": [API_CLONE] };
+  busy = false;
+  const number = 81;
+  const id = await startLive(number);
+  try {
+    const run = await runOf(id);
+    const req = { ...start, number, replaceRunId: run.id };
+    await assert.rejects(svc.startReview(req), { code: "run-in-progress" });
+    await store.writeReviewRun(id, { ...run, status: "done" });
+    const before = await svc.getReview(id);
+    const stops = streamStops.length;
+    const sends = sent.length;
+    for (const [playbook, code] of [
+      ["", "playbook-needed"],
+      ["Nope", "unknown-playbook"],
+      ["Own review", "playbook-case"],
+    ] as const) {
+      await assert.rejects(svc.startReview({ ...req, playbook }), { code });
+    }
+    await assert.rejects(
+      svc.startReview({ ...req, replaceRunId: "mj0aaaaa-0a0b01" }),
+      { code: "stale-run" },
+    );
+    assert.deepEqual(await svc.getReview(id), before);
+    assert.equal(streamStops.length, stops);
+    assert.equal(sent.length, sends);
+  } finally {
+    await svc.stopReview(id, "user");
+  }
+});
+
+test("replacement start stops the validated session once and adds a full run", async (t) => {
+  t.mock.method(tools, "loadPlaybooks", replacementPlaybooks);
+  clones = { "acme/api": [API_CLONE] };
+  busy = false;
+  const number = 82;
+  const id = await startLive(number);
+  try {
+    const run = await runOf(id);
+    await store.writeReviewRun(id, { ...run, status: "done" });
+    const stops = streamStops.length;
+    await svc.startReview({ ...start, number, replaceRunId: run.id });
+    await running(id);
+    assert.deepEqual(streamStops.slice(stops), ["review:" + id]);
+    const session = await svc.getReview(id);
+    assert.equal(session.runs.length, 2);
+    assert.equal(session.runs[0]?.id, run.id);
+    assert.notEqual(session.runs[1]?.id, run.id);
+  } finally {
+    await svc.stopReview(id, "user");
+  }
+});
+
 const ID42 = "acme__api__42";
 const R0 = "mj0aaaaa-0a0b01";
-const repo42 = await reReviewRepo(42);
-const c0 = await repo42.commit({
-  "src/a.ts": "a\nb\n",
-  "src/b.ts": "x\n",
-  "src/old.ts": "1\n2\n3\n4\n5\n",
-});
-const c1 = await repo42.commit({ "src/a.ts": "a\nbad\n" });
-const c2 = await repo42.commit({ "src/a.ts": "a\ngood\n" });
-const c3 = await repo42.commit({ "src/old.ts": null });
+let c2: string;
+let c3: string;
 
 test("a re-review start checks the threads of Dispatch, the user and two bots, proves a fix by a commit in its range and keeps an outdated thread whose file is gone", async () => {
+  const repo42 = await reReviewRepo(42);
+  const c0 = await repo42.commit({
+    "src/a.ts": "a\nb\n",
+    "src/b.ts": "x\n",
+    "src/old.ts": "1\n2\n3\n4\n5\n",
+  });
+  const c1 = await repo42.commit({ "src/a.ts": "a\nbad\n" });
+  c2 = await repo42.commit({ "src/a.ts": "a\ngood\n" });
+  c3 = await repo42.commit({ "src/old.ts": null });
+
   busy = false;
   await store.writeReviewSession({
     id: ID42,

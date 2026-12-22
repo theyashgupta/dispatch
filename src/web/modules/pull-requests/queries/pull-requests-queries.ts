@@ -312,18 +312,13 @@ export const prReviewActions = {
   pickedStart: (
     session: PrReviewSession | null | undefined,
     req: StartReviewRequest,
-  ): { stop: PrReviewAction | null; start: PrReviewAction } => {
+  ): PrReviewAction => {
     const live = session?.state === "live" ? session : null;
     if (live && req.mode === "re-review" && !reviewPicksChanged(live, req)) {
-      return { stop: null, start: prReviewActions.reReview(live.id) };
+      return prReviewActions.reReview(live.id);
     }
-    return {
-      stop:
-        session && session.state !== "stopped"
-          ? prReviewActions.stop(session.id)
-          : null,
-      start: prReviewActions.start(req),
-    };
+    const replaceRunId = live ? lastRun(live)?.id : undefined;
+    return prReviewActions.start(replaceRunId ? { ...req, replaceRunId } : req);
   },
   start: (req: StartReviewRequest): PrReviewAction => ({
     id: prReviewSessionId(req.owner, req.repo, req.number),

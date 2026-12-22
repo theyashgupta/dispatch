@@ -120,7 +120,8 @@ const startSchema = z
       owner: repoPartSchema,
       repo: repoPartSchema,
       number: z.number(INVALID).refine(isPrNumber, INVALID),
-      playbook: z.string(INVALID).min(1, INVALID).max(200, INVALID).optional(),
+      playbook: z.string(INVALID).max(200, INVALID).optional(),
+      replaceRunId: runIdSchema.optional(),
       mode: z.enum(["review", "re-review"], INVALID).optional(),
       model: z
         .string(INVALID)
@@ -147,7 +148,11 @@ const startSchema = z
     INVALID,
   )
   .refine(
-    (body) => body.mode === "re-review" || body.playbook !== undefined,
+    (body) =>
+      body.replaceRunId !== undefined ||
+      (body.playbook === undefined
+        ? body.mode === "re-review"
+        : body.playbook.length > 0),
     INVALID,
   )
   .transform((body) => ({ ...body, playbook: body.playbook ?? "" }));

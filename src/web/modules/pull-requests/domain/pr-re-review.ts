@@ -18,7 +18,7 @@ type Snapshot = Pick<
   ReviewRun,
   "threads" | "verdicts" | "verdictEdits" | "findings"
 > &
-  Partial<Pick<ReviewRun, "kept" | "dismissed">>;
+  Partial<Pick<ReviewRun, "kept" | "dismissed" | "skippedResolved">>;
 export interface Draft {
   selected: boolean;
   text: string;
@@ -30,6 +30,15 @@ export const verdictLabels = {
   none: "No verdict",
   handled: "Handled",
 };
+export function verdictMenuLabel(
+  kind: keyof typeof verdictLabels,
+  changed: boolean,
+) {
+  const label = verdictLabels[kind];
+  const source = changed ? "Your verdict" : "Verdict of the review agent";
+  return { label, accessibleName: source + ": " + label, changed };
+}
+
 const bareLabels = new Set(
   Object.values(verdictLabels).map((label) => label.toLowerCase()),
 );
@@ -125,16 +134,28 @@ export function newProblemCount(
   return run.findings.filter((f) => !dismissed.has(f.id)).length;
 }
 
-export function summaryText(run: Snapshot) {
-  const groups = threadGroups(run);
+export function summaryLine(run: Snapshot, groups = threadGroups(run)) {
   const n = run.threads?.length ?? 0;
   const problems = newProblemCount(run);
+  const skipped = run.skippedResolved ?? 0;
   const counts = groups
+    .filter((g) => g.rows.length > 0)
     .map((g) => `${g.rows.length} ${g.label.toLowerCase()}`)
     .join(", ");
-  const header = `${n} ${n === 1 ? "thread" : "threads"}: ${counts}. ${problems} new ${problems === 1 ? "problem" : "problems"}.`;
+  return [
+    n && `${n} ${n === 1 ? "thread" : "threads"}: ${counts}.`,
+    problems && `${problems} new ${problems === 1 ? "problem" : "problems"}.`,
+    skipped &&
+      `${skipped} resolved ${skipped === 1 ? "thread" : "threads"} skipped.`,
+  ]
+    .filter(Boolean)
+    .join(" ");
+}
+
+export function summaryText(run: Snapshot) {
+  const groups = threadGroups(run);
   const rows = groups[0].rows;
-  let result = header;
+  let result = summaryLine(run, groups);
   for (const [i, row] of rows.entries()) {
     const reason =
       row.answer?.verdict === "not-handled" ? row.answer.reason : "";

@@ -2204,6 +2204,10 @@ export async function startReview(
     throw new ValidationError("invalid-pull-request");
   }
   const id = prReviewSessionId(req.owner, req.repo, req.number);
+  if (req.replaceRunId !== undefined) {
+    admitTurn();
+    return holdReviewLocks(id, () => start(id, req));
+  }
   return once(
     `start:${id}`,
     "review-running",
@@ -2248,12 +2252,31 @@ async function startAccount(
   return fresh?.pendingClaudeAccountId ?? fresh?.claudeAccountId;
 }
 
+function assertReplaceable(
+  session: PrReviewSession | null | undefined,
+  runId: string,
+): void {
+  if (session?.state !== "live" || lastRun(session)?.id !== runId) {
+    throw new ConflictError("stale-run", {
+      message: "The review has changed. Refresh and try again.",
+    });
+  }
+  idleLastRun(session);
+}
+
 async function start(
   id: string,
   req: StartReviewRequest,
 ): Promise<PrReviewSession> {
-  const existing = await readReviewSession(id);
-  if (existing && existing.state !== "stopped") {
+  let existing = await readReviewSession(id);
+  if (req.replaceRunId !== undefined) {
+    assertReplaceable(existing, req.replaceRunId);
+    if (req.mode !== "re-review" && !req.playbook.trim()) {
+      throw new ConflictError("playbook-needed", {
+        message: "Choose a playbook to run a full review.",
+      });
+    }
+  } else if (existing && existing.state !== "stopped") {
     throw new ConflictError("review-running", {
       message: "A review session for this pull request is already running.",
     });
@@ -2306,6 +2329,10 @@ async function start(
   }
   const worktreePath = reviewWorktreePath(clone.workspaceRoot, req);
   const extras = await resolveExtras(req, clone);
+  if (req.replaceRunId !== undefined) {
+    assertReplaceable(await getReview(id), req.replaceRunId);
+    existing = await stopReview(id, "user");
+  }
   await keepClone(req.owner, req.repo, clone.path);
   if (
     existing &&

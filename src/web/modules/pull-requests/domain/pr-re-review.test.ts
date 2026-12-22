@@ -12,6 +12,8 @@ import {
   replyDraft,
   postRequest,
   summaryText,
+  summaryLine,
+  verdictMenuLabel,
   partialText,
   replyPlan,
   reReviewCopy,
@@ -85,7 +87,7 @@ test("summary and groups include missing verdicts and user changes", () => {
     ),
     [0, 0, 0, 0, 1],
   );
-  assert.match(summaryText({ ...run, threads: [] }), /0 threads/);
+  assert.equal(summaryText({ ...run, threads: [] }), "");
   const many = Array.from({ length: 80 }, (_, i) => ({
     ...thread,
     id: String(i),
@@ -325,4 +327,73 @@ test("bare verdict labels never fill an automatic reply", () => {
       text: "",
     });
   }
+});
+
+test("summary omits empty counts and shares its first line with the comment", () => {
+  const empty = { threads: [], findings: [], skippedResolved: 0 };
+  assert.equal(summaryLine(empty), "");
+  assert.equal(
+    summaryLine({ ...empty, skippedResolved: 1 }),
+    "1 resolved thread skipped.",
+  );
+  const one = {
+    threads: [thread],
+    verdicts: [verdict],
+    findings: [],
+    skippedResolved: 2,
+  };
+  assert.equal(
+    summaryLine(one),
+    "1 thread: 1 not handled. 2 resolved threads skipped.",
+  );
+  assert.equal(summaryText(one).split("\n")[0], summaryLine(one));
+  const finding = {
+    id: "n",
+    file: "f",
+    line: 2,
+    severity: "nit" as const,
+    reason: "x",
+    comment: "y",
+  };
+  assert.equal(
+    summaryLine({ ...empty, findings: [finding, { ...finding, id: "n2" }] }),
+    "2 new problems.",
+  );
+  const threads = Array.from({ length: 80 }, (_, i) => ({
+    ...thread,
+    id: String(i),
+  }));
+  const verdicts = threads
+    .filter((t) => t.id !== "68")
+    .map((t): ThreadVerdict => ({
+      ...verdict,
+      threadId: t.id,
+      verdict:
+        Number(t.id) < 34
+          ? "not-handled"
+          : Number(t.id) < 57
+            ? "partly"
+            : Number(t.id) < 68
+              ? "not-correct"
+              : "handled",
+    }));
+  const many = { threads, verdicts, findings: [finding], skippedResolved: 2 };
+  assert.equal(
+    summaryLine(many),
+    "80 threads: 34 not handled, 23 partly handled, 11 not correct, 1 no verdict, 11 handled. 1 new problem. 2 resolved threads skipped.",
+  );
+  assert.equal(summaryText(many).split("\n")[0], summaryLine(many));
+});
+test("the verdict button distinguishes a user edit from the review agent", () => {
+  assert.deepEqual(verdictMenuLabel("not-handled", false), {
+    label: "Not handled",
+    accessibleName: "Verdict of the review agent: Not handled",
+    changed: false,
+  });
+  assert.deepEqual(verdictMenuLabel("handled", true), {
+    label: "Handled",
+    accessibleName: "Your verdict: Handled",
+    changed: true,
+  });
+  assert.equal(verdictMenuLabel("none", false).label, "No verdict");
 });

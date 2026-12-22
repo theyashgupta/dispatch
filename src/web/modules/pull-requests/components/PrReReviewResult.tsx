@@ -35,7 +35,8 @@ import { shortSha } from "@/modules/pull-requests/domain/pr-review";
 import {
   threadGroups,
   emptyReply,
-  summaryText,
+  summaryLine,
+  verdictMenuLabel,
   newProblemCount,
   verdictLabels,
   type Draft,
@@ -95,6 +96,11 @@ function DraftField({
         <Textarea
           aria-label={label}
           disabled={disabled}
+          className={
+            limit === REPLY_MAX
+              ? "max-h-52 resize-none overflow-y-auto leading-5"
+              : undefined
+          }
           rows={limit === REPLY_MAX ? 2 : 5}
           value={draft.text}
           maxLength={limit}
@@ -138,6 +144,9 @@ export function PrReReviewResult({
   onReReview,
   onPost,
 }: PrReReviewResultProps) {
+  const groups = threadGroups(run);
+  const line = summaryLine(run, groups);
+  const problems = newProblemCount(run);
   const label = sessionAgentLabel(agentLabel, DEFAULT_AGENT_LABEL);
   return (
     <div className="@container flex min-w-0 flex-col gap-4 text-sm wrap-anywhere">
@@ -166,19 +175,17 @@ export function PrReReviewResult({
           </>
         )}
       </div>
-      <div>
-        {summaryText(run).split("\n", 1)[0]} {run.skippedResolved ?? 0} resolved
-        threads skipped.
-      </div>
+      {line && <div>{line}</div>}
       <div className="text-xs text-muted-foreground">
         {label} · {costLine}
       </div>
       {context}
       {notice && <ErrorAlert>{notice}</ErrorAlert>}
       {progress && <span role="status">{progress}</span>}
-      {threadGroups(run).map((group) => {
+      {groups.map((group) => {
         const rows = group.rows.map(
           ({ thread: t, location, answer, kind, byUser, draft }) => {
+            const menu = verdictMenuLabel(kind, byUser);
             const proof = answer?.proof;
             return (
               <article
@@ -208,15 +215,23 @@ export function PrReReviewResult({
                     }
                   >
                     <SelectTrigger
-                      aria-label={`Verdict for ${location}`}
+                      aria-label={menu.accessibleName}
                       className="ml-auto"
                     >
-                      <SelectValue />
+                      <SelectValue>{menu.label}</SelectValue>
+                      {menu.changed && (
+                        <span className="text-xs text-muted-foreground">
+                          changed
+                        </span>
+                      )}
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="original">
-                        {label} · {verdictLabels[answer?.verdict ?? "none"]}
-                      </SelectItem>
+                      {byUser && (
+                        <SelectItem value="original">
+                          Restore {label} verdict ·{" "}
+                          {verdictLabels[answer?.verdict ?? "none"]}
+                        </SelectItem>
+                      )}
                       {THREAD_VERDICTS.map((v) => (
                         <SelectItem value={v} key={v}>
                           {verdictLabels[v]}
@@ -272,7 +287,7 @@ export function PrReReviewResult({
             {group.kind === "handled" && run.findings.length > 0 && (
               <>
                 <h3 className="m-0 font-medium">
-                  New problems ({newProblemCount(run)})
+                  New problems{problems > 0 && ` (${problems})`}
                 </h3>
                 {children}
               </>

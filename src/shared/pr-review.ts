@@ -145,6 +145,7 @@ export interface StartReviewRequest {
   clonePath?: string;
   extraRepos?: ReviewExtraRepo[];
   mode?: ReviewRunKind;
+  replaceRunId?: string;
   accountId?: string;
 }
 

@@ -740,7 +740,9 @@ test("a live re-review only reuses the session for unchanged picks", () => {
     worktreePath: "/work",
     state: "live",
     latestHeadSha: "h",
-    runs: [],
+    runs: [
+      { id: "mihx1a2b-0a1b2c", status: "done", kind: "re-review" } as ReviewRun,
+    ],
     posts: [],
     claudeAccountId: "team",
   };
@@ -755,10 +757,10 @@ test("a live re-review only reuses the session for unchanged picks", () => {
     mode: "re-review" as const,
     clonePath: s.repoPath,
   };
-  assert.deepEqual(prReviewActions.pickedStart(s, req), {
-    stop: null,
-    start: prReviewActions.reReview(s.id),
-  });
+  assert.deepEqual(
+    prReviewActions.pickedStart(s, req),
+    prReviewActions.reReview(s.id),
+  );
   for (const change of [
     { clonePath: "/new" },
     { extraRepos: [{ path: "/b", base: "dev" }] },
@@ -766,17 +768,17 @@ test("a live re-review only reuses the session for unchanged picks", () => {
     { mode: "review" as const, playbook: "P" },
   ]) {
     const next = { ...req, ...change };
-    assert.deepEqual(prReviewActions.pickedStart(s, next), {
-      stop: prReviewActions.stop(s.id),
-      start: prReviewActions.start(next),
-    });
+    assert.deepEqual(
+      prReviewActions.pickedStart(s, next),
+      prReviewActions.start({ ...next, replaceRunId: s.runs[0].id }),
+    );
   }
   assert.deepEqual(
     prReviewActions.pickedStart({ ...s, state: "stopped" }, req),
-    { stop: null, start: prReviewActions.start(req) },
+    prReviewActions.start(req),
   );
-  assert.deepEqual(prReviewActions.pickedStart(null, req), {
-    stop: null,
-    start: prReviewActions.start(req),
-  });
+  assert.deepEqual(
+    prReviewActions.pickedStart(null, req),
+    prReviewActions.start(req),
+  );
 });

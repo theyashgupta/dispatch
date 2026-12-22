@@ -116,6 +116,7 @@ test("every input is validated before the service runs", async () => {
     { ...start, effort: "huge" },
     { ...start, capUsd: -1 },
     { ...start, extra: 1 },
+    { ...start, replaceRunId: "bad" },
     { ...start, clonePath: "" },
     { ...start, clonePath: 1 },
     { ...start, accountId: "" },
@@ -900,6 +901,23 @@ test("a live re-review returns the account view of the session", async () => {
     dismissed: [],
     edits: {},
   });
+  for (const playbook of [undefined, ""]) {
+    assert.deepEqual(
+      await call("POST", "/pr-reviews", {
+        ...start,
+        number: 78,
+        replaceRunId: runId,
+        playbook,
+      }),
+      {
+        status: 409,
+        json: {
+          error: "playbook-needed",
+          message: "Choose a playbook to run a full review.",
+        },
+      },
+    );
+  }
   const original = { ...prReviewTools };
   try {
     Object.assign(prReviewTools, {

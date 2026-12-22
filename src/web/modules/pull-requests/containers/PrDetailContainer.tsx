@@ -226,7 +226,7 @@ export function PrDetailContainer({
     setDialogOpen(true);
   }
 
-  async function startPicked(picked: ReviewStartPicked) {
+  function startPicked(picked: ReviewStartPicked) {
     setRefusal(null);
     const settings =
       reviewing && run
@@ -256,7 +256,7 @@ export function PrDetailContainer({
       setError(reviewFailureText({ error: problem }));
       return;
     }
-    const actions = prReviewActions.pickedStart(session, {
+    const action = prReviewActions.pickedStart(session, {
       owner: row.owner,
       repo: row.name,
       number: row.number,
@@ -270,14 +270,7 @@ export function PrDetailContainer({
         accountId: picked.accountId,
       }),
     });
-    if (actions.stop) {
-      const stopped = await start.mutateAsync(actions.stop);
-      if (!stopped.ok) {
-        setError(reviewFailureText(stopped));
-        return;
-      }
-    }
-    submitStart(actions.start, {
+    submitStart(action, {
       onSuccess: (outcome) => {
         if (outcome.ok) {
           onPickRun(null);
@@ -315,7 +308,7 @@ export function PrDetailContainer({
           refusal: error === null ? null : refusal,
           reviewAccount: reviewStartAccount(session),
           onFolderChange: () => clones.refetch(),
-          onStart: (picked) => void startPicked(picked),
+          onStart: startPicked,
           onClose: () => {
             setDialogOpen(false);
             setError(null);
