@@ -455,7 +455,11 @@ const screens: {
       await expect(
         page.getByText("Head moved to 89abcde since the review"),
       ).toBeVisible();
-      await visible(page, "button", "Run again");
+      await visible(page, "button", "Re-review");
+      await visible(page, "button", "Run full review");
+      await expect(page.getByRole("button", { name: "Run again" })).toHaveCount(
+        0,
+      );
     },
   },
   {
