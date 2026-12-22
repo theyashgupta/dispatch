@@ -978,7 +978,19 @@ async function applyPendingAtLaunch(
   return writeAccount(session.id, pending, true);
 }
 
+async function waitForReviewStop(id: string): Promise<void> {
+  for (;;) {
+    const stop = stopping.get(id);
+    if (!stop) return;
+    await stop.promise.catch(() => {});
+  }
+}
+
 async function continueAfterLimit(id: string): Promise<void> {
+  do {
+    await waitForReviewStop(id);
+    if (await isStopped(id)) return;
+  } while (stopping.has(id));
   await prReviewTools.sendStream(id, reviewKey(id), CONTINUE_PROMPT, true);
 }
 
@@ -1173,6 +1185,16 @@ async function reviewStreamLaunch(
   return { ...launch, accountId: canonicalAccountId(accountId) };
 }
 
+/**
+ * Refuse launches while a review starts or stops.
+ *
+ * @remarks A merge holds the review locks when it calls stopReview.
+ * If the stop took those locks, the merge would deadlock.
+ */
+function isStarting(id: string): boolean {
+  return stopping.has(id) || known.get(id)?.state === "starting";
+}
+
 export const reviewStreamPort: StreamOwnerPort = {
   find(id) {
     const s = known.get(id);
@@ -1188,7 +1210,7 @@ export const reviewStreamPort: StreamOwnerPort = {
         lastRun(s)?.error === LOST_RUN_ERROR ? LOST_RUN_ERROR : undefined,
     };
   },
-  isStarting: (id) => known.get(id)?.state === "starting",
+  isStarting,
   setState: async (id, _key, state) => {
     if (state === "usage_limit_wait") limitedReviews.add(id);
     else limitedReviews.delete(id);
@@ -2096,8 +2118,14 @@ async function launch(
 ): Promise<void> {
   const { boardKey, playbookBody, prBase } = input;
   const key = reviewKey(session.id);
-  const ended = async () =>
-    (await isStopped(session.id)) || (await replaced(session.id, run.id));
+  const ended = async () => {
+    do {
+      await waitForReviewStop(session.id);
+      if (await isStopped(session.id)) return true;
+      if (await replaced(session.id, run.id)) return true;
+    } while (stopping.has(session.id));
+    return false;
+  };
   try {
     const memory = await prReviewTools.waitForMemory(boardKey);
     if (!memory.ok) throw new Error(memory.reason);

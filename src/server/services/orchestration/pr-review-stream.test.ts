@@ -563,7 +563,20 @@ const SLOW_TURN = [
   { type: "wait", ms: 800 },
   { type: "result", cost: 0.1 },
 ];
+const LIMIT_END = [
+  { type: "rate_limit", status: "rejected" },
+  { type: "result", error: true, text: "usage limit", cost: 0.05 },
+];
 const MOVE_SCENARIOS: Record<number, object[]> = {
+  64: [{ turns: [LIMIT_END] }],
+  71: [{ turns: [LIMIT_END] }],
+  72: [{}],
+  73: [{ turns: [LIMIT_END] }],
+  68: [{}],
+  69: [{}],
+  70: [{}],
+  66: [{}],
+  67: [{ turns: [[QUESTION, ...LIMIT_END]] }],
   40: [{ turns: [SLOW_TURN] }],
   41: [
     {
@@ -930,6 +943,332 @@ test("a pick during a turn that hits a usage limit is queued and the turn end mo
     "failed",
   );
   await svc.stopReview(idOf(52), "user");
+});
+
+function signal() {
+  let release = () => {};
+  const promise = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  return { promise, release };
+}
+
+async function duringMergedStop(
+  number: number,
+  action: (stop: () => Promise<void>, release: () => void) => Promise<void>,
+  failure?: Error,
+) {
+  const paused = signal();
+  const { terminate } = doneStopTools;
+  const finish = signal();
+  const { removeWorktree, stopStream, resolvePrItem } = svc.prReviewTools;
+  svc.prReviewTools.resolvePrItem = () => Promise.resolve(true);
+  let stopping: ReturnType<typeof svc.stopReview> | undefined;
+  const pauseStop = async () => {
+    paused.release();
+    await finish.promise;
+    if (failure) throw failure;
+  };
+  if (failure) doneStopTools.terminate = pauseStop;
+  else svc.prReviewTools.removeWorktree = pauseStop;
+  try {
+    await action(() => {
+      stopping = svc.stopReview(idOf(number), "merged");
+      return paused.promise;
+    }, finish.release);
+    assert.ok(stopping);
+    await paused.promise;
+  } finally {
+    finish.release();
+    doneStopTools.terminate = terminate;
+    svc.prReviewTools.resolvePrItem = resolvePrItem;
+    svc.prReviewTools.removeWorktree = removeWorktree;
+    svc.prReviewTools.stopStream = stopStream;
+    if (failure && stopping) await assert.rejects(stopping, failure);
+    else await stopping;
+  }
+  if (failure) return;
+  const result = { launches: launchesOf(number).length, alive: alive(number) };
+  if (result.alive) await stream.stopStream(keyOf(number));
+  assert.deepEqual(result, { launches: 1, alive: false });
+}
+
+function stopDuringMove(stop: () => Promise<void>) {
+  const { stopStream } = svc.prReviewTools;
+  svc.prReviewTools.stopStream = async (...args) => {
+    svc.prReviewTools.stopStream = stopStream;
+    await stopStream(...args);
+    await stop();
+  };
+}
+
+async function moveDuringStop(number: number, failure?: Error) {
+  await startPr(number, ACCOUNT_A);
+  await idle(number);
+  await duringMergedStop(
+    number,
+    async (stop, release) => {
+      let paused = false;
+      stopDuringMove(async () => {
+        await stop();
+        paused = true;
+      });
+      const moving = svc.moveReviewAccount(idOf(number), ACCOUNT_B);
+      await waitFor(
+        async () =>
+          paused &&
+          (await svc.getReview(idOf(number))).claudeAccountId === ACCOUNT_B,
+        5000,
+        "account written during the stop",
+      );
+      release();
+      assert.equal(await moving, "moved");
+    },
+    failure,
+  );
+}
+
+test("a merged stop during a move out of a usage limit wait prevents a new child", async () => {
+  await moveDuringStop(64);
+});
+
+test("a move from a usage limit wait finishes after a merged stop chained behind a user stop", async (t) => {
+  const id = idOf(73);
+  await startPr(73, ACCOUNT_A);
+  await idle(73);
+  const finishUser = signal();
+  await duringMergedStop(73, async (merge, release) => {
+    const terminating = signal();
+    t.mock.method(
+      doneStopTools,
+      "terminate",
+      () => {
+        terminating.release();
+        return finishUser.promise;
+      },
+      { times: 1 },
+    );
+    let userStop: ReturnType<typeof svc.stopReview> | undefined;
+    stopDuringMove(async () => {
+      const stopping = svc.stopReview(id, "user");
+      await terminating.promise;
+      userStop = stopping;
+    });
+    const order: string[] = [];
+    const moving = svc.moveReviewAccount(id, ACCOUNT_B).then((result) => {
+      order.push("move");
+      return result;
+    });
+    try {
+      await waitFor(
+        async () =>
+          userStop !== undefined &&
+          (await svc.getReview(id)).claudeAccountId === ACCOUNT_B,
+        5000,
+        "account written while the user stop runs",
+      );
+      assert.ok(userStop);
+      const removing = merge();
+      finishUser.release();
+      assert.equal((await userStop).stoppedReason, "user");
+      await removing;
+      assert.equal(launchesOf(73).length, 1);
+      assert.equal(alive(73), false);
+      const merged = svc.stopReview(id, "merged").then((session) => {
+        order.push("merged");
+        return session;
+      });
+      release();
+      assert.equal((await merged).stoppedReason, "merged");
+      assert.equal(await moving, "moved");
+      assert.deepEqual(order, ["merged", "move"]);
+    } finally {
+      finishUser.release();
+    }
+  });
+});
+
+test("a failed stop during a move out of a usage limit wait still sends Continue", async () => {
+  try {
+    await moveDuringStop(71, new Error("process termination failed"));
+    await waitFor(
+      () => Promise.resolve(childGot(71, 1, "Continue.")),
+      5000,
+      "continue prompt after a failed stop",
+    );
+    assert.equal(launchesOf(71)[1].accountId, ACCOUNT_B);
+  } finally {
+    await svc.stopReview(idOf(71), "user");
+  }
+});
+
+for (const [number, failure] of [
+  [68, undefined],
+  [72, new Error("process termination failed")],
+] as const) {
+  const title = failure
+    ? "a failed stop during the first launch lets the review start and send its kickoff"
+    : "a merged stop while the first launch is preparing prevents the kickoff";
+  test(title, async (t) => {
+    const id = idOf(number);
+    const gate = signal();
+    const { launch } = svc.prReviewTools;
+    const preparing = t.mock.method(
+      svc.prReviewTools,
+      "launch",
+      async (input: Parameters<typeof launch>[0]) => {
+        await gate.promise;
+        return launch(input);
+      },
+    );
+    const starts = t.mock.method(svc.prReviewTools, "startStream", {});
+    await startPr(number, ACCOUNT_A);
+    await waitFor(
+      () => Promise.resolve(preparing.mock.callCount() === 1),
+      5000,
+      "launch preparing",
+    );
+    await duringMergedStop(
+      number,
+      async (stop) => {
+        await stop();
+        gate.release();
+        await waitFor(
+          () => Promise.resolve(launchesOf(number).length === 1),
+          5000,
+          "launch prepared during the stop",
+        );
+        assert.equal(starts.mock.callCount(), 0);
+      },
+      failure,
+    );
+    if (!failure) {
+      const reads = t.mock.method(fs.promises, "readdir", {});
+      const stateRead = () =>
+        reads.mock.calls.find(
+          (call) => call.arguments[0] === insideReviews(id, "posts"),
+        );
+      await waitFor(
+        () => Promise.resolve(stateRead() !== undefined),
+        5000,
+        "launch checks the stored state after the stop",
+      );
+      await Promise.allSettled([Promise.resolve(stateRead()?.result)]);
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      assert.equal(starts.mock.callCount(), 0);
+      assert.equal(alive(number), false);
+      return;
+    }
+    try {
+      await waitFor(
+        async () =>
+          (await svc.getReview(id)).state === "live" &&
+          childGot(number, 0, "Review it."),
+        5000,
+        "live review with a kickoff after a failed stop",
+      );
+      assert.equal(starts.mock.callCount(), 1);
+    } finally {
+      await svc.stopReview(id, "user");
+    }
+  });
+}
+
+for (const [number, code] of [
+  [69, "session-busy"],
+  [70, "unknown-session"],
+] as const) {
+  test(`an attachment-only review send refuses ${code} after the transcript lookup`, async (t) => {
+    const { getProvider, DEFAULT_PROVIDER_ID } =
+      await import("../../modules/providers/index.js");
+    const { history } = getProvider(DEFAULT_PROVIDER_ID);
+    const id = idOf(number);
+    const key = keyOf(number);
+    await startPr(number, ACCOUNT_A);
+    await idle(number);
+    await stream.stopStream(key);
+    const send = async (stop: () => Promise<unknown>) => {
+      const { resolvePath } = history;
+      t.mock.method(
+        history,
+        "resolvePath",
+        async (input: Parameters<typeof resolvePath>[0]) => {
+          await stop();
+          return resolvePath(input);
+        },
+        { times: 1 },
+      );
+      await assert.rejects(
+        stream.sendStream(
+          id,
+          key,
+          [
+            {
+              type: "image",
+              source: { type: "base64", media_type: "image/png", data: "iVBO" },
+            },
+          ],
+          false,
+          "",
+        ),
+        { code },
+      );
+    };
+    if (code === "session-busy") {
+      await duringMergedStop(number, send);
+    } else {
+      await send(() => svc.stopReview(id, "user"));
+      assert.equal(launchesOf(number).length, 1);
+      assert.equal(alive(number), false);
+    }
+  });
+}
+
+test("chat input during worktree removal cannot launch a child", async () => {
+  await startPr(66, ACCOUNT_A);
+  await idle(66);
+  await duringMergedStop(66, async (stop) => {
+    await stop();
+    await assert.rejects(svc.sendReviewInput(idOf(66), "go on", []), {
+      code: "session-busy",
+    });
+  });
+});
+
+test("a merged stop during a queued account change at a usage limit prevents a new child", async (t) => {
+  const id = idOf(67);
+  const key = keyOf(67);
+  await startPr(67, ACCOUNT_A);
+  await waitFor(
+    () => Promise.resolve(stream.streamStatus(id, key).requests.length === 1),
+    5000,
+    "question open",
+  );
+  assert.equal(await svc.moveReviewAccount(id, ACCOUNT_B), "queued");
+  const [request] = stream.streamStatus(id, key).requests;
+  const updates = t.mock.method(svc.reviewStreamPort, "setState", {});
+  let removing = false;
+  await duringMergedStop(67, async (stop, release) => {
+    stopDuringMove(async () => {
+      await stop();
+      removing = true;
+    });
+    await stream.answerStream(id, key, request.id, {
+      choice: "answer",
+      answers: { "Review the tests too?": "Yes" },
+    });
+    await waitFor(() => Promise.resolve(removing), 5000, "worktree removal");
+    release();
+    await Promise.all(
+      updates.mock.calls
+        .filter(
+          ({ arguments: [owner, , state] }) =>
+            owner === id && state === "usage_limit_wait",
+        )
+        .map((call) => Promise.resolve(call.result)),
+    );
+    assert.equal((await svc.getReview(id)).claudeAccountId, ACCOUNT_B);
+  });
 });
 
 test("a send right at the turn end with a pick queued is refused or answered, and the run never fails", async () => {
