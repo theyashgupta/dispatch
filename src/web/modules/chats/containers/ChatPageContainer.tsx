@@ -60,6 +60,7 @@ export function ChatPageContainer({ id }: ChatPageContainerProps) {
         <ChatHeader
           title={chat.title}
           folder={chatFolderText(chat)}
+          branch={chat.worktree?.branch}
           permission={PERMISSION_LABELS[chat.permissionMode]}
           pinned={chat.pinnedAt !== undefined}
           renaming={actions.renamingId === chat.id}

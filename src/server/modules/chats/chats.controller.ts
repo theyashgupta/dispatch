@@ -1,3 +1,4 @@
+import { chatRepository } from "./chat-worktree.service.js";
 import { Router } from "express";
 import {
   assertUserFetch,
@@ -30,6 +31,7 @@ import {
 } from "./chat-stream.service.js";
 import {
   chatScratchFiles,
+  chatWorktreeStatus,
   chatTicketDraft,
   createChat,
   deleteChat,
@@ -45,6 +47,8 @@ import {
   chatParamsSchema,
   chatSettingsSchema,
   createChatSchema,
+  deleteChatSchema,
+  repositoryQuerySchema,
   makeTicketSchema,
   updateChatSchema,
   type ChatAccountResponse,
@@ -87,6 +91,15 @@ chatsRouter.post("/chats", async (req, res) => {
     );
 });
 
+chatsRouter.get("/chats/repository", async (req, res) => {
+  const { folder } = parseOrThrow(repositoryQuerySchema, req.query);
+  res.status(200).json(await chatRepository(folder));
+});
+
+chatsRouter.get("/chats/:id/worktree", async (req, res) => {
+  res.status(200).json(await chatWorktreeStatus(chatId(req.params)));
+});
+
 chatsRouter.get("/chats/:id", (req, res) => {
   res.status(200).json(getChat(chatId(req.params)));
 });
@@ -99,12 +112,14 @@ chatsRouter.patch("/chats/:id", async (req, res) => {
 
 chatsRouter.delete("/chats/:id", async (req, res) => {
   const id = chatId(req.params);
-  await orFail(
+  const input = parseOrThrow(deleteChatSchema, req.query);
+  const result = await orFail(
     "chat-delete-failed",
-    () => deleteChat(id),
+    () => deleteChat(id, input),
     "[chats] delete failed:",
   );
-  res.status(204).end();
+  if (result) res.status(200).json(result);
+  else res.status(204).end();
 });
 
 chatsRouter.get("/chats/:id/scratch", async (req, res) => {

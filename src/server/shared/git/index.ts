@@ -5,7 +5,9 @@ export {
   changedFiles,
   commitEmpty,
   commitExists,
+  countIgnoredEntries,
   currentBranch,
+  deleteBranchRefIfUnchanged,
   fetchBase,
   fetchCommit,
   fetchPullHead,
@@ -31,3 +33,4 @@ export {
   worktreeRemove,
   worktreeStatus,
 } from "./git.js";
+export { cutWorktree, WorktreeCutError, withRepoLock } from "./worktree-cut.js";

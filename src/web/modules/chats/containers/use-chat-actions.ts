@@ -5,17 +5,23 @@ import type { ChatSummary } from "../../../../shared/chats.js";
 import { pageLocation } from "../../../../shared/route.js";
 import { useAppStore } from "@/components/ui/hooks/use-app-store";
 import { openOverlay } from "@/components/ui/hooks/overlay-return";
+import {
+  worktreeFailure,
+  type WorktreeCheck,
+  type WorktreeDelete,
+} from "../domain/chat-worktree.js";
 import { chatMark } from "@/modules/chats/domain/chat-state";
 import type { ChatRefusal } from "@/modules/chats/queries/chats-api";
 import {
   useChatScratchQuery,
+  useChatWorktreeQuery,
   useDeleteChatMutation,
   useUpdateChatMutation,
 } from "@/modules/chats/queries/chats-queries";
 
 type ChatRef = Pick<
   ChatSummary,
-  "id" | "title" | "folder" | "scratch" | "state" | "pinnedAt"
+  "id" | "title" | "folder" | "scratch" | "worktree" | "state" | "pinnedAt"
 >;
 
 function refusalText(refusal: ChatRefusal): string {
@@ -44,6 +50,14 @@ export function useChatActions(activeId: string | null) {
   const scratch = useChatScratchQuery(
     deleteTarget?.scratch === true ? deleteTarget.id : null,
   );
+  const worktree = useChatWorktreeQuery(
+    deleteTarget?.worktree ? deleteTarget.id : null,
+  );
+  const status: WorktreeCheck = worktree.isError
+    ? "error"
+    : worktree.isFetching
+      ? "loading"
+      : (worktree.data ?? "loading");
   const countMissing =
     deleteTarget?.scratch === true && scratch.data === undefined;
 
@@ -71,14 +85,28 @@ export function useChatActions(activeId: string | null) {
     }
   };
 
-  const confirmDelete = async () => {
+  const confirmDelete = async (choice?: WorktreeDelete) => {
     if (deleteTarget === null) return;
     setDeleteError(null);
-    const result = await remove.mutateAsync(deleteTarget.id);
+    const result = await remove.mutateAsync(
+      choice && deleteTarget.worktree
+        ? { id: deleteTarget.id, ...choice }
+        : deleteTarget.id,
+    );
     if (!result.ok) {
-      setDeleteError(`The chat was not deleted. ${refusalText(result)}`);
+      if (
+        result.error === "worktree-dirty" ||
+        result.error === "worktree-unknown"
+      ) {
+        await worktree.refetch();
+      }
+      setDeleteError(
+        `The chat was not deleted. ${worktreeFailure(result.error, choice?.discard, result) ?? refusalText(result)}`,
+      );
       return;
     }
+    if (result.worktree === "kept" && worktree.data?.state !== "missing")
+      toast.message(`The worktree stays in ${deleteTarget.folder}.`);
     setDeleteTarget(null);
   };
 
@@ -106,6 +134,7 @@ export function useChatActions(activeId: string | null) {
               mark: chatMark(deleteTarget.state),
               files: scratch.data === undefined ? 0 : scratch.data.files,
             },
+            status,
             pending: remove.isPending,
             confirmDisabled: countMissing,
             error:
@@ -114,7 +143,7 @@ export function useChatActions(activeId: string | null) {
                 ? "Dispatch could not read the scratch folder. Close this and try again."
                 : null),
             onClose: () => setDeleteTarget(null),
-            onDelete: () => void confirmDelete(),
+            onDelete: (choice?: WorktreeDelete) => void confirmDelete(choice),
           },
   };
 }
