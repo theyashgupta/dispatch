@@ -55,7 +55,12 @@ export async function countIgnoredEntries(
   const { stdout } = await run(
     "git",
     ["status", "--porcelain", "--ignored", "--untracked-files=normal"],
-    { cwd: worktreePath },
+    {
+      cwd: worktreePath,
+      timeout: 5_000,
+      killEscalationMs: 5_000,
+      maxBuffer: 16 * 1024 * 1024,
+    },
   );
   return stdout.split("\n").filter((line) => line.startsWith("!! ")).length;
 }

@@ -109,7 +109,6 @@ test("repository, create, status and delete enforce the worktree choices", async
   assert.deepEqual((await call("GET", route + "/worktree")).json, {
     state: "dirty",
     changed: 1,
-    ignored: 0,
   });
   assert.deepEqual(await call("DELETE", route + "?worktree=remove"), {
     status: 409,
@@ -172,6 +171,7 @@ test("a missing worktree refuses a send without starting a turn and remove prune
     worktree: "removed",
   });
   assert.ok(!(await gitOutput(repo, "worktree", "list")).includes(chat.id));
+  assert.equal(fs.existsSync(path.dirname(chat.folder)), false);
 });
 
 test("a missing repository path is refused before trust", async (t) => {

@@ -87,11 +87,11 @@ test("clean removal sends no discard", () => {
   assert.deepEqual(clean.request, { worktree: "remove" });
 });
 
-test("only clean removal warns about ignored files without requiring confirmation", () => {
+test("only clean removal warns about ignored items without requiring confirmation", () => {
   for (const [ignored, warning] of [
     [0, null],
-    [1, "1 file that git ignores is deleted too."],
-    [2, "2 files that git ignores are deleted too."],
+    [1, "1 item that git ignores is deleted too."],
+    [2, "2 items that git ignores are deleted too."],
   ] as const) {
     const status = { state: "clean" as const, changed: 0, ignored };
     assert.equal(worktreeDeleteState(status, "keep", null).warning, null);

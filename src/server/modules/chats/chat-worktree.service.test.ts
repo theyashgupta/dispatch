@@ -108,9 +108,81 @@ test("ignored files and directories count separately from changed files", async 
     assert.deepEqual(await worktreeStatusForChat(chat), {
       state: "dirty",
       changed: 2,
-      ignored: 2,
     });
   });
+});
+
+test("more than one MiB of ignored entries leaves the worktree clean", async (t) => {
+  const { root, repo } = await tempRepoWithWorkspace();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  fs.appendFileSync(path.join(repo, ".git", "info", "exclude"), "\n*.log\n");
+  const id = randomUUID();
+  await withChatWorktree(id, repo, async (folder, worktree) => {
+    const count = 25_000;
+    const prefix = "ignored-application-debug-output-for-test-";
+    for (let i = 0; i < count; i++)
+      fs.writeFileSync(path.join(folder, prefix + i + ".log"), "");
+    const status = await worktreeStatusForChat({ id, folder, worktree });
+    assert.equal(status.state, "clean");
+    assert.equal(status.changed, 0);
+    assert.ok(status.ignored === undefined || status.ignored === count);
+  });
+});
+
+test("a failed ignored count leaves clean status intact and dirty status skips the count", async (t) => {
+  const { root, repo } = await tempRepoWithWorkspace();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const id = randomUUID();
+  interceptGit(
+    t,
+    root,
+    `if [ "$1 $2 $3" = "status --porcelain --ignored" ]; then
+  echo count >> ../attempts
+  exit 1
+fi`,
+  );
+  await withChatWorktree(id, repo, async (folder, worktree) => {
+    const chat = { id, folder, worktree };
+    assert.deepEqual(await worktreeStatusForChat(chat), {
+      state: "clean",
+      changed: 0,
+    });
+    fs.writeFileSync(path.join(folder, "note"), "change");
+    assert.deepEqual(await worktreeStatusForChat(chat), {
+      state: "dirty",
+      changed: 1,
+    });
+    assert.equal(
+      fs.readFileSync(path.join(folder, "..", "attempts"), "utf8"),
+      "count\n",
+    );
+  });
+});
+
+test("missing worktree cleanup preserves a nonempty chat folder", async (t) => {
+  const { root, repo } = await tempRepoWithWorkspace();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const id = randomUUID();
+  const workspace = path.join(fs.realpathSync(env.dispatchDir), "chats", id);
+  fs.mkdirSync(workspace, { recursive: true });
+  const sibling = path.join(workspace, "other");
+  fs.writeFileSync(sibling, "keep");
+  const chat = {
+    id,
+    folder: path.join(workspace, "repo"),
+    worktree: { repo, branch: "chat/" + id.slice(0, 8) },
+  };
+  assert.deepEqual(
+    await deleteWorktreeChat(
+      chat,
+      { worktree: "remove" },
+      async (afterStop) => {
+        await afterStop?.();
+      },
+    ),
+    { worktree: "removed" },
+  );
+  assert.equal(fs.readFileSync(sibling, "utf8"), "keep");
 });
 
 test("clean removal preserves sibling files and the branch", async (t) => {

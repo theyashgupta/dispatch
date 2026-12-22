@@ -158,11 +158,11 @@ export async function worktreeStatusForChat(
   chat: ChatLocation,
 ): Promise<ChatWorktreeStatus> {
   const status = await checkWorktreeChanges(chat);
-  if (status.state !== "clean" && status.state !== "dirty") return status;
+  if (status.state !== "clean") return status;
   try {
     return { ...status, ignored: await countIgnoredEntries(chat.folder) };
   } catch {
-    return unknownStatus;
+    return status;
   }
 }
 
@@ -252,6 +252,15 @@ export async function deleteWorktreeChat(
       });
       if (after.state === "missing") {
         await worktreePrune(repo).catch(() => {});
+        const workspace = await workspaceFor(chat.id).catch(() => null);
+        if (
+          workspace &&
+          chat.folder === worktreePath(workspace, repo) &&
+          (await fs.realpath(path.dirname(chat.folder)).catch(() => null)) ===
+            workspace
+        ) {
+          await fs.rmdir(workspace).catch(() => {});
+        }
         return { worktree: "removed" };
       }
       if (before.state === "missing") return { worktree: "kept" };

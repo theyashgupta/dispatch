@@ -90,9 +90,9 @@ export function worktreeDeleteState(
     warning: dirty
       ? `${files} changes that are not committed. A remove deletes ${count === 1 ? "it" : "them"}. Files that git ignores go too.`
       : ignored === 1
-        ? "1 file that git ignores is deleted too."
+        ? "1 item that git ignores is deleted too."
         : ignored > 0
-          ? `${ignored} files that git ignores are deleted too.`
+          ? `${ignored} items that git ignores are deleted too.`
           : null,
     label: dirty
       ? `Delete the ${count} changed ${count === 1 ? "file" : "files"}`
