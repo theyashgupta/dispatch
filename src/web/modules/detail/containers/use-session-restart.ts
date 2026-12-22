@@ -1,3 +1,4 @@
+import { agentSessionId } from "../../../../shared/active-session.js";
 import {
   restartFeature,
   sessionAgentLabel,
@@ -10,7 +11,7 @@ export function useSessionRestart(card: Card, live: boolean) {
   const restart = useRestartSession();
   const session = card.sessions?.find((item) => item.id === sessionId);
   const feature =
-    live && session?.tmuxSession && session.claudeSessionId
+    live && session?.tmuxSession && agentSessionId(session)
       ? restartFeature(
           session.launchVersion,
           session.runtime ?? card.sessionRuntime,

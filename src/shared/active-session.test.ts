@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { activeSessionView } from "./active-session.js";
+import { activeSessionView, agentSessionId } from "./active-session.js";
 import type { Card, Session, SessionSummary } from "./types.js";
 
 const USAGE = { fiveHourPercent: 20, sevenDayPercent: 40 };
@@ -89,4 +89,13 @@ test("the flat mirror wins over a stale sessions entry", () => {
     ] as Session[],
   } as Card;
   assert.equal(activeSessionView(card)?.state, "working");
+});
+
+test("agentSessionId returns the stored ID unchanged", () => {
+  assert.equal(agentSessionId({ claudeSessionId: "agent-1" }), "agent-1");
+  assert.equal(agentSessionId({ claudeSessionId: "" }), "");
+});
+
+test("agentSessionId returns undefined when the ID is unset", () => {
+  assert.equal(agentSessionId({}), undefined);
 });
