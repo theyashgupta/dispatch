@@ -3342,7 +3342,7 @@ async function markLost(session: PrReviewSession): Promise<void> {
  * Fail the last run of a stream review when its claude child is gone, so Run again works.
  *
  * @remarks At boot no launch is in flight, so a `starting` run is lost too. The tick checks
- * `running` only, because a send in flight keeps its run `starting`.
+ * `running` only and skips a held run lock, because a send in flight may have no child yet.
  */
 async function failLostRun(
   session: PrReviewSession,
@@ -3671,12 +3671,24 @@ export async function prReviewTick(checkPr: boolean): Promise<void> {
     }
     if (session.state !== "live") continue;
     try {
+      const key = `run:${session.id}`;
       if (session.runtime === "stream") {
-        await failLostRun(session, ["running"]);
+        if (!inFlight.has(key)) await failLostRun(session, ["running"]);
       } else if (await prReviewTools.hasSession(session.tmuxSession ?? "")) {
         await applyCap(session);
       } else {
-        await markLost(session);
+        const current = await readReviewSession(session.id);
+        if (
+          inFlight.has(key) ||
+          current?.state !== "live" ||
+          current.runtime === "stream" ||
+          current.tmuxSession !== session.tmuxSession
+        ) {
+          continue;
+        }
+        await once(key, "review-busy", "Wait until the review stops.", () =>
+          markLost(current),
+        );
         continue;
       }
       if (checkPr) await checkPullRequest(session);
