@@ -206,12 +206,65 @@ async function openHomeNote(page: Page, state: keyof typeof notes) {
   await expect(page.getByText(notes[state], { exact: true })).toBeVisible();
 }
 
-async function openDelete(page: Page) {
+async function openDelete(page: Page, missing = false) {
   await page.getByRole("button", { name: "Chat actions" }).click();
   await page.getByRole("menuitem", { name: "Delete" }).click();
   const dialog = page.getByRole("alertdialog");
-  await expect(dialog.getByText(`the branch ${branch} stay.`)).toBeVisible();
+  if (missing) {
+    await expect(
+      dialog.getByText(
+        "The worktree folder is gone. Dispatch removes its record from the repository. The branch stays.",
+        { exact: true },
+      ),
+    ).toBeVisible();
+  } else {
+    await expect(dialog.getByText(`the branch ${branch} stay.`)).toBeVisible();
+  }
   return dialog;
+}
+
+async function expectWorktreeHeader(
+  page: Page,
+  name: string,
+  path: string,
+  shortName: string,
+) {
+  await page.evaluate(() => document.fonts.ready);
+  const branchName = page.getByTitle(name, { exact: true });
+  const meta = page.locator("p").filter({ has: branchName });
+  const folderName = meta.getByTitle(path, { exact: true });
+  const mode = meta.getByText("Ask before edits", { exact: true });
+  await expect(branchName).toHaveText(name);
+  await expect(folderName).toHaveText(shortName);
+  await expect(meta).not.toContainText(path);
+  await expect(meta.locator("svg")).toBeVisible();
+  for (const item of [branchName, folderName, mode]) {
+    await expect(item).toBeVisible();
+    await expect(item).toBeInViewport({ ratio: 1 });
+  }
+  const box = await meta.boundingBox();
+  const lineHeight = await meta.evaluate((el) =>
+    Number.parseFloat(getComputedStyle(el).lineHeight),
+  );
+  expect(box?.height).toBeCloseTo(lineHeight, 1);
+  const dots = meta.getByText("·", { exact: true });
+  await expect(dots).toHaveCount(2);
+  expect(
+    await dots.evaluateAll((elements) =>
+      elements.every((dot) => {
+        const previous = dot.previousElementSibling;
+        if (!previous) return false;
+        const before = previous.getBoundingClientRect();
+        const separator = dot.getBoundingClientRect();
+        return (
+          before.width > 0 &&
+          separator.left >= before.right &&
+          separator.top === before.top
+        );
+      }),
+    ),
+  ).toBe(true);
+  return branchName;
 }
 
 async function shot(page: Page, name: string) {
@@ -299,61 +352,51 @@ for (const theme of ["light", "dark"] as const) {
             await capture(page, `menu-${state}`);
           });
         }
-        for (const choice of ["keep", "remove"] as const) {
-          test(`missing worktree ${choice}`, async ({ page }) => {
-            await openChat(page, { status: { state: "missing", changed: 0 } });
-            const dialog = await openDelete(page);
-            await expect(
-              dialog.getByText("The worktree folder is gone."),
-            ).toBeVisible();
-            const keep = dialog.getByRole("radio", {
-              name: "Keep the worktree",
-            });
-            const remove = dialog.getByRole("radio", {
-              name: "Remove the worktree",
-            });
-            await expect(keep).toBeChecked();
-            await expect(remove).toBeEnabled();
-            if (choice === "remove") {
-              await remove.click();
-              await expect(remove).toBeChecked();
-            }
-            await expect(dialog.getByRole("checkbox")).toHaveCount(0);
-            await expect(
-              dialog.getByRole("button", { name: "Delete chat" }),
-            ).toBeEnabled();
-            await capture(page, `delete-missing-${choice}`);
-          });
-        }
+        test("missing worktree", async ({ page }) => {
+          await openChat(page, { status: { state: "missing", changed: 0 } });
+          const dialog = await openDelete(page, true);
+          await expect(dialog.getByRole("radiogroup")).toHaveCount(0);
+          await expect(dialog.getByRole("radio")).toHaveCount(0);
+          await expect(dialog.getByRole("checkbox")).toHaveCount(0);
+          const confirm = dialog.getByRole("button", { name: "Delete chat" });
+          await expect(confirm).toBeEnabled();
+          await capture(page, "delete-missing");
+          const requests: string[] = [];
+          await page.route(
+            (url) => url.pathname === base,
+            (route) => {
+              const request = route.request();
+              if (request.method() !== "DELETE") return route.fallback();
+              requests.push(new URL(request.url()).search);
+              return route.fulfill({ json: { worktree: "removed" } });
+            },
+          );
+          await confirm.click();
+          await expect(dialog).toHaveCount(0);
+          expect(requests).toEqual(["?worktree=remove"]);
+        });
       }
       test("header", async ({ page }) => {
         await openChat(page);
-        await expect(page.getByTitle(branch, { exact: true })).toHaveText(
-          "Branch " + branch,
-        );
-        await expect(
-          page
-            .getByTitle(folder, { exact: true })
-            .filter({ hasText: "Folder:" }),
-        ).toBeVisible();
+        await expectWorktreeHeader(page, branch, folder, "app");
         await capture(page, "header");
       });
       if (width !== 1440)
         test("long branch and folder", async ({ page }) => {
           await openChat(page, { long: true });
-          for (const title of [longBranch, longFolder]) {
-            const line = page
-              .getByTitle(title, { exact: true })
-              .filter({ hasText: /^(Branch |Folder:)/ });
-            await expect(line).toBeInViewport({ ratio: 1 });
-            expect(
-              await line.evaluate(
-                (el) =>
-                  el.scrollWidth > el.clientWidth &&
-                  getComputedStyle(el).textOverflow === "ellipsis",
-              ),
-            ).toBe(true);
-          }
+          const branchName = await expectWorktreeHeader(
+            page,
+            longBranch,
+            longFolder,
+            "project-folder",
+          );
+          expect(
+            await branchName.evaluate(
+              (el) =>
+                el.scrollWidth > el.clientWidth &&
+                getComputedStyle(el).textOverflow === "ellipsis",
+            ),
+          ).toBe(true);
           await expect(
             page.getByRole("button", { name: "Chat actions" }),
           ).toBeInViewport({ ratio: 1 });
@@ -444,33 +487,21 @@ for (const status of [
   "loading",
   "error",
   { state: "unknown", changed: 0 },
-  { state: "missing", changed: 0 },
 ] as const) {
   const state = typeof status === "string" ? status : status.state;
   test("delete status " + state, async ({ page }) => {
     await openChat(page, { status });
     const dialog = await openDelete(page);
-    if (state === "missing") {
-      await expect(
-        dialog.getByText("The worktree folder is gone."),
-      ).toBeVisible();
-      await expect(
-        dialog.getByRole("radio", { name: "Keep the worktree" }),
-      ).toBeChecked();
-      await dialog.getByRole("radio", { name: "Remove the worktree" }).click();
-      await expect(dialog.getByRole("checkbox")).toHaveCount(0);
-    } else {
-      const reason =
-        state === "loading"
-          ? "Checking the worktree"
-          : state === "error"
-            ? "could not read"
-            : "could not check";
-      await expect(dialog.getByText(reason)).toBeVisible();
-      await expect(
-        dialog.getByRole("radio", { name: "Remove the worktree" }),
-      ).toBeDisabled();
-    }
+    const reason =
+      state === "loading"
+        ? "Checking the worktree"
+        : state === "error"
+          ? "could not read"
+          : "could not check";
+    await expect(dialog.getByText(reason)).toBeVisible();
+    await expect(
+      dialog.getByRole("radio", { name: "Remove the worktree" }),
+    ).toBeDisabled();
     await expect(
       dialog.getByRole("button", { name: "Delete chat" }),
     ).toBeEnabled();

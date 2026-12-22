@@ -108,23 +108,23 @@ test("only clean removal warns about ignored items without requiring confirmatio
   );
 });
 
-test("a missing folder offers keep and remove without discard", () => {
-  const missing = worktreeDeleteState(
-    { state: "missing", changed: 0 },
-    "keep",
-    null,
-  );
-  assert.equal(missing.missing, true);
-  assert.equal(missing.disabled, false);
-  assert.deepEqual(missing.request, { worktree: "keep" });
-  const prune = worktreeDeleteState(
-    { state: "missing", changed: 0 },
-    "remove",
-    null,
-  );
-  assert.equal(prune.reason, null);
-  assert.equal(prune.disabled, false);
-  assert.deepEqual(prune.request, { worktree: "remove" });
+test("a missing folder shows the prune notice and always requests removal without discard", () => {
+  for (const choice of ["keep", "remove"] as const) {
+    const view = worktreeDeleteState(
+      { state: "missing", changed: 0 },
+      choice,
+      3,
+    );
+    assert.deepEqual(view.request, { worktree: "remove" });
+    assert.equal(
+      view.missingNotice,
+      "The worktree folder is gone. Dispatch removes its record from the repository. The branch stays.",
+    );
+    assert.equal(view.disabled, false);
+    assert.equal(view.warning, null);
+    assert.equal(view.label, null);
+    assert.equal(view.reason, null);
+  }
 });
 
 for (const changed of [1, 3, 500]) {

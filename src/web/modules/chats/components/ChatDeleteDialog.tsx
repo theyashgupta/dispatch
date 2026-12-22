@@ -45,7 +45,7 @@ export function ChatDeleteDialog({
   const copy = chat.worktree
     ? {
         title: "Delete this chat?",
-        description: `${chat.mark ? `${DEFAULT_AGENT_LABEL} stops first. ` : ""}Dispatch deletes the chat "${chat.title}". This cannot be undone. The conversation file and the branch ${chat.worktree.branch} stay.`,
+        description: `${chat.mark ? `${DEFAULT_AGENT_LABEL} stops first. ` : ""}Dispatch deletes the chat "${chat.title}". This cannot be undone. ${view.missingNotice ? "The conversation file stays." : `The conversation file and the branch ${chat.worktree.branch} stay.`}`,
       }
     : deleteChatCopy(chat);
   return (
@@ -72,34 +72,39 @@ export function ChatDeleteDialog({
     >
       {chat.worktree && (
         <>
-          {view.missing ? (
+          {view.missingNotice ? (
             <p className="text-sm text-muted-foreground">
-              The worktree folder is gone.
+              {view.missingNotice}
             </p>
           ) : (
-            <p className="text-sm wrap-anywhere text-muted-foreground">
-              Worktree folder: {chat.folder}
-            </p>
+            <>
+              <p className="text-sm wrap-anywhere text-muted-foreground">
+                Worktree folder: {chat.folder}
+              </p>
+              <RadioGroup
+                aria-label="Worktree"
+                className="max-sm:gap-0"
+                disabled={pending}
+                value={choice}
+                onValueChange={(next) => {
+                  setChoice(next === "remove" ? "remove" : "keep");
+                  setApproved(null);
+                }}
+              >
+                <Label className="min-h-11 w-full cursor-pointer sm:min-h-6">
+                  <RadioGroupItem value="keep" />
+                  Keep the worktree
+                </Label>
+                <Label className="min-h-11 w-full cursor-pointer sm:min-h-6">
+                  <RadioGroupItem
+                    value="remove"
+                    disabled={view.reason !== null}
+                  />
+                  Remove the worktree
+                </Label>
+              </RadioGroup>
+            </>
           )}
-          <RadioGroup
-            aria-label="Worktree"
-            className="max-sm:gap-0"
-            disabled={pending}
-            value={choice}
-            onValueChange={(next) => {
-              setChoice(next === "remove" ? "remove" : "keep");
-              setApproved(null);
-            }}
-          >
-            <Label className="min-h-11 w-full cursor-pointer sm:min-h-6">
-              <RadioGroupItem value="keep" />
-              Keep the worktree
-            </Label>
-            <Label className="min-h-11 w-full cursor-pointer sm:min-h-6">
-              <RadioGroupItem value="remove" disabled={view.reason !== null} />
-              Remove the worktree
-            </Label>
-          </RadioGroup>
           {view.reason && (
             <p className="text-sm text-muted-foreground">{view.reason}</p>
           )}

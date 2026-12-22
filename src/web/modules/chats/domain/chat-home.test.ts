@@ -11,6 +11,7 @@ import {
   homeSendHeld,
   PERMISSION_LABELS,
   SCRATCH_FOLDER_LABEL,
+  shortFolderName,
   TRUST_FOLDER_TITLE,
   trustFolderBody,
   untrustedFolder,
@@ -30,6 +31,14 @@ function chat(
     lastMessageAt,
   };
 }
+
+test("shortFolderName keeps the final segment and handles root and empty paths", () => {
+  assert.equal(shortFolderName("/data/chats/123/app"), "app");
+  assert.equal(shortFolderName("/code/my app"), "my app");
+  assert.equal(shortFolderName("/code/app/"), "app");
+  assert.equal(shortFolderName("/"), "/");
+  assert.equal(shortFolderName(""), "");
+});
 
 test("folderLabel names the scratch folder or the last path segment", () => {
   assert.equal(folderLabel(null), SCRATCH_FOLDER_LABEL);

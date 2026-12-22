@@ -66,7 +66,7 @@ export function worktreeDeleteState(
         : state === "unknown"
           ? "Dispatch could not check the worktree for changes, so it cannot remove it."
           : null;
-  const remove = choice === "remove";
+  const remove = missing || choice === "remove";
   const dirty =
     remove && typeof status !== "string" && status.state === "dirty";
   const count = dirty ? status.changed : 0;
@@ -77,11 +77,13 @@ export function worktreeDeleteState(
   const confirmed = dirty && approvedCount === count;
   const files = count === 1 ? "1 file has" : `${count} files have`;
   const request: WorktreeDelete = {
-    worktree: choice,
+    worktree: remove ? "remove" : "keep",
     ...(confirmed ? { discard: count } : {}),
   };
   return {
-    missing,
+    missingNotice: missing
+      ? "The worktree folder is gone. Dispatch removes its record from the repository. The branch stays."
+      : null,
     confirmed,
     count,
     reason,

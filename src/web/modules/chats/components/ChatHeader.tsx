@@ -1,6 +1,7 @@
 import { useRef } from "react";
-import { Ellipsis } from "lucide-react";
+import { Ellipsis, GitBranch } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { shortFolderName } from "@/modules/chats/domain/chat-home";
 import { ChatRowMenu } from "./ChatRowMenu";
 import { ChatTitleInput } from "./ChatTitleInput";
 
@@ -114,21 +115,38 @@ export function ChatHeader({
           ))}
         </p>
       )}
-      {branch && (
-        <p
-          title={branch}
-          className="m-0 min-w-0 truncate text-xs font-medium text-foreground"
-        >
-          Branch {branch}
+      {branch ? (
+        <p className="m-0 flex min-w-0 flex-nowrap items-center gap-(--space-xs) text-xs whitespace-nowrap text-muted-foreground">
+          <GitBranch
+            aria-hidden="true"
+            className="size-3.5 shrink-0 text-foreground"
+          />
+          <span
+            title={branch}
+            className="min-w-0 truncate font-medium text-foreground"
+          >
+            {branch}
+          </span>
+          <span aria-hidden="true" className="shrink-0">
+            ·
+          </span>
+          <span className="shrink-0" title={folder}>
+            {shortFolderName(folder)}
+          </span>
+          <span aria-hidden="true" className="shrink-0">
+            ·
+          </span>
+          <span className="shrink-0">{permission}</span>
+        </p>
+      ) : (
+        <p className="m-0 flex min-w-0 flex-wrap gap-x-(--space-sm) text-xs text-muted-foreground">
+          <span className="max-w-full min-w-0 truncate" title={folder}>
+            Folder: {folder}
+          </span>
+          <span aria-hidden="true">·</span>
+          <span>{permission}</span>
         </p>
       )}
-      <p className="m-0 flex min-w-0 flex-wrap gap-x-(--space-sm) text-xs text-muted-foreground">
-        <span className="max-w-full min-w-0 truncate" title={folder}>
-          Folder: {folder}
-        </span>
-        <span aria-hidden="true">·</span>
-        <span>{permission}</span>
-      </p>
     </div>
   );
 }

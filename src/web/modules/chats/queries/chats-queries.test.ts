@@ -435,7 +435,7 @@ test("worktree deletion sends discard only on remove and keeps refusals as data"
   client.clear();
 });
 
-test("a missing worktree sends the chosen keep or prune request", async () => {
+test("a missing worktree always sends the prune request", async () => {
   const { worktreeDeleteState } = await import("../domain/chat-worktree.js");
   for (const choice of ["keep", "remove"] as const) {
     const { request } = worktreeDeleteState(
@@ -443,8 +443,8 @@ test("a missing worktree sends the chosen keep or prune request", async () => {
       choice,
       null,
     );
-    reply(200, { worktree: choice === "keep" ? "kept" : "removed" });
+    reply(200, { worktree: "removed" });
     await deleteChat({ id: "a/b", ...request });
-    assert.equal(calls.at(-1)?.url, "/api/chats/a%2Fb?worktree=" + choice);
+    assert.equal(calls.at(-1)?.url, "/api/chats/a%2Fb?worktree=remove");
   }
 });
