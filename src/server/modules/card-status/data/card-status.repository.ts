@@ -80,6 +80,13 @@ export function recordPendingWork(
   return store.setPendingWork(ref.cardId, ref.sessionId, value);
 }
 
+export function recordTurnStarted(
+  ref: { cardId: string; sessionId: string },
+  value: Session["turnStartedAt"],
+): Promise<void> {
+  return store.setTurnStarted(ref.cardId, ref.sessionId, value);
+}
+
 export function recordTurnEnded(
   ref: { cardId: string; sessionId: string },
   value: Session["turnEndedAt"],

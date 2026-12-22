@@ -400,12 +400,19 @@ export function pendingToolLabel(
   events: readonly ChatEvent[],
   activity?: string,
 ): string | null {
+  let latest: ToolChatEvent | undefined;
   for (let i = events.length - 1; i >= 0; i--) {
     const event = events[i];
     if (event.parent !== undefined || event.type === "thinking") continue;
     if (event.type !== "tool" || isSubagentCall(event)) break;
-    if (event.result === undefined) return runningSummary(event, activity);
-    if (!isWorkEvent(event)) break;
+    if (!isWorkEvent(event)) {
+      if (!latest && awaitingResult(event))
+        return runningSummary(event, activity);
+      break;
+    }
+    if (event.result !== undefined) continue;
+    if (latest) return runningSummary(latest);
+    latest = event;
   }
-  return activity ?? null;
+  return latest ? runningSummary(latest, activity) : (activity ?? null);
 }
