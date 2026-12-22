@@ -623,6 +623,8 @@ export function useSessionChat({
     !requestOpen &&
     marker === undefined &&
     (accepted || observed.marker !== undefined || paneClosed);
+  const afterAnswer =
+    active && !isStream && resolved && terminal.endedAt === undefined;
   const transcriptWork =
     active && terminal.transcript && eventId !== observed.closedId;
   const sessionStatus = chatStatus(card);
@@ -686,7 +688,11 @@ export function useSessionChat({
         answered.sessionId === sessionId ? answered.answers : undefined,
       requestOpen,
       working:
-        (submitting || turnRunning || beforePoll || transcriptWork) &&
+        (submitting ||
+          turnRunning ||
+          beforePoll ||
+          afterAnswer ||
+          transcriptWork) &&
         !requestOpen &&
         (!cardPrompt || resolved),
       activity,

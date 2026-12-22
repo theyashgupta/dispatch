@@ -1,7 +1,10 @@
 import { memo, useRef, useCallback, useLayoutEffect } from "react";
 import { Layers } from "lucide-react";
 import type { StreamAnswer } from "../../../shared/stream-session.js";
-import { runningRowOffset } from "../../../shared/chat-scroll.js";
+import {
+  groupScrollPinned,
+  runningRowOffset,
+} from "../../../shared/chat-scroll.js";
 import { Spinner } from "@/components/ui/spinner";
 import type {
   ChatItem,
@@ -27,8 +30,12 @@ function WorkGroupRow({
   localAnswers,
 }: ChatWorkGroupProps) {
   const pinned = useRef(true);
+  const revealedTop = useRef<number | null>(null);
   useLayoutEffect(() => {
-    if (!open) pinned.current = true;
+    if (!open) {
+      pinned.current = true;
+      revealedTop.current = null;
+    }
   }, [open]);
   const revealRunningRow = useCallback((row: HTMLDivElement | null) => {
     const body = row?.parentElement;
@@ -42,7 +49,10 @@ function WorkGroupRow({
         bounds.bottom - top,
         pinned.current,
       );
-      if (offset !== 0) body.scrollTop += offset;
+      if (offset !== 0) {
+        body.scrollTop += offset;
+        revealedTop.current = body.scrollTop;
+      }
     };
     reveal();
     const observer = new ResizeObserver(reveal);
@@ -58,8 +68,8 @@ function WorkGroupRow({
       open={open}
       onOpenChange={(next) => onOpenChange(group.ids, next)}
       onContentScroll={({ currentTarget: body }) => {
-        pinned.current =
-          body.scrollHeight - body.clientHeight - body.scrollTop <= 1;
+        pinned.current = groupScrollPinned(body, revealedTop.current);
+        revealedTop.current = null;
       }}
       contentClassName="ms-5 -me-(--space-sm) max-h-96 overflow-y-auto px-(--space-sm)"
       trailing={

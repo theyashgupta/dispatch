@@ -1241,6 +1241,11 @@ test("a parked send shows work while the terminal resumes", async (t) => {
   act(() => t.mock.timers.tick(5000));
   assert.equal(view.chat().working, true);
   resumed = true;
+  const key = transcriptKeys.pages("card-1", SESSION);
+  view.client.setQueryData(key, { pages: [toolPage], pageParams: [undefined] });
+  view.render();
+  assert.equal(view.chat().working, true);
+  view.client.setQueryData(key, { pages: [PAGE], pageParams: [undefined] });
   view.render();
   assert.equal(view.chat().working, true);
   await view.reply();
@@ -1334,6 +1339,17 @@ const toolPage: TranscriptPage = {
     },
   ],
 };
+test("a resumed idle session ignores an old pending tool without a turn end", () => {
+  for (const card of [idleCard, { ...streamCard, state: "idle" as const }]) {
+    const { chat } = read({ cardOf: () => card }, undefined, toolPage, {
+      ...NO_REQUEST,
+      turn: "idle",
+    });
+    assert.equal(chat.working, false);
+    assert.equal(chat.stop, null);
+  }
+});
+
 test("the shared chat follows idle terminal work but excludes inactive sessions and requests", () => {
   const card = {
     ...idleCard,
@@ -1389,15 +1405,34 @@ test("dead, paused and released streams ignore running status", () => {
 
 for (const choice of ["allow_once", "deny"] as const) {
   test(`card permission keeps its label until the accepted ${choice} leaves the request list`, async (t) => {
+    let lastMarker: string | undefined = PERMISSION_MARKER_PREFIX + "1";
+    let turnEndedAt: string | undefined = undefined;
     const view = mountChat(
       t,
       () => ({
         ...idleCard,
         state: "permission_prompt",
         column: "needs_input",
+        sessionSummaries: [
+          {
+            id: SESSION,
+            active: true,
+            lost: false,
+            ordinal: 1,
+            createdAt: "",
+            updatedAt: "",
+            lastMarker,
+            turnEndedAt,
+          },
+        ],
       }),
       true,
     );
+    view.client.setQueryData(transcriptKeys.pages("card-1", SESSION), {
+      pages: [PAGE],
+      pageParams: [undefined],
+    });
+    view.render();
     const held = () => {
       assert.equal(view.chat().requestOpen, true);
       assert.equal(view.chat().working, false);
@@ -1409,13 +1444,17 @@ for (const choice of ["allow_once", "deny"] as const) {
     );
     held();
     await view.refresh();
+    lastMarker = undefined;
     view.render();
     held();
     view.client.setQueryData(streamKeys.status("card-1", SESSION), NOT_HELD);
     view.render();
     assert.equal(view.chat().requestOpen, false);
     assert.equal(activityLabel(view.chat()), null);
-    assert.equal(view.chat().working, choice === "allow_once");
+    assert.equal(view.chat().working, true);
+    turnEndedAt = "2026-12-18T01:00:00Z";
+    view.render();
+    assert.equal(view.chat().working, false);
   });
 }
 
@@ -1500,7 +1539,24 @@ test("stream chats show a new tool before the running poll and clear stale work 
   for (const owner of ["card-1", { chatId: "c" }, { reviewId: "r" }]) {
     const rows = readTurns(
       [idle, NO_REQUEST, idle, idle],
-      { owner, cardOf: () => ({ ...streamCard, state: "idle" }) },
+      {
+        owner,
+        cardOf: () => ({
+          ...streamCard,
+          state: "idle",
+          sessionSummaries: [
+            {
+              id: SESSION,
+              active: true,
+              lost: false,
+              ordinal: 1,
+              createdAt: "",
+              updatedAt: "",
+              turnEndedAt: "2026-12-17T00:00:00Z",
+            },
+          ],
+        }),
+      },
       toolPage,
       (step, client) => {
         if (step === 3)

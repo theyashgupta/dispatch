@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { ChatEvent } from "./transcript-events.js";
 import {
+  groupScrollPinned,
   newMessageCount,
   runningRowOffset,
   newestTopSeq,
@@ -63,3 +64,24 @@ test("a reader above the group bottom keeps their place as running rows change o
   assert.equal(runningRowOffset(384, -90, -66, false), 0);
   assert.equal(runningRowOffset(384, 400, 424, true), 40);
 });
+
+for (const [label, top, bottom] of [
+  ["a row before the last row", 400, 424],
+  ["a tall row", 80, 580],
+] as const) {
+  test(`revealing ${label} keeps the next running row in view until the user scrolls up`, () => {
+    const body = {
+      clientHeight: 384,
+      scrollHeight: 1100,
+      scrollTop: runningRowOffset(384, top, bottom),
+    };
+    const target = body.scrollTop;
+    const pinned = groupScrollPinned(body, target);
+    assert.equal(runningRowOffset(384, 480, 504, pinned), 120);
+    body.scrollTop -= 10;
+    assert.equal(groupScrollPinned(body, target), false);
+    assert.equal(groupScrollPinned(body, null), false);
+    body.scrollTop = body.scrollHeight - body.clientHeight;
+    assert.equal(groupScrollPinned(body, null), true);
+  });
+}

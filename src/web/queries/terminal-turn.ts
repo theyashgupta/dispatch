@@ -19,7 +19,7 @@ export function terminalTurn(
   const transcript =
     !denied &&
     (card.state === "working" ||
-      card.state === "idle" ||
+      (card.state === "idle" && endedAt !== undefined) ||
       card.state === "permission_prompt" ||
       card.state === undefined) &&
     transcriptRunning(events, endedAt);

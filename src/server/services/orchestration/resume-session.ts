@@ -116,7 +116,6 @@ function activeRuntime(card: Card): Session["runtime"] {
  */
 async function forgetLostTurn(cardId: string, session: Session): Promise<void> {
   await forgetEndedProcess(cardId, session.id);
-  await store.setTurnEnded(cardId, session.id, new Date().toISOString());
   if (session.state === "working")
     await store.setSessionStateIfSession(cardId, session.id, "idle");
 }

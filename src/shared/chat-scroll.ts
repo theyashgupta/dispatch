@@ -43,3 +43,13 @@ export function runningRowOffset(
   if (top < 0 || bottom - top > height) return top;
   return Math.max(0, bottom - height);
 }
+
+export function groupScrollPinned(
+  body: { scrollTop: number; clientHeight: number; scrollHeight: number },
+  revealedTop: number | null,
+): boolean {
+  return (
+    body.scrollTop === revealedTop ||
+    body.scrollHeight - body.clientHeight - body.scrollTop <= 1
+  );
+}
