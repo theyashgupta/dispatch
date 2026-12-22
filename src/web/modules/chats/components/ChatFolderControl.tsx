@@ -1,8 +1,9 @@
-import { ChevronDown, Folder, FolderOpen } from "lucide-react";
+import { ChevronDown, Folder, FolderOpen, GitBranch } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuCheckboxItem,
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuRadioGroup,
@@ -15,9 +16,13 @@ import {
   SCRATCH_FOLDER_LABEL,
 } from "@/modules/chats/domain/chat-home";
 
+import type { WorktreeOption } from "../domain/chat-worktree.js";
+
 const SCRATCH_VALUE = "";
 
 interface ChatFolderControlProps {
+  option: WorktreeOption | null;
+  onWorktree: (checked: boolean) => void;
   folder: string | null;
   workspaces: readonly string[];
   recent: readonly string[];
@@ -27,11 +32,14 @@ interface ChatFolderControlProps {
 
 export function ChatFolderControl({
   folder,
+  option,
+  onWorktree,
   workspaces,
   recent,
   onPick,
   onBrowse,
 }: ChatFolderControlProps) {
+  const Icon = option?.checked ? GitBranch : Folder;
   const label = folderLabel(folder);
   return (
     <DropdownMenu>
@@ -40,10 +48,10 @@ export function ChatFolderControl({
           variant="ghost"
           size="sm"
           className="max-w-44 min-w-0 gap-1.5 text-xs data-[state=open]:bg-accent"
-          aria-label={`Folder: ${folder ?? SCRATCH_FOLDER_LABEL}`}
+          aria-label={`Folder: ${folder ?? SCRATCH_FOLDER_LABEL}${option?.checked ? ", new worktree" : ""}`}
           title={folder ?? SCRATCH_FOLDER_LABEL}
         >
-          <Folder aria-hidden="true" />
+          <Icon aria-hidden="true" />
           <span className="min-w-0 truncate text-foreground">{label}</span>
           <ChevronDown aria-hidden="true" />
         </Button>
@@ -90,6 +98,25 @@ export function ChatFolderControl({
           <FolderOpen aria-hidden="true" />
           Choose a folder
         </DropdownMenuItem>
+        {option && (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuCheckboxItem
+              checked={option.checked}
+              disabled={option.disabled}
+              onCheckedChange={(checked) => onWorktree(checked === true)}
+            >
+              <span className="flex min-w-0 flex-col">
+                New worktree for this chat
+                {option.hint && (
+                  <span className="text-xs text-muted-foreground">
+                    {option.hint}
+                  </span>
+                )}
+              </span>
+            </DropdownMenuCheckboxItem>
+          </>
+        )}
       </DropdownMenuContent>
     </DropdownMenu>
   );

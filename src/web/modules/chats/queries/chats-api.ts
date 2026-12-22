@@ -1,5 +1,9 @@
+import type { WorktreeDelete } from "../domain/chat-worktree.js";
 import type {
   ChatDetail,
+  ChatRepository,
+  ChatWorktreeStatus,
+  DeleteChatResponse,
   ChatScratch,
   CreateChatRequest,
   UpdateChatRequest,
@@ -14,13 +18,17 @@ export interface ChatRefusal {
   reason: string | null;
   message?: string;
   folder?: string;
+  changed?: number;
 }
 
 export type CreateChatResult = { ok: true; chat: ChatDetail } | ChatRefusal;
 
 export type UpdateChatResult = { ok: true; chat: ChatDetail } | ChatRefusal;
 
-export type DeleteChatResult = { ok: true } | ChatRefusal;
+export type DeleteChatResult =
+  | ({ ok: true } & DeleteChatResponse)
+  | ChatRefusal;
+export type DeleteChatInput = string | ({ id: string } & WorktreeDelete);
 
 function refusalOf(result: {
   status: number;
@@ -31,6 +39,7 @@ function refusalOf(result: {
     reason?: unknown;
     message?: unknown;
     folder?: unknown;
+    changed?: unknown;
   } | null;
   return {
     ok: false,
@@ -38,6 +47,7 @@ function refusalOf(result: {
     error: result.error,
     reason: typeof body?.reason === "string" ? body.reason : null,
     ...(typeof body?.message === "string" ? { message: body.message } : {}),
+    ...(typeof body?.changed === "number" ? { changed: body.changed } : {}),
     ...(typeof body?.folder === "string" ? { folder: body.folder } : {}),
   };
 }
@@ -62,14 +72,25 @@ export async function updateChat(
 }
 
 /** Delete a chat. See docs/adr/chat-deletion.md. */
-export async function deleteChat(id: string): Promise<DeleteChatResult> {
+export async function deleteChat(
+  input: DeleteChatInput,
+): Promise<DeleteChatResult> {
+  const id = typeof input === "string" ? input : input.id;
+  const query =
+    typeof input === "string"
+      ? ""
+      : input.worktree === "keep"
+        ? "?worktree=keep"
+        : input.discard
+          ? "?worktree=remove&discard=true"
+          : "?worktree=remove";
   try {
-    const result = await http<null>(`/api/chats/${encodeURIComponent(id)}`, {
-      method: "DELETE",
-    });
-    return result.ok || result.status === 404
-      ? { ok: true }
-      : refusalOf(result);
+    const result = await http<DeleteChatResponse | null>(
+      `/api/chats/${encodeURIComponent(id)}${query}`,
+      { method: "DELETE" },
+    );
+    if (result.ok) return { ok: true, ...result.data };
+    return result.status === 404 ? { ok: true } : refusalOf(result);
   } catch {
     return { ok: false, status: 0, error: null, reason: null };
   }
@@ -146,4 +167,22 @@ export async function moveChatAccount(
   } catch {
     return { ok: false, error: "failed", message: MOVE_FAILED };
   }
+}
+
+export async function getChatRepository(
+  folder: string,
+): Promise<ChatRepository> {
+  const result = await http<ChatRepository>(
+    `/api/chats/repository?folder=${encodeURIComponent(folder)}`,
+  );
+  if (!result.ok) throw httpError("getChatRepository", result);
+  return result.data;
+}
+
+export async function getChatWorktree(id: string): Promise<ChatWorktreeStatus> {
+  const result = await http<ChatWorktreeStatus>(
+    `/api/chats/${encodeURIComponent(id)}/worktree`,
+  );
+  if (!result.ok) throw httpError("getChatWorktree", result);
+  return result.data;
 }

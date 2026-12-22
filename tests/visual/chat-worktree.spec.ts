@@ -1,0 +1,459 @@
+import { readFileSync } from "node:fs";
+import { expect, test, type Page } from "@playwright/test";
+import type {
+  ChatDetail,
+  ChatWorktreeStatus,
+  ChatRepository,
+} from "../../src/shared/chats.js";
+import {
+  DEFAULT_AGENT_LABEL,
+  type StreamStatus,
+} from "../../src/shared/stream-session.js";
+import {
+  settingsModelOptions,
+  type SessionModelState,
+} from "../../src/shared/session-model.js";
+import { createTranscriptMapper } from "../../src/server/modules/providers/index.js";
+import { mockAccounts } from "./accounts-fixture.js";
+import { holdOpen } from "./pull-requests-fixture.js";
+
+const seeded = `http://127.0.0.1:${process.env.DISPATCH_VISUAL_PORT}`;
+const now = Date.parse(process.env.DISPATCH_VISUAL_NOW ?? "");
+const id = "33333333-3333-4333-8333-333333333333";
+const base = "/api/chats/" + id;
+const repo = "/Users/visual/code/app";
+const other = "/Users/visual/notes";
+const folder = `/Users/visual/.dispatch/chats/${id}/app`;
+const branch = "chat/33333333";
+const longBranch = "chat/" + "x".repeat(195);
+const longFolder = folder + "/project-folder".repeat(12);
+const clean = { state: "clean", changed: 0 } as const;
+const dirty = { state: "dirty", changed: 3 } as const;
+const composer = (page: Page) =>
+  page.getByRole("textbox", { name: `Message ${DEFAULT_AGENT_LABEL}` });
+const locationOf = (page: Page) =>
+  page.getByRole("button", { name: /^Folder:/ });
+
+async function openChat(
+  page: Page,
+  options: {
+    home?: boolean;
+    long?: boolean;
+    status?: ChatWorktreeStatus | "loading" | "error";
+  } = {},
+) {
+  const at = new Date(now - 60000).toISOString();
+  const chat: ChatDetail = {
+    id,
+    title: "Check the share link expiry test",
+    folder: options.long ? longFolder : folder,
+    worktree: { repo, branch: options.long ? longBranch : branch },
+    scratch: false,
+    state: "idle",
+    lastMessageAt: at,
+    permissionMode: "ask",
+    turnLost: false,
+    cost: 0.42,
+    createdAt: at,
+    updatedAt: at,
+    links: [],
+  };
+  const mapper = createTranscriptMapper({ cwd: chat.folder });
+  const events = readFileSync(
+    new URL("./fixtures/chat-session.jsonl", import.meta.url),
+    "utf8",
+  )
+    .replaceAll("__CWD__", chat.folder)
+    .split("\n")
+    .filter(Boolean)
+    .flatMap((line) => mapper.push(line));
+  const models = settingsModelOptions();
+  const data: Record<string, unknown> = {
+    "/api/chats": [chat],
+    "/api/workspace-folders": { folders: [repo, other], lastUsed: null },
+    [base]: chat,
+    [base + "/stream"]: {
+      alive: true,
+      turn: "idle",
+      queued: 0,
+      terminal: false,
+      notice: null,
+      unsent: null,
+      requests: [],
+    } satisfies StreamStatus,
+    [base + "/model"]: {
+      model: models[0].value,
+      effort: "high",
+      options: models,
+      source: "cli",
+      busy: false,
+    } satisfies SessionModelState,
+    [base + "/transcript"]: {
+      found: true,
+      sessionId: "11111111-1111-4111-8111-111111111111",
+      generation: "gen-chat",
+      rev: 1,
+      events,
+      hasOlder: false,
+      format: mapper.format(),
+    },
+  };
+  await page.clock.install({ time: now });
+  await page.clock.setFixedTime(now);
+  await page.route("**/api/**", (route) => {
+    const request = route.request();
+    if (request.method() !== "GET") return route.abort();
+    const url = new URL(request.url());
+    if (url.pathname === "/api/chats/repository") {
+      const answer: ChatRepository =
+        url.searchParams.get("folder") === repo
+          ? { repository: true, base: "main" }
+          : { repository: false };
+      return route.fulfill({ json: answer });
+    }
+    if (url.pathname === base + "/worktree") {
+      if (options.status === "loading") return holdOpen();
+      if (options.status === "error")
+        return route.fulfill({ status: 500, json: { error: "failed" } });
+      return route.fulfill({ json: options.status ?? clean });
+    }
+    return url.pathname in data
+      ? route.fulfill({ json: data[url.pathname] })
+      : route.fallback();
+  });
+  await page.route(
+    (url) =>
+      url.pathname === "/api/stream" ||
+      url.pathname === base + "/transcript/stream",
+    holdOpen,
+  );
+  await mockAccounts(page, now);
+  const accounts = page.waitForResponse("**/api/accounts");
+  await page.goto(seeded + "/#/chat" + (options.home ? "" : "/" + id));
+  await accounts;
+  await expect(page.locator("div.z-9999")).toHaveCount(0);
+  await expect(composer(page)).toBeEnabled();
+  if (!options.home)
+    await expect(
+      page
+        .getByRole("log", { name: "Session conversation" })
+        .getByText("Want me to open a pull request?"),
+    ).toBeVisible();
+}
+
+async function pickFolder(page: Page, path: string) {
+  await locationOf(page).click();
+  await page
+    .getByRole("menuitemradio")
+    .and(page.getByTitle(path, { exact: true }))
+    .click();
+  await expect(page.getByRole("menu")).toHaveCount(0);
+}
+async function enableWorktree(page: Page) {
+  await pickFolder(page, repo);
+  await expect(
+    page.getByText(
+      `No worktree, no branch. ${DEFAULT_AGENT_LABEL} works in the folder itself.`,
+    ),
+  ).toBeVisible();
+  await locationOf(page).click();
+  await page
+    .getByRole("menuitemcheckbox", { name: "New worktree for this chat" })
+    .click();
+  await expect(locationOf(page)).toHaveAccessibleName(
+    `Folder: ${repo}, new worktree`,
+  );
+  await expect(
+    page.getByText(
+      `${DEFAULT_AGENT_LABEL} works in a new worktree on a new branch from main.`,
+    ),
+  ).toBeVisible();
+}
+async function openDelete(page: Page) {
+  await page.getByRole("button", { name: "Chat actions" }).click();
+  await page.getByRole("menuitem", { name: "Delete" }).click();
+  const dialog = page.getByRole("alertdialog");
+  await expect(dialog.getByText(`the branch ${branch} stay.`)).toBeVisible();
+  return dialog;
+}
+
+async function shot(page: Page, name: string) {
+  await page.evaluate(() => document.fonts.ready);
+  expect(
+    await page.evaluate(
+      () =>
+        document.documentElement.scrollWidth <=
+        document.documentElement.clientWidth,
+    ),
+  ).toBe(true);
+  const offline = page.getByText("Disconnected, reconnecting");
+  expect(await offline.count()).toBe(0);
+  const monitor = await page.evaluateHandle(() => {
+    let disconnected = false;
+    const observer = new MutationObserver(() => {
+      if (document.body.innerText.includes("Disconnected, reconnecting"))
+        disconnected = true;
+    });
+    observer.observe(document.body, {
+      childList: true,
+      subtree: true,
+      characterData: true,
+    });
+    return () => {
+      observer.disconnect();
+      return disconnected;
+    };
+  });
+  try {
+    await expect(page).toHaveScreenshot(name + ".png");
+  } finally {
+    const disconnected = await monitor.evaluate((stop) => stop());
+    await monitor.dispose();
+    expect(disconnected, "Disconnected, reconnecting during screenshot").toBe(
+      false,
+    );
+    expect(await offline.count()).toBe(0);
+  }
+}
+
+for (const theme of ["light", "dark"] as const) {
+  for (const width of [320, 390, 1440]) {
+    test.describe(`chat worktree ${theme} ${width}`, () => {
+      test.use({ colorScheme: theme, viewport: { width, height: 900 } });
+      test.beforeEach(async ({ page }) => {
+        await page.addInitScript(
+          (value) => localStorage.setItem("dsp.theme", value),
+          theme,
+        );
+      });
+      const capture = (page: Page, name: string) =>
+        shot(page, `chat-worktree-${name}-${theme}-${width}`);
+      test("home", async ({ page }) => {
+        await openChat(page, { home: true });
+        await enableWorktree(page);
+        await capture(page, "home");
+      });
+      test("header", async ({ page }) => {
+        await openChat(page);
+        await expect(page.getByTitle(branch, { exact: true })).toHaveText(
+          "Branch " + branch,
+        );
+        await expect(
+          page
+            .getByTitle(folder, { exact: true })
+            .filter({ hasText: "Folder:" }),
+        ).toBeVisible();
+        await capture(page, "header");
+      });
+      if (width !== 1440)
+        test("long branch and folder", async ({ page }) => {
+          await openChat(page, { long: true });
+          for (const title of [longBranch, longFolder]) {
+            const line = page
+              .getByTitle(title, { exact: true })
+              .filter({ hasText: /^(Branch |Folder:)/ });
+            await expect(line).toBeInViewport({ ratio: 1 });
+            expect(
+              await line.evaluate(
+                (el) =>
+                  el.scrollWidth > el.clientWidth &&
+                  getComputedStyle(el).textOverflow === "ellipsis",
+              ),
+            ).toBe(true);
+          }
+          await expect(
+            page.getByRole("button", { name: "Chat actions" }),
+          ).toBeInViewport({ ratio: 1 });
+          await capture(page, "header-long-branch");
+        });
+      test("keep by default", async ({ page }) => {
+        await openChat(page);
+        const dialog = await openDelete(page);
+        await expect(
+          dialog.getByText("Worktree folder: " + folder),
+        ).toBeVisible();
+        await expect(
+          dialog.getByRole("radio", { name: "Keep the worktree" }),
+        ).toBeChecked();
+        await expect(
+          dialog.getByRole("radio", { name: "Remove the worktree" }),
+        ).toBeEnabled();
+        await expect(
+          dialog.getByRole("button", { name: "Delete chat" }),
+        ).toBeEnabled();
+        await capture(page, "delete-keep");
+      });
+      test("dirty removal needs consent", async ({ page }) => {
+        await openChat(page, { status: dirty });
+        const dialog = await openDelete(page);
+        await dialog
+          .getByRole("radio", { name: "Remove the worktree" })
+          .click();
+        await expect(
+          dialog.getByText(
+            "3 files have changes that are not committed. A remove deletes them. Files that git ignores go too.",
+          ),
+        ).toBeVisible();
+        const checkbox = dialog.getByRole("checkbox", {
+          name: "Delete the 3 changed files",
+        });
+        const confirm = dialog.getByRole("button", { name: "Delete chat" });
+        await expect(checkbox).not.toBeChecked();
+        await expect(confirm).toBeDisabled();
+        await capture(page, "delete-remove-dirty");
+        await checkbox.click();
+        await expect(confirm).toBeEnabled();
+        await dialog.getByRole("radio", { name: "Keep the worktree" }).click();
+        await dialog
+          .getByRole("radio", { name: "Remove the worktree" })
+          .click();
+        await expect(confirm).toBeDisabled();
+      });
+    });
+  }
+}
+
+test("a folder change resets the option, even after a return", async ({
+  page,
+}) => {
+  await openChat(page, { home: true });
+  await enableWorktree(page);
+  await pickFolder(page, other);
+  await expect(
+    page.getByText(
+      "No worktree, no branch. This folder is not a git repository.",
+    ),
+  ).toBeVisible();
+  await locationOf(page).click();
+  await expect(
+    page.getByRole("menuitemcheckbox", { name: /Not a git repository/ }),
+  ).toBeDisabled();
+  await page.keyboard.press("Escape");
+  await pickFolder(page, repo);
+  await locationOf(page).click();
+  await expect(page.getByRole("menuitemcheckbox")).not.toBeChecked();
+});
+
+for (const status of [
+  "loading",
+  "error",
+  { state: "unknown", changed: 0 },
+  { state: "missing", changed: 0 },
+] as const) {
+  const state = typeof status === "string" ? status : status.state;
+  test("delete status " + state, async ({ page }) => {
+    await openChat(page, { status });
+    const dialog = await openDelete(page);
+    if (state === "missing") {
+      await expect(
+        dialog.getByText("The worktree folder is gone."),
+      ).toBeVisible();
+      await expect(dialog.getByRole("radio")).toHaveCount(0);
+    } else {
+      const reason =
+        state === "loading"
+          ? "Checking the worktree"
+          : state === "error"
+            ? "could not read"
+            : "could not check";
+      await expect(dialog.getByText(reason)).toBeVisible();
+      await expect(
+        dialog.getByRole("radio", { name: "Remove the worktree" }),
+      ).toBeDisabled();
+    }
+    await expect(
+      dialog.getByRole("button", { name: "Delete chat" }),
+    ).toBeEnabled();
+  });
+}
+
+test("a missing worktree refusal clears the working line and keeps the draft", async ({
+  page,
+}) => {
+  await openChat(page);
+  const reason = "The worktree folder of this chat is gone. Start a new chat.";
+  await page.route(
+    (url) => url.pathname === base + "/input",
+    (route) =>
+      route.fulfill({
+        status: 409,
+        json: { error: "worktree-missing", reason, message: reason },
+      }),
+  );
+  await composer(page).fill("Check again");
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+  await expect(page.getByText(reason)).toBeVisible();
+  await expect(composer(page)).toHaveValue("Check again");
+  await expect(page.getByRole("log").getByText("Working…")).toHaveCount(0);
+});
+
+test("a create keeps the choice through trust and shows a branch collision", async ({
+  page,
+}) => {
+  await openChat(page, { home: true });
+  await enableWorktree(page);
+  const bodies: unknown[] = [];
+  await page.route(
+    (url) => url.pathname === "/api/chats",
+    (route) => {
+      const request = route.request();
+      if (request.method() !== "POST") return route.fallback();
+      bodies.push(request.postDataJSON());
+      return route.fulfill({
+        status: 409,
+        json:
+          bodies.length === 1
+            ? { error: "folder-untrusted", folder: repo }
+            : { error: "branch-exists" },
+      });
+    },
+  );
+  await composer(page).fill("Check this test");
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+  await page.getByRole("button", { name: "Trust and start" }).click();
+  await expect(
+    page.getByText(
+      "The branch already exists. Send again to use a new branch.",
+    ),
+  ).toBeVisible();
+  await expect(composer(page)).toHaveValue("Check this test");
+  expect(bodies).toMatchObject([
+    { folder: repo, worktree: true },
+    { folder: repo, worktree: true, trustFolder: true },
+  ]);
+});
+
+for (const remove of [false, true]) {
+  test(
+    remove ? "discard requires a dirty confirmation" : "keep sends no discard",
+    async ({ page }) => {
+      await openChat(page, { status: dirty });
+      const requests: string[] = [];
+      await page.route(
+        (url) => url.pathname === base,
+        (route) => {
+          const request = route.request();
+          if (request.method() !== "DELETE") return route.fallback();
+          requests.push(new URL(request.url()).search);
+          return route.fulfill({
+            json: { worktree: remove ? "removed" : "kept" },
+          });
+        },
+      );
+      const dialog = await openDelete(page);
+      if (remove) {
+        await dialog
+          .getByRole("radio", { name: "Remove the worktree" })
+          .click();
+        await dialog
+          .getByRole("checkbox", { name: "Delete the 3 changed files" })
+          .click();
+      }
+      await dialog.getByRole("button", { name: "Delete chat" }).click();
+      await expect(dialog).toHaveCount(0);
+      expect(requests).toEqual([
+        remove ? "?worktree=remove&discard=true" : "?worktree=keep",
+      ]);
+    },
+  );
+}

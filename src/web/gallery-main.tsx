@@ -1,3 +1,12 @@
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
+import { ChatHome } from "@/modules/chats/components/ChatHome";
+import { ChatHeader } from "@/modules/chats/components/ChatHeader";
+import { ChatFolderControl } from "@/modules/chats/components/ChatFolderControl";
+import { ChatDeleteDialog } from "@/modules/chats/components/ChatDeleteDialog";
+import {
+  folderWorktree,
+  type WorktreeCheck,
+} from "@/modules/chats/domain/chat-worktree";
 import { ChatToolDetail } from "@/components/chat/ChatToolRow";
 import { Markdown } from "@/components/markdown/Markdown";
 import { SessionChat } from "@/components/chat/SessionChat";
@@ -312,6 +321,149 @@ function Demo({
   );
 }
 
+const galleryRepo = "/workspace/app";
+const galleryNotes = "/workspace/notes";
+const galleryBranch = "chat/ab12cd34";
+const galleryTree = "/data/chats/ab12cd34-9876-4321-8111-0123456789ab/app";
+const galleryChecks: [string, WorktreeCheck][] = [
+  ["Clean", { state: "clean", changed: 0 }],
+  ["1 changed file", { state: "dirty", changed: 1 }],
+  ["3 changed files", { state: "dirty", changed: 3 }],
+  ["500 changed files", { state: "dirty", changed: 500 }],
+  ["Unknown", { state: "unknown", changed: 0 }],
+  ["Missing", { state: "missing", changed: 0 }],
+  ["Loading", "loading"],
+  ["Error", "error"],
+];
+
+function WorktreeGallery() {
+  const [folder, setFolder] = useState<string | null>(galleryRepo);
+  const [selected, setSelected] = useState<string | null>(galleryRepo);
+  const [check, setCheck] = useState<WorktreeCheck | null>(null);
+  const { option, note } = folderWorktree(
+    folder,
+    { repository: folder === galleryRepo, base: "main" },
+    selected,
+  );
+  const pick = (next: string | null) => {
+    setFolder(next);
+    setSelected(null);
+  };
+  const close = () => setCheck(null);
+  const header = {
+    title: "Check the share link expiry",
+    permission: "Ask before edits",
+    pinned: false,
+    renaming: false,
+    onRename: noop,
+    onSaveTitle: noop,
+    onCancelRename: noop,
+    onTogglePin: noop,
+    onMakeTicket: noop,
+    onDelete: () => setCheck({ state: "clean", changed: 0 }),
+    links: [],
+    onOpenLink: noop,
+    onNewChat: noop,
+    onClearContext: noop,
+    clearDisabledReason: null,
+  };
+  return (
+    <Section title="Chat worktrees">
+      <Demo title="Start a chat" wide>
+        <div className="flex flex-wrap gap-2">
+          <Button variant="secondary" onClick={() => pick(null)}>
+            Scratch
+          </Button>
+          <Button variant="secondary" onClick={() => pick(galleryNotes)}>
+            Outside a repository
+          </Button>
+          <Button variant="secondary" onClick={() => pick(galleryRepo)}>
+            Repository
+          </Button>
+          <Button
+            variant="secondary"
+            onClick={() => {
+              setFolder(galleryRepo);
+              setSelected(galleryRepo);
+            }}
+          >
+            New worktree
+          </Button>
+        </div>
+        <ChatHome
+          note={note}
+          composer={
+            <ChatComposer
+              state={{ enabled: true }}
+              pending={false}
+              feedback={null}
+              onSend={() => Promise.resolve(false)}
+              controls={
+                <ChatFolderControl
+                  folder={folder}
+                  option={option}
+                  workspaces={[galleryRepo, galleryNotes]}
+                  recent={[]}
+                  onPick={pick}
+                  onBrowse={noop}
+                  onWorktree={(on) => setSelected(on ? folder : null)}
+                />
+              }
+            />
+          }
+        />
+      </Demo>
+      <Demo title="Chat headers" wide>
+        <ChatHeader {...header} folder={galleryRepo} />
+        <ChatHeader {...header} folder={galleryTree} branch={galleryBranch} />
+        {["w-80", "w-97.5"].map((width, index) => (
+          <div key={width} className={`max-w-full ${width}`}>
+            <p className="text-xs text-muted-foreground">
+              {index === 0 ? "320 px" : "390 px"}
+            </p>
+            <ChatHeader
+              {...header}
+              branch={`chat/${"x".repeat(195)}`}
+              folder={galleryTree + "/long-folder-name".repeat(8)}
+            />
+          </div>
+        ))}
+      </Demo>
+      <Demo title="Delete a worktree chat" wide>
+        <div className="flex flex-wrap gap-2">
+          {galleryChecks.map(([name, status]) => (
+            <Button
+              key={name}
+              variant="secondary"
+              onClick={() => setCheck(status)}
+            >
+              {name}
+            </Button>
+          ))}
+        </div>
+        {check && (
+          <ChatDeleteDialog
+            chat={{
+              title: header.title,
+              folder: galleryTree,
+              worktree: { repo: galleryRepo, branch: galleryBranch },
+              scratch: false,
+              files: null,
+              mark: null,
+            }}
+            status={check}
+            pending={false}
+            confirmDisabled={false}
+            error={null}
+            onClose={close}
+            onDelete={close}
+          />
+        )}
+      </Demo>
+    </Section>
+  );
+}
+
 function Gallery() {
   const [theme, setTheme] = useState<Theme>(readInitialTheme);
 
@@ -429,6 +581,22 @@ function Gallery() {
               <Checkbox id="gallery-terms" />
               <Label htmlFor="gallery-terms">Accept terms</Label>
             </div>
+          </Demo>
+          <Demo title="RadioGroup">
+            <RadioGroup aria-label="Folder choice" defaultValue="current">
+              <Label className="min-h-6">
+                <RadioGroupItem value="current" />
+                Current folder
+              </Label>
+              <Label className="min-h-6">
+                <RadioGroupItem value="new" />
+                New worktree
+              </Label>
+              <Label className="min-h-6">
+                <RadioGroupItem value="disabled" disabled />
+                Unavailable
+              </Label>
+            </RadioGroup>
           </Demo>
           <Demo title="Switch">
             <div className="flex items-center gap-2">
@@ -1102,6 +1270,7 @@ function Gallery() {
             </div>
           </Demo>
         </Section>
+        <WorktreeGallery />
       </main>
     </TooltipProvider>
   );

@@ -7,6 +7,7 @@ import { ChatTitleInput } from "./ChatTitleInput";
 interface ChatHeaderProps {
   title: string;
   folder: string;
+  branch?: string;
   permission: string;
   pinned: boolean;
   renaming: boolean;
@@ -26,6 +27,7 @@ interface ChatHeaderProps {
 export function ChatHeader({
   title,
   folder,
+  branch,
   permission,
   pinned,
   renaming,
@@ -112,8 +114,16 @@ export function ChatHeader({
           ))}
         </p>
       )}
+      {branch && (
+        <p
+          title={branch}
+          className="m-0 min-w-0 truncate text-xs font-medium text-foreground"
+        >
+          Branch {branch}
+        </p>
+      )}
       <p className="m-0 flex min-w-0 flex-wrap gap-x-(--space-sm) text-xs text-muted-foreground">
-        <span className="min-w-0 truncate" title={folder}>
+        <span className="max-w-full min-w-0 truncate" title={folder}>
           Folder: {folder}
         </span>
         <span aria-hidden="true">·</span>

@@ -39,10 +39,17 @@ import {
   trustFolderBody,
   untrustedFolder,
 } from "@/modules/chats/domain/chat-home";
+import {
+  folderWorktree,
+  worktreeRequest,
+  worktreeFailure,
+} from "../domain/chat-worktree.js";
+import { DEFAULT_AGENT_LABEL } from "../../../../shared/stream-session.js";
 import { ticketPrefill } from "@/modules/chats/domain/chat-links";
 import { chatSendFailureCopy } from "@/modules/chats/domain/chat-state";
 import {
   useCreateChatMutation,
+  useChatRepositoryQuery,
   useFromCardQuery,
 } from "@/modules/chats/queries/chats-queries";
 import { useChatListQuery } from "@/queries/chat-list-queries";
@@ -88,7 +95,18 @@ export function ChatHomeContainer({
         ? null
         : (workspaces[0] ?? null)
       : pickedFolder.folder;
-  const setFolder = (next: string | null) => setPickedFolder({ folder: next });
+  const [worktreeFolder, setWorktreeFolder] = useState<string | null>(null);
+  const repository = useChatRepositoryQuery(folder);
+  const { option, note } = folderWorktree(
+    folder,
+    repository.data,
+    worktreeFolder,
+    repository.isError,
+  );
+  const setFolder = (next: string | null) => {
+    if (next !== folder) setWorktreeFolder(null);
+    setPickedFolder({ folder: next });
+  };
   const fromTitle = fromCard?.title;
   const fromDescription = fromCard?.description ?? null;
   const preset = useMemo(
@@ -168,6 +186,7 @@ export function ChatHomeContainer({
 
   return (
     <ChatHome
+      note={note}
       composer={
         <ChatComposer
           state={ENABLED}
@@ -181,7 +200,7 @@ export function ChatHomeContainer({
             })
           }
           feedback={feedback}
-          placeholder="Ask Claude anything, or describe a task"
+          placeholder={`Ask ${DEFAULT_AGENT_LABEL} anything, or describe a task`}
           model={model}
           account={account}
           preset={preset}
@@ -189,6 +208,10 @@ export function ChatHomeContainer({
             <>
               <ChatFolderControl
                 folder={folder}
+                option={option}
+                onWorktree={(checked) =>
+                  setWorktreeFolder(checked ? folder : null)
+                }
                 workspaces={choices.workspaces}
                 recent={choices.recent}
                 onPick={setFolder}
@@ -233,16 +256,19 @@ export function ChatHomeContainer({
             setFeedback(null);
             const send = (picked: string | null, trustFolder: boolean) =>
               create.mutateAsync(
-                createChatRequest({
-                  text,
-                  attachments,
-                  folder: picked,
-                  trustFolder,
-                  permissionMode,
-                  modelChoice,
-                  accountId,
-                  fromCardId: fromCard?.id ?? null,
-                }),
+                worktreeRequest(
+                  createChatRequest({
+                    text,
+                    attachments,
+                    folder: picked,
+                    trustFolder,
+                    permissionMode,
+                    modelChoice,
+                    accountId,
+                    fromCardId: fromCard?.id ?? null,
+                  }),
+                  option?.checked === true,
+                ),
               );
             let result = await send(folder, false);
             const untrusted = untrustedFolder(result);
@@ -251,7 +277,11 @@ export function ChatHomeContainer({
               result = await send(untrusted, true);
             }
             if (!result.ok) {
-              setFeedback({ text: chatSendFailureCopy(result), error: true });
+              setFeedback({
+                text:
+                  worktreeFailure(result.error) ?? chatSendFailureCopy(result),
+                error: true,
+              });
               return false;
             }
             void router.navigate({

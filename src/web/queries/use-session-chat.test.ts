@@ -1132,7 +1132,11 @@ function deferred<T>() {
   return { promise, resolve };
 }
 
-function mountChat(t: TestContext, cardOf: Input["cardOf"]) {
+function mountChat(
+  t: TestContext,
+  cardOf: Input["cardOf"],
+  over: Partial<Input> = {},
+) {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const document = Object.assign(new EventTarget(), {
     visibilityState: "hidden",
@@ -1154,7 +1158,7 @@ function mountChat(t: TestContext, cardOf: Input["cardOf"]) {
       queries: { gcTime: Infinity, retry: false, refetchOnMount: false },
     },
   });
-  const input = chatInput({ cardOf });
+  const input = chatInput({ cardOf, ...over });
   client.setQueryData(streamKeys.status(input.owner, SESSION), {
     ...NO_REQUEST,
     turn: "idle",
@@ -1200,9 +1204,18 @@ function mountChat(t: TestContext, cardOf: Input["cardOf"]) {
   return {
     chat: () => chat,
     render,
-    reply: (status = 200, result = "confirmed") =>
+    reply: (
+      status = 200,
+      result:
+        | string
+        | { error: string; reason: string; message: string } = "confirmed",
+    ) =>
       act(async () => {
-        response.resolve(Response.json({ result }, { status }));
+        response.resolve(
+          Response.json(typeof result === "string" ? { result } : result, {
+            status,
+          }),
+        );
         assert.equal(await sent, status === 200);
       }),
     refresh: () =>
@@ -1305,3 +1318,15 @@ for (const observeStart of [true, false]) {
     assert.equal(view.chat().stop, null);
   });
 }
+
+test("a missing worktree refusal clears the working line before the stream refresh", async (t) => {
+  const reason = "The worktree folder of this chat is gone. Start a new chat.";
+  const view = mountChat(t, () => ({ ...streamCard, state: "idle" }), {
+    owner: { chatId: "c1" },
+    sendFailureText: (failure) => failure.message ?? "failed",
+  });
+  assert.equal(view.chat().working, true);
+  await view.reply(409, { error: "worktree-missing", reason, message: reason });
+  assert.equal(view.chat().working, false);
+  assert.deepEqual(view.chat().sendFeedback, { text: reason, error: true });
+});

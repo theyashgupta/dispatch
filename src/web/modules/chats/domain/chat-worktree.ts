@@ -1,0 +1,107 @@
+import type {
+  ChatRepository,
+  ChatWorktreeStatus,
+  CreateChatRequest,
+} from "../../../../shared/chats.js";
+import { DEFAULT_AGENT_LABEL } from "../../../../shared/stream-session.js";
+
+export interface WorktreeOption {
+  checked: boolean;
+  disabled: boolean;
+  hint: string | null;
+}
+
+export function folderWorktree(
+  folder: string | null,
+  repository: ChatRepository | undefined,
+  selected: string | null,
+  failed = false,
+): { option: WorktreeOption | null; note: string } {
+  if (folder === null)
+    return {
+      option: null,
+      note: "No worktree, no branch. Pick a folder to work in a repository.",
+    };
+  const enabled = repository?.repository === true && !failed;
+  const checked = enabled && folder === selected;
+  const hint = failed
+    ? "Could not check the folder"
+    : repository === undefined
+      ? "Checking the folder"
+      : enabled
+        ? null
+        : "Not a git repository";
+  const base = repository?.base;
+  const note = checked
+    ? `${DEFAULT_AGENT_LABEL} works in a new worktree on a new branch${base ? " from " + base : ""}.`
+    : repository?.repository === false && !failed
+      ? "No worktree, no branch. This folder is not a git repository."
+      : `No worktree, no branch. ${DEFAULT_AGENT_LABEL} works in the folder itself.`;
+  return { option: { checked, disabled: !enabled, hint }, note };
+}
+
+export function worktreeRequest(
+  request: CreateChatRequest,
+  checked: boolean,
+): CreateChatRequest {
+  return checked && request.folder ? { ...request, worktree: true } : request;
+}
+
+export type WorktreeCheck = ChatWorktreeStatus | "loading" | "error";
+export interface WorktreeDelete {
+  worktree: "keep" | "remove";
+  discard: boolean;
+}
+
+export function worktreeDeleteState(
+  status: WorktreeCheck,
+  choice: WorktreeDelete["worktree"],
+  confirmed: boolean,
+) {
+  const state = typeof status === "string" ? status : status.state;
+  const missing = state === "missing";
+  const reason =
+    state === "loading"
+      ? "Checking the worktree for changes."
+      : state === "error"
+        ? "Dispatch could not read the worktree status. Close this dialog and try again."
+        : state === "unknown"
+          ? "Dispatch could not check the worktree for changes, so it cannot remove it."
+          : null;
+  const remove = choice === "remove" && !missing;
+  const dirty =
+    remove && typeof status !== "string" && status.state === "dirty";
+  const count = dirty ? status.changed : 0;
+  const files = count === 1 ? "1 file has" : `${count} files have`;
+  const request: WorktreeDelete = {
+    worktree: remove ? "remove" : "keep",
+    discard: dirty && confirmed,
+  };
+  return {
+    missing,
+    reason,
+    request,
+    disabled: remove && (reason !== null || (dirty && !confirmed)),
+    warning: dirty
+      ? `${files} changes that are not committed. A remove deletes ${count === 1 ? "it" : "them"}. Files that git ignores go too.`
+      : null,
+    label: dirty
+      ? `Delete the ${count} changed ${count === 1 ? "file" : "files"}`
+      : null,
+  };
+}
+
+export function worktreeFailure(code: string | null): string | null {
+  switch (code) {
+    case "branch-exists":
+      return "The branch already exists. Send again to use a new branch.";
+    case "not-a-repository":
+      return "Pick the top folder of a git repository or turn off the worktree option.";
+    case "worktree-dirty":
+      return "The worktree has changes. Check the changed files before you remove it.";
+    case "worktree-unknown":
+      return "Dispatch cannot check the worktree. Keep it or try again.";
+    default:
+      return null;
+  }
+}

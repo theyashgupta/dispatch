@@ -15,6 +15,8 @@ import {
   CHATS_POLL_MS,
   chatQueryOptions,
   chatScratchQueryOptions,
+  chatRepositoryQueryOptions,
+  chatWorktreeQueryOptions,
   fromCardQueryOptions,
   chatsKeys,
   createChatMutationOptions,
@@ -356,4 +358,59 @@ test("a chat account move reads the chat and its model again when it settles", a
     chatsKeys.detail("c1"),
     ["chat-session", "c1", "model"],
   ]);
+});
+
+test("repository and status checks use separate keys, encode inputs and skip absent targets", async () => {
+  assert.equal(chatRepositoryQueryOptions(null).enabled, false);
+  assert.equal(chatWorktreeQueryOptions(null).enabled, false);
+  const client = new QueryClient();
+  reply(200, { repository: true, base: "main" });
+  assert.deepEqual(
+    await client.fetchQuery(chatRepositoryQueryOptions("/a b#")),
+    { repository: true, base: "main" },
+  );
+  assert.equal(calls[0]?.url, "/api/chats/repository?folder=%2Fa%20b%23");
+  reply(200, { state: "dirty", changed: 2 });
+  assert.deepEqual(await client.fetchQuery(chatWorktreeQueryOptions("a/b")), {
+    state: "dirty",
+    changed: 2,
+  });
+  assert.equal(calls[1]?.url, "/api/chats/a%2Fb/worktree");
+  client.clear();
+});
+
+test("worktree deletion sends discard only on remove and keeps refusals as data", async () => {
+  const client = new QueryClient();
+  const options = deleteChatMutationOptions(client);
+  client.setQueryData(chatsKeys.list, [DETAIL]);
+  const input = { id: "c1", worktree: "remove" as const, discard: false };
+  reply(409, { error: "worktree-dirty", changed: 2 });
+  const refusal = await options.mutationFn(input);
+  assert.deepEqual(refusal, {
+    ok: false,
+    status: 409,
+    error: "worktree-dirty",
+    reason: null,
+    changed: 2,
+  });
+  await options.onSuccess(refusal, input);
+  assert.deepEqual(client.getQueryData(chatsKeys.list), [DETAIL]);
+  assert.equal(calls[0]?.url, "/api/chats/c1?worktree=remove");
+  reply(409, { error: "worktree-unknown" });
+  assert.equal(
+    (await options.mutationFn({ ...input, discard: true })).ok,
+    false,
+  );
+  assert.equal(calls[1]?.url, "/api/chats/c1?worktree=remove&discard=true");
+  reply(200, { worktree: "kept" });
+  const kept = await options.mutationFn({
+    ...input,
+    worktree: "keep",
+    discard: true,
+  });
+  assert.equal(calls[2]?.url, "/api/chats/c1?worktree=keep");
+  assert.deepEqual(kept, { ok: true, worktree: "kept" });
+  await options.onSuccess(kept, input);
+  assert.deepEqual(client.getQueryData(chatsKeys.list), []);
+  client.clear();
 });
