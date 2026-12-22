@@ -681,7 +681,7 @@ export function PrReviewContainer({
       const { failed, error: code } = result.data;
       if (code || failed.length) {
         if (result.data.post?.partial) setRetry(body);
-        if (code) refuse(code, replyFailureText(code));
+        if (code) refuse(code, replyFailureText(code, failed.length > 0));
         else setError("A reply could not be posted. Try again.");
         return;
       }

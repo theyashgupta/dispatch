@@ -51,10 +51,10 @@ test("only open issues from Dispatch or the user start selected", () => {
       );
     }
   }
-  assert.equal(replyDraft(thread, verdict, null).text, "missing");
+  assert.equal(replyDraft(thread, verdict, verdict.verdict).text, "missing");
   assert.equal(
-    replyDraft(thread, { ...verdict, reply: "y".repeat(2000) }, null).text
-      .length,
+    replyDraft(thread, { ...verdict, reply: "y".repeat(2000) }, verdict.verdict)
+      .text.length,
     2000,
   );
 });
@@ -187,24 +187,34 @@ test("a verdict override does not select a reply or reuse contradictory text", (
     };
     const row = threadGroups(run)[0].rows[0];
     assert.equal(row.draft.selected, false);
-    assert.doesNotMatch(row.draft.text, /already fixed|thanks/);
+    assert.equal(row.draft.text, "");
     assert.doesNotMatch(summaryText(run), /already fixed/);
     assert.deepEqual(
       replyPlan(run, [], {}, null, [], null).request.replies,
       [],
     );
   }
-  const changed = threadGroups({
-    threads: [thread],
-    verdicts: [verdict],
-    verdictEdits: { t: "handled" },
-    findings: [],
-  }).at(-1)?.rows[0];
-  assert.equal(changed?.draft.selected, true);
-  assert.ok(changed?.draft.text.trim());
-  assert.notEqual(changed?.draft.text, verdict.reason);
+  for (const [model, override] of [
+    ["not-handled", "handled"],
+    ["not-handled", "not-correct"],
+    ["partly", "not-handled"],
+    ["partly", "partly"],
+  ] as const) {
+    const run = {
+      threads: [thread],
+      verdicts: [{ ...verdict, verdict: model }],
+      verdictEdits: { t: override },
+      findings: [],
+    };
+    const changed = threadGroups(run).flatMap((group) => group.rows)[0];
+    assert.deepEqual(changed.draft, { selected: false, text: "" });
+    assert.deepEqual(
+      replyPlan({ ...run, id: "r" }, [], {}, null, [], null).request.replies,
+      [],
+    );
+  }
 });
-test("summary fits whole lines and counts only kept problems", () => {
+test("summary fits whole lines and counts kept and undecided problems", () => {
   const findings = ["a", "b", "c"].map((id) => ({
     id,
     file: "a",
@@ -228,7 +238,7 @@ test("summary fits whole lines and counts only kept problems", () => {
     kept: ["a", "b"],
     dismissed: ["b"],
   });
-  assert.match(text, /1 new problem\./);
+  assert.match(text, /2 new problems\./);
   assert.ok(text.length <= 4000);
   const lines = text.split("\n");
   assert.equal(
@@ -253,11 +263,15 @@ test("reply validation checks invisible text and both size limits", () => {
 });
 test("reply failures preserve GitHub text and map only the two refusal codes", () => {
   assert.equal(
-    replyFailureText("refused"),
+    replyFailureText("refused", true),
     "A reply could not be posted. GitHub said: refused",
   );
-  assert.match(replyFailureText("head-moved"), /new commits/);
-  assert.match(replyFailureText("pr-not-open"), /no longer open/);
+  assert.equal(
+    replyFailureText("timeout", false),
+    "The review could not be posted. GitHub said: timeout",
+  );
+  assert.match(replyFailureText("head-moved", false), /new commits/);
+  assert.match(replyFailureText("pr-not-open", false), /no longer open/);
 });
 test("comment and approval actions reflect what will be posted", () => {
   assert.equal(reReviewLabel(0, false, false), "Approve");
@@ -270,14 +284,16 @@ test("changing a verdict replaces generated text but keeps a typed reply and its
   const run = { threads: [thread], findings: [], verdicts: [verdict] };
   const original = replyDraft(thread, verdict, "not-handled");
   assert.deepEqual(draftForVerdict(run, "t", "handled", original), {
-    selected: true,
-    text: "Handled",
+    selected: false,
+    text: "",
   });
+  const custom = { selected: true, text: "Please test this" };
+  assert.deepEqual(draftForVerdict(run, "t", "not-correct", custom), custom);
   const typed = { selected: false, text: "My own words" };
   assert.deepEqual(draftForVerdict(run, "t", "handled", typed), typed);
   assert.deepEqual(
     draftForVerdict(run, "t", "handled", { selected: true, text: "  " }),
-    { selected: true, text: "Handled" },
+    { selected: false, text: "" },
   );
 });
 
@@ -294,4 +310,19 @@ test("empty selected replies do not block posting other replies", () => {
   );
   assert.deepEqual(request.replies, [{ threadId: "b", body: "OK" }]);
   assert.equal(replyDraftError(request), null);
+});
+
+test("bare verdict labels never fill an automatic reply", () => {
+  for (const label of [
+    "Handled",
+    "Not correct",
+    "Not handled",
+    "Partly handled",
+  ]) {
+    const answer = { ...verdict, reply: label, reason: label };
+    assert.deepEqual(replyDraft(thread, answer, answer.verdict), {
+      selected: false,
+      text: "",
+    });
+  }
 });

@@ -6,6 +6,7 @@ import {
   type ThreadVerdict,
 } from "../../../../shared/pr-re-review.js";
 import {
+  REPLY_MAX,
   REVIEW_TEXT_MAX,
   type ReviewFinding,
 } from "../../../../shared/pr-review.js";
@@ -15,8 +16,6 @@ import { THREADS_MAX } from "./review-threads.js";
 export const NEW_FINDINGS_MAX = 20;
 
 export const REASON_MAX = 500;
-
-export const REPLY_MAX = 2000;
 
 const SHA_PREFIX_MIN = 7;
 

@@ -30,6 +30,9 @@ export const verdictLabels = {
   none: "No verdict",
   handled: "Handled",
 };
+const bareLabels = new Set(
+  Object.values(verdictLabels).map((label) => label.toLowerCase()),
+);
 const order = [
   "not-handled",
   "partly",
@@ -46,20 +49,23 @@ export function replyDraft(
   thread: ReReviewThread,
   answer: ThreadVerdict | undefined,
   kind: ThreadVerdictKind | null,
+  byUser = false,
 ): Draft {
-  const initial = answer?.verdict;
+  if (byUser || !answer || answer.verdict !== kind)
+    return { selected: false, text: "" };
   const text =
-    kind && initial !== kind
-      ? verdictLabels[kind]
-      : answer?.reply?.trim()
-        ? answer.reply
-        : (answer?.reason ?? "");
+    [answer.reply, answer.reason].find(
+      (value) =>
+        value &&
+        !emptyReply(value) &&
+        !bareLabels.has(value.trim().toLowerCase()),
+    ) ?? "";
   return {
     selected:
       !isBodyItem(thread.id) &&
       (thread.origin === "dispatch" || thread.origin === "user") &&
-      (initial === "not-handled" || initial === "partly") &&
-      !emptyReply(text),
+      (kind === "not-handled" || kind === "partly") &&
+      text !== "",
     text,
   };
 }
@@ -77,13 +83,15 @@ export function draftForVerdict(
     thread,
     answer,
     run.verdictEdits?.[id] ?? answer?.verdict ?? null,
+    run.verdictEdits?.[id] !== undefined,
   );
   if (draft.text !== before.text && !emptyReply(draft.text)) return draft;
-  const next = replyDraft(thread, answer, kind ?? answer?.verdict ?? null);
-  return {
-    selected: draft.selected && !emptyReply(next.text),
-    text: next.text,
-  };
+  return replyDraft(
+    thread,
+    answer,
+    kind ?? answer?.verdict ?? null,
+    kind !== null,
+  );
 }
 
 export function threadGroups(run: Snapshot) {
@@ -100,7 +108,7 @@ export function threadGroups(run: Snapshot) {
       kind: verdict ?? ("none" as const),
       byUser,
       location: thread.path + (thread.line === null ? "" : `:${thread.line}`),
-      draft: replyDraft(thread, answer, verdict),
+      draft: replyDraft(thread, answer, verdict, byUser),
     };
   });
   return order.map((kind) => ({
@@ -110,17 +118,17 @@ export function threadGroups(run: Snapshot) {
   }));
 }
 
-export function keptProblems(
-  run: Pick<Snapshot, "findings" | "kept" | "dismissed">,
-) {
-  const kept = new Set(run.kept);
+export function newProblemCount(
+  run: Pick<Snapshot, "findings" | "dismissed">,
+): number {
   const dismissed = new Set(run.dismissed);
-  return run.findings.filter((f) => kept.has(f.id) && !dismissed.has(f.id));
+  return run.findings.filter((f) => !dismissed.has(f.id)).length;
 }
+
 export function summaryText(run: Snapshot) {
   const groups = threadGroups(run);
   const n = run.threads?.length ?? 0;
-  const problems = keptProblems(run).length;
+  const problems = newProblemCount(run);
   const counts = groups
     .map((g) => `${g.rows.length} ${g.label.toLowerCase()}`)
     .join(", ");
@@ -144,10 +152,15 @@ export function summaryText(run: Snapshot) {
   return result;
 }
 
-export function replyFailureText(error: string): string {
+export function replyFailureText(
+  error: string,
+  repliesFailed: boolean,
+): string {
   return error === "head-moved" || error === "pr-not-open"
     ? reviewFailureText({ error })
-    : "A reply could not be posted. GitHub said: " + error;
+    : repliesFailed
+      ? "A reply could not be posted. GitHub said: " + error
+      : "The review could not be posted. GitHub said: " + error;
 }
 
 export function replyDraftError(request: ReReviewPostRequest): string | null {

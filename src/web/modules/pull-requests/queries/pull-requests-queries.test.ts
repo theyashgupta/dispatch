@@ -727,3 +727,56 @@ test("re-review actions encode thread ids and keep the selected run", () => {
     body,
   });
 });
+
+test("a live re-review only reuses the session for unchanged picks", () => {
+  const s: PrReviewSession = {
+    id: "o__r__7",
+    owner: "o",
+    repo: "r",
+    number: 7,
+    author: "ana",
+    isMine: false,
+    repoPath: "/repo",
+    worktreePath: "/work",
+    state: "live",
+    latestHeadSha: "h",
+    runs: [],
+    posts: [],
+    claudeAccountId: "team",
+  };
+  const req = {
+    owner: s.owner,
+    repo: s.repo,
+    number: s.number,
+    playbook: "",
+    model: "m",
+    effort: "high",
+    capUsd: 3,
+    mode: "re-review" as const,
+    clonePath: s.repoPath,
+  };
+  assert.deepEqual(prReviewActions.pickedStart(s, req), {
+    stop: null,
+    start: prReviewActions.reReview(s.id),
+  });
+  for (const change of [
+    { clonePath: "/new" },
+    { extraRepos: [{ path: "/b", base: "dev" }] },
+    { accountId: "other" },
+    { mode: "review" as const, playbook: "P" },
+  ]) {
+    const next = { ...req, ...change };
+    assert.deepEqual(prReviewActions.pickedStart(s, next), {
+      stop: prReviewActions.stop(s.id),
+      start: prReviewActions.start(next),
+    });
+  }
+  assert.deepEqual(
+    prReviewActions.pickedStart({ ...s, state: "stopped" }, req),
+    { stop: null, start: prReviewActions.start(req) },
+  );
+  assert.deepEqual(prReviewActions.pickedStart(null, req), {
+    stop: null,
+    start: prReviewActions.start(req),
+  });
+});

@@ -37,6 +37,8 @@ import {
   restartRequest,
   showsReviewAccount,
   reviewStartAccount,
+  reviewPicksChanged,
+  playbookRefusal,
 } from "./pr-review.js";
 import {
   hasLiveSession,
@@ -874,7 +876,7 @@ test("a re-review checks threads and finishes without a playbook", () => {
   assert.match(runningTitle(active), /threads/);
 });
 
-test("a re-review counts only open approval threads and kept new problems until a review posts", () => {
+test("a re-review counts only open approval threads and non-dismissed new problems until a review posts", () => {
   const base = {
     author: "me",
     path: "a",
@@ -899,7 +901,11 @@ test("a re-review counts only open approval threads and kept new problems until 
       { threadId: "b", verdict: "handled", proven: false, reason: "no proof" },
     ],
     verdictEdits: { e: "handled", f: "not-correct" },
-    findings: [finding("x", "nit"), finding("y", "nit"), finding("z", "nit")],
+    findings: [
+      finding("x", "nit"),
+      finding("y", "blocker"),
+      finding("z", "nit"),
+    ],
     kept: ["x", "z"],
     dismissed: ["z"],
   });
@@ -911,11 +917,65 @@ test("a re-review counts only open approval threads and kept new problems until 
   for (const p of [replies, { ...replies, partial: true }]) {
     assert.deepEqual(prReviewStatus(session([r], { posts: [p] })), {
       kind: "findings",
-      count: 3,
+      count: 4,
     });
   }
   assert.deepEqual(
     prReviewStatus(session([r], { posts: [post(r.id, ["x"], []), replies] })),
     { kind: "posted", count: 1 },
   );
+});
+
+test("review picks compare clone, repository paths and bases, and the chosen account", () => {
+  const extraRepos = [
+    { path: "/a", base: "main" },
+    { path: "/b", base: "release" },
+  ];
+  const s = session([run({ kind: "re-review" })], {
+    claudeAccountId: "team",
+    extraWorktrees: extraRepos.map(({ path, base }) => ({
+      repoPath: path,
+      base,
+      worktreePath: path + "-review",
+      baseRef: null,
+    })),
+  });
+  const pick = { clonePath: s.repoPath, extraRepos };
+  assert.equal(reviewPicksChanged(s, pick), false);
+  assert.equal(
+    reviewPicksChanged(s, {
+      ...pick,
+      extraRepos: [...extraRepos].reverse(),
+      accountId: "team",
+    }),
+    false,
+  );
+  assert.equal(reviewPicksChanged(s, { ...pick, clonePath: "/new" }), true);
+  assert.equal(reviewPicksChanged(s, { ...pick, accountId: "other" }), true);
+  assert.equal(reviewPicksChanged(s, { ...pick, extraRepos: [] }), true);
+  assert.equal(
+    reviewPicksChanged(s, {
+      ...pick,
+      extraRepos: [extraRepos[0], { path: "/b", base: "main" }],
+    }),
+    true,
+  );
+  assert.equal(
+    reviewPicksChanged(
+      { ...s, pendingClaudeAccountId: "other" },
+      { ...pick, accountId: "team" },
+    ),
+    true,
+  );
+});
+test("only an available playbook list can reject a full start on the client", () => {
+  assert.equal(playbookRefusal("review", "P", null, false), null);
+  assert.equal(playbookRefusal("review", "P", [], true), null);
+  assert.equal(playbookRefusal("review", "P", [{ name: "P" }], false), null);
+  assert.equal(playbookRefusal("review", "P", [], false), "playbook-needed");
+  assert.equal(
+    playbookRefusal("review", "", [{ name: "P" }], false),
+    "playbook-needed",
+  );
+  assert.equal(playbookRefusal("re-review", "", [], false), null);
 });

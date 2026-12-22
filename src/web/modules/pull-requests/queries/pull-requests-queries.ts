@@ -43,6 +43,7 @@ import {
   pollsRun,
   lastRun,
   restartRequest,
+  reviewPicksChanged,
 } from "@/modules/pull-requests/domain/pr-review";
 
 const POLL_MS = 2_000;
@@ -308,6 +309,22 @@ export const prReviewActions = {
     method: "POST",
     body,
   }),
+  pickedStart: (
+    session: PrReviewSession | null | undefined,
+    req: StartReviewRequest,
+  ): { stop: PrReviewAction | null; start: PrReviewAction } => {
+    const live = session?.state === "live" ? session : null;
+    if (live && req.mode === "re-review" && !reviewPicksChanged(live, req)) {
+      return { stop: null, start: prReviewActions.reReview(live.id) };
+    }
+    return {
+      stop:
+        session && session.state !== "stopped"
+          ? prReviewActions.stop(session.id)
+          : null,
+      start: prReviewActions.start(req),
+    };
+  },
   start: (req: StartReviewRequest): PrReviewAction => ({
     id: prReviewSessionId(req.owner, req.repo, req.number),
     path: "",

@@ -36,6 +36,7 @@ import {
   threadGroups,
   emptyReply,
   summaryText,
+  newProblemCount,
   verdictLabels,
   type Draft,
 } from "@/modules/pull-requests/domain/pr-re-review";
@@ -271,7 +272,7 @@ export function PrReReviewResult({
             {group.kind === "handled" && run.findings.length > 0 && (
               <>
                 <h3 className="m-0 font-medium">
-                  New problems ({run.findings.length})
+                  New problems ({newProblemCount(run)})
                 </h3>
                 {children}
               </>

@@ -1,5 +1,5 @@
 import { openReviewThreadCount } from "../../../../shared/pr-re-review.js";
-import { keptProblems } from "./pr-re-review.js";
+import { newProblemCount } from "./pr-re-review.js";
 import { sessionAgentLabel } from "../../../../shared/server-version.js";
 import { DEFAULT_AGENT_LABEL } from "../../../../shared/stream-session.js";
 import {
@@ -14,6 +14,7 @@ import {
   type ReviewExtraRepo,
   type ReviewPost,
   type ReviewRun,
+  type ReviewRunKind,
   type StartReviewRequest,
 } from "../../../../shared/pr-review.js";
 import { isWebUrl } from "../../../../shared/web-url.js";
@@ -137,7 +138,7 @@ export function prReviewStatus(
           threads: run.threads ?? [],
           verdicts: run.verdicts ?? [],
           edits: run.verdictEdits ?? {},
-        }) + keptProblems(run).length,
+        }) + newProblemCount(run),
     };
   const post = session.posts
     .filter(
@@ -472,6 +473,37 @@ export function reviewStartAccount(
     session?.pendingClaudeAccountId ??
     (session?.accountPinned === true ? session.claudeAccountId : undefined)
   );
+}
+
+export function reviewPicksChanged(
+  session: PrReviewSession,
+  picked: Pick<StartReviewRequest, "clonePath" | "extraRepos" | "accountId">,
+): boolean {
+  if (picked.clonePath !== session.repoPath) return true;
+  const account = session.pendingClaudeAccountId ?? session.claudeAccountId;
+  if (picked.accountId !== undefined && picked.accountId !== account)
+    return true;
+  const extras = session.extraWorktrees ?? [];
+  const repos = picked.extraRepos ?? [];
+  if (repos.length !== extras.length) return true;
+  const bases = new Map(extras.map((extra) => [extra.repoPath, extra.base]));
+  for (const repo of repos) {
+    if (bases.get(repo.path) !== repo.base) return true;
+    bases.delete(repo.path);
+  }
+  return false;
+}
+
+export function playbookRefusal(
+  mode: ReviewRunKind,
+  playbook: string,
+  playbooks: readonly { name: string }[] | null,
+  failed: boolean,
+): "playbook-needed" | null {
+  if (mode === "re-review" || playbooks === null || failed) return null;
+  return playbook.trim() && playbooks.some((p) => p.name === playbook)
+    ? null
+    : "playbook-needed";
 }
 
 /** The GitHub link of the last post of a run, or null when it has none or the url is not a web url. */

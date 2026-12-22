@@ -28,6 +28,7 @@ import {
   isMine,
   lastRun,
   parseCapUsd,
+  playbookRefusal,
   REVIEW_MODELS,
   reviewScreen,
   reviewStartAccount,
@@ -245,56 +246,53 @@ export function PrDetailContainer({
       return;
     }
     setError(null);
-    const live = session && session.state !== "stopped" ? session : null;
-    if (
-      mode === "review" &&
-      (!settings.playbook.trim() ||
-        !playbooks?.some((p) => p.name === settings.playbook))
-    ) {
-      setError(reviewFailureText({ error: "playbook-needed" }));
+    const problem = playbookRefusal(
+      mode,
+      settings.playbook,
+      playbooks,
+      picker.isError,
+    );
+    if (problem) {
+      setError(reviewFailureText({ error: problem }));
       return;
     }
-    if (live && mode === "review") {
-      const stopped = await start.mutateAsync(prReviewActions.stop(live.id));
+    const actions = prReviewActions.pickedStart(session, {
+      owner: row.owner,
+      repo: row.name,
+      number: row.number,
+      ...settings,
+      ...(mode === "re-review" && { mode }),
+      clonePath: picked.clonePath,
+      ...(picked.extraRepos.length === 0
+        ? {}
+        : { extraRepos: picked.extraRepos }),
+      ...(picked.accountId !== undefined && {
+        accountId: picked.accountId,
+      }),
+    });
+    if (actions.stop) {
+      const stopped = await start.mutateAsync(actions.stop);
       if (!stopped.ok) {
         setError(reviewFailureText(stopped));
         return;
       }
     }
-    submitStart(
-      live && mode === "re-review"
-        ? prReviewActions.reReview(live.id)
-        : prReviewActions.start({
-            owner: row.owner,
-            repo: row.name,
-            number: row.number,
-            ...settings,
-            ...(mode === "re-review" && { mode }),
-            clonePath: picked.clonePath,
-            ...(picked.extraRepos.length === 0
-              ? {}
-              : { extraRepos: picked.extraRepos }),
-            ...(picked.accountId !== undefined && {
-              accountId: picked.accountId,
-            }),
-          }),
-      {
-        onSuccess: (outcome) => {
-          if (outcome.ok) {
-            onPickRun(null);
-            setDialogOpen(false);
-            return;
-          }
-          if (outcome.error === "nothing-to-re-review") {
-            setDialogOpen(false);
-            onNotice(reviewFailureText(outcome));
-            return;
-          }
-          setError(reviewFailureText(outcome));
-          setRefusal(outcome.error);
-        },
+    submitStart(actions.start, {
+      onSuccess: (outcome) => {
+        if (outcome.ok) {
+          onPickRun(null);
+          setDialogOpen(false);
+          return;
+        }
+        if (outcome.error === "nothing-to-re-review") {
+          setDialogOpen(false);
+          onNotice(reviewFailureText(outcome));
+          return;
+        }
+        setError(reviewFailureText(outcome));
+        setRefusal(outcome.error);
       },
-    );
+    });
   }
 
   const dialog =

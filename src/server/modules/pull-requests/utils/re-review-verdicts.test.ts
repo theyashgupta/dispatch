@@ -1,21 +1,17 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import {
-  NEW_FINDINGS_MAX,
-  REASON_MAX,
-  REPLY_MAX,
-  parseReReviewFile,
-  type ReReviewParseContext,
-} from "./re-review-verdicts.js";
+import { REPLY_MAX } from "../../../../shared/pr-review.js";
+import * as parser from "./re-review-verdicts.js";
 import { THREADS_MAX } from "./review-threads.js";
 
+const { NEW_FINDINGS_MAX, REASON_MAX, parseReReviewFile } = parser;
 const SHA_1 = "1a2b3c4d5e6f708192a3b4c5d6e7f80912345678";
 const SHA_2 = "1a2b3c4f00000000000000000000000000000000";
 const SHA_OUT = "9".repeat(40);
 const HEAD = "f".repeat(40);
 const MARKER = "DISPATCH_STATUS:";
 
-const CTX: ReReviewParseContext = {
+const CTX: parser.ReReviewParseContext = {
   threadIds: new Set(["PRRT_1", "PRRT_2", "body:f3"]),
   ranges: new Map([
     ["PRRT_1", new Set([SHA_1, SHA_2])],
@@ -201,6 +197,15 @@ test("a reason over the limit is cut", () => {
     raw({ threads: [verdict({ reason: "r".repeat(REASON_MAX + 10) })] }),
   );
   assert.equal(file.verdicts[0].reason.length, REASON_MAX);
+});
+
+test("the parser uses the shared reply limit and keeps a reply at the limit", () => {
+  assert.equal("REPLY_MAX" in parser, false);
+  const reply = "x".repeat(REPLY_MAX);
+  assert.equal(
+    parsed(raw({ threads: [verdict({ reply })] })).verdicts[0].reply,
+    reply,
+  );
 });
 
 test("a reply over the limit is cut", () => {
