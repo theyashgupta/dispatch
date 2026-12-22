@@ -314,12 +314,13 @@ function verifyHandler(req: Request, res: Response): void {
 }
 
 /**
- * The catch-all gate: local and already-authenticated requests pass through untouched; a `?code=`
+ * The catch-all gate: local requests that pass the site check and already-authenticated remote requests pass through untouched; a `?code=`
  * GET (the QR/own-phone path) consumes and strips the code in one redirect; every other
  * non-loopback, unauthenticated request gets the SAME answer for its kind: a `/api` request a 401
  * `remote-session-required` JSON body the web client can act on, any other path (`/assets/x`, `/`)
  * the code-entry page. That uniformity is what makes "feature off" and "wrong code"
  * indistinguishable from the outside (fail-closed disclosure).
+ * @remarks The local gate checks Sec-Fetch-Site even when Origin is absent.
  * @see docs/ARCHITECTURE.md#security-threat-model
  */
 function remoteAuthMiddleware(
@@ -328,6 +329,24 @@ function remoteAuthMiddleware(
   next: NextFunction,
 ): void {
   if (isLocalRequest(req)) {
+    const site = req.headers["sec-fetch-site"];
+    if (site !== undefined && site !== "same-origin" && site !== "none") {
+      const pageLoad =
+        req.method === "GET" &&
+        req.headers["sec-fetch-mode"] === "navigate" &&
+        req.headers["sec-fetch-dest"] === "document" &&
+        !/^\/api(?:\/|$)/i.test(req.path);
+      if (!pageLoad) {
+        console.warn(
+          "[remote-auth] refused %s %s sec-fetch-site=%s",
+          JSON.stringify(req.method),
+          JSON.stringify(req.path),
+          JSON.stringify(site),
+        );
+        next(new HttpError(403, "forbidden"));
+        return;
+      }
+    }
     next();
     return;
   }

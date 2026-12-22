@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
+import { once } from "node:events";
 import { after, test } from "node:test";
-import type { IncomingMessage, Server } from "node:http";
+import { request, type IncomingMessage } from "node:http";
 import express from "express";
 import { isRequestAllowed, remoteAuthRouter } from "./remote-auth-gate.js";
 import { httpErrorHandler } from "../shared/http/index.js";
@@ -13,13 +14,15 @@ import {
 
 const app = express();
 app.use(remoteAuthRouter);
-app.get("/api/board", (_req, res) => {
-  res.json({ ok: true });
-});
+app.all(
+  ["/", "/api", "/api/x", "/api/board", "/api/hook/claude"],
+  (_req, res) => {
+    res.json({ ok: true });
+  },
+);
 app.use(httpErrorHandler);
-const server: Server = await new Promise((resolve) => {
-  const s = app.listen(0, "127.0.0.1", () => resolve(s));
-});
+const server = app.listen(0, "127.0.0.1");
+await once(server, "listening");
 const base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
 const remote = { Origin: "https://remote.example" };
 
@@ -90,4 +93,82 @@ test("the gate accepts a tunnel request with a valid session", () => {
     },
   } as IncomingMessage;
   assert.equal(isRequestAllowed(req), true);
+});
+
+function requestStatus(
+  path: string,
+  headers: Record<string, string>,
+  method = "GET",
+): Promise<number | undefined> {
+  return new Promise((resolve, reject) => {
+    const req = request(base + path, { method, headers }, (res) => {
+      res.resume();
+      resolve(res.statusCode);
+    });
+    req.on("error", reject);
+    req.end();
+  });
+}
+
+const navigation = {
+  "Sec-Fetch-Mode": "navigate",
+  "Sec-Fetch-Dest": "document",
+};
+
+for (const site of ["cross-site", "same-site"]) {
+  test(`the local gate refuses a ${site} API GET without Origin`, async () => {
+    assert.equal(
+      await requestStatus("/api/x", { "Sec-Fetch-Site": site }),
+      403,
+    );
+  });
+
+  test(`the local gate accepts a ${site} page load`, async () => {
+    const headers = { ...navigation, "Sec-Fetch-Site": site };
+    assert.equal(await requestStatus("/", headers), 200);
+  });
+}
+
+for (const site of [undefined, "same-origin", "none"]) {
+  test(`the local gate accepts an API GET with Sec-Fetch-Site ${site ?? "absent"}`, async () => {
+    const headers: Record<string, string> = {};
+    if (site) headers["Sec-Fetch-Site"] = site;
+    assert.equal(await requestStatus("/api/x", headers), 200);
+  });
+}
+
+const crossSiteLoad = { ...navigation, "Sec-Fetch-Site": "cross-site" };
+
+for (const path of ["/api", "/api/x", "/API/x"]) {
+  test(`the local gate refuses a cross-site page load of ${path}`, async () => {
+    assert.equal(await requestStatus(path, crossSiteLoad), 403);
+  });
+}
+
+test("the local gate refuses a cross-site frame", async () => {
+  const headers = { ...crossSiteLoad, "Sec-Fetch-Dest": "iframe" };
+  assert.equal(await requestStatus("/", headers), 403);
+});
+
+test("the local gate refuses a cross-site document request in no-cors mode", async () => {
+  const headers = { ...crossSiteLoad, "Sec-Fetch-Mode": "no-cors" };
+  assert.equal(await requestStatus("/", headers), 403);
+});
+
+test("the local gate accepts a hook POST without Sec-Fetch-Site", async () => {
+  assert.equal(await requestStatus("/api/hook/claude", {}, "POST"), 200);
+});
+
+test("the local gate refuses a same-site POST without Origin", async () => {
+  const headers = { ...navigation, "Sec-Fetch-Site": "same-site" };
+  assert.equal(await requestStatus("/", headers, "POST"), 403);
+});
+
+test("a remote cross-site API GET with a valid session passes", async () => {
+  const headers = {
+    ...remote,
+    "Sec-Fetch-Site": "cross-site",
+    Cookie: `${COOKIE_NAME}=${signSessionValue(mintToken())}`,
+  };
+  assert.equal(await requestStatus("/api/x", headers), 200);
 });

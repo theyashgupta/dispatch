@@ -9,7 +9,9 @@ Repeated wrong guesses can lock out a user if the server checks the delay before
 
 ## Decision
 
-Use the same loopback or session check for HTTP and upgrades.
+Check for a local request or a valid session for both HTTP and WebSocket upgrades.
+Only the HTTP middleware checks `Sec-Fetch-Site`.
+For upgrades, `isRequestAllowed` relies on the `Origin` check in `isLocalRequest`.
 Mount verification before the general gate.
 Cover the API, sessions and static files.
 Check the origin and host before the constant-time comparison.
