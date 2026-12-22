@@ -92,6 +92,7 @@ test("a chat with no folder gets its own scratch folder, a title and a running f
     permissionMode: "ask",
     text: "Plan the trip\nwith details",
   });
+  assert.equal(table.getChat(chat.id)?.provider, "claude");
   assert.equal(chat.title, "Plan the trip");
   assert.equal(chat.scratch, true);
   assert.equal(chat.permissionMode, "ask");

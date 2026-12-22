@@ -36,6 +36,7 @@ void test("a prefixed session uses its own port for records, cost, the claude id
   let record = {
     cost: 0,
     claudeSessionId: undefined as string | undefined,
+    provider: "claude",
     terminal: false,
     turnLost: false,
   };
@@ -116,10 +117,11 @@ void test("an exit after which the owner ended the work shows the owner's notice
     "Claude stopped before this run finished. Run the review again.";
   const record: {
     cost: number;
+    provider: string;
     terminal: boolean;
     turnLost: boolean;
     endedNotice?: string;
-  } = { cost: 0, terminal: false, turnLost: false };
+  } = { cost: 0, provider: "claude", terminal: false, turnLost: false };
   stream.setStreamOwner("review", {
     find: (owner) => (owner === "o__r__2" ? record : undefined),
     isStarting: () => false,
@@ -172,10 +174,11 @@ void test("the owner's ended notice replaces only the exit notice, not a later c
     "Claude stopped before this run finished. Run the review again.";
   const record: {
     cost: number;
+    provider: string;
     terminal: boolean;
     turnLost: boolean;
     endedNotice?: string;
-  } = { cost: 0, terminal: false, turnLost: false };
+  } = { cost: 0, provider: "claude", terminal: false, turnLost: false };
   const KEY = "review:o__r__3";
   stream.setStreamOwner("review", {
     find: (owner) => (owner === "o__r__3" ? record : undefined),
@@ -219,7 +222,7 @@ void test("after the shutdown stop a late start is refused and spawns no child",
     cwd: env.root,
   };
   stream.setStreamOwner("late", {
-    find: () => ({ terminal: false, turnLost: false }),
+    find: () => ({ provider: "claude", terminal: false, turnLost: false }),
     isStarting: () => false,
     setState: () => Promise.resolve(),
     addCost: () => Promise.resolve(),

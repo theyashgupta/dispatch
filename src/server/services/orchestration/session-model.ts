@@ -1,3 +1,4 @@
+import { sessionProvider } from "../../../shared/active-session.js";
 import type {
   SessionModelChoice,
   SessionModelResult,
@@ -11,7 +12,7 @@ import {
   type Session,
 } from "../../../shared/types.js";
 import {
-  DEFAULT_PROVIDER_ID,
+  NO_SESSION_PROVIDER_ID,
   getProvider,
 } from "../../modules/providers/index.js";
 import { chosenAccountRefusal } from "../../modules/accounts/index.js";
@@ -91,12 +92,12 @@ export async function rememberTerminalModel(
   session: Session,
   pane: string,
 ) {
-  const seen = getProvider(DEFAULT_PROVIDER_ID).pane.statusModel(
+  const seen = getProvider(sessionProvider(session)).pane.statusModel(
     footer(pane, 8),
   );
   if (!seen) return;
   const matches = (
-    accountList(session) ?? getProvider(DEFAULT_PROVIDER_ID).models()
+    accountList(session) ?? getProvider(sessionProvider(session)).models()
   ).filter((option) => option.label === seen.model);
   if (matches.length !== 1) return;
   const model = matches[0].value;
@@ -138,14 +139,23 @@ export function sessionModelState(card: Card): SessionModelState {
   const noted = note === undefined ? {} : { note };
   if (session && onStream(session)) {
     return {
-      ...streamSessionModelState(session.id, stored, accountList(session)),
+      ...streamSessionModelState(
+        session.id,
+        stored,
+        accountList(session),
+        sessionProvider(session),
+      ),
       ...noted,
     };
   }
   const known = accountList(session);
   return {
     ...stored,
-    options: known ?? getProvider(DEFAULT_PROVIDER_ID).models(),
+    options:
+      known ??
+      getProvider(
+        session ? sessionProvider(session) : NO_SESSION_PROVIDER_ID,
+      ).models(),
     source: known ? "cli" : "settings",
     busy:
       session?.state === "working" &&
@@ -159,13 +169,14 @@ export function streamSessionModelState(
   sessionId: string,
   stored: Pick<SessionModelState, "model" | "effort">,
   known?: SessionModelState["options"],
+  providerId: string = NO_SESSION_PROVIDER_ID,
 ): SessionModelState {
   const live = modelTools.streamModelState(sessionId);
   const options = live?.models ?? known;
   return {
     model: live?.model ?? stored.model,
     effort: live?.effort ?? stored.effort,
-    options: options ?? getProvider(DEFAULT_PROVIDER_ID).models(),
+    options: options ?? getProvider(providerId).models(),
     source: options ? "cli" : "settings",
     busy: modelTools.streamBusy(sessionId),
   };
@@ -195,6 +206,7 @@ export async function dropUnofferedModel(
     accountId,
     accountName,
     accountList(session),
+    sessionProvider(session),
   );
   if (note === undefined) return;
   if (session.modelChoice?.model !== undefined) {
@@ -224,11 +236,12 @@ export function unofferedModelNote(
   accountId: string,
   accountName: string,
   known?: SessionModelState["options"],
+  providerId: string = NO_SESSION_PROVIDER_ID,
 ): string | undefined {
   if (model === undefined || !modelUnavailable(accountId, model))
     return undefined;
   const label =
-    [...(known ?? []), ...getProvider(DEFAULT_PROVIDER_ID).models()].find(
+    [...(known ?? []), ...getProvider(providerId).models()].find(
       (o) => o.value === model,
     )?.label ?? model;
   return `${label} is not on ${accountName}. This session uses the default model of the account.`;

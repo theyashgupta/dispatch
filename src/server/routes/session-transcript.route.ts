@@ -12,6 +12,7 @@ import {
 } from "../../shared/transcript-events.js";
 import { NotFoundError } from "../shared/errors/index.js";
 import {
+  assertTranscriptProvider,
   subscribeTranscript,
   transcriptPage,
   type TranscriptFrame,
@@ -134,6 +135,7 @@ export function serveTranscriptStream(
       ? parseOrThrow(streamQuerySchema, req.query)
       : parseOrThrow(lastEventIdSchema, header);
 
+  assertTranscriptProvider(key);
   res.on("error", () => {});
   res.status(200).set({
     "Content-Type": "text/event-stream",

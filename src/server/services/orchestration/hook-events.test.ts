@@ -2070,6 +2070,26 @@ void test("Escape records an end without a Stop hook", async () => {
   );
 });
 
+void test("an unknown provider rejects a hook before it changes state", async () => {
+  const { recordedTurnState } = await import("./session-turn.js");
+  const { UnknownProviderError } =
+    await import("../../modules/providers/index.js");
+  const { cardId, sessionId } = await cardWithSession("hook-provider");
+  const card = store.getCard(cardId)!;
+  const session = card.sessions!.find((s) => s.id === sessionId)!;
+  session.provider = "missing";
+  const before = structuredClone(card);
+  await assert.rejects(
+    applyHookEvent(cardId, sessionId, {
+      hook_event_name: "UserPromptSubmit",
+      session_id: "conv-unexpected",
+    }),
+    UnknownProviderError,
+  );
+  assert.equal(recordedTurnState(cardId, sessionId), "unknown");
+  assert.deepEqual(store.getCard(cardId), before);
+});
+
 function startOf({ cardId, sessionId }: { cardId: string; sessionId: string }) {
   return store.getCard(cardId)?.sessions?.find((s) => s.id === sessionId)
     ?.turnStartedAt;
