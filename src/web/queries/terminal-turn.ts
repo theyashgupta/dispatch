@@ -1,5 +1,5 @@
 import { PERMISSION_MARKER_PREFIX } from "../../shared/marker-key.js";
-import { transcriptRunning } from "../../shared/chat-activity.js";
+import { endsTurn, transcriptRunning } from "../../shared/chat-activity.js";
 import type { ChatEvent } from "../../shared/transcript-events.js";
 import type { Card } from "../../shared/types.js";
 
@@ -23,13 +23,25 @@ export function terminalTurn(
       card.state === "permission_prompt" ||
       card.state === undefined) &&
     transcriptRunning(events, endedAt);
-  const stateRunning = card.state === "working" && endedAt === undefined;
+  const startedAt =
+    session?.turnStartedAt === undefined
+      ? undefined
+      : Date.parse(session.turnStartedAt);
+  const running =
+    startedAt === undefined
+      ? (card.state === "working" && endedAt === undefined) || transcript
+      : !events.some(
+          (event) =>
+            event.parent === undefined &&
+            endsTurn(event) &&
+            Date.parse(event.at ?? "") > startedAt,
+        );
   return {
     endedAt,
     transcript,
     permissionMarker: marker?.startsWith(PERMISSION_MARKER_PREFIX)
       ? marker
       : undefined,
-    running: stateRunning || (card.state !== "permission_prompt" && transcript),
+    running: card.state !== "permission_prompt" && running,
   };
 }
