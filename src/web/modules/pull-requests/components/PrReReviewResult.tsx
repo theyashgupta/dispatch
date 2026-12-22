@@ -37,6 +37,7 @@ import {
   emptyReply,
   summaryLine,
   verdictMenuLabel,
+  verdictChange,
   newProblemCount,
   verdictLabels,
   type Draft,
@@ -185,7 +186,7 @@ export function PrReReviewResult({
       {groups.map((group) => {
         const rows = group.rows.map(
           ({ thread: t, location, answer, kind, byUser, draft }) => {
-            const menu = verdictMenuLabel(kind, byUser);
+            const menu = verdictMenuLabel(kind, byUser, location);
             const proof = answer?.proof;
             return (
               <article
@@ -207,12 +208,10 @@ export function PrReReviewResult({
                   <Select
                     disabled={locked || busy}
                     value={byUser ? kind : "original"}
-                    onValueChange={(value) =>
-                      onVerdict(
-                        t.id,
-                        THREAD_VERDICTS.find((v) => v === value) ?? null,
-                      )
-                    }
+                    onValueChange={(value) => {
+                      const change = verdictChange(value, kind, byUser);
+                      if (change !== undefined) onVerdict(t.id, change);
+                    }}
                   >
                     <SelectTrigger
                       aria-label={menu.accessibleName}

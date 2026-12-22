@@ -2179,12 +2179,97 @@ test("replacement start stops the validated session once and adds a full run", a
   }
 });
 
-const ID42 = "acme__api__42";
 const R0 = "mj0aaaaa-0a0b01";
-let c2: string;
-let c3: string;
 
-test("a re-review start checks the threads of Dispatch, the user and two bots, proves a fix by a commit in its range and keeps an outdated thread whose file is gone", async () => {
+async function seedLiveReview(number: number) {
+  const id = "acme__api__" + String(number);
+  const replaceRunId = R0;
+  clones = { "acme/api": [API_CLONE] };
+  busy = false;
+  await store.writeReviewSession({
+    id,
+    owner: start.owner,
+    repo: start.repo,
+    number,
+    author: "mchen",
+    isMine: false,
+    repoPath: API_CLONE.path,
+    worktreePath: path.join(root, "pr-acme-api-" + String(number)),
+    runtime: "stream",
+    state: "live",
+    latestHeadSha: SHA,
+    runs: [],
+    posts: [],
+  });
+  await store.createReviewRun(id, {
+    id: replaceRunId,
+    headSha: SHA,
+    playbook: start.playbook,
+    model: start.model,
+    effort: start.effort,
+    capUsd: start.capUsd,
+    status: "done",
+    startedAt: OLD,
+    costAtStartUsd: 0,
+    costUsd: 0,
+    findingsPath: store.reviewFile(id, replaceRunId, "findings.json"),
+    findings: [],
+    dismissed: [],
+    edits: {},
+  });
+  return {
+    id,
+    req: { ...start, number, replaceRunId },
+    stops: streamStops.length,
+  };
+}
+
+test("replacement start with changed repositories keeps the live session when no thread is due", async (t) => {
+  const { id, req, stops } = await seedLiveReview(83);
+  t.mock.method(tools, "reviewThreads", () =>
+    Promise.resolve({ threads: [], truncated: false }),
+  );
+  const before = await svc.getReview(id);
+  await assert.rejects(
+    svc.startReview({
+      ...req,
+      mode: "re-review",
+      playbook: "",
+      extraRepos: [{ path: "/repo/web", base: "main" }],
+    }),
+    { code: "nothing-to-re-review" },
+  );
+  const after = await svc.getReview(id);
+  assert.equal(after.state, "live");
+  assert.deepEqual(after, before);
+  assert.equal(streamStops.length, stops);
+});
+
+test("replacement start refuses while the review locks are held", async () => {
+  const { id, req, stops } = await seedLiveReview(84);
+  await svc.holdReviewLocks(id, () =>
+    assert.rejects(svc.startReview(req), { code: "review-busy" }),
+  );
+  assert.equal(streamStops.length, stops);
+  assert.equal((await svc.getReview(id)).state, "live");
+});
+
+test("replacement start detects a stop during validation without stopping the stream twice", async (t) => {
+  const { id, req, stops } = await seedLiveReview(85);
+  t.mock.method(tools, "loadPlaybooks", replacementPlaybooks);
+  t.mock.method(tools, "prState", async () => {
+    await svc.stopReview(id, "user");
+    return pr;
+  });
+  await assert.rejects(svc.startReview(req), { code: "stale-run" });
+  assert.deepEqual(streamStops.slice(stops), ["review:" + id]);
+  const session = await svc.getReview(id);
+  assert.equal(session.state, "stopped");
+  assert.equal(session.runs.length, 1);
+});
+
+const ID42 = "acme__api__42";
+async function prepareThreadReview() {
   const repo42 = await reReviewRepo(42);
   const c0 = await repo42.commit({
     "src/a.ts": "a\nb\n",
@@ -2192,9 +2277,10 @@ test("a re-review start checks the threads of Dispatch, the user and two bots, p
     "src/old.ts": "1\n2\n3\n4\n5\n",
   });
   const c1 = await repo42.commit({ "src/a.ts": "a\nbad\n" });
-  c2 = await repo42.commit({ "src/a.ts": "a\ngood\n" });
-  c3 = await repo42.commit({ "src/old.ts": null });
+  const c2 = await repo42.commit({ "src/a.ts": "a\ngood\n" });
+  const c3 = await repo42.commit({ "src/old.ts": null });
 
+  clones = { "acme/api": [API_CLONE] };
   busy = false;
   await store.writeReviewSession({
     id: ID42,
@@ -2282,42 +2368,7 @@ test("a re-review start checks the threads of Dispatch, the user and two bots, p
     head.restore();
   }
   const run = await runOf(ID42);
-  assert.equal(run.kind, "re-review");
-  assert.equal(run.skippedResolved, 1);
-  assert.deepEqual(
-    run.threads?.map((t) => [t.id, t.origin]),
-    [
-      ["PRRT_d", "dispatch"],
-      ["PRRT_u", "user"],
-      ["PRRT_b1", "bot"],
-      ["PRRT_b2", "bot"],
-      ["PRRT_o", "other"],
-      ["body:f9", "dispatch"],
-    ],
-  );
   const kickoff = sent.at(-1)!;
-  assert.ok(kickoff.startsWith("## Re-review context\n"), kickoff);
-  assert.ok(!kickoff.includes("Review it."));
-  assert.ok(!kickoff.includes("Comment on PRRT_u"));
-  assert.ok(kickoff.includes("Threads to check: 6"));
-  assert.ok(kickoff.includes(store.reviewFile(ID42, run.id, "re-review.json")));
-  const file = reReviewFile(ID42, run.id);
-  assert.equal(file.newBase, c1);
-  assert.deepEqual(file.changedFiles.sort(), ["src/a.ts", "src/old.ts"]);
-  assert.deepEqual(file.ranges.PRRT_d, [c3, c2]);
-  assert.deepEqual(file.ranges["body:f9"], [c3, c2]);
-  const outdated = file.threads.find((t) => t.id === "PRRT_o")!;
-  assert.deepEqual(
-    [outdated.outdated, outdated.originalLine, outdated.diffBase],
-    [true, 5, c1],
-  );
-  assert.deepEqual(file.threads.find((t) => t.id === "body:f9")?.comments, [
-    {
-      author: "Dispatch",
-      body: "Body note",
-      createdAt: "2026-01-04T11:00:00.000Z",
-    },
-  ]);
   fs.writeFileSync(
     run.findingsPath,
     JSON.stringify({
@@ -2379,6 +2430,52 @@ test("a re-review start checks the threads of Dispatch, the user and two bots, p
     "done",
   );
   const done = await runOf(ID42);
+  return { c1, c2, c3, run, kickoff, done };
+}
+
+let threadReview: ReturnType<typeof prepareThreadReview> | undefined;
+function completedThreadReview() {
+  threadReview ??= prepareThreadReview();
+  return threadReview;
+}
+
+test("a re-review start checks the threads of Dispatch, the user and two bots, proves a fix by a commit in its range and keeps an outdated thread whose file is gone", async () => {
+  const { c1, c2, c3, run, kickoff, done } = await completedThreadReview();
+  assert.equal(run.kind, "re-review");
+  assert.equal(run.skippedResolved, 1);
+  assert.deepEqual(
+    run.threads?.map((t) => [t.id, t.origin]),
+    [
+      ["PRRT_d", "dispatch"],
+      ["PRRT_u", "user"],
+      ["PRRT_b1", "bot"],
+      ["PRRT_b2", "bot"],
+      ["PRRT_o", "other"],
+      ["body:f9", "dispatch"],
+    ],
+  );
+  assert.ok(kickoff.startsWith("## Re-review context\n"), kickoff);
+  assert.ok(!kickoff.includes("Review it."));
+  assert.ok(!kickoff.includes("Comment on PRRT_u"));
+  assert.ok(kickoff.includes("Threads to check: 6"));
+  assert.ok(kickoff.includes(store.reviewFile(ID42, run.id, "re-review.json")));
+  const file = reReviewFile(ID42, run.id);
+  assert.equal(file.newBase, c1);
+  assert.deepEqual(file.changedFiles.sort(), ["src/a.ts", "src/old.ts"]);
+  assert.deepEqual(file.ranges.PRRT_d, [c3, c2]);
+  assert.deepEqual(file.ranges["body:f9"], [c3, c2]);
+  const outdated = file.threads.find((t) => t.id === "PRRT_o")!;
+  assert.deepEqual(
+    [outdated.outdated, outdated.originalLine, outdated.diffBase],
+    [true, 5, c1],
+  );
+  assert.deepEqual(file.threads.find((t) => t.id === "body:f9")?.comments, [
+    {
+      author: "Dispatch",
+      body: "Body note",
+      createdAt: "2026-01-04T11:00:00.000Z",
+    },
+  ]);
   assert.deepEqual(
     done.verdicts?.map((v) => [v.threadId, v.verdict, v.proven]),
     [
@@ -2398,6 +2495,7 @@ test("a re-review start checks the threads of Dispatch, the user and two bots, p
 });
 
 test("a second click after a re-review with no new commit and no new comment refuses with nothing-to-re-review and makes no run", async () => {
+  const { c3 } = await completedThreadReview();
   const head = atHead(c3);
   const runs = (await svc.getReview(ID42)).runs.length;
   const before = sent.length;
@@ -2418,6 +2516,7 @@ test("a second click after a re-review with no new commit and no new comment ref
 });
 
 test("a new comment makes only its thread due, and the other threads keep their verdict and the verdict of the user", async () => {
+  const { c2, c3 } = await completedThreadReview();
   const first = await runOf(ID42);
   await assert.rejects(
     svc.setThreadVerdict(ID42, first.id, "PRRT_nope", "handled"),
@@ -2493,8 +2592,70 @@ test("a new comment makes only its thread due, and the other threads keep their 
   );
 });
 
+async function completedReReview(number: number) {
+  const { id } = await seedLiveReview(number);
+  const full = await runOf(id);
+  const threads = [
+    ["PRRT_d", "dispatch"],
+    ["PRRT_u", "user"],
+    ["PRRT_b1", "bot"],
+    ["PRRT_b2", "bot"],
+    ["PRRT_o", "other"],
+    ["body:f9", "dispatch"],
+  ] as const;
+  for (const [runId, startedAt, previousRunId] of [
+    ["mj0aaaaa-0a0b02", "2026-01-06T10:00:00Z", full.id],
+    ["mj0aaaaa-0a0b03", "2026-01-07T10:00:00Z", "mj0aaaaa-0a0b02"],
+  ] as const) {
+    await store.createReviewRun(id, {
+      ...full,
+      id: runId,
+      startedAt,
+      previousRunId,
+      kind: "re-review",
+      playbook: "",
+      findingsPath: store.reviewFile(id, runId, "findings.json"),
+      threads: threads.map(([threadId, origin], index) => ({
+        id: threadId,
+        origin,
+        author: "ana",
+        path: "src/a.ts",
+        line: 2,
+        outdated: false,
+        firstComment: "Check this",
+        firstCommentId: threadId === "body:f9" ? null : index + 1,
+        diffBase: BASE_SHA,
+        lastCommentAt: OLD,
+      })),
+      verdicts: [
+        {
+          threadId: "PRRT_d",
+          verdict: "handled",
+          reason: "fixed",
+          proven: true,
+        },
+        {
+          threadId: "PRRT_u",
+          verdict: "partly",
+          reason: "still open",
+          proven: false,
+        },
+        {
+          threadId: "body:f9",
+          verdict: "not-correct",
+          reason: "fine",
+          proven: false,
+        },
+      ],
+    });
+  }
+  replies.length = 0;
+  replyFails.clear();
+  return { id, run: await runOf(id) };
+}
+
 test("a re-review post sends the replies one by one, then one review, stops at the first failed reply and never replies twice on a retry", async () => {
-  const run = await runOf(ID42);
+  const { id, run } = await completedReReview(86);
   const commentOf = (threadId: string) =>
     run.threads!.find((t) => t.id === threadId)!.firstCommentId!;
   const postReview = tools.postReview;
@@ -2506,25 +2667,25 @@ test("a re-review post sends the replies one by one, then one review, stops at t
   ) => {
     posted.push(payload);
     return Promise.resolve({
-      url: "https://github.com/acme/api/pull/42#pullrequestreview-777",
+      url: "https://github.com/acme/api/pull/86#pullrequestreview-777",
       id: 777,
     });
   };
-  const head = atHead(c3);
+  const head = atHead(run.headSha);
   const reviews = posted.length;
   try {
     pr = { ...pr, headSha: "e".repeat(40) };
     await assert.rejects(
-      svc.postReReview(ID42, {
+      svc.postReReview(id, {
         runId: run.id,
         replies: [{ threadId: "PRRT_u", body: "Please finish" }],
         findingIds: [],
       }),
       { code: "head-moved" },
     );
-    pr = { ...pr, headSha: c3 };
+    pr = { ...pr, headSha: run.headSha };
     await assert.rejects(
-      svc.postReReview(ID42, {
+      svc.postReReview(id, {
         runId: run.id,
         replies: [{ threadId: "body:f9", body: "x" }],
         findingIds: [],
@@ -2532,7 +2693,7 @@ test("a re-review post sends the replies one by one, then one review, stops at t
       { code: "no-thread-to-reply" },
     );
     await assert.rejects(
-      svc.postReReview(ID42, {
+      svc.postReReview(id, {
         runId: run.previousRunId!,
         replies: [],
         findingIds: [],
@@ -2552,14 +2713,14 @@ test("a re-review post sends the replies one by one, then one review, stops at t
       findingIds: [],
       summary: "3 threads checked.",
     };
-    const partial = await svc.postReReview(ID42, request);
+    const partial = await svc.postReReview(id, request);
     assert.equal(partial.post?.partial, true);
     assert.deepEqual(partial.post?.replyThreadIds, ["PRRT_u"]);
     assert.deepEqual(partial.failed, ["PRRT_b1", "PRRT_d"]);
     assert.match(partial.error ?? "", /502/);
     assert.equal(posted.length, reviews);
     replyFails.clear();
-    const rest = await svc.postReReview(ID42, request);
+    const rest = await svc.postReReview(id, request);
     assert.deepEqual(rest.failed, []);
     assert.deepEqual(rest.post?.replyThreadIds, ["PRRT_b1", "PRRT_d"]);
     assert.notEqual(rest.post?.partial, true);
@@ -2571,15 +2732,15 @@ test("a re-review post sends the replies one by one, then one review, stops at t
     );
     assert.equal(posted.length, reviews + 1);
     assert.equal(posted.at(-1)?.body, "3 threads checked.");
-    await assert.rejects(svc.postReReview(ID42, request), {
+    await assert.rejects(svc.postReReview(id, request), {
       code: "already-posted",
     });
     assert.equal(posted.length, reviews + 1);
     await assert.rejects(
-      svc.postReReview(ID42, { ...request, summary: undefined }),
+      svc.postReReview(id, { ...request, summary: undefined }),
       { code: "already-posted" },
     );
-    const saved = (await svc.getReview(ID42)).posts.filter(
+    const saved = (await svc.getReview(id)).posts.filter(
       (p) => p.runId === run.id,
     );
     assert.deepEqual(
@@ -2597,9 +2758,9 @@ test("a re-review post sends the replies one by one, then one review, stops at t
 });
 
 test("a re-review post sends no review when the head moves or the pull request closes during the replies, and a retry posts the review only", async () => {
-  const run = await runOf(ID42);
+  const { id, run } = await completedReReview(87);
   const postThreadReply = tools.postThreadReply;
-  const head = atHead(c3);
+  const head = atHead(run.headSha);
   const reviews = posted.length;
   const sentReplies = replies.length;
   let during: () => void = () => {};
@@ -2618,7 +2779,7 @@ test("a re-review post sends no review when the head moves or the pull request c
       findingIds: [],
       summary: "1 thread checked.",
     };
-    const moved = await svc.postReReview(ID42, request);
+    const moved = await svc.postReReview(id, request);
     assert.deepEqual(moved, {
       post: moved.post,
       failed: [],
@@ -2631,8 +2792,8 @@ test("a re-review post sends no review when the head moves or the pull request c
     during = () => {
       pr = { ...pr, state: "closed" };
     };
-    pr = { ...pr, headSha: c3 };
-    const closed = await svc.postReReview(ID42, {
+    pr = { ...pr, headSha: run.headSha };
+    const closed = await svc.postReReview(id, {
       ...request,
       replies: [{ threadId: "PRRT_o", body: "Thanks" }],
     });
@@ -2641,7 +2802,7 @@ test("a re-review post sends no review when the head moves or the pull request c
     assert.equal(closed.post?.partial, true);
     assert.equal(posted.length, reviews);
     during = () => {};
-    const retry = await svc.postReReview(ID42, request);
+    const retry = await svc.postReReview(id, request);
     assert.deepEqual(retry.failed, []);
     assert.equal(retry.error, undefined);
     assert.equal(posted.length, reviews + 1);
@@ -2654,8 +2815,8 @@ test("a re-review post sends no review when the head moves or the pull request c
 });
 
 test("a re-review Approve is refused while a thread of the user is not handled, and a verdict of the user allows it once", async () => {
-  const run = await runOf(ID42);
-  const head = atHead(c3);
+  const { id, run } = await completedReReview(88);
+  const head = atHead(run.headSha);
   const reviews = posted.length;
   try {
     const approve = {
@@ -2664,14 +2825,14 @@ test("a re-review Approve is refused while a thread of the user is not handled, 
       findingIds: [],
       event: "APPROVE" as const,
     };
-    await assert.rejects(svc.postReReview(ID42, approve), {
+    await assert.rejects(svc.postReReview(id, approve), {
       code: "approve-blocked",
       details: { message: "1 of your threads is not handled." },
     });
     assert.equal(posted.length, reviews);
-    await svc.setThreadVerdict(ID42, run.id, "PRRT_u", "handled");
-    const withBlocker = await runOf(ID42);
-    await store.writeReviewRun(ID42, {
+    await svc.setThreadVerdict(id, run.id, "PRRT_u", "handled");
+    const withBlocker = await runOf(id);
+    await store.writeReviewRun(id, {
       ...withBlocker,
       findings: [
         {
@@ -2685,18 +2846,18 @@ test("a re-review Approve is refused while a thread of the user is not handled, 
       ],
       kept: ["n3"],
     });
-    await assert.rejects(svc.postReReview(ID42, approve), {
+    await assert.rejects(svc.postReReview(id, approve), {
       code: "approve-blocked",
       details: { message: "1 new blocker needs a fix." },
     });
-    await svc.decideFindings(ID42, run.id, {
+    await svc.decideFindings(id, run.id, {
       findingIds: ["n3"],
       decision: "dismiss",
     });
-    const result = await svc.postReReview(ID42, approve);
+    const result = await svc.postReReview(id, approve);
     assert.equal(result.post?.event, "APPROVE");
     assert.equal(posted.at(-1)?.event, "APPROVE");
-    await assert.rejects(svc.postReReview(ID42, approve), {
+    await assert.rejects(svc.postReReview(id, approve), {
       code: "already-approved",
     });
   } finally {
@@ -2705,19 +2866,19 @@ test("a re-review Approve is refused while a thread of the user is not handled, 
 });
 
 test("a completed replies-only post has no review URL and is not partial", async () => {
-  const run = await runOf(ID42);
+  const { id, run } = await completedReReview(89);
   const first = run.threads?.[0];
   assert.ok(first);
-  await store.writeReviewRun(ID42, {
+  await store.writeReviewRun(id, {
     ...run,
     threads: [
       ...(run.threads ?? []),
       { ...first, id: "PRRT_extra", firstCommentId: 9999 },
     ],
   });
-  const head = atHead(c3);
+  const head = atHead(run.headSha);
   try {
-    const result = await svc.postReReview(ID42, {
+    const result = await svc.postReReview(id, {
       runId: run.id,
       replies: [{ threadId: "PRRT_extra", body: "Thanks" }],
       findingIds: [],
@@ -2731,15 +2892,14 @@ test("a completed replies-only post has no review URL and is not partial", async
 });
 
 test("a full run after a re-review uses the previous full findings and playbook", async () => {
-  const head = atHead(c3);
+  const { id, run: previous } = await completedReReview(90);
+  const head = atHead(previous.headSha);
   try {
-    const session = await svc.runAgain(ID42);
+    const session = await svc.runAgain(id);
     const run = session.runs.at(-1);
     assert.equal(run?.previousRunId, R0);
     assert.equal(run?.playbook, "Colleague review");
-    assert.ok(
-      sent.at(-1)?.includes(store.reviewFile(ID42, R0, "findings.json")),
-    );
+    assert.ok(sent.at(-1)?.includes(store.reviewFile(id, R0, "findings.json")));
   } finally {
     head.restore();
   }

@@ -107,6 +107,7 @@ const ID = "acme__api__12";
 test("every input is validated before the service runs", async () => {
   for (const body of [
     {},
+    { ...start, playbook: "" },
     { ...start, number: 0 },
     { ...start, owner: ".." },
     { ...start, owner: "../x" },

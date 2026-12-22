@@ -85,9 +85,12 @@ test("long replies grow until they reach the composer height limit and scroll", 
 test("the result shows the shared summary and a compact verdict with its accessible source", () => {
   const html = renderResult();
   assert.match(html, /1 thread: 1 not handled\. 1 resolved thread skipped\./);
-  assert.match(html, /aria-label="Verdict of the review agent: Not handled"/);
+  assert.match(
+    html,
+    /aria-label="Verdict of the review agent for a\.ts:1: Not handled"/,
+  );
   assert.doesNotMatch(html, /Helper · Not handled/);
   const edited = renderResult(true);
-  assert.match(edited, /aria-label="Your verdict: Partly handled"/);
+  assert.match(edited, /aria-label="Your verdict for a\.ts:1: Partly handled"/);
   assert.match(edited, /text-muted-foreground[^>]*>changed</);
 });

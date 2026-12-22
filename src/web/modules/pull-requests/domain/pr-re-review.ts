@@ -1,5 +1,6 @@
 import {
   effectiveVerdict,
+  THREAD_VERDICTS,
   isBodyItem,
   type ReReviewThread,
   type ReReviewPostRequest,
@@ -33,10 +34,24 @@ export const verdictLabels = {
 export function verdictMenuLabel(
   kind: keyof typeof verdictLabels,
   changed: boolean,
+  location: string,
 ) {
   const label = verdictLabels[kind];
   const source = changed ? "Your verdict" : "Verdict of the review agent";
-  return { label, accessibleName: source + ": " + label, changed };
+  return {
+    label,
+    accessibleName: source + " for " + location + ": " + label,
+    changed,
+  };
+}
+
+export function verdictChange(
+  value: string,
+  kind: keyof typeof verdictLabels,
+  byUser: boolean,
+) {
+  if (!byUser && value === kind) return undefined;
+  return THREAD_VERDICTS.find((v) => v === value) ?? null;
 }
 
 const bareLabels = new Set(

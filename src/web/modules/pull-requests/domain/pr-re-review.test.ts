@@ -14,6 +14,7 @@ import {
   summaryText,
   summaryLine,
   verdictMenuLabel,
+  verdictChange,
   partialText,
   replyPlan,
   reReviewCopy,
@@ -385,15 +386,28 @@ test("summary omits empty counts and shares its first line with the comment", ()
   assert.equal(summaryText(many).split("\n")[0], summaryLine(many));
 });
 test("the verdict button distinguishes a user edit from the review agent", () => {
-  assert.deepEqual(verdictMenuLabel("not-handled", false), {
+  assert.deepEqual(verdictMenuLabel("not-handled", false, "a.ts:1"), {
     label: "Not handled",
-    accessibleName: "Verdict of the review agent: Not handled",
+    accessibleName: "Verdict of the review agent for a.ts:1: Not handled",
     changed: false,
   });
-  assert.deepEqual(verdictMenuLabel("handled", true), {
+  assert.deepEqual(verdictMenuLabel("handled", true, "a.ts:1"), {
     label: "Handled",
-    accessibleName: "Your verdict: Handled",
+    accessibleName: "Your verdict for a.ts:1: Handled",
     changed: true,
   });
-  assert.equal(verdictMenuLabel("none", false).label, "No verdict");
+  assert.equal(verdictMenuLabel("none", false, "a.ts:1").label, "No verdict");
+});
+
+test("choosing the agent verdict again leaves the automatic reply and edit untouched", () => {
+  const [row] = threadGroups({
+    threads: [thread],
+    verdicts: [verdict],
+    findings: [],
+  })[0].rows;
+  assert.equal(row.draft.selected, true);
+  assert.equal(verdictChange("not-handled", row.kind, row.byUser), undefined);
+  assert.equal(verdictChange("partly", row.kind, row.byUser), "partly");
+  assert.equal(verdictChange("original", "partly", true), null);
+  assert.equal(verdictChange("not-handled", "partly", true), "not-handled");
 });
