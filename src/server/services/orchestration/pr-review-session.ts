@@ -3342,7 +3342,7 @@ async function markLost(session: PrReviewSession): Promise<void> {
  * Fail the last run of a stream review when its claude child is gone, so Run again works.
  *
  * @remarks At boot no launch is in flight, so a `starting` run is lost too. The tick checks
- * `running` only and skips a held run lock, because a send in flight has no child yet.
+ * `running` only and skips a held run lock, because a send in flight may have no child yet.
  */
 async function failLostRun(
   session: PrReviewSession,
