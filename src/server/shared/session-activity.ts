@@ -102,14 +102,19 @@ export function subscribeChat(session: string, fn: ChatListener): () => void {
   };
 }
 
-const pending = new Map<string, () => void>();
+const pending = new Map<string, ReturnType<typeof setTimeout>>();
+
+function cancelPending(session: string) {
+  clearTimeout(pending.get(session));
+  return pending.delete(session);
+}
 
 export function liveChatId(session: string) {
   return answers.get(session)?.id ?? null;
 }
 
 export function forgetChat(session: string) {
-  pending.get(session)?.();
+  cancelPending(session);
   answers.delete(session);
   displays.delete(session);
   listeners.delete(session);
@@ -154,15 +159,8 @@ export function streamAnswer(session: string) {
   let id = "";
   let text = "";
   let at = "";
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  function cancel() {
-    clearTimeout(timer);
-    timer = undefined;
-    pending.delete(session);
-  }
   function flush(ended = false) {
-    if (!timer) return;
-    cancel();
+    if (!cancelPending(session)) return;
     publishAnswer(session, id, text, at, ended);
   }
   return {
@@ -180,10 +178,7 @@ export function streamAnswer(session: string) {
       }
       if (text.length >= TRANSCRIPT_TEXT_MAX) return;
       text += part.slice(0, TRANSCRIPT_TEXT_MAX - text.length);
-      if (!timer) {
-        timer = setTimeout(flush, 80);
-        pending.set(session, cancel);
-      }
+      if (!pending.has(session)) pending.set(session, setTimeout(flush, 80));
     },
     stop() {
       flush();

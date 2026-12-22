@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import type { SessionActivity } from "../../shared/session-activity.js";
 import {
   forgetChat,
+  liveChatId,
   clearDisplay,
   displayBatch,
   subscribeChat,
@@ -211,5 +212,32 @@ void test("forgetting an answer cancels queued writes and drops buffered batches
     final: false,
   });
   assert.deepEqual(seen, ["fresh"]);
+  off();
+});
+
+for (const session of ["__proto__", "constructor", "toString"]) {
+  void test(`an unknown session named ${session} has no chat to replay`, () => {
+    forgetChat(session);
+    assert.equal(liveChatId(session), null);
+    const off = subscribeChat(session, () =>
+      assert.fail("unexpected chat event"),
+    );
+    forgetChat(session);
+    off();
+  });
+}
+
+void test("stopping a forgotten stream cannot publish a pending answer", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const session = "forgotten";
+  const stream = streamAnswer(session);
+  stream.append("pending");
+  forgetChat(session);
+  const off = subscribeChat(session, () =>
+    assert.fail("forgotten answer published"),
+  );
+  stream.stop();
+  t.mock.timers.tick(100);
+  assert.equal(liveChatId(session), null);
   off();
 });
