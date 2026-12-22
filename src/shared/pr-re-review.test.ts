@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  isBodyItem,
   effectiveVerdict,
   reReviewApproveBlock,
   type ThreadVerdict,
@@ -94,4 +95,9 @@ test("a kept new blocker blocks Approve and threads of others never do", () => {
     }),
     "1 new blocker needs a fix.",
   );
+});
+
+test("only the body prefix marks a review body item", () => {
+  assert.equal(isBodyItem("body:f1"), true);
+  assert.equal(isBodyItem("thread:body:f1"), false);
 });

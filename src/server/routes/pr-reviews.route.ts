@@ -13,6 +13,7 @@ import {
   isRunId,
   REVIEW_CAP_MAX_USD,
   REVIEW_TEXT_MAX,
+  REPLY_MAX,
   SESSION_ID_PATTERN,
 } from "../../shared/pr-review.js";
 import { DEFAULT_CLAUDE_ACCOUNT_ID } from "../../shared/types.js";
@@ -74,8 +75,6 @@ const findingIdSchema = z.string(INVALID).min(1, INVALID).max(200, INVALID);
 
 const threadIdSchema = z.string(INVALID).min(1, INVALID).max(200, INVALID);
 
-const REPLY_MAX = 2000;
-
 const THREADS_MAX = 300;
 
 const CAP_RANGE = `The spend cap must be more than $0 and at most $${String(REVIEW_CAP_MAX_USD)}.`;
@@ -121,7 +120,8 @@ const startSchema = z
       owner: repoPartSchema,
       repo: repoPartSchema,
       number: z.number(INVALID).refine(isPrNumber, INVALID),
-      playbook: z.string(INVALID).min(1, INVALID).max(200, INVALID).optional(),
+      playbook: z.string(INVALID).max(200, INVALID).optional(),
+      replaceRunId: runIdSchema.optional(),
       mode: z.enum(["review", "re-review"], INVALID).optional(),
       model: z
         .string(INVALID)
@@ -148,7 +148,11 @@ const startSchema = z
     INVALID,
   )
   .refine(
-    (body) => body.mode === "re-review" || body.playbook !== undefined,
+    (body) =>
+      body.replaceRunId !== undefined ||
+      (body.playbook === undefined
+        ? body.mode === "re-review"
+        : body.playbook.length > 0),
     INVALID,
   )
   .transform((body) => ({ ...body, playbook: body.playbook ?? "" }));
@@ -304,7 +308,7 @@ prReviewsRouter.post("/pr-reviews/:id/run-again", async (req, res) => {
 
 prReviewsRouter.post("/pr-reviews/:id/re-review", async (req, res) => {
   const { id } = parseOrThrow(paramsSchema, req.params);
-  res.status(200).json(await reReview(id).catch(typed));
+  res.status(200).json(reviewView(await reReview(id).catch(typed)));
 });
 
 prReviewsRouter.post("/pr-reviews/:id/re-review/post", async (req, res) => {

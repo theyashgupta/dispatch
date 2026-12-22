@@ -23,6 +23,7 @@ import {
   type ThreadVerdictKind,
 } from "../../../shared/pr-re-review.js";
 import {
+  lastFullRun,
   isBaseBranch,
   isPrNumber,
   isRepoPart,
@@ -2204,6 +2205,10 @@ export async function startReview(
     throw new ValidationError("invalid-pull-request");
   }
   const id = prReviewSessionId(req.owner, req.repo, req.number);
+  if (req.replaceRunId !== undefined) {
+    admitTurn();
+    return holdReviewLocks(id, () => start(id, req));
+  }
   return once(
     `start:${id}`,
     "review-running",
@@ -2248,12 +2253,31 @@ async function startAccount(
   return fresh?.pendingClaudeAccountId ?? fresh?.claudeAccountId;
 }
 
+function assertReplaceable(
+  session: PrReviewSession | null | undefined,
+  runId: string,
+): void {
+  if (session?.state !== "live" || lastRun(session)?.id !== runId) {
+    throw new ConflictError("stale-run", {
+      message: "The review has changed. Refresh and try again.",
+    });
+  }
+  idleLastRun(session);
+}
+
 async function start(
   id: string,
   req: StartReviewRequest,
 ): Promise<PrReviewSession> {
-  const existing = await readReviewSession(id);
-  if (existing && existing.state !== "stopped") {
+  let existing = await readReviewSession(id);
+  if (req.replaceRunId !== undefined) {
+    assertReplaceable(existing, req.replaceRunId);
+    if (req.mode !== "re-review" && !req.playbook.trim()) {
+      throw new ConflictError("playbook-needed", {
+        message: "Choose a playbook to run a full review.",
+      });
+    }
+  } else if (existing && existing.state !== "stopped") {
     throw new ConflictError("review-running", {
       message: "A review session for this pull request is already running.",
     });
@@ -2306,6 +2330,10 @@ async function start(
   }
   const worktreePath = reviewWorktreePath(clone.workspaceRoot, req);
   const extras = await resolveExtras(req, clone);
+  if (req.replaceRunId !== undefined) {
+    assertReplaceable(await getReview(id), req.replaceRunId);
+    existing = await stopReview(id, "user");
+  }
   await keepClone(req.owner, req.repo, clone.path);
   if (
     existing &&
@@ -2566,7 +2594,12 @@ async function failRun(id: string, runId: string, err: unknown): Promise<void> {
 
 async function nextRun(id: string): Promise<PrReviewSession> {
   const session = await getReview(id);
-  const previous = idleLastRun(session);
+  idleLastRun(session);
+  const previous = lastFullRun(session);
+  if (!previous?.playbook)
+    throw new ConflictError("playbook-needed", {
+      message: "Choose a playbook to run a full review.",
+    });
   const pr = await assertPrOpen(session);
   const base = await resolveBase(session.repoPath, pr.base);
   const sha = await prReviewTools.updateWorktree(
@@ -3208,6 +3241,7 @@ async function postReReviewHeld(
     post = next;
     return next;
   };
+  const partialPost = () => (post ? save({ partial: true }) : null);
   const done: string[] = [];
   for (const [index, reply] of toSend.entries()) {
     try {
@@ -3220,7 +3254,7 @@ async function postReReviewHeld(
       );
     } catch (err: unknown) {
       return {
-        post,
+        post: await partialPost(),
         failed: toSend.slice(index).map((r) => r.threadId),
         error: (err as Error).message,
       };
@@ -3234,12 +3268,16 @@ async function postReReviewHeld(
     const now = await prReviewTools.prState(owner, repo, number);
     if (now.state !== "open" || now.headSha !== run.headSha) {
       const error = now.state !== "open" ? "pr-not-open" : "head-moved";
-      return { post, failed: [], error };
+      return { post: await partialPost(), failed: [], error };
     }
     answer = await prReviewTools.postReview(owner, repo, number, payload);
   } catch (err: unknown) {
     if (done.length === 0) throw err;
-    return { post, failed: [], error: (err as Error).message };
+    return {
+      post: await partialPost(),
+      failed: [],
+      error: (err as Error).message,
+    };
   }
   const saved = await save({
     reviewUrl: answer.url,

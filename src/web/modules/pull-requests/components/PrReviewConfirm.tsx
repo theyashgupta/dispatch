@@ -12,9 +12,14 @@ import { Textarea } from "@/components/ui/textarea";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { shortSha } from "@/modules/pull-requests/domain/pr-review";
 import { postDialogCopy } from "@/modules/pull-requests/domain/pr-review-pass";
+import { reReviewCopy } from "@/modules/pull-requests/domain/pr-re-review";
+import type { ReReviewPostRequest } from "../../../../shared/pr-re-review.js";
 import { PrSeverity } from "./PrSeverity";
 
 interface PrReviewConfirmProps {
+  reReview?: ReReviewPostRequest;
+  mine?: boolean;
+  locations?: ReadonlyMap<string, string>;
   where: string;
   title: string;
   preview: PostPreview;
@@ -32,6 +37,9 @@ interface PrReviewConfirmProps {
 
 export function PrReviewConfirm({
   where,
+  reReview,
+  mine,
+  locations,
   title,
   preview,
   findings,
@@ -47,16 +55,22 @@ export function PrReviewConfirm({
 }: PrReviewConfirmProps) {
   const items = [...preview.inline, ...preview.body];
   const approve = event === "APPROVE";
-  const copy = postDialogCopy({
-    where,
-    inline: preview.inline.length,
-    body: preview.body.length,
-    approve,
-  });
+  const count =
+    items.length +
+    (reReview?.replies.length ?? 0) +
+    (reReview?.summary ? 1 : 0);
+  const copy = reReview
+    ? reReviewCopy(where, count, approve, items.length)
+    : postDialogCopy({
+        where,
+        inline: preview.inline.length,
+        body: preview.body.length,
+        approve,
+      });
   const ready =
     preview.headMatches &&
     preview.prOpen &&
-    (approve ? approveBlocked === null : items.length > 0);
+    (approve ? approveBlocked === null : count > 0);
   return (
     <ConfirmDialog
       label={copy.title}
@@ -85,14 +99,19 @@ export function PrReviewConfirm({
                 onEventChange(value);
             }}
           >
-            <ToggleGroupItem value="COMMENT" disabled={items.length === 0}>
+            <ToggleGroupItem value="COMMENT" disabled={count === 0}>
               <MessageSquare aria-hidden="true" />
               Comment
             </ToggleGroupItem>
-            <ToggleGroupItem value="APPROVE" disabled={approveBlocked !== null}>
-              <BadgeCheck aria-hidden="true" />
-              Approve
-            </ToggleGroupItem>
+            {!mine && (
+              <ToggleGroupItem
+                value="APPROVE"
+                disabled={approveBlocked !== null}
+              >
+                <BadgeCheck aria-hidden="true" />
+                Approve
+              </ToggleGroupItem>
+            )}
           </ToggleGroup>
           {approveBlocked && (
             <span className="text-xs text-muted-foreground">
@@ -112,21 +131,40 @@ export function PrReviewConfirm({
             The pull request is not open, so nothing can be posted.
           </ErrorAlert>
         )}
-        <div className="flex flex-col gap-1">
-          <Label
-            htmlFor="pr-review-summary"
-            className="text-xs text-muted-foreground"
-          >
-            Review summary, optional
-          </Label>
-          <Textarea
-            id="pr-review-summary"
-            rows={2}
-            maxLength={REVIEW_TEXT_MAX}
-            value={summary}
-            onChange={(e) => onSummaryChange(e.target.value)}
-          />
-        </div>
+        {reReview ? (
+          <div className="flex flex-col gap-3 wrap-anywhere whitespace-pre-wrap">
+            {reReview.replies.map((r) => (
+              <div key={r.threadId}>
+                <strong>
+                  Reply · {locations?.get(r.threadId) ?? r.threadId}
+                </strong>
+                <div>{r.body}</div>
+              </div>
+            ))}
+            {reReview.summary && (
+              <div>
+                <strong>Summary</strong>
+                <div>{reReview.summary}</div>
+              </div>
+            )}
+          </div>
+        ) : (
+          <div className="flex flex-col gap-1">
+            <Label
+              htmlFor="pr-review-summary"
+              className="text-xs text-muted-foreground"
+            >
+              Review summary, optional
+            </Label>
+            <Textarea
+              id="pr-review-summary"
+              rows={2}
+              maxLength={REVIEW_TEXT_MAX}
+              value={summary}
+              onChange={(e) => onSummaryChange(e.target.value)}
+            />
+          </div>
+        )}
         {items.length > 0 && (
           <div className="flex min-h-0 flex-col gap-1">
             <span className="text-xs text-muted-foreground">{copy.counts}</span>

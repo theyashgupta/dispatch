@@ -461,6 +461,34 @@ test("BT-13: run again on a stopped session starts a new one with the last run's
     runs: [last],
   } as unknown as PrReviewSession;
   assert.deepEqual(
+    prReviewActions.again(live, "re-review"),
+    prReviewActions.reReview(live.id),
+  );
+  const moved: PrReviewSession = {
+    ...live,
+    state: "stopped",
+    latestHeadSha: "new",
+    runs: [
+      last,
+      {
+        ...last,
+        kind: "re-review",
+        status: "stopped",
+        headSha: "old",
+        playbook: "",
+      },
+    ],
+  };
+  assert.deepEqual(
+    prReviewActions.again(moved, "review"),
+    prReviewActions.again({ ...live, state: "stopped" }),
+  );
+  assert.deepEqual(prReviewActions.again(moved, "re-review").path, "");
+  assert.match(
+    JSON.stringify(prReviewActions.again(moved, "re-review").body),
+    /"mode":"re-review"/,
+  );
+  assert.deepEqual(
     prReviewActions.again(live),
     prReviewActions.runAgain(live.id),
   );
@@ -555,6 +583,19 @@ test("the start action carries the chosen clone and the extra repositories", () 
     extraRepos: [{ path: "/w/api", base: "main" }],
   };
   assert.deepEqual(prReviewActions.start(req).body, req);
+  const action = prReviewActions.start({
+    ...req,
+    mode: "re-review",
+    accountId: "team",
+    playbook: "",
+  });
+  assert.deepEqual(action.body, {
+    ...req,
+    mode: "re-review",
+    accountId: "team",
+    playbook: undefined,
+  });
+  assert.doesNotMatch(JSON.stringify(action.body), /playbook/);
 });
 
 test("a start or a stop drops the cached review chat, other actions keep it", () => {
@@ -667,5 +708,77 @@ test("idle lookups skip requests and the detail cache ignores repository casing"
   assert.deepEqual(
     calls.map((call) => call.url),
     ["/api/github/pr/Org/App/9"],
+  );
+});
+
+test("re-review actions encode thread ids and keep the selected run", () => {
+  assert.equal(prReviewActions.reReview("a b").path, "/a%20b/re-review");
+  assert.deepEqual(prReviewActions.verdict("a", "r", "body:f/2", null), {
+    id: "a",
+    method: "PUT",
+    path: "/a/runs/r/threads/body%3Af%2F2/verdict",
+    body: { verdict: null },
+  });
+  const body = { runId: "r", replies: [], findingIds: [] };
+  assert.deepEqual(prReviewActions.postReReview("a", body), {
+    id: "a",
+    path: "/a/re-review/post",
+    method: "POST",
+    body,
+  });
+});
+
+test("a live re-review only reuses the session for unchanged picks", () => {
+  const s: PrReviewSession = {
+    id: "o__r__7",
+    owner: "o",
+    repo: "r",
+    number: 7,
+    author: "ana",
+    isMine: false,
+    repoPath: "/repo",
+    worktreePath: "/work",
+    state: "live",
+    latestHeadSha: "h",
+    runs: [
+      { id: "mihx1a2b-0a1b2c", status: "done", kind: "re-review" } as ReviewRun,
+    ],
+    posts: [],
+    claudeAccountId: "team",
+  };
+  const req = {
+    owner: s.owner,
+    repo: s.repo,
+    number: s.number,
+    playbook: "",
+    model: "m",
+    effort: "high",
+    capUsd: 3,
+    mode: "re-review" as const,
+    clonePath: s.repoPath,
+  };
+  assert.deepEqual(
+    prReviewActions.pickedStart(s, req),
+    prReviewActions.reReview(s.id),
+  );
+  for (const change of [
+    { clonePath: "/new" },
+    { extraRepos: [{ path: "/b", base: "dev" }] },
+    { accountId: "other" },
+    { mode: "review" as const, playbook: "P" },
+  ]) {
+    const next = { ...req, ...change };
+    assert.deepEqual(
+      prReviewActions.pickedStart(s, next),
+      prReviewActions.start({ ...next, replaceRunId: s.runs[0].id }),
+    );
+  }
+  assert.deepEqual(
+    prReviewActions.pickedStart({ ...s, state: "stopped" }, req),
+    prReviewActions.start(req),
+  );
+  assert.deepEqual(
+    prReviewActions.pickedStart(null, req),
+    prReviewActions.start(req),
   );
 });

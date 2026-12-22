@@ -1,6 +1,9 @@
+import { openReviewThreadCount } from "../../../../shared/pr-re-review.js";
+import { newProblemCount } from "./pr-re-review.js";
 import { sessionAgentLabel } from "../../../../shared/server-version.js";
 import { DEFAULT_AGENT_LABEL } from "../../../../shared/stream-session.js";
 import {
+  lastFullRun,
   FINDING_SEVERITIES,
   REVIEW_CAP_MAX_USD,
   REVIEW_TEXT_MAX,
@@ -11,14 +14,15 @@ import {
   type ReviewExtraRepo,
   type ReviewPost,
   type ReviewRun,
+  type ReviewRunKind,
   type StartReviewRequest,
 } from "../../../../shared/pr-review.js";
 import { isWebUrl } from "../../../../shared/web-url.js";
 import { ORCHESTRATOR_MODELS } from "../../../../shared/orchestrator-models.js";
-import type { Card } from "../../../../shared/types.js";
+import type { Card, PrDetail } from "../../../../shared/types.js";
 import type { PrTone } from "./pr-detail-state.js";
 
-export type ReviewScreen = "main" | "running" | "findings";
+export type ReviewScreen = "main" | "running" | "findings" | "re-review";
 
 export interface ReviewStage {
   kind:
@@ -30,6 +34,7 @@ export interface ReviewStage {
     | "head-moved"
     | "no-findings"
     | "posted"
+    | "re-review"
     | "reviewed";
   title: string;
 }
@@ -122,11 +127,31 @@ export function prReviewStatus(
   if (isRunActive(run)) return { kind: "running" };
   if (run.status === "failed") return { kind: "failed" };
   if (session.latestHeadSha !== run.headSha) return { kind: "new-commits" };
-  const post = session.posts.filter((p) => p.runId === run.id).at(-1);
+  if (
+    run.kind === "re-review" &&
+    !session.posts.some((p) => p.runId === run.id && p.reviewUrl)
+  )
+    return {
+      kind: "findings",
+      count:
+        openReviewThreadCount({
+          threads: run.threads ?? [],
+          verdicts: run.verdicts ?? [],
+          edits: run.verdictEdits ?? {},
+        }) + newProblemCount(run),
+    };
+  const post = session.posts
+    .filter(
+      (p) => p.runId === run.id && (run.kind !== "re-review" || p.reviewUrl),
+    )
+    .at(-1);
   if (post) {
     return {
       kind: "posted",
-      count: post.inlineFindingIds.length + post.bodyFindingIds.length,
+      count:
+        post.inlineFindingIds.length +
+        post.bodyFindingIds.length +
+        (post.replyThreadIds?.length ?? 0),
     };
   }
   const dismissed = new Set(run.dismissed);
@@ -172,6 +197,8 @@ export function runningTitle(
     return `${agentLabel} stopped at ${shortSha(run.headSha)}`;
   if (run.status === "waiting")
     return `Waiting for you at ${shortSha(run.headSha)}`;
+  if (run.kind === "re-review")
+    return `Checking threads at ${shortSha(run.headSha)}`;
   return `Reviewing at ${shortSha(run.headSha)}`;
 }
 
@@ -211,6 +238,8 @@ export function reviewStage(
     case "not-reviewed":
       if (run.status === "stopped")
         return { kind: "stopped", title: `Review stopped at ${sha}` };
+      if (run.kind === "re-review" && run.status === "done")
+        return { kind: "re-review", title: `Checked threads at ${sha}` };
       return run.findings.length === 0
         ? { kind: "no-findings", title: `No findings at ${sha}` }
         : { kind: "reviewed", title: `Reviewed at ${sha}` };
@@ -225,7 +254,9 @@ export function reviewScreen(
   if (!run) return "main";
   if (isRunActive(run) || run.status === "capped" || run.status === "waiting")
     return "running";
-  return "findings";
+  return run.kind === "re-review" && run.status === "done"
+    ? "re-review"
+    : "findings";
 }
 
 /** Copy the findings sorted blockers first, then should fix, then nits. */
@@ -282,11 +313,11 @@ export function runningCostLine(
     turnCostUsd > 0
       ? `${formatUsd(run.costUsd + turnCostUsd)} of ${formatUsd(run.capUsd)} (this turn ${formatUsd(turnCostUsd)})`
       : `${formatUsd(run.costUsd)} of ${formatUsd(run.capUsd)}`;
-  return `${runElapsed(run, now)} · ${cost} · ${modelLabel(run.model)}, ${run.effort}`;
+  return `${runElapsed(run, now)} · ${cost} · ${modelLabel(run.model)}, ${run.effort}${run.playbook ? ` · ${run.playbook}` : ""}`;
 }
 
 export function doneCostLine(run: ReviewRun, now: number): string {
-  return `Took ${runElapsed(run, now)} · ${formatUsd(run.costUsd)} · ${modelLabel(run.model)}, ${run.effort} · ${run.playbook}`;
+  return `Took ${runElapsed(run, now)} · ${formatUsd(run.costUsd)} · ${modelLabel(run.model)}, ${run.effort}${run.playbook ? ` · ${run.playbook}` : ""}`;
 }
 
 /** A leading dollar sign and surrounding spaces are accepted, since the field shows "$3.00". */
@@ -347,6 +378,13 @@ export function sessionStatusTone(session: PrReviewSession): PrTone {
   if (isRunActive(run)) return "accent";
   if (run?.status === "failed") return "neutral";
   return "warning";
+}
+
+export function showReReviewStart(
+  detail: Pick<PrDetail, "reviewCommentCount"> | null,
+  session: Pick<PrReviewSession, "posts"> | null | undefined,
+): boolean {
+  return detail?.reviewCommentCount !== 0 || (session?.posts.length ?? 0) > 0;
 }
 
 export function startHelperText(input: {
@@ -444,6 +482,37 @@ export function reviewStartAccount(
   );
 }
 
+export function reviewPicksChanged(
+  session: PrReviewSession,
+  picked: Pick<StartReviewRequest, "clonePath" | "extraRepos" | "accountId">,
+): boolean {
+  if (picked.clonePath !== session.repoPath) return true;
+  const account = session.pendingClaudeAccountId ?? session.claudeAccountId;
+  if (picked.accountId !== undefined && picked.accountId !== account)
+    return true;
+  const extras = session.extraWorktrees ?? [];
+  const repos = picked.extraRepos ?? [];
+  if (repos.length !== extras.length) return true;
+  const bases = new Map(extras.map((extra) => [extra.repoPath, extra.base]));
+  for (const repo of repos) {
+    if (bases.get(repo.path) !== repo.base) return true;
+    bases.delete(repo.path);
+  }
+  return false;
+}
+
+export function playbookRefusal(
+  mode: ReviewRunKind,
+  playbook: string,
+  playbooks: readonly { name: string }[] | null,
+  failed: boolean,
+): "playbook-needed" | null {
+  if (mode === "re-review" || playbooks === null || failed) return null;
+  return playbook.trim() && playbooks.some((p) => p.name === playbook)
+    ? null
+    : "playbook-needed";
+}
+
 /** The GitHub link of the last post of a run, or null when it has none or the url is not a web url. */
 export function postedReviewUrl(
   session: PrReviewSession,
@@ -482,13 +551,15 @@ export function approveBlock(input: {
 /** The server refuses `run-again` with `session-not-live` once the session stopped, so a stopped session starts a new one with the settings of its last run. */
 export function restartRequest(
   session: PrReviewSession,
+  mode: "review" | "re-review" = "review",
 ): StartReviewRequest | null {
-  const run = lastRun(session);
+  const run = mode === "review" ? lastFullRun(session) : lastRun(session);
   if (session.state !== "stopped" || !run) return null;
   return {
     owner: session.owner,
     repo: session.repo,
     number: session.number,
+    ...(mode === "re-review" && { mode }),
     playbook: run.playbook,
     model: run.model,
     effort: run.effort,

@@ -95,7 +95,7 @@ test("rows group by their next step in a fixed order, each with one action", () 
     [
       ["Decide and post", ["6 Decide 2"]],
       ["Reviewing", ["2 Watch", "3 Raise cap", "10 Continue"]],
-      ["New commits since the review", ["5 Run again"]],
+      ["New commits since the review", ["5 Run full review"]],
       ["Failed", ["4 Run again"]],
       ["Not reviewed", ["1 Start review", "9 Run again"]],
       ["Done", ["7 Open", "8 Open"]],
@@ -268,4 +268,28 @@ test("target lookup preserves the listed row and matches all identity fields", (
   for (const change of [{ owner: "fork" }, { name: "lib" }, { number: 2 }]) {
     assert.equal(findListedPrRow([listed], { ...target, ...change }), null);
   }
+});
+
+test("new commits after a post offer a re-review", () => {
+  const value = session(
+    {},
+    {
+      latestHeadSha: "h2",
+      posts: [
+        {
+          id: "p",
+          runId: "old",
+          headSha: "h1",
+          postedAt: "",
+          reviewUrl: "url",
+          inlineFindingIds: [],
+          bodyFindingIds: [],
+          body: "",
+        },
+      ],
+    },
+  );
+  assert.equal(nextStepOf(value).action.label, "Re-review");
+  assert.equal(nextStepOf(value).action.mode, "re-review");
+  assert.equal(nextStepOf({ ...value, posts: [] }).action.mode, "review");
 });

@@ -1,3 +1,7 @@
+import type {
+  ReReviewPostRequest,
+  ThreadVerdictKind,
+} from "../../../../shared/pr-re-review.js";
 import { useEffect } from "react";
 import {
   focusManager,
@@ -39,6 +43,7 @@ import {
   pollsRun,
   lastRun,
   restartRequest,
+  reviewPicksChanged,
 } from "@/modules/pull-requests/domain/pr-review";
 
 const POLL_MS = 2_000;
@@ -282,11 +287,44 @@ function findingPath(ref: FindingRef, action: string): string {
 }
 
 export const prReviewActions = {
+  reReview: (id: string): PrReviewAction => ({
+    id,
+    path: `/${enc(id)}/re-review`,
+    method: "POST",
+  }),
+  verdict: (
+    id: string,
+    runId: string,
+    threadId: string,
+    verdict: ThreadVerdictKind | null,
+  ): PrReviewAction => ({
+    id,
+    path: `/${enc(id)}/runs/${enc(runId)}/threads/${enc(threadId)}/verdict`,
+    method: "PUT",
+    body: { verdict },
+  }),
+  postReReview: (id: string, body: ReReviewPostRequest): PrReviewAction => ({
+    id,
+    path: `/${enc(id)}/re-review/post`,
+    method: "POST",
+    body,
+  }),
+  pickedStart: (
+    session: PrReviewSession | null | undefined,
+    req: StartReviewRequest,
+  ): PrReviewAction => {
+    const live = session?.state === "live" ? session : null;
+    if (live && req.mode === "re-review" && !reviewPicksChanged(live, req)) {
+      return prReviewActions.reReview(live.id);
+    }
+    const replaceRunId = live ? lastRun(live)?.id : undefined;
+    return prReviewActions.start(replaceRunId ? { ...req, replaceRunId } : req);
+  },
   start: (req: StartReviewRequest): PrReviewAction => ({
     id: prReviewSessionId(req.owner, req.repo, req.number),
     path: "",
     method: "POST",
-    body: req,
+    body: req.mode === "re-review" ? { ...req, playbook: undefined } : req,
     freshChat: true,
   }),
   runAgain: (id: string): PrReviewAction => ({
@@ -294,11 +332,16 @@ export const prReviewActions = {
     path: `/${enc(id)}/run-again`,
     method: "POST",
   }),
-  again: (session: PrReviewSession): PrReviewAction => {
-    const restart = restartRequest(session);
+  again: (
+    session: PrReviewSession,
+    mode: "review" | "re-review" = "review",
+  ): PrReviewAction => {
+    const restart = restartRequest(session, mode);
     return restart
       ? prReviewActions.start(restart)
-      : prReviewActions.runAgain(session.id);
+      : mode === "re-review"
+        ? prReviewActions.reReview(session.id)
+        : prReviewActions.runAgain(session.id);
   },
   stop: (id: string): PrReviewAction => ({
     id,

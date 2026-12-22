@@ -41,6 +41,7 @@ export type RowActionKind =
 
 export interface RowAction {
   kind: RowActionKind;
+  mode?: "review" | "re-review";
   label: string;
 }
 
@@ -102,7 +103,9 @@ export function nextStepOf(session: PrReviewSession | undefined): {
     case "new-commits":
       return {
         step: "new-commits",
-        action: { kind: "run-again", label: "Run again" },
+        action: session?.posts.length
+          ? { kind: "run-again", mode: "re-review", label: "Re-review" }
+          : { kind: "run-again", mode: "review", label: "Run full review" },
       };
     case "posted":
       return { step: "done", action: { kind: "open", label: "Open" } };

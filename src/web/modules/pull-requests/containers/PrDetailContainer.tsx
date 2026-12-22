@@ -1,6 +1,7 @@
 import { type ReactNode, useEffect, useState } from "react";
 import type { PrRow } from "../../../../shared/pr-rows.js";
 import {
+  lastFullRun,
   prReviewSessionId,
   type ReviewExtraRepo,
 } from "../../../../shared/pr-review.js";
@@ -27,9 +28,11 @@ import {
   isMine,
   lastRun,
   parseCapUsd,
+  playbookRefusal,
   REVIEW_MODELS,
   reviewScreen,
   reviewStartAccount,
+  showReReviewStart,
   startHelperText,
   startRefusal,
 } from "@/modules/pull-requests/domain/pr-review";
@@ -70,6 +73,8 @@ interface PrDetailContainerProps {
   row: PrRow;
   login: string | null;
   scopeId: string;
+  pickRun: string | null;
+  onPickRun: (id: string | null) => void;
   pinned: boolean;
   onBack: () => void;
   onNotice: (text: string) => void;
@@ -82,6 +87,8 @@ export function PrDetailContainer({
   row,
   login,
   scopeId,
+  pickRun,
+  onPickRun,
   pinned,
   onBack,
   onNotice,
@@ -114,7 +121,9 @@ export function PrDetailContainer({
   const submitMerge = useSingleFlight(merge.mutate);
   const gone = prGone(detail, session);
   const run = lastRun(session);
+  const [mode, setMode] = useState<"review" | "re-review">("review");
   const reviewing =
+    pickRun !== run?.id &&
     session !== undefined &&
     run !== undefined &&
     reviewScreen(session) !== "main";
@@ -199,24 +208,31 @@ export function PrDetailContainer({
     "";
   const capUsd = parseCapUsd(capText);
 
-  useShortcuts(bindShortcuts(PR_START_SHORTCUTS, { r: handleStart }), {
+  useShortcuts(bindShortcuts(PR_START_SHORTCUTS, { r: () => handleStart() }), {
     menuOpen: false,
     scopeId,
     enabled: !reviewing && gone === null && !dialogOpen,
   });
 
-  function handleStart() {
-    if (capUsd === null || playbook === "" || gone !== null || !detail) return;
+  function handleStart(recheck = false) {
+    if (
+      capUsd === null ||
+      (!recheck && playbook === "") ||
+      gone !== null ||
+      !detail
+    )
+      return;
+    setMode(recheck ? "re-review" : "review");
     setError(null);
     setDialogOpen(true);
   }
 
-  async function startPicked(picked: ReviewStartPicked) {
+  function startPicked(picked: ReviewStartPicked) {
     setRefusal(null);
     const settings =
       reviewing && run
         ? {
-            playbook: run.playbook,
+            playbook: (session && lastFullRun(session)?.playbook) || playbook,
             model: run.model,
             effort: run.effort,
             capUsd: run.capUsd,
@@ -231,36 +247,46 @@ export function PrDetailContainer({
       return;
     }
     setError(null);
-    if (session && session.state !== "stopped") {
-      const stopped = await start.mutateAsync(prReviewActions.stop(session.id));
-      if (!stopped.ok) {
-        setError(reviewFailureText(stopped));
-        return;
-      }
-    }
-    submitStart(
-      prReviewActions.start({
-        owner: row.owner,
-        repo: row.name,
-        number: row.number,
-        ...settings,
-        clonePath: picked.clonePath,
-        ...(picked.extraRepos.length === 0
-          ? {}
-          : { extraRepos: picked.extraRepos }),
-        ...(picked.accountId !== undefined && { accountId: picked.accountId }),
-      }),
-      {
-        onSuccess: (outcome) => {
-          if (outcome.ok) {
-            setDialogOpen(false);
-            return;
-          }
-          setError(reviewFailureText(outcome));
-          setRefusal(outcome.error);
-        },
-      },
+    const problem = playbookRefusal(
+      mode,
+      settings.playbook,
+      playbooks,
+      picker.isError,
     );
+    if (problem) {
+      setError(reviewFailureText({ error: problem }));
+      return;
+    }
+    const action = prReviewActions.pickedStart(session, {
+      owner: row.owner,
+      repo: row.name,
+      number: row.number,
+      ...settings,
+      ...(mode === "re-review" && { mode }),
+      clonePath: picked.clonePath,
+      ...(picked.extraRepos.length === 0
+        ? {}
+        : { extraRepos: picked.extraRepos }),
+      ...(picked.accountId !== undefined && {
+        accountId: picked.accountId,
+      }),
+    });
+    submitStart(action, {
+      onSuccess: (outcome) => {
+        if (outcome.ok) {
+          onPickRun(null);
+          setDialogOpen(false);
+          return;
+        }
+        if (outcome.error === "nothing-to-re-review") {
+          setDialogOpen(false);
+          onNotice(reviewFailureText(outcome));
+          return;
+        }
+        setError(reviewFailureText(outcome));
+        setRefusal(outcome.error);
+      },
+    });
   }
 
   const dialog =
@@ -283,7 +309,7 @@ export function PrDetailContainer({
           refusal: error === null ? null : refusal,
           reviewAccount: reviewStartAccount(session),
           onFolderChange: () => clones.refetch(),
-          onStart: (picked) => void startPicked(picked),
+          onStart: startPicked,
           onClose: () => {
             setDialogOpen(false);
             setError(null);
@@ -301,7 +327,9 @@ export function PrDetailContainer({
           run={run}
           header={header}
           onNotice={onNotice}
+          onFullStart={() => onPickRun(run.id)}
           onChangeRepos={() => {
+            setMode(run.kind ?? "review");
             setError(null);
             setDialogOpen(true);
           }}
@@ -352,7 +380,10 @@ export function PrDetailContainer({
         onModelChange={setModel}
         onEffortChange={setEffort}
         onCapTextChange={setCapText}
-        onStart={handleStart}
+        onCancel={run ? () => onPickRun(null) : undefined}
+        onStart={() => handleStart()}
+        showReReview={showReReviewStart(detail, session)}
+        onReReview={() => handleStart(true)}
       />
       {dialog}
     </PrDetail>

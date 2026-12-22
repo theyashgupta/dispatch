@@ -31,6 +31,16 @@ export function prFailureText(
 }
 
 const REVIEW_ERROR_COPY: Record<string, string> = {
+  "nothing-to-re-review":
+    "Nothing to re-review. No new commits or comments need a check.",
+  "head-moved":
+    "The author pushed new commits. Re-review to check your comments, then approve.",
+  "pr-not-open": "The pull request is no longer open.",
+  "approve-blocked":
+    "Check the remaining threads and blockers before you approve.",
+  "stale-run": "A newer run exists. Reload the review.",
+  "no-thread-to-reply": "A review body item cannot receive a reply.",
+  "playbook-needed": "Choose a playbook to run a full review.",
   "invalid review":
     "Dispatch refused the request. Check the values and try again.",
   "invalid-pull-request":

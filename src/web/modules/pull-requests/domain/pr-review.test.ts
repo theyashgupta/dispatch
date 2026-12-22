@@ -31,12 +31,15 @@ import {
   sessionStatusText,
   sessionStatusTone,
   sortBySeverity,
+  showReReviewStart,
   startHelperText,
   startRefusal,
   reviewChatCard,
   restartRequest,
   showsReviewAccount,
   reviewStartAccount,
+  reviewPicksChanged,
+  playbookRefusal,
 } from "./pr-review.js";
 import {
   hasLiveSession,
@@ -123,6 +126,20 @@ function post(runId: string, inline: string[], body: string[]): ReviewPost {
     body: "",
   };
 }
+
+test("re-review stays available while details load or there are comments or prior posts", () => {
+  const empty = { reviewCommentCount: 0 };
+  const comments = { reviewCommentCount: 2 };
+  const noPosts = session([]);
+  const posted = session([run()], { posts: [post("r1", [], ["f1"])] });
+  assert.equal(showReReviewStart(null, undefined), true);
+  assert.equal(showReReviewStart(empty, noPosts), false);
+  assert.equal(showReReviewStart(empty, posted), true);
+  assert.equal(showReReviewStart(comments, noPosts), true);
+  assert.equal(showReReviewStart(empty, undefined), false);
+  assert.equal(showReReviewStart(empty, null), false);
+  assert.equal(showReReviewStart(comments, undefined), true);
+});
 
 test("the row status follows the plan rule in order", () => {
   assert.deepEqual(prReviewStatus(undefined), { kind: "not-reviewed" });
@@ -245,7 +262,7 @@ test("the cost lines match the mock", () => {
       run({ status: "running", finishedAt: undefined, costUsd: 0.31 }),
       now,
     ),
-    "1m 42s · $0.31 of $3.00 · Opus 5.5, high",
+    "1m 42s · $0.31 of $3.00 · Opus 5.5, high · Review a pull request",
   );
   assert.equal(
     doneCostLine(run(), now),
@@ -258,15 +275,15 @@ test("the running cost line adds the cost of the turn in progress", () => {
   const live = run({ status: "running", finishedAt: undefined, costUsd: 0.12 });
   assert.equal(
     runningCostLine(live, now, 0.04),
-    "4m 10s · $0.16 of $3.00 (this turn $0.04) · Opus 5.5, high",
+    "4m 10s · $0.16 of $3.00 (this turn $0.04) · Opus 5.5, high · Review a pull request",
   );
   assert.equal(
     runningCostLine(live, now, 0),
-    "4m 10s · $0.12 of $3.00 · Opus 5.5, high",
+    "4m 10s · $0.12 of $3.00 · Opus 5.5, high · Review a pull request",
   );
   assert.equal(
     runningCostLine(live, now, undefined),
-    "4m 10s · $0.12 of $3.00 · Opus 5.5, high",
+    "4m 10s · $0.12 of $3.00 · Opus 5.5, high · Review a pull request",
   );
 });
 
@@ -854,4 +871,126 @@ test("The review title and status use Claude for a session with no label", () =>
     "Claude stopped at a1b2c3d",
     "Claude stopped",
   ]);
+});
+
+test("a re-review checks threads and finishes without a playbook", () => {
+  const r = run({ kind: "re-review", playbook: "" });
+  const s = session([r], { state: "stopped" });
+  assert.equal(reviewScreen(s), "re-review");
+  assert.equal(reviewStage(s, r).kind, "re-review");
+  assert.doesNotMatch(runningCostLine(r, 0), /·\s*$/);
+  assert.doesNotMatch(doneCostLine(r, 0), /·\s*$/);
+  assert.equal(restartRequest(s), null);
+  assert.equal(restartRequest(s, "re-review")?.mode, "re-review");
+  assert.equal(
+    restartRequest({ ...s, runs: [run(), r] })?.playbook,
+    run().playbook,
+  );
+  const active = run({ ...r, status: "running" });
+  assert.equal(reviewScreen(session([active])), "running");
+  assert.match(runningTitle(active), /threads/);
+});
+
+test("a re-review counts only open approval threads and non-dismissed new problems until a review posts", () => {
+  const base = {
+    author: "me",
+    path: "a",
+    line: 1,
+    outdated: false,
+    firstComment: "",
+    firstCommentId: 1,
+    diffBase: "",
+    lastCommentAt: "",
+  };
+  const r = run({
+    kind: "re-review",
+    threads: [
+      { ...base, id: "a", origin: "dispatch" },
+      { ...base, id: "b", origin: "user" },
+      { ...base, id: "c", origin: "bot" },
+      { ...base, id: "d", origin: "other" },
+      { ...base, id: "e", origin: "dispatch" },
+      { ...base, id: "f", origin: "user" },
+    ],
+    verdicts: [
+      { threadId: "b", verdict: "handled", proven: false, reason: "no proof" },
+    ],
+    verdictEdits: { e: "handled", f: "not-correct" },
+    findings: [
+      finding("x", "nit"),
+      finding("y", "blocker"),
+      finding("z", "nit"),
+    ],
+    kept: ["x", "z"],
+    dismissed: ["z"],
+  });
+  const replies = {
+    ...post(r.id, [], []),
+    reviewUrl: "",
+    replyThreadIds: ["a"],
+  };
+  for (const p of [replies, { ...replies, partial: true }]) {
+    assert.deepEqual(prReviewStatus(session([r], { posts: [p] })), {
+      kind: "findings",
+      count: 4,
+    });
+  }
+  assert.deepEqual(
+    prReviewStatus(session([r], { posts: [post(r.id, ["x"], []), replies] })),
+    { kind: "posted", count: 1 },
+  );
+});
+
+test("review picks compare clone, repository paths and bases, and the chosen account", () => {
+  const extraRepos = [
+    { path: "/a", base: "main" },
+    { path: "/b", base: "release" },
+  ];
+  const s = session([run({ kind: "re-review" })], {
+    claudeAccountId: "team",
+    extraWorktrees: extraRepos.map(({ path, base }) => ({
+      repoPath: path,
+      base,
+      worktreePath: path + "-review",
+      baseRef: null,
+    })),
+  });
+  const pick = { clonePath: s.repoPath, extraRepos };
+  assert.equal(reviewPicksChanged(s, pick), false);
+  assert.equal(
+    reviewPicksChanged(s, {
+      ...pick,
+      extraRepos: [...extraRepos].reverse(),
+      accountId: "team",
+    }),
+    false,
+  );
+  assert.equal(reviewPicksChanged(s, { ...pick, clonePath: "/new" }), true);
+  assert.equal(reviewPicksChanged(s, { ...pick, accountId: "other" }), true);
+  assert.equal(reviewPicksChanged(s, { ...pick, extraRepos: [] }), true);
+  assert.equal(
+    reviewPicksChanged(s, {
+      ...pick,
+      extraRepos: [extraRepos[0], { path: "/b", base: "main" }],
+    }),
+    true,
+  );
+  assert.equal(
+    reviewPicksChanged(
+      { ...s, pendingClaudeAccountId: "other" },
+      { ...pick, accountId: "team" },
+    ),
+    true,
+  );
+});
+test("only an available playbook list can reject a full start on the client", () => {
+  assert.equal(playbookRefusal("review", "P", null, false), null);
+  assert.equal(playbookRefusal("review", "P", [], true), null);
+  assert.equal(playbookRefusal("review", "P", [{ name: "P" }], false), null);
+  assert.equal(playbookRefusal("review", "P", [], false), "playbook-needed");
+  assert.equal(
+    playbookRefusal("review", "", [{ name: "P" }], false),
+    "playbook-needed",
+  );
+  assert.equal(playbookRefusal("re-review", "", [], false), null);
 });

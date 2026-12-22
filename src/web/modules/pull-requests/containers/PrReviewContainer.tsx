@@ -9,12 +9,14 @@ import {
 } from "react";
 import { useClearContext } from "@/queries/use-clear-context";
 import { nowMs } from "../../../../shared/format-age.js";
+import { lastFullRun } from "../../../../shared/pr-review.js";
 import type {
   FindingCode,
   FindingDecision,
   PostPreview,
   PrReviewSession,
   ReviewRun,
+  ReReviewPostResult,
 } from "../../../../shared/pr-review.js";
 import type { ReviewEvent } from "../../../../shared/pr-review-payload.js";
 import { bindShortcuts } from "../../../../shared/shortcuts.js";
@@ -25,6 +27,19 @@ import {
 } from "../../../../shared/media-queries.js";
 import { useMediaQuery } from "@/components/ui/hooks/use-media-query";
 import { useShortcuts } from "@/components/ui/hooks/use-shortcuts";
+import { PrReReviewResult } from "@/modules/pull-requests/components/PrReReviewResult";
+import {
+  draftForVerdict,
+  replyPlan,
+  replyFailureText,
+  replyDraftError,
+  reReviewLabel,
+  type Draft,
+} from "@/modules/pull-requests/domain/pr-re-review";
+import {
+  reReviewApproveBlock,
+  type ReReviewPostRequest,
+} from "../../../../shared/pr-re-review.js";
 import { PrDetail } from "@/modules/pull-requests/components/PrDetail";
 import { PrFindingCode } from "@/modules/pull-requests/components/PrFindingCode";
 import { PrFindingStage } from "@/modules/pull-requests/components/PrFindingStage";
@@ -103,6 +118,7 @@ interface PrReviewContainerProps {
   run: ReviewRun;
   header: Omit<ComponentProps<typeof PrDetail>, "children" | "chat">;
   onNotice: (text: string) => void;
+  onFullStart: () => void;
   onChangeRepos: () => void;
 }
 
@@ -113,6 +129,7 @@ export function PrReviewContainer({
   header,
   onNotice,
   onChangeRepos,
+  onFullStart,
 }: PrReviewContainerProps) {
   const gone = header.gone ?? null;
   const locked = gone !== null;
@@ -167,6 +184,13 @@ export function PrReviewContainer({
   const recheck = useSingleFlight(call.mutate);
   const preview = usePrReviewCallMutation<PostPreview>();
   const post = usePrReviewCallMutation<unknown>();
+  const verdict = usePrReviewCallMutation<PrReviewSession>();
+  const submitReplies = usePrReviewCallMutation<ReReviewPostResult>();
+  const [drafts, setDrafts] = useState<Record<string, Draft>>({});
+  const [summaryDraft, setSummaryDraft] = useState<Draft | null>(null);
+  const [retry, setRetry] = useState<ReReviewPostRequest | null>(null);
+  const [request, setRequest] = useState<ReReviewPostRequest | null>(null);
+  const [refusal, setRefusal] = useState<string | null>(null);
   const codes = usePrReviewCodesQuery(
     session.id,
     run.id,
@@ -215,13 +239,16 @@ export function PrReviewContainer({
   const approved = runApproved(session, run.id);
   const finished = run.status === "done";
   const approvable = !session.isMine && !approved && finished;
-  const postLabel = postButtonLabel({
-    toPost: tally.toPost.length,
-    approvable,
-    posted: session.posts.some((p) => p.runId === run.id),
-    editing: editing !== null,
-    locked,
-  });
+  const postLabel =
+    run.kind === "re-review"
+      ? null
+      : postButtonLabel({
+          toPost: tally.toPost.length,
+          approvable,
+          posted: session.posts.some((p) => p.runId === run.id),
+          editing: editing !== null,
+          locked,
+        });
   const postable = postLabel !== null;
   const currentId = currentFindingId(sorted, state, chosenId);
   const current = sorted.find((f) => f.id === currentId);
@@ -333,8 +360,23 @@ export function PrReviewContainer({
       );
   }
 
+  function rerun(mode: "review" | "re-review") {
+    if (mode === "review" && !lastFullRun(session)) {
+      onFullStart();
+      return;
+    }
+    setError(null);
+    void again
+      .mutateAsync(prReviewActions.again(session, mode))
+      .then((result) => {
+        if (!result.ok && result.error === "playbook-needed") onFullStart();
+        else if (!result.ok && result.error === "nothing-to-re-review")
+          onNotice(reviewFailureText(result));
+        else report(result);
+      });
+  }
   function runAgain() {
-    send(again, prReviewActions.again(session));
+    rerun(run.status === "done" ? "review" : (run.kind ?? "review"));
   }
 
   async function openConfirm() {
@@ -408,7 +450,12 @@ export function PrReviewContainer({
     setConfirm(null);
     setError(null);
   }
-  const onStage = confirm === null && !running && editing === null;
+  const resultScreen = reviewScreen(session) === "re-review";
+  const onStage =
+    run.kind !== "re-review" &&
+    confirm === null &&
+    !running &&
+    editing === null;
   const oneView = onStage && view === "one" && current !== undefined;
   const decidable = oneView && !state.posted.has(current.id) && !locked;
   useShortcuts(
@@ -528,6 +575,220 @@ export function PrReviewContainer({
     );
   }
 
+  if (resultScreen) {
+    const {
+      replied,
+      request: next,
+      comment,
+      remaining: count,
+      progress,
+      locations,
+    } = replyPlan(
+      run,
+      session.posts,
+      drafts,
+      summaryDraft,
+      tally.toPost,
+      retry,
+    );
+    const moved = refusal === "head-moved" || stage.kind === "head-moved";
+    const closed = locked || refusal === "pr-not-open";
+    const busy =
+      again.isPending ||
+      preview.isPending ||
+      verdict.isPending ||
+      submitReplies.isPending ||
+      Object.keys(pending).length > 0;
+    const blocked =
+      approveBlock({
+        mine: session.isMine,
+        approved,
+        finished,
+        prOpen: !closed,
+        headMatches: !moved,
+      }) ??
+      reReviewApproveBlock({
+        threads: run.threads ?? [],
+        verdicts: run.verdicts ?? [],
+        edits: run.verdictEdits ?? {},
+        keptNewSeverities: sorted
+          .filter((f) => state.kept.has(f.id) && !state.dismissed.has(f.id))
+          .map((f) => f.severity),
+      });
+    function refuse(code: string, text: string) {
+      setError(text);
+      if (code === "head-moved" || code === "pr-not-open") {
+        setRefusal(code);
+        setConfirm(null);
+        onNotice(text);
+      }
+    }
+    async function previewReplies() {
+      if (previewingRef.current || busy) return;
+      const problem = replyDraftError(next);
+      if (problem) {
+        setError(problem);
+        return;
+      }
+      previewingRef.current = true;
+      setError(null);
+      const result = await preview
+        .mutateAsync(
+          prReviewActions.postPreview(session.id, {
+            runId: run.id,
+            findingIds: next.findingIds,
+          }),
+        )
+        .catch(() => providerFailure(null))
+        .finally(() => {
+          previewingRef.current = false;
+        });
+      if (!result.ok) {
+        refuse(result.error, reviewFailureText(result));
+        return;
+      }
+      if (!result.data.prOpen || !result.data.headMatches) {
+        const code = result.data.prOpen ? "head-moved" : "pr-not-open";
+        refuse(code, reviewFailureText({ error: code }));
+        return;
+      }
+      setEvent(retry?.event ?? (count ? "COMMENT" : "APPROVE"));
+      setRequest(next);
+      setConfirm(result.data);
+    }
+    async function postReplies() {
+      if (
+        !request ||
+        postingRef.current ||
+        closed ||
+        moved ||
+        (event === "APPROVE" && blocked)
+      )
+        return;
+      postingRef.current = true;
+      const body = { ...request, event };
+      const result = await submitReplies
+        .mutateAsync(prReviewActions.postReReview(session.id, body))
+        .catch(() => providerFailure(null))
+        .finally(() => {
+          postingRef.current = false;
+        });
+      if (!result.ok) {
+        refuse(result.error, reviewFailureText(result));
+        return;
+      }
+      setConfirm(null);
+      const { failed, error: code } = result.data;
+      if (code || failed.length) {
+        if (result.data.post?.partial) setRetry(body);
+        if (code) refuse(code, replyFailureText(code, failed.length > 0));
+        else setError("A reply could not be posted. Try again.");
+        return;
+      }
+      setError(null);
+      setRetry(null);
+      setSummaryDraft({ ...comment, selected: false });
+      onNotice(
+        event === "APPROVE" ? "Approved on GitHub." : "Posted on GitHub.",
+      );
+    }
+    return (
+      <PrDetail {...header} chat={chat}>
+        <PrReReviewResult
+          agentLabel={session.agentLabel}
+          run={run}
+          repository={session.owner + "/" + session.repo}
+          costLine={doneCostLine(run, now)}
+          context={context}
+          chat={chatToggle}
+          drafts={drafts}
+          posted={replied}
+          summary={comment}
+          locked={closed}
+          busy={busy}
+          moved={moved}
+          notice={
+            confirm
+              ? null
+              : (error ??
+                (moved
+                  ? reviewFailureText({ error: "head-moved" })
+                  : (run.findingsError ?? overCapNotice(run))))
+          }
+          progress={progress ?? (stage.kind === "posted" ? stage.title : null)}
+          postLabel={
+            !count && (session.isMine || approved)
+              ? null
+              : reReviewLabel(count, progress !== null, moved)
+          }
+          onReply={(id, d) => {
+            setRetry(null);
+            setDrafts((prev) => ({ ...prev, [id]: d }));
+          }}
+          onSummary={(d) => {
+            setRetry(null);
+            setSummaryDraft(d);
+          }}
+          onVerdict={(id, kind) => {
+            setRetry(null);
+            setError(null);
+            void verdict
+              .mutateAsync(
+                prReviewActions.verdict(session.id, run.id, id, kind),
+              )
+              .then((result) => {
+                if (!report(result)) return;
+                setDrafts((prev) =>
+                  prev[id]
+                    ? {
+                        ...prev,
+                        [id]: draftForVerdict(run, id, kind, prev[id]),
+                      }
+                    : prev,
+                );
+              });
+          }}
+          onFull={() => rerun("review")}
+          onReReview={() => rerun("re-review")}
+          onPost={() => void previewReplies()}
+        >
+          <PrFindingTable
+            findings={sorted}
+            state={state}
+            texts={run.edits}
+            locked={closed || busy}
+            onDecide={(ids, d) => {
+              setRetry(null);
+              decide(ids, d);
+            }}
+          />
+        </PrReReviewResult>
+        {confirm && request && (
+          <PrReviewConfirm
+            where={where}
+            title={header.title}
+            preview={confirm}
+            findings={run.findings}
+            reReview={{
+              ...request,
+              replies: request.replies.filter((r) => !replied.has(r.threadId)),
+            }}
+            locations={locations}
+            mine={session.isMine}
+            summary=""
+            event={event}
+            approveBlocked={blocked}
+            posting={submitReplies.isPending}
+            error={error}
+            onEventChange={setEvent}
+            onSummaryChange={setSummary}
+            onConfirm={() => void postReplies()}
+            onClose={closeConfirm}
+          />
+        )}
+      </PrDetail>
+    );
+  }
   const index = current ? ids.indexOf(current.id) : -1;
   const code: FindingCode | undefined =
     current && codes.data
@@ -569,6 +830,8 @@ export function PrReviewContainer({
         onJump={open}
         onPost={() => void openConfirm()}
         onRunAgain={runAgain}
+        onFullReview={() => rerun("review")}
+        onReReview={() => rerun("re-review")}
         chat={chatToggle}
       >
         {view === "all" ? (
