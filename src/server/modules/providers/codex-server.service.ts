@@ -8,6 +8,8 @@ interface RecordFile {
   pid: number;
   socketPath: string;
 }
+type StartedServer = RecordFile & { orphanGroup?: number };
+type Ownership = "owned" | "orphan" | "absent";
 const pending = new Map<string, Promise<unknown>>();
 async function serialize<T>(path: string, task: () => Promise<T>) {
   const previous = pending.get(path) ?? Promise.resolve();
@@ -24,7 +26,8 @@ function alive(pid: number) {
     process.kill(pid, 0);
     return true;
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ESRCH") return false;
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === "ESRCH" || (pid < 0 && code === "EPERM")) return false;
     throw error;
   }
 }
@@ -34,8 +37,11 @@ async function commandOf(pid: number) {
   });
   return stdout;
 }
-async function groupMatches({ pid, socketPath }: RecordFile) {
-  if (!alive(-pid)) return false;
+async function groupOwnership({
+  pid,
+  socketPath,
+}: RecordFile): Promise<Ownership> {
+  if (!alive(-pid)) return "absent";
   const { stdout } = await run("ps", ["-axww", "-o", "pgid=,command="], {
     timeout: 2000,
     maxBuffer: 16 * 1024 * 1024,
@@ -43,24 +49,23 @@ async function groupMatches({ pid, socketPath }: RecordFile) {
   for (const line of stdout.split("\n")) {
     const row = /^\s*(\d+)\s+(.+)$/.exec(line);
     if (row && Number(row[1]) === pid && row[2].includes(socketPath))
-      return true;
+      return "owned";
   }
-  if (alive(-pid)) throw new Error("Cannot verify the Codex process group.");
-  return false;
+  return alive(-pid) ? "orphan" : "absent";
 }
-async function matches(record: RecordFile) {
+async function ownership(record: RecordFile): Promise<Ownership> {
   const { pid, socketPath } = record;
-  if (!Number.isSafeInteger(pid) || pid <= 1) return false;
+  if (!Number.isSafeInteger(pid) || pid <= 1) return "absent";
   try {
     if (alive(pid)) {
       const command = await commandOf(pid);
-      if (alive(pid)) return command.includes(socketPath);
+      if (alive(pid)) return command.includes(socketPath) ? "owned" : "absent";
     }
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "EPERM") return false;
+    if ((error as NodeJS.ErrnoException).code === "EPERM") return "absent";
     if (alive(pid)) throw error;
   }
-  return groupMatches(record);
+  return groupOwnership(record);
 }
 async function socketReady(path: string) {
   try {
@@ -75,7 +80,7 @@ async function waitForSocket(record: RecordFile, timeout: number) {
   do {
     const ready = await socketReady(record.socketPath);
     if (ready || !alive(record.pid)) {
-      if (!(await matches(record)))
+      if ((await ownership(record)) !== "owned")
         throw new Error("Codex exited before startup.");
       if (ready) return record;
     }
@@ -88,7 +93,10 @@ async function waitForSocket(record: RecordFile, timeout: number) {
  * @remarks The group ID stays reserved while any member remains.
  */
 async function terminate(record: RecordFile) {
-  if (!(await matches(record))) return false;
+  const state = await ownership(record);
+  if (state === "orphan")
+    throw new Error("Cannot verify the Codex process group.");
+  if (state === "absent") return false;
   const group = -record.pid;
   for (const signal of ["SIGTERM", "SIGKILL"] as const) {
     if (!alive(group)) return true;
@@ -140,20 +148,24 @@ export class CodexServer {
     const record = await this.#record(key);
     if (
       record &&
-      (await matches(record)) &&
+      (await ownership(record)) === "owned" &&
       (await socketReady(record.socketPath))
     )
       return record;
     return undefined;
   }
-  async start(key: string) {
+  async start(key: string): Promise<StartedServer> {
     const { dir, file, socketPath } = this.#paths(key);
     return serialize(file, async () => {
       await mkdir(dir, { recursive: true, mode: 0o700 });
       await chmod(dir, 0o700);
       const existing = await this.#record(key);
-      if (existing && (await matches(existing)))
-        return waitForSocket(existing, this.timeout);
+      let orphanGroup: number | undefined;
+      if (existing) {
+        const state = await ownership(existing);
+        if (state === "owned") return waitForSocket(existing, this.timeout);
+        if (state === "orphan") orphanGroup = existing.pid;
+      }
       await commandOf(process.pid);
       await rm(socketPath, { force: true });
       await rm(file, { force: true });
@@ -172,7 +184,8 @@ export class CodexServer {
           flag: "wx",
         });
         recorded = true;
-        return await waitForSocket(record, this.timeout);
+        await waitForSocket(record, this.timeout);
+        return orphanGroup === undefined ? record : { ...record, orphanGroup };
       } catch (error) {
         const stopped = await terminate(record);
         if (!stopped && alive(-pid))

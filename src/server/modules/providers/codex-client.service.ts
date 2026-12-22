@@ -16,6 +16,7 @@ import {
 
 type ThreadResult = { thread: { id: string } };
 type Pending = {
+  method: string;
   resolve: (result: unknown) => void;
   reject: (error: CodexFailure) => void;
 };
@@ -72,6 +73,7 @@ export class CodexClient {
         reject(failure("transport", "timeout", "The Codex request timed out."));
       }, this.callbacks.timeoutMs ?? 30_000);
       this.#pending.set(id, {
+        method,
         resolve: (result) => {
           clearTimeout(timer);
           resolve(result as T);
@@ -106,7 +108,13 @@ export class CodexClient {
     }
   }
   #receive(text: string) {
-    const { method, id, params = {}, result, error } = readMessage(text);
+    const {
+      method,
+      id,
+      params = {},
+      result,
+      error,
+    } = readMessage(text, this.#pending);
     if (method !== undefined) {
       if (id !== undefined) {
         this.#open.add(id);

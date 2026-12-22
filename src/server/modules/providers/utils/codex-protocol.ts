@@ -92,7 +92,10 @@ interface Message {
   result?: unknown;
   error?: RpcError;
 }
-export function readMessage(text: string): Message {
+export function readMessage(
+  text: string,
+  pending?: ReadonlyMap<CodexId, { method: string }>,
+): Message {
   const raw = JSON.parse(text) as Message;
   if (raw.method !== undefined) {
     if (
@@ -104,7 +107,12 @@ export function readMessage(text: string): Message {
     return raw;
   }
   if (raw.error) raw.error = mask(raw.error, "error") as RpcError;
-  if ("result" in raw) raw.result = mask(raw.result, "result");
+  if (
+    "result" in raw &&
+    raw.id !== undefined &&
+    pending?.get(raw.id)?.method.startsWith("account/")
+  )
+    raw.result = mask(raw.result, "result");
   return raw;
 }
 export function failure(

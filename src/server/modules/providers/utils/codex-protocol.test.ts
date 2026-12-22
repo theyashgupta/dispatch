@@ -51,7 +51,28 @@ test("account and remote control notifications mask keys and text", () => {
     assert.equal(result.params?.sha, data.sha);
   }
 });
-test("results mask account fields only", () => {
+test("thread history preserves tool arguments even with an account call pending", () => {
+  const pending = new Map([
+    [1, { method: "account/read" }],
+    [2, { method: "thread/resume" }],
+  ]);
+  const result = {
+    thread: {
+      turns: [
+        {
+          items: [
+            { arguments: { email: "user@example.org", apiKey: "sk-tool" } },
+          ],
+        },
+      ],
+    },
+  };
+  for (const id of [2, 3]) {
+    const message = { id, result };
+    assert.deepEqual(readMessage(JSON.stringify(message), pending), message);
+  }
+});
+test("only account replies mask account keys", () => {
   const result = {
     rows: [fields],
     displayName: "Name",
@@ -59,7 +80,11 @@ test("results mask account fields only", () => {
     text: "a@example.org",
     sha: data.sha,
   };
-  const message = readMessage(JSON.stringify({ id: 2, result }));
+  const pending = new Map([
+    [1, { method: "account/read" }],
+    [2, { method: "thread/resume" }],
+  ]);
+  const message = readMessage(JSON.stringify({ id: 1, result }), pending);
   assert.deepEqual(message.result, {
     ...result,
     rows: [

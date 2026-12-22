@@ -176,14 +176,12 @@ for (const owned of [true, false]) {
         assert.deepEqual(signals, ["SIGTERM"]);
         assert.equal(existsSync(file), false);
       } else {
-        for (const op of [
-          () => server.find(key),
-          () => server.stop(key),
-          () => server.start(key),
-        ]) {
-          await assert.rejects(op(), /group/);
-          assert.ok(existsSync(file));
-        }
+        assert.equal(await server.find(key), undefined);
+        await assert.rejects(server.stop(key), /group/);
+        assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), {
+          pid,
+          socketPath,
+        });
         assert.deepEqual(signals, []);
       }
     },
@@ -246,4 +244,46 @@ test("failed startup retains the record for an unverified surviving group", asyn
   });
   await assert.rejects(server.start(key), /group/);
   assert.ok(existsSync(file));
+});
+
+test("an inaccessible group does not block the session key", async (t) => {
+  const { server, key, file, pid } = processRecord(t);
+  t.mock.method(process, "kill", (target: number, signal: number) => {
+    assert.equal(signal, 0);
+    throw Object.assign(new Error("unavailable"), {
+      code: target === pid ? "ESRCH" : "EPERM",
+    });
+  });
+  assert.equal(await server.find(key), undefined);
+  await server.stop(key);
+  assert.equal(existsSync(file), false);
+});
+
+test("a replacement reports the old group without signaling it", async (t) => {
+  const { key, pid, socketPath, file, ps, root } = processRecord(t);
+  ps(pid + " node helper\n" + (pid + 1) + " node " + socketPath);
+  const kill = process.kill.bind(process);
+  t.mock.method(
+    process,
+    "kill",
+    (target: number, signal: NodeJS.Signals | number) => {
+      if (Math.abs(target) !== pid) return kill(target, signal);
+      assert.equal(signal, 0);
+      if (target === pid)
+        throw Object.assign(new Error("gone"), { code: "ESRCH" });
+      return true;
+    },
+  );
+  const server = new CodexServer(root, command);
+  const next = await server.start(key);
+  try {
+    assert.equal(next.orphanGroup, pid);
+    assert.notEqual(next.pid, pid);
+    const record = { pid: next.pid, socketPath };
+    assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), record);
+    assert.deepEqual(await server.find(key), record);
+    assert.deepEqual(await server.start(key), record);
+  } finally {
+    await server.stop(key);
+  }
 });
