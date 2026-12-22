@@ -1,3 +1,4 @@
+import { agentSessionId } from "../../../shared/active-session.js";
 import {
   DEFAULT_PROVIDER_ID,
   getProvider,
@@ -73,7 +74,7 @@ async function openTerminal(cardId: string): Promise<void> {
     throw new ConflictError("terminal is already open");
   }
   if (!card.workspacePath) throw new ConflictError("card has no workspace");
-  const resumeId = session.claudeSessionId;
+  const resumeId = agentSessionId(session);
   if (!resumeId) throw new ConflictError("chat has no conversation yet");
   if (streamTools.busy(session.id)) {
     throw new ConflictError("Claude is working, stop the turn first");

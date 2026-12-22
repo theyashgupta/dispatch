@@ -1,3 +1,4 @@
+import { agentSessionId } from "../../../shared/active-session.js";
 import { backgroundTurn } from "../../modules/updates/index.js";
 import {
   activeSessionParked,
@@ -136,7 +137,7 @@ function assertParkedLaunch(
     card?.activeSessionId !== sessionId ||
     session?.state !== "released" ||
     session.runtime === "stream" ||
-    session.claudeSessionId !== saved ||
+    agentSessionId(session) !== saved ||
     store.isCleaningUp(cardId)
   )
     throw new Error("No parked conversation");
@@ -265,7 +266,7 @@ export async function resumeSession(
     sessionId = card.activeSessionId;
     if (!parked) await store.clearResumeError(cardId);
     const active = card.sessions?.find((s) => s.id === sessionId);
-    const saved = active?.claudeSessionId;
+    const saved = active && agentSessionId(active);
     const previous = canonicalAccountId(active?.claudeAccountId);
     const targetId = sessionId;
     const beforeInput = parked
@@ -477,7 +478,9 @@ async function relaunch(
     ?.sessions?.find((s) => s.id === sessionId);
   if (!wait && recorded?.state === "released") return "parked";
   const previous = canonicalAccountId(recorded?.claudeAccountId);
-  const attempted = wait ? recorded?.claudeSessionId : card.claudeSessionId;
+  const attempted = wait
+    ? recorded && agentSessionId(recorded)
+    : agentSessionId(card);
   if (wait && (!attempted || recorded?.state !== "released"))
     return "resume-failed";
   const root = recorded ? rootOf(card, recorded) : "";
@@ -605,7 +608,7 @@ async function resume(cardId: string, message: boolean): Promise<void> {
   const session = card.sessions?.find((s) => s.id === card.activeSessionId);
   if (!session || !isParked(session)) refuse("not-parked");
   if (store.isCleaningUp(cardId)) refuse("resume-failed");
-  if (!session.claudeSessionId) refuse("no-conversation");
+  if (!agentSessionId(session)) refuse("no-conversation");
   if (session.runtime === "stream") refuse("not-terminal");
   if (card.paused) refuse("paused");
   if (store.isStarting(cardId)) refuse("starting");

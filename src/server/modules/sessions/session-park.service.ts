@@ -1,3 +1,4 @@
+import { agentSessionId } from "../../../shared/active-session.js";
 import {
   PARK_REFUSALS,
   isParked,
@@ -86,7 +87,7 @@ function active(card: Card) {
     session.state === "lost"
   )
     refuse(card.id, "no-live-session");
-  if (!session.claudeSessionId) refuse(card.id, "no-conversation");
+  if (!agentSessionId(session)) refuse(card.id, "no-conversation");
   return { session, name: session.tmuxSession };
 }
 

@@ -1,3 +1,4 @@
+import { agentSessionId } from "../../../shared/active-session.js";
 import {
   backgroundTurn,
   withTurnAdmission,
@@ -226,7 +227,7 @@ const cardPort: StreamOwnerPort = {
         claudeAccountId: s.claudeAccountId,
         contextMax: s.contextMax,
         modelChoice: s.modelChoice,
-        claudeSessionId: s.claudeSessionId,
+        claudeSessionId: agentSessionId(s),
         terminal: s.tmuxSession != null,
         turnLost: s.stateReason === "turn_lost",
       }
@@ -908,7 +909,7 @@ export async function sendStream(
     }
     const entry =
       streams.get(sessionId) ??
-      (await ensureStream(cardId, sessionId, session.claudeSessionId));
+      (await ensureStream(cardId, sessionId, agentSessionId(session)));
     assertSettled(cardId, sessionId);
     const outcome = writeMessage(
       entry,
