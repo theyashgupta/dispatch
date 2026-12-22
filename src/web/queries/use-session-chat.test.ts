@@ -1,3 +1,5 @@
+import { groupChatEvents, openGroupIds } from "../../shared/chat-groups.js";
+import { PERMISSION_MARKER_PREFIX } from "../../shared/marker-key.js";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { afterEach, test, type TestContext } from "node:test";
@@ -474,6 +476,7 @@ test("a terminal question waits for the first status, then shows read only", () 
   assert.equal(seen[0].chat.stream, null);
   assert.equal(seen[0].chat.composer.enabled, false);
   assert.equal(seen[0].questionOpen, true);
+  assert.equal(seen[0].chat.requestOpen, true);
   assert.equal(seen[0].chat.working, false);
   const { stream, composer, working } = seen[1].chat;
   assert.equal(stream?.answerInTerminal?.readOnly, true);
@@ -920,7 +923,7 @@ test("a stream request hides Working and terminal ownership hides Stop", () => {
   const forked = read({
     cardOf: () => ({ ...streamCard, tmuxSession: "dsp-1" }),
   });
-  assert.equal(forked.chat.working, true);
+  assert.equal(forked.chat.working, false);
   assert.equal(forked.chat.stop, null);
 });
 
@@ -982,7 +985,7 @@ for (const runtime of ["stream", "tmux"] as const) {
           step === 2
             ? [{ kind: "status", label: word, thinking: true }]
             : step === 4
-              ? [{ kind: "tool", label: "Read" }]
+              ? [{ kind: "tool", label: "Search" }]
               : [];
         client.setQueryData(
           transcriptActivityKey(owner, SESSION),
@@ -1020,7 +1023,7 @@ for (const runtime of ["stream", "tmux"] as const) {
         ["Working", false, undefined, undefined],
         [word, true, undefined, undefined],
         ["Working", false, undefined, undefined],
-        ["Working", false, "Read", undefined],
+        ["Working", false, "Running Search", undefined],
         ["Working", false, undefined, "assistant"],
         null,
       ],
@@ -1135,7 +1138,10 @@ function deferred<T>() {
 function mountChat(
   t: TestContext,
   cardOf: Input["cardOf"],
-  over: Partial<Input> = {},
+  {
+    permission = false,
+    ...over
+  }: Partial<Input> & { permission?: boolean } = {},
 ) {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const document = Object.assign(new EventTarget(), {
@@ -1159,12 +1165,17 @@ function mountChat(
     },
   });
   const input = chatInput({ cardOf, ...over });
-  client.setQueryData(streamKeys.status(input.owner, SESSION), {
-    ...NO_REQUEST,
-    turn: "idle",
-  });
+  client.setQueryData(
+    streamKeys.status(input.owner, SESSION),
+    permission
+      ? PERMISSION
+      : {
+          ...NO_REQUEST,
+          turn: "idle",
+        },
+  );
   client.setQueryData(transcriptKeys.pages(input.owner, SESSION), {
-    pages: [PAGE],
+    pages: [permission ? toolPage : PAGE],
     pageParams: [undefined],
   });
   let chat: Output["chat"];
@@ -1198,11 +1209,13 @@ function mountChat(
       : Promise.resolve(Response.json({}));
   render();
   let sent: Promise<boolean>;
-  act(() => {
-    sent = chat.onSend("Check", []);
-  });
+  if (!permission)
+    act(() => {
+      sent = chat.onSend("Check", []);
+    });
   return {
     chat: () => chat,
+    client,
     render,
     reply: (
       status = 200,
@@ -1240,6 +1253,11 @@ test("a parked send shows work while the terminal resumes", async (t) => {
   act(() => t.mock.timers.tick(5000));
   assert.equal(view.chat().working, true);
   resumed = true;
+  const key = transcriptKeys.pages("card-1", SESSION);
+  view.client.setQueryData(key, { pages: [toolPage], pageParams: [undefined] });
+  view.render();
+  assert.equal(view.chat().working, true);
+  view.client.setQueryData(key, { pages: [PAGE], pageParams: [undefined] });
   view.render();
   assert.equal(view.chat().working, true);
   await view.reply();
@@ -1318,6 +1336,418 @@ for (const observeStart of [true, false]) {
     assert.equal(view.chat().stop, null);
   });
 }
+
+const toolPage: TranscriptPage = {
+  ...PAGE,
+  events: [
+    {
+      id: "t1",
+      seq: 1,
+      type: "tool",
+      name: "Read",
+      summary: "Read a",
+      detail: { kind: "read", path: "a" },
+      at: "2026-12-18T00:00:00Z",
+    },
+  ],
+};
+test("a resumed idle session ignores an old pending tool without a turn end", () => {
+  for (const card of [idleCard, { ...streamCard, state: "idle" as const }]) {
+    const { chat } = read({ cardOf: () => card }, undefined, toolPage, {
+      ...NO_REQUEST,
+      turn: "idle",
+    });
+    assert.equal(chat.working, false);
+    assert.equal(chat.stop, null);
+  }
+});
+
+test("the shared chat follows idle terminal work but excludes inactive sessions and requests", () => {
+  const card = {
+    ...idleCard,
+    sessionSummaries: [
+      {
+        id: SESSION,
+        active: true,
+        lost: false,
+        ordinal: 1,
+        createdAt: "",
+        updatedAt: "",
+        turnEndedAt: "2026-12-17T00:00:00Z",
+      },
+    ],
+  };
+  for (const owner of ["card-1", { chatId: "c" }, { reviewId: "r" }]) {
+    const show = (
+      change: Partial<ReturnType<Input["cardOf"]>>,
+      status = NOT_HELD,
+    ) =>
+      read(
+        { owner, cardOf: () => ({ ...card, ...change }) },
+        undefined,
+        toolPage,
+        status,
+      ).chat.working;
+    assert.equal(show({}), true);
+    assert.equal(show({ sessionLost: true }), false);
+    assert.equal(
+      show({ paused: { by: "user", at: "", sessionId: SESSION, pids: [] } }),
+      false,
+    );
+    assert.equal(show({ state: "released" }), false);
+    assert.equal(show({ column: "needs_input" }, PERMISSION), false);
+  }
+});
+test("dead, paused and released streams ignore running status", () => {
+  for (const state of ["paused", "released", "stopped", "lost"] as const)
+    assert.equal(
+      read(
+        { cardOf: () => ({ ...streamCard, state }) },
+        undefined,
+        toolPage,
+        NO_REQUEST,
+      ).chat.working,
+      false,
+    );
+  assert.equal(
+    read({}, undefined, toolPage, { ...NO_REQUEST, alive: false }).chat.working,
+    false,
+  );
+});
+
+for (const choice of ["allow_once", "deny"] as const) {
+  test(`card permission keeps its label until the accepted ${choice} leaves the request list`, async (t) => {
+    let lastMarker: string | undefined = PERMISSION_MARKER_PREFIX + "1";
+    let turnEndedAt: string | undefined = undefined;
+    const view = mountChat(
+      t,
+      () => ({
+        ...idleCard,
+        state: "permission_prompt",
+        column: "needs_input",
+        sessionSummaries: [
+          {
+            id: SESSION,
+            active: true,
+            lost: false,
+            ordinal: 1,
+            createdAt: "",
+            updatedAt: "",
+            lastMarker,
+            turnEndedAt,
+          },
+        ],
+      }),
+      { permission: true },
+    );
+    view.client.setQueryData(transcriptKeys.pages("card-1", SESSION), {
+      pages: [PAGE],
+      pageParams: [undefined],
+    });
+    view.render();
+    const held = () => {
+      assert.equal(view.chat().requestOpen, true);
+      assert.equal(view.chat().working, false);
+      assert.equal(activityLabel(view.chat()), "Permission prompt");
+    };
+    held();
+    act(() =>
+      view.chat().stream?.onAnswer(PERMISSION.requests[0].id, { choice }),
+    );
+    held();
+    await view.refresh();
+    lastMarker = undefined;
+    view.render();
+    held();
+    view.client.setQueryData(streamKeys.status("card-1", SESSION), NOT_HELD);
+    view.render();
+    assert.equal(view.chat().requestOpen, false);
+    assert.equal(activityLabel(view.chat()), null);
+    assert.equal(view.chat().working, true);
+    turnEndedAt = "2026-12-18T01:00:00Z";
+    view.render();
+    assert.equal(view.chat().working, false);
+  });
+}
+
+test("a cleared permission marker restores work and a new prompt needs its own answer", () => {
+  let lastMarker: string | undefined;
+  const rows = readTurns(
+    [NOT_HELD, NOT_HELD, NOT_HELD, NOT_HELD],
+    {
+      cardOf: () => ({
+        ...idleCard,
+        state: "permission_prompt",
+        sessionSummaries: [
+          {
+            id: SESSION,
+            active: true,
+            lost: false,
+            ordinal: 1,
+            createdAt: "",
+            updatedAt: "",
+            lastMarker,
+          },
+        ],
+      }),
+    },
+    toolPage,
+    (step) => {
+      lastMarker =
+        step === 1 || step === 3 ? PERMISSION_MARKER_PREFIX + step : undefined;
+    },
+  );
+  assert.deepEqual(
+    rows.map(({ chat }) => [chat.working, activityLabel(chat)]),
+    [
+      [false, "Permission prompt"],
+      [false, "Permission prompt"],
+      [true, null],
+      [false, "Permission prompt"],
+    ],
+  );
+});
+
+test("a terminal permission stays open until the pane reports it gone", () => {
+  const terminal = {
+    ...PERMISSION,
+    requests: [{ ...PERMISSION.requests[0], options: [] }],
+  };
+  const rows = readTurns(
+    [terminal, terminal, NOT_HELD],
+    {
+      cardOf: () => ({
+        ...idleCard,
+        state: "permission_prompt",
+        column: "needs_input",
+      }),
+    },
+    toolPage,
+  );
+  assert.deepEqual(
+    rows.map(({ chat }) => [chat.working, activityLabel(chat)]),
+    [
+      [false, "Permission prompt"],
+      [false, "Permission prompt"],
+      [true, null],
+    ],
+  );
+});
+
+test("a running stream request hides work even when a terminal owns the session", () => {
+  const card = { ...streamCard, tmuxSession: "dsp-1" };
+  const { chat } = read(
+    { cardOf: () => card },
+    undefined,
+    toolPage,
+    PERMISSION,
+  );
+  assert.equal(chat.working, false);
+  assert.equal(chat.stop, null);
+});
+
+test("stream chats show a new tool before the running poll and clear stale work at the result", () => {
+  const idle = { ...NO_REQUEST, turn: "idle" as const };
+  for (const owner of ["card-1", { chatId: "c" }, { reviewId: "r" }]) {
+    const rows = readTurns(
+      [idle, NO_REQUEST, idle, idle],
+      {
+        owner,
+        cardOf: () => ({
+          ...streamCard,
+          state: "idle",
+          sessionSummaries: [
+            {
+              id: SESSION,
+              active: true,
+              lost: false,
+              ordinal: 1,
+              createdAt: "",
+              updatedAt: "",
+              turnEndedAt: "2026-12-17T00:00:00Z",
+            },
+          ],
+        }),
+      },
+      toolPage,
+      (step, client) => {
+        if (step === 3)
+          client.setQueryData(transcriptKeys.pages(owner, SESSION), {
+            pages: [
+              {
+                ...toolPage,
+                events: [{ ...toolPage.events[0], id: "second", seq: 2 }],
+              },
+            ],
+            pageParams: [undefined],
+          });
+      },
+    );
+    assert.deepEqual(
+      rows.map((row) => row.chat.working),
+      [true, true, false, true],
+    );
+  }
+});
+
+test("a permission click with a missing request cannot clear the label while the answer is pending", async (t) => {
+  const view = mountChat(
+    t,
+    () => ({ ...idleCard, state: "permission_prompt", column: "needs_input" }),
+    { permission: true },
+  );
+  act(() =>
+    view
+      .chat()
+      .stream?.onAnswer(PERMISSION.requests[0].id, { choice: "allow_once" }),
+  );
+  view.client.setQueryData(streamKeys.status("card-1", SESSION), NOT_HELD);
+  view.render();
+  assert.equal(activityLabel(view.chat()), "Permission prompt");
+  assert.equal(view.chat().working, false);
+  await view.refresh();
+  view.render();
+  assert.equal(activityLabel(view.chat()), null);
+  assert.equal(view.chat().working, true);
+});
+
+test("a denied tool cannot restart the line when the card returns to idle", async (t) => {
+  let closed = false;
+  const view = mountChat(
+    t,
+    () =>
+      closed
+        ? idleCard
+        : { ...idleCard, state: "permission_prompt", column: "needs_input" },
+    { permission: true },
+  );
+  act(() =>
+    view.chat().stream?.onAnswer(PERMISSION.requests[0].id, { choice: "deny" }),
+  );
+  await view.refresh();
+  view.client.setQueryData(streamKeys.status("card-1", SESSION), NOT_HELD);
+  closed = true;
+  view.render();
+  assert.equal(view.chat().working, false);
+});
+
+test("an unresolved card prompt cannot enable terminal stop from the transcript alone", () => {
+  const { chat } = read(
+    { cardOf: () => ({ ...idleCard, state: "permission_prompt" }) },
+    undefined,
+    toolPage,
+    NOT_HELD,
+  );
+  assert.equal(chat.stop, null);
+  assert.equal(activityLabel(chat), "Permission prompt");
+});
+
+test("a refused answer cannot dismiss a card permission", async (t) => {
+  const view = mountChat(
+    t,
+    () => ({ ...idleCard, state: "permission_prompt", column: "needs_input" }),
+    { permission: true },
+  );
+  globalThis.fetch = () =>
+    Promise.resolve(
+      Response.json({ error: "invalid-answer" }, { status: 409 }),
+    );
+  act(() =>
+    view
+      .chat()
+      .stream?.onAnswer(PERMISSION.requests[0].id, { choice: "allow_once" }),
+  );
+  await view.refresh();
+  view.client.setQueryData(streamKeys.status("card-1", SESSION), NOT_HELD);
+  view.render();
+  assert.equal(activityLabel(view.chat()), "Permission prompt");
+  assert.equal(view.chat().working, false);
+});
+
+for (const runtime of ["stream", "terminal"] as const) {
+  test(`a denied tool leaves the ${runtime} working line and group open while work continues`, async (t) => {
+    let waiting = true;
+    const view = mountChat(
+      t,
+      () => ({
+        ...(runtime === "stream" ? streamCard : idleCard),
+        state: waiting ? "permission_prompt" : "working",
+        column: "needs_input",
+      }),
+      { permission: true },
+    );
+    const events: TranscriptPage["events"] = [
+      { type: "thinking", id: "thought", seq: 0, text: "Checking" },
+      ...toolPage.events,
+    ];
+    view.client.setQueryData(transcriptKeys.pages("card-1", SESSION), {
+      pages: [{ ...toolPage, events }],
+      pageParams: [undefined],
+    });
+    view.render();
+    act(() =>
+      view
+        .chat()
+        .stream?.onAnswer(PERMISSION.requests[0].id, { choice: "deny" }),
+    );
+    await view.refresh();
+    view.client.setQueryData(
+      streamKeys.status("card-1", SESSION),
+      runtime === "stream" ? NO_REQUEST : NOT_HELD,
+    );
+    if (runtime === "stream") {
+      view.render();
+      assert.equal(view.chat().working, true);
+      assert.equal(activityLabel(view.chat()), null);
+    }
+    waiting = false;
+    view.render();
+    const { working, requestOpen } = view.chat();
+    assert.equal(working, true);
+    assert.equal(requestOpen, false);
+    const items = groupChatEvents(events, working);
+    assert.ok(openGroupIds(items, working, new Map()).has("thought"));
+  });
+}
+
+test("a second permission marker keeps the prompt after an accepted answer", async (t) => {
+  let marker = PERMISSION_MARKER_PREFIX + "1";
+  const view = mountChat(
+    t,
+    () => ({
+      ...idleCard,
+      state: "permission_prompt",
+      column: "needs_input",
+      sessionSummaries: [
+        {
+          id: SESSION,
+          active: true,
+          lost: false,
+          ordinal: 1,
+          createdAt: "",
+          updatedAt: "",
+          lastMarker: marker,
+        },
+      ],
+    }),
+    { permission: true },
+  );
+  act(() =>
+    view
+      .chat()
+      .stream?.onAnswer(PERMISSION.requests[0].id, { choice: "allow_once" }),
+  );
+  await view.refresh();
+  marker = PERMISSION_MARKER_PREFIX + "2";
+  view.render();
+  view.client.setQueryData(streamKeys.status("card-1", SESSION), NOT_HELD);
+  view.render();
+  assert.equal(activityLabel(view.chat()), "Permission prompt");
+  assert.equal(view.chat().working, false);
+  marker = "";
+  view.render();
+  assert.equal(view.chat().working, true);
+});
 
 test("a missing worktree refusal clears the working line before the stream refresh", async (t) => {
   const reason = "The worktree folder of this chat is gone. Start a new chat.";

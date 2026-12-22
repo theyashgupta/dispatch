@@ -1,4 +1,7 @@
-import type { ActivityItem } from "../../../../shared/session-activity.js";
+import type {
+  ActivityItem,
+  ToolWork,
+} from "../../../../shared/session-activity.js";
 
 type Json = Record<string, unknown>;
 
@@ -73,10 +76,44 @@ export function readStreamActivity(raw: unknown): StreamActivityEvent | null {
 }
 
 export function toolActivityLabel(name: string, input: Json): string {
-  const arg = SUMMARY_KEYS.map((key) => str(input[key])).find((v) => v !== "");
+  const kind = workKind(name);
+  const command = kind === "command" ? str(input.command).trim() : "";
+  const path =
+    kind === "read" || kind === "edit"
+      ? str(input.file_path) || str(input.notebook_path)
+      : "";
+  const arg =
+    command ||
+    path ||
+    SUMMARY_KEYS.map((key) => str(input[key])).find((v) => v !== "");
   const line = arg?.trim().split("\n", 1)[0]?.trim() ?? "";
   if (line === "") return name;
   return `${name} · ${line.length > INPUT_MAX ? line.slice(0, INPUT_MAX - 1) + "…" : line}`;
+}
+
+function workKind(name: string): ToolWork["kind"] | undefined {
+  switch (name) {
+    case "Bash":
+      return "command";
+    case "Read":
+      return "read";
+    case "Edit":
+    case "Update":
+    case "Write":
+    case "MultiEdit":
+    case "NotebookEdit":
+      return "edit";
+    default:
+      return undefined;
+  }
+}
+
+export function toolWork(label: string): ToolWork | undefined {
+  const separator = label.indexOf(" · ");
+  const kind = workKind(separator < 0 ? label : label.slice(0, separator));
+  return kind
+    ? { kind, input: separator < 0 ? "" : label.slice(separator + 3) }
+    : undefined;
 }
 
 export interface LiveTurn {
@@ -167,6 +204,7 @@ export function liveActivityItems(live: LiveTurn): ActivityItem[] {
     ...[...live.tools.values()].map(({ label, startedAt }) => ({
       kind: "tool" as const,
       label,
+      work: toolWork(label),
       startedAt,
     })),
   ];

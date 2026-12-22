@@ -1,3 +1,4 @@
+import { activityView } from "../../../../shared/chat-activity.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -124,7 +125,12 @@ void test("the fold maps the advisor to a model line, stamps a tool start and fo
   live.tokens = 1500;
   assert.deepEqual(liveActivityItems(live), [
     { kind: "status", label: "Working", detail: "1.5k tokens" },
-    { kind: "tool", label: "Bash · ls", startedAt: at.toISOString() },
+    {
+      kind: "tool",
+      label: "Bash · ls",
+      work: { kind: "command", input: "ls" },
+      startedAt: at.toISOString(),
+    },
   ]);
   start("server_tool_use", 2, "s2", "advisor");
   assert.deepEqual(liveActivityItems(live)[1], {
@@ -133,4 +139,46 @@ void test("the fold maps the advisor to a model line, stamps a tool start and fo
   });
   foldStreamActivity(live, { kind: "tool_result", toolUseIds: ["t1"] }, at);
   assert.equal(liveActivityItems(live).length, 2);
+});
+
+void test("stream tools supply plain words before the transcript arrives", () => {
+  for (const [name, input, label] of [
+    ["Bash", { command: "npm test\nmore" }, "Running npm test"],
+    ["Bash", { description: "Check files" }, "Running Check files"],
+    ["Read", { file_path: "a.ts" }, "Reading a.ts"],
+    ["Edit", { file_path: "a.ts", description: "Fix typo" }, "Editing a.ts"],
+    ["Write", { file_path: "b.ts" }, "Editing b.ts"],
+    ["Update", { file_path: "src/b.ts" }, "Editing src/b.ts"],
+    ["Edit", { file_path: "c.ts" }, "Editing c.ts"],
+    ["Grep", { pattern: "abc" }, "Running Grep · abc"],
+  ] as const) {
+    const live = newLiveTurn();
+    foldStreamActivity(
+      live,
+      {
+        kind: "block_start",
+        index: 0,
+        block: "tool_use",
+        id: "t",
+        name,
+        input,
+      },
+      new Date(0),
+    );
+    assert.equal(
+      activityView({ items: liveActivityItems(live), at: "" }, [], 0).tool
+        ?.label,
+      label,
+    );
+  }
+});
+
+void test("a command takes priority over its description", () => {
+  assert.equal(
+    toolActivityLabel("Bash", {
+      command: "npm test",
+      description: "Run unit tests",
+    }),
+    "Bash · npm test",
+  );
 });

@@ -17,6 +17,7 @@ import type { SessionActivity } from "../../../shared/session-activity.js";
 import type { SessionTone } from "../../../shared/session-states.js";
 import {
   groupChatEvents,
+  openGroupIds,
   hideNoReplyTurns,
   type ChatItem,
 } from "../../../shared/chat-groups.js";
@@ -70,6 +71,7 @@ interface ChatMessageListProps {
   live: boolean;
   localAnswers?: Readonly<Record<string, StreamAnswer>>;
   working?: boolean;
+  requestOpen?: boolean;
   activity?: SessionActivity | null;
   status?: { label: string; tone: SessionTone } | null;
   focusable?: boolean;
@@ -84,6 +86,7 @@ export function ChatMessageList({
   live,
   localAnswers,
   working = false,
+  requestOpen = false,
   activity = null,
   status = null,
   focusable = false,
@@ -97,7 +100,11 @@ export function ChatMessageList({
   const lastTop = useRef(0);
   const anchor = useRef<{ id: string; top: number } | null>(null);
   const events = useMemo(() => hideNoReplyTurns(allEvents), [allEvents]);
-  const items = useMemo(() => groupChatEvents(events, live), [events, live]);
+  const active = working || requestOpen;
+  const items = useMemo(
+    () => groupChatEvents(events, active, live),
+    [events, active, live],
+  );
   const reduced = useMediaQuery("(prefers-reduced-motion: reduce)");
   const [batch, setBatch] = useState(() =>
     rowMotion(null, items, history, reduced),
@@ -112,15 +119,18 @@ export function ChatMessageList({
   );
   const [awaySeq, setAwaySeq] = useState<number | null>(null);
   const newCount = awaySeq === null ? 0 : newMessageCount(events, awaySeq);
-  const [openIds, setOpenIds] = useState<ReadonlySet<string>>(new Set());
+  const [choices, setChoices] = useState<ReadonlyMap<string, boolean>>(
+    new Map(),
+  );
+  const openIds = useMemo(
+    () => openGroupIds(items, active, choices, live),
+    [items, active, choices, live],
+  );
   const toggleGroup = useCallback((ids: string[], open: boolean) => {
-    setOpenIds((prev) => {
-      const next = new Set(prev);
-      for (const id of ids) {
-        if (open) next.add(id);
-        if (open) atBottom.current = false;
-        else next.delete(id);
-      }
+    if (open) atBottom.current = false;
+    setChoices((previous) => {
+      const next = new Map(previous);
+      for (const id of ids) next.set(id, open);
       return next;
     });
   }, []);

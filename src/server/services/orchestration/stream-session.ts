@@ -161,6 +161,7 @@ interface LiveStream {
   port: StreamOwnerPort;
   proc: ClaudeStreamProcess;
   turn: "idle" | "running";
+  messageIds: Set<string>;
   held: HeldMessage[];
   turnText: string | null;
   files: StreamInterrupt["files"];
@@ -516,6 +517,16 @@ function onLine(entry: LiveStream, line: string): void {
     entry.modelRequests,
   );
   if (frame === null) return;
+  if (
+    frame.kind === "message_start" ||
+    (frame.kind === "usage" && frame.from === "start" && !frame.child)
+  ) {
+    const id = frame.messageId;
+    if (id !== "" && !entry.messageIds.has(id)) {
+      entry.messageIds.add(id);
+      if (entry.turn === "idle") beginTurn(entry, null, null, null);
+    }
+  }
   switch (frame.kind) {
     case "control_result":
       applyModelResult(entry, frame.requestId, frame.error);
@@ -714,6 +725,7 @@ async function spawnLive(
       (line) => onLine(entry, line),
     ),
     turn: "idle",
+    messageIds: new Set(),
     held: [],
     turnText: null,
     files: null,
@@ -731,7 +743,6 @@ async function spawnLive(
   };
   void entry.proc.exited.then((exit) => onExit(entry, exit));
   streams.set(sessionId, entry);
-  notices.delete(sessionId);
   exitNotices.delete(sessionId);
   entry.proc.write(
     controlRequestLine(`dispatch-${++controlSeq}`, "initialize"),
@@ -770,6 +781,21 @@ async function sentFiles(
   };
 }
 
+function beginTurn(
+  entry: LiveStream,
+  typed: string | null,
+  files: StreamInterrupt["files"],
+  current: string | null,
+): void {
+  entry.turn = "running";
+  entry.turnText = typed;
+  entry.live = newLiveTurn();
+  publishLive(entry);
+  entry.current = current;
+  entry.files = files;
+  if (entry.requests.size === 0) setState(entry, "working");
+}
+
 /**
  * Write one user message, or hold it while a turn runs.
  *
@@ -796,14 +822,8 @@ function writeMessage(
     entry.held.push({ content, typed, files });
     return "queued";
   }
-  entry.turn = "running";
-  entry.turnText = typed;
-  entry.live = newLiveTurn();
-  publishLive(entry);
-  entry.current = textParts(content).join(" ");
-  entry.files = files;
   notices.delete(entry.sessionId);
-  setState(entry, "working");
+  beginTurn(entry, typed, files, textParts(content).join(" "));
   entry.proc.write(getProvider(DEFAULT_PROVIDER_ID).send(content));
   return "sent";
 }

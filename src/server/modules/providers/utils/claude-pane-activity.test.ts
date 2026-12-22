@@ -1,3 +1,4 @@
+import { activityView } from "../../../../shared/chat-activity.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readPaneActivity } from "./claude-pane-activity.js";
@@ -202,6 +203,7 @@ void test("a running Bash with live output gives its lines and a start time in b
     assert.deepEqual(items?.[0], {
       kind: "tool",
       label: "Bash · npm run build",
+      work: { kind: "command", input: "npm run build" },
       startedAt: "2026-12-17T09:58:48.000Z",
       detail: "step 4\nstep 5\nstep 6",
     });
@@ -243,8 +245,25 @@ void test("a short running Bash with a wrapped header gives its output and start
     assert.deepEqual(readPaneActivity(pane, NOW)?.items[0], {
       kind: "tool",
       label: "Bash · cd app",
+      work: { kind: "command", input: "cd app" },
       startedAt: "2026-12-17T09:59:56.000Z",
       detail: "built one\nbuilt two",
     });
+  }
+});
+
+void test("pane tools supply plain words for chat without a transcript", () => {
+  for (const [row, label] of [
+    ["Bash(npm test)", "Running npm test"],
+    ["Read(src/a.ts)", "Reading src/a.ts"],
+    ["Edit(src/b.ts)", "Editing src/b.ts"],
+    ["Update(src/b.ts)", "Editing src/b.ts"],
+    ["Grep(pattern)", "Running Grep · pattern"],
+  ]) {
+    const activity = readPaneActivity(
+      "⏺ " + row + "\n  ⎿  Running…\n✻ Effecting… (5s)",
+      NOW,
+    );
+    assert.equal(activityView(activity, [], NOW.getTime()).tool?.label, label);
   }
 });

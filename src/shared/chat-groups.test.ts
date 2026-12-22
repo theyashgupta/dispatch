@@ -3,6 +3,7 @@ import { test } from "node:test";
 import type { ChatEvent, ToolDetail, ToolResult } from "./transcript-events.js";
 import {
   groupChatEvents,
+  openGroupIds,
   hideNoReplyTurns,
   summarizeWorkGroup,
   toolRowLabel,
@@ -383,10 +384,106 @@ test("a live trailing group with a running tool reads Running and the tool, a fi
     summary: "npm run build",
   } as ChatEvent;
   const [live] = groupChatEvents([bash("b7"), running], true);
-  assert.equal(
-    live?.kind === "group" && live.summary,
-    "Running Bash npm run build",
-  );
+  assert.equal(live?.kind === "group" && live.summary, "Running npm run build");
   const [done] = groupChatEvents([bash("b8"), bash("b9")], true);
   assert.equal(done?.kind === "group" && done.summary, "Ran 2 commands");
+});
+
+test("manual choices follow any member when the group grows on either side", () => {
+  const items = groupChatEvents([bash("a"), bash("b"), bash("c")], true);
+  assert.equal(openGroupIds(items, true, new Map([["b", false]])).size, 0);
+  assert.ok(openGroupIds(items, false, new Map([["b", true]])).has("b"));
+  assert.ok(openGroupIds(items, true, new Map()).has("a"));
+});
+
+test("only running subagents open their latest step group", () => {
+  const items = groupChatEvents(
+    [
+      agent("k", "running"),
+      step("s1", "k"),
+      step("s2", "k"),
+      agent("d", "done"),
+      step("s3", "d"),
+      step("s4", "d"),
+    ],
+    true,
+  );
+  const open = openGroupIds(items, true, new Map());
+  assert.ok(open.has("s1"));
+  assert.ok(!open.has("s3"));
+  assert.equal(openGroupIds(items, true, new Map([["s2", false]])).size, 0);
+});
+
+test("a running subagent follows its own steps while the parent continues", () => {
+  const items = groupChatEvents(
+    [
+      agent("k", "running"),
+      step("s1", "k"),
+      step("s2", "k", null),
+      bash("a"),
+      bash("b"),
+    ],
+    true,
+  );
+  const open = openGroupIds(items, true, new Map());
+  assert.ok(open.has("s1"));
+  assert.ok(open.has("a"));
+});
+
+test("a background agent keeps its running tool and open group while the main turn is idle", () => {
+  const events = [
+    agent("k", "running"),
+    step("s1", "k"),
+    step("s2", "k", null),
+    bash("a"),
+    tool("b", { kind: "bash", command: "ls" }, null),
+  ];
+  for (const live of [true, false]) {
+    const items = groupChatEvents(events, false, live);
+    const [agents, main] = items;
+    assert.equal(agents.kind, "subagents");
+    assert.equal(main.kind, "group");
+    const group = agents.calls[0].steps[0];
+    assert.equal(group.kind, "group");
+    assert.deepEqual(group.runningIds, live ? ["s2"] : []);
+    assert.deepEqual(main.runningIds, []);
+    assert.deepEqual(
+      [...openGroupIds(items, false, new Map(), live)],
+      live ? ["s1"] : [],
+    );
+    assert.equal(
+      openGroupIds(items, false, new Map([["s2", false]]), live).size,
+      0,
+    );
+  }
+});
+
+test("running summaries use the input and keep the tool name on other actions", () => {
+  for (const [detail, expected] of [
+    [{ kind: "read", path: "a.ts" }, "Reading a.ts"],
+    [
+      {
+        kind: "edit",
+        path: "b.ts",
+        added: 1,
+        removed: 0,
+        hunks: [],
+        truncated: false,
+      },
+      "Editing b.ts",
+    ],
+    [
+      { kind: "bash", command: "x".repeat(170) + "\nmore" },
+      "Running " + "x".repeat(160) + "…",
+    ],
+    [{ kind: "bash", command: "npm test\nsecond" }, "Running npm test…"],
+    [{ kind: "other", input: "" }, "Running other task"],
+  ] as const) {
+    const [group] = groupChatEvents(
+      [thinking("t"), tool("task", detail as ToolDetail, null)],
+      true,
+    );
+    assert.equal(group.kind, "group");
+    assert.equal(group.summary, expected);
+  }
 });

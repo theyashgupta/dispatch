@@ -17,7 +17,12 @@ const ACTIVITY = (): SessionActivity => ({
       thinking: true,
     },
     { kind: "model", label: "Advising using Fable 5.2" },
-    { kind: "tool", label: "Bash · npm run build", detail: "compiling" },
+    {
+      kind: "tool",
+      label: "Build",
+      work: { kind: "command", input: "npm run build" },
+      detail: "compiling",
+    },
   ],
 });
 const user = (at: string): ChatEvent => ({
@@ -47,7 +52,7 @@ test("working shows the word, tokens, thinking, model and tool lines", () => {
   assert.match(out, /4\.7k tokens/);
   assert.match(out, /thinking/);
   assert.match(out, /Advising using Fable 5\.2/);
-  assert.match(out, /Running Bash · npm run build/);
+  assert.match(out, /Running npm run build/);
   assert.match(out, /motion-safe:animate/);
   assert.match(out, /--accent-text/);
   assert.doesNotMatch(out, /no output for/);

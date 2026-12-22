@@ -1693,13 +1693,62 @@ const thinkingEvents: ChatEvent[] = [
 const thinkingFrames: ActivityItem[][] = [
   [],
   [{ kind: "status", label: "Pondering", thinking: true }],
-  [{ kind: "tool", label: "Read", detail: "index.md" }],
+  [
+    {
+      kind: "tool",
+      label: "index.md",
+      work: { kind: "read", input: "index.md" },
+      detail: "index.md",
+    },
+  ],
   [],
 ];
 
 function ChatActivityGallery() {
+  const scrolling = location.hash === "#chat-scroll";
+  const [phase, setPhase] = useState(0);
+  const finished =
+    location.hash === "#chat-finished" || (scrolling && phase === 2);
+  const base = scrolling ? chatHistory.length : 1;
+  const single = location.hash === "#chat-tool";
+  const preview = scrolling
+    ? phase === 1
+    : finished || single || location.hash === "#chat-running";
+  const result = { text: "Passed", isError: false, truncated: false };
+  const tools: ChatEvent[] = single
+    ? []
+    : Array.from({ length: 20 }, (_, i) => ({
+        type: "tool",
+        id: `read-${i}`,
+        seq: base + i,
+        name: "Read",
+        summary: `Read file-${i}.ts`,
+        detail: { kind: "read", path: `file-${i}.ts` },
+        result,
+      }));
+  tools.push({
+    type: "tool",
+    id: "test",
+    seq: base + tools.length,
+    name: "Bash",
+    summary: "Run tests",
+    detail: { kind: "bash", command: "npm test" },
+    ...(finished ? { result } : {}),
+  });
   const [step, setStep] = useState(-1);
   const items = thinkingFrames[step];
+  const events = scrolling
+    ? [...chatHistory, ...(phase === 0 ? [] : tools)]
+    : preview
+      ? tools
+      : thinkingEvents.slice(0, step < 0 ? 0 : Math.max(1, step));
+  if (scrolling && finished)
+    events.push({
+      type: "assistant",
+      seq: events.length,
+      id: "done",
+      text: "All tests passed.",
+    });
   useEffect(() => {
     if (!items) return;
     const timer = setTimeout(() => setStep(step + 1), 1500);
@@ -1707,22 +1756,39 @@ function ChatActivityGallery() {
   }, [step, items]);
   return (
     <main className="flex h-dvh flex-col bg-background text-foreground">
-      <Button
-        className="self-center"
-        disabled={!!items}
-        onClick={() => setStep(0)}
-      >
-        Play
-      </Button>
+      {scrolling ? (
+        <div className="flex justify-center gap-2">
+          {[0, 1, 2].map((index) => (
+            <Button
+              key={index}
+              data-testid={`scroll-phase-${index}`}
+              aria-pressed={phase === index}
+              onClick={() => setPhase(index)}
+            >
+              {["History", "Running", "Finished"][index]}
+            </Button>
+          ))}
+        </div>
+      ) : (
+        !preview && (
+          <Button
+            className="self-center"
+            disabled={!!items}
+            onClick={() => setStep(0)}
+          >
+            Play
+          </Button>
+        )
+      )}
       <SessionChat
         live
-        working={!!items}
+        working={preview || !!items}
         activity={
           items?.length ? { items, at: new Date().toISOString() } : null
         }
-        events={thinkingEvents.slice(0, step < 0 ? 0 : Math.max(1, step))}
+        events={events}
         load="success"
-        found={step >= 0}
+        found={scrolling || preview || step >= 0}
         hasOlder={false}
         loadingOlder={false}
         formatNote={null}
@@ -1992,7 +2058,13 @@ createRoot(rootEl).render(
       <ChatCopy />
     ) : location.hash === "#chat-motion" ? (
       <ChatMotion />
-    ) : location.hash === "#chat-thinking" ? (
+    ) : [
+        "#chat-scroll",
+        "#chat-thinking",
+        "#chat-running",
+        "#chat-finished",
+        "#chat-tool",
+      ].includes(location.hash) ? (
       <ChatActivityGallery />
     ) : location.hash === "#composer-row" ? (
       <ComposerRow />

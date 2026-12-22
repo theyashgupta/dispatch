@@ -1,3 +1,4 @@
+import { toolWork } from "./claude-stream-activity.js";
 import type {
   ActivityItem,
   SessionActivity,
@@ -69,6 +70,7 @@ function toolItem(
     kind: "tool",
     label: clip(input ? `${match[1]} · ${input}` : match[1], LABEL_MAX),
   };
+  item.work = toolWork(item.label);
   const elapsed = below
     .map((l) => LIVE_TRAILER_ROW.exec(l))
     .find((m) => m && (m[1] ?? m[2]));

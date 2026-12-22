@@ -52,3 +52,41 @@ test("the working line follows the session through a queued turn", () => {
     );
   }
 });
+
+test("idle terminal work can start after the previous stop", () => {
+  const idle = {
+    ...card,
+    state: "idle" as const,
+    sessionSummaries: [{ ...summary, turnEndedAt: end }],
+  };
+  const event = {
+    type: "thinking" as const,
+    id: "t",
+    seq: 1,
+    text: "",
+    at: "2026-01-01T00:00:01Z",
+  };
+  assert.equal(terminalTurn(idle, [event]).running, true);
+  assert.equal(terminalTurn(idle, [{ ...event, at: end }]).running, false);
+});
+
+test("an idle terminal needs a recorded stop before a newer tool can start work", () => {
+  const idle = { ...card, state: "idle" as const };
+  const pending = {
+    id: "read",
+    type: "tool" as const,
+    seq: 1,
+    at: "2026-01-01T00:00:01Z",
+    name: "Read",
+    summary: "Read a",
+    detail: { kind: "read" as const, path: "a" },
+  };
+  assert.equal(terminalTurn(idle, [pending]).running, false);
+  assert.equal(
+    terminalTurn(
+      { ...idle, sessionSummaries: [{ ...summary, turnEndedAt: end }] },
+      [pending],
+    ).running,
+    true,
+  );
+});

@@ -923,3 +923,17 @@ void test("stdin writers preserve field order and the final newline", () => {
     '{"type":"control_response","response":{"subtype":"success","request_id":"req-1","response":{"behavior":"allow","updatedInput":{"command":"pwd"}}}}\n',
   );
 });
+
+void test("a message start identifies a main response even before token counts arrive", () => {
+  const line = (parent_tool_use_id: string | null) =>
+    JSON.stringify({
+      type: "stream_event",
+      parent_tool_use_id,
+      event: { type: "message_start", message: { id: "m" } },
+    });
+  assert.deepEqual(parseStreamLine(line(null)), {
+    kind: "message_start",
+    messageId: "m",
+  });
+  assert.deepEqual(parseStreamLine(line("task")), { kind: "other" });
+});

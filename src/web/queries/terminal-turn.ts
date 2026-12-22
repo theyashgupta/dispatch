@@ -1,3 +1,6 @@
+import { PERMISSION_MARKER_PREFIX } from "../../shared/marker-key.js";
+import { transcriptRunning } from "../../shared/chat-activity.js";
+import type { ChatEvent } from "../../shared/transcript-events.js";
 import type { Card } from "../../shared/types.js";
 
 export function terminalTurn(
@@ -5,12 +8,28 @@ export function terminalTurn(
     Card,
     "activeSessionId" | "state" | "sessions" | "sessionSummaries"
   >,
+  events: readonly ChatEvent[] = [],
+  denied = false,
 ) {
-  const endedAt = (card.sessions ?? card.sessionSummaries)?.find(
+  const session = (card.sessions ?? card.sessionSummaries)?.find(
     (s) => s.id === card.activeSessionId,
-  )?.turnEndedAt;
+  );
+  const endedAt = session?.turnEndedAt;
+  const marker = session?.lastMarker;
+  const transcript =
+    !denied &&
+    (card.state === "working" ||
+      (card.state === "idle" && endedAt !== undefined) ||
+      card.state === "permission_prompt" ||
+      card.state === undefined) &&
+    transcriptRunning(events, endedAt);
+  const stateRunning = card.state === "working" && endedAt === undefined;
   return {
     endedAt,
-    running: card.state === "working" && endedAt === undefined,
+    transcript,
+    permissionMarker: marker?.startsWith(PERMISSION_MARKER_PREFIX)
+      ? marker
+      : undefined,
+    running: stateRunning || (card.state !== "permission_prompt" && transcript),
   };
 }

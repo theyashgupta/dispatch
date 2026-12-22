@@ -1543,3 +1543,163 @@ for (const startupError of [
       assert.ok(logs[0].includes("first line: <message> | Denied <token>"));
   });
 }
+
+void test("a fresh main response after a result runs without a send and late frames stay idle", async () => {
+  const { subscribeActivity } =
+    await import("../../shared/session-activity.js");
+  const raw = (frame: unknown) => ({ type: "raw", frame });
+  const event = (event: unknown, parent_tool_use_id: string | null = null) =>
+    raw({ type: "stream_event", event, parent_tool_use_id });
+  const start = (id: string, parent: string | null = null) =>
+    event(
+      { type: "message_start", message: { id, usage: { input_tokens: 1 } } },
+      parent,
+    );
+  const tokens = event({
+    type: "message_delta",
+    usage: { output_tokens: 4700 },
+  });
+  const tool = event({
+    type: "content_block_start",
+    index: 0,
+    content_block: { type: "tool_use", name: "Read", id: "t", input: {} },
+  });
+  const end = raw({ type: "result", subtype: "success" });
+  const s = await streamCard("self-start", [
+    [
+      start("first"),
+      end,
+      start("child", "task"),
+      tokens,
+      tool,
+      start("first"),
+      tokens,
+      start("next"),
+      tool,
+      tokens,
+      end,
+      start("next"),
+      tokens,
+      tool,
+      raw({ type: "system", subtype: "init", model: "finished" }),
+      { type: "wait" },
+    ],
+  ]);
+  const seen: string[] = [];
+  const off = subscribeActivity(s.cardId, (a) => {
+    if (a.items.some((i) => i.kind === "tool"))
+      assert.equal(s.status().turn, "running");
+    seen.push(a.items.map((i) => i.detail ?? i.label).join(" "));
+  });
+  try {
+    await stream.startStream(s.cardId, s.sessionId, s.launch(), "go");
+    await waitFor(
+      () =>
+        Promise.resolve(
+          stream.streamModelState(s.sessionId)?.model === "finished",
+        ),
+      5000,
+      "frames read",
+    );
+    assert.equal(s.status().turn, "idle");
+    assert.deepEqual(
+      seen.filter((line) => line.includes("tokens")),
+      ["4.7k tokens Read"],
+    );
+    assert.equal(seen.at(-1), "");
+  } finally {
+    off();
+    await stream.stopStream(s.sessionId);
+  }
+});
+
+void test("an interrupted response cannot restart from its trailing usage", async () => {
+  const { subscribeActivity } =
+    await import("../../shared/session-activity.js");
+  const event = (event: unknown) => ({
+    type: "raw",
+    frame: { type: "stream_event", event },
+  });
+  const start = event({
+    type: "message_start",
+    message: { id: "interrupted" },
+  });
+  const s = await streamCard("late-interrupt", [
+    [
+      start,
+      event({ type: "message_delta", usage: { output_tokens: 10 } }),
+      {
+        type: "raw",
+        frame: {
+          type: "result",
+          subtype: "error_during_execution",
+          is_error: true,
+        },
+      },
+      start,
+      event({ type: "message_delta", usage: { output_tokens: 90 } }),
+      {
+        type: "raw",
+        frame: { type: "system", subtype: "init", model: "done" },
+      },
+      { type: "wait" },
+    ],
+  ]);
+  let interrupted: Promise<boolean> | undefined;
+  const off = subscribeActivity(s.cardId, (a) => {
+    if (a.items[0]?.detail === "10 tokens")
+      interrupted = stream.interruptStream(s.cardId, s.sessionId);
+  });
+  try {
+    await stream.startStream(s.cardId, s.sessionId, s.launch(), "go");
+    await waitFor(
+      () =>
+        Promise.resolve(stream.streamModelState(s.sessionId)?.model === "done"),
+      5000,
+      "trailing usage",
+    );
+    assert.equal(await interrupted, true);
+    assert.equal(s.status().turn, "idle");
+  } finally {
+    off();
+    await stream.stopStream(s.sessionId);
+  }
+});
+
+void test("an automatic turn preserves an unread error until the next send", async () => {
+  const s = await streamCard("unread-notice", [
+    [
+      {
+        type: "raw",
+        frame: {
+          type: "result",
+          subtype: "error_during_execution",
+          is_error: true,
+          result: "First failure",
+        },
+      },
+      {
+        type: "raw",
+        frame: {
+          type: "stream_event",
+          event: { type: "message_start", message: { id: "auto" } },
+        },
+      },
+      { type: "result", cost: 0.1 },
+    ],
+    [{ type: "wait" }],
+  ]);
+  try {
+    await stream.startStream(s.cardId, s.sessionId, s.launch(), "go");
+    await waitFor(
+      () => Promise.resolve(s.session().cost === 0.1),
+      5000,
+      "automatic result",
+    );
+    assert.match(s.status().notice ?? "", /First failure/);
+    await stream.sendStream(s.cardId, s.sessionId, "continue");
+    assert.equal(s.status().notice, null);
+  } finally {
+    await stream.stopStream(s.sessionId);
+  }
+});

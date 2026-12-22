@@ -8,6 +8,7 @@ import {
   type SessionMetersInput,
   type SessionStatusBar,
 } from "../../shared/session-usage.js";
+import { canShowTurn, observeChat } from "../../shared/chat-activity.js";
 import { chatEvents } from "../../shared/chat-merge.js";
 import { chatStatus, formatNotice } from "../../shared/chat-view.js";
 import {
@@ -44,6 +45,7 @@ import {
 import type { SessionAttachmentUpload } from "../../shared/session-attachments.js";
 import {
   openQuestion,
+  isTerminalPermission,
   queuedHint,
   streamActionFailureCopy,
   streamNotice,
@@ -52,7 +54,6 @@ import {
   type SessionChatStream,
 } from "../../shared/stream-chat.js";
 import {
-  hasLiveSession,
   isStreamCard,
   type StreamAnswer,
   type StreamStatus,
@@ -152,9 +153,7 @@ export function useSessionChat({
   const streamRunning = isStream && status?.turn === "running";
   const inTerminal = card.tmuxSession != null;
   const selected = shown && sessionId === card.activeSessionId;
-  const active = selected && hasLiveSession(card);
-  const terminal = terminalTurn(card);
-  const turnRunning = active && (isStream ? streamRunning : terminal.running);
+  const active = selected && canShowTurn(card, status?.alive);
   const [submission, setSubmission] = useState<{
     sessionId: string | undefined;
     state: ChatCard["state"];
@@ -216,12 +215,45 @@ export function useSessionChat({
   const [answered, setAnswered] = useState<{
     sessionId: string | undefined;
     answers: Record<string, StreamAnswer>;
+    deniedId?: string;
   }>({ sessionId, answers: {} });
 
   const openId = asks ? (openQuestion(events)?.id ?? null) : null;
   const pollStamp = asks ? poll.dataUpdatedAt + poll.errorUpdatedAt : 0;
-  const [asked, setAsked] = useState({ openId, pollStamp });
-  if (asked.openId !== openId) setAsked({ openId, pollStamp });
+  const cardPrompt =
+    typeof owner === "string" && card.state === "permission_prompt";
+  const prompt = cardPrompt
+    ? status?.requests.find((r) => r.kind === "permission")
+    : undefined;
+  const eventId = events.at(-1)?.id;
+  const denied =
+    answered.sessionId === sessionId &&
+    eventId !== undefined &&
+    answered.deniedId === eventId;
+  const terminal = terminalTurn(card, events, denied);
+  const marker = terminal.permissionMarker;
+  const turnRunning = active && (isStream ? streamRunning : terminal.running);
+  const observation = {
+    sessionId,
+    streamRunning,
+    eventId,
+    cardPrompt,
+    marker,
+    promptId: prompt?.id,
+    inPane: prompt && isTerminalPermission(prompt),
+  };
+  const [asked, setAsked] = useState(() => ({
+    openId,
+    pollStamp,
+    chat: observeChat(undefined, observation),
+  }));
+  const observed = observeChat(asked.chat, observation);
+  if (asked.openId !== openId || observed !== asked.chat)
+    setAsked({
+      openId,
+      pollStamp: asked.openId === openId ? asked.pollStamp : pollStamp,
+      chat: observed,
+    });
   const refused = answer.isError || answer.data?.ok === false;
   const question = !asks
     ? null
@@ -331,12 +363,16 @@ export function useSessionChat({
                   });
                   return;
                 }
-                if (toolUseId === undefined) return;
+                if (toolUseId === undefined && choice.choice !== "deny") return;
                 setAnswered((prev) => ({
                   sessionId,
+                  deniedId:
+                    choice.choice === "deny"
+                      ? (toolUseId ?? eventId)
+                      : undefined,
                   answers: {
                     ...(prev.sessionId === sessionId ? prev.answers : {}),
-                    [toolUseId]: choice,
+                    ...(toolUseId === undefined ? {} : { [toolUseId]: choice }),
                   },
                 }));
               });
@@ -571,7 +607,26 @@ export function useSessionChat({
     startedAt:
       shown && usage?.startedAt ? Date.parse(usage.startedAt) : undefined,
   };
-  const requestOpen = question !== null || requests.length > 0;
+  const requestOpen =
+    question !== null ||
+    requests.length > 0 ||
+    prompt !== undefined ||
+    (isStream && !!status?.requests.length);
+  const accepted =
+    observed.promptId !== undefined &&
+    answer.variables?.requestId === observed.promptId &&
+    answer.data?.ok === true;
+  const paneClosed =
+    observed.inPane === true && status !== undefined && poll.isSuccess;
+  const resolved =
+    cardPrompt &&
+    !requestOpen &&
+    marker === undefined &&
+    (accepted || observed.marker !== undefined || paneClosed);
+  const afterAnswer =
+    active && !isStream && resolved && terminal.endedAt === undefined;
+  const transcriptWork =
+    active && terminal.transcript && eventId !== observed.closedId;
   const sessionStatus = chatStatus(card);
   const submitting =
     submission !== null &&
@@ -607,7 +662,9 @@ export function useSessionChat({
       formatNote: newest === undefined ? null : formatNotice(newest.format),
       status: sessionStatus,
       activityStatus:
-        submitting || (requestOpen && sessionStatus?.tone === "attention")
+        submitting ||
+        resolved ||
+        (!cardPrompt && requestOpen && sessionStatus?.tone === "attention")
           ? null
           : sessionStatus,
       composer,
@@ -629,7 +686,15 @@ export function useSessionChat({
       account,
       localAnswers:
         answered.sessionId === sessionId ? answered.answers : undefined,
-      working: (submitting || turnRunning || beforePoll) && !requestOpen,
+      requestOpen,
+      working:
+        (submitting ||
+          turnRunning ||
+          beforePoll ||
+          afterAnswer ||
+          transcriptWork) &&
+        !requestOpen &&
+        (!cardPrompt || resolved),
       activity,
     },
   };

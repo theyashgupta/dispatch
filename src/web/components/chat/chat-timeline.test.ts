@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createElement } from "react";
@@ -143,7 +144,7 @@ test("an open group shows its member rows, the running spinner and the failed co
       onOpenChange: () => {},
     }),
   );
-  assert.match(html, /Running Bash/);
+  assert.match(html, /Running sleep 9/);
   assert.match(html, /1 failed/);
   assert.match(html, /role="status"/);
   assert.match(html, /sleep 9/);
@@ -354,4 +355,103 @@ test("all 200 history rows have content and start without motion", () => {
   assert.doesNotMatch(html, /data-enter=/);
   for (const event of events)
     assert.ok(html.includes("Message " + event.id + "<"));
+});
+
+const command = ev("cmd", {
+  type: "tool",
+  name: "Bash",
+  summary: "Test",
+  detail: { kind: "bash", command: "npm test" },
+});
+const completed = ev("end", {
+  type: "tool",
+  name: "Read",
+  summary: "Read x",
+  detail: { kind: "read", path: "x" },
+  result: ok,
+});
+const pair = [completed, command];
+
+test("the latest group opens during work and stays open between calls", () => {
+  for (const events of [pair, [completed, { ...completed, id: "next" }]]) {
+    const html = render(events, { working: true });
+    assert.match(html, /aria-expanded="true"/);
+    assert.match(html, /Working…/);
+  }
+});
+test("a request keeps the group open without the working line", () => {
+  const html = render(
+    [
+      ...pair,
+      ev("ask", {
+        type: "tool",
+        name: "Ask",
+        summary: "Ask",
+        detail: { kind: "question", questions: [] },
+      }),
+    ],
+    { requestOpen: true },
+  );
+  assert.match(html, /aria-expanded="true"/);
+  assert.doesNotMatch(html, /Working…/);
+});
+test("idle live sessions and earlier groups lose their running state", () => {
+  assert.doesNotMatch(render(pair), /Running npm test|aria-expanded="true"/);
+  const reply = ev("reply", { type: "assistant", text: "Done" });
+  assert.doesNotMatch(
+    render([...pair, reply], { working: true }),
+    /aria-expanded="true"|Running npm test/,
+  );
+  assert.equal(
+    render(
+      [...pair, reply, { ...completed, id: "x" }, { ...command, id: "y" }],
+      { working: true },
+    ).match(/aria-expanded="true"/g)?.length,
+    1,
+  );
+});
+test("a single tool shows its command, spinner and one working line until the result", () => {
+  const html = render([command], { working: true });
+  assert.match(html, />Bash npm test</);
+  assert.match(html, /role="status"/);
+  assert.equal(html.match(/Running npm test/g)?.length, 1);
+  assert.doesNotMatch(render([completed], { working: true }), /Reading x/);
+});
+
+test("the finished tool gallery keeps the turn live with the result in an open group", () => {
+  const gallery = readFileSync(
+    new URL("../../gallery-main.tsx", import.meta.url),
+    "utf8",
+  );
+  const scene = gallery.slice(
+    gallery.indexOf("function ChatActivityGallery"),
+    gallery.indexOf("function ChatCopy"),
+  );
+  assert.match(scene, /#chat-finished/);
+  assert.match(scene, /working=\{preview \|\| !!items\}/);
+  assert.equal(command.type, "tool");
+  const html = render([completed, { ...command, result: ok }], {
+    working: true,
+  });
+  assert.match(html, /aria-expanded="true"/);
+  assert.match(html, />Test</);
+  assert.match(html, /Working…/);
+  assert.doesNotMatch(html, /Running npm test/);
+});
+
+test("the scroll gallery switches three states around one mounted chat", () => {
+  const gallery = readFileSync(
+    new URL("../../gallery-main.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.match(gallery, /#chat-scroll/);
+  const scene = gallery.slice(
+    gallery.indexOf("function ChatActivityGallery"),
+    gallery.indexOf("function ChatCopy"),
+  );
+  assert.equal(scene.match(/<SessionChat\b/g)?.length, 1);
+  assert.doesNotMatch(scene, /<SessionChat[^>]*\bkey=/);
+  assert.match(scene, /scroll-phase-/);
+  assert.match(scene, /chatHistory/);
+  assert.match(scene, /\[0, 1, 2\]/);
 });
