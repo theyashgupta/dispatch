@@ -11,6 +11,10 @@ export type ThreadOrigin = "dispatch" | "user" | "bot" | "other";
 
 export const BODY_ITEM_PREFIX = "body:";
 
+export function isBodyItem(id: string): boolean {
+  return id.startsWith(BODY_ITEM_PREFIX);
+}
+
 export interface ThreadProof {
   commit?: string;
   file?: string;

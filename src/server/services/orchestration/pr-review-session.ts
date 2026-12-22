@@ -2565,7 +2565,14 @@ async function failRun(id: string, runId: string, err: unknown): Promise<void> {
 
 async function nextRun(id: string): Promise<PrReviewSession> {
   const session = await getReview(id);
-  const previous = idleLastRun(session);
+  idleLastRun(session);
+  const previous = [...session.runs]
+    .reverse()
+    .find((run) => run.kind !== "re-review");
+  if (!previous?.playbook)
+    throw new ConflictError("playbook-needed", {
+      message: "Choose a playbook to run a full review.",
+    });
   const pr = await assertPrOpen(session);
   const base = await resolveBase(session.repoPath, pr.base);
   const sha = await prReviewTools.updateWorktree(

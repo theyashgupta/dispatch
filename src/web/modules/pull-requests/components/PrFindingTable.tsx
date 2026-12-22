@@ -28,8 +28,8 @@ interface PrFindingTableProps {
   state: PassState;
   texts: Record<string, string>;
   locked: boolean;
-  onOpen: (id: string) => void;
-  onEdit: (id: string) => void;
+  onOpen?: (id: string) => void;
+  onEdit?: (id: string) => void;
   onDecide: (ids: string[], decision: FindingDecision) => void;
 }
 
@@ -109,8 +109,8 @@ export function PrFindingTable({
               return (
                 <TableRow
                   key={finding.id}
-                  className="cursor-pointer"
-                  onClick={() => onOpen(finding.id)}
+                  className={onOpen ? "cursor-pointer" : undefined}
+                  onClick={() => onOpen?.(finding.id)}
                 >
                   <TableCell>
                     <PrSeverity severity={finding.severity} iconOnly />
@@ -126,17 +126,23 @@ export function PrFindingTable({
                       {finding.state === "fixed" && (
                         <Badge tone="success">Fixed</Badge>
                       )}
-                      <Button
-                        variant="ghost"
-                        aria-label={`Open the finding at ${where}`}
-                        className="block h-auto min-h-6 min-w-0 flex-1 truncate px-0 text-left font-normal text-foreground hover:bg-transparent"
-                        onClick={(event) => {
-                          event.stopPropagation();
-                          onOpen(finding.id);
-                        }}
-                      >
-                        {texts[finding.id] ?? finding.comment}
-                      </Button>
+                      {onOpen ? (
+                        <Button
+                          variant="ghost"
+                          aria-label={`Open the finding at ${where}`}
+                          className="block h-auto min-h-6 min-w-0 flex-1 truncate px-0 text-left font-normal text-foreground hover:bg-transparent"
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            onOpen(finding.id);
+                          }}
+                        >
+                          {texts[finding.id] ?? finding.comment}
+                        </Button>
+                      ) : (
+                        <span className="wrap-anywhere whitespace-pre-wrap">
+                          {texts[finding.id] ?? finding.comment}
+                        </span>
+                      )}
                     </span>
                   </TableCell>
                   <TableCell>
@@ -155,7 +161,7 @@ export function PrFindingTable({
                             value === "edit" ||
                             (value === "" && decision === "edit")
                           )
-                            onEdit(finding.id);
+                            onEdit?.(finding.id);
                           else
                             onDecide(
                               [finding.id],
@@ -165,7 +171,9 @@ export function PrFindingTable({
                             );
                         }}
                       >
-                        {DECISIONS.map(({ value, label, Icon }) => (
+                        {DECISIONS.filter(
+                          (d) => onEdit || d.value !== "edit",
+                        ).map(({ value, label, Icon }) => (
                           <ToggleGroupItem
                             key={value}
                             value={value}

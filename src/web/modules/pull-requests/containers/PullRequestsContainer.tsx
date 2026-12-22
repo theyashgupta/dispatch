@@ -79,7 +79,10 @@ import {
   stepsAfterOpen,
   stepsBackToList,
 } from "@/modules/pull-requests/domain/pr-back";
-import { prReviewStatus } from "@/modules/pull-requests/domain/pr-review";
+import {
+  prReviewStatus,
+  lastFullRun,
+} from "@/modules/pull-requests/domain/pr-review";
 import {
   usePrBackKey,
   usePrShortcuts,
@@ -272,6 +275,7 @@ function PullRequestsPage({
     parseCollapsed,
   );
   const again = usePrReviewSessionMutation();
+  const [pickRun, onPickRun] = useState<string | null>(null);
   const runAgain = useSingleFlight(again.mutate);
   const allRows = useMemo(
     () => listedPrRows(items, board.items ?? [], board.cards),
@@ -400,6 +404,8 @@ function PullRequestsPage({
     if (row === null) return null;
     return (
       <PrDetailContainer
+        pickRun={pickRun}
+        onPickRun={onPickRun}
         chatLayout={{
           chatWidth,
           expanded: layout === "expanded",
@@ -446,8 +452,20 @@ function PullRequestsPage({
       return;
     }
     setCursorKey(row.key);
-    runAgain(prReviewActions.again(session), {
+    const last = session.runs.at(-1);
+    const mode = action.mode ?? last?.kind ?? "review";
+    if (mode === "review" && last && !lastFullRun(session)) {
+      onPickRun(last.id);
+      handleSelect(row);
+      return;
+    }
+    runAgain(prReviewActions.again(session, mode), {
       onSuccess: (outcome) => {
+        if (!outcome.ok && outcome.error === "playbook-needed" && last) {
+          onPickRun(last.id);
+          handleSelect(row);
+          return;
+        }
         if (!outcome.ok) onNotice(reviewFailureText(outcome));
       },
     });

@@ -30,6 +30,7 @@ import {
   REVIEW_MODELS,
   reviewScreen,
   reviewStartAccount,
+  lastFullRun,
   startHelperText,
   startRefusal,
 } from "@/modules/pull-requests/domain/pr-review";
@@ -70,6 +71,8 @@ interface PrDetailContainerProps {
   row: PrRow;
   login: string | null;
   scopeId: string;
+  pickRun: string | null;
+  onPickRun: (id: string | null) => void;
   pinned: boolean;
   onBack: () => void;
   onNotice: (text: string) => void;
@@ -82,6 +85,8 @@ export function PrDetailContainer({
   row,
   login,
   scopeId,
+  pickRun,
+  onPickRun,
   pinned,
   onBack,
   onNotice,
@@ -114,7 +119,9 @@ export function PrDetailContainer({
   const submitMerge = useSingleFlight(merge.mutate);
   const gone = prGone(detail, session);
   const run = lastRun(session);
+  const [mode, setMode] = useState<"review" | "re-review">("review");
   const reviewing =
+    pickRun !== run?.id &&
     session !== undefined &&
     run !== undefined &&
     reviewScreen(session) !== "main";
@@ -199,14 +206,21 @@ export function PrDetailContainer({
     "";
   const capUsd = parseCapUsd(capText);
 
-  useShortcuts(bindShortcuts(PR_START_SHORTCUTS, { r: handleStart }), {
+  useShortcuts(bindShortcuts(PR_START_SHORTCUTS, { r: () => handleStart() }), {
     menuOpen: false,
     scopeId,
     enabled: !reviewing && gone === null && !dialogOpen,
   });
 
-  function handleStart() {
-    if (capUsd === null || playbook === "" || gone !== null || !detail) return;
+  function handleStart(recheck = false) {
+    if (
+      capUsd === null ||
+      (!recheck && playbook === "") ||
+      gone !== null ||
+      !detail
+    )
+      return;
+    setMode(recheck ? "re-review" : "review");
     setError(null);
     setDialogOpen(true);
   }
@@ -216,7 +230,7 @@ export function PrDetailContainer({
     const settings =
       reviewing && run
         ? {
-            playbook: run.playbook,
+            playbook: (session && lastFullRun(session)?.playbook) || playbook,
             model: run.model,
             effort: run.effort,
             capUsd: run.capUsd,
@@ -244,6 +258,7 @@ export function PrDetailContainer({
         repo: row.name,
         number: row.number,
         ...settings,
+        ...(mode === "re-review" && { mode }),
         clonePath: picked.clonePath,
         ...(picked.extraRepos.length === 0
           ? {}
@@ -253,7 +268,13 @@ export function PrDetailContainer({
       {
         onSuccess: (outcome) => {
           if (outcome.ok) {
+            onPickRun(null);
             setDialogOpen(false);
+            return;
+          }
+          if (outcome.error === "nothing-to-re-review") {
+            setDialogOpen(false);
+            onNotice(reviewFailureText(outcome));
             return;
           }
           setError(reviewFailureText(outcome));
@@ -301,7 +322,9 @@ export function PrDetailContainer({
           run={run}
           header={header}
           onNotice={onNotice}
+          onFullStart={() => onPickRun(run.id)}
           onChangeRepos={() => {
+            setMode(run.kind ?? "review");
             setError(null);
             setDialogOpen(true);
           }}
@@ -352,7 +375,9 @@ export function PrDetailContainer({
         onModelChange={setModel}
         onEffortChange={setEffort}
         onCapTextChange={setCapText}
-        onStart={handleStart}
+        onCancel={run ? () => onPickRun(null) : undefined}
+        onStart={() => handleStart()}
+        onReReview={() => handleStart(true)}
       />
       {dialog}
     </PrDetail>

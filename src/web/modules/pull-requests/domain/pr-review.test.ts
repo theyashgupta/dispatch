@@ -855,3 +855,20 @@ test("The review title and status use Claude for a session with no label", () =>
     "Claude stopped",
   ]);
 });
+
+test("a re-review checks threads and finishes without a playbook", () => {
+  const r = run({ kind: "re-review", playbook: "" });
+  const s = session([r], { state: "stopped" });
+  assert.equal(reviewScreen(s), "re-review");
+  assert.equal(reviewStage(s, r).kind, "re-review");
+  assert.doesNotMatch(doneCostLine(r, 0), /·\s*$/);
+  assert.equal(restartRequest(s), null);
+  assert.equal(restartRequest(s, "re-review")?.mode, "re-review");
+  assert.equal(
+    restartRequest({ ...s, runs: [run(), r] })?.playbook,
+    run().playbook,
+  );
+  const active = run({ ...r, status: "running" });
+  assert.equal(reviewScreen(session([active])), "running");
+  assert.match(runningTitle(active), /threads/);
+});

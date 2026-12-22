@@ -1,3 +1,26 @@
+import type { ReviewRun } from "../shared/pr-review.js";
+import {
+  THREAD_VERDICTS,
+  reReviewApproveBlock,
+  type ReReviewThread,
+} from "../shared/pr-re-review.js";
+import { PrReReviewResult } from "@/modules/pull-requests/components/PrReReviewResult";
+import { PrReviewRunning } from "@/modules/pull-requests/components/PrReviewRunning";
+import { PrReviewConfirm } from "@/modules/pull-requests/components/PrReviewConfirm";
+import { PrFindingTable } from "@/modules/pull-requests/components/PrFindingTable";
+import { PrReviewContext } from "@/modules/pull-requests/components/PrReviewContext";
+import {
+  passState,
+  withDecision,
+  passTally,
+} from "@/modules/pull-requests/domain/pr-review-pass";
+import {
+  replyPlan,
+  summaryText,
+  reReviewLabel,
+  type Draft,
+} from "@/modules/pull-requests/domain/pr-re-review";
+import { reviewFailureText } from "@/modules/pull-requests/domain/pr-error-copy";
 import { ChatToolDetail } from "@/components/chat/ChatToolRow";
 import { Markdown } from "@/components/markdown/Markdown";
 import { SessionChat } from "@/components/chat/SessionChat";
@@ -1572,9 +1595,228 @@ function ChatCopy() {
   );
 }
 
+function ReReviewGallery() {
+  const state = new URLSearchParams(location.search).get("state");
+  const partial = state === "partial";
+  const moved = state === "head-moved";
+  const long = state === "long";
+  const size = state === "many" ? 80 : state === "one" || long ? 1 : 8;
+  const threads = Array.from({ length: size }, (_, i): ReReviewThread => ({
+    id: i === 5 ? "body:5" : String(i),
+    origin: i === 2 ? "bot" : i === 3 ? "other" : i === 1 ? "user" : "dispatch",
+    author: i === 2 ? "checks[bot]" : "ana",
+    path: "src/cache.ts",
+    line: 14 + i,
+    outdated: false,
+    firstComment: long
+      ? "Clear stale keys. ".repeat(30).slice(0, 500)
+      : "Does this clear the cached value when the request fails?",
+    firstCommentId: i === 5 ? null : i + 1,
+    diffBase: "abc1234",
+    lastCommentAt: "",
+  }));
+  const verdicts = threads.slice(0, size === 1 ? 1 : -1).map(({ id }, i) => ({
+    threadId: id,
+    verdict: THREAD_VERDICTS[[2, 1, 2, 1, 3, 2, 0][i % 7]],
+    reason:
+      i % 7 === 6
+        ? "The failure handler clears the cache."
+        : "Check the failure path for stale entries.",
+    reply: long
+      ? "Please clear the stale value. ".repeat(80).slice(0, 2000)
+      : "Please add a regression test.",
+    proven: true,
+    proof: { commit: "ac23456e5", lines: [14, 18] as [number, number] },
+  }));
+  const [edits, setEdits] = useState<NonNullable<ReviewRun["verdictEdits"]>>(
+    {},
+  );
+  const run: ReviewRun = {
+    id: "run",
+    kind: "re-review",
+    status: state === "running" ? "running" : "done",
+    headSha: "abc12345",
+    costAtStartUsd: 0,
+    costUsd: 1,
+    startedAt: "",
+    model: "model",
+    effort: "high",
+    capUsd: 3,
+    playbook: "",
+    findingsPath: "",
+    findings:
+      size === 1
+        ? []
+        : [
+            {
+              id: "a",
+              file: "src/cache.ts",
+              line: 30,
+              severity: "nit",
+              comment: "Remove the unused import.",
+              reason: "Unused",
+            },
+          ],
+    dismissed: [],
+    edits: {},
+    threads,
+    verdicts,
+    verdictEdits: edits,
+    skippedResolved: 2,
+  };
+  const [drafts, setDrafts] = useState<Record<string, Draft>>({});
+  const [summary, setSummary] = useState({
+    selected: state === "dialog",
+    text: summaryText(run),
+  });
+  const [pass, setPass] = useState(() => passState(run, []));
+  const [dialog, setDialog] = useState(state === "dialog");
+  const [event, setEvent] = useState<"COMMENT" | "APPROVE">("COMMENT");
+  const ref = useCssVars({
+    "--review-width": state === "phone" ? "390px" : "960px",
+  });
+  const {
+    request,
+    replied: posted,
+    progress,
+    remaining: count,
+    locations,
+  } = replyPlan(
+    run,
+    partial || moved
+      ? [{ runId: run.id, replyThreadIds: ["0"], reviewUrl: "" }]
+      : [],
+    drafts,
+    summary,
+    passTally(run.findings, pass).toPost,
+    null,
+  );
+  const common = {
+    agentLabel: "Review agent",
+    run,
+    costLine: "1m · $1.00",
+    chat: null,
+    locked: state === "error",
+    context: (
+      <PrReviewContext
+        line={{
+          clonePath: "~/work/api",
+          base: null,
+          extras: null,
+          extraPaths: [],
+          warnings:
+            size === 80
+              ? [
+                  "The reviewed commit is gone after a force push. Compared with the base branch.",
+                ]
+              : [],
+        }}
+      />
+    ),
+  };
+  return (
+    <main
+      ref={ref}
+      className="mx-auto w-(--review-width) max-w-full bg-background p-4 text-foreground"
+    >
+      {state === "empty" ? (
+        <Alert>
+          <AlertDescription>
+            {reviewFailureText({ error: "nothing-to-re-review" })}
+          </AlertDescription>
+        </Alert>
+      ) : state === "running" ? (
+        <PrReviewRunning
+          {...common}
+          stopping={false}
+          live
+          runningAgain={false}
+          raiseCap={null}
+          error={null}
+          onCancel={noop}
+          onRunAgain={noop}
+          onSkip={noop}
+        />
+      ) : (
+        <PrReReviewResult
+          {...common}
+          repository="acme/api"
+          drafts={drafts}
+          posted={posted}
+          summary={summary}
+          notice={
+            moved || state === "error"
+              ? reviewFailureText({
+                  error: moved ? "head-moved" : "pr-not-open",
+                })
+              : null
+          }
+          progress={progress}
+          busy={false}
+          moved={moved}
+          postLabel={reReviewLabel(count, progress !== null, moved)}
+          onReply={(id, d) => setDrafts({ ...drafts, [id]: d })}
+          onSummary={setSummary}
+          onVerdict={(id, kind) => {
+            const next = { ...edits };
+            if (kind) next[id] = kind;
+            else delete next[id];
+            setEdits(next);
+          }}
+          onFull={noop}
+          onReReview={noop}
+          onPost={() => setDialog(true)}
+        >
+          <PrFindingTable
+            findings={run.findings}
+            state={pass}
+            texts={{}}
+            locked={false}
+            onDecide={(ids, d) => setPass(withDecision(pass, ids, d))}
+          />
+        </PrReReviewResult>
+      )}
+      {dialog && (
+        <PrReviewConfirm
+          where="acme/api#42"
+          title="Cache invalidation"
+          preview={{
+            headSha: run.headSha,
+            headMatches: true,
+            prOpen: true,
+            inline: run.findings
+              .filter((f) => pass.kept.has(f.id))
+              .map((f) => ({ ...f, findingId: f.id, inDiff: true })),
+            body: [],
+          }}
+          findings={run.findings}
+          reReview={request}
+          locations={locations}
+          summary=""
+          event={event}
+          approveBlocked={reReviewApproveBlock({
+            threads,
+            verdicts,
+            edits,
+            keptNewSeverities: [],
+          })}
+          posting={false}
+          error={null}
+          onEventChange={setEvent}
+          onSummaryChange={noop}
+          onConfirm={() => setDialog(false)}
+          onClose={() => setDialog(false)}
+        />
+      )}
+    </main>
+  );
+}
+
 createRoot(rootEl).render(
   <StrictMode>
-    {location.hash === "#update-flow" ? (
+    {location.hash === "#re-review" ? (
+      <ReReviewGallery />
+    ) : location.hash === "#update-flow" ? (
       <UpdateFlow />
     ) : location.hash === "#chat-copy" ? (
       <ChatCopy />

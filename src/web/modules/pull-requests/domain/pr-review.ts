@@ -18,7 +18,7 @@ import { ORCHESTRATOR_MODELS } from "../../../../shared/orchestrator-models.js";
 import type { Card } from "../../../../shared/types.js";
 import type { PrTone } from "./pr-detail-state.js";
 
-export type ReviewScreen = "main" | "running" | "findings";
+export type ReviewScreen = "main" | "running" | "findings" | "re-review";
 
 export interface ReviewStage {
   kind:
@@ -30,6 +30,7 @@ export interface ReviewStage {
     | "head-moved"
     | "no-findings"
     | "posted"
+    | "re-review"
     | "reviewed";
   title: string;
 }
@@ -123,18 +124,22 @@ export function prReviewStatus(
   if (run.status === "failed") return { kind: "failed" };
   if (session.latestHeadSha !== run.headSha) return { kind: "new-commits" };
   const post = session.posts.filter((p) => p.runId === run.id).at(-1);
-  if (post) {
+  if (post && (run.kind !== "re-review" || post.reviewUrl)) {
     return {
       kind: "posted",
-      count: post.inlineFindingIds.length + post.bodyFindingIds.length,
+      count:
+        post.inlineFindingIds.length +
+        post.bodyFindingIds.length +
+        (post.replyThreadIds?.length ?? 0),
     };
   }
   const dismissed = new Set(run.dismissed);
   return {
     kind: "findings",
-    count: run.findings.filter(
-      (f) => f.state !== "fixed" && !dismissed.has(f.id),
-    ).length,
+    count:
+      (run.threads?.length ?? 0) +
+      run.findings.filter((f) => f.state !== "fixed" && !dismissed.has(f.id))
+        .length,
   };
 }
 
@@ -172,6 +177,8 @@ export function runningTitle(
     return `${agentLabel} stopped at ${shortSha(run.headSha)}`;
   if (run.status === "waiting")
     return `Waiting for you at ${shortSha(run.headSha)}`;
+  if (run.kind === "re-review")
+    return `Checking threads at ${shortSha(run.headSha)}`;
   return `Reviewing at ${shortSha(run.headSha)}`;
 }
 
@@ -211,6 +218,8 @@ export function reviewStage(
     case "not-reviewed":
       if (run.status === "stopped")
         return { kind: "stopped", title: `Review stopped at ${sha}` };
+      if (run.kind === "re-review" && run.status === "done")
+        return { kind: "re-review", title: `Checked threads at ${sha}` };
       return run.findings.length === 0
         ? { kind: "no-findings", title: `No findings at ${sha}` }
         : { kind: "reviewed", title: `Reviewed at ${sha}` };
@@ -225,7 +234,9 @@ export function reviewScreen(
   if (!run) return "main";
   if (isRunActive(run) || run.status === "capped" || run.status === "waiting")
     return "running";
-  return "findings";
+  return run.kind === "re-review" && run.status === "done"
+    ? "re-review"
+    : "findings";
 }
 
 /** Copy the findings sorted blockers first, then should fix, then nits. */
@@ -286,7 +297,7 @@ export function runningCostLine(
 }
 
 export function doneCostLine(run: ReviewRun, now: number): string {
-  return `Took ${runElapsed(run, now)} · ${formatUsd(run.costUsd)} · ${modelLabel(run.model)}, ${run.effort} · ${run.playbook}`;
+  return `Took ${runElapsed(run, now)} · ${formatUsd(run.costUsd)} · ${modelLabel(run.model)}, ${run.effort}${run.playbook ? ` · ${run.playbook}` : ""}`;
 }
 
 /** A leading dollar sign and surrounding spaces are accepted, since the field shows "$3.00". */
@@ -479,16 +490,22 @@ export function approveBlock(input: {
   return null;
 }
 
+export function lastFullRun(session: PrReviewSession) {
+  return [...session.runs].reverse().find((r) => r.kind !== "re-review");
+}
+
 /** The server refuses `run-again` with `session-not-live` once the session stopped, so a stopped session starts a new one with the settings of its last run. */
 export function restartRequest(
   session: PrReviewSession,
+  mode: "review" | "re-review" = "review",
 ): StartReviewRequest | null {
-  const run = lastRun(session);
+  const run = mode === "review" ? lastFullRun(session) : lastRun(session);
   if (session.state !== "stopped" || !run) return null;
   return {
     owner: session.owner,
     repo: session.repo,
     number: session.number,
+    ...(mode === "re-review" && { mode }),
     playbook: run.playbook,
     model: run.model,
     effort: run.effort,

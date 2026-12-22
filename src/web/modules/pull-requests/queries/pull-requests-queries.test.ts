@@ -555,6 +555,19 @@ test("the start action carries the chosen clone and the extra repositories", () 
     extraRepos: [{ path: "/w/api", base: "main" }],
   };
   assert.deepEqual(prReviewActions.start(req).body, req);
+  const action = prReviewActions.start({
+    ...req,
+    mode: "re-review",
+    accountId: "team",
+    playbook: "",
+  });
+  assert.deepEqual(action.body, {
+    ...req,
+    mode: "re-review",
+    accountId: "team",
+    playbook: undefined,
+  });
+  assert.doesNotMatch(JSON.stringify(action.body), /playbook/);
 });
 
 test("a start or a stop drops the cached review chat, other actions keep it", () => {
@@ -668,4 +681,21 @@ test("idle lookups skip requests and the detail cache ignores repository casing"
     calls.map((call) => call.url),
     ["/api/github/pr/Org/App/9"],
   );
+});
+
+test("re-review actions encode thread ids and keep the selected run", () => {
+  assert.equal(prReviewActions.reReview("a b").path, "/a%20b/re-review");
+  assert.deepEqual(prReviewActions.verdict("a", "r", "body:f/2", null), {
+    id: "a",
+    method: "PUT",
+    path: "/a/runs/r/threads/body%3Af%2F2/verdict",
+    body: { verdict: null },
+  });
+  const body = { runId: "r", replies: [], findingIds: [] };
+  assert.deepEqual(prReviewActions.postReReview("a", body), {
+    id: "a",
+    path: "/a/re-review/post",
+    method: "POST",
+    body,
+  });
 });

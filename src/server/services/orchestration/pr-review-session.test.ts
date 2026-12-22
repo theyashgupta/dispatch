@@ -2632,6 +2632,21 @@ test("a re-review Approve is refused while a thread of the user is not handled, 
   }
 });
 
+test("a full run after a re-review uses the previous full findings and playbook", async () => {
+  const head = atHead(c3);
+  try {
+    const session = await svc.runAgain(ID42);
+    const run = session.runs.at(-1);
+    assert.equal(run?.previousRunId, R0);
+    assert.equal(run?.playbook, "Colleague review");
+    assert.ok(
+      sent.at(-1)?.includes(store.reviewFile(ID42, R0, "findings.json")),
+    );
+  } finally {
+    head.restore();
+  }
+});
+
 test("a force push that removes the diff base compares with the merge base and warns, on a pull request that Dispatch never reviewed", async () => {
   const repo = await reReviewRepo(43);
   const base = await repo.commit({ "src/a.ts": "a\n" });
@@ -2672,6 +2687,14 @@ test("a force push that removes the diff base compares with the merge base and w
   assert.deepEqual(file.changedFiles, ["src/a.ts"]);
   assert.equal(file.threads[0].warning, svc.FORCE_PUSH_WARNING);
   assert.ok(sent.at(-1)!.startsWith("## Re-review context\n"));
+});
+
+test("a session with only re-reviews needs a playbook before a full run", async () => {
+  const id = "acme__api__43";
+  await store.writeReviewRun(id, { ...(await runOf(id)), status: "done" });
+  const count = (await svc.getReview(id)).runs.length;
+  await assert.rejects(svc.runAgain(id), { code: "playbook-needed" });
+  assert.equal((await svc.getReview(id)).runs.length, count);
 });
 
 test("a pull request with 80 threads checks each one, keeps 20 comments of a long thread and warns when GitHub had more threads", async () => {

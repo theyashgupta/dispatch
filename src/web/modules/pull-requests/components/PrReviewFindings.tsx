@@ -47,6 +47,7 @@ interface PrReviewFindingsProps {
   onJump: (id: string) => void;
   onPost: () => void;
   onRunAgain: () => void;
+  onReReview: () => void;
   chat?: ReactNode;
   children: ReactNode;
 }
@@ -58,7 +59,7 @@ const BANNER: Partial<Record<ReviewStage["kind"], string>> = {
   stopped:
     "The review was stopped before it finished. Run it again for a full review.",
   "head-moved":
-    "The findings are from the old head. Run the review again to check the new commits.",
+    "The author pushed new commits. Re-review to check your comments, then approve.",
   capped: "The review stopped before it ended. These are the findings so far.",
   waiting:
     "The review stopped before it finished. These are the findings so far.",
@@ -97,6 +98,7 @@ export function PrReviewFindings({
   onJump,
   onPost,
   onRunAgain,
+  onReReview,
   chat = null,
   children,
 }: PrReviewFindingsProps) {
@@ -127,7 +129,8 @@ export function PrReviewFindings({
     </LoadingButton>
   );
   const again = (variant: "primary" | "secondary" | "ghost") =>
-    !locked && (
+    !locked &&
+    stage.kind !== "head-moved" && (
       <LoadingButton
         variant={variant}
         size="sm"
@@ -180,17 +183,19 @@ export function PrReviewFindings({
                 #{number}
                 {view === "one" && position ? `, finding ${position}` : ""}
               </span>
-              {stage.kind !== "running" && !locked && (
-                <LoadingButton
-                  variant="ghost"
-                  size="icon-sm"
-                  aria-label="Run again"
-                  loading={runningAgain}
-                  onClick={onRunAgain}
-                >
-                  {!runningAgain && <RotateCcw aria-hidden="true" />}
-                </LoadingButton>
-              )}
+              {stage.kind !== "running" &&
+                stage.kind !== "head-moved" &&
+                !locked && (
+                  <LoadingButton
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label="Run again"
+                    loading={runningAgain}
+                    onClick={onRunAgain}
+                  >
+                    {!runningAgain && <RotateCcw aria-hidden="true" />}
+                  </LoadingButton>
+                )}
               {chat}
               {post}
             </div>
@@ -226,6 +231,24 @@ export function PrReviewFindings({
                 </>
               )}
             </span>
+            {stage.kind === "head-moved" && !locked && (
+              <span className="flex flex-wrap gap-2">
+                <LoadingButton
+                  variant="primary"
+                  loading={runningAgain}
+                  onClick={onReReview}
+                >
+                  Re-review
+                </LoadingButton>
+                <LoadingButton
+                  variant="secondary"
+                  loading={runningAgain}
+                  onClick={onRunAgain}
+                >
+                  Run full review
+                </LoadingButton>
+              </span>
+            )}
             {(total === 0 || raiseCap) && (
               <span className="flex flex-wrap items-center gap-2">
                 {raiseCap}

@@ -54,7 +54,7 @@ export function PrReviewRunning({
     <>
       <PrReviewStage
         title={runningTitle(run, label)}
-        costLine={`${costLine} · ${run.playbook}`}
+        costLine={!run.playbook ? costLine : `${costLine} · ${run.playbook}`}
         findings={run.findings}
         countText={`Findings · ${run.findings.length} so far`}
         chat={chat}

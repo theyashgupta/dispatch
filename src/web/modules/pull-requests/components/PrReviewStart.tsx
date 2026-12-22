@@ -15,6 +15,7 @@ import type {
 } from "../../../../shared/types.js";
 import { ErrorAlert } from "@/components/ErrorAlert";
 import { ExternalTextLink } from "@/components/ExternalTextLink";
+import { Button } from "@/components/ui/button";
 import { LoadingButton } from "@/components/LoadingButton";
 import { Markdown } from "@/components/markdown/Markdown";
 import { Card } from "@/components/ui/card";
@@ -65,6 +66,8 @@ interface PrReviewStartProps {
   onEffortChange: (effort: string) => void;
   onCapTextChange: (text: string) => void;
   onStart: () => void;
+  onReReview: () => void;
+  onCancel?: () => void;
 }
 
 const TONE_TEXT: Record<PrTone, string> = {
@@ -146,6 +149,8 @@ export function PrReviewStart({
   onEffortChange,
   onCapTextChange,
   onStart,
+  onReReview,
+  onCancel,
 }: PrReviewStartProps) {
   const checks = detail ? checksSummary(detail.checks) : null;
   const head = detail ? ` of ${shortSha(detail.headSha)}` : "";
@@ -328,9 +333,10 @@ export function PrReviewStart({
                   }
                 />
               </BriefCard>
-            ) : (
-              <BriefCard title="Start the review">
-                <div className="flex flex-wrap gap-2">
+            ) : null}
+            <BriefCard title="Start the review">
+              <div className="flex flex-wrap gap-2">
+                {playbooks?.length ? (
                   <Select value={playbook} onValueChange={onPlaybookChange}>
                     <SelectTrigger
                       id="pr-review-playbook"
@@ -348,62 +354,64 @@ export function PrReviewStart({
                       ))}
                     </SelectContent>
                   </Select>
-                  <Select value={model} onValueChange={onModelChange}>
-                    <SelectTrigger id="pr-review-model" aria-label="Model">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {REVIEW_MODELS.map((m) => (
-                        <SelectItem key={m.id} value={m.id}>
-                          {m.label}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                  <Select value={effort} onValueChange={onEffortChange}>
-                    <SelectTrigger id="pr-review-effort" aria-label="Effort">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {REVIEW_EFFORTS.map((e) => (
-                        <SelectItem key={e.id} value={e.id}>
-                          {e.label}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                  <Input
-                    id="pr-review-cap"
-                    aria-label="Spend cap"
-                    value={capText}
-                    aria-invalid={!capValid || undefined}
-                    aria-describedby={
-                      capValid
-                        ? "pr-review-cap-hint"
-                        : "pr-review-cap-hint pr-review-cap-reason"
-                    }
-                    className="w-20 font-mono"
-                    onChange={(event) => onCapTextChange(event.target.value)}
-                  />
-                </div>
+                ) : null}
+                <Select value={model} onValueChange={onModelChange}>
+                  <SelectTrigger id="pr-review-model" aria-label="Model">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {REVIEW_MODELS.map((m) => (
+                      <SelectItem key={m.id} value={m.id}>
+                        {m.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <Select value={effort} onValueChange={onEffortChange}>
+                  <SelectTrigger id="pr-review-effort" aria-label="Effort">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {REVIEW_EFFORTS.map((e) => (
+                      <SelectItem key={e.id} value={e.id}>
+                        {e.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <Input
+                  id="pr-review-cap"
+                  aria-label="Spend cap"
+                  value={capText}
+                  aria-invalid={!capValid || undefined}
+                  aria-describedby={
+                    capValid
+                      ? "pr-review-cap-hint"
+                      : "pr-review-cap-hint pr-review-cap-reason"
+                  }
+                  className="w-20 font-mono"
+                  onChange={(event) => onCapTextChange(event.target.value)}
+                />
+              </div>
+              <p
+                id="pr-review-cap-hint"
+                className="m-0 text-xs text-muted-foreground"
+              >
+                Dispatch checks the cap at the end of each model message.
+              </p>
+              {!capValid && (
                 <p
-                  id="pr-review-cap-hint"
-                  className="m-0 text-xs text-muted-foreground"
+                  id="pr-review-cap-reason"
+                  className="m-0 text-xs text-destructive-text"
                 >
-                  Dispatch checks the cap at the end of each model message.
+                  {CAP_RANGE_TEXT}
                 </p>
-                {!capValid && (
-                  <p
-                    id="pr-review-cap-reason"
-                    className="m-0 text-xs text-destructive-text"
-                  >
-                    {CAP_RANGE_TEXT}
-                  </p>
-                )}
-                {!locked && (
+              )}
+              {!locked && (
+                <div className="flex flex-wrap gap-2">
                   <LoadingButton
                     variant="primary"
-                    className="h-10 w-full"
+                    className="h-10 flex-1"
                     loading={starting}
                     disabled={!capValid || playbook === ""}
                     onClick={onStart}
@@ -413,11 +421,25 @@ export function PrReviewStart({
                       r
                     </Kbd>
                   </LoadingButton>
-                )}
-                <p className="m-0 text-xs text-muted-foreground">{helper}</p>
-                {error && <ErrorAlert>{error}</ErrorAlert>}
-              </BriefCard>
-            )}
+                  <LoadingButton
+                    className="h-10 flex-1"
+                    variant="secondary"
+                    loading={starting}
+                    disabled={!capValid}
+                    onClick={onReReview}
+                  >
+                    Re-review comments
+                  </LoadingButton>
+                </div>
+              )}
+              {onCancel && (
+                <Button variant="ghost" disabled={starting} onClick={onCancel}>
+                  Back to re-review
+                </Button>
+              )}
+              <p className="m-0 text-xs text-muted-foreground">{helper}</p>
+              {error && <ErrorAlert>{error}</ErrorAlert>}
+            </BriefCard>
           </div>
 
           <div className="order-4 min-w-0">

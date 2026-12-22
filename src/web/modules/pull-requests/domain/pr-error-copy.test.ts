@@ -167,3 +167,19 @@ test("a clone refusal without a message reads as its own sentence, a message sti
     "The review action failed. Try again.",
   );
 });
+
+test("re-review refusals explain what changed", () => {
+  for (const error of [
+    "nothing-to-re-review",
+    "head-moved",
+    "pr-not-open",
+    "approve-blocked",
+    "stale-run",
+    "no-thread-to-reply",
+    "playbook-needed",
+  ])
+    assert.notEqual(
+      reviewFailureText({ error }),
+      reviewFailureText({ error: "unknown" }),
+    );
+});
