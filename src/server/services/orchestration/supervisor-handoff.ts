@@ -1,8 +1,5 @@
-import {
-  newestJsonl,
-  DEFAULT_PROVIDER_ID,
-  getProvider,
-} from "../../modules/providers/index.js";
+import { sessionProvider } from "../../../shared/active-session.js";
+import { newestJsonl, getProvider } from "../../modules/providers/index.js";
 import fsp from "node:fs/promises";
 import path from "node:path";
 import {
@@ -198,7 +195,7 @@ export async function checkHandoffCancel(
     resumed.delete(session.id);
     return;
   }
-  const tail = await getProvider(DEFAULT_PROVIDER_ID).history.readTail(
+  const tail = await getProvider(sessionProvider(session)).history.readTail(
     after.transcript,
   );
   if (!tail?.userTexts.some((text) => REQUEST_SIGN.test(text))) return;
@@ -262,7 +259,7 @@ export async function runFreshSession(
     const names = await fsp.readdir(dir).catch(() => [] as string[]);
     for (const name of names) {
       if (!name.endsWith(".jsonl") || known.has(name)) continue;
-      const tail = await getProvider(DEFAULT_PROVIDER_ID).history.readTail(
+      const tail = await getProvider(sessionProvider(session)).history.readTail(
         path.join(dir, name),
       );
       if (tail?.userTexts.some((t) => t.startsWith(CLEAR_ENTRY))) return true;

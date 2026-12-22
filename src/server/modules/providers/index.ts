@@ -1,4 +1,4 @@
-import { DEFAULT_PROVIDER_ID, getProvider } from "./providers.service.js";
+import { NO_SESSION_PROVIDER_ID, getProvider } from "./providers.service.js";
 export const {
   promptIsInputRow,
   paneReady,
@@ -21,7 +21,7 @@ export const {
   diffFingerprint,
   captureForInput,
   typedLine,
-} = getProvider(DEFAULT_PROVIDER_ID).pane;
+} = getProvider(NO_SESSION_PROVIDER_ID).pane;
 export {
   type PromptKind,
   type DetectMemory,
@@ -63,7 +63,9 @@ export type {
   ProviderHistory,
   ProviderHookPayload,
 } from "./types/index.js";
-export { DEFAULT_PROVIDER_ID, getProvider };
+export { DEFAULT_PROVIDER_ID } from "../../../shared/active-session.js";
+export { UnknownProviderError } from "./providers.service.js";
+export { NO_SESSION_PROVIDER_ID, getProvider };
 export {
   accountDefaultModelArgs,
   groupLaunchArgs,

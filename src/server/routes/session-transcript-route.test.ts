@@ -1,5 +1,6 @@
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
+import type { Request, Response } from "express";
 import fs from "node:fs";
 import path from "node:path";
 import { isolateEnv } from "../test-support/fixtures.js";
@@ -11,9 +12,12 @@ const express = (await import("express")).default;
 const { setBoardRepository } = await import("../store/board-repository.js");
 const { fakeBoardRepository } =
   await import("../test-support/fake-board-repository.js");
-const { sessionTranscriptRouter, transcriptStreamLimits } =
-  await import("./session-transcript.route.js");
-const { transcriptPollerCount, transcriptTiming } =
+const {
+  serveTranscriptStream,
+  sessionTranscriptRouter,
+  transcriptStreamLimits,
+} = await import("./session-transcript.route.js");
+const { setTranscriptOwner, transcriptPollerCount, transcriptTiming } =
   await import("../services/orchestration/session-transcript.js");
 
 const { publishActivity } = await import("../shared/session-activity.js");
@@ -145,6 +149,33 @@ void test("GET transcript refuses an unknown card and bad query values", async (
     assert.equal(reply.status, 400, query);
     assert.equal(reply.body.error, error, query);
   }
+});
+
+void test("an unknown provider fails before the transcript stream sends headers", (t) => {
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  setTranscriptOwner("invalid", () => ({
+    provider: "missing",
+    live: true,
+    locate: () => Promise.resolve({ path: null, sessionId: "s", cwd: "" }),
+  }));
+  const req = {
+    get: () => undefined,
+    query: { generation: "initial" },
+  } as unknown as Request;
+  const flushHeaders = t.mock.fn();
+  const res = {
+    on() {},
+    status() {
+      return this;
+    },
+    set() {},
+    flushHeaders,
+  } as unknown as Response;
+  assert.throws(() => serveTranscriptStream(req, res, "invalid:s"), {
+    name: "UnknownProviderError",
+  });
+  assert.equal(flushHeaders.mock.callCount(), 0);
+  assert.equal(transcriptPollerCount(), 0);
 });
 
 void test("the stream refuses bad input with JSON before it opens", async () => {

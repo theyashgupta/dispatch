@@ -251,6 +251,7 @@ export interface PushSubscriptionRow {
 }
 
 export interface ChatRow {
+  provider?: string;
   id: string;
   title: string;
   folder: string;

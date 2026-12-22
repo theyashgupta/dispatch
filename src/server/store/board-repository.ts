@@ -371,6 +371,12 @@ export interface BoardRepository {
     sessionId: string | undefined,
     value: NonNullable<Session["pendingWork"]> | undefined,
   ): Promise<void>;
+  clearTurnStarted(id: string, sessionId: string): Promise<void>;
+  setTurnStarted(
+    id: string,
+    sessionId: string,
+    value: Session["turnStartedAt"],
+  ): Promise<void>;
   setTurnEnded(
     id: string,
     sessionId: string | undefined,

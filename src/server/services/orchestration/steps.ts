@@ -1,3 +1,4 @@
+import { sessionProvider } from "../../../shared/active-session.js";
 import { CLAUDE_AGENT_LABEL } from "../../../shared/session-model.js";
 import { readCurrentVersion } from "./update.js";
 import fs from "node:fs";
@@ -56,7 +57,7 @@ import {
   startAccountFor,
 } from "../../modules/accounts/index.js";
 import {
-  DEFAULT_PROVIDER_ID,
+  NO_SESSION_PROVIDER_ID,
   getProvider,
   groupLaunchArgs,
   launchModelOf,
@@ -606,6 +607,7 @@ export async function launchClaude(input: LaunchClaudeInput): Promise<boolean> {
     card,
     input.launchIntent,
     terminalLaunchModel(card?.sessions?.find((s) => s.id === sessionId)),
+    cardProvider(card, sessionId),
   );
   if (created) {
     await newSession(tmuxSession, cwd, [], {
@@ -706,6 +708,7 @@ export async function buildLaunch(
   card?: Card,
   launchIntent?: NonNullable<Card["startIntent"]>,
   modelChoice?: Session["modelChoice"],
+  providerId = cardProvider(card, card?.activeSessionId),
 ): Promise<{ argv: string[]; env: Record<string, string> }> {
   const configured = parseClaudeArgs(
     getOrchestrationConfig()?.claudeArgs ?? DEFAULT_CLAUDE_ARGS,
@@ -732,8 +735,9 @@ export async function buildLaunch(
     },
     modelChoice,
   );
-  return getProvider(DEFAULT_PROVIDER_ID).tuiCommand({
-    claudePath: await getProvider(DEFAULT_PROVIDER_ID).detect(),
+  const provider = getProvider(providerId);
+  return provider.tuiCommand({
+    claudePath: await provider.detect(),
     claudeArgs: args.claudeArgs,
     leadingArgs: args.leadingArgs,
     settingsPath: hookSettingsPath(inbound),
@@ -837,13 +841,16 @@ async function buildStreamLaunch(
   modelChoice?: Session["modelChoice"],
 ): Promise<StreamLaunch> {
   await syncWorkspace(store.getCard(cardId), sessionId, cwd);
+  const card = store.getCard(cardId);
+  const providerId = cardProvider(card, sessionId);
   const launch = await buildLaunch(
     account,
-    resumeId === undefined ? [] : ["--resume", resumeId],
+    getProvider(providerId).resume(resumeId),
     hooks,
-    store.getCard(cardId),
+    card,
     launchIntent,
     modelChoice,
+    providerId,
   );
   return {
     argv: [...launch.argv, ...STREAM_ARGS],
@@ -1110,3 +1117,13 @@ export const steps: SagaStep[] = [
   startClaude,
   sendKickoff,
 ];
+
+function cardProvider(
+  card: Card | undefined,
+  sessionId: string | undefined,
+): string {
+  const session = card?.sessions?.find(
+    (s) => s.id === (sessionId ?? card.activeSessionId),
+  );
+  return session ? sessionProvider(session) : NO_SESSION_PROVIDER_ID;
+}

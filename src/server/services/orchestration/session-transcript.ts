@@ -1,4 +1,7 @@
-import { agentSessionId } from "../../../shared/active-session.js";
+import {
+  agentSessionId,
+  sessionProvider,
+} from "../../../shared/active-session.js";
 import { isDeepStrictEqual } from "node:util";
 import {
   contextUsed,
@@ -9,7 +12,7 @@ import {
   type MapperState,
   type TranscriptMapper,
   type TranscriptChunk,
-  DEFAULT_PROVIDER_ID,
+  NO_SESSION_PROVIDER_ID,
   getProvider,
   readTranscriptUsage,
 } from "../../modules/providers/index.js";
@@ -84,6 +87,7 @@ interface AgentReader {
 }
 
 interface Cache {
+  provider: string;
   usage: SessionUsage;
   key: string;
   path: string | null;
@@ -127,13 +131,19 @@ export function retractTranscriptLine(key: string, lineId: string): void {
   hiddenOf(key).add(lineId);
   const cache = caches.get(key);
   if (cache)
-    Object.assign(cache, fresh(key, cache.path, cache.sessionId, cache.cwd));
+    Object.assign(
+      cache,
+      fresh(cache.provider, key, cache.path, cache.sessionId, cache.cwd),
+    );
 }
 
 export function locateTranscript(
   key: string,
-): Promise<TranscriptLocation> | undefined {
-  return ownerOf(key)?.locate();
+): Promise<TranscriptLocation & { provider: string }> | undefined {
+  const owner = ownerOf(key);
+  return owner
+    ?.locate()
+    .then((location) => ({ ...location, provider: owner.provider }));
 }
 
 export interface TranscriptLocation {
@@ -145,6 +155,7 @@ export interface TranscriptLocation {
 }
 
 export interface TranscriptOwner {
+  provider: string;
   live: boolean;
   locate(): Promise<TranscriptLocation>;
 }
@@ -199,10 +210,11 @@ export async function currentTranscriptPath(
 }
 
 function cardOwner(card: Card): TranscriptOwner {
+  const session = card.sessions?.find((s) => s.id === card.activeSessionId);
   return {
+    provider: session ? sessionProvider(session) : NO_SESSION_PROVIDER_ID,
     live: hasLiveSession(card),
     async locate() {
-      const session = card.sessions?.find((s) => s.id === card.activeSessionId);
       return {
         path: session ? await currentTranscriptPath(card, session) : null,
         sessionId: session?.id ?? null,
@@ -232,10 +244,7 @@ function ownerOf(key: string): TranscriptOwner | undefined {
 async function assertInside(cache: Cache, file: string): Promise<void> {
   if (
     cache.root !== null &&
-    !(await getProvider(DEFAULT_PROVIDER_ID).history.isInsideRoot(
-      file,
-      cache.root,
-    ))
+    !(await getProvider(cache.provider).history.isInsideRoot(file, cache.root))
   ) {
     throw new ConflictError("transcript-outside-root", {
       message: "The transcript file is outside the session's folder.",
@@ -244,6 +253,7 @@ async function assertInside(cache: Cache, file: string): Promise<void> {
 }
 
 function fresh(
+  providerId: string,
   key: string,
   path: string | null,
   sessionId: string | null,
@@ -256,6 +266,7 @@ function fresh(
     console.warn(`[transcript] ${JSON.stringify(type)}`);
   }
   return {
+    provider: providerId,
     key,
     path,
     sessionId,
@@ -268,7 +279,7 @@ function fresh(
     earlier: null as EarlierFile[] | null,
     ino: null as number | null,
     onUnknownType,
-    mapper: getProvider(DEFAULT_PROVIDER_ID).history.mapper({
+    mapper: getProvider(providerId).history.mapper({
       cwd,
       clearedFrom,
       hidden: hiddenOf(key),
@@ -283,12 +294,18 @@ function fresh(
 }
 
 /** The cache of a card. See docs/adr/transcript-window.md. */
-function cacheOf(cardId: string): Cache {
+function cacheOf(cardId: string, owner: TranscriptOwner | undefined): Cache {
   let cache = caches.get(cardId);
   if (cache) caches.delete(cardId);
   else {
     cache = {
-      ...fresh(cardId, null, null, ""),
+      ...fresh(
+        owner?.provider ?? NO_SESSION_PROVIDER_ID,
+        cardId,
+        null,
+        null,
+        "",
+      ),
       root: null,
       refreshing: null,
       listeners: new Set(),
@@ -311,8 +328,13 @@ async function load(
   const { path, sessionId, cwd, root, contextMax }: TranscriptLocation = owner
     ? await owner.locate()
     : { path: null, sessionId: null, cwd: "", root: undefined };
-  if (path !== cache.path || sessionId !== cache.sessionId)
-    Object.assign(cache, fresh(cache.key, path, sessionId, cwd));
+  const provider = owner?.provider ?? NO_SESSION_PROVIDER_ID;
+  if (
+    path !== cache.path ||
+    sessionId !== cache.sessionId ||
+    provider !== cache.provider
+  )
+    Object.assign(cache, fresh(provider, cache.key, path, sessionId, cwd));
   cache.root = root ?? null;
   if (path !== null) {
     await assertInside(cache, path);
@@ -335,7 +357,7 @@ async function clearedChain(
   const chain: string[] = [];
   const seen = new Set([file]);
   for (let at = file; chain.length < CLEARED_MAX;) {
-    const head = await getProvider(DEFAULT_PROVIDER_ID).history.readFrom(
+    const head = await getProvider(cache.provider).history.readFrom(
       at,
       0,
       HEAD_BYTES,
@@ -350,7 +372,7 @@ async function clearedChain(
     seen.add(before);
     if (
       cache.root !== null &&
-      !(await getProvider(DEFAULT_PROVIDER_ID).history.isInsideRoot(
+      !(await getProvider(cache.provider).history.isInsideRoot(
         before,
         cache.root,
       ))
@@ -382,7 +404,7 @@ async function loadEarlier(cache: Cache, file: string): Promise<void> {
   let offset = 0;
   let ino: number | null = null;
   for (;;) {
-    const chunk = await getProvider(DEFAULT_PROVIDER_ID).history.readFrom(
+    const chunk = await getProvider(cache.provider).history.readFrom(
       file,
       offset,
       transcriptTiming.chunkBytes,
@@ -415,7 +437,7 @@ async function loadMain(
     }
   }
   for (;;) {
-    const chunk = await getProvider(DEFAULT_PROVIDER_ID).history.readFrom(
+    const chunk = await getProvider(cache.provider).history.readFrom(
       path,
       cache.offset,
       transcriptTiming.chunkBytes,
@@ -425,7 +447,10 @@ async function loadMain(
       chunk.size < cache.offset ||
       (cache.ino !== null && chunk.ino !== cache.ino)
     ) {
-      Object.assign(cache, fresh(cache.key, path, sessionId, cwd));
+      Object.assign(
+        cache,
+        fresh(cache.provider, cache.key, path, sessionId, cwd),
+      );
       return loadMain(cache, path, sessionId, cwd);
     }
     cache.ino = chunk.ino;
@@ -473,7 +498,7 @@ async function loadAgents(cache: Cache, path: string): Promise<void> {
   const files = [...(cache.earlier ?? []).map((f) => f.path), path];
   const agents = await Promise.all(
     files.map((file) =>
-      getProvider(DEFAULT_PROVIDER_ID).history.subagents(
+      getProvider(cache.provider).history.subagents(
         file,
         cache.root ?? undefined,
       ),
@@ -505,7 +530,7 @@ function freshReader(cache: Cache) {
   return {
     offset: 0,
     ino: null as number | null,
-    mapper: getProvider(DEFAULT_PROVIDER_ID).history.mapper({
+    mapper: getProvider(cache.provider).history.mapper({
       cwd: cache.cwd,
       sidechain: true,
       onUnknownType: cache.onUnknownType,
@@ -525,13 +550,13 @@ async function readAgent(
 ): Promise<boolean> {
   if (
     cache.root !== null &&
-    !(await getProvider(DEFAULT_PROVIDER_ID).history.isInsideRoot(
+    !(await getProvider(cache.provider).history.isInsideRoot(
       reader.path,
       cache.root,
     ))
   )
     return true;
-  let chunk = await getProvider(DEFAULT_PROVIDER_ID).history.readFrom(
+  let chunk = await getProvider(cache.provider).history.readFrom(
     reader.path,
     reader.offset,
     transcriptTiming.chunkBytes,
@@ -548,7 +573,7 @@ async function readAgent(
     });
     cache.evictedRev = ++cache.rev;
     Object.assign(reader, freshReader(cache));
-    chunk = await getProvider(DEFAULT_PROVIDER_ID).history.readFrom(
+    chunk = await getProvider(cache.provider).history.readFrom(
       reader.path,
       0,
       transcriptTiming.chunkBytes,
@@ -675,7 +700,7 @@ async function readOlder(
   const mark = [...cache.marks].reverse().find((m) => m.state.seq <= start);
   let index = files.findIndex((f) => f.path === mark?.file);
   if (mark === undefined || index < 0) return [];
-  const mapper = getProvider(DEFAULT_PROVIDER_ID).history.mapper({
+  const mapper = getProvider(cache.provider).history.mapper({
     cwd: cache.cwd,
     from: mark.state,
     hidden: hiddenOf(cache.key),
@@ -691,7 +716,7 @@ async function readOlder(
     const { path, ino, end: limit } = files[index];
     await assertInside(cache, path);
     while (offset < limit && mapper.state().seq < stop) {
-      const chunk = await getProvider(DEFAULT_PROVIDER_ID).history.readFrom(
+      const chunk = await getProvider(cache.provider).history.readFrom(
         path,
         offset,
         transcriptTiming.chunkBytes,
@@ -715,7 +740,7 @@ async function refresh(
   key: string,
   owner: TranscriptOwner | undefined,
 ): Promise<Cache> {
-  const cache = cacheOf(key);
+  const cache = cacheOf(key, owner);
   cache.refreshing ??= load(cache, owner).finally(() => {
     cache.refreshing = null;
   });
@@ -854,13 +879,18 @@ async function tick(cardId: string, cache: Cache, poll: object): Promise<void> {
   );
 }
 
+export function assertTranscriptProvider(key: string): void {
+  const owner = ownerOf(key);
+  if (owner) getProvider(owner.provider);
+}
+
 /** Follow a card's transcript from a cursor. See docs/adr/transcript-window.md. */
 export function subscribeTranscript(
   cardId: string,
   cursor: TranscriptCursor,
   send: (frame: TranscriptFrame) => void,
 ): () => void {
-  const cache = cacheOf(cardId);
+  const cache = cacheOf(cardId, ownerOf(cardId));
   const at = { ...cursor };
   let initial = true;
   const listener = (end?: boolean): void => {

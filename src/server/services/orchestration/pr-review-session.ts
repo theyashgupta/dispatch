@@ -1,10 +1,14 @@
-import { agentSessionId } from "../../../shared/active-session.js";
+import {
+  agentSessionId,
+  sessionProvider,
+  DEFAULT_PROVIDER_ID,
+} from "../../../shared/active-session.js";
 import { admitTurn } from "../../modules/updates/index.js";
 import type { CommandItem } from "../../../shared/chat-commands.js";
 import {
   type KeptFile,
   keepLastFile,
-  DEFAULT_PROVIDER_ID,
+  NO_SESSION_PROVIDER_ID,
   getProvider,
   accountDefaultModelArgs,
   groupLaunchArgs,
@@ -213,6 +217,7 @@ export const ACCOUNT_DEFAULT_MODEL = "default";
 
 /** Build the claude launch of a review session with no GitHub credential. See docs/adr/review-isolation.md. */
 export function reviewLaunch(input: {
+  provider?: string;
   claudePath: string;
   claudeArgs: string[];
   model: string;
@@ -232,20 +237,22 @@ export function reviewLaunch(input: {
           loopModel: `${input.model}:${input.effort}`,
           claudeArgs: input.claudeArgs,
         });
-  const base = getProvider(DEFAULT_PROVIDER_ID).tuiCommand({
-    claudePath: input.claudePath,
-    claudeArgs: [
-      ...args.claudeArgs,
-      "--setting-sources",
-      "user",
-      "--strict-mcp-config",
-      ...(input.addDirs ?? []).flatMap((dir) => ["--add-dir", dir]),
-    ],
-    leadingArgs: args.leadingArgs,
-    settingsPath: "",
-    hooks: null,
-    configDir: input.configDir,
-  });
+  const base = getProvider(input.provider ?? NO_SESSION_PROVIDER_ID).tuiCommand(
+    {
+      claudePath: input.claudePath,
+      claudeArgs: [
+        ...args.claudeArgs,
+        "--setting-sources",
+        "user",
+        "--strict-mcp-config",
+        ...(input.addDirs ?? []).flatMap((dir) => ["--add-dir", dir]),
+      ],
+      leadingArgs: args.leadingArgs,
+      settingsPath: "",
+      hooks: null,
+      configDir: input.configDir,
+    },
+  );
   const isolation: Record<string, string> = {
     GH_CONFIG_DIR: input.ghConfigDir,
     GIT_TERMINAL_PROMPT: "0",
@@ -276,8 +283,24 @@ export function reviewLaunch(input: {
   };
 }
 
+export function reviewStreamArgs(input: {
+  provider: string;
+  resumeId?: string;
+  budgetUsd: number;
+}): string[] {
+  const provider = getProvider(input.provider);
+  const resume = input.resumeId ? provider.resume(input.resumeId) : [];
+  return [
+    ...provider.streamArgs,
+    ...resume,
+    "--max-budget-usd",
+    String(input.budgetUsd),
+  ];
+}
+
 /** Build the stream launch of a review. See docs/adr/review-isolation.md. */
 async function launchReviewClaude(input: {
+  provider: string;
   reviewId: string;
   cwd: string;
   model: string;
@@ -307,6 +330,7 @@ async function launchReviewClaude(input: {
   await fsp.mkdir(ghConfigDir, { recursive: true, mode: 0o700 });
   const claudeConfigDir = insideReviews(input.reviewId, "claude-config");
   const base = reviewLaunch({
+    provider: input.provider,
     claudePath,
     claudeArgs: parseClaudeArgs(
       getOrchestrationConfig()?.claudeArgs ?? DEFAULT_CLAUDE_ARGS,
@@ -318,18 +342,10 @@ async function launchReviewClaude(input: {
     addDirs: contextDirs,
     budgetUsd: input.budgetUsd,
   });
-  const provider = getProvider(DEFAULT_PROVIDER_ID);
-  const resume = input.resumeId ? provider.resume(input.resumeId) : [];
   const sandboxed = await sandboxReviewLaunch(
     {
       ...base,
-      argv: [
-        ...base.argv,
-        ...provider.streamArgs,
-        ...resume,
-        "--max-budget-usd",
-        String(input.budgetUsd),
-      ],
+      argv: [...base.argv, ...reviewStreamArgs(input)],
     },
     {
       worktree: input.cwd,
@@ -343,7 +359,7 @@ async function launchReviewClaude(input: {
   );
   return {
     argv: sandboxed.argv,
-    env: provider.streamEnv(sandboxed.env),
+    env: getProvider(input.provider).streamEnv(sandboxed.env),
     cwd: input.cwd,
   };
 }
@@ -681,12 +697,13 @@ async function once<T>(
   }
 }
 
-async function paneCost(tmuxSession: string): Promise<number | null> {
+async function paneCost(
+  tmuxSession: string,
+  providerId: string,
+): Promise<number | null> {
   const pane = await prReviewTools.capturePane(tmuxSession).catch(() => "");
   if (permissionDialog(pane)) return null;
-  return (
-    getProvider(DEFAULT_PROVIDER_ID).pane.parseStatusLine(pane)?.cost ?? null
-  );
+  return getProvider(providerId).pane.parseStatusLine(pane)?.cost ?? null;
 }
 
 function reviewKey(id: string): string {
@@ -949,6 +966,7 @@ async function writeAccount(
             accountId,
             name,
             modelTools.accountModelList(effectiveAccount(s)),
+            sessionProvider(s),
           )
         : undefined;
     if (dropModel) setModelNote(reviewKey(id), note);
@@ -1177,6 +1195,7 @@ async function reviewStreamLaunch(
   }
   const accountId = session.claudeAccountId ?? getActiveAccountId();
   const launch = await prReviewTools.launch({
+    provider: sessionProvider(session),
     reviewId: id,
     cwd: session.worktreePath,
     model: session.modelChoice?.model ?? run.model,
@@ -1204,6 +1223,7 @@ export const reviewStreamPort: StreamOwnerPort = {
     const s = known.get(id);
     if (s?.runtime !== "stream" || s.state === "stopped") return undefined;
     return {
+      provider: sessionProvider(s),
       cost: s.cost,
       contextMax: s.contextMax,
       modelChoice: s.modelChoice,
@@ -1254,13 +1274,14 @@ setTranscriptOwner("review", (key) => {
   if (session?.runtime !== "stream") return undefined;
   const root = insideReviews(session.id, "claude-config");
   return {
+    provider: sessionProvider(session),
     live: session.state !== "stopped",
     locate: async () => ({
       contextMax: session.contextMax,
       ...keepLastFile(
         shownFiles,
         session.id,
-        await getProvider(DEFAULT_PROVIDER_ID).history.resolvePath({
+        await getProvider(sessionProvider(session)).history.resolvePath({
           configDir: root,
           cwd: session.worktreePath,
           claudeSessionId: agentSessionId(session),
@@ -1359,6 +1380,7 @@ export async function sendReviewInput(
           ownerId: id,
           sessionId: key,
           root: session.worktreePath,
+          provider: sessionProvider(session),
           commandRoot: REVIEW_COMMAND_ROOT,
         },
         text,
@@ -1395,6 +1417,7 @@ export async function reviewModelState(id: string): Promise<SessionModelState> {
         effort: session.modelChoice?.effort ?? run?.effort ?? null,
       },
       modelTools.accountModelList(effectiveAccount(session)),
+      sessionProvider(session),
     ),
     ...(note !== undefined && { note }),
   };
@@ -2346,6 +2369,7 @@ async function start(
     await prReviewTools.removeContextWorktrees(existing);
   }
   const session: PrReviewSession = {
+    provider: DEFAULT_PROVIDER_ID,
     id,
     owner: req.owner,
     repo: req.repo,
@@ -3486,11 +3510,15 @@ const TRANSCRIPT_MAX_BYTES = 64 * 1024 * 1024;
  * @remarks The session can write its config dir, so a link, a file outside that dir or one over
  * {@link TRANSCRIPT_MAX_BYTES} is refused instead of read at each boot.
  */
-async function readSessionFile(file: string, root: string): Promise<string> {
+async function readSessionFile(
+  file: string,
+  root: string,
+  providerId: string,
+): Promise<string> {
   const stat = await fsp.lstat(file);
   if (
     !stat.isFile() ||
-    !(await getProvider(DEFAULT_PROVIDER_ID).history.isInsideRoot(file, root))
+    !(await getProvider(providerId).history.isInsideRoot(file, root))
   ) {
     throw new Error(`${file} is not a plain file inside the review config`);
   }
@@ -3501,17 +3529,20 @@ async function readSessionFile(file: string, root: string): Promise<string> {
 }
 
 async function readReviewTranscript(
+  providerId: string,
   file: string,
   root: string,
 ): Promise<{ main: TranscriptLine[]; subagents: TranscriptLine[] }> {
-  const main = transcriptLines(await readSessionFile(file, root));
+  const main = transcriptLines(await readSessionFile(file, root, providerId));
   const dir = path.join(file.slice(0, -".jsonl".length), "subagents");
   const names = await fsp.readdir(dir).catch(() => [] as string[]);
   const subagents: TranscriptLine[] = [];
   for (const name of names.filter((n) => n.endsWith(".jsonl"))) {
     try {
       subagents.push(
-        ...transcriptLines(await readSessionFile(path.join(dir, name), root)),
+        ...transcriptLines(
+          await readSessionFile(path.join(dir, name), root, providerId),
+        ),
       );
     } catch (err: unknown) {
       console.warn(
@@ -3535,7 +3566,7 @@ async function recountLostTurn(session: PrReviewSession): Promise<void> {
   }
   if (prReviewTools.streamAlive(reviewKey(session.id))) return;
   const root = insideReviews(session.id, "claude-config");
-  const file = await getProvider(DEFAULT_PROVIDER_ID).history.resolvePath({
+  const file = await getProvider(sessionProvider(session)).history.resolvePath({
     configDir: root,
     cwd: session.worktreePath,
     claudeSessionId: agentSessionId(session),
@@ -3544,7 +3575,11 @@ async function recountLostTurn(session: PrReviewSession): Promise<void> {
   let transcript: Awaited<ReturnType<typeof readReviewTranscript>>;
   try {
     if (file === null) throw new Error("no transcript file");
-    transcript = await readReviewTranscript(file, root);
+    transcript = await readReviewTranscript(
+      sessionProvider(session),
+      file,
+      root,
+    );
   } catch (err: unknown) {
     console.warn(
       `[pr-review] lost turn cost of ${session.id} not counted: ${(err as Error).message}`,
@@ -3603,7 +3638,7 @@ export async function resumeReviewsAtBoot(): Promise<void> {
 async function applyCap(session: PrReviewSession): Promise<void> {
   const run = lastRun(session);
   if (run?.status !== "running" || !session.tmuxSession) return;
-  const cost = await paneCost(session.tmuxSession);
+  const cost = await paneCost(session.tmuxSession, sessionProvider(session));
   if (cost === null) return;
   const runCost = Math.max(0, cost - run.costAtStartUsd);
   const capped = runCost >= run.capUsd;

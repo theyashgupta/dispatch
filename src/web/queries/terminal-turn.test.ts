@@ -71,7 +71,7 @@ test("idle terminal work can start after the previous stop", () => {
 });
 
 test("an idle terminal needs a recorded stop before a newer tool can start work", () => {
-  const idle = { ...card, state: "idle" as const };
+  const idle = { ...card, state: "idle" as const, sessionSummaries: [summary] };
   const pending = {
     id: "read",
     type: "tool" as const,
@@ -89,4 +89,48 @@ test("an idle terminal needs a recorded stop before a newer tool can start work"
     ).running,
     true,
   );
+});
+
+const marked = {
+  ...card,
+  sessionSummaries: [{ ...summary, turnStartedAt: end }],
+};
+
+test("a marked turn shows through thinking alone until a newer main turn boundary", () => {
+  const event = { id: "event", seq: 1, at: "2026-01-01T00:00:01Z" };
+  for (const state of [undefined, "idle", "working"] as const) {
+    const live = { ...marked, state };
+    assert.equal(terminalTurn(live).running, true);
+    assert.equal(
+      terminalTurn(live, [{ ...event, type: "thinking", text: "" }]).running,
+      true,
+    );
+    for (const boundary of [
+      { ...event, type: "turn" },
+      { ...event, type: "context_cleared" },
+      { ...event, type: "notice", text: "Stopped by you" },
+    ] as const) {
+      assert.equal(terminalTurn(live, [boundary]).running, false);
+      assert.equal(
+        terminalTurn(live, [{ ...boundary, at: end }]).running,
+        true,
+      );
+      assert.equal(
+        terminalTurn(live, [{ ...boundary, parent: "child" }]).running,
+        true,
+      );
+    }
+  }
+});
+
+test("a permission prompt hides a marked turn and a missing start leaves no work", () => {
+  assert.equal(
+    terminalTurn({ ...marked, state: "permission_prompt" }).running,
+    false,
+  );
+  for (const state of [undefined, "idle"] as const)
+    assert.equal(
+      terminalTurn({ ...card, state, sessionSummaries: [summary] }).running,
+      false,
+    );
 });

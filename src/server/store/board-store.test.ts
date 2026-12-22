@@ -429,6 +429,7 @@ void test("a boot that converts a pre-session card saves the converted card", as
     .readAll()
     .cards.find((c) => c.id === "flat-1");
   assert.equal(persisted?.sessions?.length, 1);
+  assert.equal(persisted?.sessions?.[0].provider, "claude");
   assert.equal(persisted?.sessions?.[0].tmuxSession, "dsp-flat-1");
 });
 
@@ -922,6 +923,11 @@ void test("losing one session keeps the paused mark while a sibling is live", as
     cardId,
     store.getCard(cardId)!.identifier,
   );
+  assert.equal(
+    store.getCard(cardId)?.sessions?.find((s) => s.id === reserved!.sessionId)
+      ?.provider,
+    "claude",
+  );
   await store.completeStart(cardId, reserved!.sessionId, {
     workspacePath: "/tmp/ws-sibling-paused-2",
     tmuxSession: "dsp-sibling-paused-2",
@@ -1363,4 +1369,76 @@ void test("an empty turn end clear does not broadcast a board change", async () 
   } finally {
     store.off("change", onChange);
   }
+});
+
+void test("a card session keeps unknown fields after a model change", async () => {
+  const now = new Date().toISOString();
+  const row = { id: "old", createdAt: now, updatedAt: now, extra: "keep" };
+  await seedPersistedCard(card([row], row.id), 3);
+  const { store } = await import("./board.store.js");
+  await store.load();
+  const old = store.getCard("c1")!.sessions![0];
+  const { sessionProvider } = await import("../../shared/active-session.js");
+
+  assert.equal(sessionProvider(old), "claude");
+
+  await store.setSessionModelChoice("c1", old.id, { effort: "high" });
+  await store.load();
+  const saved = store.getCard("c1")!.sessions![0];
+  assert.equal(saved.modelChoice?.effort, "high");
+  assert.equal(Reflect.get(saved, "extra"), "keep");
+});
+
+void test("a pane state write keeps a turn only during work or a permission prompt", async () => {
+  const { store, cardId, sessionId } = await parkedCardWithSession("pane-stop");
+  const start = "2026-01-01T00:00:00.000Z";
+  const read = () =>
+    redactCard(store.getCard(cardId)!).sessionSummaries?.find(
+      (s) => s.id === sessionId,
+    )?.turnStartedAt;
+  const keepsStart: Record<SupervisorState, boolean> = {
+    working: true,
+    permission_prompt: true,
+    idle: false,
+    needs_input: false,
+    handoff_ready: false,
+    roadmap_complete: false,
+    usage_limit_dialog: false,
+    usage_limit_wait: false,
+    api_error: false,
+    stale: false,
+    frozen: false,
+    lost: false,
+    shell_prompt: false,
+    paused: false,
+    released: false,
+    stopped: false,
+  };
+  for (const state of Object.keys(keepsStart) as SupervisorState[]) {
+    await store.setSessionStateIfSession(cardId, sessionId, "idle");
+    await store.setTurnStarted(cardId, sessionId, start);
+    assert.equal(read(), start);
+    await store.setSessionStateIfSession(cardId, sessionId, state);
+    assert.equal(read(), keepsStart[state] ? start : undefined, state);
+  }
+});
+
+void test("board reload drops a live start and keeps a recorded end", async () => {
+  const { store, cardId, sessionId } =
+    await parkedCardWithSession("reload-turn");
+  const ended = await parkedCardWithSession("reload-ended");
+  const at = "2026-01-01T00:00:00.000Z";
+  await store.setTurnStarted(cardId, sessionId, at);
+  await store.setTurnEnded(ended.cardId, ended.sessionId, at);
+  await store.load();
+  const session = store
+    .getCard(cardId)
+    ?.sessions?.find((s) => s.id === sessionId);
+  assert.ok(session);
+  assert.equal(session.turnStartedAt, undefined);
+  assert.equal(
+    store.getCard(ended.cardId)?.sessions?.find((s) => s.id === ended.sessionId)
+      ?.turnEndedAt,
+    at,
+  );
 });

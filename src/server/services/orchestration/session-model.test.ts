@@ -347,3 +347,15 @@ void test("a model without a visible effort updates only the stale composer mode
   );
   assert.deepEqual(persisted.slice(before), [{ model: "claude-opus-5-5" }]);
 });
+
+void test("the card model list rejects an unknown provider", async () => {
+  const { UnknownProviderError } =
+    await import("../../modules/providers/index.js");
+  assert.throws(
+    () =>
+      sessionModelState(
+        terminal({ provider: "missing", claudeAccountId: "unknown" }),
+      ),
+    UnknownProviderError,
+  );
+});

@@ -327,6 +327,7 @@ export interface Card {
  * @see docs/ARCHITECTURE.md#session-projection-chokepoint
  */
 export interface Session {
+  provider?: string;
   agentLabel?: string;
   /** Opaque `randomUUID()` identity. See docs/adr/session-fields.md. */
   id: string;
@@ -358,6 +359,7 @@ export interface Session {
   lastMarker?: string;
   /** Non-secret ISO time so chat can hide work before the supervisor reports idle. */
   turnEndedAt?: string;
+  turnStartedAt?: string;
   pendingWork?: {
     description: string;
     since: string;
@@ -439,6 +441,7 @@ export interface ClaudeSession {
  */
 export interface SessionSummary {
   turnEndedAt?: string;
+  turnStartedAt?: string;
   agentLabel?: string;
   id: string;
   /** 1-indexed position among the card's sessions. See docs/adr/session-fields.md. */

@@ -1,8 +1,9 @@
+import { sessionProvider } from "../../../shared/active-session.js";
 import { parseCommand } from "../../../shared/chat-commands.js";
 import { RESUMING_TEXT } from "../../../shared/session-park.js";
 import { isResuming } from "./card-lock.js";
 import {
-  DEFAULT_PROVIDER_ID,
+  NO_SESSION_PROVIDER_ID,
   getProvider,
   permissionCall,
   type ProviderHookPayload,
@@ -242,7 +243,13 @@ export async function applyHookEvent(
   sessionId: string,
   rawBody: unknown,
 ): Promise<void> {
-  const body = getProvider(DEFAULT_PROVIDER_ID).ingestHook(rawBody);
+  const session = store
+    .getCard(cardId)
+    ?.sessions?.find((s) => s.id === sessionId);
+  const provider = getProvider(
+    session ? sessionProvider(session) : NO_SESSION_PROVIDER_ID,
+  );
+  const body = provider.ingestHook(rawBody);
   if (getHooksRuntime()?.statusChannel === "pane") return;
   const event = body?.hook_event_name;
   const fromSubagent =
@@ -262,9 +269,6 @@ export async function applyHookEvent(
     LOCAL_COMMANDS.has(parseCommand(body.prompt)?.name ?? "");
   if (!local) recordTurnEvent(cardId, sessionId, event, body?.error);
 
-  const session = store
-    .getCard(cardId)
-    ?.sessions?.find((s) => s.id === sessionId);
   if (
     !fromSubagent &&
     (event === "SessionStart" || event === "UserPromptSubmit") &&
@@ -309,7 +313,7 @@ export async function applyHookEvent(
       );
     else await store.setClaudeSessionId(cardId, sessionId, sid);
   }
-  if (getProvider(DEFAULT_PROVIDER_ID).history.isPath(body?.transcript_path)) {
+  if (provider.history.isPath(body?.transcript_path)) {
     await store.setTranscriptPath(cardId, sessionId, body.transcript_path);
   }
 

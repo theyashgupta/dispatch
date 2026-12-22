@@ -1,4 +1,7 @@
-import { agentSessionId } from "../../../shared/active-session.js";
+import {
+  agentSessionId,
+  sessionProvider,
+} from "../../../shared/active-session.js";
 import { backgroundTurn } from "../../modules/updates/index.js";
 import { isParked } from "../../../shared/session-park.js";
 import type { Card, Session } from "../../../shared/types.js";
@@ -23,7 +26,6 @@ import {
   permissionDialog,
 } from "../../modules/providers/index.js";
 import {
-  DEFAULT_PROVIDER_ID,
   getProvider,
   launchModelOf,
   footer,
@@ -432,15 +434,15 @@ async function launchOnAccount(
     session.id,
     session.workspacePath ?? card.workspacePath,
   );
+  const providerId = sessionProvider(session);
   const { argv } = await buildLaunch(
     account,
-    getProvider(DEFAULT_PROVIDER_ID).resume(
-      agentSessionId(session) || undefined,
-    ),
+    getProvider(providerId).resume(agentSessionId(session) || undefined),
     existingHooks({ ...card, hookToken: session.hookToken }),
     card,
     undefined,
     unavailable ? { effort: choice?.effort } : choice,
+    providerId,
   );
   if (options.inTerminal) {
     await store.setTerminalMove(card.id, session.id, {
@@ -463,6 +465,7 @@ async function launchOnAccount(
     await waitForRenewal(account.id);
     await typeLaunchLine(tmuxSession, argv, options.beforeInput);
     forgetTurnState(card.id, session.id);
+    await store.clearTurnStarted(card.id, session.id);
     if (options.inTerminal) return { argv, copied: false };
     const { copied } = await awaitReplReady(
       tmuxSession,
