@@ -83,6 +83,7 @@ export function ChatDeleteDialog({
           )}
           <RadioGroup
             aria-label="Worktree"
+            className="max-sm:gap-0"
             disabled={pending}
             value={choice}
             onValueChange={(next) => {
@@ -90,11 +91,11 @@ export function ChatDeleteDialog({
               setApproved(null);
             }}
           >
-            <Label className="min-h-6 cursor-pointer">
+            <Label className="min-h-11 w-full cursor-pointer sm:min-h-6">
               <RadioGroupItem value="keep" />
               Keep the worktree
             </Label>
-            <Label className="min-h-6 cursor-pointer">
+            <Label className="min-h-11 w-full cursor-pointer sm:min-h-6">
               <RadioGroupItem value="remove" disabled={view.reason !== null} />
               Remove the worktree
             </Label>
@@ -106,7 +107,7 @@ export function ChatDeleteDialog({
             <p className="text-sm text-foreground">{view.warning}</p>
           )}
           {view.label && (
-            <Label className="min-h-6 cursor-pointer leading-5">
+            <Label className="min-h-11 w-full cursor-pointer leading-5 sm:min-h-6">
               <Checkbox
                 disabled={pending}
                 checked={view.confirmed}

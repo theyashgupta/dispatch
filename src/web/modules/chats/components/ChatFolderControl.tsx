@@ -47,7 +47,7 @@ export function ChatFolderControl({
         <Button
           variant="ghost"
           size="sm"
-          className="max-w-44 min-w-0 gap-1.5 text-xs data-[state=open]:bg-accent"
+          className="max-w-44 min-w-0 gap-1.5 text-xs data-[state=open]:bg-accent max-sm:min-h-11"
           aria-label={`Folder: ${folder ?? SCRATCH_FOLDER_LABEL}${option?.checked ? ", new worktree" : ""}`}
           title={folder ?? SCRATCH_FOLDER_LABEL}
         >
@@ -102,6 +102,7 @@ export function ChatFolderControl({
           <>
             <DropdownMenuSeparator />
             <DropdownMenuCheckboxItem
+              className="max-sm:min-h-11"
               checked={option.checked}
               disabled={option.disabled}
               onCheckedChange={(checked) => onWorktree(checked === true)}

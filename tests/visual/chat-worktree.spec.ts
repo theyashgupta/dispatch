@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import type {
   ChatDetail,
   ChatWorktreeStatus,
@@ -141,6 +141,42 @@ async function openChat(
     ).toBeVisible();
 }
 
+const notes = {
+  scratch: "No worktree, no branch. Pick a folder to work in a repository.",
+  "not-repository":
+    "No worktree, no branch. This folder is not a git repository.",
+  "repository-off": `No worktree, no branch. ${DEFAULT_AGENT_LABEL} works in the folder itself.`,
+  "repository-on": `${DEFAULT_AGENT_LABEL} works in a new worktree on a new branch from main.`,
+};
+
+async function expectPhoneTarget(target: Locator) {
+  const width = target.page().viewportSize()?.width;
+  if (width !== 390 && width !== 320) return;
+  await expect(target).toBeVisible();
+  await expect
+    .poll(async () => (await target.boundingBox())?.height ?? 0)
+    .toBeGreaterThanOrEqual(44);
+}
+
+async function clickControlRow(dialog: Locator, name: string) {
+  const row = dialog.locator("label").filter({ hasText: name });
+  await expectPhoneTarget(row);
+  const box = await row.boundingBox();
+  if (!box) throw new Error(`Cannot measure the row for ${name}.`);
+  await row.click({ position: { x: box.width - 5, y: box.height - 5 } });
+}
+
+async function openWorktreeMenu(page: Page) {
+  const trigger = locationOf(page);
+  await expectPhoneTarget(trigger);
+  await trigger.click();
+  const offer = page.getByRole("menuitemcheckbox", {
+    name: /New worktree for this chat/,
+  });
+  await expectPhoneTarget(offer);
+  return offer;
+}
+
 async function pickFolder(page: Page, path: string) {
   await locationOf(page).click();
   await page
@@ -151,24 +187,25 @@ async function pickFolder(page: Page, path: string) {
 }
 async function enableWorktree(page: Page) {
   await pickFolder(page, repo);
-  await expect(
-    page.getByText(
-      `No worktree, no branch. ${DEFAULT_AGENT_LABEL} works in the folder itself.`,
-    ),
-  ).toBeVisible();
-  await locationOf(page).click();
-  await page
-    .getByRole("menuitemcheckbox", { name: "New worktree for this chat" })
-    .click();
+  await expect(page.getByText(notes["repository-off"])).toBeVisible();
+  const offer = await openWorktreeMenu(page);
+  await expect(offer).toBeEnabled();
+  await expect(offer).not.toBeChecked();
+  await offer.click();
   await expect(locationOf(page)).toHaveAccessibleName(
     `Folder: ${repo}, new worktree`,
   );
-  await expect(
-    page.getByText(
-      `${DEFAULT_AGENT_LABEL} works in a new worktree on a new branch from main.`,
-    ),
-  ).toBeVisible();
+  await expect(page.getByText(notes["repository-on"])).toBeVisible();
 }
+
+async function openHomeNote(page: Page, state: keyof typeof notes) {
+  await openChat(page, { home: true });
+  if (state === "repository-on") await enableWorktree(page);
+  else if (state !== "scratch")
+    await pickFolder(page, state === "repository-off" ? repo : other);
+  await expect(page.getByText(notes[state], { exact: true })).toBeVisible();
+}
+
 async function openDelete(page: Page) {
   await page.getByRole("button", { name: "Chat actions" }).click();
   await page.getByRole("menuitem", { name: "Delete" }).click();
@@ -233,6 +270,62 @@ for (const theme of ["light", "dark"] as const) {
         await enableWorktree(page);
         await capture(page, "home");
       });
+      if (width === 390 || width === 1440) {
+        for (const state of [
+          "scratch",
+          "not-repository",
+          "repository-off",
+          "repository-on",
+        ] as const) {
+          test(`home note ${state}`, async ({ page }) => {
+            await openHomeNote(page, state);
+            await capture(page, `note-${state}`);
+          });
+          if (state === "scratch") continue;
+          test(`folder menu ${state}`, async ({ page }) => {
+            await openHomeNote(page, state);
+            const offer = await openWorktreeMenu(page);
+            if (state === "not-repository") {
+              await expect(
+                offer.getByText("Not a git repository"),
+              ).toBeVisible();
+              await expect(offer).toBeDisabled();
+            } else {
+              await expect(offer).toBeEnabled();
+              await expect(offer).toBeChecked({
+                checked: state === "repository-on",
+              });
+            }
+            await capture(page, `menu-${state}`);
+          });
+        }
+        for (const choice of ["keep", "remove"] as const) {
+          test(`missing worktree ${choice}`, async ({ page }) => {
+            await openChat(page, { status: { state: "missing", changed: 0 } });
+            const dialog = await openDelete(page);
+            await expect(
+              dialog.getByText("The worktree folder is gone."),
+            ).toBeVisible();
+            const keep = dialog.getByRole("radio", {
+              name: "Keep the worktree",
+            });
+            const remove = dialog.getByRole("radio", {
+              name: "Remove the worktree",
+            });
+            await expect(keep).toBeChecked();
+            await expect(remove).toBeEnabled();
+            if (choice === "remove") {
+              await remove.click();
+              await expect(remove).toBeChecked();
+            }
+            await expect(dialog.getByRole("checkbox")).toHaveCount(0);
+            await expect(
+              dialog.getByRole("button", { name: "Delete chat" }),
+            ).toBeEnabled();
+            await capture(page, `delete-missing-${choice}`);
+          });
+        }
+      }
       test("header", async ({ page }) => {
         await openChat(page);
         await expect(page.getByTitle(branch, { exact: true })).toHaveText(
@@ -302,9 +395,7 @@ for (const theme of ["light", "dark"] as const) {
       test("dirty removal needs consent", async ({ page }) => {
         await openChat(page, { status: dirty });
         const dialog = await openDelete(page);
-        await dialog
-          .getByRole("radio", { name: "Remove the worktree" })
-          .click();
+        await clickControlRow(dialog, "Remove the worktree");
         await expect(
           dialog.getByText(
             "3 files have changes that are not committed. A remove deletes them. Files that git ignores go too.",
@@ -317,12 +408,11 @@ for (const theme of ["light", "dark"] as const) {
         await expect(checkbox).not.toBeChecked();
         await expect(confirm).toBeDisabled();
         await capture(page, "delete-remove-dirty");
-        await checkbox.click();
+        await clickControlRow(dialog, "Delete the 3 changed files");
         await expect(confirm).toBeEnabled();
-        await dialog.getByRole("radio", { name: "Keep the worktree" }).click();
-        await dialog
-          .getByRole("radio", { name: "Remove the worktree" })
-          .click();
+        await clickControlRow(dialog, "Keep the worktree");
+        await expect(checkbox).toHaveCount(0);
+        await clickControlRow(dialog, "Remove the worktree");
         await expect(confirm).toBeDisabled();
       });
     });
