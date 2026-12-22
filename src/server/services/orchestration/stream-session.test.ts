@@ -1703,3 +1703,31 @@ void test("an automatic turn preserves an unread error until the next send", asy
     await stream.stopStream(s.sessionId);
   }
 });
+
+void test("each explicit effort starts a turn and a plain send writes only its message", async () => {
+  const s = await streamCard("repeat-effort", [[], [], [], []]);
+  await stream.startStream(s.cardId, s.sessionId, s.launch(), "hello");
+  try {
+    await s.state("idle");
+    const start = s.stdin().length;
+    for (let i = 0; i < 2; i++) {
+      await stream.setStreamModel(s.cardId, s.sessionId, { effort: "high" });
+      await s.state("idle");
+    }
+    await stream.sendStream(s.cardId, s.sessionId, "plain");
+    await s.state("idle");
+    assert.deepEqual(
+      s
+        .stdin()
+        .slice(start)
+        .map((frame) => frame.message),
+      [
+        { role: "user", content: "/effort high" },
+        { role: "user", content: "/effort high" },
+        { role: "user", content: "plain" },
+      ],
+    );
+  } finally {
+    await stream.stopStream(s.sessionId);
+  }
+});
