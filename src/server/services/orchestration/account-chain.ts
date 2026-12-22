@@ -9,10 +9,6 @@ import {
 } from "../../../shared/types.js";
 import { SWITCH_NOW_REASON } from "../../../shared/account-chain.js";
 import { ALL_BOARDS } from "../../../shared/board-key.js";
-import {
-  DEFAULT_PROVIDER_ID,
-  getProvider,
-} from "../../modules/providers/index.js";
 import type { UsageCaller } from "../../adapters/usage-request-log.js";
 import { boardRepository as store } from "../../store/board-repository.js";
 import {
@@ -46,7 +42,7 @@ import {
 } from "./account-chain-state.js";
 import { recordChainEvent, type ChainEvent } from "./account-chain-records.js";
 import {
-  accountDir,
+  accountIdentity,
   canonicalAccountId,
   getActiveAccountId,
   readChainOrder,
@@ -90,7 +86,7 @@ export interface ChainDeps {
     caller?: UsageCaller,
   ) => Promise<ClaudeUsageSnapshot>;
   cachedUsage: (id: string) => ClaudeUsageSnapshot;
-  loggedIn: (id: string) => Promise<boolean>;
+  loggedIn: (id: string) => Promise<boolean | null>;
   emit: (event: ChainEvent) => void;
   scanMs: number;
 }
@@ -105,12 +101,7 @@ const realDeps: ChainDeps = {
   clearTimer: (handle) => clearTimeout(handle as NodeJS.Timeout),
   refreshUsage,
   cachedUsage: getUsage,
-  loggedIn: async (id) =>
-    (
-      await getProvider(DEFAULT_PROVIDER_ID).account(
-        id === DEFAULT_CLAUDE_ACCOUNT_ID ? undefined : accountDir(id),
-      )
-    ).loggedIn,
+  loggedIn: async (id) => (await accountIdentity(id)).loggedIn,
   emit: (event) => {
     void recordChainEvent(event).catch(warnChain);
   },
@@ -336,7 +327,10 @@ async function ingest(
   const now = deps.now();
   const isShadow = shadowed.has(id);
   const loggedIn =
-    !limit && !isShadow && isTokenReadFailed(usage)
+    !limit &&
+    !isShadow &&
+    usage.error !== "token-expired" &&
+    isTokenReadFailed(usage)
       ? await deps.loggedIn(id)
       : null;
   const limitOf = usageLimitOf();
@@ -352,7 +346,7 @@ async function ingest(
     : limit
       ? (prior?.rejectedReads ?? 0)
       : nextRejectedReads(prior?.rejectedReads, usage);
-  const needsLogin = rejectedReads >= NEEDS_LOGIN_READS;
+  const needsLogin = loggedIn === false && rejectedReads >= NEEDS_LOGIN_READS;
   const held =
     !needsLogin &&
     (usage.status !== "ok" || usage.windows.length === 0) &&

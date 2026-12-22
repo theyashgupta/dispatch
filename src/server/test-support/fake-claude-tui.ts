@@ -69,6 +69,8 @@ function runAuthLogin(configDir) {
   process.stdin.on("end", () => process.exit(1));
 }
 
+if (process.argv[2] === "-p" && process.argv[3] === "/usage") process.exit(0);
+
 if (process.argv[2] === "auth") {
   const configDir = process.env.CLAUDE_CONFIG_DIR;
   const loginFile = configDir ? path.join(configDir, ".fake-login") : "";
@@ -81,7 +83,8 @@ if (process.argv[2] === "auth") {
   } else {
     const source = configDir ? loginFile : homeFile;
     const logged = source && fs.existsSync(source);
-    leave(0, logged ? fs.readFileSync(source, "utf8") : JSON.stringify({ loggedIn: false }) + "\n");
+    const output = logged ? fs.readFileSync(source, "utf8") : JSON.stringify({ loggedIn: false }) + "\n";
+    leave(/"loggedIn"\s*:\s*false/.test(output) ? 1 : 0, output);
   }
   await new Promise(() => setInterval(() => undefined, 1 << 30));
 }

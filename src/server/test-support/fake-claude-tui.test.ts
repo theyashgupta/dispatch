@@ -741,8 +741,10 @@ void test("--version prints a version line marked fake and exits 0 before any TU
 void test("auth status answers a logged out identity and exits instead of opening the TUI", async () => {
   const dir = fs.mkdtempSync(path.join(env.root, "auth-"));
   const bin = writeFakeClaudeTui(dir);
-  const out = await run(bin, ["auth", "status", "--json"], { timeout: 5000 });
-  assert.deepEqual(JSON.parse(out.stdout), { loggedIn: false });
+  await assert.rejects(
+    run(bin, ["auth", "status", "--json"], { timeout: 5000 }),
+    { code: 1, stdout: JSON.stringify({ loggedIn: false }) + "\n" },
+  );
 });
 
 void test("auth status prints the fake login of the config dir and logout removes it", async () => {
@@ -765,7 +767,10 @@ void test("auth status prints the fake login of the config dir and logout remove
     timeout: 5000,
     env: { CLAUDE_CONFIG_DIR: configDir },
   });
-  assert.deepEqual(JSON.parse((await status()).stdout), { loggedIn: false });
+  await assert.rejects(status(), {
+    code: 1,
+    stdout: JSON.stringify({ loggedIn: false }) + "\n",
+  });
 });
 
 void test("mcp list answers no configured servers and exits instead of opening the TUI", async () => {

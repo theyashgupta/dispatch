@@ -146,6 +146,7 @@ import {
 } from "../../modules/pull-requests/index.js";
 import {
   accountLabel,
+  waitForRenewal,
   canonicalAccountId,
   getActiveAccountId,
   resolveLaunchAccount,
@@ -296,6 +297,7 @@ async function launchReviewClaude(input: {
   if (account.external !== true) {
     await writeLoopSettings(account.configDir);
   }
+  await waitForRenewal(account.id);
   const token = await reviewLoginToken(account.configDir);
   const claudePath = await resolveBinaryPath("claude");
   if (claudePath === null) {

@@ -1,4 +1,3 @@
-import { run } from "../../shared/exec/index.js";
 import { resolveBinaryPath } from "../../shared/binary/index.js";
 import {
   getOrchestrationConfig,
@@ -15,7 +14,7 @@ import {
   withoutSyncTokens,
 } from "../../../shared/sync-token.js";
 import type { Card } from "../../../shared/types.js";
-import { managedClaudeEnv } from "./claude-accounts.js";
+import { runHeadlessClaude } from "./claude-accounts.js";
 
 const LINE_BREAK_RUN_RE = /[\s\u0085]*[\n\r\u0085\u2028\u2029]+[\s\u0085]*/g;
 
@@ -234,7 +233,7 @@ export async function syncCardToLinear(card: {
   }
   const prompt = buildPrompt(card);
   const claudePath = (await resolveBinaryPath("claude")) ?? "claude";
-  const { stdout } = await run(
+  const { stdout } = await runHeadlessClaude(
     claudePath,
     [
       "-p",
@@ -251,7 +250,6 @@ export async function syncCardToLinear(card: {
       maxBuffer: 10 * 1024 * 1024,
       killEscalationMs: 5_000,
       stopAtShutdown: true,
-      env: managedClaudeEnv(),
     },
   );
 

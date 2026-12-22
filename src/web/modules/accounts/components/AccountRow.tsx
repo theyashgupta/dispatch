@@ -50,6 +50,8 @@ export function AccountRow({
       ? tightestWindow(account.usage.windows)
       : null;
   const expiry = loginExpiryView(account.usage.loginExpiresAt, now);
+  const lostLogin =
+    account.state === "login-expired" || account.state === "needs-login";
   const shadowed = account.state === "shadowed-by-home";
   const meta = [
     accountMeta(account),
@@ -126,7 +128,7 @@ export function AccountRow({
           </span>
         )}
       </ItemContent>
-      {(shadowed || account.state === "needs-login") && (
+      {(shadowed || lostLogin) && (
         <Badge tone={chainStateBadge(account.state).tone}>
           {chainStateBadge(account.state).label}
         </Badge>
@@ -159,7 +161,7 @@ export function AccountRow({
             disabled={reloginDisabled}
             onClick={onRelogin}
           >
-            Re-login
+            {lostLogin ? "Log in again" : "Re-login"}
           </Button>
           <Button variant="secondary" size="md" onClick={onRemove}>
             Remove

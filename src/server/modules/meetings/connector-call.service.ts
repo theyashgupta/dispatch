@@ -1,6 +1,5 @@
-import { run } from "../../shared/exec/index.js";
 import { DISPATCH_DIR } from "../../shared/config/index.js";
-import { managedClaudeEnv } from "../../services/orchestration/claude-accounts.js";
+import { runHeadlessClaude } from "../../services/orchestration/claude-accounts.js";
 import { mcpToolPrefix } from "./connector-list.service.js";
 
 const KILL_GRACE_MS = 5_000;
@@ -90,15 +89,14 @@ export async function runConnectorCall(
     timeoutMs: number;
   },
 ): Promise<string> {
-  const managedEnv = managedClaudeEnv();
-  const { stdout } = await run(claude, connectorCallArgs(input), {
+  const { stdout } = await runHeadlessClaude(claude, connectorCallArgs(input), {
     cwd: DISPATCH_DIR,
     timeout: input.timeoutMs + KILL_GRACE_MS,
     maxBuffer: 10 * 1024 * 1024,
     signal: input.signal,
     killEscalationMs: KILL_GRACE_MS,
     input: input.prompt,
-    env: { ...CONNECTOR_CALL_ENV, ...managedEnv },
+    env: CONNECTOR_CALL_ENV,
   });
   return stdout;
 }

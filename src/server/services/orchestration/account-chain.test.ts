@@ -1741,8 +1741,9 @@ void test("one token-rejected read keeps the account out of needs-login", async 
   assert.equal(saved?.rejectedReads, 1);
 });
 
-void test("two token-expired reads keep the account unknown and eligible", async () => {
-  await begin();
+void test("aged tokens skip the login probe and keep the account eligible", async () => {
+  const loggedIn = mock.fn(() => Promise.resolve(false));
+  await begin({}, { loggedIn });
   for (let i = 0; i < 3; i++) {
     await handleUsageRead(ACCOUNT_A, {
       ...rejectedRead(usage(10)),
@@ -1751,11 +1752,19 @@ void test("two token-expired reads keep the account unknown and eligible", async
   }
   const saved = (await readChainState()).accounts[ACCOUNT_A];
   assert.equal(saved?.state, "unknown");
-  assert.notEqual(saved?.rejectedReads, 3);
+  assert.equal(saved?.rejectedReads ?? 0, 0);
+  assert.equal(loggedIn.mock.callCount(), 0);
+});
+
+void test("two rejections cannot log out a signed in account", async () => {
+  await begin();
+  await handleUsageRead(ACCOUNT_A, rejectedRead(usage(10)));
+  await handleUsageRead(ACCOUNT_A, rejectedRead(usage(10)));
+  assert.equal((await readChainState()).accounts[ACCOUNT_A]?.state, "unknown");
 });
 
 void test("two token-rejected reads make needs-login and later reads keep it", async () => {
-  await begin();
+  await begin({}, { loggedIn: () => Promise.resolve(false) });
   for (let i = 0; i < 4; i++) {
     await handleUsageRead(ACCOUNT_A, rejectedRead(usage(10)));
   }
@@ -1770,7 +1779,7 @@ void test("two token-rejected reads make needs-login and later reads keep it", a
 });
 
 void test("a limited account that becomes needs-login loses its return timer", async () => {
-  await begin();
+  await begin({}, { loggedIn: () => Promise.resolve(false) });
   await handleUsageRead(ACCOUNT_A, usage(100, iso(BASE + 60 * MIN)));
   assert.equal(
     chainTimers().some((t) => t.key === `return:${ACCOUNT_A}`),
@@ -1789,12 +1798,15 @@ void test("a limited account that becomes needs-login loses its return timer", a
 });
 
 void test("a restart then another rejected read keeps needs-login", async () => {
-  await begin();
+  await begin({}, { loggedIn: () => Promise.resolve(false) });
   await handleUsageRead(ACCOUNT_A, rejectedRead(usage(10)));
   await handleUsageRead(ACCOUNT_A, rejectedRead(usage(10)));
   stop();
   await whenChainIdle();
-  stop = await startAccountChain({ ...fakeDeps });
+  stop = await startAccountChain({
+    ...fakeDeps,
+    loggedIn: () => Promise.resolve(false),
+  });
   await handleUsageRead(ACCOUNT_A, rejectedRead(usage(10)));
   assert.equal(
     (await readChainState()).accounts[ACCOUNT_A]?.state,
@@ -1817,7 +1829,7 @@ void test("a login-expired folder with two rejected reads becomes needs-login", 
 });
 
 void test("a 429 between two rejected reads keeps the count", async () => {
-  await begin();
+  await begin({}, { loggedIn: () => Promise.resolve(false) });
   await handleUsageRead(ACCOUNT_A, rejectedRead(usage(10)));
   await handleUsageRead(ACCOUNT_A, failedRead("rate-limited"));
   assert.equal((await readChainState()).accounts[ACCOUNT_A]?.rejectedReads, 1);
@@ -1839,7 +1851,7 @@ void test("a limit signal does not count as a rejected read", async () => {
 });
 
 void test("an ok read after needs-login clears the state", async () => {
-  await begin();
+  await begin({}, { loggedIn: () => Promise.resolve(false) });
   await handleUsageRead(ACCOUNT_A, rejectedRead(usage(10)));
   await handleUsageRead(ACCOUNT_A, rejectedRead(usage(10)));
   await handleUsageRead(ACCOUNT_A, usage(10));
@@ -1849,7 +1861,7 @@ void test("an ok read after needs-login clears the state", async () => {
 });
 
 void test("a failover never selects a needs-login account", async () => {
-  await begin();
+  await begin({}, { loggedIn: () => Promise.resolve(false) });
   const s = await sessionCard("nl-failover");
   await handleUsageRead(ACCOUNT_A, rejectedRead(usage(10)));
   await handleUsageRead(ACCOUNT_A, rejectedRead(usage(10)));
@@ -1859,7 +1871,7 @@ void test("a failover never selects a needs-login account", async () => {
 });
 
 void test("removing a needs-login account drops its chain entry", async () => {
-  await begin();
+  await begin({}, { loggedIn: () => Promise.resolve(false) });
   await handleUsageRead(ACCOUNT_A, rejectedRead(usage(10)));
   await handleUsageRead(ACCOUNT_A, rejectedRead(usage(10)));
   await forgetChainAccount(ACCOUNT_A);
@@ -1908,7 +1920,11 @@ void test("a full read on a shadowed account stays shadowed-by-home and arms no 
 });
 
 void test("the home login arriving after a needs-login account shadows it", async () => {
-  await begin({}, {}, { email: "other@example.com", orgId: "org" });
+  await begin(
+    {},
+    { loggedIn: () => Promise.resolve(false) },
+    { email: "other@example.com", orgId: "org" },
+  );
   await handleUsageRead(ACCOUNT_A, rejectedRead(usage(10)));
   await handleUsageRead(ACCOUNT_A, rejectedRead(usage(10)));
   await noteHomeIdentity(IDENTITY_A);

@@ -45,6 +45,8 @@ import { preSeedTrust } from "../../shared/claude/index.js";
 import { TRUST_DIALOG } from "../../modules/providers/index.js";
 import {
   accountLabel,
+  waitForRenewal,
+  holdClaudeLogin,
   registryDisplayNames,
   resolveLaunchAccount,
   type LaunchAccount,
@@ -117,6 +119,7 @@ const NEWEST_CONVERSATION_DELAY_MS = 5_000;
 const NPM_CI_TIMEOUT_MS = 10 * 60_000;
 
 export interface SagaContext {
+  releaseLogin?: () => void;
   card: Card;
   identifier: string;
   sessionName: string;
@@ -612,6 +615,7 @@ export async function launchClaude(input: LaunchClaudeInput): Promise<boolean> {
     input.onCreated?.();
   }
   await awaitShellPrompt(tmuxSession);
+  await waitForRenewal(account.id);
   await typeLaunchLine(tmuxSession, launch.argv, input.beforeInput);
   input.onLaunched?.(launch.argv);
   await recordLaunchModel(
@@ -989,6 +993,7 @@ const startClaude: SagaStep = {
     ) {
       await store.setSessionRuntime(ctx.card.id, targetId, undefined);
     }
+    ctx.releaseLogin = holdClaudeLogin(account.id);
     await launchClaude({
       cardId: ctx.card.id,
       sessionId: ctx.sessionId,

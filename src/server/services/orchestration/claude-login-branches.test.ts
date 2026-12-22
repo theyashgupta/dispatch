@@ -160,6 +160,21 @@ void test("a good login is registered and emits no failure event", async () => {
   await login.cancelLogin();
 });
 
+void test("re-login preserves the account id, label and position", async () => {
+  const [before] = await accounts.readRegistry();
+  const settings = configHolder.getClaudeAccountsSettings();
+  await accounts.setAccountLabel(before.id, "Work");
+  const order = await accounts.readChainOrder();
+  await relogin(before.id, "good", "done");
+  const view = login.getLoginView();
+  assert.equal(view.state === "done" && view.account.id, before.id);
+  assert.equal((await accounts.readRegistry())[0].label, "Work");
+  assert.deepEqual(await accounts.readChainOrder(), order);
+  assert.deepEqual(configHolder.getClaudeAccountsSettings(), settings);
+  await accounts.setAccountLabel(before.id, undefined);
+  await login.cancelLogin();
+});
+
 void test("a second login of an added account is refused as a duplicate and keeps the first record", async () => {
   await assertFailure(
     "good",

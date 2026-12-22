@@ -377,6 +377,8 @@ export async function startSession(
       }
       await store.setStartError(cardId, startError);
       settleReason = "Start failed: " + startError.stderr;
+    } finally {
+      ctx.releaseLogin?.();
     }
   } finally {
     store.endStart(cardId);

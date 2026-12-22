@@ -98,12 +98,31 @@ void test("the home Default row has no label field, a managed Default row has on
   );
 });
 
-void test("a needs-login row shows the badge with Re-login and Switch buttons", () => {
-  const text = textOf(render({ state: "needs-login" }));
-  assert.match(text, /Needs login/);
-  assert.match(text, /Re-login/);
-  assert.match(text, /Switch/);
-});
+for (const [state, badge] of [
+  ["needs-login", "Needs login"],
+  ["login-expired", "Login expired"],
+] as const) {
+  void test(`a ${state} row offers one login action`, () => {
+    const html = render({ state });
+    assert.match(html, new RegExp(`data-slot="badge"[^>]*>${badge}<`));
+    assert.equal(html.match(/>Log in again<\/button>/g)?.length, 1);
+    assert.doesNotMatch(html, /Re-login/);
+    assert.match(textOf(html), /Switch/);
+  });
+}
+
+for (const state of [
+  "available",
+  "near-limit",
+  "limited",
+  "unknown",
+] as const) {
+  void test(`a ${state} row keeps Re-login without a warning badge`, () => {
+    const html = render({ state });
+    assert.match(html, />Re-login<\/button>/);
+    assert.doesNotMatch(html, /data-slot="badge"|Log in again/);
+  });
+}
 
 void test("a shadowed-by-home row shows the duplicate notice and no Switch or Re-login", () => {
   const html = render({ state: "shadowed-by-home" });

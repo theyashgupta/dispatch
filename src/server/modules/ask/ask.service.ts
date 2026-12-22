@@ -1,10 +1,9 @@
-import { run } from "../../shared/exec/index.js";
 import { DEFAULT_PROVIDER_ID, getProvider } from "../providers/index.js";
 import type { AskRequest } from "../../../shared/types.js";
 import { DISPATCH_DIR } from "../../shared/config/index.js";
 import { boardSnapshot, listCards, wireItems } from "./data/index.js";
 import { buildAskContext, buildAskPrompt } from "./utils/index.js";
-import { managedClaudeEnv } from "../../services/orchestration/claude-accounts.js";
+import { runHeadlessClaude } from "../../services/orchestration/claude-accounts.js";
 import { DEFAULT_BOARD_KEY } from "../../../shared/board-key.js";
 
 const ASK_TIMEOUT_MS = 180_000;
@@ -53,7 +52,7 @@ async function runAsk(
   const runSignal = AbortSignal.any([signal, stopAll.signal]);
   let stdout: string;
   try {
-    const pending = run(
+    const pending = runHeadlessClaude(
       claudePath,
       [
         "-p",
@@ -72,7 +71,6 @@ async function runAsk(
         maxBuffer: 10 * 1024 * 1024,
         killEscalationMs: 5_000,
         stopAtShutdown: true,
-        env: managedClaudeEnv(),
         signal: runSignal,
         input: prompt,
       },

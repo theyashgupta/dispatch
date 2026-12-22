@@ -40,6 +40,8 @@ import {
 } from "../domain/limit-surface.js";
 import {
   accountLabel,
+  waitForRenewal,
+  holdClaudeLogin,
   canonicalAccountId,
   type LaunchAccount,
 } from "./claude-accounts.js";
@@ -456,16 +458,22 @@ async function launchOnAccount(
   );
   await options.onShellChanged?.();
   options.beforeInput?.();
-  await typeLaunchLine(tmuxSession, argv, options.beforeInput);
-  forgetTurnState(card.id, session.id);
-  if (options.inTerminal) return { argv, copied: false };
-  const { copied } = await awaitReplReady(
-    tmuxSession,
-    options.copy,
-    options.timeoutMs,
-  );
-  markRelaunched(card.id, session.id);
-  return { argv, copied };
+  const release = holdClaudeLogin(account.id);
+  try {
+    await waitForRenewal(account.id);
+    await typeLaunchLine(tmuxSession, argv, options.beforeInput);
+    forgetTurnState(card.id, session.id);
+    if (options.inTerminal) return { argv, copied: false };
+    const { copied } = await awaitReplReady(
+      tmuxSession,
+      options.copy,
+      options.timeoutMs,
+    );
+    markRelaunched(card.id, session.id);
+    return { argv, copied };
+  } finally {
+    release();
+  }
 }
 
 /** A refused resume must never turn into a fresh conversation or a second recovery attempt. */
@@ -654,96 +662,105 @@ export async function moveSessionAccount(
       if (exited !== "exited") return exited;
     }
 
-    const original = { ...session };
-    let launch;
-    let environmentChanged = false;
-    let paneTouched = false;
-    let targetSet = false;
-    const pinError = new Error("The session is pinned.");
+    const releaseTarget = holdClaudeLogin(account.id);
     try {
-      launch = await launchOnAccount(card, original, tmuxSession, account, {
-        onShellChanged: () => {
-          targetSet = true;
-        },
-        beforeInput: (step) => {
-          if (pinned()) throw pinError;
-          if (step === "environment") environmentChanged = true;
-          else paneTouched = true;
-        },
-        copy: copyConversation,
-        inTerminal,
-      });
-    } catch (err) {
-      if (err === pinError && shell && !paneTouched) {
-        if (environmentChanged) {
-          const from = await movableAccount(
-            canonicalAccountId(original.claudeAccountId),
-            true,
-          );
-          if (from)
-            await setSessionEnv(
-              sessionTarget,
-              "CLAUDE_CONFIG_DIR",
-              from.configDir,
+      const original = { ...session };
+      let launch;
+      let environmentChanged = false;
+      let paneTouched = false;
+      let targetSet = false;
+      const pinError = new Error("The session is pinned.");
+      try {
+        launch = await launchOnAccount(card, original, tmuxSession, account, {
+          onShellChanged: () => {
+            targetSet = true;
+          },
+          beforeInput: (step) => {
+            if (pinned()) throw pinError;
+            if (step === "environment") environmentChanged = true;
+            else paneTouched = true;
+          },
+          copy: copyConversation,
+          inTerminal,
+        });
+      } catch (err) {
+        if (err === pinError && shell && !paneTouched) {
+          if (environmentChanged) {
+            const from = await movableAccount(
+              canonicalAccountId(original.claudeAccountId),
+              true,
             );
+            if (from)
+              await setSessionEnv(
+                sessionTarget,
+                "CLAUDE_CONFIG_DIR",
+                from.configDir,
+              );
+          }
+          return "pinned";
         }
-        return "pinned";
+        if (inTerminal) {
+          await store.setTerminalMove(
+            card.id,
+            session.id,
+            original.terminalMove,
+          );
+          if (await paneAtPrompt(paneTarget)) {
+            const from = await movableAccount(
+              canonicalAccountId(original.claudeAccountId),
+              true,
+            );
+            if (from)
+              await pointShellAt(tmuxSession, from, original.workspacePath);
+          }
+          throw err;
+        }
+        seen.ready = false;
+        return await startFailed(
+          card,
+          original,
+          tmuxSession,
+          account,
+          cause,
+          targetSet,
+          err === pinError,
+        );
       }
       if (inTerminal) {
-        await store.setTerminalMove(card.id, session.id, original.terminalMove);
-        if (await paneAtPrompt(paneTarget)) {
-          const from = await movableAccount(
-            canonicalAccountId(original.claudeAccountId),
-            true,
-          );
-          if (from)
-            await pointShellAt(tmuxSession, from, original.workspacePath);
-        }
-        throw err;
+        await markNeedsInput(
+          card,
+          session,
+          "resume_failed",
+          `${TERMINAL_MOVE_PREFIX}${await accountLabel(account.id)}.`,
+        );
+        return "waiting";
       }
-      seen.ready = false;
-      return startFailed(
-        card,
+      const written = await setMovedAccount(
+        card.id,
         original,
-        tmuxSession,
-        account,
+        account.id,
         cause,
-        targetSet,
-        err === pinError,
+        () => !pinned(),
+        launch.copied,
       );
+      if (!written) {
+        await exitClaude(tmuxSession, {}).catch(() => "busy");
+        return await startFailed(
+          card,
+          original,
+          tmuxSession,
+          account,
+          cause,
+          true,
+          true,
+        );
+      }
+      await recordLaunchModel(card.id, session.id, launch.argv);
+      await clearMoveFailure(card, session);
+      return "moved";
+    } finally {
+      releaseTarget();
     }
-    if (inTerminal) {
-      await markNeedsInput(
-        card,
-        session,
-        "resume_failed",
-        `${TERMINAL_MOVE_PREFIX}${await accountLabel(account.id)}.`,
-      );
-      return "waiting";
-    }
-    const written = await setMovedAccount(
-      card.id,
-      original,
-      account.id,
-      cause,
-      () => !pinned(),
-      launch.copied,
-    );
-    if (!written) {
-      await exitClaude(tmuxSession, {}).catch(() => "busy");
-      return startFailed(
-        card,
-        original,
-        tmuxSession,
-        account,
-        cause,
-        true,
-        true,
-      );
-    }
-    await recordLaunchModel(card.id, session.id, launch.argv);
-    await clearMoveFailure(card, session);
-    return "moved";
   });
 }
 

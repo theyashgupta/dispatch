@@ -10,7 +10,6 @@ import {
 import {
   fetchUsage,
   mapUsageResponse,
-  readCredential,
   type UsageFetchResult,
 } from "../../shared/claude/index.js";
 import {
@@ -30,12 +29,12 @@ import {
 import {
   getClaudeAccountsSettings,
   getUsageThresholds,
-  CLAUDE_HOME_DIR,
 } from "../../shared/config/index.js";
 import {
-  accountDir,
+  checkRenewal,
+  renewalRunning,
+  accountCredential,
   getActiveAccountId,
-  keychainServiceName,
   getManagedDefaultId,
   readRegistry,
 } from "./claude-accounts.js";
@@ -212,12 +211,14 @@ async function fetchAccountUsage(
   id: string,
   caller: UsageCaller,
 ): Promise<ClaudeUsageSnapshot> {
-  const isDefault = id === DEFAULT_CLAUDE_ACCOUNT_ID;
-  const dir = isDefault ? CLAUDE_HOME_DIR : accountDir(id);
-  const credential = await readCredential(
-    keychainServiceName(isDefault ? undefined : dir),
-    dir,
-  );
+  let credential = await accountCredential(id);
+  if (
+    credential &&
+    isIdleExpiry(credential.accessExpiresAt, credential.loginExpiresAt)
+  ) {
+    await checkRenewal(id);
+    credential = await accountCredential(id);
+  }
   if (!credential) {
     replan(id, { kind: "rejected" }, Date.now());
     return mergeSnapshot(id, {
@@ -321,6 +322,10 @@ async function pollableIds(): Promise<string[]> {
   return ids;
 }
 
+export async function runRenewalTick(): Promise<void> {
+  await Promise.all((await pollableIds()).map((id) => checkRenewal(id)));
+}
+
 function pullActiveForward(now: number): void {
   const active = getActiveAccountId();
   const previous = lastActiveId;
@@ -345,6 +350,7 @@ export async function runUsageTick(now = Date.now()): Promise<void> {
   for (const id of await pollableIds()) {
     const due = nextDueAt.get(id);
     if (due !== undefined && due > now) continue;
+    if (await renewalRunning(id)) continue;
     await refreshUsage(id, "poll").catch(() => undefined);
   }
 }
@@ -366,10 +372,16 @@ export function startUsagePollLoop(): () => void {
       ticking = false;
     }
   };
+  void runRenewalTick();
+  const renewalTimer = setInterval(() => void runRenewalTick(), 60_000);
+  renewalTimer.unref();
   void tick();
   const timer = setInterval(() => void tick(), TICK_MS / timeScale());
   timer.unref();
-  return () => clearInterval(timer);
+  return () => {
+    clearInterval(timer);
+    clearInterval(renewalTimer);
+  };
 }
 
 /**

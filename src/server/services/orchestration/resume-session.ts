@@ -24,7 +24,12 @@ import {
   killSession,
   widenNarrowWindow,
 } from "../../shared/tmux/index.js";
-import { canonicalAccountId, resolveLaunchAccount } from "./claude-accounts.js";
+import {
+  canonicalAccountId,
+  resolveLaunchAccount,
+  waitForRenewal,
+  holdClaudeLogin,
+} from "./claude-accounts.js";
 import { applyPendingAtLaunch, terminalLaunchModel } from "./session-model.js";
 import {
   launchClaude,
@@ -253,6 +258,7 @@ export async function resumeSession(
   store.beginStart(cardId);
   let recovering = false;
   let launched = false;
+  let releaseLogin: (() => void) | undefined;
   let killTarget: string | null = null;
   let sessionId: string | undefined;
   let attempted: string | undefined;
@@ -345,6 +351,7 @@ export async function resumeSession(
     }
     killTarget = null;
     let hookSilent = false;
+    releaseLogin = holdClaudeLogin(account.id);
     await launchClaude({
       cardId,
       sessionId,
@@ -425,6 +432,7 @@ export async function resumeSession(
     if (sessionId) await forgetEndedProcess(cardId, sessionId);
     console.error(`[resume] failed for card ${cardId} (${step})`);
   } finally {
+    releaseLogin?.();
     store.endStart(cardId);
     const after = store.getCard(cardId);
     if (!parked && after?.resumeError)
@@ -515,13 +523,22 @@ async function relaunch(
     undefined,
     terminalLaunchModel(sessionOf(card.id, sessionId)),
   );
-  await typeLaunchLine(tmuxSession, argv, () => {
-    if (wait) return assertParkedLaunch(card.id, sessionId, attempted);
-    const current = store.getCard(card.id);
-    if (current?.activeSessionId !== sessionId || activeSessionParked(current))
-      throw new Error("Session changed before launch");
-  });
-  await recordLaunchModel(card.id, sessionId, argv);
+  const release = holdClaudeLogin(account.id);
+  try {
+    await waitForRenewal(account.id);
+    await typeLaunchLine(tmuxSession, argv, () => {
+      if (wait) return assertParkedLaunch(card.id, sessionId, attempted);
+      const current = store.getCard(card.id);
+      if (
+        current?.activeSessionId !== sessionId ||
+        activeSessionParked(current)
+      )
+        throw new Error("Session changed before launch");
+    });
+    await recordLaunchModel(card.id, sessionId, argv);
+  } finally {
+    release();
+  }
   forgetTurnState(card.id, sessionId);
   const ready = awaitReplReady(
     tmuxSession,

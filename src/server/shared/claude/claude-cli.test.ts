@@ -32,7 +32,7 @@ void test("readClaudeIdentity maps the recorded real auth status payload and ign
   }
 });
 
-void test("readClaudeIdentity is logged out for a dir without a login and for a missing binary", async () => {
+void test("readClaudeIdentity is logged out for a dir without a login and has unknown status for a missing binary", async () => {
   const dir = path.join(env.root, "identity-none");
   fs.mkdirSync(dir, { recursive: true });
   const none = await cli.readClaudeIdentity(dir);
@@ -45,7 +45,45 @@ void test("readClaudeIdentity is logged out for a dir without a login and for a 
   process.env.PATH = path.join(env.root, "empty-bin");
   const missing = await cli.readClaudeIdentity(dir);
   process.env.PATH = previousPath;
-  assert.equal(missing.loggedIn, false);
+  assert.equal(missing.loggedIn, null);
+});
+
+void test("renewal omits even an inherited config directory for home", async () => {
+  process.env.CLAUDE_CONFIG_DIR = env.root;
+  try {
+    assert.equal((await cli.readClaudeIdentity()).loggedIn, true);
+    await cli.renewClaudeLogin();
+    const lines = fs
+      .readFileSync(path.join(env.keychainDir, "renewals"), "utf8")
+      .trim()
+      .split("\n");
+    assert.equal(lines[0], "unset");
+    assert.equal(lines[1], "/");
+  } finally {
+    delete process.env.CLAUDE_CONFIG_DIR;
+  }
 });
 
 void test.after(() => env.cleanup());
+
+void test("only explicit logout is accepted from failed status output", async (t) => {
+  const bin = path.join(env.root, "failed-status");
+  fs.mkdirSync(bin);
+  const prior = process.env.PATH;
+  process.env.PATH = bin + ":" + prior;
+  t.after(() => {
+    process.env.PATH = prior;
+  });
+  for (const [body, expected] of [
+    ['{"loggedIn":false}', false],
+    ['{"loggedIn":true}', null],
+    ["bad", null],
+  ] as const) {
+    fs.writeFileSync(
+      path.join(bin, "claude"),
+      "#!/bin/sh\necho '" + body + "'\nexit 1\n",
+      { mode: 0o755 },
+    );
+    assert.equal((await cli.readClaudeIdentity()).loggedIn, expected);
+  }
+});

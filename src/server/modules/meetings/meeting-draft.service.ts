@@ -1,7 +1,6 @@
-import { run } from "../../shared/exec/index.js";
 import { resolveBinaryPath } from "../../shared/binary/index.js";
 import { DISPATCH_DIR } from "../../shared/config/index.js";
-import { managedClaudeEnv } from "../../services/orchestration/claude-accounts.js";
+import { runHeadlessClaude } from "../../services/orchestration/claude-accounts.js";
 import {
   buildPastePrompt,
   parseActionItems,
@@ -24,7 +23,7 @@ export async function generateMeetingDrafts(
   signal?: AbortSignal,
 ): Promise<ActionDraft[]> {
   const claudePath = (await resolveBinaryPath("claude")) ?? "claude";
-  const { stdout } = await run(
+  const { stdout } = await runHeadlessClaude(
     claudePath,
     [
       "-p",
@@ -42,7 +41,6 @@ export async function generateMeetingDrafts(
       signal,
       killEscalationMs: 5_000,
       stopAtShutdown: true,
-      env: managedClaudeEnv(),
       input: buildPastePrompt(input.meeting, input.notes, input.me),
     },
   );

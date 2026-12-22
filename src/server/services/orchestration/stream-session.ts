@@ -53,7 +53,12 @@ import {
   NotFoundError,
   ValidationError,
 } from "../../shared/errors/index.js";
-import { permissionAccountLabel } from "./claude-accounts.js";
+import {
+  permissionAccountLabel,
+  canonicalAccountId,
+  waitForRenewal,
+  holdClaudeLogin,
+} from "./claude-accounts.js";
 import { locateTranscript } from "./session-transcript.js";
 import { cardLocked } from "./card-lock.js";
 
@@ -193,6 +198,17 @@ const BUDGET_END = "error_max_budget_usd";
 export const CAP_REASON = "the spend cap was reached";
 
 const streams = new Map<string, LiveStream>();
+export function streamOwnsLogin(id: string): boolean {
+  for (const entry of streams.values()) {
+    if (
+      !entry.sessionId.startsWith("review:") &&
+      canonicalAccountId(entry.accountId) === id
+    )
+      return true;
+  }
+  return false;
+}
+
 const launching = new Map<string, Promise<LiveStream>>();
 const notices = new Map<string, string>();
 const exitNotices = new Map<string, string>();
@@ -708,46 +724,54 @@ async function spawnLive(
   const account = await permissionAccountLabel(
     launch.accountId ?? session?.claudeAccountId,
   );
-  if (shuttingDown) throw new ConflictError("session-busy");
-  if (streams.has(sessionId)) throw new ConflictError("stream-running");
-  const entry: LiveStream = {
-    cardId,
-    sessionId,
-    accountId: launch.accountId,
-    cwd: launch.cwd,
-    account,
-    port: portOf(sessionId),
-    spawnedAt: performance.now(),
-    sawLine: false,
-    proc: getProvider(DEFAULT_PROVIDER_ID).spawnStream(
-      launch.argv,
-      { cwd: launch.cwd, env: launch.env },
-      (line) => onLine(entry, line),
-    ),
-    turn: "idle",
-    messageIds: new Set(),
-    held: [],
-    turnText: null,
-    files: null,
-    modelRequests: new Map(),
-    requests: new Map(),
-    interrupted: false,
-    limited: false,
-    stopping: false,
-    lastTotalCost: resumed ? (session?.cost ?? 0) : 0,
-    models: null,
-    model: session?.modelChoice?.model ?? null,
-    effort: session?.modelChoice?.effort ?? null,
-    current: null,
-    live: newLiveTurn(),
-  };
-  void entry.proc.exited.then((exit) => onExit(entry, exit));
-  streams.set(sessionId, entry);
-  exitNotices.delete(sessionId);
-  entry.proc.write(
-    controlRequestLine(`dispatch-${++controlSeq}`, "initialize"),
-  );
-  return entry;
+  const id = canonicalAccountId(launch.accountId ?? session?.claudeAccountId);
+  const review = sessionId.startsWith("review:");
+  const release = review ? undefined : holdClaudeLogin(id);
+  try {
+    if (!review) await waitForRenewal(id);
+    if (shuttingDown) throw new ConflictError("session-busy");
+    if (streams.has(sessionId)) throw new ConflictError("stream-running");
+    const entry: LiveStream = {
+      cardId,
+      sessionId,
+      accountId: launch.accountId,
+      cwd: launch.cwd,
+      account,
+      port: portOf(sessionId),
+      spawnedAt: performance.now(),
+      sawLine: false,
+      proc: getProvider(DEFAULT_PROVIDER_ID).spawnStream(
+        launch.argv,
+        { cwd: launch.cwd, env: launch.env },
+        (line) => onLine(entry, line),
+      ),
+      turn: "idle",
+      messageIds: new Set(),
+      held: [],
+      turnText: null,
+      files: null,
+      modelRequests: new Map(),
+      requests: new Map(),
+      interrupted: false,
+      limited: false,
+      stopping: false,
+      lastTotalCost: resumed ? (session?.cost ?? 0) : 0,
+      models: null,
+      model: session?.modelChoice?.model ?? null,
+      effort: session?.modelChoice?.effort ?? null,
+      current: null,
+      live: newLiveTurn(),
+    };
+    void entry.proc.exited.then((exit) => onExit(entry, exit));
+    streams.set(sessionId, entry);
+    exitNotices.delete(sessionId);
+    entry.proc.write(
+      controlRequestLine(`dispatch-${++controlSeq}`, "initialize"),
+    );
+    return entry;
+  } finally {
+    release?.();
+  }
 }
 
 /**
