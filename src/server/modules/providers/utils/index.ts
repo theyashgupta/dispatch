@@ -136,3 +136,15 @@ export {
   repoHooks,
   wrapRepoHooks,
 } from "./repo-hooks.js";
+export { encodeFrame, decodeFrames } from "./codex-frames.js";
+export {
+  failure,
+  policy,
+  readMessage,
+  rpcFailure,
+  versionWarning,
+  type CodexId,
+  type CodexFailure,
+  type CodexMode,
+  type CodexApproval,
+} from "./codex-protocol.js";

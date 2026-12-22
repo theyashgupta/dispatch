@@ -3,6 +3,7 @@ export {
   runInherit,
   sleep,
   spawnPiped,
+  spawnDetached,
   spawnDetachedWorker,
   ownedChildrenBusy,
   stopOwnedChildren,

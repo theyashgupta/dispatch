@@ -1,0 +1,13 @@
+import type { CodexId, CodexFailure } from "../utils/index.js";
+export interface CodexNotification {
+  method: string;
+  params: Record<string, unknown>;
+}
+export interface CodexRequest extends CodexNotification {
+  id: CodexId;
+}
+export interface CodexCallbacks {
+  onNotification?: (message: CodexNotification) => void;
+  onRequest?: (message: CodexRequest) => void;
+  onFailure?: (failure: CodexFailure) => void;
+}

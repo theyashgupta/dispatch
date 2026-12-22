@@ -1,0 +1,108 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { createHash } from "node:crypto";
+import {
+  mkdtempSync,
+  readFileSync,
+  mkdirSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+  existsSync,
+} from "node:fs";
+import { resolve } from "node:path";
+import { run } from "../../shared/exec/index.js";
+import { CodexServer } from "./codex-server.service.js";
+
+const command = [
+  process.execPath,
+  "--import",
+  "tsx",
+  "src/server/test-support/fake-codex-app-server.ts",
+] as const;
+
+test("find a detached server from another process and stop its group", async (t) => {
+  const root = mkdtempSync(resolve(".cx"));
+  mkdirSync(root + "/codex", { mode: 0o755 });
+  const server = new CodexServer(root, command);
+  const key = "a/b";
+  t.after(async () => {
+    await server.stop(key);
+    rmSync(root, { recursive: true, force: true });
+  });
+  const [a, b] = await Promise.all([server.start(key), server.start(key)]);
+
+  assert.deepEqual(a, b);
+  assert.deepEqual(await server.start(key), a);
+  const file = a.socketPath.replace(/\.sock$/, ".json");
+  assert.equal(statSync(file).mode & 0o777, 0o600);
+  assert.equal(statSync(root + "/codex").mode & 0o777, 0o700);
+  const script =
+    'import {CodexServer} from "./src/server/modules/providers/codex-server.service.ts"; process.stdout.write(JSON.stringify(await new CodexServer(process.argv[1]).find("a/b")))';
+  const { stdout } = await run(process.execPath, [
+    "--import",
+    "tsx",
+    "--input-type=module",
+    "-e",
+    script,
+    root,
+  ]);
+  assert.deepEqual(JSON.parse(stdout), a);
+  await server.stop(key);
+  await server.stop(key);
+  assert.throws(() => process.kill(-a.pid, 0), { code: "ESRCH" });
+  assert.ok(!existsSync(file) && !existsSync(a.socketPath));
+  writeFileSync(file, JSON.stringify({ ...a, pid: process.pid }));
+  assert.equal(await server.find(key), undefined);
+  await server.stop(key);
+  assert.ok(process.kill(process.pid, 0));
+});
+test("reject long byte paths", async (t) => {
+  const root = mkdtempSync(resolve(".cx"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  await assert.rejects(
+    new CodexServer(root + "/" + "é".repeat(48), command).start("a"),
+    /103/,
+  );
+});
+test("clean up a start timeout", async (t) => {
+  const root = mkdtempSync(resolve(".cx"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const slow = new CodexServer(
+    root,
+    [process.execPath, "-e", "setInterval(()=>{},1000)", "-".repeat(2)],
+    50,
+  );
+  await assert.rejects(slow.start("a"), /timeout/i);
+  assert.equal(await slow.find("a"), undefined);
+});
+
+test("stop removes a helper that ignores SIGTERM after the leader exits", async (t) => {
+  const root = mkdtempSync(resolve(".cx"));
+  const marker = resolve(root, "helper.pid");
+  const server = new CodexServer(root, [...command, "helper", marker]);
+  t.after(async () => {
+    await server.stop("group");
+    rmSync(root, { recursive: true, force: true });
+  });
+  const { pid } = await server.start("group");
+  const helper = Number(readFileSync(marker, "utf8"));
+  assert.ok(helper > 1 && helper !== pid);
+  assert.ok(process.kill(helper, 0));
+  await server.stop("group");
+  assert.throws(() => process.kill(-pid, 0), { code: "ESRCH" });
+  assert.throws(() => process.kill(helper, 0), { code: "ESRCH" });
+});
+
+test("find ignores broken JSON and stop removes the record", async (t) => {
+  const root = mkdtempSync(resolve(".cx"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const server = new CodexServer(root, command);
+  const hash = createHash("sha256").update("broken").digest("hex").slice(0, 16);
+  mkdirSync(resolve(root, "codex"));
+  const file = resolve(root, "codex", hash + ".json");
+  writeFileSync(file, '{"pid":');
+  assert.equal(await server.find("broken"), undefined);
+  await server.stop("broken");
+  assert.equal(existsSync(file), false);
+});

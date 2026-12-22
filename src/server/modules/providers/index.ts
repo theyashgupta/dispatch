@@ -110,3 +110,6 @@ export {
   type TranscriptMapper,
 } from "./utils/index.js";
 export { syncRepoHooks } from "./repo-hooks.service.js";
+export { encodeFrame, decodeFrames } from "./utils/index.js";
+export { CodexClient } from "./codex-client.service.js";
+export { CodexServer } from "./codex-server.service.js";

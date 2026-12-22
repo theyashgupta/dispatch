@@ -1,0 +1,39 @@
+[
+  {
+    "method": "item/commandExecution/requestApproval",
+    "id": 1,
+    "params": {
+      "kind": "command",
+      "threadId": "01a29f48-f509-76d0-979b-749f09260f18",
+      "turnId": "01a29f49-92b3-7cf1-bdba-9555da22169c",
+      "itemId": "exec-132a86ad-42cb-4118-9f4d-519ae8c158bc",
+      "startedAtMs": 1797968731401,
+      "environmentId": "local",
+      "command": "/bin/zsh -lc 'touch second-file.txt'",
+      "commandActions": [
+        {
+          "type": "unknown",
+          "command": "touch second-file.txt"
+        }
+      ],
+      "proposedExecpolicyAmendment": ["touch", "second-file.txt"],
+      "availableDecisions": [
+        "accept",
+        {
+          "acceptWithExecpolicyAmendment": {
+            "execpolicy_amendment": ["touch", "second-file.txt"]
+          }
+        },
+        "cancel"
+      ]
+    }
+  },
+  {
+    "method": "serverRequest/resolved",
+    "params": {
+      "threadId": "01a29f48-f509-76d0-979b-749f09260f18",
+      "requestId": 1
+    },
+    "emittedAtMs": 1797968735446
+  }
+]
