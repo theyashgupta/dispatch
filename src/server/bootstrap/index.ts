@@ -10,7 +10,10 @@ import { streamsBusy } from "../services/orchestration/stream-session.js";
 import { cardInputBusy } from "../services/orchestration/session-input.js";
 import { cardLocked } from "../services/orchestration/card-lock.js";
 import { readPaneActivity } from "../modules/providers/index.js";
-import { publishActiveActivity } from "../shared/session-activity.js";
+import {
+  forgetChat,
+  publishActiveActivity,
+} from "../shared/session-activity.js";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import type { IncomingMessage, Server } from "node:http";
@@ -433,6 +436,7 @@ export async function main(opts: MainOptions = {}): Promise<{ port: number }> {
         "or flip this run",
     );
   }
+  store.on("session-removed", forgetChat);
   store.setHookTokenReleaser((token, cardId, sessionId) => {
     unregisterHookToken(token);
     reapActivityThrottle(cardId, sessionId);

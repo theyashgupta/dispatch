@@ -65,9 +65,28 @@ const hookBodySchema = z.preprocess(
   }),
 );
 
+const displaySchema = z
+  .object({
+    message_id: z.string().min(1),
+    turn_id: z.string().min(1),
+    index: z.number().int().nonnegative(),
+    final: z.boolean(),
+    delta: z.string(),
+  })
+  .transform(({ message_id, turn_id, index, final, delta }) => ({
+    id: message_id,
+    turn: turn_id,
+    index,
+    final,
+    text: delta,
+  }));
+
 let warnedStopShape = false;
 
-export type ClaudeHookBody = z.infer<typeof hookBodySchema>;
+export type ClaudeHookBody = z.infer<typeof hookBodySchema> & {
+  display?: z.infer<typeof displaySchema> | null;
+  promptTurn?: string | null;
+};
 
 /**
  * Parse before checking the Stop shape so malformed inputs still degrade safely.
@@ -85,6 +104,17 @@ export function ingestClaudeHook(raw: unknown): ClaudeHookBody {
     console.warn(
       "[hooks] Stop payload without a string last_assistant_message; degrading to the pane watcher",
     );
+  }
+  if (body.hook_event_name === "MessageDisplay") {
+    const parsed = displaySchema.safeParse(raw);
+    return {
+      ...body,
+      display: body.agent_id == null && parsed.success ? parsed.data : null,
+    };
+  }
+  if (body.hook_event_name === "UserPromptSubmit" && body.agent_id == null) {
+    const turn = z.object({ turn_id: z.string().min(1) }).safeParse(raw);
+    return { ...body, promptTurn: turn.success ? turn.data.turn_id : null };
   }
   return body;
 }

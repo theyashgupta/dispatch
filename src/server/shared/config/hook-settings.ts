@@ -81,6 +81,7 @@ export function hookSettingsJson(inbound: CrossSessionInbound): string {
     permissions: vault.permissions,
     crossSessionInbound: inbound,
     hooks: {
+      MessageDisplay: [{ hooks: [{ ...entry[0].hooks[0], async: true }] }],
       SessionStart: entry,
       Stop: entry,
       StopFailure: entry,

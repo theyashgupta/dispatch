@@ -1,3 +1,4 @@
+import { displayBatch, clearDisplay } from "../../shared/session-activity.js";
 import { parseCommand } from "../../../shared/chat-commands.js";
 import { RESUMING_TEXT } from "../../../shared/session-park.js";
 import { isResuming } from "./card-lock.js";
@@ -243,6 +244,17 @@ export async function applyHookEvent(
   rawBody: unknown,
 ): Promise<void> {
   const body = getProvider(DEFAULT_PROVIDER_ID).ingestHook(rawBody);
+  if (body.display !== undefined || body.promptTurn !== undefined) {
+    const session = store
+      .getCard(cardId)
+      ?.sessions?.find((s) => s.id === sessionId);
+    if (session && session.runtime !== "stream") {
+      if (body.display) displayBatch(sessionId, body.display);
+      if (body.promptTurn !== undefined)
+        clearDisplay(sessionId, body.promptTurn);
+    }
+    if (body.display !== undefined) return;
+  }
   if (getHooksRuntime()?.statusChannel === "pane") return;
   const event = body?.hook_event_name;
   const fromSubagent =

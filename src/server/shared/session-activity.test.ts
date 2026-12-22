@@ -2,6 +2,11 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import type { SessionActivity } from "../../shared/session-activity.js";
 import {
+  forgetChat,
+  clearDisplay,
+  displayBatch,
+  subscribeChat,
+  streamAnswer,
   currentActivity,
   publishActivity,
   publishActiveActivity,
@@ -80,4 +85,131 @@ void test("a live item keeps its first start time, so a one second jitter is not
     ["10:00:00", "10:00:05"],
   );
   assert.equal(currentActivity("jitter")?.items[0]?.startedAt, "10:00:05");
+});
+
+void test("a trailing chat event coalesces updates, replays and survives stop", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const seen: string[] = [];
+  const off = subscribeChat("s", (d) => seen.push(d.text));
+  const answer = streamAnswer("s");
+  answer.start("first");
+  answer.append("a");
+  answer.append("b");
+  t.mock.timers.tick(79);
+  assert.deepEqual(seen, []);
+  t.mock.timers.tick(1);
+  answer.append("c");
+  answer.stop();
+  t.mock.timers.tick(100);
+  assert.deepEqual(seen, ["ab", "abc"]);
+  subscribeChat("s", (d) => {
+    assert.equal(d.type, "assistant");
+    assert.equal(d.id, "first:0");
+    assert.equal(d.partial, true);
+    assert.equal(d.text, "abc");
+  })();
+  answer.clear();
+  assert.equal(seen.at(-1), "abc");
+  off();
+});
+
+void test("late display batches cannot replace the next answer", () => {
+  const seen: string[] = [];
+  const off = subscribeChat("ordered", (answer) => seen.push(answer.text));
+  const send = (turn: string, id: string, text: string) =>
+    displayBatch("ordered", { turn, id, text, index: 0, final: true });
+  send("one", "a", "first");
+  clearDisplay("ordered");
+  send("one", "b", "continued");
+  send("two", "c", "next");
+  send("one", "a", "late");
+  send("two", "d", "last");
+  send("two", "c", "late");
+  assert.deepEqual(seen, ["first", "first", "continued", "next", "last"]);
+  off();
+});
+
+void test("only the newest of 250 answers replays", () => {
+  const stream = streamAnswer("multi");
+  for (let n = 0; n < 250; n++) {
+    stream.start(String(n));
+    stream.append(String(n));
+    stream.stop();
+  }
+  const seen: string[] = [];
+  subscribeChat("multi", (event) => seen.push(event.text))();
+  assert.deepEqual(seen, ["249"]);
+});
+
+void test("the next turn ends pending output without a blank update", () => {
+  const stream = streamAnswer("held");
+  stream.start("first");
+  stream.append("not saved yet");
+  stream.clear();
+  const seen: string[] = [];
+  subscribeChat("held", (event) => {
+    assert.equal(event.ended, true);
+    seen.push(event.text);
+  })();
+  assert.deepEqual(seen, ["not saved yet"]);
+});
+
+void test("different text blocks do not concatenate", () => {
+  const stream = streamAnswer("blocks");
+  const seen: string[] = [];
+  const off = subscribeChat("blocks", (event) =>
+    seen.push(event.id + " " + event.text),
+  );
+  stream.start("m");
+  stream.append("a", 1);
+  stream.append("b", 1);
+  stream.append("c", 3);
+  stream.stop();
+  assert.deepEqual(seen, ["m:1 ab", "m:3 c"]);
+  off();
+});
+
+void test("both answer sources stop at the transcript text limit", () => {
+  const text = "a".repeat(70000);
+  const stream = streamAnswer("cap");
+  stream.append(text);
+  stream.stop();
+  displayBatch("terminal", {
+    id: "msg",
+    turn: "t",
+    text,
+    index: 0,
+    final: true,
+  });
+  const lengths: number[] = [];
+  for (const key of ["cap", "terminal"])
+    subscribeChat(key, (event) => lengths.push(event.text.length))();
+  assert.deepEqual(lengths, [65536, 65536]);
+});
+
+void test("forgetting an answer cancels queued writes and drops buffered batches", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const session = "remove";
+  const answer = streamAnswer(session);
+  answer.append("pending");
+  displayBatch(session, {
+    turn: "turn",
+    id: "m",
+    index: 1,
+    text: "stale",
+    final: true,
+  });
+  forgetChat(session);
+  t.mock.timers.tick(100);
+  const seen: string[] = [];
+  const off = subscribeChat(session, (event) => seen.push(event.text));
+  displayBatch(session, {
+    turn: "turn",
+    id: "m",
+    index: 0,
+    text: "fresh",
+    final: false,
+  });
+  assert.deepEqual(seen, ["fresh"]);
+  off();
 });

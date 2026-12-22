@@ -28,6 +28,7 @@ export type StreamActivityEvent =
       name: string;
       input: Json;
     }
+  | { kind: "answer"; index: number; text: string }
   | { kind: "block_delta"; index: number; json: string }
   | { kind: "block_stop"; index: number }
   | { kind: "tool_result"; toolUseIds: string[] };
@@ -53,6 +54,16 @@ export function readStreamActivity(raw: unknown): StreamActivityEvent | null {
   if (!isObject(event) || typeof event.index !== "number" || event.index < 0)
     return null;
   const index = event.index;
+  if (
+    event.type === "content_block_delta" &&
+    isObject(event.delta) &&
+    event.delta.type === "text_delta"
+  ) {
+    const text = str(event.delta.text);
+    return raw.parent_tool_use_id == null && text
+      ? { kind: "answer", index, text }
+      : null;
+  }
   if (event.type === "content_block_start" && isObject(event.content_block)) {
     const block = event.content_block;
     const type = str(block.type);
@@ -185,7 +196,7 @@ export function foldStreamActivity(
         if (isObject(input)) tool.label = toolActivityLabel(block.name, input);
       } catch {}
     }
-  } else {
+  } else if (event.kind === "tool_result") {
     for (const id of event.toolUseIds) live.tools.delete(id);
   }
 }

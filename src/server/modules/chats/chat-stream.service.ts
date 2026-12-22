@@ -1,3 +1,4 @@
+import { forgetChat } from "../../shared/session-activity.js";
 import { assertChatWorktreePresent } from "./chat-worktree.service.js";
 import { agentSessionId } from "../../../shared/active-session.js";
 import { withTurnAdmission } from "../updates/index.js";
@@ -231,6 +232,7 @@ export async function removeChat(
     });
     throw err;
   }
+  forgetChat(key);
   records.delete(id);
   shownFiles.delete(id);
   lastActive.delete(id);

@@ -126,3 +126,22 @@ export function shouldFocusRequest(
 ): boolean {
   return !closing && (failed || !typing);
 }
+
+export const REVEAL_INTERVAL_MS = 50;
+
+/** Cap the backlog at 300 ms of typing even when a single batch contains many lines. */
+export function revealLength(
+  previous: number,
+  total: number,
+  elapsedMs: number,
+) {
+  const perSecond = 160;
+  return Math.min(
+    total,
+    Math.max(
+      total - perSecond * 0.3,
+      previous +
+        (elapsedMs < REVEAL_INTERVAL_MS ? 0 : (elapsedMs * perSecond) / 1000),
+    ),
+  );
+}

@@ -38,6 +38,7 @@ import {
   type StreamExit,
 } from "../../modules/providers/index.js";
 import {
+  streamAnswer,
   publishActiveActivity,
   publishActivity,
 } from "../../shared/session-activity.js";
@@ -161,6 +162,7 @@ interface LiveStream {
   port: StreamOwnerPort;
   proc: ClaudeStreamProcess;
   turn: "idle" | "running";
+  answerStream: ReturnType<typeof streamAnswer>;
   messageIds: Set<string>;
   held: HeldMessage[];
   turnText: string | null;
@@ -525,6 +527,7 @@ function onLine(entry: LiveStream, line: string): void {
     if (id !== "" && !entry.messageIds.has(id)) {
       entry.messageIds.add(id);
       if (entry.turn === "idle") beginTurn(entry, null, null, null);
+      entry.answerStream.start(id);
     }
   }
   switch (frame.kind) {
@@ -592,6 +595,10 @@ function onLine(entry: LiveStream, line: string): void {
         }
       }
       break;
+    case "answer":
+      if (entry.turn === "running")
+        entry.answerStream.append(frame.text, frame.index);
+      break;
     case "block_start":
     case "block_delta":
     case "block_stop":
@@ -642,6 +649,7 @@ function preview(text: string): string {
  */
 function onExit(entry: LiveStream, exit: StreamExit): void {
   if (streams.get(entry.sessionId) === entry) streams.delete(entry.sessionId);
+  entry.answerStream.stop();
   const midTurn = entry.turn === "running" || entry.requests.size > 0;
   entry.requests.clear();
   permissionWait(entry, null);
@@ -725,6 +733,7 @@ async function spawnLive(
       (line) => onLine(entry, line),
     ),
     turn: "idle",
+    answerStream: streamAnswer(sessionId),
     messageIds: new Set(),
     held: [],
     turnText: null,
@@ -787,6 +796,7 @@ function beginTurn(
   files: StreamInterrupt["files"],
   current: string | null,
 ): void {
+  entry.answerStream.clear();
   entry.turn = "running";
   entry.turnText = typed;
   entry.live = newLiveTurn();
@@ -1148,6 +1158,7 @@ export async function stopStream(
       (await launching.get(sessionId)?.catch(() => undefined));
     if (!entry) return;
     entry.stopping = true;
+    entry.answerStream.stop();
     if (why !== undefined && entry.current !== null) {
       entry.held.unshift({
         content: entry.current,

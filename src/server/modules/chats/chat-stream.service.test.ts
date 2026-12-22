@@ -1119,3 +1119,15 @@ test("a missing worktree leaves the turn idle and writes no message or attachmen
   assert.equal(svc.requireChat(id).state, "idle");
   assert.equal(fs.existsSync(folder), false);
 });
+
+test("removing a chat forgets its partial answer", async () => {
+  const { streamAnswer, subscribeChat } =
+    await import("../../shared/session-activity.js");
+  const id = await newChat();
+  const key = svc.chatKey(id);
+  const answer = streamAnswer(key);
+  answer.append("partial");
+  answer.stop();
+  await svc.removeChat(id);
+  subscribeChat(key, () => assert.fail("deleted chat replayed"))();
+});

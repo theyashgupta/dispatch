@@ -193,3 +193,16 @@ void test("permission settings keep observation separate from the silent hold", 
   assert.equal(hooks.Stop.length, 1);
   assert.doesNotMatch(JSON.stringify(hooks), /onFailure/);
 });
+
+void test("display batches never block the session", () => {
+  const { hooks } = parse(hookSettingsJson("accept")) as Parsed & {
+    hooks: { MessageDisplay: unknown };
+  };
+  assert.deepEqual(hooks.MessageDisplay, [
+    {
+      hooks: [
+        { type: "command", command: HOOK_SCRIPT_PATH, timeout: 5, async: true },
+      ],
+    },
+  ]);
+});
