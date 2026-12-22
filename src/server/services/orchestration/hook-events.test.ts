@@ -1820,9 +1820,11 @@ void test("local commands leave both turn records idle until a regular prompt", 
     "/rename test",
   ]) {
     await submit(command);
+    assert.equal(startOf(ref), undefined, command);
     assert.deepEqual(state(), before, command);
   }
   await submit("please run the tests");
+  assert.ok(startOf(ref));
   assert.deepEqual(state(), ["running", "busy"]);
 });
 
@@ -1891,6 +1893,8 @@ void test("only a main session clear stops the turn until the next prompt", asyn
   const { sessionCleared, turnStopped, turnStateOf } =
     await import("./session-turn.js");
   const { cardId, sessionId } = await cardWithSession("clear-turn");
+  await saPrompt({ cardId, sessionId });
+  assert.ok(startOf({ cardId, sessionId }));
   const pane = "⏺ Previous reply.\n".repeat(80) + idleAfterClear;
   const state = () =>
     store.getCard(cardId)?.sessions?.find((s) => s.id === sessionId)?.state;
@@ -1915,6 +1919,7 @@ void test("only a main session clear stops the turn until the next prompt", asyn
   assert.equal(turnStopped(cardId, sessionId), false);
   assert.equal(sessionCleared(cardId, sessionId), true);
   assert.equal(state(), "idle");
+  assert.equal(startOf({ cardId, sessionId }), undefined);
   assert.equal(turnStateOf(cardId, sessionId, pane), "idle");
   await applyHookEvent(cardId, sessionId, {
     hook_event_name: "UserPromptSubmit",
@@ -2056,7 +2061,9 @@ void test("Escape records an end without a Stop hook", async () => {
   const ids = await cardWithSession("turn-escape");
   await saPrompt(ids);
   const { recordTurnStopped } = await import("./session-turn.js");
+  assert.ok(startOf(ids));
   await recordTurnStopped(ids.cardId, ids.sessionId);
+  assert.equal(startOf(ids), undefined);
   assert.ok(
     store.getCard(ids.cardId)?.sessions?.find((s) => s.id === ids.sessionId)
       ?.turnEndedAt,
@@ -2081,4 +2088,17 @@ void test("an unknown provider rejects a hook before it changes state", async ()
   );
   assert.equal(recordedTurnState(cardId, sessionId), "unknown");
   assert.deepEqual(store.getCard(cardId), before);
+});
+
+function startOf({ cardId, sessionId }: { cardId: string; sessionId: string }) {
+  return store.getCard(cardId)?.sessions?.find((s) => s.id === sessionId)
+    ?.turnStartedAt;
+}
+
+void test("StopFailure removes the start of the failed turn", async () => {
+  const ids = await cardWithSession("failed-turn");
+  await saPrompt(ids);
+  assert.ok(startOf(ids));
+  await saSend(ids, failedFrame);
+  assert.equal(startOf(ids), undefined);
 });

@@ -532,6 +532,7 @@ async function relaunch(
   });
   await recordLaunchModel(card.id, sessionId, argv);
   forgetTurnState(card.id, sessionId);
+  await store.clearTurnStarted(card.id, sessionId);
   const ready = awaitReplReady(
     tmuxSession,
     wait && previous !== canonicalAccountId(account.id),
