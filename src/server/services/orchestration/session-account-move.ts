@@ -789,8 +789,6 @@ export async function reconcileTerminalMove(
         (await paneAtPrompt(target))
       )
         return;
-      if (move.phase === "waiting" || move.resumeAttempted)
-        await store.clearTurnStarted(cardId, sessionId);
       if (move.phase === "waiting") {
         await setMovedAccount(
           cardId,
