@@ -20,6 +20,9 @@ import {
   deleteChat,
   getChat,
   getChatScratch,
+  getChatRepository,
+  getChatWorktree,
+  type DeleteChatInput,
   moveChatAccount,
   updateChat,
   type CreateChatResult,
@@ -33,6 +36,8 @@ export const chatsKeys = {
   ...chatListKeys,
   detail: (id: string) => ["chats", "detail", id] as const,
   firstSend: (id: string) => ["chats", "first-send", id] as const,
+  repository: (folder: string) => ["chats", "repository", folder] as const,
+  worktree: (id: string) => ["chats", "worktree", id] as const,
   scratch: (id: string) => ["chats", "scratch", id] as const,
   fromCard: (id: string) => ["chats", "from-card", id] as const,
 };
@@ -64,8 +69,9 @@ export function deleteChatMutationOptions(
   leave?: (id: string) => Promise<void> | void,
 ) {
   return {
-    mutationFn: (id: string) => deleteChat(id),
-    onSuccess: async (result: DeleteChatResult, id: string) => {
+    mutationFn: deleteChat,
+    onSuccess: async (result: DeleteChatResult, input: DeleteChatInput) => {
+      const id = typeof input === "string" ? input : input.id;
       if (!result.ok) return;
       try {
         await leave?.(id);
@@ -208,4 +214,36 @@ export function moveChatAccountMutationOptions(queryClient: QueryClient) {
 export function useMoveChatAccountMutation() {
   const queryClient = useQueryClient();
   return useMutation(moveChatAccountMutationOptions(queryClient));
+}
+
+export function chatRepositoryQueryOptions(folder: string | null) {
+  return queryOptions({
+    queryKey: chatsKeys.repository(folder ?? ""),
+    queryFn: () => getChatRepository(folder ?? ""),
+    enabled: folder !== null,
+    retry: false,
+    staleTime: 0,
+    gcTime: 0,
+    refetchOnWindowFocus: false,
+  });
+}
+
+export function useChatRepositoryQuery(folder: string | null) {
+  return useQuery(chatRepositoryQueryOptions(folder));
+}
+
+export function chatWorktreeQueryOptions(id: string | null) {
+  return queryOptions({
+    queryKey: chatsKeys.worktree(id ?? ""),
+    queryFn: () => getChatWorktree(id ?? ""),
+    enabled: id !== null,
+    retry: false,
+    staleTime: 0,
+    gcTime: 0,
+    refetchOnWindowFocus: false,
+  });
+}
+
+export function useChatWorktreeQuery(id: string | null) {
+  return useQuery(chatWorktreeQueryOptions(id));
 }

@@ -14,13 +14,12 @@ import {
 import { isLoopCard } from "../../../shared/running-group.js";
 import { run, sleep } from "../../shared/exec/index.js";
 import {
-  branchExists,
-  fetchBase,
+  cutWorktree,
+  WorktreeCutError,
+  withRepoLock,
   fetchPullHead,
   gitCommonDir,
-  revParseVerify,
   worktreeAddExistingBranch,
-  worktreeAddNewBranch,
   worktreeRegistered,
   worktreeRemove,
   worktreePrune,
@@ -254,31 +253,7 @@ async function repoLockKey(repoPath: string): Promise<string> {
   return (await gitCommonDir(repoPath)) ?? path.resolve(repoPath);
 }
 
-const repoLocks = new Map<string, Promise<void>>();
-
-/**
- * Run `fn` after every earlier holder of `key` has settled.
- *
- * @remarks Concurrent `git worktree add -b` calls in one repository fail on the lock of
- * `.git/config`. A failed holder does not block the next one. A second Dispatch process on the
- * same repository is not covered.
- */
-export async function withRepoLock<T>(
-  key: string,
-  fn: () => Promise<T>,
-): Promise<T> {
-  const held = (repoLocks.get(key) ?? Promise.resolve()).then(fn);
-  const tail = held.then(
-    () => {},
-    () => {},
-  );
-  repoLocks.set(key, tail);
-  try {
-    return await held;
-  } finally {
-    if (repoLocks.get(key) === tail) repoLocks.delete(key);
-  }
-}
+export { withRepoLock };
 
 /** Create the per-repo worktrees, recording each creation onto `ctx`. See docs/adr/session-worktrees.md. */
 async function createRepoWorktree(
@@ -287,15 +262,11 @@ async function createRepoWorktree(
   base: string,
   reviewNumber?: number,
 ): Promise<void> {
-  await worktreePrune(repoPath);
-
   const worktreePath = buildWorktreePath(ctx.workspacePath, repoPath);
 
-  if (await worktreeRegistered(repoPath, worktreePath)) {
-    return;
-  }
-
   if (reviewNumber !== undefined) {
+    await worktreePrune(repoPath);
+    if (await worktreeRegistered(repoPath, worktreePath)) return;
     try {
       await fetchPullHead(repoPath, reviewNumber);
       await worktreeAddExistingBranch(
@@ -310,61 +281,24 @@ async function createRepoWorktree(
     return;
   }
 
-  let baseRef: string;
-  const inheritedLocally =
-    ctx.inheritBaseRef != null &&
-    (await revParseVerify(repoPath, "refs/heads/" + ctx.inheritBaseRef));
-  if (inheritedLocally) {
-    baseRef = ctx.inheritBaseRef as string;
-  } else {
-    if (ctx.inheritBaseRef != null) {
-      ctx.warnings.push(
-        `inherited branch ${ctx.inheritBaseRef} not found in ${path.basename(repoPath)}, cut from ${base}`,
-      );
-    }
-    try {
-      await fetchBase(repoPath, base);
-      baseRef = "origin/" + base;
-    } catch (err) {
-      ctx.warnings.push(
-        `git fetch origin ${base} failed in ${path.basename(repoPath)}, cut from local ${base}`,
-      );
-      const hasLocalBase = await revParseVerify(repoPath, "refs/heads/" + base);
-      if (!hasLocalBase) {
-        throw new StartStepError("creating worktrees", stderrOf(err), "config");
-      }
-      baseRef = base;
-    }
-  }
-
-  if (await branchExists(repoPath, ctx.sessionName)) {
-    try {
-      await worktreeAddExistingBranch(repoPath, worktreePath, ctx.sessionName);
-    } catch (err) {
-      const raw = stderrOf(err);
-      if (raw.includes("is already used by worktree at")) {
-        throw new StartStepError(
-          "creating worktrees",
-          `Branch ${ctx.sessionName} is attached to another worktree.\n${raw}`,
-          "branch-conflict",
-        );
-      }
-      throw new StartStepError("creating worktrees", raw, "generic");
-    }
+  try {
+    const outcome = await cutWorktree({
+      repoPath,
+      worktreePath,
+      base,
+      branch: ctx.sessionName,
+      inheritBaseRef: ctx.inheritBaseRef,
+      onExistingBranch: "attach",
+      warn: (message) => ctx.warnings.push(message),
+    });
+    if (outcome === "registered") return;
     ctx.createdWorktrees.push({ repoPath, worktreePath });
-  } else {
-    try {
-      await worktreeAddNewBranch(
-        repoPath,
-        worktreePath,
-        ctx.sessionName,
-        baseRef,
-      );
-    } catch (err) {
-      throw new StartStepError("creating worktrees", stderrOf(err), "generic");
-    }
-    ctx.createdWorktrees.push({ repoPath, worktreePath });
-    ctx.createdBranches.push({ repoPath, branch: ctx.sessionName });
+    if (outcome === "created")
+      ctx.createdBranches.push({ repoPath, branch: ctx.sessionName });
+  } catch (err) {
+    if (!(err instanceof WorktreeCutError) || err.variant === "branch-exists")
+      throw err;
+    throw new StartStepError("creating worktrees", err.stderr, err.variant);
   }
 }
 

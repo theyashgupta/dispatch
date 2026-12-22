@@ -908,3 +908,99 @@ test("a chat with no card links answers an empty link list and no link fields", 
   assert.equal("fromCardId" in chat, false);
   assert.equal("ticketIds" in chat, false);
 });
+
+test("trust and admission precede the cut, and a failed insert undoes it", async (t) => {
+  const { tempRepoWithWorkspace, gitOutput } =
+    await import("../../test-support/git-fixtures.js");
+  const { repo, root } = await tempRepoWithWorkspace();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const input = {
+    folder: repo,
+    worktree: true,
+    permissionMode: "ask" as const,
+    text: "hello",
+  };
+  t.mock.method(streamSvc.chatStreamTools, "claudeTrusts", (folder: string) => {
+    assert.equal(folder, fs.realpathSync(repo));
+    return Promise.resolve(false);
+  });
+  await assert.rejects(svc.createChat(input), { code: CHAT_FOLDER_UNTRUSTED });
+  const first = await svc.createChat({ permissionMode: "ask", text: "busy" });
+  await waitFor(
+    () =>
+      Promise.resolve(streamSvc.chatStreamStatus(first.id).turn === "running"),
+    5000,
+    "busy",
+  );
+  const trusted = { ...input, trustFolder: true };
+  await assert.rejects(svc.createChat(trusted), { code: "chat-cap-reached" });
+  assert.equal(await gitOutput(repo, "branch", "--list", "chat/*"), "");
+  await svc.deleteChat(first.id);
+  const before = await gitOutput(repo, "worktree", "list", "--porcelain");
+  t.mock.method(streamSvc.chatStreamTools, "resolveClaude", () =>
+    Promise.resolve(null),
+  );
+  failChatWrites = true;
+  try {
+    await assert.rejects(svc.createChat(trusted), /disk full/);
+  } finally {
+    failChatWrites = false;
+  }
+  assert.equal(
+    await gitOutput(repo, "worktree", "list", "--porcelain"),
+    before,
+  );
+  assert.equal(await gitOutput(repo, "branch", "--list", "chat/*"), "");
+  const chat = await svc.createChat(trusted);
+  assert.equal(chat.firstSendFailed, true);
+  assert.deepEqual(chat.worktree, {
+    repo: fs.realpathSync(repo),
+    branch: "chat/" + chat.id.slice(0, 8),
+  });
+  assert.equal(chat.scratch, false);
+  assert.equal(
+    chat.folder,
+    path.join(fs.realpathSync(DISPATCH_DIR), "chats", chat.id, "repo"),
+  );
+  assert.deepEqual(
+    svc.listChats().find((c) => c.id === chat.id)?.worktree,
+    chat.worktree,
+  );
+  assert.deepEqual(await svc.deleteChat(chat.id), { worktree: "kept" });
+  assert.ok(fs.existsSync(chat.folder));
+});
+
+for (const count of [0, 1]) {
+  test(`a change during stop keeps the chat and worktree when the original count was ${count}`, async (t) => {
+    const { tempRepoWithWorkspace } =
+      await import("../../test-support/git-fixtures.js");
+    const { repo, root } = await tempRepoWithWorkspace();
+    t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+    const chat = await svc.createChat({
+      folder: repo,
+      worktree: true,
+      permissionMode: "ask",
+      text: "hello",
+    });
+    if (count) fs.writeFileSync(path.join(chat.folder, "first"), "save");
+    const stop = streamSvc.chatStreamTools.stopStream;
+    t.mock.method(
+      streamSvc.chatStreamTools,
+      "stopStream",
+      async (key: string) => {
+        await stop(key);
+        fs.writeFileSync(path.join(chat.folder, "late"), "save");
+      },
+    );
+    await assert.rejects(
+      svc.deleteChat(chat.id, {
+        worktree: "remove",
+        ...(count ? { discard: count } : {}),
+      }),
+      { status: 409, code: "worktree-dirty", details: { changed: count + 1 } },
+    );
+    assert.equal(svc.getChat(chat.id).folder, chat.folder);
+    assert.ok(table.rows.has(chat.id));
+    assert.ok(fs.existsSync(path.join(chat.folder, "late")));
+  });
+}

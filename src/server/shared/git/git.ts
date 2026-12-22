@@ -26,12 +26,16 @@ const ORPHAN_STDERR = ["not a git repository", "must be run in a work tree"];
  */
 export async function worktreeStatus(
   worktreePath: string,
+  options?: { useCLocale: boolean },
 ): Promise<WorktreeStatus> {
   try {
     const { stdout } = await run(
       "git",
       ["status", "--porcelain", "--untracked-files=all"],
-      { cwd: worktreePath },
+      {
+        cwd: worktreePath,
+        env: options?.useCLocale ? { LC_ALL: "C" } : undefined,
+      },
     );
     const count = stdout.split("\n").filter((l) => l.trim() !== "").length;
     return count === 0 ? { kind: "clean" } : { kind: "dirty", count };
@@ -42,6 +46,23 @@ export async function worktreeStatus(
     }
     return { kind: "error", stderr };
   }
+}
+
+/** Normal mode counts each ignored directory once even if the repository requests all files. */
+export async function countIgnoredEntries(
+  worktreePath: string,
+): Promise<number> {
+  const { stdout } = await run(
+    "git",
+    ["status", "--porcelain", "--ignored", "--untracked-files=normal"],
+    {
+      cwd: worktreePath,
+      timeout: 5_000,
+      killEscalationMs: 5_000,
+      maxBuffer: 16 * 1024 * 1024,
+    },
+  );
+  return stdout.split("\n").filter((line) => line.startsWith("!! ")).length;
 }
 
 export async function fetchBase(repoPath: string, base: string): Promise<void> {
@@ -214,6 +235,44 @@ export async function headSha(dir: string): Promise<string> {
   return (await run("git", ["rev-parse", "HEAD"], { cwd: dir })).stdout.trim();
 }
 
+export async function resolveCommit(
+  repoPath: string,
+  ref: string,
+): Promise<string> {
+  const { stdout } = await run(
+    "git",
+    ["rev-parse", "--verify", "--end-of-options", ref + "^{commit}"],
+    { cwd: repoPath },
+  );
+  return stdout.trim();
+}
+
+export async function createBranchRef(
+  repoPath: string,
+  branch: string,
+  baseCommit: string,
+): Promise<void> {
+  await run("git", ["update-ref", "refs/heads/" + branch, baseCommit, ""], {
+    cwd: repoPath,
+  });
+}
+
+/** Unlike branch deletion, update-ref does not protect branches used by other checkouts. */
+export async function deleteBranchRefIfUnchanged(
+  repoPath: string,
+  branch: string,
+  baseCommit: string,
+): Promise<void> {
+  const ref = "refs/heads/" + branch;
+  const { stdout } = await run(
+    "git",
+    ["worktree", "list", "--porcelain", "-z"],
+    { cwd: repoPath },
+  );
+  if (stdout.split("\0").includes("branch " + ref)) return;
+  await run("git", ["update-ref", "-d", ref, baseCommit], { cwd: repoPath });
+}
+
 export async function branchExists(
   repoPath: string,
   branch: string,
@@ -380,10 +439,17 @@ export async function worktreeAddDetached(
 export async function worktreeRemove(
   repoPath: string,
   worktreePath: string,
+  force = true,
 ): Promise<void> {
   await run(
     "git",
-    ["worktree", "remove", "--force", END_OF_OPTIONS, worktreePath],
+    [
+      "worktree",
+      "remove",
+      ...(force ? ["--force"] : []),
+      END_OF_OPTIONS,
+      worktreePath,
+    ],
     {
       cwd: repoPath,
     },

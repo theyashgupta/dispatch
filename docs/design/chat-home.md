@@ -137,7 +137,7 @@ Delete: the row goes, and the scratch folder goes when `scratch` is true. The Cl
 2. Scratch folder: Dispatch makes `<Dispatch data dir>/chats/<chat id>/`, one for each chat (D1).
 3. Picked folder: the control lists the workspaces of Dispatch and the recent chat folders first, then "Choose a folder" opens `FolderBrowserDialog`.
 4. The folder does not change after the first message, because Claude keys a conversation by folder. To change it, the user starts a new chat. The control shows the folder as text after the first message.
-5. No worktree and no branch. In phase 5, a folder that is a git repository gets the option "New worktree for this chat". Then Dispatch makes a worktree and a branch `chat/<short id>` with the git adapter of the start saga, and the chat runs there.
+5. A chat uses the picked folder by default. At the top of a git repository, the user can select "New worktree for this chat". Dispatch uses the session start code to create a worktree and a branch named `chat/<first 8 characters of the chat id>` from the default branch. The chat runs in that worktree. A folder change turns the option off. Deleting the chat keeps the worktree by default. Removing a worktree with changes requires a separate confirmation. The branch stays in both cases.
 6. The permission control has two values: "Ask before edits" and "Skip permission prompts". The default is "Ask before edits" (D2).
 
 ### Navigation
