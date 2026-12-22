@@ -365,6 +365,7 @@ test("start refuses a repository that is not in the stored board repositories an
 test("start makes no card, launches claude on the stream in the PR worktree and sends the kickoff", async () => {
   gitCalls.length = 0;
   const session = await svc.startReview(start);
+  assert.equal(session.provider, "claude");
   assert.equal(session.state, "starting");
   assert.equal(session.runtime, "stream");
   assert.equal(session.tmuxSession, undefined);
@@ -375,6 +376,7 @@ test("start makes no card, launches claude on the stream in the PR worktree and 
     "live",
   );
   assert.deepEqual(launchInput, {
+    provider: "claude",
     reviewId: ID,
     cwd: path.join(root, "pr-acme-api-12"),
     model: "claude-opus-5-5",
@@ -3169,6 +3171,7 @@ test("a review stream passes the remaining budget and optional conversation to t
   for (const resumeId of [undefined, "conv-1"]) {
     await svc.reviewStreamPort.launch(id, "review:" + id, resumeId);
     assert.deepEqual(launchInput, {
+      provider: "claude",
       reviewId: id,
       cwd: "/work/review",
       model: "sonnet",
@@ -3323,4 +3326,81 @@ test("the tick keeps the run active while the move to chat starts the stream", a
     await move;
   }
   await assertLiveChat(id);
+});
+
+test("a review keeps unknown fields after a context change", async () => {
+  const id = "team__repo__998";
+  const row = {
+    id,
+    owner: "team",
+    repo: "repo",
+    number: 998,
+    author: "writer",
+    isMine: false,
+    repoPath: "/work/repo",
+    worktreePath: "/work/review",
+    state: "live" as const,
+    runtime: "stream" as const,
+    latestHeadSha: "a",
+    runs: [],
+    posts: [],
+    extra: "keep",
+  };
+  await store.writeReviewSession(row);
+  const old = await svc.getReview(id);
+  const { sessionProvider } = await import("../../../shared/active-session.js");
+
+  assert.equal(sessionProvider(old), "claude");
+
+  await svc.reviewStreamPort.setContextMax(id, "review:" + id, 123);
+  const saved = await store.readReviewSession(id);
+  assert.equal(saved?.contextMax, 123);
+  assert.equal(Reflect.get(saved, "extra"), "keep");
+});
+
+test("a review stores its provider before launch and rejects an unknown provider", async (t) => {
+  t.mock.method(tools, "loadPlaybooks", replacementPlaybooks);
+  t.mock.method(tools, "waitForMemory", () =>
+    Promise.resolve({
+      ok: false,
+      reason: "low memory",
+    }),
+  );
+  const { id } = await svc.startReview({ ...start, number: 997 });
+  await waitFor(
+    async () => (await svc.getReview(id)).state === "stopped",
+    3000,
+    "review stop",
+  );
+  const saved = await svc.getReview(id);
+  assert.equal(saved.provider, "claude");
+  await store.writeReviewSession({ ...saved, provider: "missing" });
+  const { UnknownProviderError } =
+    await import("../../modules/providers/index.js");
+  await assert.rejects(svc.reviewModelState(id), UnknownProviderError);
+});
+
+test("review stream arguments put the budget after the optional resume id", () => {
+  const args = [
+    "-p",
+    "--input-format",
+    "stream-json",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--include-partial-messages",
+    "--permission-prompt-tool",
+    "stdio",
+  ];
+  for (const resumeId of [undefined, "conv-1"]) {
+    assert.deepEqual(
+      svc.reviewStreamArgs({ provider: "claude", resumeId, budgetUsd: 2 }),
+      [
+        ...args,
+        ...(resumeId ? ["--resume", "conv-1"] : []),
+        "--max-budget-usd",
+        "2",
+      ],
+    );
+  }
 });

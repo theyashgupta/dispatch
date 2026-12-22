@@ -1,3 +1,4 @@
+import { DEFAULT_PROVIDER_ID } from "../../shared/active-session.js";
 import { randomUUID } from "node:crypto";
 import { EventEmitter } from "node:events";
 import fs from "node:fs";
@@ -367,6 +368,7 @@ function migrateCardsToSessionEntity(cards: Card[]): number {
     }
     const now = new Date().toISOString();
     const session: Session = {
+      provider: DEFAULT_PROVIDER_ID,
       id: randomUUID(),
       createdAt: now,
       updatedAt: now,
@@ -679,13 +681,23 @@ class BoardStore extends EventEmitter {
     let minted = false;
     if (mintSibling) {
       const now = new Date().toISOString();
-      active = { id: randomUUID(), createdAt: now, updatedAt: now };
+      active = {
+        provider: DEFAULT_PROVIDER_ID,
+        id: randomUUID(),
+        createdAt: now,
+        updatedAt: now,
+      };
       card.sessions = card.sessions ?? [];
       card.sessions.push(active);
       minted = true;
     } else if (!active && targetSessionId === undefined && patchHasValue) {
       const now = new Date().toISOString();
-      active = { id: randomUUID(), createdAt: now, updatedAt: now };
+      active = {
+        provider: DEFAULT_PROVIDER_ID,
+        id: randomUUID(),
+        createdAt: now,
+        updatedAt: now,
+      };
       card.sessions = card.sessions ?? [];
       card.sessions.push(active);
       card.activeSessionId = active.id;

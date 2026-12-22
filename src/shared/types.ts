@@ -327,6 +327,7 @@ export interface Card {
  * @see docs/ARCHITECTURE.md#session-projection-chokepoint
  */
 export interface Session {
+  provider?: string;
   agentLabel?: string;
   /** Opaque `randomUUID()` identity. See docs/adr/session-fields.md. */
   id: string;

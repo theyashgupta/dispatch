@@ -64,3 +64,9 @@ export function agentSessionId(record: {
 }): string | undefined {
   return record.claudeSessionId;
 }
+
+export const DEFAULT_PROVIDER_ID = "claude";
+
+export function sessionProvider(record: { provider?: string }): string {
+  return record.provider ?? DEFAULT_PROVIDER_ID;
+}

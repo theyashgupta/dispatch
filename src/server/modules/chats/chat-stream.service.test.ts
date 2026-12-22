@@ -1131,3 +1131,26 @@ test("removing a chat forgets its partial answer", async () => {
   await svc.removeChat(id);
   subscribeChat(key, () => assert.fail("deleted chat replayed"))();
 });
+
+test("a chat keeps unknown fields after a title change", async () => {
+  const id = await newChat();
+  const row = { ...svc.requireChat(id), id: id + "a", extra: "keep" };
+  await table.putChat(row);
+  const old = svc.requireChat(row.id);
+  const { sessionProvider } = await import("../../../shared/active-session.js");
+
+  assert.equal(sessionProvider(old), "claude");
+
+  await svc.changeChat(row.id, (chat) => {
+    chat.title = "changed";
+  });
+  const saved = table.getChat(row.id)!;
+  assert.equal(saved.title, "changed");
+  assert.equal(Reflect.get(saved, "extra"), "keep");
+});
+
+test("the chat model list rejects an unknown provider", async () => {
+  const { UnknownProviderError } = await import("../providers/index.js");
+  const id = await newChat({ provider: "missing" });
+  assert.throws(() => svc.chatModelState(id), UnknownProviderError);
+});

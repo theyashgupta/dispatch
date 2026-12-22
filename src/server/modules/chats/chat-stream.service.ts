@@ -1,12 +1,14 @@
 import { forgetChat } from "../../shared/session-activity.js";
 import { assertChatWorktreePresent } from "./chat-worktree.service.js";
-import { agentSessionId } from "../../../shared/active-session.js";
+import {
+  agentSessionId,
+  sessionProvider,
+} from "../../../shared/active-session.js";
 import { withTurnAdmission } from "../updates/index.js";
 import type { CommandItem } from "../../../shared/chat-commands.js";
 import {
   type KeptFile,
   keepLastFile,
-  DEFAULT_PROVIDER_ID,
   getProvider,
   modelChoiceArgs,
   chatCommands,
@@ -144,7 +146,11 @@ export const chatStreamTools = {
   resolveClaude: () => resolveBinaryPath("claude"),
   resolveAccount: resolveLaunchAccount,
   claudeTrusts,
-  prepareAccountDir: getProvider(DEFAULT_PROVIDER_ID).prepareAccount,
+  prepareAccountDir: (
+    account: Awaited<ReturnType<typeof resolveLaunchAccount>>,
+    cwd: string,
+    providerId: string,
+  ) => getProvider(providerId).prepareAccount(account, cwd),
   memoryCheck: chatMemoryCheck,
   stopStream,
   now: () => Date.now(),
@@ -244,11 +250,14 @@ export async function removeChat(
 const shownFiles = new Map<string, KeptFile>();
 
 export function chatTranscriptFile(
-  chat: Pick<ChatRow, "claudeAccountId" | "claudeSessionId" | "folder">,
+  chat: Pick<
+    ChatRow,
+    "provider" | "claudeAccountId" | "claudeSessionId" | "folder"
+  >,
 ): Promise<string | null> {
   const claudeSessionId = agentSessionId(chat);
   if (claudeSessionId === undefined) return Promise.resolve(null);
-  return getProvider(DEFAULT_PROVIDER_ID).history.resolvePath({
+  return getProvider(sessionProvider(chat)).history.resolvePath({
     configDir: configDirOf(chat),
     cwd: chat.folder,
     claudeSessionId,
@@ -376,7 +385,13 @@ function writePick(id: string, accountId: string, name: string): Promise<void> {
   return writeChat(id, (c) => {
     c.pickedAccountId = accountId;
     delete c.pendingClaudeAccountId;
-    const note = unofferedModelNote(c.modelChoice?.model, accountId, name);
+    const note = unofferedModelNote(
+      c.modelChoice?.model,
+      accountId,
+      name,
+      undefined,
+      sessionProvider(c),
+    );
     setModelNote(chatKey(id), note);
     if (note !== undefined && c.modelChoice) {
       c.modelChoice = { ...c.modelChoice };
@@ -537,7 +552,11 @@ async function chatLaunch(
   const account = await chatStreamTools.resolveAccount(
     chat.pickedAccountId ?? getActiveAccountId(),
   );
-  await chatStreamTools.prepareAccountDir(account, chat.folder);
+  await chatStreamTools.prepareAccountDir(
+    account,
+    chat.folder,
+    sessionProvider(chat),
+  );
   const claudePath = await chatStreamTools.resolveClaude();
   if (claudePath === null) {
     throw refusal("claude-missing", CLAUDE_MISSING);
@@ -557,7 +576,7 @@ async function chatLaunch(
     },
     chat.modelChoice,
   );
-  const provider = getProvider(DEFAULT_PROVIDER_ID);
+  const provider = getProvider(sessionProvider(chat));
   const base = provider.tuiCommand({
     claudePath,
     claudeArgs: [
@@ -584,6 +603,7 @@ const chatStreamPort: StreamOwnerPort = {
     const chat = key === chatKey(id) ? chatRecord(id) : undefined;
     return (
       chat && {
+        provider: sessionProvider(chat),
         cost: chat.cost,
         contextMax: chat.contextMax,
         modelChoice: chat.modelChoice,
@@ -696,7 +716,12 @@ async function sendAdmitted(
       await checkResume(chat);
     }
     const result = await streamSendInput(
-      { ownerId: id, sessionId: key, root: chat.folder },
+      {
+        ownerId: id,
+        sessionId: key,
+        provider: sessionProvider(chat),
+        root: chat.folder,
+      },
       text,
       uploads,
       () => {
@@ -797,10 +822,15 @@ export function chatModelState(id: string): SessionModelState {
   const chat = requireChat(id);
   const note = modelNote(chatKey(id));
   return {
-    ...streamSessionModelState(chatKey(id), {
-      model: chat.modelChoice?.model ?? null,
-      effort: chat.modelChoice?.effort ?? null,
-    }),
+    ...streamSessionModelState(
+      chatKey(id),
+      {
+        model: chat.modelChoice?.model ?? null,
+        effort: chat.modelChoice?.effort ?? null,
+      },
+      undefined,
+      sessionProvider(chat),
+    ),
     ...(note === undefined ? {} : { note }),
   };
 }
@@ -868,6 +898,7 @@ export async function startChats(): Promise<() => void> {
     const chat = chatRecord(key.slice(PREFIX.length + 1));
     if (!chat) return undefined;
     return {
+      provider: sessionProvider(chat),
       live: streamStatus(chat.id, key).alive || streamLaunching(key),
       locate: async () => ({
         contextMax: chat.contextMax,

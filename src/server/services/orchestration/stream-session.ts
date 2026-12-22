@@ -1,4 +1,7 @@
-import { agentSessionId } from "../../../shared/active-session.js";
+import {
+  agentSessionId,
+  sessionProvider,
+} from "../../../shared/active-session.js";
 import {
   backgroundTurn,
   withTurnAdmission,
@@ -17,7 +20,7 @@ import type {
 import type { SessionActivity } from "../../../shared/session-activity.js";
 import type { SupervisorState } from "../../../shared/types.js";
 import {
-  DEFAULT_PROVIDER_ID,
+  NO_SESSION_PROVIDER_ID,
   getProvider,
   readContextWindow,
   readAssistantModel,
@@ -72,6 +75,7 @@ export type StreamLauncher = (
 ) => Promise<StreamLaunch>;
 
 export interface StreamRecord {
+  provider: string;
   claudeAccountId?: string;
   contextMax?: number;
   cost?: number | null;
@@ -152,6 +156,7 @@ export interface StreamInterrupt {
 }
 
 interface LiveStream {
+  provider: string;
   spawnedAt: number;
   sawLine: boolean;
   cwd: string;
@@ -226,6 +231,7 @@ const cardPort: StreamOwnerPort = {
     const s = store.getCard(cardId)?.sessions?.find((x) => x.id === sessionId);
     return (
       s && {
+        provider: sessionProvider(s),
         cost: s.cost,
         claudeAccountId: s.claudeAccountId,
         contextMax: s.contextMax,
@@ -514,10 +520,7 @@ function onLine(entry: LiveStream, line: string): void {
   if (entry.stopping || streams.get(entry.sessionId) !== entry) return;
   entry.sawLine = true;
   entry.assistantModel = readAssistantModel(line) ?? entry.assistantModel;
-  const frame = getProvider(DEFAULT_PROVIDER_ID).events(
-    line,
-    entry.modelRequests,
-  );
+  const frame = getProvider(entry.provider).events(line, entry.modelRequests);
   if (frame === null) return;
   if (
     frame.kind === "message_start" ||
@@ -718,7 +721,9 @@ async function spawnLive(
   );
   if (shuttingDown) throw new ConflictError("session-busy");
   if (streams.has(sessionId)) throw new ConflictError("stream-running");
+  const providerId = session ? session.provider : NO_SESSION_PROVIDER_ID;
   const entry: LiveStream = {
+    provider: providerId,
     cardId,
     sessionId,
     accountId: launch.accountId,
@@ -727,7 +732,7 @@ async function spawnLive(
     port: portOf(sessionId),
     spawnedAt: performance.now(),
     sawLine: false,
-    proc: getProvider(DEFAULT_PROVIDER_ID).spawnStream(
+    proc: getProvider(providerId).spawnStream(
       launch.argv,
       { cwd: launch.cwd, env: launch.env },
       (line) => onLine(entry, line),
@@ -765,6 +770,7 @@ async function spawnLive(
  * @remarks The offset protects an earlier copy of the same image if the turn writes nothing.
  */
 async function sentFiles(
+  providerId: string,
   key: string,
   content: UserContent,
 ): Promise<StreamInterrupt["files"]> {
@@ -778,7 +784,7 @@ async function sentFiles(
   if (!data.length && !text.startsWith("Attached files: ")) return null;
   const path = (await locateTranscript(key))?.path ?? null;
   const before = path
-    ? await getProvider(DEFAULT_PROVIDER_ID).history.readFrom(path, 0, 0)
+    ? await getProvider(providerId).history.readFrom(path, 0, 0)
     : null;
   if (path && !before) return null;
   return {
@@ -834,7 +840,7 @@ function writeMessage(
   }
   notices.delete(entry.sessionId);
   beginTurn(entry, typed, files, textParts(content).join(" "));
-  entry.proc.write(getProvider(DEFAULT_PROVIDER_ID).send(content));
+  entry.proc.write(getProvider(entry.provider).send(content));
   return "sent";
 }
 
@@ -929,6 +935,7 @@ export async function sendStream(
     let files: StreamInterrupt["files"] = null;
     if (!fromSystem && typed === "") {
       files = await sentFiles(
+        session.provider,
         portOf(sessionId) === cardPort ? cardId : sessionId,
         content,
       );
@@ -975,7 +982,7 @@ export async function setStreamModel(
       const requestId = `dispatch-${++controlSeq}`;
       entry.modelRequests.set(requestId, choice.model);
       entry.proc.write(
-        getProvider(DEFAULT_PROVIDER_ID).setModel(requestId, choice.model),
+        getProvider(entry.provider).setModel(requestId, choice.model),
       );
       persist = choice.effort === undefined ? {} : { effort: choice.effort };
     }
@@ -1047,7 +1054,7 @@ function interruptNow(
   entry.interrupted = true;
   const queue = dropHeld(entry, STOP_REASON, keep);
   entry.proc.write(
-    getProvider(DEFAULT_PROVIDER_ID).interrupt(`dispatch-${++controlSeq}`),
+    getProvider(entry.provider).interrupt(`dispatch-${++controlSeq}`),
   );
   settleRequests(entry);
   return { turnText: entry.turnText, files: entry.files, ...queue };
@@ -1064,7 +1071,7 @@ export function answerStream(
     const pending =
       entry?.cardId === cardId ? entry.requests.get(requestId) : undefined;
     if (!entry || !pending) throw new NotFoundError("unknown-request");
-    const line = getProvider(DEFAULT_PROVIDER_ID).answer(pending, answer);
+    const line = getProvider(entry.provider).answer(pending, answer);
     if (line === null) {
       if (pending.view.kind === "permission" && answer.choice !== "answer")
         throw new ConflictError("invalid-answer");
@@ -1169,7 +1176,7 @@ export async function stopStream(
     }
     dropHeld(entry, why ?? "the session stopped");
     for (const pending of entry.requests.values()) {
-      const line = getProvider(DEFAULT_PROVIDER_ID).answer(pending, {
+      const line = getProvider(entry.provider).answer(pending, {
         choice: "deny",
         message: STOP_DENY,
       });

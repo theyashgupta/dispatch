@@ -26,6 +26,7 @@ setTranscriptOwner("review", (key) => {
   return file === undefined
     ? undefined
     : {
+        provider: "claude",
         live: true,
         locate: () =>
           Promise.resolve({ path: file, sessionId: key, cwd: "/w", root }),

@@ -1179,9 +1179,8 @@ for (const [number, code] of [
   [70, "unknown-session"],
 ] as const) {
   test(`an attachment-only review send refuses ${code} after the transcript lookup`, async (t) => {
-    const { getProvider, DEFAULT_PROVIDER_ID } =
-      await import("../../modules/providers/index.js");
-    const { history } = getProvider(DEFAULT_PROVIDER_ID);
+    const { getProvider } = await import("../../modules/providers/index.js");
+    const { history } = getProvider("claude");
     const id = idOf(number);
     const key = keyOf(number);
     await startPr(number, ACCOUNT_A);
