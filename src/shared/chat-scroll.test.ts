@@ -3,6 +3,7 @@ import { test } from "node:test";
 import type { ChatEvent } from "./transcript-events.js";
 import {
   newMessageCount,
+  runningRowOffset,
   newestTopSeq,
   scrollTopAfterResize,
 } from "./chat-scroll.js";
@@ -44,4 +45,15 @@ test("newMessageCount counts top level messages after the marker, not prepended 
 test("newestTopSeq skips subagent steps", () => {
   assert.equal(newestTopSeq([msg(1, "user"), msg(2, "assistant", "k")]), 1);
   assert.equal(newestTopSeq([]), null);
+});
+
+test("only the group scrolls to reveal the running row above or below its viewport", () => {
+  assert.equal(runningRowOffset(384, 400, 424), 40);
+  assert.equal(runningRowOffset(384, -90, -66), -90);
+  assert.equal(runningRowOffset(384, 30, 54), 0);
+  assert.equal(runningRowOffset(384, 80, 580), 80);
+  for (const bottom of [400, 900]) {
+    assert.equal(scrollTopAfterResize(false, 120, bottom), 120);
+    assert.equal(scrollTopAfterResize(true, 120, bottom), bottom);
+  }
 });

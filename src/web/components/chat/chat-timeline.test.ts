@@ -355,3 +355,64 @@ test("all 200 history rows have content and start without motion", () => {
   for (const event of events)
     assert.ok(html.includes("Message " + event.id + "<"));
 });
+
+const command = ev("cmd", {
+  type: "tool",
+  name: "Bash",
+  summary: "Test",
+  detail: { kind: "bash", command: "npm test" },
+});
+const completed = ev("end", {
+  type: "tool",
+  name: "Read",
+  summary: "Read x",
+  detail: { kind: "read", path: "x" },
+  result: ok,
+});
+const pair = [completed, command];
+
+test("the latest group opens during work and stays open between calls", () => {
+  for (const events of [pair, [completed, { ...completed, id: "next" }]]) {
+    const html = render(events, { working: true });
+    assert.match(html, /aria-expanded="true"/);
+    assert.match(html, /Working…/);
+  }
+});
+test("a request keeps the group open without the working line", () => {
+  const html = render(
+    [
+      ...pair,
+      ev("ask", {
+        type: "tool",
+        name: "Ask",
+        summary: "Ask",
+        detail: { kind: "question", questions: [] },
+      }),
+    ],
+    { requestOpen: true },
+  );
+  assert.match(html, /aria-expanded="true"/);
+  assert.doesNotMatch(html, /Working…/);
+});
+test("idle live sessions and earlier groups lose their running state", () => {
+  assert.doesNotMatch(render(pair), /Running Bash|aria-expanded="true"/);
+  const reply = ev("reply", { type: "assistant", text: "Done" });
+  assert.doesNotMatch(
+    render([...pair, reply], { working: true }),
+    /aria-expanded="true"|Running Bash/,
+  );
+  assert.equal(
+    render(
+      [...pair, reply, { ...completed, id: "x" }, { ...command, id: "y" }],
+      { working: true },
+    ).match(/aria-expanded="true"/g)?.length,
+    1,
+  );
+});
+test("a single tool shows its command, spinner and one working line until the result", () => {
+  const html = render([command], { working: true });
+  assert.match(html, />Bash npm test</);
+  assert.match(html, /role="status"/);
+  assert.equal(html.match(/Running Bash npm test/g)?.length, 1);
+  assert.doesNotMatch(render([completed], { working: true }), /Running Read/);
+});

@@ -1,6 +1,7 @@
 import { memo } from "react";
 import { Layers } from "lucide-react";
 import type { StreamAnswer } from "../../../shared/stream-session.js";
+import { runningRowOffset } from "../../../shared/chat-scroll.js";
 import { Spinner } from "@/components/ui/spinner";
 import type {
   ChatItem,
@@ -17,6 +18,25 @@ interface ChatWorkGroupProps {
   open: boolean;
   onOpenChange: (ids: string[], open: boolean) => void;
   localAnswers?: LocalAnswers;
+}
+
+function revealRunningRow(row: HTMLDivElement | null) {
+  const body = row?.parentElement;
+  if (!row || !body) return;
+  const reveal = () => {
+    const bounds = row.getBoundingClientRect();
+    const top = body.getBoundingClientRect().top;
+    body.scrollTop += runningRowOffset(
+      body.clientHeight,
+      bounds.top - top,
+      bounds.bottom - top,
+    );
+  };
+  reveal();
+  const observer = new ResizeObserver(reveal);
+  observer.observe(body);
+  observer.observe(row);
+  return () => observer.disconnect();
 }
 
 function WorkGroupRow({
@@ -44,12 +64,19 @@ function WorkGroupRow({
       }
     >
       {group.events.map((event) => (
-        <ChatEventRow
+        <div
           key={event.id}
-          event={event}
-          running={group.runningIds.includes(event.id)}
-          localAnswer={localAnswerFor(localAnswers, event)}
-        />
+          className="min-w-0 shrink-0"
+          ref={
+            event.id === group.runningIds.at(-1) ? revealRunningRow : undefined
+          }
+        >
+          <ChatEventRow
+            event={event}
+            running={group.runningIds.includes(event.id)}
+            localAnswer={localAnswerFor(localAnswers, event)}
+          />
+        </div>
       ))}
     </ChatDisclosure>
   );

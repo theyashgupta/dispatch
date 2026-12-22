@@ -3,6 +3,7 @@ import { test } from "node:test";
 import type { ChatEvent, ToolDetail, ToolResult } from "./transcript-events.js";
 import {
   groupChatEvents,
+  openGroupIds,
   hideNoReplyTurns,
   summarizeWorkGroup,
   toolRowLabel,
@@ -389,4 +390,45 @@ test("a live trailing group with a running tool reads Running and the tool, a fi
   );
   const [done] = groupChatEvents([bash("b8"), bash("b9")], true);
   assert.equal(done?.kind === "group" && done.summary, "Ran 2 commands");
+});
+
+test("manual choices follow any member when the group grows on either side", () => {
+  const items = groupChatEvents([bash("a"), bash("b"), bash("c")], true);
+  assert.equal(openGroupIds(items, true, new Map([["b", false]])).size, 0);
+  assert.ok(openGroupIds(items, false, new Map([["b", true]])).has("b"));
+  assert.ok(openGroupIds(items, true, new Map()).has("a"));
+});
+
+test("only running subagents open their latest step group", () => {
+  const items = groupChatEvents(
+    [
+      agent("k", "running"),
+      step("s1", "k"),
+      step("s2", "k"),
+      agent("d", "done"),
+      step("s3", "d"),
+      step("s4", "d"),
+    ],
+    true,
+  );
+  const open = openGroupIds(items, true, new Map());
+  assert.ok(open.has("s1"));
+  assert.ok(!open.has("s3"));
+  assert.equal(openGroupIds(items, true, new Map([["s2", false]])).size, 0);
+});
+
+test("a running subagent follows its own steps while the parent continues", () => {
+  const items = groupChatEvents(
+    [
+      agent("k", "running"),
+      step("s1", "k"),
+      step("s2", "k", null),
+      bash("a"),
+      bash("b"),
+    ],
+    true,
+  );
+  const open = openGroupIds(items, true, new Map());
+  assert.ok(open.has("s1"));
+  assert.ok(open.has("a"));
 });

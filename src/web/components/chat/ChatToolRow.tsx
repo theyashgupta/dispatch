@@ -23,7 +23,7 @@ import { Markdown } from "@/components/markdown/Markdown";
 import { CopyButton } from "@/components/CopyButton";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Spinner } from "@/components/ui/spinner";
-import { toolRowLabel } from "../../../shared/chat-groups.js";
+import { runningToolLabel, toolRowLabel } from "../../../shared/chat-groups.js";
 import { ChatDiff, ChatDiffStat } from "./ChatDiff";
 import { ChatDisclosure } from "./ChatDisclosure";
 
@@ -274,7 +274,7 @@ export function ChatToolRow({
     <ChatDisclosure
       tone={failed ? "error" : "muted"}
       icon={<ToolIcon detail={event.detail} failed={failed} />}
-      label={toolRowLabel(event)}
+      label={running ? runningToolLabel(event) : toolRowLabel(event)}
       trailing={
         running ? (
           <Spinner className="size-3.5" />

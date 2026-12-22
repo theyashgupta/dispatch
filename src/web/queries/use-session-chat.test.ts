@@ -474,6 +474,7 @@ test("a terminal question waits for the first status, then shows read only", () 
   assert.equal(seen[0].chat.stream, null);
   assert.equal(seen[0].chat.composer.enabled, false);
   assert.equal(seen[0].questionOpen, true);
+  assert.equal(seen[0].chat.requestOpen, true);
   assert.equal(seen[0].chat.working, false);
   const { stream, composer, working } = seen[1].chat;
   assert.equal(stream?.answerInTerminal?.readOnly, true);

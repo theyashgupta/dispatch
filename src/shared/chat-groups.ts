@@ -152,9 +152,28 @@ function awaitingResult(event: ChatEvent): boolean {
   return event.type === "tool" && event.result === undefined;
 }
 
-function runningSummary(event: ToolChatEvent): string {
+export function runningToolLabel(
+  event: Extract<ChatEventBody, { type: "tool" }>,
+): string {
+  const { detail, name } = event;
+  if (
+    detail.kind === "bash" ||
+    detail.kind === "read" ||
+    detail.kind === "edit"
+  ) {
+    const input = detail.kind === "bash" ? detail.command : detail.path;
+    const text = input.trim();
+    if (text) {
+      const short = text.split(/\r?\n/, 1)[0].slice(0, 160);
+      return `${name} ${short}${short === text ? "" : "…"}`;
+    }
+  }
   const label = toolRowLabel(event);
-  return `Running ${label.startsWith(event.name) ? label : `${event.name} ${label}`}`;
+  return label.startsWith(name) ? label : `${name} ${label}`;
+}
+
+function runningSummary(event: ToolChatEvent): string {
+  return `Running ${runningToolLabel(event)}`;
 }
 
 function workGroup(events: WorkChatEvent[], trailing: boolean): ChatWorkGroup {
@@ -319,4 +338,47 @@ export function groupChatEvents(
     else list.push(event);
   }
   return flowItems(top, live, children);
+}
+
+export function openGroupIds(
+  items: readonly ChatItem[],
+  active: boolean,
+  choices: ReadonlyMap<string, boolean>,
+): ReadonlySet<string> {
+  const open = new Set<string>();
+  for (const [id, expanded] of choices) if (expanded) open.add(id);
+  if (!active) return open;
+  function openLatest(flow: readonly ChatItem[]) {
+    for (let i = flow.length - 1; i >= 0; i--) {
+      const item = flow[i];
+      if (item.kind === "event") {
+        const { event } = item;
+        if (event.type === "notice") continue;
+        if (event.type === "tool" && STANDALONE_KINDS.has(event.detail.kind))
+          continue;
+      }
+      if (item.kind === "group" && !item.ids.some((id) => choices.has(id)))
+        open.add(item.id);
+      return;
+    }
+  }
+  openLatest(items);
+  for (const item of items) {
+    if (item.kind !== "subagents") continue;
+    for (const call of item.calls) {
+      if (subagentState(call.event, true) === "running") openLatest(call.steps);
+    }
+  }
+  return open;
+}
+
+export function pendingToolLabel(events: readonly ChatEvent[]): string | null {
+  for (let i = events.length - 1; i >= 0; i--) {
+    const event = events[i];
+    if (event.parent !== undefined || event.type === "thinking") continue;
+    if (event.type !== "tool" || isSubagentCall(event)) break;
+    if (event.result === undefined) return runningToolLabel(event);
+    if (!isWorkEvent(event)) break;
+  }
+  return null;
 }

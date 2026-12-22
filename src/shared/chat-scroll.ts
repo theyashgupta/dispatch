@@ -32,3 +32,12 @@ export function newMessageCount(
       (e.type === "user" || e.type === "assistant"),
   ).length;
 }
+
+export function runningRowOffset(
+  height: number,
+  top: number,
+  bottom: number,
+): number {
+  if (top < 0 || bottom - top > height) return top;
+  return Math.max(0, bottom - height);
+}

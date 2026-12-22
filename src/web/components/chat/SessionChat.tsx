@@ -82,6 +82,7 @@ interface SessionChatProps {
   account?: ComposerAccount | null;
   localAnswers?: Readonly<Record<string, StreamAnswer>>;
   working?: boolean;
+  requestOpen?: boolean;
   activity?: SessionActivity | null;
   live: boolean;
   move?: MoveToChatBarProps | null;
@@ -121,6 +122,7 @@ export function SessionChat({
   account = null,
   localAnswers,
   working = false,
+  requestOpen,
   activity = null,
   live,
   move = null,
@@ -318,6 +320,7 @@ export function SessionChat({
           live={live}
           localAnswers={localAnswers}
           working={working}
+          requestOpen={requestOpen ?? request !== null}
           activity={activity}
           status={activityStatus}
           focusable={escapeToLog}

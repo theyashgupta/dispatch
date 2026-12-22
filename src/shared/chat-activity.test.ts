@@ -79,3 +79,29 @@ test("a stopped label shows for attention and error tones only", () => {
   assert.equal(stoppedLabel({ label: "Idle", tone: "muted" }), null);
   assert.equal(stoppedLabel(null), null);
 });
+
+test("the last pending parallel tool supplies the missing activity without a second tool name", () => {
+  const pending: ChatEvent = {
+    id: "b",
+    seq: 2,
+    type: "tool",
+    name: "Bash",
+    summary: "Bash Test",
+    detail: { kind: "bash", command: "npm test" },
+  };
+  const events: ChatEvent[] = [
+    pending,
+    {
+      ...pending,
+      id: "c",
+      seq: 3,
+      result: { text: "", isError: false, truncated: false },
+    },
+  ];
+  assert.equal(activityView(null, events, NOW).tool?.label, "Bash npm test");
+  assert.equal(
+    activityView(LIVE, events, NOW).tool?.label,
+    "Bash · npm run build",
+  );
+  assert.equal(activityView(null, [...events, user(ago(1))], NOW).tool, null);
+});

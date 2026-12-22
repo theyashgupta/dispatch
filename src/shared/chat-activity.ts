@@ -1,3 +1,4 @@
+import { pendingToolLabel } from "./chat-groups.js";
 import type { ActivityItem, SessionActivity } from "./session-activity.js";
 import type { SessionTone } from "./session-states.js";
 import type { ChatEvent } from "./transcript-events.js";
@@ -30,13 +31,15 @@ export function activityView(
     const at = Date.parse(event.at ?? "");
     if (!Number.isNaN(at) && !(at <= last)) last = at;
   }
+  const tool = items.find((item) => item.kind === "tool");
+  const label = tool ? null : pendingToolLabel(events);
   const quiet = Number.isNaN(last) ? 0 : now - last;
   return {
     word: status?.label ?? "Working",
     tokens: status?.detail ?? null,
     thinking: items.some((item) => item.thinking === true),
     models: items.filter((item) => item.kind === "model"),
-    tool: items.find((item) => item.kind === "tool") ?? null,
+    tool: tool ?? (label === null ? null : { kind: "tool", label }),
     quietMinutes: quiet >= QUIET_AFTER_MS ? Math.floor(quiet / 60_000) : null,
   };
 }

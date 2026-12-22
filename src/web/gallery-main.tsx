@@ -1505,6 +1505,30 @@ const thinkingFrames: ActivityItem[][] = [
 ];
 
 function ChatActivityGallery() {
+  const finished = location.hash === "#chat-finished";
+  const single = location.hash === "#chat-tool";
+  const preview = finished || single || location.hash === "#chat-running";
+  const result = { text: "Passed", isError: false, truncated: false };
+  const tools: ChatEvent[] = single
+    ? []
+    : Array.from({ length: 20 }, (_, i) => ({
+        type: "tool",
+        id: `read-${i}`,
+        seq: i + 1,
+        name: "Read",
+        summary: `Read file-${i}.ts`,
+        detail: { kind: "read", path: `file-${i}.ts` },
+        result,
+      }));
+  tools.push({
+    type: "tool",
+    id: "test",
+    seq: 21,
+    name: "Bash",
+    summary: "Run tests",
+    detail: { kind: "bash", command: "npm test" },
+    ...(finished ? { result } : {}),
+  });
   const [step, setStep] = useState(-1);
   const items = thinkingFrames[step];
   useEffect(() => {
@@ -1514,22 +1538,28 @@ function ChatActivityGallery() {
   }, [step, items]);
   return (
     <main className="flex h-dvh flex-col bg-background text-foreground">
-      <Button
-        className="self-center"
-        disabled={!!items}
-        onClick={() => setStep(0)}
-      >
-        Play
-      </Button>
+      {!preview && (
+        <Button
+          className="self-center"
+          disabled={!!items}
+          onClick={() => setStep(0)}
+        >
+          Play
+        </Button>
+      )}
       <SessionChat
         live
-        working={!!items}
+        working={preview ? !finished : !!items}
         activity={
           items?.length ? { items, at: new Date().toISOString() } : null
         }
-        events={thinkingEvents.slice(0, step < 0 ? 0 : Math.max(1, step))}
+        events={
+          preview
+            ? tools
+            : thinkingEvents.slice(0, step < 0 ? 0 : Math.max(1, step))
+        }
         load="success"
-        found={step >= 0}
+        found={preview || step >= 0}
         hasOlder={false}
         loadingOlder={false}
         formatNote={null}
@@ -1580,7 +1610,12 @@ createRoot(rootEl).render(
       <ChatCopy />
     ) : location.hash === "#chat-motion" ? (
       <ChatMotion />
-    ) : location.hash === "#chat-thinking" ? (
+    ) : [
+        "#chat-thinking",
+        "#chat-running",
+        "#chat-finished",
+        "#chat-tool",
+      ].includes(location.hash) ? (
       <ChatActivityGallery />
     ) : location.hash === "#composer-row" ? (
       <ComposerRow />

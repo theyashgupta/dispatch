@@ -629,6 +629,7 @@ export function useSessionChat({
       account,
       localAnswers:
         answered.sessionId === sessionId ? answered.answers : undefined,
+      requestOpen,
       working: (submitting || turnRunning || beforePoll) && !requestOpen,
       activity,
     },
