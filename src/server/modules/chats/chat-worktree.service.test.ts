@@ -283,9 +283,9 @@ test("rollback preserves a branch moved just before deletion", async (t) => {
 fi`,
   );
   await assert.rejects(
-    withChatWorktree(id, repo, async () => {
-      throw new Error("insert failed");
-    }),
+    withChatWorktree(id, repo, () =>
+      Promise.reject(new Error("insert failed")),
+    ),
     /insert failed/,
   );
   assert.equal(await gitOutput(repo, "rev-parse", branch), other);
