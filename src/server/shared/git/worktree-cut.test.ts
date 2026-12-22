@@ -33,6 +33,23 @@ test("a cut falls back to the local base and reuses registration before fetch", 
   ]);
 });
 
+test("a parent branch blocking a chat ref reports the Git error", async (t) => {
+  const { root, repo, ws } = await tempRepoWithWorkspace();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  await gitOutput(repo, "branch", "chat");
+  await assert.rejects(
+    cutWorktree({
+      repoPath: repo,
+      worktreePath: path.join(ws, "repo"),
+      base: "main",
+      branch: "chat/12345678",
+      onExistingBranch: "refuse",
+      warn: () => {},
+    }),
+    { variant: "generic", stderr: /refs\/heads\/chat\/12345678/ },
+  );
+});
+
 test("only the attach policy uses an existing branch", async (t) => {
   const { root, repo, ws } = await tempRepoWithWorkspace();
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));

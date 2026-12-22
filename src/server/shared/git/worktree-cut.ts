@@ -108,7 +108,11 @@ export async function cutWorktree({
     try {
       await createBranchRef(repoPath, branch, baseCommit);
     } catch (err) {
-      throw new WorktreeCutError(stderrOf(err), "branch-exists");
+      const exists = await revParseVerify(repoPath, "refs/heads/" + branch);
+      throw new WorktreeCutError(
+        stderrOf(err),
+        exists ? "branch-exists" : "generic",
+      );
     }
     onBranchCreated?.(baseCommit);
     try {

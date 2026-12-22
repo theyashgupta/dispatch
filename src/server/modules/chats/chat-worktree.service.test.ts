@@ -245,16 +245,27 @@ test("a foreign branch at the base survives a cannot lock ref failure", async (t
   interceptGit(
     t,
     root,
-    `if [ "$1 $2" = "update-ref refs/heads/${branch}" ] || [ "$1 $2 $3" = "worktree add -b" ]; then
+    `if [ "$1 $2" = "update-ref refs/heads/${branch}" ]; then
   git branch ${branch} ${base} || exit 1
-  echo "fatal: cannot lock ref 'refs/heads/${branch}'" >&2
-  exit 1
+  git "$@" 2> ../create-error
+  result=$?
+  cat ../create-error >&2
+  exit "$result"
+fi
+if [ -f ../create-error ] && { [ "$1 $2" = "worktree list" ] || [ "$1 $2" = "update-ref -d" ]; }; then
+  touch ../undo-ran
 fi`,
   );
   await assert.rejects(
     withChatWorktree(id, repo, () => assert.fail()),
     { code: "branch-exists" },
   );
+  assert.ok(
+    fs
+      .readFileSync(path.join(root, "create-error"), "utf8")
+      .includes("refs/heads/" + branch),
+  );
+  assert.equal(fs.existsSync(path.join(root, "undo-ran")), false);
   assert.equal(await gitOutput(repo, "rev-parse", branch), base);
 });
 
@@ -278,7 +289,7 @@ test("rollback preserves a branch moved just before deletion", async (t) => {
   interceptGit(
     t,
     root,
-    `if [ "$1 $2" = "update-ref -d" ] || [ "$1 $2" = "branch -D" ]; then
+    `if [ "$1 $2" = "update-ref -d" ]; then
   git update-ref refs/heads/${branch} ${other} || exit 1
 fi`,
   );
