@@ -86,6 +86,9 @@ test(
       assert.deepEqual(fake.received.at(-2)?.params, {
         threadId,
         excludeTurns: true,
+        sandbox: "read-only",
+        approvalPolicy: "on-request",
+        approvalsReviewer: "user",
       });
       assert.deepEqual(fake.received.at(-1)?.params, { threadId, ...ask });
       assert.deepEqual(fake.policy, ask.sandboxPolicy);
@@ -248,5 +251,76 @@ test(
     client.close();
     await fake.disconnected();
     assert.deepEqual(fake.answers, [{ id, result: { decision: "decline" } }]);
+  },
+);
+
+test(
+  "callback errors leave the socket and request open",
+  { timeout: 5000 },
+  async (t) => {
+    const fake = await fakeCodex();
+    t.after(() => fake.close());
+    const errors: unknown[] = [];
+    const failures: CodexFailure[] = [];
+    const requestError = new Error("request");
+    const notificationError = new Error("notification");
+    const client = new CodexClient(fake.path, {
+      onRequest() {
+        throw requestError;
+      },
+      onNotification() {
+        throw notificationError;
+      },
+      onCallbackError(error) {
+        errors.push(error);
+        throw new Error("report");
+      },
+      onFailure: (error) => failures.push(error),
+    });
+    await client.connect();
+    fake.broadcast({ method: "thread/started", params: {} });
+    fake.broadcast({ method: "item/tool/call", id: 41, params: {} });
+    await client.startThread(cwd);
+    assert.deepEqual(errors, [notificationError, requestError]);
+    assert.deepEqual(failures, []);
+    assert.deepEqual(fake.answers, []);
+    client.answer(41, { ok: true });
+    client.close();
+    await fake.disconnected();
+    assert.deepEqual(fake.answers, [{ id: 41, result: { ok: true } }]);
+  },
+);
+
+test(
+  "a failed settings update leaves a resumed thread read only",
+  { timeout: 5000 },
+  async (t) => {
+    const options = { missing: "" };
+    const fake = await fakeCodex(options);
+    t.after(() => fake.close());
+    const client = new CodexClient(fake.path);
+    await client.connect();
+    const { thread } = await client.startThread(cwd);
+    await client.updatePolicy(thread.id, "ask", cwd);
+    assert.deepEqual(fake.policy, ask.sandboxPolicy);
+    options.missing = "thread/settings/update";
+    await assert.rejects(
+      client.resumeThread(thread.id, "ask", cwd, "untrusted"),
+      { code: "method-missing" },
+    );
+    assert.deepEqual(fake.received.at(-2)?.params, {
+      threadId: thread.id,
+      excludeTurns: true,
+      sandbox: "read-only",
+      approvalPolicy: "untrusted",
+      approvalsReviewer: "user",
+    });
+    assert.deepEqual(fake.received.at(-1)?.params, {
+      threadId: thread.id,
+      ...ask,
+      approvalPolicy: "untrusted",
+    });
+    assert.deepEqual(fake.policy, { type: "readOnly", networkAccess: false });
+    client.close();
   },
 );

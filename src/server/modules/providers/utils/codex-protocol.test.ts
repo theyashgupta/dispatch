@@ -14,36 +14,58 @@ test("read policy has no network or write access", () => {
     sandboxPolicy: { type: "readOnly", networkAccess: false },
   });
 });
-test("mask private fields everywhere and preserve commands and item text", () => {
-  const text = "echo a@example.org sk-proj-1234567890abc Bearer abc123";
-  const fields = Object.fromEntries(
-    "email userId accountId workspaceName workspaceRouting displayName accountName rateLimitUpsell installationId sessionToken authToken accessToken token"
-      .split(" ")
-      .map((k) => [k, { value: "secret" }]),
-  );
+const fields = Object.fromEntries(
+  "email userId accountId chatgptAccountId previousAccountId selectedWorkspaceAccountId workspaceName workspaceRouting accountName rateLimitUpsell installationId sessionToken authToken accessToken apiKey"
+    .split(" ")
+    .map((key) => [key, { value: "secret" }]),
+);
+const data = {
+  itemId: "a".repeat(56),
+  sha: "0123456789".repeat(4),
+  displayName: "Name",
+  arguments: { email: "a@example.org", token: "sk-test-secret" },
+};
+test("turn items and tool arguments pass through unchanged", () => {
   for (const header of [
-    { method: "item/started" },
-    { method: "new", id: 0 },
-    { method: "other" },
-    { id: 2 },
+    { method: "turn/completed" },
+    { method: "item/tool/call", id: 0 },
+    { method: "account/request", id: "request" },
   ]) {
-    const message = readMessage(
+    const message = { ...header, params: { items: [data] } };
+    assert.deepEqual(readMessage(JSON.stringify(message)), message);
+  }
+});
+test("account and remote control notifications mask keys and text", () => {
+  for (const method of ["account/updated", "remoteControl/status/changed"]) {
+    const result = readMessage(
       JSON.stringify({
-        ...header,
-        params: { text, rows: [fields] },
-        result: { text },
-        error: { message: text },
+        method,
+        params: {
+          rows: [fields],
+          text: "a@example.org Bearer abc123",
+          sha: data.sha,
+        },
       }),
     );
-    assert.doesNotMatch(JSON.stringify(message), /secret/);
-    if (header.method === "item/started" || header.method === "new")
-      assert.equal(message.params?.text, text);
-    else assert.doesNotMatch(JSON.stringify(message.params), /example|123/);
-    assert.doesNotMatch(
-      JSON.stringify([message.result, message.error]),
-      /example|123/,
-    );
+    assert.doesNotMatch(JSON.stringify(result), /secret|example|abc123/);
+    assert.equal(result.params?.sha, data.sha);
   }
+});
+test("results mask account fields only", () => {
+  const result = {
+    rows: [fields],
+    displayName: "Name",
+    token: "value",
+    text: "a@example.org",
+    sha: data.sha,
+  };
+  const message = readMessage(JSON.stringify({ id: 2, result }));
+  assert.deepEqual(message.result, {
+    ...result,
+    rows: [
+      Object.fromEntries(Object.keys(fields).map((key) => [key, "[masked]"])),
+    ],
+  });
 });
 test("unknown variants are missing methods and error text is safe", () => {
   assert.equal(
@@ -65,14 +87,16 @@ test("only the tested server version has no warning", () => {
     "method-missing",
   );
 });
-test("mask credentials in errors without changing an execution id", () => {
-  const itemId = "exec-132a86ad-42cb-4118-9f4d-519ae8c158bc";
+test("RPC errors mask text and preserve long identifiers", () => {
   const result = readMessage(
     JSON.stringify({
-      method: "turn/completed",
-      params: { itemId, error: { message: "token: test-secret" } },
+      id: 1,
+      error: {
+        code: -1,
+        message: "token: test-secret a@example.org " + data.sha,
+      },
     }),
   );
-  assert.equal(result.params?.itemId, itemId);
-  assert.doesNotMatch(JSON.stringify(result), /secret/);
+  assert.doesNotMatch(JSON.stringify(result), /secret|example/);
+  assert.ok(result.error?.message.includes(data.sha));
 });

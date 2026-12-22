@@ -80,7 +80,10 @@ export async function fakeCodex(options: Options = {}) {
       return;
     }
     peers.set(peer, threadId);
-    if (method === "thread/start")
+    if (
+      method === "thread/start" ||
+      (method === "thread/resume" && params.sandbox === "read-only")
+    )
       policies.set(threadId, { type: "readOnly", networkAccess: false });
     if (method === "thread/settings/update")
       policies.set(threadId, params.sandboxPolicy as Record<string, unknown>);

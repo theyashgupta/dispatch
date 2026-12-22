@@ -94,19 +94,34 @@ export class CodexClient {
       }
     });
   }
+  async #dispatch(callback: () => unknown) {
+    try {
+      await callback();
+    } catch (error) {
+      try {
+        await Promise.resolve(this.callbacks.onCallbackError?.(error));
+      } catch {
+        return;
+      }
+    }
+  }
   #receive(text: string) {
     const { method, id, params = {}, result, error } = readMessage(text);
     if (method !== undefined) {
       if (id !== undefined) {
         this.#open.add(id);
-        this.callbacks.onRequest?.({ method, id, params });
+        void this.#dispatch(() =>
+          this.callbacks.onRequest?.({ method, id, params }),
+        );
       } else {
         if (method === "serverRequest/resolved") {
           const key = params.requestId;
           if (typeof key === "number" || typeof key === "string")
             this.#open.delete(key);
         }
-        this.callbacks.onNotification?.({ method, params });
+        void this.#dispatch(() =>
+          this.callbacks.onNotification?.({ method, params }),
+        );
       }
     } else if (id !== undefined) {
       const call = this.#pending.get(id);
@@ -154,7 +169,12 @@ export class CodexClient {
     cwd: string,
     approval?: CodexApproval,
   ) {
+    this.#writeRoots.delete(threadId);
+    const { approvalPolicy, approvalsReviewer } = policy(mode, cwd, approval);
     const result = await this.#call<ThreadResult>("thread/resume", {
+      sandbox: "read-only",
+      approvalPolicy,
+      approvalsReviewer,
       threadId,
       excludeTurns: true,
     });

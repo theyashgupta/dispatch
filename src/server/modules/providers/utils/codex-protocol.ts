@@ -49,31 +49,34 @@ const hidden = new Set([
   "email",
   "userId",
   "accountId",
+  "chatgptAccountId",
+  "previousAccountId",
+  "selectedWorkspaceAccountId",
   "workspaceName",
   "workspaceRouting",
-  "displayName",
   "accountName",
   "rateLimitUpsell",
   "installationId",
   "sessionToken",
   "authToken",
   "accessToken",
-  "token",
+  "apiKey",
 ]);
 function clean(text: string) {
   return text.replace(
-    /[\w.+-]{1,128}@[\w.-]+\.[\w-]+|(?:\bBearer\s+|\b(?:sk-|gh[pousr]_|github_pat_|eyJ)|\b(?:[\w-]*token|api[_-]?key)\s*[:=]\s*)[\w./+=-]+|[\w]{40,}/gi,
+    /[\w.+-]{1,128}@[\w.-]+\.[\w-]+|(?:\bBearer\s+|\b(?:sk-|gh[pousr]_|github_pat_|eyJ)|\b(?:[\w-]*token|api[_-]?key)\s*[:=]\s*)[\w./+=-]+/gi,
     "[masked]",
   );
 }
-function mask(value: unknown, exact: boolean): unknown {
-  if (typeof value === "string") return exact ? value : clean(value);
-  if (Array.isArray(value)) return value.map((item) => mask(item, exact));
+function mask(value: unknown, mode: "account" | "result" | "error"): unknown {
+  if (typeof value === "string")
+    return mode === "result" ? value : clean(value);
+  if (Array.isArray(value)) return value.map((item) => mask(item, mode));
   if (!value || typeof value !== "object") return value;
   return Object.fromEntries(
     Object.entries(value).map(([key, item]) => [
       key,
-      hidden.has(key) ? "[masked]" : mask(item, exact && key !== "error"),
+      mode !== "error" && hidden.has(key) ? "[masked]" : mask(item, mode),
     ]),
   );
 }
@@ -91,15 +94,18 @@ interface Message {
 }
 export function readMessage(text: string): Message {
   const raw = JSON.parse(text) as Message;
-  const exact =
-    raw.method !== undefined &&
-    (raw.id !== undefined || raw.method.startsWith("item/"));
-  return Object.fromEntries(
-    Object.entries(raw).map(([key, value]) => [
-      key,
-      hidden.has(key) ? "[masked]" : mask(value, exact && key === "params"),
-    ]),
-  );
+  if (raw.method !== undefined) {
+    if (
+      raw.id === undefined &&
+      (raw.method.startsWith("account/") ||
+        raw.method.startsWith("remoteControl/"))
+    )
+      return mask(raw, "account") as Message;
+    return raw;
+  }
+  if (raw.error) raw.error = mask(raw.error, "error") as RpcError;
+  if ("result" in raw) raw.result = mask(raw.result, "result");
+  return raw;
 }
 export function failure(
   kind: CodexFailure["kind"],

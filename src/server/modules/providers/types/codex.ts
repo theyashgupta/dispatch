@@ -9,5 +9,6 @@ export interface CodexRequest extends CodexNotification {
 export interface CodexCallbacks {
   onNotification?: (message: CodexNotification) => void;
   onRequest?: (message: CodexRequest) => void;
+  onCallbackError?: (error: unknown) => void;
   onFailure?: (failure: CodexFailure) => void;
 }
