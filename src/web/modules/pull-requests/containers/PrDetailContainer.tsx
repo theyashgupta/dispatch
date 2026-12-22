@@ -32,6 +32,7 @@ import {
   REVIEW_MODELS,
   reviewScreen,
   reviewStartAccount,
+  showReReviewStart,
   startHelperText,
   startRefusal,
 } from "@/modules/pull-requests/domain/pr-review";
@@ -381,6 +382,7 @@ export function PrDetailContainer({
         onCapTextChange={setCapText}
         onCancel={run ? () => onPickRun(null) : undefined}
         onStart={() => handleStart()}
+        showReReview={showReReviewStart(detail, session)}
         onReReview={() => handleStart(true)}
       />
       {dialog}

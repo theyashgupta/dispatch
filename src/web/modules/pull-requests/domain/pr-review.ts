@@ -19,7 +19,7 @@ import {
 } from "../../../../shared/pr-review.js";
 import { isWebUrl } from "../../../../shared/web-url.js";
 import { ORCHESTRATOR_MODELS } from "../../../../shared/orchestrator-models.js";
-import type { Card } from "../../../../shared/types.js";
+import type { Card, PrDetail } from "../../../../shared/types.js";
 import type { PrTone } from "./pr-detail-state.js";
 
 export type ReviewScreen = "main" | "running" | "findings" | "re-review";
@@ -378,6 +378,13 @@ export function sessionStatusTone(session: PrReviewSession): PrTone {
   if (isRunActive(run)) return "accent";
   if (run?.status === "failed") return "neutral";
   return "warning";
+}
+
+export function showReReviewStart(
+  detail: Pick<PrDetail, "reviewCommentCount"> | null,
+  session: Pick<PrReviewSession, "posts"> | null | undefined,
+): boolean {
+  return detail?.reviewCommentCount !== 0 || (session?.posts.length ?? 0) > 0;
 }
 
 export function startHelperText(input: {

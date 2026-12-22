@@ -66,6 +66,7 @@ interface PrReviewStartProps {
   onEffortChange: (effort: string) => void;
   onCapTextChange: (text: string) => void;
   onStart: () => void;
+  showReReview: boolean;
   onReReview: () => void;
   onCancel?: () => void;
 }
@@ -149,6 +150,7 @@ export function PrReviewStart({
   onEffortChange,
   onCapTextChange,
   onStart,
+  showReReview,
   onReReview,
   onCancel,
 }: PrReviewStartProps) {
@@ -421,15 +423,17 @@ export function PrReviewStart({
                       r
                     </Kbd>
                   </LoadingButton>
-                  <LoadingButton
-                    className="h-10 flex-1"
-                    variant="secondary"
-                    loading={starting}
-                    disabled={!capValid}
-                    onClick={onReReview}
-                  >
-                    Re-review comments
-                  </LoadingButton>
+                  {showReReview && (
+                    <LoadingButton
+                      className="h-10 flex-1"
+                      variant="secondary"
+                      loading={starting}
+                      disabled={!capValid}
+                      onClick={onReReview}
+                    >
+                      Re-review comments
+                    </LoadingButton>
+                  )}
                 </div>
               )}
               {onCancel && (

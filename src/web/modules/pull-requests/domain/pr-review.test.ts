@@ -31,6 +31,7 @@ import {
   sessionStatusText,
   sessionStatusTone,
   sortBySeverity,
+  showReReviewStart,
   startHelperText,
   startRefusal,
   reviewChatCard,
@@ -125,6 +126,20 @@ function post(runId: string, inline: string[], body: string[]): ReviewPost {
     body: "",
   };
 }
+
+test("re-review stays available while details load or there are comments or prior posts", () => {
+  const empty = { reviewCommentCount: 0 };
+  const comments = { reviewCommentCount: 2 };
+  const noPosts = session([]);
+  const posted = session([run()], { posts: [post("r1", [], ["f1"])] });
+  assert.equal(showReReviewStart(null, undefined), true);
+  assert.equal(showReReviewStart(empty, noPosts), false);
+  assert.equal(showReReviewStart(empty, posted), true);
+  assert.equal(showReReviewStart(comments, noPosts), true);
+  assert.equal(showReReviewStart(empty, undefined), false);
+  assert.equal(showReReviewStart(empty, null), false);
+  assert.equal(showReReviewStart(comments, undefined), true);
+});
 
 test("the row status follows the plan rule in order", () => {
   assert.deepEqual(prReviewStatus(undefined), { kind: "not-reviewed" });
