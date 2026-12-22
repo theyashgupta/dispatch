@@ -230,9 +230,8 @@ export const apiJsonParseErrorHandler: express.ErrorRequestHandler = (
 /**
  * Check terminal WebSocket access at the Node upgrade event because Express skips it.
  *
- * @remarks Run the same access check as `remoteAuthRouter` before the path check.
- * Allow loopback requests and valid sessions so other requests cannot reach ttyd (T-72-05, T-73-02).
- * Close sockets outside `/sessions/*`, the only path prefix that accepts upgrades.
+ * @remarks `isRequestAllowed` uses the local `Origin` check or a valid session (T-72-05, T-73-02).
+ * Only the HTTP middleware checks `Sec-Fetch-Site`, and only paths under `/sessions/` can upgrade.
  * @see docs/ARCHITECTURE.md#security-threat-model
  */
 function handleUpgrade(
