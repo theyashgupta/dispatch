@@ -1364,3 +1364,19 @@ void test("an empty turn end clear does not broadcast a board change", async () 
     store.off("change", onChange);
   }
 });
+
+void test("a pane state write clears a missed Stop even when already idle", async () => {
+  const { store, cardId, sessionId } = await parkedCardWithSession("pane-stop");
+  const start = "2026-01-01T00:00:00.000Z";
+  const read = () =>
+    redactCard(store.getCard(cardId)!).sessionSummaries?.find(
+      (s) => s.id === sessionId,
+    )?.turnStartedAt;
+  for (const state of ["idle", "lost", "released", "stopped"] as const) {
+    await store.setSessionStateIfSession(cardId, sessionId, "idle");
+    await store.setTurnStarted(cardId, sessionId, start);
+    assert.equal(read(), start);
+    await store.setSessionStateIfSession(cardId, sessionId, state);
+    assert.equal(read(), undefined);
+  }
+});

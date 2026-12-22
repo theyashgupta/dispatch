@@ -451,6 +451,7 @@ void test("a non-active session records and clears its shell while the active se
     setClaudeSessionId: store.setClaudeSessionId.bind(store),
     setOutputChanged: store.setOutputChanged.bind(store),
     setPendingWork: store.setPendingWork.bind(store),
+    setTurnStarted: store.setTurnStarted.bind(store),
     setTurnEnded: store.setTurnEnded.bind(store),
     applyMarker: store.applyMarker.bind(store),
     flipBack: store.flipBack.bind(store),
@@ -489,6 +490,7 @@ void test("the card stays in progress after the active session reports DONE unti
     setClaudeSessionId: store.setClaudeSessionId.bind(store),
     setOutputChanged: store.setOutputChanged.bind(store),
     setPendingWork: store.setPendingWork.bind(store),
+    setTurnStarted: store.setTurnStarted.bind(store),
     setTurnEnded: store.setTurnEnded.bind(store),
     applyMarker: store.applyMarker.bind(store),
     flipBack: store.flipBack.bind(store),
@@ -1254,4 +1256,22 @@ void test("a prompt clears a Stop write still in the store queue", async () => {
     card().sessions?.find((s) => s.id === ref.sessionId)?.turnEndedAt,
     undefined,
   );
+});
+
+void test("each wake starts its own turn even when the last Stop left pending work", async () => {
+  const { ref, card } = await startedCard("wake-chain");
+  const current = () => card().sessions?.find((s) => s.id === ref.sessionId);
+  for (const tasks of [[{ type: "shell" }], []]) {
+    await turnStarted(ref, "<task-notification>finished");
+    const start = current()?.turnStartedAt;
+    assert.ok(start);
+    assert.equal(new Date(start).toISOString(), start);
+    assert.equal(current()?.turnEndedAt, undefined);
+    await turnEnded(ref, end("Ready", { tasks }));
+    assert.equal(current()?.turnStartedAt, undefined);
+    assert.equal(Boolean(current()?.turnEndedAt), tasks.length === 0);
+  }
+  await dialogOpened(ref, "AskUserQuestion", "question");
+  await turnStarted(ref, "queued");
+  assert.equal(current()?.turnStartedAt, undefined);
 });

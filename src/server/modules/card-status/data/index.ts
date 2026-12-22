@@ -10,6 +10,7 @@ export {
   moveToWork,
   recordPendingWork,
   recordTurnEnded,
+  recordTurnStarted,
   showStatusReason,
   supervisorOn,
   writeManualMove,
