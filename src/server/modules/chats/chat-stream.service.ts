@@ -1,3 +1,4 @@
+import { agentSessionId } from "../../../shared/active-session.js";
 import { withTurnAdmission } from "../updates/index.js";
 import type { CommandItem } from "../../../shared/chat-commands.js";
 import {
@@ -238,11 +239,12 @@ const shownFiles = new Map<string, KeptFile>();
 export function chatTranscriptFile(
   chat: Pick<ChatRow, "claudeAccountId" | "claudeSessionId" | "folder">,
 ): Promise<string | null> {
-  if (chat.claudeSessionId === undefined) return Promise.resolve(null);
+  const claudeSessionId = agentSessionId(chat);
+  if (claudeSessionId === undefined) return Promise.resolve(null);
   return getProvider(DEFAULT_PROVIDER_ID).history.resolvePath({
     configDir: configDirOf(chat),
     cwd: chat.folder,
-    claudeSessionId: chat.claudeSessionId,
+    claudeSessionId,
     exact: true,
   });
 }
@@ -578,7 +580,7 @@ const chatStreamPort: StreamOwnerPort = {
         cost: chat.cost,
         contextMax: chat.contextMax,
         modelChoice: chat.modelChoice,
-        claudeSessionId: chat.claudeSessionId,
+        claudeSessionId: agentSessionId(chat),
         terminal: false,
         turnLost: chat.turnLost,
       }
@@ -643,7 +645,7 @@ const chatStreamPort: StreamOwnerPort = {
  * @remarks The id must go before the launch: a launch with a resume id counts the cost from the old total.
  */
 async function checkResume(chat: ChatRow): Promise<void> {
-  if (chat.claudeSessionId === undefined) return;
+  if (agentSessionId(chat) === undefined) return;
   if ((await chatTranscriptFile(chat)) !== null) return;
   void writeChat(chat.id, (c) => {
     delete c.claudeSessionId;
@@ -865,7 +867,7 @@ export async function startChats(): Promise<() => void> {
           shownFiles,
           chat.id,
           await chatTranscriptFile(chat),
-          chat.claudeSessionId ?? null,
+          agentSessionId(chat) ?? null,
         ),
         cwd: chat.folder,
       }),
