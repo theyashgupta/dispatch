@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { ReactNode, UIEventHandler } from "react";
 import { ChevronRight } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -18,6 +18,7 @@ interface ChatDisclosureProps {
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
   contentClassName?: string;
+  onContentScroll?: UIEventHandler<HTMLDivElement>;
   children?: ReactNode;
 }
 
@@ -58,6 +59,7 @@ export function ChatDisclosure({
   open,
   onOpenChange,
   contentClassName,
+  onContentScroll,
   children,
 }: ChatDisclosureProps) {
   const toneClass =
@@ -107,6 +109,7 @@ export function ChatDisclosure({
         </Button>
       </CollapsibleTrigger>
       <CollapsibleContent
+        onScroll={onContentScroll}
         className={cn(
           "ms-7 mt-(--space-sm) mb-(--space-sm) flex min-w-0 flex-col gap-(--space-sm) motion-safe:data-[state=closed]:animate-fade-out motion-safe:data-[state=open]:animate-fade-in [&[hidden]]:hidden",
           contentClassName,

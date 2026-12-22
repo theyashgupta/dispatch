@@ -4,6 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { isolateEnv } from "../../test-support/fixtures.js";
 import { installFakeTmux } from "../../test-support/fake-tmux.js";
+import { transcriptRunning } from "../../../shared/chat-activity.js";
 import { DEFAULT_BOARD_KEY } from "../../../shared/board-key.js";
 
 const env = isolateEnv();
@@ -35,6 +36,7 @@ const tmuxCalls = () => {
 
 void test("resume of a lost stream session clears lost and stopped without starting anything", async () => {
   const { id, sessionId } = await streamCard("lostchat");
+  const createdAt = new Date().toISOString();
   await store.setSessionStateIfSession(id, sessionId, "stopped");
   await store.markSessionLost(id, sessionId);
   assert.equal(store.getCard(id)!.sessionLost, true);
@@ -48,6 +50,24 @@ void test("resume of a lost stream session clears lost and stopped without start
   assert.equal(card.tmuxSession, undefined);
   assert.equal(session.state, "idle");
   assert.equal(session.runtime, "stream");
+  assert.ok(session.turnEndedAt);
+  assert.equal(
+    transcriptRunning(
+      [
+        {
+          id: "old",
+          seq: 1,
+          at: createdAt,
+          type: "tool",
+          name: "Read",
+          summary: "Read a",
+          detail: { kind: "read", path: "a" },
+        },
+      ],
+      session.turnEndedAt,
+    ),
+    false,
+  );
   assert.ok(!tmuxCalls().includes("new-session"));
 });
 

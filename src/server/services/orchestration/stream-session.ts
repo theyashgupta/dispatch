@@ -524,8 +524,7 @@ function onLine(entry: LiveStream, line: string): void {
     const id = frame.messageId;
     if (id !== "" && !entry.messageIds.has(id)) {
       entry.messageIds.add(id);
-      if (entry.turn === "idle" && !entry.interrupted)
-        beginTurn(entry, null, null, null);
+      if (entry.turn === "idle") beginTurn(entry, null, null, null);
     }
   }
   switch (frame.kind) {
@@ -744,7 +743,6 @@ async function spawnLive(
   };
   void entry.proc.exited.then((exit) => onExit(entry, exit));
   streams.set(sessionId, entry);
-  notices.delete(sessionId);
   exitNotices.delete(sessionId);
   entry.proc.write(
     controlRequestLine(`dispatch-${++controlSeq}`, "initialize"),
@@ -795,7 +793,6 @@ function beginTurn(
   publishLive(entry);
   entry.current = current;
   entry.files = files;
-  notices.delete(entry.sessionId);
   if (entry.requests.size === 0) setState(entry, "working");
 }
 
@@ -825,6 +822,7 @@ function writeMessage(
     entry.held.push({ content, typed, files });
     return "queued";
   }
+  notices.delete(entry.sessionId);
   beginTurn(entry, typed, files, textParts(content).join(" "));
   entry.proc.write(getProvider(DEFAULT_PROVIDER_ID).send(content));
   return "sent";

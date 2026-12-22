@@ -181,8 +181,6 @@ export function useSessionChat({
   const pages = transcript.data?.pages;
   const events = useMemo(() => chatEvents(pages ?? []), [pages]);
   const newest = pages?.[0];
-  const terminal = terminalTurn(card, events);
-  const turnRunning = active && (isStream ? streamRunning : terminal.running);
 
   const commands = useChatCommands(owner, shown);
   const send = useSendInputMutation();
@@ -227,8 +225,14 @@ export function useSessionChat({
   const prompt = cardPrompt
     ? status?.requests.find((r) => r.kind === "permission")
     : undefined;
-  const marker = terminal.permissionMarker;
   const eventId = events.at(-1)?.id;
+  const denied =
+    answered.sessionId === sessionId &&
+    eventId !== undefined &&
+    answered.deniedId === eventId;
+  const terminal = terminalTurn(card, events, denied);
+  const marker = terminal.permissionMarker;
+  const turnRunning = active && (isStream ? streamRunning : terminal.running);
   const observation = {
     sessionId,
     streamRunning,
@@ -609,22 +613,16 @@ export function useSessionChat({
     prompt !== undefined ||
     (isStream && !!status?.requests.length);
   const accepted =
-    observed.promptId &&
+    observed.promptId !== undefined &&
     answer.variables?.requestId === observed.promptId &&
-    answer.data?.ok === true
-      ? answer.variables.answer
-      : null;
+    answer.data?.ok === true;
   const paneClosed =
     observed.inPane === true && status !== undefined && poll.isSuccess;
   const resolved =
     cardPrompt &&
     !requestOpen &&
-    (accepted !== null ||
-      (marker === undefined && (observed.marker !== undefined || paneClosed)));
-  const denied =
-    answered.sessionId === sessionId &&
-    eventId !== undefined &&
-    answered.deniedId === eventId;
+    marker === undefined &&
+    (accepted || observed.marker !== undefined || paneClosed);
   const transcriptWork =
     active && terminal.transcript && eventId !== observed.closedId;
   const sessionStatus = chatStatus(card);
@@ -689,9 +687,8 @@ export function useSessionChat({
       requestOpen,
       working:
         (submitting || turnRunning || beforePoll || transcriptWork) &&
-        !denied &&
         !requestOpen &&
-        (!cardPrompt || (resolved && accepted?.choice !== "deny")),
+        (!cardPrompt || resolved),
       activity,
     },
   };

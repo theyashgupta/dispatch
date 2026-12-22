@@ -9,6 +9,7 @@ export function terminalTurn(
     "activeSessionId" | "state" | "sessions" | "sessionSummaries"
   >,
   events: readonly ChatEvent[] = [],
+  denied = false,
 ) {
   const session = (card.sessions ?? card.sessionSummaries)?.find(
     (s) => s.id === card.activeSessionId,
@@ -16,19 +17,19 @@ export function terminalTurn(
   const endedAt = session?.turnEndedAt;
   const marker = session?.lastMarker;
   const transcript =
+    !denied &&
     (card.state === "working" ||
       card.state === "idle" ||
       card.state === "permission_prompt" ||
       card.state === undefined) &&
     transcriptRunning(events, endedAt);
+  const stateRunning = card.state === "working" && endedAt === undefined;
   return {
     endedAt,
     transcript,
     permissionMarker: marker?.startsWith(PERMISSION_MARKER_PREFIX)
       ? marker
       : undefined,
-    running:
-      (card.state === "working" && endedAt === undefined) ||
-      (card.state !== "permission_prompt" && transcript),
+    running: stateRunning || (card.state !== "permission_prompt" && transcript),
   };
 }

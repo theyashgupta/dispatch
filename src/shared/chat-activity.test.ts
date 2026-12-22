@@ -191,3 +191,17 @@ test("a stream result closes only the last observed event in that session", () =
     undefined,
   );
 });
+
+test("a user stop ends work newer than the last recorded turn end", () => {
+  const notice: ChatEvent = {
+    id: "stop",
+    seq: 2,
+    type: "notice",
+    text: "Stopped by you",
+  };
+  assert.equal(transcriptRunning([pending, notice], ago(2000)), false);
+  assert.equal(
+    transcriptRunning([pending, { ...notice, text: "A notice" }], ago(2000)),
+    true,
+  );
+});

@@ -69,3 +69,24 @@ test("idle terminal work can start after the previous stop", () => {
   assert.equal(terminalTurn(idle, [event]).running, true);
   assert.equal(terminalTurn(idle, [{ ...event, at: end }]).running, false);
 });
+
+test("an idle terminal recognizes a new tool before and after its first recorded stop", () => {
+  const idle = { ...card, state: "idle" as const };
+  const pending = {
+    id: "read",
+    type: "tool" as const,
+    seq: 1,
+    at: "2026-01-01T00:00:01Z",
+    name: "Read",
+    summary: "Read a",
+    detail: { kind: "read" as const, path: "a" },
+  };
+  assert.equal(terminalTurn(idle, [pending]).running, true);
+  assert.equal(
+    terminalTurn(
+      { ...idle, sessionSummaries: [{ ...summary, turnEndedAt: end }] },
+      [pending],
+    ).running,
+    true,
+  );
+});

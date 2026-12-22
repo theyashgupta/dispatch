@@ -1549,7 +1549,7 @@ function ChatActivityGallery() {
       )}
       <SessionChat
         live
-        working={preview ? !finished : !!items}
+        working={preview || !!items}
         activity={
           items?.length ? { items, at: new Date().toISOString() } : null
         }

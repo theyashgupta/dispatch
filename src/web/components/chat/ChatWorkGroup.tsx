@@ -1,4 +1,4 @@
-import { memo } from "react";
+import { memo, useRef, useCallback, useLayoutEffect } from "react";
 import { Layers } from "lucide-react";
 import type { StreamAnswer } from "../../../shared/stream-session.js";
 import { runningRowOffset } from "../../../shared/chat-scroll.js";
@@ -20,37 +20,47 @@ interface ChatWorkGroupProps {
   localAnswers?: LocalAnswers;
 }
 
-function revealRunningRow(row: HTMLDivElement | null) {
-  const body = row?.parentElement;
-  if (!row || !body) return;
-  const reveal = () => {
-    const bounds = row.getBoundingClientRect();
-    const top = body.getBoundingClientRect().top;
-    body.scrollTop += runningRowOffset(
-      body.clientHeight,
-      bounds.top - top,
-      bounds.bottom - top,
-    );
-  };
-  reveal();
-  const observer = new ResizeObserver(reveal);
-  observer.observe(body);
-  observer.observe(row);
-  return () => observer.disconnect();
-}
-
 function WorkGroupRow({
   group,
   open,
   onOpenChange,
   localAnswers,
 }: ChatWorkGroupProps) {
+  const pinned = useRef(true);
+  useLayoutEffect(() => {
+    if (!open) pinned.current = true;
+  }, [open]);
+  const revealRunningRow = useCallback((row: HTMLDivElement | null) => {
+    const body = row?.parentElement;
+    if (!row || !body) return;
+    const reveal = () => {
+      const bounds = row.getBoundingClientRect();
+      const top = body.getBoundingClientRect().top;
+      const offset = runningRowOffset(
+        body.clientHeight,
+        bounds.top - top,
+        bounds.bottom - top,
+        pinned.current,
+      );
+      if (offset !== 0) body.scrollTop += offset;
+    };
+    reveal();
+    const observer = new ResizeObserver(reveal);
+    observer.observe(body);
+    observer.observe(row);
+    return () => observer.disconnect();
+  }, []);
+
   return (
     <ChatDisclosure
       icon={<Layers className="size-4" />}
       label={group.summary}
       open={open}
       onOpenChange={(next) => onOpenChange(group.ids, next)}
+      onContentScroll={({ currentTarget: body }) => {
+        pinned.current =
+          body.scrollHeight - body.clientHeight - body.scrollTop <= 1;
+      }}
       contentClassName="ms-5 -me-(--space-sm) max-h-96 overflow-y-auto px-(--space-sm)"
       trailing={
         <>

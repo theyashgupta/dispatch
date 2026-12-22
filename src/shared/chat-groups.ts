@@ -210,8 +210,9 @@ function workGroup(events: WorkChatEvent[], trailing: boolean): ChatWorkGroup {
  */
 function flowItems(
   events: ChatEvent[],
-  live: boolean,
+  active: boolean,
   children: ReadonlyMap<string, ChatEvent[]>,
+  live = active,
 ): ChatItem[] {
   const items: ChatItem[] = [];
   let run: WorkChatEvent[] = [];
@@ -221,10 +222,10 @@ function flowItems(
     id: event.id,
     ids: [event.id],
     event,
-    running: live && trailing && awaitingResult(event),
+    running: active && trailing && awaitingResult(event),
   });
   const flush = (trailing: boolean) => {
-    if (run.length > 1) items.push(workGroup(run, live && trailing));
+    if (run.length > 1) items.push(workGroup(run, active && trailing));
     else for (const event of run) items.push(single(event, trailing));
     run = [];
     if (calls.length === 0) return;
@@ -324,7 +325,8 @@ export function withPendingSend(
  */
 export function groupChatEvents(
   events: ChatEvent[],
-  live: boolean,
+  active: boolean,
+  live = active,
 ): ChatItem[] {
   const top: ChatEvent[] = [];
   const children = new Map<string, ChatEvent[]>();
@@ -337,17 +339,17 @@ export function groupChatEvents(
     if (list === undefined) children.set(event.parent, [event]);
     else list.push(event);
   }
-  return flowItems(top, live, children);
+  return flowItems(top, active, children, live);
 }
 
 export function openGroupIds(
   items: readonly ChatItem[],
   active: boolean,
   choices: ReadonlyMap<string, boolean>,
+  live = active,
 ): ReadonlySet<string> {
   const open = new Set<string>();
   for (const [id, expanded] of choices) if (expanded) open.add(id);
-  if (!active) return open;
   function openLatest(flow: readonly ChatItem[]) {
     for (let i = flow.length - 1; i >= 0; i--) {
       const item = flow[i];
@@ -362,11 +364,12 @@ export function openGroupIds(
       return;
     }
   }
-  openLatest(items);
+  if (active) openLatest(items);
+  if (!live) return open;
   for (const item of items) {
     if (item.kind !== "subagents") continue;
     for (const call of item.calls) {
-      if (subagentState(call.event, true) === "running") openLatest(call.steps);
+      if (subagentState(call.event, live) === "running") openLatest(call.steps);
     }
   }
   return open;

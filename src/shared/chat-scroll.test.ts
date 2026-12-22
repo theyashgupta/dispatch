@@ -57,3 +57,9 @@ test("only the group scrolls to reveal the running row above or below its viewpo
     assert.equal(scrollTopAfterResize(true, 120, bottom), bottom);
   }
 });
+
+test("a reader above the group bottom keeps their place as running rows change or resize", () => {
+  assert.equal(runningRowOffset(384, 400, 424, false), 0);
+  assert.equal(runningRowOffset(384, -90, -66, false), 0);
+  assert.equal(runningRowOffset(384, 400, 424, true), 40);
+});

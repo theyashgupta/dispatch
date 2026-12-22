@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createElement } from "react";
@@ -415,4 +416,25 @@ test("a single tool shows its command, spinner and one working line until the re
   assert.match(html, /role="status"/);
   assert.equal(html.match(/Running Bash npm test/g)?.length, 1);
   assert.doesNotMatch(render([completed], { working: true }), /Running Read/);
+});
+
+test("the finished tool gallery keeps the turn live with the result in an open group", () => {
+  const gallery = readFileSync(
+    new URL("../../gallery-main.tsx", import.meta.url),
+    "utf8",
+  );
+  const scene = gallery.slice(
+    gallery.indexOf("function ChatActivityGallery"),
+    gallery.indexOf("function ChatCopy"),
+  );
+  assert.match(scene, /#chat-finished/);
+  assert.match(scene, /working=\{preview \|\| !!items\}/);
+  assert.equal(command.type, "tool");
+  const html = render([completed, { ...command, result: ok }], {
+    working: true,
+  });
+  assert.match(html, /aria-expanded="true"/);
+  assert.match(html, />Test</);
+  assert.match(html, /Working…/);
+  assert.doesNotMatch(html, /Running Bash/);
 });

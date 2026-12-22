@@ -1,3 +1,4 @@
+import { groupChatEvents, openGroupIds } from "../../shared/chat-groups.js";
 import { PERMISSION_MARKER_PREFIX } from "../../shared/marker-key.js";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -1593,4 +1594,89 @@ test("a refused answer cannot dismiss a card permission", async (t) => {
   view.render();
   assert.equal(activityLabel(view.chat()), "Permission prompt");
   assert.equal(view.chat().working, false);
+});
+
+for (const runtime of ["stream", "terminal"] as const) {
+  test(`a denied tool leaves the ${runtime} working line and group open while work continues`, async (t) => {
+    let waiting = true;
+    const view = mountChat(
+      t,
+      () => ({
+        ...(runtime === "stream" ? streamCard : idleCard),
+        state: waiting ? "permission_prompt" : "working",
+        column: "needs_input",
+      }),
+      true,
+    );
+    const events: TranscriptPage["events"] = [
+      { type: "thinking", id: "thought", seq: 0, text: "Checking" },
+      ...toolPage.events,
+    ];
+    view.client.setQueryData(transcriptKeys.pages("card-1", SESSION), {
+      pages: [{ ...toolPage, events }],
+      pageParams: [undefined],
+    });
+    view.render();
+    act(() =>
+      view
+        .chat()
+        .stream?.onAnswer(PERMISSION.requests[0].id, { choice: "deny" }),
+    );
+    await view.refresh();
+    view.client.setQueryData(
+      streamKeys.status("card-1", SESSION),
+      runtime === "stream" ? NO_REQUEST : NOT_HELD,
+    );
+    if (runtime === "stream") {
+      view.render();
+      assert.equal(view.chat().working, true);
+      assert.equal(activityLabel(view.chat()), null);
+    }
+    waiting = false;
+    view.render();
+    const { working, requestOpen } = view.chat();
+    assert.equal(working, true);
+    assert.equal(requestOpen, false);
+    const items = groupChatEvents(events, working);
+    assert.ok(openGroupIds(items, working, new Map()).has("thought"));
+  });
+}
+
+test("a second permission marker keeps the prompt after an accepted answer", async (t) => {
+  let marker = PERMISSION_MARKER_PREFIX + "1";
+  const view = mountChat(
+    t,
+    () => ({
+      ...idleCard,
+      state: "permission_prompt",
+      column: "needs_input",
+      sessionSummaries: [
+        {
+          id: SESSION,
+          active: true,
+          lost: false,
+          ordinal: 1,
+          createdAt: "",
+          updatedAt: "",
+          lastMarker: marker,
+        },
+      ],
+    }),
+    true,
+  );
+  act(() =>
+    view
+      .chat()
+      .stream?.onAnswer(PERMISSION.requests[0].id, { choice: "allow_once" }),
+  );
+  await view.refresh();
+  marker = PERMISSION_MARKER_PREFIX + "2";
+  view.render();
+  view.client.setQueryData(streamKeys.status("card-1", SESSION), NOT_HELD);
+  view.render();
+  assert.equal(activityLabel(view.chat()), "Permission prompt");
+  assert.equal(view.chat().working, false);
+  marker = "";
+  view.render();
+  assert.equal(view.chat().working, true);
 });

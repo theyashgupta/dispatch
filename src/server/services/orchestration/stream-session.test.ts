@@ -1665,3 +1665,41 @@ void test("an interrupted response cannot restart from its trailing usage", asyn
     await stream.stopStream(s.sessionId);
   }
 });
+
+void test("an automatic turn preserves an unread error until the next send", async () => {
+  const s = await streamCard("unread-notice", [
+    [
+      {
+        type: "raw",
+        frame: {
+          type: "result",
+          subtype: "error_during_execution",
+          is_error: true,
+          result: "First failure",
+        },
+      },
+      {
+        type: "raw",
+        frame: {
+          type: "stream_event",
+          event: { type: "message_start", message: { id: "auto" } },
+        },
+      },
+      { type: "result", cost: 0.1 },
+    ],
+    [{ type: "wait" }],
+  ]);
+  try {
+    await stream.startStream(s.cardId, s.sessionId, s.launch(), "go");
+    await waitFor(
+      () => Promise.resolve(s.session().cost === 0.1),
+      5000,
+      "automatic result",
+    );
+    assert.match(s.status().notice ?? "", /First failure/);
+    await stream.sendStream(s.cardId, s.sessionId, "continue");
+    assert.equal(s.status().notice, null);
+  } finally {
+    await stream.stopStream(s.sessionId);
+  }
+});

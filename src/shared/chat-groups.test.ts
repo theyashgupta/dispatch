@@ -432,3 +432,31 @@ test("a running subagent follows its own steps while the parent continues", () =
   assert.ok(open.has("s1"));
   assert.ok(open.has("a"));
 });
+
+test("a background agent keeps its running tool and open group while the main turn is idle", () => {
+  const events = [
+    agent("k", "running"),
+    step("s1", "k"),
+    step("s2", "k", null),
+    bash("a"),
+    tool("b", { kind: "bash", command: "ls" }, null),
+  ];
+  for (const live of [true, false]) {
+    const items = groupChatEvents(events, false, live);
+    const [agents, main] = items;
+    assert.equal(agents.kind, "subagents");
+    assert.equal(main.kind, "group");
+    const group = agents.calls[0].steps[0];
+    assert.equal(group.kind, "group");
+    assert.deepEqual(group.runningIds, live ? ["s2"] : []);
+    assert.deepEqual(main.runningIds, []);
+    assert.deepEqual(
+      [...openGroupIds(items, false, new Map(), live)],
+      live ? ["s1"] : [],
+    );
+    assert.equal(
+      openGroupIds(items, false, new Map([["s2", false]]), live).size,
+      0,
+    );
+  }
+});

@@ -37,7 +37,9 @@ export function runningRowOffset(
   height: number,
   top: number,
   bottom: number,
+  pinned = true,
 ): number {
+  if (!pinned) return 0;
   if (top < 0 || bottom - top > height) return top;
   return Math.max(0, bottom - height);
 }

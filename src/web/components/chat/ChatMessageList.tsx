@@ -102,8 +102,8 @@ export function ChatMessageList({
   const events = useMemo(() => hideNoReplyTurns(allEvents), [allEvents]);
   const active = working || requestOpen;
   const items = useMemo(
-    () => groupChatEvents(events, active),
-    [events, active],
+    () => groupChatEvents(events, active, live),
+    [events, active, live],
   );
   const reduced = useMediaQuery("(prefers-reduced-motion: reduce)");
   const [batch, setBatch] = useState(() =>
@@ -123,8 +123,8 @@ export function ChatMessageList({
     new Map(),
   );
   const openIds = useMemo(
-    () => openGroupIds(items, active, choices),
-    [items, active, choices],
+    () => openGroupIds(items, active, choices, live),
+    [items, active, choices, live],
   );
   const toggleGroup = useCallback((ids: string[], open: boolean) => {
     if (open) atBottom.current = false;
