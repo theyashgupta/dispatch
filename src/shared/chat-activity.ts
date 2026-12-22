@@ -58,6 +58,14 @@ export function stoppedLabel(
     : null;
 }
 
+export function endsTurn(event: ChatEvent): boolean {
+  return (
+    event.type === "turn" ||
+    event.type === "context_cleared" ||
+    (event.type === "notice" && event.text === "Stopped by you")
+  );
+}
+
 export function transcriptRunning(
   events: readonly ChatEvent[],
   endedAt?: string,
@@ -68,12 +76,7 @@ export function transcriptRunning(
     if (event.parent !== undefined) continue;
     if (end === undefined)
       return event.type === "tool" && event.result === undefined;
-    if (
-      event.type === "turn" ||
-      event.type === "context_cleared" ||
-      (event.type === "notice" && event.text === "Stopped by you")
-    )
-      return false;
+    if (endsTurn(event)) return false;
     if (
       event.type === "assistant" ||
       event.type === "thinking" ||

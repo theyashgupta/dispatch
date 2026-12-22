@@ -458,6 +458,7 @@ async function launchOnAccount(
   options.beforeInput?.();
   await typeLaunchLine(tmuxSession, argv, options.beforeInput);
   forgetTurnState(card.id, session.id);
+  await store.clearTurnStarted(card.id, session.id);
   if (options.inTerminal) return { argv, copied: false };
   const { copied } = await awaitReplReady(
     tmuxSession,

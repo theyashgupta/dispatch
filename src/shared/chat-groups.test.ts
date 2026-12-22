@@ -4,6 +4,7 @@ import type { ChatEvent, ToolDetail, ToolResult } from "./transcript-events.js";
 import {
   groupChatEvents,
   openGroupIds,
+  pendingToolLabel,
   hideNoReplyTurns,
   summarizeWorkGroup,
   toolRowLabel,
@@ -486,4 +487,16 @@ test("running summaries use the input and keep the tool name on other actions", 
     assert.equal(group.kind, "group");
     assert.equal(group.summary, expected);
   }
+});
+
+test("parallel tools show the newest pending tool even with stale activity", () => {
+  const events = [
+    tool("a", { kind: "read", path: "old" }, null),
+    tool("b", { kind: "bash", command: "" }, null),
+    read("finished"),
+  ];
+  const [group] = groupChatEvents(events, true);
+  assert.ok(group?.kind === "group");
+  assert.equal(group.summary, "Running command");
+  assert.equal(pendingToolLabel(events, "Reading old"), group.summary);
 });
