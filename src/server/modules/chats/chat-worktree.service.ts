@@ -16,11 +16,11 @@ import {
 } from "../../shared/errors/index.js";
 import {
   branchDelete,
-  branchExists,
   cutWorktree,
   gitCommonDir,
   isMainCheckout,
   isRepositoryTop,
+  resolveCommit,
   withRepoLock,
   WorktreeCutError,
   worktreeRegistered,
@@ -69,14 +69,28 @@ async function workspaceFor(id: string): Promise<string> {
 
 async function undoChatWorktree(
   chat: ChatLocation & { worktree: ChatWorktree },
+  newBranchBase?: string,
 ): Promise<void> {
   const { repo, branch } = chat.worktree;
   if (await worktreeRegistered(repo, chat.folder)) {
-    if ((await worktreeStatusForChat(chat)).state !== "clean") return;
-    if (!(await removeOwned(chat, repo, false))) return;
+    if (
+      (await worktreeStatusForChat(chat)).state !== "clean" ||
+      !(await removeOwned(chat, repo, false))
+    ) {
+      console.warn(
+        "[chats]",
+        `Could not remove the worktree at ${chat.folder}.`,
+      );
+      return;
+    }
+  } else {
+    if (!newBranchBase) return;
+    const tip = await resolveCommit(repo, "refs/heads/" + branch).catch(
+      () => null,
+    );
+    if (tip !== newBranchBase) return;
   }
-  if (await branchExists(repo, branch))
-    await branchDelete(repo, branch).catch(() => {});
+  await branchDelete(repo, branch).catch(() => {});
 }
 
 export async function withChatWorktree(
@@ -112,7 +126,7 @@ export async function withChatWorktree(
         if (outcome !== "created") throw new ConflictError("branch-exists");
       } catch (err) {
         if (err instanceof WorktreeCutError && err.variant === "generic") {
-          await undoChatWorktree(chat);
+          await undoChatWorktree(chat, err.newBranchBase);
         }
         await fs.rmdir(workspace).catch(() => {});
         throw err;

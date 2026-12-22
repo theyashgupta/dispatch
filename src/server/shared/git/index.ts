@@ -21,6 +21,7 @@ export {
   originHeadRef,
   originUrl,
   resetHardTo,
+  resolveCommit,
   revList,
   revParseVerify,
   worktreeAddDetached,

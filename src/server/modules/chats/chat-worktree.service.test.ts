@@ -1,4 +1,4 @@
-import test from "node:test";
+import test, { type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
@@ -11,6 +11,14 @@ const { tempRepoWithWorkspace, gitOutput } =
   await import("../../test-support/git-fixtures.js");
 const { withChatWorktree, worktreeStatusForChat, deleteWorktreeChat } =
   await import("./chat-worktree.service.js");
+
+function captureChatWarnings(t: TestContext): string[] {
+  const warnings: string[] = [];
+  t.mock.method(console, "warn", (prefix: string, message: string) => {
+    if (prefix === "[chats]") warnings.push(message);
+  });
+  return warnings;
+}
 
 test("a branch collision keeps the branch and does not insert", async (t) => {
   const { root, repo } = await tempRepoWithWorkspace();
@@ -147,6 +155,7 @@ test("rollback preserves a dirty worktree left by a failing hook", async (t) => 
   const { root, repo } = await tempRepoWithWorkspace();
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const id = randomUUID();
+  const warnings = captureChatWarnings(t);
   const hooks = path.join(root, "hooks");
   fs.mkdirSync(hooks);
   await gitOutput(repo, "config", "core.hooksPath", hooks);
@@ -164,6 +173,11 @@ test("rollback preserves a dirty worktree left by a failing hook", async (t) => 
   assert.equal(
     await gitOutput(folder, "branch", "--show-current"),
     "chat/" + id.slice(0, 8),
+  );
+  assert.equal(
+    warnings.filter((message) => message.includes(fs.realpathSync(folder)))
+      .length,
+    1,
   );
 });
 
@@ -188,5 +202,80 @@ test("rollback preserves the new branch when another checkout uses it", async (t
       "HEAD",
     ),
     branch,
+  );
+});
+
+for (const collision of [true, false]) {
+  test(
+    collision
+      ? "a branch created just before add survives a real Git collision"
+      : "a failed add preserves a branch with a different tip",
+    async (t) => {
+      const { root, repo } = await tempRepoWithWorkspace();
+      t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+      const id = randomUUID();
+      const branch = "chat/" + id.slice(0, 8);
+      const tip = await gitOutput(repo, "rev-parse", "HEAD");
+      if (!collision)
+        await gitOutput(
+          repo,
+          "-c",
+          "user.name=t",
+          "-c",
+          "user.email=t@example.com",
+          "commit",
+          "--allow-empty",
+          "-m",
+          "new base",
+        );
+      const original = process.env.PATH;
+      assert.ok(original);
+      t.after(() => {
+        process.env.PATH = original;
+      });
+      fs.writeFileSync(
+        path.join(root, "git"),
+        `#!/bin/sh
+export PATH="\${PATH#*:}"
+if [ "$1 $2 $3" = "worktree add -b" ]; then
+  git branch "$4" ${tip} || exit 1
+  ${collision ? "" : "exit 1"}
+fi
+exec git "$@"
+`,
+        { mode: 0o755 },
+      );
+      process.env.PATH = root + path.delimiter + original;
+      await assert.rejects(
+        withChatWorktree(id, repo, () => assert.fail()),
+        { code: collision ? "branch-exists" : "worktree-failed" },
+      );
+      assert.equal(await gitOutput(repo, "rev-parse", branch), tip);
+    },
+  );
+}
+
+test("rollback warns once with the path of a locked worktree", async (t) => {
+  const { root, repo } = await tempRepoWithWorkspace();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const id = randomUUID();
+  const warnings = captureChatWarnings(t);
+  await assert.rejects(
+    withChatWorktree(id, repo, async (folder) => {
+      await gitOutput(repo, "worktree", "lock", folder);
+      throw new Error("insert failed");
+    }),
+    /insert failed/,
+  );
+  const folder = path.join(
+    fs.realpathSync(env.dispatchDir),
+    "chats",
+    id,
+    "repo",
+  );
+  assert.ok(fs.existsSync(folder));
+  assert.equal(
+    warnings.filter((message) => message.includes(folder)).length,
+    1,
   );
 });

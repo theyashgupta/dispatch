@@ -31,7 +31,7 @@ export async function worktreeStatus(
     const { stdout } = await run(
       "git",
       ["status", "--porcelain", "--untracked-files=all"],
-      { cwd: worktreePath },
+      { env: { LC_ALL: "C" }, cwd: worktreePath },
     );
     const count = stdout.split("\n").filter((l) => l.trim() !== "").length;
     return count === 0 ? { kind: "clean" } : { kind: "dirty", count };
@@ -214,6 +214,18 @@ export async function headSha(dir: string): Promise<string> {
   return (await run("git", ["rev-parse", "HEAD"], { cwd: dir })).stdout.trim();
 }
 
+export async function resolveCommit(
+  repoPath: string,
+  ref: string,
+): Promise<string> {
+  const { stdout } = await run(
+    "git",
+    ["rev-parse", "--verify", "--end-of-options", ref + "^{commit}"],
+    { cwd: repoPath },
+  );
+  return stdout.trim();
+}
+
 export async function branchExists(
   repoPath: string,
   branch: string,
@@ -345,6 +357,7 @@ export async function worktreeAddNewBranch(
   baseRef: string,
 ): Promise<void> {
   await run("git", ["worktree", "add", "-b", branch, worktreePath, baseRef], {
+    env: { LC_ALL: "C" },
     cwd: repoPath,
   });
 }
@@ -355,6 +368,7 @@ export async function worktreeAddExistingBranch(
   branch: string,
 ): Promise<void> {
   await run("git", ["worktree", "add", END_OF_OPTIONS, worktreePath, branch], {
+    env: { LC_ALL: "C" },
     cwd: repoPath,
   });
 }

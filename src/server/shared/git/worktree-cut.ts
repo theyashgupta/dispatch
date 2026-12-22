@@ -2,6 +2,7 @@ import path from "node:path";
 import {
   branchExists,
   fetchBase,
+  resolveCommit,
   revParseVerify,
   worktreeAddExistingBranch,
   worktreeAddNewBranch,
@@ -43,8 +44,15 @@ function stderrOf(err: unknown): string {
 export class WorktreeCutError extends Error {
   readonly stderr: string;
   readonly variant: "generic" | "config" | "branch-conflict" | "branch-exists";
-  constructor(stderr: string, variant: WorktreeCutError["variant"]) {
+  /** Only a failed add for a previously absent chat branch can authorize cleanup by commit. */
+  readonly newBranchBase?: string;
+  constructor(
+    stderr: string,
+    variant: WorktreeCutError["variant"],
+    newBranchBase?: string,
+  ) {
     super(stderr);
+    this.newBranchBase = newBranchBase;
     this.stderr = stderr;
     this.variant = variant;
     this.name = "WorktreeCutError";
@@ -118,17 +126,21 @@ export async function cutWorktree({
     }
     return "attached";
   } else {
+    const newBranchBase =
+      onExistingBranch === "refuse"
+        ? await resolveCommit(repoPath, baseRef)
+        : undefined;
     try {
       await worktreeAddNewBranch(repoPath, worktreePath, branch, baseRef);
     } catch (err) {
       const raw = stderrOf(err);
       if (
         onExistingBranch === "refuse" &&
-        raw.includes(`branch '${branch}' already exists`) &&
+        /a branch named .* already exists/i.test(raw) &&
         !(await worktreeRegistered(repoPath, worktreePath))
       )
         throw new WorktreeCutError(raw, "branch-exists");
-      throw new WorktreeCutError(raw, "generic");
+      throw new WorktreeCutError(raw, "generic", newBranchBase);
     }
     return "created";
   }

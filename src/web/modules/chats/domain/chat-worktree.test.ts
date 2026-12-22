@@ -145,3 +145,14 @@ test("confirmation of an earlier count cannot authorize a new one", () => {
     assert.equal(view.request.discard, undefined);
   }
 });
+
+test("a count conflict after confirmation does not assume changes remain", () => {
+  assert.equal(
+    worktreeFailure("worktree-dirty", 2),
+    "The changes of this worktree are not the same as before. Check the list and confirm again.",
+  );
+  assert.equal(
+    worktreeFailure("worktree-dirty", 0),
+    "The worktree has changes. Check the changed files before you remove it.",
+  );
+});

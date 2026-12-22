@@ -92,13 +92,18 @@ export function worktreeDeleteState(
   };
 }
 
-export function worktreeFailure(code: string | null): string | null {
+export function worktreeFailure(
+  code: string | null,
+  confirmedCount = 0,
+): string | null {
   switch (code) {
     case "branch-exists":
       return "The branch already exists. Send again to use a new branch.";
     case "not-a-repository":
       return "Pick the top folder of a git repository or turn off the worktree option.";
     case "worktree-dirty":
+      if (confirmedCount > 0)
+        return "The changes of this worktree are not the same as before. Check the list and confirm again.";
       return "The worktree has changes. Check the changed files before you remove it.";
     case "worktree-unknown":
       return "Dispatch cannot check the worktree. Keep it or try again.";
