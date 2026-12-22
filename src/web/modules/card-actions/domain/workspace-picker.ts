@@ -35,14 +35,16 @@ export function isRepoChecked(
 /**
  * Return the ticked repos with their base branch.
  *
- * @remarks In discovery order.
+ * @remarks An untouched review keeps its previous selection because discovery only lists the current folder.
  */
 export function chosenRepos(
   repos: readonly DiscoveredRepo[] | null,
   toggles: Readonly<Record<string, boolean>>,
   bases: Readonly<Record<string, string>>,
   defaultChecked = true,
+  initial?: readonly RepoChoice[],
 ): RepoChoice[] {
+  if (initial) return [...initial];
   return (repos ?? [])
     .filter((r) => isRepoChecked(toggles, r.path, defaultChecked))
     .map((r) => ({ path: r.path, base: bases[r.path] ?? r.base }));
@@ -61,4 +63,11 @@ export function pinnedRepoPath(
   if (repos === null || clones === null) return null;
   const matches = repos.filter((r) => clones.includes(r.path));
   return matches.find((r) => r.path === kept)?.path ?? matches[0]?.path ?? null;
+}
+
+export function initialRepos(repos: readonly RepoChoice[]) {
+  return {
+    toggles: Object.fromEntries(repos.map((r) => [r.path, true])),
+    bases: Object.fromEntries(repos.map((r) => [r.path, r.base])),
+  };
 }

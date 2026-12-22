@@ -17,6 +17,7 @@ import type { WorkspacePickerModel } from "@/modules/card-actions/components/Wor
 import { NETWORK_FAILURE_COPY } from "@/modules/card-actions/domain/start-copy";
 import type { RepoChoice } from "@/modules/card-actions/domain/start-request";
 import {
+  initialRepos,
   chosenRepos,
   isRepoChecked,
   resolveFolder,
@@ -51,7 +52,7 @@ export function useWorkspacePicker(
     run: () => void;
   },
   preferredFolder: string | null = null,
-  options: { defaultChecked?: boolean } = {},
+  options: { defaultChecked?: boolean; initial?: RepoChoice[] } = {},
 ): WorkspacePicker {
   const defaultChecked = options.defaultChecked ?? true;
   const foldersQuery = useWorkspaceFoldersQuery(board);
@@ -96,7 +97,12 @@ export function useWorkspacePicker(
   useEffect(() => {
     if (discover.error !== null) console.error(discover.error);
   }, [discover.error]);
-  const own = selection.folder === selectedFolder ? selection : NO_SELECTION;
+  const initial = selection.folder === null ? options.initial : undefined;
+  const own = initial
+    ? initialRepos(initial)
+    : selection.folder === selectedFolder
+      ? selection
+      : NO_SELECTION;
 
   const startSelection = (path: string) => {
     setSeededFolder(null);
@@ -135,7 +141,13 @@ export function useWorkspacePicker(
     if (created !== undefined) startSelection(created);
   };
 
-  const chosen = chosenRepos(repos, own.toggles, own.bases, defaultChecked);
+  const chosen = chosenRepos(
+    repos,
+    own.toggles,
+    own.bases,
+    defaultChecked,
+    initial,
+  );
   const folder = noRepositoryBoard ? (boardFolder ?? null) : selectedFolder;
   const startNow = noRepositoryBoard
     ? startWithout?.({ folder, chosen })

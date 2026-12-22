@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  initialRepos,
   chosenRepos,
   isRepoChecked,
   resolveFolder,
@@ -95,4 +96,31 @@ test("the pinned repo is the clone in the folder, the kept clone of two, and non
   assert.equal(pinnedRepoPath(folder, ["/elsewhere/app"], null), null);
   assert.equal(pinnedRepoPath(null, clones, null), null);
   assert.equal(pinnedRepoPath(folder, null, null), null);
+});
+
+test("review context starts with the previous repositories and bases", () => {
+  const extras = [{ path: "/w/b", base: "release" }];
+  const { toggles, bases } = initialRepos(extras);
+  assert.deepEqual(chosenRepos(repos, toggles, bases, false), extras);
+});
+
+test("an untouched review keeps repositories outside the selected folder", () => {
+  const previous = [
+    { path: "/w/b", base: "release" },
+    { path: "/other/lib", base: "dev" },
+  ];
+  const initial = initialRepos(previous);
+  assert.deepEqual(
+    chosenRepos(repos, initial.toggles, initial.bases, false, previous),
+    previous,
+  );
+  assert.deepEqual(
+    chosenRepos(
+      repos,
+      { ...initial.toggles, "/w/b": false },
+      initial.bases,
+      false,
+    ),
+    [],
+  );
 });

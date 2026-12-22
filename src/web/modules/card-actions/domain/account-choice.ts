@@ -64,6 +64,20 @@ export function reviewAccountOptions(
   }));
 }
 
+function readyAlternative(options: readonly AccountOption[], account: string) {
+  return options.find((o) => o.id !== account && o.disabledReason === null);
+}
+
+export function reviewLimitNotice(
+  options: readonly AccountOption[],
+  account: string,
+) {
+  const text = "The last run stopped at a usage limit.";
+  return readyAlternative(options, account)
+    ? text + " Another account can run it."
+    : text;
+}
+
 /** Resolve what the account control shows and what the start request sends. See docs/adr/start-account-choice.md. */
 export function startAccountChoice(input: {
   options: readonly AccountOption[];
@@ -71,7 +85,7 @@ export function startAccountChoice(input: {
   cardAccount: string | undefined;
   boardDefault: string | null;
   activeId: string;
-  review?: { account: string | undefined };
+  review?: { account: string | undefined; limitedAccountId?: string };
 }): {
   picked: string | null;
   selectedId: string;
@@ -98,6 +112,17 @@ export function startAccountChoice(input: {
     input.review === undefined
       ? preselectAccount(input)
       : preselectReviewAccount(input.review.account, input.activeId);
+  const alternative =
+    input.review?.limitedAccountId === preselect.accountId
+      ? readyAlternative(input.options, preselect.accountId)
+      : undefined;
+  if (alternative)
+    return {
+      picked: null,
+      selectedId: alternative.id,
+      sourceText: null,
+      accountId: alternative.id,
+    };
   return {
     picked: null,
     selectedId: preselect.accountId,

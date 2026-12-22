@@ -5,7 +5,13 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { PrReviewRunning } from "./PrReviewRunning.js";
 import type { ReviewRun } from "../../../../shared/pr-review.js";
 
-function renderStopped(agentLabel?: string) {
+test("a capped run can start again", () => {
+  assert.match(renderStopped(undefined, "capped"), /Run again/);
+});
+function renderStopped(
+  agentLabel?: string,
+  status: ReviewRun["status"] = "waiting",
+) {
   const session = { agentLabel };
   const run: ReviewRun = {
     id: "r",
@@ -14,7 +20,7 @@ function renderStopped(agentLabel?: string) {
     model: "claude-opus-5-5",
     effort: "high",
     capUsd: 3,
-    status: "waiting",
+    status,
     error: "Exit",
     startedAt: "",
     costAtStartUsd: 0,

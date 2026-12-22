@@ -9,6 +9,7 @@ import {
   droppedPickNote,
   preselectAccount,
   preselectReviewAccount,
+  reviewLimitNotice,
   reviewAccountOptions,
   startAccountChoice,
 } from "./account-choice.js";
@@ -262,4 +263,61 @@ test("a dropped pick names the account it dropped", () => {
 test("another code has no account copy", () => {
   assert.equal(accountRefusalCopy("memory-pressure", "Team"), null);
   assert.equal(accountRefusalCopy("toString", "Team"), null);
+});
+
+test("a limited review sends the first ready alternative unless the user picks", () => {
+  const input = {
+    options,
+    picked: null,
+    cardAccount: undefined,
+    boardDefault: null,
+    activeId: "active",
+    review: { account: "card", limitedAccountId: "card" },
+  };
+  const choice = startAccountChoice(input);
+  assert.equal(choice.selectedId, "board");
+  assert.match(reviewLimitNotice(options, "card"), /Another account/);
+  assert.equal(choice.accountId, "board");
+  assert.equal(
+    startAccountChoice({ ...input, picked: "card" }).accountId,
+    "card",
+  );
+  assert.equal(
+    startAccountChoice({
+      ...input,
+      options: [
+        options[0],
+        { ...options[1], disabledReason: "Busy" },
+        options[2],
+      ],
+    }).accountId,
+    "active",
+  );
+  for (const list of [
+    [],
+    options.slice(0, 1),
+    [options[0], { ...options[1], disabledReason: "Busy" }],
+  ]) {
+    const kept = startAccountChoice({ ...input, options: list });
+    assert.doesNotMatch(reviewLimitNotice(list, "card"), /Another account/);
+    assert.equal(kept.selectedId, "card");
+    assert.equal(kept.accountId, undefined);
+  }
+});
+
+test("a review limit keeps a header switch or a new active account", () => {
+  const list = [{ ...options[0], disabledReason: "Busy" }, options[1]];
+  assert.match(reviewLimitNotice(list, "card"), /Another account/);
+  for (const account of ["board", undefined]) {
+    const choice = startAccountChoice({
+      options,
+      picked: null,
+      activeId: "board",
+      cardAccount: undefined,
+      boardDefault: null,
+      review: { account, limitedAccountId: "card" },
+    });
+    assert.equal(choice.selectedId, "board");
+    assert.equal(choice.accountId, undefined);
+  }
 });

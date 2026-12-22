@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { DEFAULT_BOARD_KEY } from "../../../../shared/board-key.js";
 import { useDialogClose } from "@/components/ui/hooks/use-dialog-close";
 import { StartDialog } from "@/modules/card-actions/components/StartDialog";
@@ -20,8 +20,11 @@ interface ReviewStartContainerProps {
   error: string | null;
   refusal: string | null;
   reviewAccount: string | undefined;
+  limitedAccountId?: string;
+  fields?: ReactNode;
+  extraRepos?: ReviewStartPick["extraRepos"];
   onFolderChange: () => Promise<unknown>;
-  onStart: (picked: ReviewStartPick) => void;
+  onStart: (picked: ReviewStartPick, isOpen: () => boolean) => void;
   onClose: () => void;
 }
 
@@ -35,11 +38,19 @@ export function ReviewStartContainer({
   error,
   refusal,
   reviewAccount,
+  limitedAccountId,
+  fields,
+  extraRepos,
   onFolderChange,
   onStart,
   onClose,
 }: ReviewStartContainerProps) {
-  const { open, requestClose, onOpenChange } = useDialogClose(onClose);
+  const { open, requestClose } = useDialogClose(onClose);
+  const dismissed = useRef(false);
+  function dismiss() {
+    dismissed.current = true;
+    requestClose();
+  }
   const startRef = useRef<HTMLButtonElement>(null);
   const [touched, setTouched] = useState(false);
   const account = useStartAccount(
@@ -47,7 +58,7 @@ export function ReviewStartContainer({
     undefined,
     false,
     () => setTouched(true),
-    { account: reviewAccount },
+    { account: reviewAccount, limitedAccountId },
   );
   const accountRefusal = refusal?.startsWith("account-") ? refusal : null;
   const refreshAccounts = useRef(account.refresh);
@@ -62,7 +73,7 @@ export function ReviewStartContainer({
     () => setTouched(true),
     undefined,
     kept,
-    { defaultChecked: false },
+    { defaultChecked: false, initial: extraRepos },
   );
   const { selectedFolder, folders, repos } = picker.view;
   const folderKey = `${selectedFolder ?? ""}\n${folders.length}`;
@@ -91,8 +102,10 @@ export function ReviewStartContainer({
   return (
     <StartDialog
       open={open}
-      onOpenChange={onOpenChange}
-      onCancel={requestClose}
+      onOpenChange={(next) => {
+        if (!next) dismiss();
+      }}
+      onCancel={dismiss}
       title={title}
       ariaLabel="Start review"
       workspace={{
@@ -111,6 +124,8 @@ export function ReviewStartContainer({
         ) : null
       }
       account={account.view}
+      fields={fields}
+      limitNotice={account.limitNotice}
       startRef={startRef}
       failure={error === null ? null : { variant: null, text: error }}
       pending={pending}
@@ -123,6 +138,7 @@ export function ReviewStartContainer({
             chosen: picker.chosen,
             accountId: account.accountId,
           }),
+          () => !dismissed.current,
         );
       }}
     />
