@@ -268,6 +268,7 @@ export function redactCard(card: Card): Card {
       workspaceFolder:
         s.workspace == null ? undefined : path.basename(s.workspace.folder),
       lastMarker: s.lastMarker,
+      ...(s.turnStartedAt !== undefined && { turnStartedAt: s.turnStartedAt }),
       ...(s.turnEndedAt !== undefined && { turnEndedAt: s.turnEndedAt }),
       claudeAccountId: s.claudeAccountId,
       claudeAccountStale: s.claudeAccountStale,
@@ -500,6 +501,12 @@ function dropOrchestratorFields(card: Card): void {
   ]) {
     delete legacy[field];
   }
+}
+
+function writeSessionState(session: Session, state: SupervisorState): void {
+  session.state = state;
+  if (state !== "working" && state !== "permission_prompt")
+    delete session.turnStartedAt;
 }
 
 class BoardStore extends EventEmitter {
@@ -1048,6 +1055,7 @@ class BoardStore extends EventEmitter {
         delete legacy.previewsUnknown;
         dropOrchestratorFields(card);
         for (const session of card.sessions ?? []) {
+          delete session.turnStartedAt;
           const legacySession = session as unknown as Record<string, unknown>;
           delete legacySession.previews;
           delete legacySession.previewsUnknown;
@@ -2292,7 +2300,7 @@ class BoardStore extends EventEmitter {
       const target = owns();
       if (!target) return [];
       if (target.state === "stopped" && target.tmuxSession == null) return [];
-      target.state = state;
+      writeSessionState(target, state);
       target.stateSince = new Date().toISOString();
       if (reason === undefined) delete target.stateReason;
       else target.stateReason = reason;
@@ -2562,7 +2570,7 @@ class BoardStore extends EventEmitter {
       )
         return [];
       this.loseSession(card, sessionId);
-      target.state = "stopped";
+      writeSessionState(target, "stopped");
       target.stateSince = new Date().toISOString();
       delete target.stateReason;
       marked = true;
@@ -2585,7 +2593,7 @@ class BoardStore extends EventEmitter {
       if (!card || target?.runtime !== "stream") return [];
       this.setActiveSession(card, {}, sessionId, true);
       if (target.state === "stopped") {
-        target.state = "idle";
+        writeSessionState(target, "idle");
         target.stateSince = new Date().toISOString();
         delete target.stateReason;
       }
@@ -2618,7 +2626,10 @@ class BoardStore extends EventEmitter {
       resolvedTargetId,
     );
     this.clearHookToken(card, resolvedTargetId);
-    if (target) target.lastMarker = undefined;
+    if (target) {
+      target.lastMarker = undefined;
+      delete target.turnStartedAt;
+    }
     if (targetId === card.activeSessionId) card.lastMarker = undefined;
     if (target && target.id === card.paused?.sessionId) card.paused = null;
     if (target && targetId === card.activeSessionId) {
@@ -3285,6 +3296,38 @@ class BoardStore extends EventEmitter {
     });
   }
 
+  clearTurnStarted(id: string, sessionId: string): Promise<void> {
+    return this.enqueue(() => {
+      const target = this.cards
+        .get(id)
+        ?.sessions?.find((s) => s.id === sessionId);
+      if (target?.turnStartedAt === undefined) return null;
+      delete target.turnStartedAt;
+      return [];
+    });
+  }
+
+  setTurnStarted(
+    id: string,
+    sessionId: string,
+    value: Session["turnStartedAt"],
+  ): Promise<void> {
+    return this.enqueue(() => {
+      const target = this.cards
+        .get(id)
+        ?.sessions?.find((s) => s.id === sessionId);
+      if (
+        !target ||
+        (target.turnStartedAt === value && target.turnEndedAt === undefined)
+      )
+        return null;
+      if (value === undefined) delete target.turnStartedAt;
+      else target.turnStartedAt = value;
+      delete target.turnEndedAt;
+      return [];
+    });
+  }
+
   setTurnEnded(
     id: string,
     sessionId: string | undefined,
@@ -3296,6 +3339,7 @@ class BoardStore extends EventEmitter {
         (s) => s.id === (sessionId ?? c.activeSessionId),
       );
       if (!target || target.turnEndedAt === value) return null;
+      if (value !== undefined) delete target.turnStartedAt;
       target.turnEndedAt = value;
       return [];
     });
@@ -3455,7 +3499,7 @@ class BoardStore extends EventEmitter {
         for (const s of c.sessions ?? []) {
           s.cleanupDueAt = undefined;
           if (s.state === "stopped") {
-            s.state = "lost";
+            writeSessionState(s, "lost");
             s.stateSince = new Date().toISOString();
           }
         }

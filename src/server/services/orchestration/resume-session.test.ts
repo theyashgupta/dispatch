@@ -839,7 +839,13 @@ void test("resume arguments and tmux environment", async (t) => {
       );
       await store.setSessionStateIfSession(cardId, sessionId, "released");
       fake.reset({ "at-prompt": "", sticky: "" });
+      await store.setTurnStarted(cardId, sessionId, new Date().toISOString());
       assert.equal(await runInShell(store.getCard(cardId)!, true), "launched");
+      assert.equal(
+        store.getCard(cardId)!.sessions!.find((s) => s.id === sessionId)!
+          .turnStartedAt,
+        undefined,
+      );
       const argv = launchArgv();
       assert.equal(argv[argv.indexOf("--model") + 1], "claude-opus-5-5");
       assert.equal(argv[argv.indexOf("--effort") + 1], "high");

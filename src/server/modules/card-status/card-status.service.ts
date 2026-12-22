@@ -22,6 +22,7 @@ import {
   moveToWork,
   recordPendingWork,
   recordTurnEnded,
+  recordTurnStarted,
   releasePause as clearPause,
 } from "./data/index.js";
 import type { Card, Column, Session } from "../../../shared/types.js";
@@ -188,6 +189,7 @@ async function turnRuns(
   ref: SessionRef,
   session: Tracked,
   turn: "prompted" | "running",
+  startedAt?: string,
 ): Promise<void> {
   cancelCheck(session);
   session.seq = nextSeq();
@@ -200,7 +202,8 @@ async function turnRuns(
     dispatchWorks: false,
   });
   await recordPendingWork(ref, undefined);
-  await recordTurnEnded(ref, undefined);
+  if (startedAt !== undefined) await recordTurnStarted(ref, startedAt);
+  else await recordTurnEnded(ref, undefined);
 }
 
 export function factsSeq(ref: SessionRef): number {
@@ -237,7 +240,7 @@ export function turnStarted(
     const session = trackedOf(ref);
     if (session.facts.waits?.kind === "dialog")
       return recordTurnEnded(ref, undefined);
-    await turnRuns(ref, session, "prompted");
+    await turnRuns(ref, session, "prompted", new Date().toISOString());
     await move(ref, session, stamped("turn"));
     if (isUserReply(prompt) && findCard(ref.cardId)?.notice !== undefined)
       await forgetNotice(ref.cardId);
@@ -365,7 +368,8 @@ export function turnEnded(
       pending:
         tasks.length + wakes.length > 0 ? { tasks, wakes, receivedAt } : null,
     } satisfies Partial<SessionFacts>);
-    await recordTurnEnded(ref, facts.pending === null ? receivedAt : undefined);
+    if (facts.pending === null) await recordTurnEnded(ref, receivedAt);
+    else await recordTurnStarted(ref, undefined);
 
     if (marker !== null) {
       const key = markerKey(marker);
