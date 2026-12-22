@@ -383,7 +383,7 @@ test("worktree deletion sends discard only on remove and keeps refusals as data"
   const client = new QueryClient();
   const options = deleteChatMutationOptions(client);
   client.setQueryData(chatsKeys.list, [DETAIL]);
-  const input = { id: "c1", worktree: "remove" as const, discard: false };
+  const input = { id: "c1", worktree: "remove" as const };
   reply(409, { error: "worktree-dirty", changed: 2 });
   const refusal = await options.mutationFn(input);
   assert.deepEqual(refusal, {
@@ -397,20 +397,31 @@ test("worktree deletion sends discard only on remove and keeps refusals as data"
   assert.deepEqual(client.getQueryData(chatsKeys.list), [DETAIL]);
   assert.equal(calls[0]?.url, "/api/chats/c1?worktree=remove");
   reply(409, { error: "worktree-unknown" });
-  assert.equal(
-    (await options.mutationFn({ ...input, discard: true })).ok,
-    false,
-  );
-  assert.equal(calls[1]?.url, "/api/chats/c1?worktree=remove&discard=true");
+  assert.equal((await options.mutationFn({ ...input, discard: 2 })).ok, false);
+  assert.equal(calls[1]?.url, "/api/chats/c1?worktree=remove&discard=2");
   reply(200, { worktree: "kept" });
   const kept = await options.mutationFn({
     ...input,
     worktree: "keep",
-    discard: true,
+    discard: 2,
   });
   assert.equal(calls[2]?.url, "/api/chats/c1?worktree=keep");
   assert.deepEqual(kept, { ok: true, worktree: "kept" });
   await options.onSuccess(kept, input);
   assert.deepEqual(client.getQueryData(chatsKeys.list), []);
   client.clear();
+});
+
+test("a missing worktree sends the chosen keep or prune request", async () => {
+  const { worktreeDeleteState } = await import("../domain/chat-worktree.js");
+  for (const choice of ["keep", "remove"] as const) {
+    const { request } = worktreeDeleteState(
+      { state: "missing", changed: 0 },
+      choice,
+      null,
+    );
+    reply(200, { worktree: choice === "keep" ? "kept" : "removed" });
+    await deleteChat({ id: "a/b", ...request });
+    assert.equal(calls.at(-1)?.url, "/api/chats/a%2Fb?worktree=" + choice);
+  }
 });

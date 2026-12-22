@@ -209,7 +209,10 @@ export async function changeChat(
 }
 
 /** Stop the process of a chat. See docs/adr/chat-records.md. */
-export async function removeChat(id: string): Promise<ChatRow> {
+export async function removeChat(
+  id: string,
+  afterStop?: () => Promise<void>,
+): Promise<ChatRow> {
   const chat = { ...requireChat(id) };
   const key = chatKey(id);
   deleted.add(id);
@@ -218,6 +221,7 @@ export async function removeChat(id: string): Promise<ChatRow> {
     if (streamStatus(id, key).alive || streamLaunching(key)) {
       throw new InternalError("chat-delete-failed");
     }
+    if (afterStop) await afterStop();
     await deleteChatRow(id);
   } catch (err) {
     deleted.delete(id);

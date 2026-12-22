@@ -16,6 +16,7 @@ import {
 } from "../../shared/errors/index.js";
 import {
   branchDelete,
+  branchExists,
   cutWorktree,
   gitCommonDir,
   isMainCheckout,
@@ -66,6 +67,18 @@ async function workspaceFor(id: string): Promise<string> {
   return path.join(await fs.realpath(DISPATCH_DIR), "chats", id);
 }
 
+async function undoChatWorktree(
+  chat: ChatLocation & { worktree: ChatWorktree },
+): Promise<void> {
+  const { repo, branch } = chat.worktree;
+  if (await worktreeRegistered(repo, chat.folder)) {
+    if ((await worktreeStatusForChat(chat)).state !== "clean") return;
+    if (!(await removeOwned(chat, repo, false))) return;
+  }
+  if (await branchExists(repo, branch))
+    await branchDelete(repo, branch).catch(() => {});
+}
+
 export async function withChatWorktree(
   id: string,
   repo: string,
@@ -75,6 +88,7 @@ export async function withChatWorktree(
   await withRepoLock((await gitCommonDir(repo)) ?? repo, async () => {
     const workspace = await workspaceFor(id);
     const folder = worktreePath(workspace, repo);
+    const chat = { id, folder, worktree: { repo, branch } };
     try {
       const parent = path.dirname(workspace);
       await fs.mkdir(parent, { recursive: true });
@@ -97,6 +111,9 @@ export async function withChatWorktree(
         });
         if (outcome !== "created") throw new ConflictError("branch-exists");
       } catch (err) {
+        if (err instanceof WorktreeCutError && err.variant === "generic") {
+          await undoChatWorktree(chat);
+        }
         await fs.rmdir(workspace).catch(() => {});
         throw err;
       }
@@ -112,17 +129,10 @@ export async function withChatWorktree(
             : "Git could not make the worktree.",
       });
     }
-    const worktree = { repo, branch };
     try {
-      await insert(folder, worktree);
+      await insert(folder, chat.worktree);
     } catch (err) {
-      const chat = { id, folder, worktree };
-      if (
-        (await worktreeStatusForChat(chat)).state === "clean" &&
-        (await removeOwned(chat, repo, false))
-      ) {
-        await branchDelete(repo, branch).catch(() => {});
-      }
+      await undoChatWorktree(chat);
       throw err;
     }
   });
@@ -181,39 +191,46 @@ async function removeOwned(
   return !result.failures.length;
 }
 
+async function checkRemoval(
+  chat: ChatLocation,
+  confirmed: number,
+): Promise<ChatWorktreeStatus> {
+  const status = await worktreeStatusForChat(chat);
+  if (status.state === "unknown") throw new ConflictError("worktree-unknown");
+  if (status.state !== "missing" && status.changed !== confirmed) {
+    throw new ConflictError("worktree-dirty", { changed: status.changed });
+  }
+  return status;
+}
+
 export async function deleteWorktreeChat(
   chat: ChatLocation,
   input: DeleteChatInput,
-  remove: () => Promise<unknown>,
+  remove: (afterStop?: () => Promise<void>) => Promise<unknown>,
 ): Promise<DeleteChatResponse> {
   if (!chat.worktree || input.worktree !== "remove") {
     await remove();
     return { worktree: "kept" };
   }
   const { repo } = chat.worktree;
-  const discard = input.discard === true;
+  const confirmed = input.discard ?? 0;
   return withRepoLock<DeleteChatResponse>(
     (await gitCommonDir(repo)) ?? repo,
     async () => {
-      const before = await worktreeStatusForChat(chat);
-      if (before.state === "unknown")
-        throw new ConflictError("worktree-unknown");
-      if (before.state === "dirty" && !discard)
-        throw new ConflictError("worktree-dirty", { changed: before.changed });
-      await remove();
-      const after = await worktreeStatusForChat(chat);
+      const before = await checkRemoval(chat, confirmed);
+      let after = before;
+      await remove(async () => {
+        after = await checkRemoval(chat, confirmed);
+      });
       if (after.state === "missing") {
         await worktreePrune(repo).catch(() => {});
         return { worktree: "removed" };
       }
-      if (
-        before.state === "missing" ||
-        after.state === "unknown" ||
-        (after.state === "dirty" && !discard)
-      )
-        return { worktree: "kept" };
+      if (before.state === "missing") return { worktree: "kept" };
       return {
-        worktree: (await removeOwned(chat, repo, discard)) ? "removed" : "kept",
+        worktree: (await removeOwned(chat, repo, after.state === "dirty"))
+          ? "removed"
+          : "kept",
       };
     },
   );

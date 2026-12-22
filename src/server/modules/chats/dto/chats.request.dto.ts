@@ -4,6 +4,7 @@ import {
   CHAT_IDLE_STOP_MINUTES_RANGE,
   CHAT_PERMISSION_MODES,
   CHAT_PROCESS_CAP_RANGE,
+  type DeleteChatRequest,
 } from "../../../../shared/chats.js";
 import { hasDispatchMarker } from "../../../../shared/marker-key.js";
 import {
@@ -21,6 +22,7 @@ import {
 } from "../../../../shared/session-model.js";
 import { DEFAULT_CLAUDE_ACCOUNT_ID } from "../../../../shared/types.js";
 
+const DISCARD_DIGITS = String(Number.MAX_SAFE_INTEGER).length;
 const FOLDER_MAX = 4096;
 const ATTACHMENT_NAME_MAX = 255;
 const TITLE_INPUT_MAX = 1_000;
@@ -76,10 +78,13 @@ export const repositoryQuerySchema = z.object({
 export const deleteChatSchema = z.object({
   worktree: z.enum(["keep", "remove"], "invalid-worktree").default("keep"),
   discard: z
-    .enum(["true", "false"], "invalid-discard")
-    .optional()
-    .transform((value) => value === "true"),
-});
+    .string("invalid-discard")
+    .max(DISCARD_DIGITS, "invalid-discard")
+    .regex(/^[1-9][0-9]*$/, "invalid-discard")
+    .transform(Number)
+    .refine(Number.isSafeInteger, "invalid-discard")
+    .optional(),
+}) satisfies z.ZodType<DeleteChatRequest>;
 export type DeleteChatInput = z.infer<typeof deleteChatSchema>;
 
 export const createChatSchema = z

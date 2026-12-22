@@ -68,47 +68,61 @@ test("keep is available during a check or failure and remove stays blocked", () 
     "error",
     { state: "unknown", changed: 0 },
   ] as const) {
-    assert.equal(worktreeDeleteState(state, "keep", false).disabled, false);
-    const remove = worktreeDeleteState(state, "remove", true);
+    assert.equal(worktreeDeleteState(state, "keep", null).disabled, false);
+    const remove = worktreeDeleteState(state, "remove", 1);
     assert.ok(remove.reason);
     assert.equal(remove.disabled, true);
-    assert.equal(remove.request.discard, false);
+    assert.equal(remove.request.discard, undefined);
   }
 });
 
-test("clean removal sends no discard and missing folders have no choice", () => {
+test("clean removal sends no discard", () => {
   const clean = worktreeDeleteState(
     { state: "clean", changed: 0 },
     "remove",
-    true,
+    null,
   );
   assert.equal(clean.disabled, false);
-  assert.deepEqual(clean.request, { worktree: "remove", discard: false });
+  assert.deepEqual(clean.request, { worktree: "remove" });
+});
+
+test("a missing folder offers keep and remove without discard", () => {
   const missing = worktreeDeleteState(
     { state: "missing", changed: 0 },
     "keep",
-    false,
+    null,
   );
   assert.equal(missing.missing, true);
   assert.equal(missing.disabled, false);
+  assert.deepEqual(missing.request, { worktree: "keep" });
+  const prune = worktreeDeleteState(
+    { state: "missing", changed: 0 },
+    "remove",
+    null,
+  );
+  assert.equal(prune.reason, null);
+  assert.equal(prune.disabled, false);
+  assert.deepEqual(prune.request, { worktree: "remove" });
 });
 
 for (const changed of [1, 3, 500]) {
   test(`removal of ${changed} changed files requires explicit consent`, () => {
     const status = { state: "dirty" as const, changed };
-    const remove = worktreeDeleteState(status, "remove", false);
+    const remove = worktreeDeleteState(status, "remove", null);
     assert.equal(remove.disabled, true);
     assert.equal(
       remove.label,
       `Delete the ${changed} changed ${changed === 1 ? "file" : "files"}`,
     );
     assert.match(remove.warning ?? "", /Files that git ignores go too/);
-    const confirmed = worktreeDeleteState(status, "remove", true);
+    const confirmed = worktreeDeleteState(status, "remove", changed);
     assert.equal(confirmed.disabled, false);
-    assert.deepEqual(confirmed.request, { worktree: "remove", discard: true });
-    assert.deepEqual(worktreeDeleteState(status, "keep", true).request, {
+    assert.deepEqual(confirmed.request, {
+      worktree: "remove",
+      discard: changed,
+    });
+    assert.deepEqual(worktreeDeleteState(status, "keep", changed).request, {
       worktree: "keep",
-      discard: false,
     });
   });
 }
@@ -122,4 +136,12 @@ test("the server codes without a message have actionable copy", () => {
   ])
     assert.ok(worktreeFailure(code));
   assert.equal(worktreeFailure("worktree-failed"), null);
+});
+
+test("confirmation of an earlier count cannot authorize a new one", () => {
+  for (const changed of [1, 3]) {
+    const view = worktreeDeleteState({ state: "dirty", changed }, "remove", 2);
+    assert.equal(view.disabled, true);
+    assert.equal(view.request.discard, undefined);
+  }
 });

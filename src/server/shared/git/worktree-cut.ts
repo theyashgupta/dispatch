@@ -101,7 +101,9 @@ export async function cutWorktree({
     }
   }
 
-  if (onExistingBranch === "attach" && (await branchExists(repoPath, branch))) {
+  if (await branchExists(repoPath, branch)) {
+    if (onExistingBranch === "refuse")
+      throw new WorktreeCutError("The branch already exists.", "branch-exists");
     try {
       await worktreeAddExistingBranch(repoPath, worktreePath, branch);
     } catch (err) {
@@ -120,7 +122,11 @@ export async function cutWorktree({
       await worktreeAddNewBranch(repoPath, worktreePath, branch, baseRef);
     } catch (err) {
       const raw = stderrOf(err);
-      if (onExistingBranch === "refuse" && raw.includes("already exists"))
+      if (
+        onExistingBranch === "refuse" &&
+        raw.includes(`branch '${branch}' already exists`) &&
+        !(await worktreeRegistered(repoPath, worktreePath))
+      )
         throw new WorktreeCutError(raw, "branch-exists");
       throw new WorktreeCutError(raw, "generic");
     }

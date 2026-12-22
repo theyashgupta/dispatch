@@ -40,8 +40,8 @@ export function ChatDeleteDialog({
   onDelete,
 }: ChatDeleteDialogProps) {
   const [choice, setChoice] = useState<WorktreeDelete["worktree"]>("keep");
-  const [approved, setApproved] = useState<WorktreeCheck | null>(null);
-  const view = worktreeDeleteState(status, choice, approved === status);
+  const [approved, setApproved] = useState<number | null>(null);
+  const view = worktreeDeleteState(status, choice, approved);
   const copy = chat.worktree
     ? {
         title: "Delete this chat?",
@@ -70,57 +70,55 @@ export function ChatDeleteDialog({
         } else onDelete();
       }}
     >
-      {chat.worktree &&
-        (view.missing ? (
-          <p className="text-sm text-muted-foreground">
-            The worktree folder is gone.
-          </p>
-        ) : (
-          <>
+      {chat.worktree && (
+        <>
+          {view.missing ? (
+            <p className="text-sm text-muted-foreground">
+              The worktree folder is gone.
+            </p>
+          ) : (
             <p className="text-sm wrap-anywhere text-muted-foreground">
               Worktree folder: {chat.folder}
             </p>
-            <RadioGroup
-              aria-label="Worktree"
-              disabled={pending}
-              value={choice}
-              onValueChange={(next) => {
-                setChoice(next === "remove" ? "remove" : "keep");
-                setApproved(null);
-              }}
-            >
-              <Label className="min-h-6 cursor-pointer">
-                <RadioGroupItem value="keep" />
-                Keep the worktree
-              </Label>
-              <Label className="min-h-6 cursor-pointer">
-                <RadioGroupItem
-                  value="remove"
-                  disabled={view.reason !== null}
+          )}
+          <RadioGroup
+            aria-label="Worktree"
+            disabled={pending}
+            value={choice}
+            onValueChange={(next) => {
+              setChoice(next === "remove" ? "remove" : "keep");
+              setApproved(null);
+            }}
+          >
+            <Label className="min-h-6 cursor-pointer">
+              <RadioGroupItem value="keep" />
+              Keep the worktree
+            </Label>
+            <Label className="min-h-6 cursor-pointer">
+              <RadioGroupItem value="remove" disabled={view.reason !== null} />
+              Remove the worktree
+            </Label>
+          </RadioGroup>
+          {view.reason && (
+            <p className="text-sm text-muted-foreground">{view.reason}</p>
+          )}
+          {view.warning && (
+            <>
+              <p className="text-sm text-foreground">{view.warning}</p>
+              <Label className="min-h-6 cursor-pointer leading-5">
+                <Checkbox
+                  disabled={pending}
+                  checked={view.confirmed}
+                  onCheckedChange={(checked) =>
+                    setApproved(checked === true ? view.count : null)
+                  }
                 />
-                Remove the worktree
+                {view.label}
               </Label>
-            </RadioGroup>
-            {view.reason && (
-              <p className="text-sm text-muted-foreground">{view.reason}</p>
-            )}
-            {view.warning && (
-              <>
-                <p className="text-sm text-foreground">{view.warning}</p>
-                <Label className="min-h-6 cursor-pointer leading-5">
-                  <Checkbox
-                    disabled={pending}
-                    checked={approved === status}
-                    onCheckedChange={(checked) =>
-                      setApproved(checked === true ? status : null)
-                    }
-                  />
-                  {view.label}
-                </Label>
-              </>
-            )}
-          </>
-        ))}
+            </>
+          )}
+        </>
+      )}
     </ConfirmDialog>
   );
 }

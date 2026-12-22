@@ -48,6 +48,11 @@ export interface ChatRepository {
   base?: string;
 }
 
+export interface DeleteChatRequest {
+  worktree: "keep" | "remove";
+  discard?: number;
+}
+
 export interface DeleteChatResponse {
   worktree?: "kept" | "removed";
 }

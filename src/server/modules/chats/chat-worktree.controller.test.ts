@@ -114,10 +114,25 @@ test("repository, create, status and delete enforce the worktree choices", async
     json: { error: "worktree-dirty", changed: 1 },
   });
   assert.equal((await call("GET", route)).status, 200);
-  assert.deepEqual(
-    await call("DELETE", route + "?worktree=remove&discard=true"),
-    { status: 200, json: { worktree: "removed" } },
+  assert.equal(
+    (await call("DELETE", route + "?worktree=remove&discard=true")).status,
+    400,
   );
+  assert.deepEqual(await call("DELETE", route + "?worktree=remove&discard=2"), {
+    status: 409,
+    json: { error: "worktree-dirty", changed: 1 },
+  });
+  fs.writeFileSync(path.join(chat.folder, "late"), "save");
+  assert.deepEqual(await call("DELETE", route + "?worktree=remove&discard=1"), {
+    status: 409,
+    json: { error: "worktree-dirty", changed: 2 },
+  });
+  assert.equal((await call("GET", route)).status, 200);
+  assert.equal(fs.readFileSync(path.join(chat.folder, "late"), "utf8"), "save");
+  assert.deepEqual(await call("DELETE", route + "?worktree=remove&discard=2"), {
+    status: 200,
+    json: { worktree: "removed" },
+  });
   assert.equal(fs.existsSync(chat.folder), false);
   assert.equal(
     await gitOutput(repo, "branch", "--list", chat.worktree.branch),
@@ -208,10 +223,10 @@ test("an unknown status blocks discard and a default delete keeps the folder", a
     state: "unknown",
     changed: 0,
   });
-  assert.deepEqual(
-    await call("DELETE", route + "?worktree=remove&discard=true"),
-    { status: 409, json: { error: "worktree-unknown" } },
-  );
+  assert.deepEqual(await call("DELETE", route + "?worktree=remove&discard=1"), {
+    status: 409,
+    json: { error: "worktree-unknown" },
+  });
   assert.deepEqual((await call("DELETE", route)).json, { worktree: "kept" });
   assert.ok(fs.existsSync(folder));
 });
@@ -243,4 +258,41 @@ test("create refuses a branch collision without changing the branch", async (t) 
     syncBuiltinESMExports();
   }
   assert.equal(await gitOutput(repo, "branch", "--list", branch), branch);
+});
+
+test("a count mismatch after stop answers 409 and allows a retry with the new count", async (t) => {
+  const { root, repo } = await tempRepoWithWorkspace();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const result = await call("POST", "/chats", {
+    permissionMode: "ask",
+    text: "hi",
+    folder: repo,
+    worktree: true,
+    trustFolder: true,
+  });
+  assert.equal(result.status, 200);
+  const { id, folder } = result.json as { id: string; folder: string };
+  const route = "/chats/" + id;
+  fs.writeFileSync(path.join(folder, "first"), "save");
+  const stopStream = streamSvc.chatStreamTools.stopStream;
+  const mock = t.mock.method(
+    streamSvc.chatStreamTools,
+    "stopStream",
+    async (key: string) => {
+      await stopStream(key);
+      fs.writeFileSync(path.join(folder, "second"), "save");
+    },
+  );
+  assert.deepEqual(await call("DELETE", route + "?worktree=remove&discard=1"), {
+    status: 409,
+    json: { error: "worktree-dirty", changed: 2 },
+  });
+  mock.mock.restore();
+  assert.equal((await call("GET", route)).status, 200);
+  assert.equal(fs.readFileSync(path.join(folder, "second"), "utf8"), "save");
+  assert.deepEqual(await call("DELETE", route + "?worktree=remove&discard=2"), {
+    status: 200,
+    json: { worktree: "removed" },
+  });
+  assert.equal(fs.existsSync(folder), false);
 });

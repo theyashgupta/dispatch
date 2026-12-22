@@ -97,8 +97,9 @@ export function useChatActions(activeId: string | null) {
       if (
         result.error === "worktree-dirty" ||
         result.error === "worktree-unknown"
-      )
-        void worktree.refetch();
+      ) {
+        await worktree.refetch();
+      }
       setDeleteError(
         `The chat was not deleted. ${worktreeFailure(result.error) ?? refusalText(result)}`,
       );

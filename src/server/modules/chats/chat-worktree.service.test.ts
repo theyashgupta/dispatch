@@ -57,7 +57,7 @@ for (const kind of ["outside", "main", "unregistered", "link"]) {
         changed: 0,
       });
       await assert.rejects(
-        deleteWorktreeChat(chat, { worktree: "remove", discard: true }, () =>
+        deleteWorktreeChat(chat, { worktree: "remove", discard: 1 }, () =>
           assert.fail(),
         ),
         { code: "worktree-unknown" },
@@ -83,11 +83,110 @@ test("clean removal preserves sibling files and the branch", async (t) => {
   fs.writeFileSync(sibling, "keep");
   const result = await deleteWorktreeChat(
     { id, folder, worktree: { repo, branch } },
-    { worktree: "remove", discard: false },
-    () => Promise.resolve(),
+    { worktree: "remove" },
+    async (afterStop) => {
+      await afterStop?.();
+    },
   );
   assert.deepEqual(result, { worktree: "removed" });
   assert.equal(fs.existsSync(folder), false);
   assert.equal(fs.readFileSync(sibling, "utf8"), "keep");
   assert.equal(await gitOutput(repo, "branch", "--list", branch), branch);
+});
+
+test("a failed post-checkout removes the clean registration and the new branch", async (t) => {
+  const { root, repo } = await tempRepoWithWorkspace();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const id = randomUUID();
+  const before = await gitOutput(repo, "worktree", "list", "--porcelain");
+  const hooks = path.join(root, "hooks");
+  fs.mkdirSync(hooks);
+  await gitOutput(repo, "config", "core.hooksPath", hooks);
+  fs.writeFileSync(
+    path.join(hooks, "post-checkout"),
+    "#!/bin/sh\necho failed > ../hook-ran\necho file already exists >&2\nexit 1\n",
+    { mode: 0o755 },
+  );
+  await assert.rejects(
+    withChatWorktree(id, repo, () => assert.fail()),
+    { code: "worktree-failed" },
+  );
+  const workspace = path.join(env.dispatchDir, "chats", id);
+  assert.ok(fs.existsSync(path.join(workspace, "hook-ran")));
+  assert.equal(
+    await gitOutput(repo, "worktree", "list", "--porcelain"),
+    before,
+  );
+  assert.equal(fs.existsSync(path.join(workspace, "repo")), false);
+  assert.equal(await gitOutput(repo, "branch", "--list", "chat/*"), "");
+});
+
+test("a checkout failure before registration leaves no new branch", async (t) => {
+  const { root, repo } = await tempRepoWithWorkspace();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const id = randomUUID();
+  const before = await gitOutput(repo, "worktree", "list", "--porcelain");
+  fs.writeFileSync(
+    path.join(repo, ".git", "info", "attributes"),
+    "README.md filter=broken\n",
+  );
+  await gitOutput(repo, "config", "filter.broken.required", "true");
+  await gitOutput(repo, "config", "filter.broken.smudge", "false");
+  await assert.rejects(
+    withChatWorktree(id, repo, () => assert.fail()),
+    { code: "worktree-failed" },
+  );
+  assert.equal(
+    await gitOutput(repo, "worktree", "list", "--porcelain"),
+    before,
+  );
+  assert.equal(await gitOutput(repo, "branch", "--list", "chat/*"), "");
+});
+
+test("rollback preserves a dirty worktree left by a failing hook", async (t) => {
+  const { root, repo } = await tempRepoWithWorkspace();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const id = randomUUID();
+  const hooks = path.join(root, "hooks");
+  fs.mkdirSync(hooks);
+  await gitOutput(repo, "config", "core.hooksPath", hooks);
+  fs.writeFileSync(
+    path.join(hooks, "post-checkout"),
+    "#!/bin/sh\necho keep > note\nexit 1\n",
+    { mode: 0o755 },
+  );
+  await assert.rejects(
+    withChatWorktree(id, repo, () => assert.fail()),
+    { code: "worktree-failed" },
+  );
+  const folder = path.join(env.dispatchDir, "chats", id, "repo");
+  assert.equal(fs.readFileSync(path.join(folder, "note"), "utf8"), "keep\n");
+  assert.equal(
+    await gitOutput(folder, "branch", "--show-current"),
+    "chat/" + id.slice(0, 8),
+  );
+});
+
+test("rollback preserves the new branch when another checkout uses it", async (t) => {
+  const { root, repo, ws } = await tempRepoWithWorkspace();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const id = randomUUID();
+  const branch = "chat/" + id.slice(0, 8);
+  await assert.rejects(
+    withChatWorktree(id, repo, async (folder) => {
+      await gitOutput(folder, "checkout", "--detach");
+      await gitOutput(repo, "worktree", "add", path.join(ws, "other"), branch);
+      throw new Error("insert failed");
+    }),
+    /insert failed/,
+  );
+  assert.equal(
+    await gitOutput(
+      path.join(ws, "other"),
+      "rev-parse",
+      "--abbrev-ref",
+      "HEAD",
+    ),
+    branch,
+  );
 });

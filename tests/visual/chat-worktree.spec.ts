@@ -348,7 +348,11 @@ for (const status of [
       await expect(
         dialog.getByText("The worktree folder is gone."),
       ).toBeVisible();
-      await expect(dialog.getByRole("radio")).toHaveCount(0);
+      await expect(
+        dialog.getByRole("radio", { name: "Keep the worktree" }),
+      ).toBeChecked();
+      await dialog.getByRole("radio", { name: "Remove the worktree" }).click();
+      await expect(dialog.getByRole("checkbox")).toHaveCount(0);
     } else {
       const reason =
         state === "loading"
@@ -452,7 +456,7 @@ for (const remove of [false, true]) {
       await dialog.getByRole("button", { name: "Delete chat" }).click();
       await expect(dialog).toHaveCount(0);
       expect(requests).toEqual([
-        remove ? "?worktree=remove&discard=true" : "?worktree=keep",
+        remove ? "?worktree=remove&discard=3" : "?worktree=keep",
       ]);
     },
   );

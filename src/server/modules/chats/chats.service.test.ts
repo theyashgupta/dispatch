@@ -970,29 +970,37 @@ test("trust and admission precede the cut, and a failed insert undoes it", async
   assert.ok(fs.existsSync(chat.folder));
 });
 
-test("a change during stop keeps the worktree", async (t) => {
-  const { tempRepoWithWorkspace } =
-    await import("../../test-support/git-fixtures.js");
-  const { repo, root } = await tempRepoWithWorkspace();
-  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
-  const chat = await svc.createChat({
-    folder: repo,
-    worktree: true,
-    permissionMode: "ask",
-    text: "hello",
+for (const count of [0, 1]) {
+  test(`a change during stop keeps the chat and worktree when the original count was ${count}`, async (t) => {
+    const { tempRepoWithWorkspace } =
+      await import("../../test-support/git-fixtures.js");
+    const { repo, root } = await tempRepoWithWorkspace();
+    t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+    const chat = await svc.createChat({
+      folder: repo,
+      worktree: true,
+      permissionMode: "ask",
+      text: "hello",
+    });
+    if (count) fs.writeFileSync(path.join(chat.folder, "first"), "save");
+    const stop = streamSvc.chatStreamTools.stopStream;
+    t.mock.method(
+      streamSvc.chatStreamTools,
+      "stopStream",
+      async (key: string) => {
+        await stop(key);
+        fs.writeFileSync(path.join(chat.folder, "late"), "save");
+      },
+    );
+    await assert.rejects(
+      svc.deleteChat(chat.id, {
+        worktree: "remove",
+        ...(count ? { discard: count } : {}),
+      }),
+      { status: 409, code: "worktree-dirty", details: { changed: count + 1 } },
+    );
+    assert.equal(svc.getChat(chat.id).folder, chat.folder);
+    assert.ok(table.rows.has(chat.id));
+    assert.ok(fs.existsSync(path.join(chat.folder, "late")));
   });
-  const stop = streamSvc.chatStreamTools.stopStream;
-  t.mock.method(
-    streamSvc.chatStreamTools,
-    "stopStream",
-    async (key: string) => {
-      await stop(key);
-      fs.writeFileSync(path.join(chat.folder, "late"), "save");
-    },
-  );
-  assert.deepEqual(
-    await svc.deleteChat(chat.id, { worktree: "remove", discard: false }),
-    { worktree: "kept" },
-  );
-  assert.ok(fs.existsSync(path.join(chat.folder, "late")));
-});
+}

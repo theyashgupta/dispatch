@@ -187,10 +187,13 @@ async function ownScratchFolder(chat: ChatRow): Promise<string | null> {
 /** Delete a chat. See docs/adr/chat-folders.md. */
 export async function deleteChat(
   id: string,
-  input: DeleteChatInput = { worktree: "keep", discard: false },
+  input: DeleteChatInput = { worktree: "keep" },
 ): Promise<DeleteChatResponse | void> {
   const row = requireChat(id);
-  if (row.worktree) return deleteWorktreeChat(row, input, () => removeChat(id));
+  if (row.worktree)
+    return deleteWorktreeChat(row, input, (afterStop) =>
+      removeChat(id, afterStop),
+    );
   const chat = await removeChat(id);
   if (!chat.scratch) return;
   const folder = await ownScratchFolder(chat);

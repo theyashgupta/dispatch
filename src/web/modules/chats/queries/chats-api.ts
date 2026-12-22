@@ -81,8 +81,8 @@ export async function deleteChat(
       ? ""
       : input.worktree === "keep"
         ? "?worktree=keep"
-        : input.discard
-          ? "?worktree=remove&discard=true"
+        : input.discard !== undefined
+          ? `?worktree=remove&discard=${encodeURIComponent(input.discard)}`
           : "?worktree=remove";
   try {
     const result = await http<DeleteChatResponse | null>(

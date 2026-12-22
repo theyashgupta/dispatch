@@ -2,6 +2,7 @@ import type {
   ChatRepository,
   ChatWorktreeStatus,
   CreateChatRequest,
+  DeleteChatRequest,
 } from "../../../../shared/chats.js";
 import { DEFAULT_AGENT_LABEL } from "../../../../shared/stream-session.js";
 
@@ -48,15 +49,12 @@ export function worktreeRequest(
 }
 
 export type WorktreeCheck = ChatWorktreeStatus | "loading" | "error";
-export interface WorktreeDelete {
-  worktree: "keep" | "remove";
-  discard: boolean;
-}
+export type WorktreeDelete = DeleteChatRequest;
 
 export function worktreeDeleteState(
   status: WorktreeCheck,
   choice: WorktreeDelete["worktree"],
-  confirmed: boolean,
+  approvedCount: number | null,
 ) {
   const state = typeof status === "string" ? status : status.state;
   const missing = state === "missing";
@@ -68,17 +66,20 @@ export function worktreeDeleteState(
         : state === "unknown"
           ? "Dispatch could not check the worktree for changes, so it cannot remove it."
           : null;
-  const remove = choice === "remove" && !missing;
+  const remove = choice === "remove";
   const dirty =
     remove && typeof status !== "string" && status.state === "dirty";
   const count = dirty ? status.changed : 0;
+  const confirmed = dirty && approvedCount === count;
   const files = count === 1 ? "1 file has" : `${count} files have`;
   const request: WorktreeDelete = {
-    worktree: remove ? "remove" : "keep",
-    discard: dirty && confirmed,
+    worktree: choice,
+    ...(confirmed ? { discard: count } : {}),
   };
   return {
     missing,
+    confirmed,
+    count,
     reason,
     request,
     disabled: remove && (reason !== null || (dirty && !confirmed)),

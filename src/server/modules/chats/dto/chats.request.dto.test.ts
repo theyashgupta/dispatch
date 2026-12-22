@@ -210,10 +210,29 @@ test("worktree requests require a boolean and explicit delete choices", async ()
   );
   assert.deepEqual(deleteChatSchema.parse({}), {
     worktree: "keep",
-    discard: false,
   });
   assert.deepEqual(
-    deleteChatSchema.parse({ worktree: "remove", discard: "true" }),
-    { worktree: "remove", discard: true },
+    deleteChatSchema.parse({ worktree: "remove", discard: "500" }),
+    { worktree: "remove", discard: 500 },
   );
+});
+
+test("discard only accepts a positive safe integer in decimal notation", async () => {
+  const { deleteChatSchema } = await import("./chats.request.dto.js");
+  for (const discard of [
+    "true",
+    "false",
+    "0",
+    "-1",
+    "1.5",
+    "1e2",
+    "",
+    "9007199254740992",
+    ["1", "2"],
+  ]) {
+    assert.throws(
+      () => deleteChatSchema.parse({ worktree: "remove", discard }),
+      /invalid-discard/,
+    );
+  }
 });
