@@ -1,4 +1,6 @@
 import { type ReactNode, useEffect, useState } from "react";
+import { parseBoardKey } from "../../../../shared/board-key.js";
+import type { BoardKey } from "../../../../shared/types.js";
 import type { PrRow } from "../../../../shared/pr-rows.js";
 import {
   lastFullRun,
@@ -65,6 +67,7 @@ export type StartDialogSlot = (props: {
   repository: string;
   base: string;
   clones: string[] | null;
+  contextBoard?: BoardKey;
   kept: string | null;
   pending: boolean;
   error: string | null;
@@ -379,9 +382,16 @@ export function PrDetailContainer({
           repository: `${row.owner}/${row.name}`,
           base: detail.base,
           clones:
-            clones.data === undefined || clones.isFetching
+            clones.data === undefined || clones.isFetching || clones.isError
               ? null
               : clones.data.clones.map((c) => c.path),
+          contextBoard: session
+            ? (parseBoardKey(
+                clones.data?.clones.find(
+                  (clone) => clone.path === session.repoPath,
+                )?.boardKey ?? "",
+              ) ?? undefined)
+            : undefined,
           kept: session?.repoPath ?? clones.data?.selected ?? null,
           pending: start.isPending,
           error:

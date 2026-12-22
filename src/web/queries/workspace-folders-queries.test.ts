@@ -23,6 +23,7 @@ import {
   discoverWorkspaceFolderQueryOptions,
   removeWorkspaceFolderMutationOptions,
   useFolderBrowser,
+  useDiscoverOtherFolders,
   workspaceFoldersKeys,
   workspaceFoldersQueryOptions,
 } from "./workspace-folders-queries.js";
@@ -409,4 +410,26 @@ test("a refused add leaves the discovered repos cache alone", async () => {
     client.getQueryData(workspaceFoldersKeys.discover(LOCAL, "/x")),
     undefined,
   );
+});
+
+test("context discovery reads only the other registered folders of this board", () => {
+  const client = new QueryClient();
+  function Read() {
+    useDiscoverOtherFolders(ACME, ["/work", "/lib", "/shared"], "/work");
+    return null;
+  }
+  renderToString(
+    createElement(QueryClientProvider, { client }, createElement(Read)),
+  );
+  assert.deepEqual(
+    client
+      .getQueryCache()
+      .getAll()
+      .map((q) => q.queryKey),
+    [
+      workspaceFoldersKeys.discover(ACME, "/lib"),
+      workspaceFoldersKeys.discover(ACME, "/shared"),
+    ],
+  );
+  client.clear();
 });

@@ -2,6 +2,7 @@ import { useState } from "react";
 import {
   queryOptions,
   useMutation,
+  useQueries,
   useQuery,
   useQueryClient,
   type QueryClient,
@@ -37,6 +38,22 @@ export function discoverWorkspaceFolderQueryOptions(
   return queryOptions({
     queryKey: workspaceFoldersKeys.discover(board, path),
     queryFn: () => discoverWorkspaceFolder(board, path),
+  });
+}
+
+/** The selected folder already has an observer that handles newly added folders. */
+export function useDiscoverOtherFolders(
+  board: BoardKey,
+  folders: readonly string[],
+  selected: string | null,
+) {
+  return useQueries({
+    queries: folders
+      .filter((path) => path !== selected)
+      .map((path) => ({
+        ...discoverWorkspaceFolderQueryOptions(board, path),
+        staleTime: 0,
+      })),
   });
 }
 

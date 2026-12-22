@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   initialRepos,
+  reviewRepoRows,
   chosenRepos,
   isRepoChecked,
   resolveFolder,
@@ -104,23 +105,41 @@ test("review context starts with the previous repositories and bases", () => {
   assert.deepEqual(chosenRepos(repos, toggles, bases, false), extras);
 });
 
-test("an untouched review keeps repositories outside the selected folder", () => {
+test("a review keeps ticked context and edited bases across folders until unticked", () => {
+  const lib = { path: "/other/lib", name: "lib", base: "main" };
   const previous = [
     { path: "/w/b", base: "release" },
-    { path: "/other/lib", base: "dev" },
+    { path: lib.path, base: "dev" },
   ];
-  const initial = initialRepos(previous);
-  assert.deepEqual(
-    chosenRepos(repos, initial.toggles, initial.bases, false, previous),
-    previous,
-  );
-  assert.deepEqual(
-    chosenRepos(
-      repos,
-      { ...initial.toggles, "/w/b": false },
-      initial.bases,
-      false,
-    ),
-    [],
-  );
+  const { toggles, bases } = initialRepos(previous);
+  const first = reviewRepoRows(repos, [lib, repos[1]], toggles);
+  assert.deepEqual(first.repos, [...repos, { ...lib, outsideFolder: true }]);
+  assert.deepEqual(chosenRepos(first.repos, toggles, bases, false), previous);
+  const edited = { ...bases, [lib.path]: "next" };
+  const added = { ...toggles, "/w/a": true };
+  const switched = reviewRepoRows([lib], repos, added);
+  assert.deepEqual(chosenRepos(switched.repos, added, edited, false), [
+    { path: lib.path, base: "next" },
+    { path: "/w/a", base: "main" },
+    previous[0],
+  ]);
+  const removed = { ...added, [lib.path]: false };
+  const back = reviewRepoRows(repos, [lib], removed);
+  assert.deepEqual(back.repos, [...repos, { ...lib, outsideFolder: true }]);
+  assert.deepEqual(chosenRepos(back.repos, removed, edited, false), [
+    { path: "/w/a", base: "main" },
+    previous[0],
+  ]);
+});
+
+test("a missing repository is reported and excluded even on a fresh restart", () => {
+  const { toggles, bases } = initialRepos([
+    { path: "/gone/lib", base: "dev" },
+    { path: "/w/b", base: "release" },
+  ]);
+  const rows = reviewRepoRows(repos, [], toggles);
+  assert.deepEqual(rows.missingRepos, ["/gone/lib"]);
+  assert.deepEqual(chosenRepos(rows.repos, toggles, bases, false), [
+    { path: "/w/b", base: "release" },
+  ]);
 });

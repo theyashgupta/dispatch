@@ -24,6 +24,8 @@ export function resolveFolder(
     : (folders[0] ?? null);
 }
 
+export type WorkspaceRepo = DiscoveredRepo & { outsideFolder?: boolean };
+
 export function isRepoChecked(
   toggles: Readonly<Record<string, boolean>>,
   path: string,
@@ -32,19 +34,34 @@ export function isRepoChecked(
   return toggles[path] ?? defaultChecked;
 }
 
-/**
- * Return the ticked repos with their base branch.
- *
- * @remarks An untouched review keeps its previous selection because discovery only lists the current folder.
- */
+/** Other folders contribute only context the user has already seen or selected. */
+export function reviewRepoRows(
+  folder: readonly DiscoveredRepo[],
+  others: readonly DiscoveredRepo[],
+  toggles: Readonly<Record<string, boolean>>,
+) {
+  const rows = new Map<string, WorkspaceRepo>(
+    folder.map((repo) => [repo.path, repo]),
+  );
+  for (const repo of others) {
+    if (Object.hasOwn(toggles, repo.path) && !rows.has(repo.path)) {
+      rows.set(repo.path, { ...repo, outsideFolder: true });
+    }
+  }
+  return {
+    repos: [...rows.values()],
+    missingRepos: Object.keys(toggles).filter(
+      (path) => toggles[path] && !rows.has(path),
+    ),
+  };
+}
+
 export function chosenRepos(
   repos: readonly DiscoveredRepo[] | null,
   toggles: Readonly<Record<string, boolean>>,
   bases: Readonly<Record<string, string>>,
   defaultChecked = true,
-  initial?: readonly RepoChoice[],
 ): RepoChoice[] {
-  if (initial) return [...initial];
   return (repos ?? [])
     .filter((r) => isRepoChecked(toggles, r.path, defaultChecked))
     .map((r) => ({ path: r.path, base: bases[r.path] ?? r.base }));

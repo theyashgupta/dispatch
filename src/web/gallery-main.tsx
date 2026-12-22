@@ -1881,6 +1881,8 @@ function RerunGallery() {
         folders: ["/work"],
         selectedFolder: "/work",
         repos: [{ path, name: "api", base: "main" }],
+        newChat: state === "missing",
+        missingRepos: state === "missing" ? ["/archive/shared-lib"] : undefined,
         pinned: { path, base: "main", label: "This pull request" },
         noRepository: null,
         defaultChecked: false,

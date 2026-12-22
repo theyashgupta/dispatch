@@ -9,6 +9,7 @@ import {
 import {
   useAddWorkspaceFolderMutation,
   useDiscoverFolderQuery,
+  useDiscoverOtherFolders,
   useFolderBrowser,
   useRemoveWorkspaceFolderMutation,
   useWorkspaceFoldersQuery,
@@ -18,6 +19,7 @@ import { NETWORK_FAILURE_COPY } from "@/modules/card-actions/domain/start-copy";
 import type { RepoChoice } from "@/modules/card-actions/domain/start-request";
 import {
   initialRepos,
+  reviewRepoRows,
   chosenRepos,
   isRepoChecked,
   resolveFolder,
@@ -33,6 +35,8 @@ const NO_SELECTION: RepoSelection = { folder: null, toggles: {}, bases: {} };
 
 export interface WorkspacePicker {
   view: WorkspacePickerModel;
+  folderRepos: WorkspacePickerModel["repos"];
+  contextError: boolean;
   selectedFolder: string | null;
   chosen: RepoChoice[];
   noRepositoryBoard: boolean;
@@ -41,7 +45,7 @@ export interface WorkspacePicker {
 /**
  * Own the workspace choice of a start dialog.
  *
- * @remarks The ticks and base overrides belong to the folder they were made in, so picking a folder, even the same one, starts them again and reads its repos again, and `onInteraction` runs on every change the user makes, so a stale failure clears. With `startWithout`, a board with no repository selects its own folder, so a start can go out with zero repos. `options` starts every tick off, as the context repositories of a review need.
+ * @remarks A review with previous context keeps ticks and bases across folders. Other starts reset them on each folder pick. The callback `onInteraction` runs on every change the user makes, so a stale failure clears. With `startWithout`, a board with no repository selects its own folder, so a start can go out with zero repos. `options` starts every tick off, as the context repositories of a review need.
  */
 export function useWorkspacePicker(
   board: BoardKey,
@@ -52,7 +56,11 @@ export function useWorkspacePicker(
     run: () => void;
   },
   preferredFolder: string | null = null,
-  options: { defaultChecked?: boolean; initial?: RepoChoice[] } = {},
+  options: {
+    defaultChecked?: boolean;
+    initial?: RepoChoice[];
+    checkingClones?: boolean;
+  } = {},
 ): WorkspacePicker {
   const defaultChecked = options.defaultChecked ?? true;
   const foldersQuery = useWorkspaceFoldersQuery(board);
@@ -63,6 +71,7 @@ export function useWorkspacePicker(
     (list) => list.boards.find((b) => b.key === board)?.workspaceRoot ?? null,
   ).data;
   const browser = useFolderBrowser();
+  const initial = options.initial;
   const [selection, setSelection] = useState<RepoSelection>(NO_SELECTION);
   const [seededFolder, setSeededFolder] = useState<string | null>(null);
 
@@ -83,7 +92,7 @@ export function useWorkspacePicker(
     selectedFolder,
     selectedFolder !== null && selectedFolder === seededFolder,
   );
-  const repos =
+  const folderRepos =
     selectedFolder === null || discover.isFetching
       ? null
       : discover.isError
@@ -97,17 +106,52 @@ export function useWorkspacePicker(
   useEffect(() => {
     if (discover.error !== null) console.error(discover.error);
   }, [discover.error]);
-  const initial = selection.folder === null ? options.initial : undefined;
-  const own = initial
-    ? initialRepos(initial)
+  const seed = initial && initialRepos(initial);
+  const own = seed
+    ? {
+        toggles: { ...seed.toggles, ...selection.toggles },
+        bases: { ...seed.bases, ...selection.bases },
+      }
     : selection.folder === selectedFolder
       ? selection
       : NO_SELECTION;
+  const others = useDiscoverOtherFolders(
+    board,
+    initial && !options.checkingClones ? folders : [],
+    selectedFolder,
+  );
+  const contextError =
+    initial !== undefined &&
+    !options.checkingClones &&
+    (foldersQuery.isError ||
+      discover.isError ||
+      others.some((query) => query.isError));
+  const checking =
+    initial !== undefined &&
+    (options.checkingClones ||
+      contextError ||
+      foldersQuery.isFetching ||
+      foldersQuery.isPending ||
+      (selectedFolder !== null && folderRepos === null) ||
+      others.some((query) => query.isPending || query.isFetching));
+  const rows =
+    initial && !checking
+      ? reviewRepoRows(
+          folderRepos ?? [],
+          others.flatMap((query) => query.data?.repos ?? []),
+          own.toggles,
+        )
+      : undefined;
+  const repos =
+    checking || folderRepos === null ? null : (rows?.repos ?? folderRepos);
 
   const startSelection = (path: string) => {
     setSeededFolder(null);
     initMutation.reset();
-    setSelection({ folder: path, toggles: {}, bases: {} });
+    setSelection((current) => ({
+      ...(initial ? current : NO_SELECTION),
+      folder: path,
+    }));
     onInteraction();
   };
 
@@ -141,13 +185,7 @@ export function useWorkspacePicker(
     if (created !== undefined) startSelection(created);
   };
 
-  const chosen = chosenRepos(
-    repos,
-    own.toggles,
-    own.bases,
-    defaultChecked,
-    initial,
-  );
+  const chosen = chosenRepos(repos, own.toggles, own.bases, defaultChecked);
   const folder = noRepositoryBoard ? (boardFolder ?? null) : selectedFolder;
   const startNow = noRepositoryBoard
     ? startWithout?.({ folder, chosen })
@@ -172,6 +210,8 @@ export function useWorkspacePicker(
             },
           },
     repos,
+    missingRepos: rows?.missingRepos,
+    newChat: initial?.some((repo) => rows?.missingRepos.includes(repo.path)),
     defaultChecked,
     toggles: own.toggles,
     bases: own.bases,
@@ -203,6 +243,8 @@ export function useWorkspacePicker(
 
   return {
     view,
+    folderRepos: checking ? null : folderRepos,
+    contextError,
     selectedFolder: folder,
     chosen,
     noRepositoryBoard,
