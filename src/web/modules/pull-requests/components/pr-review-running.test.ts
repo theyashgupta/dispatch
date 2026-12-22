@@ -5,9 +5,20 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { PrReviewRunning } from "./PrReviewRunning.js";
 import type { ReviewRun } from "../../../../shared/pr-review.js";
 
-test("a capped run can start again", () => {
-  assert.match(renderStopped(undefined, "capped"), /Run again/);
+test("Run again is secondary for a capped run", () => {
+  assert.match(
+    renderStopped(undefined, "capped"),
+    /data-variant="secondary"[^>]*>Run again<\/button>/,
+  );
 });
+
+test("Run again is primary for a waiting run", () => {
+  assert.match(
+    renderStopped(undefined, "waiting"),
+    /data-variant="primary"[^>]*>Run again<\/button>/,
+  );
+});
+
 function renderStopped(
   agentLabel?: string,
   status: ReviewRun["status"] = "waiting",

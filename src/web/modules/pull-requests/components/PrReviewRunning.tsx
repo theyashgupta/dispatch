@@ -71,7 +71,7 @@ export function PrReviewRunning({
               {capped && raiseCap}
               {(waiting || capped) && (
                 <LoadingButton
-                  variant="primary"
+                  variant={capped ? "secondary" : "primary"}
                   loading={runningAgain}
                   onClick={onRunAgain}
                 >
