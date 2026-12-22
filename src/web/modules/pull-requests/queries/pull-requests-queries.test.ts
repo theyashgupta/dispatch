@@ -461,6 +461,34 @@ test("BT-13: run again on a stopped session starts a new one with the last run's
     runs: [last],
   } as unknown as PrReviewSession;
   assert.deepEqual(
+    prReviewActions.again(live, "re-review"),
+    prReviewActions.reReview(live.id),
+  );
+  const moved: PrReviewSession = {
+    ...live,
+    state: "stopped",
+    latestHeadSha: "new",
+    runs: [
+      last,
+      {
+        ...last,
+        kind: "re-review",
+        status: "stopped",
+        headSha: "old",
+        playbook: "",
+      },
+    ],
+  };
+  assert.deepEqual(
+    prReviewActions.again(moved, "review"),
+    prReviewActions.again({ ...live, state: "stopped" }),
+  );
+  assert.deepEqual(prReviewActions.again(moved, "re-review").path, "");
+  assert.match(
+    JSON.stringify(prReviewActions.again(moved, "re-review").body),
+    /"mode":"re-review"/,
+  );
+  assert.deepEqual(
     prReviewActions.again(live),
     prReviewActions.runAgain(live.id),
   );

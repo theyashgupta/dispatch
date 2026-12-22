@@ -9,6 +9,7 @@ import {
 } from "react";
 import { useClearContext } from "@/queries/use-clear-context";
 import { nowMs } from "../../../../shared/format-age.js";
+import { lastFullRun } from "../../../../shared/pr-review.js";
 import type {
   FindingCode,
   FindingDecision,
@@ -28,7 +29,10 @@ import { useMediaQuery } from "@/components/ui/hooks/use-media-query";
 import { useShortcuts } from "@/components/ui/hooks/use-shortcuts";
 import { PrReReviewResult } from "@/modules/pull-requests/components/PrReReviewResult";
 import {
+  draftForVerdict,
   replyPlan,
+  replyFailureText,
+  replyDraftError,
   reReviewLabel,
   type Draft,
 } from "@/modules/pull-requests/domain/pr-re-review";
@@ -53,7 +57,6 @@ import { PrReviewSessionPanel } from "@/modules/pull-requests/components/PrRevie
 import { reviewFailureText } from "@/modules/pull-requests/domain/pr-error-copy";
 import {
   capRefusal,
-  lastFullRun,
   doneCostLine,
   formatUsd,
   approveBlock,
@@ -622,16 +625,9 @@ export function PrReviewContainer({
     }
     async function previewReplies() {
       if (previewingRef.current || busy) return;
-      if (
-        next.replies.some(
-          (r) => /^[\s\p{Cf}]*$/u.test(r.body) || r.body.length > 2000,
-        ) ||
-        (next.summary !== undefined &&
-          (!next.summary || next.summary.length > 4000))
-      ) {
-        setError(
-          "Enter 1 to 2000 characters per reply and 1 to 4000 for the summary.",
-        );
+      const problem = replyDraftError(next);
+      if (problem) {
+        setError(problem);
         return;
       }
       previewingRef.current = true;
@@ -684,8 +680,8 @@ export function PrReviewContainer({
       setConfirm(null);
       const { failed, error: code } = result.data;
       if (code || failed.length) {
-        if (result.data.post || retry) setRetry(body);
-        if (code) refuse(code, reviewFailureText({ error: code }));
+        if (result.data.post?.partial) setRetry(body);
+        if (code) refuse(code, replyFailureText(code));
         else setError("A reply could not be posted. Try again.");
         return;
       }
@@ -740,7 +736,17 @@ export function PrReviewContainer({
               .mutateAsync(
                 prReviewActions.verdict(session.id, run.id, id, kind),
               )
-              .then((result) => report(result));
+              .then((result) => {
+                if (!report(result)) return;
+                setDrafts((prev) =>
+                  prev[id]
+                    ? {
+                        ...prev,
+                        [id]: draftForVerdict(run, id, kind, prev[id]),
+                      }
+                    : prev,
+                );
+              });
           }}
           onFull={() => rerun("review")}
           onReReview={() => rerun("re-review")}
@@ -824,6 +830,7 @@ export function PrReviewContainer({
         onJump={open}
         onPost={() => void openConfirm()}
         onRunAgain={runAgain}
+        onFullReview={() => rerun("review")}
         onReReview={() => rerun("re-review")}
         chat={chatToggle}
       >

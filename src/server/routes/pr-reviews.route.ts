@@ -13,6 +13,7 @@ import {
   isRunId,
   REVIEW_CAP_MAX_USD,
   REVIEW_TEXT_MAX,
+  REPLY_MAX,
   SESSION_ID_PATTERN,
 } from "../../shared/pr-review.js";
 import { DEFAULT_CLAUDE_ACCOUNT_ID } from "../../shared/types.js";
@@ -73,8 +74,6 @@ const runIdSchema = z.string(INVALID).refine(isRunId, INVALID);
 const findingIdSchema = z.string(INVALID).min(1, INVALID).max(200, INVALID);
 
 const threadIdSchema = z.string(INVALID).min(1, INVALID).max(200, INVALID);
-
-const REPLY_MAX = 2000;
 
 const THREADS_MAX = 300;
 
@@ -304,7 +303,7 @@ prReviewsRouter.post("/pr-reviews/:id/run-again", async (req, res) => {
 
 prReviewsRouter.post("/pr-reviews/:id/re-review", async (req, res) => {
   const { id } = parseOrThrow(paramsSchema, req.params);
-  res.status(200).json(await reReview(id).catch(typed));
+  res.status(200).json(reviewView(await reReview(id).catch(typed)));
 });
 
 prReviewsRouter.post("/pr-reviews/:id/re-review/post", async (req, res) => {

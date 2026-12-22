@@ -863,3 +863,85 @@ test("review detail includes the stored conversation id", async () => {
     },
   });
 });
+
+test("a live re-review returns the account view of the session", async () => {
+  const id = "acme__api__78";
+  const store = await import("../store/review.store.js");
+  const runId = "mihx1a2b-0a1b2c";
+  await store.writeReviewSession({
+    id,
+    owner: "acme",
+    repo: "api",
+    number: 78,
+    author: "mchen",
+    isMine: false,
+    repoPath: "/repo",
+    worktreePath: env.root,
+    state: "live",
+    runtime: "stream",
+    latestHeadSha: SHA,
+    claudeAccountId: ACCOUNT_A,
+    runs: [],
+    posts: [],
+  });
+  await store.createReviewRun(id, {
+    id: runId,
+    headSha: SHA,
+    playbook: start.playbook,
+    model: start.model,
+    effort: start.effort,
+    capUsd: 3,
+    status: "done",
+    startedAt: "2026-01-01T00:00:00Z",
+    costAtStartUsd: 0,
+    costUsd: 0,
+    findingsPath: store.reviewFile(id, runId, "findings.json"),
+    findings: [],
+    dismissed: [],
+    edits: {},
+  });
+  const original = { ...prReviewTools };
+  try {
+    Object.assign(prReviewTools, {
+      updateWorktree: () => Promise.resolve(SHA),
+      commitExists: () => Promise.resolve(true),
+      isAncestor: () => Promise.resolve(true),
+      revList: () => Promise.resolve([SHA]),
+      changedFiles: () => Promise.resolve(["a.ts"]),
+      reviewThreads: () =>
+        Promise.resolve({
+          truncated: false,
+          threads: [
+            {
+              id: "PRRT_1",
+              isResolved: false,
+              isOutdated: false,
+              path: "a.ts",
+              line: 1,
+              originalLine: 1,
+              comments: [
+                {
+                  id: 1,
+                  reviewId: null,
+                  originalCommit: "b".repeat(40),
+                  author: "yash",
+                  isBot: false,
+                  body: "Check",
+                  createdAt: "2026-02-01T00:00:00Z",
+                  inReplyTo: null,
+                },
+              ],
+            },
+          ],
+        }),
+    });
+    const result = await call("POST", "/pr-reviews/" + id + "/re-review");
+    assert.equal(result.status, 200);
+    const session = result.json as PrReviewSession;
+    assert.equal(session.accountPinned, true);
+    assert.equal(session.claudeAccountId, ACCOUNT_A);
+    assert.equal(session.runs.at(-1)?.kind, "re-review");
+  } finally {
+    Object.assign(prReviewTools, original);
+  }
+});

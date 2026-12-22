@@ -2489,6 +2489,7 @@ test("a re-review post sends the replies one by one, then one review, stops at t
       summary: "3 threads checked.",
     };
     const partial = await svc.postReReview(ID42, request);
+    assert.equal(partial.post?.partial, true);
     assert.deepEqual(partial.post?.replyThreadIds, ["PRRT_u"]);
     assert.deepEqual(partial.failed, ["PRRT_b1", "PRRT_d"]);
     assert.match(partial.error ?? "", /502/);
@@ -2497,6 +2498,7 @@ test("a re-review post sends the replies one by one, then one review, stops at t
     const rest = await svc.postReReview(ID42, request);
     assert.deepEqual(rest.failed, []);
     assert.deepEqual(rest.post?.replyThreadIds, ["PRRT_b1", "PRRT_d"]);
+    assert.notEqual(rest.post?.partial, true);
     assert.equal(rest.post?.reviewId, 777);
     assert.equal(rest.post?.event, "COMMENT");
     assert.deepEqual(
@@ -2515,6 +2517,10 @@ test("a re-review post sends the replies one by one, then one review, stops at t
     );
     const saved = (await svc.getReview(ID42)).posts.filter(
       (p) => p.runId === run.id,
+    );
+    assert.deepEqual(
+      saved.map((p) => p.partial === true),
+      [true, false],
     );
     assert.deepEqual(
       saved.map((p) => p.replyThreadIds),
@@ -2555,6 +2561,7 @@ test("a re-review post sends no review when the head moves or the pull request c
       error: "head-moved",
     });
     assert.deepEqual(moved.post?.replyThreadIds, ["PRRT_b2"]);
+    assert.equal(moved.post?.partial, true);
     assert.equal(moved.post?.reviewUrl, "");
     assert.equal(posted.length, reviews);
     during = () => {
@@ -2567,6 +2574,7 @@ test("a re-review post sends no review when the head moves or the pull request c
     });
     pr = { ...pr, state: "open" };
     assert.equal(closed.error, "pr-not-open");
+    assert.equal(closed.post?.partial, true);
     assert.equal(posted.length, reviews);
     during = () => {};
     const retry = await svc.postReReview(ID42, request);
@@ -2627,6 +2635,32 @@ test("a re-review Approve is refused while a thread of the user is not handled, 
     await assert.rejects(svc.postReReview(ID42, approve), {
       code: "already-approved",
     });
+  } finally {
+    head.restore();
+  }
+});
+
+test("a completed replies-only post has no review URL and is not partial", async () => {
+  const run = await runOf(ID42);
+  const first = run.threads?.[0];
+  assert.ok(first);
+  await store.writeReviewRun(ID42, {
+    ...run,
+    threads: [
+      ...(run.threads ?? []),
+      { ...first, id: "PRRT_extra", firstCommentId: 9999 },
+    ],
+  });
+  const head = atHead(c3);
+  try {
+    const result = await svc.postReReview(ID42, {
+      runId: run.id,
+      replies: [{ threadId: "PRRT_extra", body: "Thanks" }],
+      findingIds: [],
+    });
+    assert.equal(result.post?.reviewUrl, "");
+    assert.notEqual(result.post?.partial, true);
+    assert.deepEqual(result.post?.replyThreadIds, ["PRRT_extra"]);
   } finally {
     head.restore();
   }

@@ -290,4 +290,6 @@ test("new commits after a post offer a re-review", () => {
     },
   );
   assert.equal(nextStepOf(value).action.label, "Re-review");
+  assert.equal(nextStepOf(value).action.mode, "re-review");
+  assert.equal(nextStepOf({ ...value, posts: [] }).action.mode, "review");
 });

@@ -8,6 +8,7 @@ import {
   type PrRow,
 } from "../../../../shared/pr-rows.js";
 import {
+  lastFullRun,
   prReviewSessionId,
   type PrReviewSession,
 } from "../../../../shared/pr-review.js";
@@ -79,10 +80,7 @@ import {
   stepsAfterOpen,
   stepsBackToList,
 } from "@/modules/pull-requests/domain/pr-back";
-import {
-  prReviewStatus,
-  lastFullRun,
-} from "@/modules/pull-requests/domain/pr-review";
+import { prReviewStatus } from "@/modules/pull-requests/domain/pr-review";
 import {
   usePrBackKey,
   usePrShortcuts,

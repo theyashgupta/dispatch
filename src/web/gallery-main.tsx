@@ -1684,7 +1684,7 @@ function ReReviewGallery() {
   } = replyPlan(
     run,
     partial || moved
-      ? [{ runId: run.id, replyThreadIds: ["0"], reviewUrl: "" }]
+      ? [{ runId: run.id, replyThreadIds: ["0"], reviewUrl: "", partial: true }]
       : [],
     drafts,
     summary,

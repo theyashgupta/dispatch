@@ -22,6 +22,7 @@ import {
   type ThreadVerdictKind,
 } from "../../../shared/pr-re-review.js";
 import {
+  lastFullRun,
   isBaseBranch,
   isPrNumber,
   isRepoPart,
@@ -2566,9 +2567,7 @@ async function failRun(id: string, runId: string, err: unknown): Promise<void> {
 async function nextRun(id: string): Promise<PrReviewSession> {
   const session = await getReview(id);
   idleLastRun(session);
-  const previous = [...session.runs]
-    .reverse()
-    .find((run) => run.kind !== "re-review");
+  const previous = lastFullRun(session);
   if (!previous?.playbook)
     throw new ConflictError("playbook-needed", {
       message: "Choose a playbook to run a full review.",
@@ -3214,6 +3213,7 @@ async function postReReviewHeld(
     post = next;
     return next;
   };
+  const partialPost = () => (post ? save({ partial: true }) : null);
   const done: string[] = [];
   for (const [index, reply] of toSend.entries()) {
     try {
@@ -3226,7 +3226,7 @@ async function postReReviewHeld(
       );
     } catch (err: unknown) {
       return {
-        post,
+        post: await partialPost(),
         failed: toSend.slice(index).map((r) => r.threadId),
         error: (err as Error).message,
       };
@@ -3240,12 +3240,16 @@ async function postReReviewHeld(
     const now = await prReviewTools.prState(owner, repo, number);
     if (now.state !== "open" || now.headSha !== run.headSha) {
       const error = now.state !== "open" ? "pr-not-open" : "head-moved";
-      return { post, failed: [], error };
+      return { post: await partialPost(), failed: [], error };
     }
     answer = await prReviewTools.postReview(owner, repo, number, payload);
   } catch (err: unknown) {
     if (done.length === 0) throw err;
-    return { post, failed: [], error: (err as Error).message };
+    return {
+      post: await partialPost(),
+      failed: [],
+      error: (err as Error).message,
+    };
   }
   const saved = await save({
     reviewUrl: answer.url,

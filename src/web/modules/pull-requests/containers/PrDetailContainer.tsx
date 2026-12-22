@@ -1,6 +1,7 @@
 import { type ReactNode, useEffect, useState } from "react";
 import type { PrRow } from "../../../../shared/pr-rows.js";
 import {
+  lastFullRun,
   prReviewSessionId,
   type ReviewExtraRepo,
 } from "../../../../shared/pr-review.js";
@@ -30,7 +31,6 @@ import {
   REVIEW_MODELS,
   reviewScreen,
   reviewStartAccount,
-  lastFullRun,
   startHelperText,
   startRefusal,
 } from "@/modules/pull-requests/domain/pr-review";
@@ -245,26 +245,39 @@ export function PrDetailContainer({
       return;
     }
     setError(null);
-    if (session && session.state !== "stopped") {
-      const stopped = await start.mutateAsync(prReviewActions.stop(session.id));
+    const live = session && session.state !== "stopped" ? session : null;
+    if (
+      mode === "review" &&
+      (!settings.playbook.trim() ||
+        !playbooks?.some((p) => p.name === settings.playbook))
+    ) {
+      setError(reviewFailureText({ error: "playbook-needed" }));
+      return;
+    }
+    if (live && mode === "review") {
+      const stopped = await start.mutateAsync(prReviewActions.stop(live.id));
       if (!stopped.ok) {
         setError(reviewFailureText(stopped));
         return;
       }
     }
     submitStart(
-      prReviewActions.start({
-        owner: row.owner,
-        repo: row.name,
-        number: row.number,
-        ...settings,
-        ...(mode === "re-review" && { mode }),
-        clonePath: picked.clonePath,
-        ...(picked.extraRepos.length === 0
-          ? {}
-          : { extraRepos: picked.extraRepos }),
-        ...(picked.accountId !== undefined && { accountId: picked.accountId }),
-      }),
+      live && mode === "re-review"
+        ? prReviewActions.reReview(live.id)
+        : prReviewActions.start({
+            owner: row.owner,
+            repo: row.name,
+            number: row.number,
+            ...settings,
+            ...(mode === "re-review" && { mode }),
+            clonePath: picked.clonePath,
+            ...(picked.extraRepos.length === 0
+              ? {}
+              : { extraRepos: picked.extraRepos }),
+            ...(picked.accountId !== undefined && {
+              accountId: picked.accountId,
+            }),
+          }),
       {
         onSuccess: (outcome) => {
           if (outcome.ok) {

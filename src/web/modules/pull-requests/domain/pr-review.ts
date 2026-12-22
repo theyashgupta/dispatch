@@ -1,6 +1,9 @@
+import { openReviewThreadCount } from "../../../../shared/pr-re-review.js";
+import { keptProblems } from "./pr-re-review.js";
 import { sessionAgentLabel } from "../../../../shared/server-version.js";
 import { DEFAULT_AGENT_LABEL } from "../../../../shared/stream-session.js";
 import {
+  lastFullRun,
   FINDING_SEVERITIES,
   REVIEW_CAP_MAX_USD,
   REVIEW_TEXT_MAX,
@@ -123,8 +126,25 @@ export function prReviewStatus(
   if (isRunActive(run)) return { kind: "running" };
   if (run.status === "failed") return { kind: "failed" };
   if (session.latestHeadSha !== run.headSha) return { kind: "new-commits" };
-  const post = session.posts.filter((p) => p.runId === run.id).at(-1);
-  if (post && (run.kind !== "re-review" || post.reviewUrl)) {
+  if (
+    run.kind === "re-review" &&
+    !session.posts.some((p) => p.runId === run.id && p.reviewUrl)
+  )
+    return {
+      kind: "findings",
+      count:
+        openReviewThreadCount({
+          threads: run.threads ?? [],
+          verdicts: run.verdicts ?? [],
+          edits: run.verdictEdits ?? {},
+        }) + keptProblems(run).length,
+    };
+  const post = session.posts
+    .filter(
+      (p) => p.runId === run.id && (run.kind !== "re-review" || p.reviewUrl),
+    )
+    .at(-1);
+  if (post) {
     return {
       kind: "posted",
       count:
@@ -136,10 +156,9 @@ export function prReviewStatus(
   const dismissed = new Set(run.dismissed);
   return {
     kind: "findings",
-    count:
-      (run.threads?.length ?? 0) +
-      run.findings.filter((f) => f.state !== "fixed" && !dismissed.has(f.id))
-        .length,
+    count: run.findings.filter(
+      (f) => f.state !== "fixed" && !dismissed.has(f.id),
+    ).length,
   };
 }
 
@@ -293,7 +312,7 @@ export function runningCostLine(
     turnCostUsd > 0
       ? `${formatUsd(run.costUsd + turnCostUsd)} of ${formatUsd(run.capUsd)} (this turn ${formatUsd(turnCostUsd)})`
       : `${formatUsd(run.costUsd)} of ${formatUsd(run.capUsd)}`;
-  return `${runElapsed(run, now)} · ${cost} · ${modelLabel(run.model)}, ${run.effort}`;
+  return `${runElapsed(run, now)} · ${cost} · ${modelLabel(run.model)}, ${run.effort}${run.playbook ? ` · ${run.playbook}` : ""}`;
 }
 
 export function doneCostLine(run: ReviewRun, now: number): string {
@@ -488,10 +507,6 @@ export function approveBlock(input: {
   if (!input.headMatches)
     return "The head moved since this run. Run the review again.";
   return null;
-}
-
-export function lastFullRun(session: PrReviewSession) {
-  return [...session.runs].reverse().find((r) => r.kind !== "re-review");
 }
 
 /** The server refuses `run-again` with `session-not-live` once the session stopped, so a stopped session starts a new one with the settings of its last run. */

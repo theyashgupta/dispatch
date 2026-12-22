@@ -46,6 +46,7 @@ interface PrReviewFindingsProps {
   onView: (view: PassView) => void;
   onJump: (id: string) => void;
   onPost: () => void;
+  onFullReview: () => void;
   onRunAgain: () => void;
   onReReview: () => void;
   chat?: ReactNode;
@@ -97,6 +98,7 @@ export function PrReviewFindings({
   onView,
   onJump,
   onPost,
+  onFullReview,
   onRunAgain,
   onReReview,
   chat = null,
@@ -243,7 +245,7 @@ export function PrReviewFindings({
                 <LoadingButton
                   variant="secondary"
                   loading={runningAgain}
-                  onClick={onRunAgain}
+                  onClick={onFullReview}
                 >
                   Run full review
                 </LoadingButton>

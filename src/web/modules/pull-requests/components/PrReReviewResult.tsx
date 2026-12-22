@@ -4,7 +4,11 @@ import {
   THREAD_VERDICTS,
   type ThreadVerdictKind,
 } from "../../../../shared/pr-re-review.js";
-import type { ReviewRun } from "../../../../shared/pr-review.js";
+import {
+  REPLY_MAX,
+  REVIEW_TEXT_MAX,
+  type ReviewRun,
+} from "../../../../shared/pr-review.js";
 import { sessionAgentLabel } from "../../../../shared/server-version.js";
 import { DEFAULT_AGENT_LABEL } from "../../../../shared/stream-session.js";
 import { ErrorAlert } from "@/components/ErrorAlert";
@@ -30,6 +34,7 @@ import {
 import { shortSha } from "@/modules/pull-requests/domain/pr-review";
 import {
   threadGroups,
+  emptyReply,
   summaryText,
   verdictLabels,
   type Draft,
@@ -89,9 +94,13 @@ function DraftField({
         <Textarea
           aria-label={label}
           disabled={disabled}
-          rows={limit === 2000 ? 2 : 5}
+          rows={limit === REPLY_MAX ? 2 : 5}
           value={draft.text}
           maxLength={limit}
+          onBlur={() => {
+            if (limit === REPLY_MAX && emptyReply(draft.text))
+              onChange({ ...draft, selected: false });
+          }}
           onChange={(e) => onChange({ ...draft, text: e.target.value })}
         />
       )}
@@ -244,7 +253,7 @@ export function PrReReviewResult({
                   !isBodyItem(t.id) && (
                     <DraftField
                       label="Reply"
-                      limit={2000}
+                      limit={REPLY_MAX}
                       draft={drafts[t.id] ?? draft}
                       disabled={locked || busy}
                       onChange={(d) => onReply(t.id, d)}
@@ -295,7 +304,7 @@ export function PrReReviewResult({
       <DraftField
         label="Post a summary comment"
         draft={summary}
-        limit={4000}
+        limit={REVIEW_TEXT_MAX}
         disabled={locked || busy}
         onChange={onSummary}
       />

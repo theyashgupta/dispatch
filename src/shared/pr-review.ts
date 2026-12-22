@@ -86,6 +86,7 @@ export interface ReviewPost {
   event?: ReviewEvent;
   reviewId?: number;
   replyThreadIds?: string[];
+  partial?: boolean;
 }
 
 export interface ReReviewPostResult {
@@ -217,6 +218,16 @@ export interface FindingCodes {
   codes: Record<string, FindingCode>;
 }
 
+export function lastFullRun(
+  session: Pick<PrReviewSession, "runs">,
+): ReviewRun | undefined {
+  for (let index = session.runs.length - 1; index >= 0; index--) {
+    const run = session.runs[index];
+    if (run.kind !== "re-review") return run;
+  }
+}
+
+export const REPLY_MAX = 2000;
 export const REVIEW_TEXT_MAX = 4000;
 
 export const REVIEW_CAP_MAX_USD = 1000;
