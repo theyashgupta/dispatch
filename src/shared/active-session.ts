@@ -53,3 +53,14 @@ export function activeSessionView(card: Card): ActiveSessionView | null {
     metersAt: session?.metersAt ?? updatedAt,
   };
 }
+
+/**
+ * Returns the stored agent session ID.
+ *
+ * @remarks All readers outside the provider modules and the store use this accessor so the stored field name can change in one place.
+ */
+export function agentSessionId(record: {
+  claudeSessionId?: string;
+}): string | undefined {
+  return record.claudeSessionId;
+}

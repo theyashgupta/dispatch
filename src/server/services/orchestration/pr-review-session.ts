@@ -1,3 +1,4 @@
+import { agentSessionId } from "../../../shared/active-session.js";
 import { admitTurn } from "../../modules/updates/index.js";
 import type { CommandItem } from "../../../shared/chat-commands.js";
 import {
@@ -1204,7 +1205,7 @@ export const reviewStreamPort: StreamOwnerPort = {
       cost: s.cost,
       contextMax: s.contextMax,
       modelChoice: s.modelChoice,
-      claudeSessionId: s.claudeSessionId,
+      claudeSessionId: agentSessionId(s),
       terminal: false,
       turnLost: false,
       endedNotice:
@@ -1260,10 +1261,10 @@ setTranscriptOwner("review", (key) => {
         await getProvider(DEFAULT_PROVIDER_ID).history.resolvePath({
           configDir: root,
           cwd: session.worktreePath,
-          claudeSessionId: session.claudeSessionId,
+          claudeSessionId: agentSessionId(session),
           exact: true,
         }),
-        session.claudeSessionId ?? null,
+        agentSessionId(session) ?? null,
       ),
       cwd: session.worktreePath,
       root,
@@ -3535,7 +3536,7 @@ async function recountLostTurn(session: PrReviewSession): Promise<void> {
   const file = await getProvider(DEFAULT_PROVIDER_ID).history.resolvePath({
     configDir: root,
     cwd: session.worktreePath,
-    claudeSessionId: session.claudeSessionId,
+    claudeSessionId: agentSessionId(session),
     exact: true,
   });
   let transcript: Awaited<ReturnType<typeof readReviewTranscript>>;

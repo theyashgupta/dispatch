@@ -1,3 +1,4 @@
+import { agentSessionId } from "./active-session.js";
 import type { Card } from "./types.js";
 
 export const RESUMING_TEXT = "Resuming the session";
@@ -70,7 +71,7 @@ export function parkedSessionNotice(
   if (
     !isParked(card) ||
     !card.activeSessionId ||
-    !card.claudeSessionId ||
+    !agentSessionId(card) ||
     card.sessionRuntime === "stream"
   )
     return undefined;
