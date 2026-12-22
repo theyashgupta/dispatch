@@ -116,21 +116,25 @@ export function ChatHeader({
         </p>
       )}
       {branch ? (
-        <p className="m-0 flex min-w-0 flex-nowrap items-center gap-(--space-xs) text-xs whitespace-nowrap text-muted-foreground">
+        <p className="m-0 flex w-fit max-w-full min-w-0 flex-nowrap items-center gap-(--space-xs) overflow-hidden text-xs whitespace-nowrap text-muted-foreground">
           <GitBranch
             aria-hidden="true"
             className="size-3.5 shrink-0 text-foreground"
           />
           <span
             title={branch}
-            className="min-w-0 truncate font-medium text-foreground"
+            className="relative min-w-0 flex-1 truncate font-medium text-foreground"
           >
+            <span className="sr-only">Branch </span>
             {branch}
           </span>
           <span aria-hidden="true" className="shrink-0">
             ·
           </span>
-          <span className="shrink-0" title={folder}>
+          <span
+            className="max-w-20 min-w-0 truncate sm:max-w-32"
+            title={folder}
+          >
             {shortFolderName(folder)}
           </span>
           <span aria-hidden="true" className="shrink-0">

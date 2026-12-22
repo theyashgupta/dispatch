@@ -27,6 +27,7 @@ const folder = `/Users/visual/.dispatch/chats/${id}/app`;
 const branch = "chat/33333333";
 const longBranch = "chat/" + "x".repeat(195);
 const longFolder = folder + "/project-folder".repeat(12);
+const longFolderName = "customer-notification-settings";
 const clean = { state: "clean", changed: 0 } as const;
 const dirty = { state: "dirty", changed: 3 } as const;
 const composer = (page: Page) =>
@@ -39,6 +40,8 @@ async function openChat(
   options: {
     home?: boolean;
     long?: boolean;
+    folder?: string;
+    permissionMode?: ChatDetail["permissionMode"];
     status?: ChatWorktreeStatus | "loading" | "error";
   } = {},
 ) {
@@ -46,12 +49,12 @@ async function openChat(
   const chat: ChatDetail = {
     id,
     title: "Check the share link expiry test",
-    folder: options.long ? longFolder : folder,
+    folder: options.folder ?? (options.long ? longFolder : folder),
     worktree: { repo, branch: options.long ? longBranch : branch },
     scratch: false,
     state: "idle",
     lastMessageAt: at,
-    permissionMode: "ask",
+    permissionMode: options.permissionMode ?? "ask",
     turnLost: false,
     cost: 0.42,
     createdAt: at,
@@ -228,19 +231,25 @@ async function expectWorktreeHeader(
   name: string,
   path: string,
   shortName: string,
+  permission = "Ask before edits",
 ) {
   await page.evaluate(() => document.fonts.ready);
   const branchName = page.getByTitle(name, { exact: true });
   const meta = page.locator("p").filter({ has: branchName });
   const folderName = meta.getByTitle(path, { exact: true });
-  const mode = meta.getByText("Ask before edits", { exact: true });
-  await expect(branchName).toHaveText(name);
+  const mode = meta.getByText(permission, { exact: true });
+  await expect(branchName).toHaveText(`Branch ${name}`);
   await expect(folderName).toHaveText(shortName);
   await expect(meta).not.toContainText(path);
   await expect(meta.locator("svg")).toBeVisible();
   for (const item of [branchName, folderName, mode]) {
     await expect(item).toBeVisible();
     await expect(item).toBeInViewport({ ratio: 1 });
+  }
+  for (const item of [meta, mode]) {
+    expect(await item.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(
+      true,
+    );
   }
   const box = await meta.boundingBox();
   const lineHeight = await meta.evaluate((el) =>
@@ -264,7 +273,17 @@ async function expectWorktreeHeader(
       }),
     ),
   ).toBe(true);
-  return branchName;
+  return { branchName, folderName };
+}
+
+async function expectEllipsis(item: Locator) {
+  expect(
+    await item.evaluate(
+      (el) =>
+        el.scrollWidth > el.clientWidth &&
+        getComputedStyle(el).textOverflow === "ellipsis",
+    ),
+  ).toBe(true);
 }
 
 async function shot(page: Page, name: string) {
@@ -381,27 +400,42 @@ for (const theme of ["light", "dark"] as const) {
         await expectWorktreeHeader(page, branch, folder, "app");
         await capture(page, "header");
       });
-      if (width !== 1440)
+      if (width !== 1440) {
         test("long branch and folder", async ({ page }) => {
           await openChat(page, { long: true });
-          const branchName = await expectWorktreeHeader(
+          const { branchName } = await expectWorktreeHeader(
             page,
             longBranch,
             longFolder,
             "project-folder",
           );
-          expect(
-            await branchName.evaluate(
-              (el) =>
-                el.scrollWidth > el.clientWidth &&
-                getComputedStyle(el).textOverflow === "ellipsis",
-            ),
-          ).toBe(true);
+          await expectEllipsis(branchName);
           await expect(
             page.getByRole("button", { name: "Chat actions" }),
           ).toBeInViewport({ ratio: 1 });
           await capture(page, "header-long-branch");
         });
+        test("long folder keeps the skip permission label visible", async ({
+          page,
+        }) => {
+          const path = folder + "/" + longFolderName;
+          await openChat(page, {
+            long: true,
+            folder: path,
+            permissionMode: "skip",
+          });
+          const { branchName, folderName } = await expectWorktreeHeader(
+            page,
+            longBranch,
+            path,
+            longFolderName,
+            "Skip permission prompts",
+          );
+          await expectEllipsis(branchName);
+          await expectEllipsis(folderName);
+          await capture(page, "header-long-folder-skip");
+        });
+      }
       test("keep by default", async ({ page }) => {
         await openChat(page);
         const dialog = await openDelete(page);
