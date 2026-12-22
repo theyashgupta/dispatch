@@ -1185,6 +1185,16 @@ async function reviewStreamLaunch(
   return { ...launch, accountId: canonicalAccountId(accountId) };
 }
 
+/**
+ * Refuse launches while a review starts or stops.
+ *
+ * @remarks A merge holds the review locks when it calls stopReview.
+ * If the stop took those locks, the merge would deadlock.
+ */
+function isStarting(id: string): boolean {
+  return stopping.has(id) || known.get(id)?.state === "starting";
+}
+
 export const reviewStreamPort: StreamOwnerPort = {
   find(id) {
     const s = known.get(id);
@@ -1200,13 +1210,7 @@ export const reviewStreamPort: StreamOwnerPort = {
         lastRun(s)?.error === LOST_RUN_ERROR ? LOST_RUN_ERROR : undefined,
     };
   },
-  /**
-   * Refuse launches while a review starts or stops.
-   *
-   * @remarks A merge holds the review locks when it calls stopReview.
-   * If the stop took those locks, the merge would deadlock.
-   */
-  isStarting: (id) => stopping.has(id) || known.get(id)?.state === "starting",
+  isStarting,
   setState: async (id, _key, state) => {
     if (state === "usage_limit_wait") limitedReviews.add(id);
     else limitedReviews.delete(id);
