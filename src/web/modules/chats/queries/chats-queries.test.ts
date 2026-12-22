@@ -15,6 +15,8 @@ import {
   CHATS_POLL_MS,
   chatQueryOptions,
   chatScratchQueryOptions,
+  chatRepositoryQueryOptions,
+  chatWorktreeQueryOptions,
   fromCardQueryOptions,
   chatsKeys,
   createChatMutationOptions,
@@ -237,6 +239,29 @@ test("createChat posts the request and returns the chat", async () => {
   );
 });
 
+test("createChat preserves the branch and plain conflict message", async () => {
+  const branch = "chat/ab12cd34";
+  const message =
+    "The branch chat/ab12cd34 already exists. Send again to use a new branch.";
+  reply(409, { error: "branch-exists", branch, message });
+  assert.deepEqual(
+    await createChat({
+      text: "hi",
+      permissionMode: "ask",
+      worktree: true,
+      folder: "/w/app",
+    }),
+    {
+      ok: false,
+      status: 409,
+      error: "branch-exists",
+      reason: null,
+      branch,
+      message,
+    },
+  );
+});
+
 test("createChat returns a refusal as data with its message and reason", async () => {
   reply(409, { error: "chat-cap", message: "2 chats are working." });
   assert.deepEqual(await createChat({ text: "hi", permissionMode: "ask" }), {
@@ -356,4 +381,70 @@ test("a chat account move reads the chat and its model again when it settles", a
     chatsKeys.detail("c1"),
     ["chat-session", "c1", "model"],
   ]);
+});
+
+test("repository and status checks use separate keys, encode inputs and skip absent targets", async () => {
+  assert.equal(chatRepositoryQueryOptions(null).enabled, false);
+  assert.equal(chatWorktreeQueryOptions(null).enabled, false);
+  const client = new QueryClient();
+  reply(200, { repository: true, base: "main" });
+  assert.deepEqual(
+    await client.fetchQuery(chatRepositoryQueryOptions("/a b#")),
+    { repository: true, base: "main" },
+  );
+  assert.equal(calls[0]?.url, "/api/chats/repository?folder=%2Fa%20b%23");
+  reply(200, { state: "dirty", changed: 2 });
+  assert.deepEqual(await client.fetchQuery(chatWorktreeQueryOptions("a/b")), {
+    state: "dirty",
+    changed: 2,
+  });
+  assert.equal(calls[1]?.url, "/api/chats/a%2Fb/worktree");
+  client.clear();
+});
+
+test("worktree deletion sends discard only on remove and keeps refusals as data", async () => {
+  const client = new QueryClient();
+  const options = deleteChatMutationOptions(client);
+  client.setQueryData(chatsKeys.list, [DETAIL]);
+  const input = { id: "c1", worktree: "remove" as const };
+  reply(409, { error: "worktree-dirty", changed: 2 });
+  const refusal = await options.mutationFn(input);
+  assert.deepEqual(refusal, {
+    ok: false,
+    status: 409,
+    error: "worktree-dirty",
+    reason: null,
+    changed: 2,
+  });
+  await options.onSuccess(refusal, input);
+  assert.deepEqual(client.getQueryData(chatsKeys.list), [DETAIL]);
+  assert.equal(calls[0]?.url, "/api/chats/c1?worktree=remove");
+  reply(409, { error: "worktree-unknown" });
+  assert.equal((await options.mutationFn({ ...input, discard: 2 })).ok, false);
+  assert.equal(calls[1]?.url, "/api/chats/c1?worktree=remove&discard=2");
+  reply(200, { worktree: "kept" });
+  const kept = await options.mutationFn({
+    ...input,
+    worktree: "keep",
+    discard: 2,
+  });
+  assert.equal(calls[2]?.url, "/api/chats/c1?worktree=keep");
+  assert.deepEqual(kept, { ok: true, worktree: "kept" });
+  await options.onSuccess(kept, input);
+  assert.deepEqual(client.getQueryData(chatsKeys.list), []);
+  client.clear();
+});
+
+test("a missing worktree always sends the prune request", async () => {
+  const { worktreeDeleteState } = await import("../domain/chat-worktree.js");
+  for (const choice of ["keep", "remove"] as const) {
+    const { request } = worktreeDeleteState(
+      { state: "missing", changed: 0 },
+      choice,
+      null,
+    );
+    reply(200, { worktree: "removed" });
+    await deleteChat({ id: "a/b", ...request });
+    assert.equal(calls.at(-1)?.url, "/api/chats/a%2Fb?worktree=remove");
+  }
 });

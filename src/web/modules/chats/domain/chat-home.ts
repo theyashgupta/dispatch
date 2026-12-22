@@ -40,7 +40,10 @@ export const PERMISSION_LABELS: Record<ChatPermissionMode, string> = {
 };
 
 export function folderLabel(folder: string | null): string {
-  if (folder === null) return SCRATCH_FOLDER_LABEL;
+  return folder === null ? SCRATCH_FOLDER_LABEL : shortFolderName(folder);
+}
+
+export function shortFolderName(folder: string): string {
   const parts = folder.split("/").filter(Boolean);
   return parts.at(-1) ?? folder;
 }

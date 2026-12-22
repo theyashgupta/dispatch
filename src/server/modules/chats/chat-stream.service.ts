@@ -1,3 +1,4 @@
+import { assertChatWorktreePresent } from "./chat-worktree.service.js";
 import { agentSessionId } from "../../../shared/active-session.js";
 import { withTurnAdmission } from "../updates/index.js";
 import type { CommandItem } from "../../../shared/chat-commands.js";
@@ -209,7 +210,10 @@ export async function changeChat(
 }
 
 /** Stop the process of a chat. See docs/adr/chat-records.md. */
-export async function removeChat(id: string): Promise<ChatRow> {
+export async function removeChat(
+  id: string,
+  afterStop?: () => Promise<void>,
+): Promise<ChatRow> {
   const chat = { ...requireChat(id) };
   const key = chatKey(id);
   deleted.add(id);
@@ -218,6 +222,7 @@ export async function removeChat(id: string): Promise<ChatRow> {
     if (streamStatus(id, key).alive || streamLaunching(key)) {
       throw new InternalError("chat-delete-failed");
     }
+    if (afterStop) await afterStop();
     await deleteChatRow(id);
   } catch (err) {
     deleted.delete(id);
@@ -249,9 +254,9 @@ export function chatTranscriptFile(
   });
 }
 
-export function insertChat(row: ChatRow): Promise<void> {
+export async function insertChat(row: ChatRow): Promise<void> {
+  await putChatRow({ ...row });
   records.set(row.id, row);
-  return putChatRow({ ...row });
 }
 
 /** The chats that have a process or a process that starts. See docs/adr/chat-admission.md. */
@@ -677,6 +682,7 @@ async function sendAdmitted(
   let firstCall = false;
   try {
     const chat = requireChat(id);
+    if (chat.worktree) await assertChatWorktreePresent(chat);
     firstCall = (first || chat.firstSendFailed !== undefined) && noProcess();
     if (firstCall) firstSends.set(id, { text, attachments: uploads.length });
     if (chat.resumeLost === true) {

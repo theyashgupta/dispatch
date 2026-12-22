@@ -4,6 +4,7 @@ import {
   CHAT_IDLE_STOP_MINUTES_RANGE,
   CHAT_PERMISSION_MODES,
   CHAT_PROCESS_CAP_RANGE,
+  type DeleteChatRequest,
 } from "../../../../shared/chats.js";
 import { hasDispatchMarker } from "../../../../shared/marker-key.js";
 import {
@@ -21,6 +22,7 @@ import {
 } from "../../../../shared/session-model.js";
 import { DEFAULT_CLAUDE_ACCOUNT_ID } from "../../../../shared/types.js";
 
+const DISCARD_DIGITS = String(Number.MAX_SAFE_INTEGER).length;
 const FOLDER_MAX = 4096;
 const ATTACHMENT_NAME_MAX = 255;
 const TITLE_INPUT_MAX = 1_000;
@@ -65,15 +67,31 @@ const modelChoiceSchema = z.strictObject(
   { error: "invalid-model-choice" },
 );
 
+export const repositoryQuerySchema = z.object({
+  folder: z
+    .string("invalid-folder")
+    .trim()
+    .min(1, "invalid-folder")
+    .max(FOLDER_MAX, "invalid-folder"),
+});
+
+export const deleteChatSchema = z.object({
+  worktree: z.enum(["keep", "remove"], "invalid-worktree").default("keep"),
+  discard: z
+    .string("invalid-discard")
+    .max(DISCARD_DIGITS, "invalid-discard")
+    .regex(/^[1-9][0-9]*$/, "invalid-discard")
+    .transform(Number)
+    .refine(Number.isSafeInteger, "invalid-discard")
+    .optional(),
+}) satisfies z.ZodType<DeleteChatRequest>;
+export type DeleteChatInput = z.infer<typeof deleteChatSchema>;
+
 export const createChatSchema = z
   .strictObject(
     {
-      folder: z
-        .string("invalid-folder")
-        .trim()
-        .min(1, "invalid-folder")
-        .refine((f) => f.length <= FOLDER_MAX, "invalid-folder")
-        .optional(),
+      folder: repositoryQuerySchema.shape.folder.optional(),
+      worktree: z.boolean("invalid-worktree").optional(),
       trustFolder: z.boolean("invalid-trust-folder").optional(),
       permissionMode: z.enum(CHAT_PERMISSION_MODES, "invalid-permission-mode"),
       modelChoice: modelChoiceSchema.optional(),

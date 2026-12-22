@@ -1,12 +1,14 @@
 import { useRef } from "react";
-import { Ellipsis } from "lucide-react";
+import { Ellipsis, GitBranch } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { shortFolderName } from "@/modules/chats/domain/chat-home";
 import { ChatRowMenu } from "./ChatRowMenu";
 import { ChatTitleInput } from "./ChatTitleInput";
 
 interface ChatHeaderProps {
   title: string;
   folder: string;
+  branch?: string;
   permission: string;
   pinned: boolean;
   renaming: boolean;
@@ -26,6 +28,7 @@ interface ChatHeaderProps {
 export function ChatHeader({
   title,
   folder,
+  branch,
   permission,
   pinned,
   renaming,
@@ -112,13 +115,42 @@ export function ChatHeader({
           ))}
         </p>
       )}
-      <p className="m-0 flex min-w-0 flex-wrap gap-x-(--space-sm) text-xs text-muted-foreground">
-        <span className="min-w-0 truncate" title={folder}>
-          Folder: {folder}
-        </span>
-        <span aria-hidden="true">·</span>
-        <span>{permission}</span>
-      </p>
+      {branch ? (
+        <p className="m-0 flex w-fit max-w-full min-w-0 flex-nowrap items-center gap-(--space-xs) overflow-hidden text-xs whitespace-nowrap text-muted-foreground">
+          <GitBranch
+            aria-hidden="true"
+            className="size-3.5 shrink-0 text-foreground"
+          />
+          <span
+            title={branch}
+            className="relative min-w-0 flex-1 truncate font-medium text-foreground"
+          >
+            <span className="sr-only">Branch </span>
+            {branch}
+          </span>
+          <span aria-hidden="true" className="shrink-0">
+            ·
+          </span>
+          <span
+            className="max-w-20 min-w-0 truncate sm:max-w-32"
+            title={folder}
+          >
+            {shortFolderName(folder)}
+          </span>
+          <span aria-hidden="true" className="shrink-0">
+            ·
+          </span>
+          <span className="shrink-0">{permission}</span>
+        </p>
+      ) : (
+        <p className="m-0 flex min-w-0 flex-wrap gap-x-(--space-sm) text-xs text-muted-foreground">
+          <span className="max-w-full min-w-0 truncate" title={folder}>
+            Folder: {folder}
+          </span>
+          <span aria-hidden="true">·</span>
+          <span>{permission}</span>
+        </p>
+      )}
     </div>
   );
 }

@@ -1138,7 +1138,10 @@ function deferred<T>() {
 function mountChat(
   t: TestContext,
   cardOf: Input["cardOf"],
-  permission = false,
+  {
+    permission = false,
+    ...over
+  }: Partial<Input> & { permission?: boolean } = {},
 ) {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const document = Object.assign(new EventTarget(), {
@@ -1161,7 +1164,7 @@ function mountChat(
       queries: { gcTime: Infinity, retry: false, refetchOnMount: false },
     },
   });
-  const input = chatInput({ cardOf });
+  const input = chatInput({ cardOf, ...over });
   client.setQueryData(
     streamKeys.status(input.owner, SESSION),
     permission
@@ -1214,9 +1217,18 @@ function mountChat(
     chat: () => chat,
     client,
     render,
-    reply: (status = 200, result = "confirmed") =>
+    reply: (
+      status = 200,
+      result:
+        | string
+        | { error: string; reason: string; message: string } = "confirmed",
+    ) =>
       act(async () => {
-        response.resolve(Response.json({ result }, { status }));
+        response.resolve(
+          Response.json(typeof result === "string" ? { result } : result, {
+            status,
+          }),
+        );
         assert.equal(await sent, status === 200);
       }),
     refresh: () =>
@@ -1426,7 +1438,7 @@ for (const choice of ["allow_once", "deny"] as const) {
           },
         ],
       }),
-      true,
+      { permission: true },
     );
     view.client.setQueryData(transcriptKeys.pages("card-1", SESSION), {
       pages: [PAGE],
@@ -1582,7 +1594,7 @@ test("a permission click with a missing request cannot clear the label while the
   const view = mountChat(
     t,
     () => ({ ...idleCard, state: "permission_prompt", column: "needs_input" }),
-    true,
+    { permission: true },
   );
   act(() =>
     view
@@ -1607,7 +1619,7 @@ test("a denied tool cannot restart the line when the card returns to idle", asyn
       closed
         ? idleCard
         : { ...idleCard, state: "permission_prompt", column: "needs_input" },
-    true,
+    { permission: true },
   );
   act(() =>
     view.chat().stream?.onAnswer(PERMISSION.requests[0].id, { choice: "deny" }),
@@ -1634,7 +1646,7 @@ test("a refused answer cannot dismiss a card permission", async (t) => {
   const view = mountChat(
     t,
     () => ({ ...idleCard, state: "permission_prompt", column: "needs_input" }),
-    true,
+    { permission: true },
   );
   globalThis.fetch = () =>
     Promise.resolve(
@@ -1662,7 +1674,7 @@ for (const runtime of ["stream", "terminal"] as const) {
         state: waiting ? "permission_prompt" : "working",
         column: "needs_input",
       }),
-      true,
+      { permission: true },
     );
     const events: TranscriptPage["events"] = [
       { type: "thinking", id: "thought", seq: 0, text: "Checking" },
@@ -1718,7 +1730,7 @@ test("a second permission marker keeps the prompt after an accepted answer", asy
         },
       ],
     }),
-    true,
+    { permission: true },
   );
   act(() =>
     view
@@ -1735,4 +1747,16 @@ test("a second permission marker keeps the prompt after an accepted answer", asy
   marker = "";
   view.render();
   assert.equal(view.chat().working, true);
+});
+
+test("a missing worktree refusal clears the working line before the stream refresh", async (t) => {
+  const reason = "The worktree folder of this chat is gone. Start a new chat.";
+  const view = mountChat(t, () => ({ ...streamCard, state: "idle" }), {
+    owner: { chatId: "c1" },
+    sendFailureText: (failure) => failure.message ?? "failed",
+  });
+  assert.equal(view.chat().working, true);
+  await view.reply(409, { error: "worktree-missing", reason, message: reason });
+  assert.equal(view.chat().working, false);
+  assert.deepEqual(view.chat().sendFeedback, { text: reason, error: true });
 });

@@ -33,11 +33,37 @@ export function chatCapRefusal(cap: number): string {
 export const CHAT_RESUME_LOST_NOTICE =
   "The old conversation could not resume. This is a new conversation in the same folder.";
 
+export interface ChatWorktree {
+  repo: string;
+  branch: string;
+}
+
+export interface ChatWorktreeStatus {
+  state: "clean" | "dirty" | "missing" | "unknown";
+  changed: number;
+  ignored?: number;
+}
+
+export interface ChatRepository {
+  repository: boolean;
+  base?: string;
+}
+
+export interface DeleteChatRequest {
+  worktree: "keep" | "remove";
+  discard?: number;
+}
+
+export interface DeleteChatResponse {
+  worktree?: "kept" | "removed";
+}
+
 export interface ChatSummary {
   id: string;
   title: string;
   folder: string;
   scratch: boolean;
+  worktree?: ChatWorktree;
   state: SupervisorState;
   lastMessageAt: string;
   pinnedAt?: string;
@@ -94,6 +120,7 @@ export interface ChatScratch {
 
 export interface CreateChatRequest {
   folder?: string;
+  worktree?: boolean;
   trustFolder?: boolean;
   permissionMode: ChatPermissionMode;
   modelChoice?: SessionModelChoice;

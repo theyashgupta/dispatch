@@ -1095,3 +1095,27 @@ test("a failed first send shows only the last redacted stderr line", async () =>
     "Your message was not sent: Claude exited (code 1): Access denied for <email>. Send it again to retry.",
   );
 });
+
+test("a missing worktree leaves the turn idle and writes no message or attachment", async (t) => {
+  const { tempRepoWithWorkspace } =
+    await import("../../test-support/git-fixtures.js");
+  const { root, repo, ws } = await tempRepoWithWorkspace();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const folder = path.join(ws, "missing");
+  const id = await newChat({
+    scratch: false,
+    folder,
+    worktree: { repo, branch: "chat/12345678" },
+  });
+  const writes = table.writes.length;
+  const starts = launches().length;
+  await assert.rejects(
+    svc.sendChatInput(id, "hello", [{ name: "a.png", data: "AA==" }]),
+    { status: 409, code: "worktree-missing" },
+  );
+  assert.equal(launches().length, starts);
+  assert.equal(table.writes.length, writes);
+  assert.equal(svc.chatStreamStatus(id).turn, "idle");
+  assert.equal(svc.requireChat(id).state, "idle");
+  assert.equal(fs.existsSync(folder), false);
+});

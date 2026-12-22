@@ -3,6 +3,9 @@ export {
   chatParamsSchema,
   chatSettingsSchema,
   createChatSchema,
+  repositoryQuerySchema,
+  deleteChatSchema,
+  type DeleteChatInput,
   makeTicketSchema,
   updateChatSchema,
   type CreateChatInput,
@@ -11,6 +14,9 @@ export {
 } from "./chats.request.dto.js";
 export type {
   ChatAccountResponse,
+  ChatRepository,
+  ChatWorktreeStatus,
+  DeleteChatResponse,
   ChatCardLink,
   ChatDetail,
   MakeTicketResponse,
