@@ -1,6 +1,6 @@
 import { hasLiveSession, isStreamCard } from "./stream-session.js";
 import type { Card } from "./types.js";
-import { pendingToolLabel } from "./chat-groups.js";
+import { pendingToolLabel, workSummary } from "./chat-groups.js";
 import type { ActivityItem, SessionActivity } from "./session-activity.js";
 import type { SessionTone } from "./session-states.js";
 import type { ChatEvent } from "./transcript-events.js";
@@ -34,14 +34,17 @@ export function activityView(
     if (!Number.isNaN(at) && !(at <= last)) last = at;
   }
   const tool = items.find((item) => item.kind === "tool");
-  const label = tool ? null : pendingToolLabel(events);
+  const label = pendingToolLabel(
+    events,
+    tool && (tool.work ? workSummary(tool.work) : `Running ${tool.label}`),
+  );
   const quiet = Number.isNaN(last) ? 0 : now - last;
   return {
     word: status?.label ?? "Working",
     tokens: status?.detail ?? null,
     thinking: items.some((item) => item.thinking === true),
     models: items.filter((item) => item.kind === "model"),
-    tool: tool ?? (label === null ? null : { kind: "tool", label }),
+    tool: label === null ? null : { ...tool, kind: "tool", label },
     quietMinutes: quiet >= QUIET_AFTER_MS ? Math.floor(quiet / 60_000) : null,
   };
 }

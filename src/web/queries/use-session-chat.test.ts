@@ -985,7 +985,7 @@ for (const runtime of ["stream", "tmux"] as const) {
           step === 2
             ? [{ kind: "status", label: word, thinking: true }]
             : step === 4
-              ? [{ kind: "tool", label: "Read" }]
+              ? [{ kind: "tool", label: "Search" }]
               : [];
         client.setQueryData(
           transcriptActivityKey(owner, SESSION),
@@ -1023,7 +1023,7 @@ for (const runtime of ["stream", "tmux"] as const) {
         ["Working", false, undefined, undefined],
         [word, true, undefined, undefined],
         ["Working", false, undefined, undefined],
-        ["Working", false, "Read", undefined],
+        ["Working", false, "Running Search", undefined],
         ["Working", false, undefined, "assistant"],
         null,
       ],

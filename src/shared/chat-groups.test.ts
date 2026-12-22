@@ -384,10 +384,7 @@ test("a live trailing group with a running tool reads Running and the tool, a fi
     summary: "npm run build",
   } as ChatEvent;
   const [live] = groupChatEvents([bash("b7"), running], true);
-  assert.equal(
-    live?.kind === "group" && live.summary,
-    "Running Bash npm run build",
-  );
+  assert.equal(live?.kind === "group" && live.summary, "Running npm run build");
   const [done] = groupChatEvents([bash("b8"), bash("b9")], true);
   assert.equal(done?.kind === "group" && done.summary, "Ran 2 commands");
 });
@@ -458,5 +455,35 @@ test("a background agent keeps its running tool and open group while the main tu
       openGroupIds(items, false, new Map([["s2", false]]), live).size,
       0,
     );
+  }
+});
+
+test("running summaries use the input and keep the tool name on other actions", () => {
+  for (const [detail, expected] of [
+    [{ kind: "read", path: "a.ts" }, "Reading a.ts"],
+    [
+      {
+        kind: "edit",
+        path: "b.ts",
+        added: 1,
+        removed: 0,
+        hunks: [],
+        truncated: false,
+      },
+      "Editing b.ts",
+    ],
+    [
+      { kind: "bash", command: "x".repeat(170) + "\nmore" },
+      "Running " + "x".repeat(160) + "…",
+    ],
+    [{ kind: "bash", command: "npm test\nsecond" }, "Running npm test…"],
+    [{ kind: "other", input: "" }, "Running other task"],
+  ] as const) {
+    const [group] = groupChatEvents(
+      [thinking("t"), tool("task", detail as ToolDetail, null)],
+      true,
+    );
+    assert.equal(group.kind, "group");
+    assert.equal(group.summary, expected);
   }
 });

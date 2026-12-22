@@ -30,7 +30,12 @@ const LIVE: SessionActivity = {
       thinking: true,
     },
     { kind: "model", label: "Advising using Fable 5.2" },
-    { kind: "tool", label: "Bash · npm run build", detail: "ok" },
+    {
+      kind: "tool",
+      label: "Build",
+      work: { kind: "command", input: "npm run build" },
+      detail: "ok",
+    },
   ],
 };
 
@@ -43,7 +48,7 @@ test("the view reads the word, tokens, thinking, models and tool", () => {
     view.models.map((m) => m.label),
     ["Advising using Fable 5.2"],
   );
-  assert.equal(view.tool?.label, "Bash · npm run build");
+  assert.equal(view.tool?.label, "Running npm run build");
   assert.equal(view.quietMinutes, null);
 });
 
@@ -104,11 +109,9 @@ test("the last pending parallel tool supplies the missing activity without a sec
       result: { text: "", isError: false, truncated: false },
     },
   ];
-  assert.equal(activityView(null, events, NOW).tool?.label, "Bash npm test");
-  assert.equal(
-    activityView(LIVE, events, NOW).tool?.label,
-    "Bash · npm run build",
-  );
+  assert.equal(activityView(null, events, NOW).tool?.label, "Running npm test");
+  assert.equal(activityView(LIVE, events, NOW).tool?.label, "Running npm test");
+  assert.equal(activityView(LIVE, events, NOW).tool?.detail, "ok");
   assert.equal(activityView(null, [...events, user(ago(1))], NOW).tool, null);
 });
 

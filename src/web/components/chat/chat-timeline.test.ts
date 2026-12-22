@@ -144,7 +144,7 @@ test("an open group shows its member rows, the running spinner and the failed co
       onOpenChange: () => {},
     }),
   );
-  assert.match(html, /Running Bash/);
+  assert.match(html, /Running sleep 9/);
   assert.match(html, /1 failed/);
   assert.match(html, /role="status"/);
   assert.match(html, /sleep 9/);
@@ -396,11 +396,11 @@ test("a request keeps the group open without the working line", () => {
   assert.doesNotMatch(html, /Working…/);
 });
 test("idle live sessions and earlier groups lose their running state", () => {
-  assert.doesNotMatch(render(pair), /Running Bash|aria-expanded="true"/);
+  assert.doesNotMatch(render(pair), /Running npm test|aria-expanded="true"/);
   const reply = ev("reply", { type: "assistant", text: "Done" });
   assert.doesNotMatch(
     render([...pair, reply], { working: true }),
-    /aria-expanded="true"|Running Bash/,
+    /aria-expanded="true"|Running npm test/,
   );
   assert.equal(
     render(
@@ -414,8 +414,8 @@ test("a single tool shows its command, spinner and one working line until the re
   const html = render([command], { working: true });
   assert.match(html, />Bash npm test</);
   assert.match(html, /role="status"/);
-  assert.equal(html.match(/Running Bash npm test/g)?.length, 1);
-  assert.doesNotMatch(render([completed], { working: true }), /Running Read/);
+  assert.equal(html.match(/Running npm test/g)?.length, 1);
+  assert.doesNotMatch(render([completed], { working: true }), /Reading x/);
 });
 
 test("the finished tool gallery keeps the turn live with the result in an open group", () => {
@@ -436,5 +436,22 @@ test("the finished tool gallery keeps the turn live with the result in an open g
   assert.match(html, /aria-expanded="true"/);
   assert.match(html, />Test</);
   assert.match(html, /Working…/);
-  assert.doesNotMatch(html, /Running Bash/);
+  assert.doesNotMatch(html, /Running npm test/);
+});
+
+test("the scroll gallery switches three states around one mounted chat", () => {
+  const gallery = readFileSync(
+    new URL("../../gallery-main.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.match(gallery, /#chat-scroll/);
+  const scene = gallery.slice(
+    gallery.indexOf("function ChatActivityGallery"),
+    gallery.indexOf("function ChatCopy"),
+  );
+  assert.equal(scene.match(/<SessionChat\b/g)?.length, 1);
+  assert.doesNotMatch(scene, /<SessionChat[^>]*\bkey=/);
+  assert.match(scene, /scroll-phase-/);
+  assert.match(scene, /chatHistory/);
+  assert.match(scene, /\[0, 1, 2\]/);
 });

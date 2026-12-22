@@ -1,3 +1,4 @@
+import type { ToolWork } from "./session-activity.js";
 import type {
   ChatEvent,
   ChatEventBody,
@@ -152,28 +153,44 @@ function awaitingResult(event: ChatEvent): boolean {
   return event.type === "tool" && event.result === undefined;
 }
 
+function shortInput(input: string): string {
+  const text = input.trim();
+  const short = text.split(/\r?\n/, 1)[0].slice(0, 160);
+  return short === text ? short : short + "…";
+}
+
+function toolWork(detail: ToolDetail): ToolWork | null {
+  if (detail.kind === "bash") return { kind: "command", input: detail.command };
+  if (detail.kind === "read" || detail.kind === "edit")
+    return { kind: detail.kind, input: detail.path };
+  return null;
+}
+
 export function runningToolLabel(
   event: Extract<ChatEventBody, { type: "tool" }>,
 ): string {
-  const { detail, name } = event;
-  if (
-    detail.kind === "bash" ||
-    detail.kind === "read" ||
-    detail.kind === "edit"
-  ) {
-    const input = detail.kind === "bash" ? detail.command : detail.path;
-    const text = input.trim();
-    if (text) {
-      const short = text.split(/\r?\n/, 1)[0].slice(0, 160);
-      return `${name} ${short}${short === text ? "" : "…"}`;
-    }
-  }
+  const work = toolWork(event.detail);
+  if (work?.input.trim()) return `${event.name} ${shortInput(work.input)}`;
   const label = toolRowLabel(event);
-  return label.startsWith(name) ? label : `${name} ${label}`;
+  return label.startsWith(event.name) ? label : `${event.name} ${label}`;
 }
 
-function runningSummary(event: ToolChatEvent): string {
-  return `Running ${runningToolLabel(event)}`;
+export function workSummary(work: ToolWork): string {
+  const input = shortInput(work.input);
+  switch (work.kind) {
+    case "command":
+      return `Running ${input || "command"}`;
+    case "read":
+      return `Reading ${input || "file"}`;
+    case "edit":
+      return `Editing ${input || "file"}`;
+  }
+}
+
+function runningSummary(event: ToolChatEvent, activity?: string): string {
+  const work = toolWork(event.detail);
+  if (activity && !work?.input.trim()) return activity;
+  return work ? workSummary(work) : `Running ${runningToolLabel(event)}`;
 }
 
 function workGroup(events: WorkChatEvent[], trailing: boolean): ChatWorkGroup {
@@ -375,13 +392,16 @@ export function openGroupIds(
   return open;
 }
 
-export function pendingToolLabel(events: readonly ChatEvent[]): string | null {
+export function pendingToolLabel(
+  events: readonly ChatEvent[],
+  activity?: string,
+): string | null {
   for (let i = events.length - 1; i >= 0; i--) {
     const event = events[i];
     if (event.parent !== undefined || event.type === "thinking") continue;
     if (event.type !== "tool" || isSubagentCall(event)) break;
-    if (event.result === undefined) return runningToolLabel(event);
+    if (event.result === undefined) return runningSummary(event, activity);
     if (!isWorkEvent(event)) break;
   }
-  return null;
+  return activity ?? null;
 }

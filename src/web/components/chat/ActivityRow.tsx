@@ -68,7 +68,7 @@ function Working({
       {view.tool !== null && (
         <ChatDisclosure
           icon={<Terminal className="size-4" />}
-          label={`Running ${view.tool.label}`}
+          label={view.tool.label}
         >
           {view.tool.detail === undefined ? null : (
             <pre className="max-h-48 overflow-y-auto text-sm wrap-anywhere whitespace-pre-wrap text-foreground">
