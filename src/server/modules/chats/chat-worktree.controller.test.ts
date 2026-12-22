@@ -1,0 +1,246 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import test from "node:test";
+import type { Request, Response } from "express";
+import { isolateEnv } from "../../test-support/fixtures.js";
+
+const env = isolateEnv();
+const { tempRepoWithWorkspace, gitOutput } =
+  await import("../../test-support/git-fixtures.js");
+const { fakeBoardRepository, fakeChatTable } =
+  await import("../../test-support/fake-board-repository.js");
+const { setBoardRepository } = await import("../../store/board-repository.js");
+const { setOrchestrationConfig } = await import("../../shared/config/index.js");
+const streamSvc = await import("./chat-stream.service.js");
+const { chatsRouter } = await import("./chats.controller.js");
+setBoardRepository(fakeBoardRepository(fakeChatTable()));
+setOrchestrationConfig({ linearApiKey: "" });
+Object.assign(streamSvc.chatStreamTools, {
+  resolveClaude: () => Promise.resolve(null),
+  resolveAccount: (id: string) => Promise.resolve({ id }),
+  prepareAccountDir: () => Promise.resolve(),
+  memoryCheck: () => Promise.resolve({ ok: true }),
+});
+const stop = await streamSvc.startChats();
+test.after(() => {
+  stop();
+  env.cleanup();
+});
+
+function call(
+  method: string,
+  url: string,
+  body?: unknown,
+): Promise<{ status: number; json: Record<string, unknown> }> {
+  const query = Object.fromEntries(
+    new URL(url, "http://localhost").searchParams,
+  );
+  return new Promise((resolve, reject) => {
+    let status = 200;
+    const res = {
+      status(code: number) {
+        status = code;
+        return this;
+      },
+      json(value: Record<string, unknown>) {
+        resolve({ status, json: value });
+      },
+      end() {
+        resolve({ status, json: {} });
+      },
+    };
+    chatsRouter(
+      { method, url, query, body, headers: {} } as unknown as Request,
+      res as unknown as Response,
+      (err?: unknown) =>
+        reject(err instanceof Error ? err : new Error("Route not found")),
+    );
+  });
+}
+
+test("repository, create, status and delete enforce the worktree choices", async (t) => {
+  const { root, repo, ws } = await tempRepoWithWorkspace();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const sub = path.join(repo, "sub");
+  fs.mkdirSync(sub);
+  const input = {
+    permissionMode: "ask",
+    text: "hi",
+    trustFolder: true,
+    worktree: true,
+  };
+  for (const folder of [undefined, ws, sub]) {
+    assert.deepEqual(await call("POST", "/chats", { ...input, folder }), {
+      status: 400,
+      json: { error: "not-a-repository" },
+    });
+  }
+  const probe = (folder: string) =>
+    call("GET", "/chats/repository?folder=" + encodeURIComponent(folder));
+  assert.deepEqual((await probe(sub)).json, { repository: false });
+  assert.deepEqual((await probe(repo)).json, {
+    repository: true,
+    base: "main",
+  });
+  const plain = await call("POST", "/chats", {
+    ...input,
+    folder: repo,
+    worktree: false,
+  });
+  assert.equal(
+    (await call("GET", "/chats/" + String(plain.json.id) + "/worktree")).status,
+    404,
+  );
+  const result = await call("POST", "/chats", { ...input, folder: repo });
+  assert.equal(result.status, 200);
+  const chat = result.json as {
+    id: string;
+    folder: string;
+    worktree: { branch: string };
+  };
+  const route = "/chats/" + chat.id;
+  assert.deepEqual((await call("GET", route + "/worktree")).json, {
+    state: "clean",
+    changed: 0,
+  });
+  fs.writeFileSync(path.join(chat.folder, "new"), "hi");
+  assert.deepEqual((await call("GET", route + "/worktree")).json, {
+    state: "dirty",
+    changed: 1,
+  });
+  assert.deepEqual(await call("DELETE", route + "?worktree=remove"), {
+    status: 409,
+    json: { error: "worktree-dirty", changed: 1 },
+  });
+  assert.equal((await call("GET", route)).status, 200);
+  assert.deepEqual(
+    await call("DELETE", route + "?worktree=remove&discard=true"),
+    { status: 200, json: { worktree: "removed" } },
+  );
+  assert.equal(fs.existsSync(chat.folder), false);
+  assert.equal(
+    await gitOutput(repo, "branch", "--list", chat.worktree.branch),
+    chat.worktree.branch,
+  );
+});
+
+test("a missing worktree refuses a send without starting a turn and remove prunes it", async (t) => {
+  const { repo, root } = await tempRepoWithWorkspace();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const result = await call("POST", "/chats", {
+    permissionMode: "ask",
+    text: "hi",
+    trustFolder: true,
+    worktree: true,
+    folder: repo,
+  });
+  assert.equal(result.status, 200);
+  const chat = result.json as { id: string; folder: string };
+  const route = "/chats/" + chat.id;
+  fs.rmSync(chat.folder, { recursive: true });
+  assert.deepEqual((await call("GET", route + "/worktree")).json, {
+    state: "missing",
+    changed: 0,
+  });
+  const refused = await call("POST", route + "/input", { text: "again" });
+  assert.equal(refused.status, 409);
+  assert.equal(
+    refused.json.reason,
+    "The worktree folder of this chat is gone. Start a new chat.",
+  );
+  assert.equal((await call("GET", route + "/stream")).json.turn, "idle");
+  assert.equal(fs.existsSync(chat.folder), false);
+  assert.deepEqual((await call("DELETE", route + "?worktree=remove")).json, {
+    worktree: "removed",
+  });
+  assert.ok(!(await gitOutput(repo, "worktree", "list")).includes(chat.id));
+});
+
+test("a missing repository path is refused before trust", async (t) => {
+  const { root, ws } = await tempRepoWithWorkspace();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const response = await call("POST", "/chats", {
+    folder: path.join(ws, "gone"),
+    permissionMode: "ask",
+    text: "hi",
+    worktree: true,
+  });
+  assert.deepEqual(response, {
+    status: 400,
+    json: { error: "not-a-repository" },
+  });
+});
+
+test("a repository with no base returns a Git reason and no chat", async (t) => {
+  const { root, repo } = await tempRepoWithWorkspace();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  await gitOutput(repo, "update-ref", "-d", "refs/heads/main");
+  const before = await call("GET", "/chats");
+  const response = await call("POST", "/chats", {
+    folder: repo,
+    permissionMode: "ask",
+    text: "hi",
+    worktree: true,
+    trustFolder: true,
+  });
+  assert.equal(response.status, 500);
+  assert.equal(response.json.error, "worktree-failed");
+  assert.match(String(response.json.reason), /origin/);
+  assert.deepEqual(await call("GET", "/chats"), before);
+});
+
+test("an unknown status blocks discard and a default delete keeps the folder", async (t) => {
+  const { root, repo } = await tempRepoWithWorkspace();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const response = await call("POST", "/chats", {
+    folder: repo,
+    permissionMode: "ask",
+    text: "hi",
+    worktree: true,
+    trustFolder: true,
+  });
+  assert.equal(response.status, 200);
+  const { id, folder } = response.json as { id: string; folder: string };
+  const route = "/chats/" + id;
+  fs.renameSync(path.join(folder, ".git"), path.join(folder, "saved"));
+  assert.deepEqual((await call("GET", route + "/worktree")).json, {
+    state: "unknown",
+    changed: 0,
+  });
+  assert.deepEqual(
+    await call("DELETE", route + "?worktree=remove&discard=true"),
+    { status: 409, json: { error: "worktree-unknown" } },
+  );
+  assert.deepEqual((await call("DELETE", route)).json, { worktree: "kept" });
+  assert.ok(fs.existsSync(folder));
+});
+
+test("create refuses a branch collision without changing the branch", async (t) => {
+  const { default: crypto } = await import("node:crypto");
+  const { syncBuiltinESMExports } = await import("node:module");
+  const { root, repo } = await tempRepoWithWorkspace();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const id = crypto.randomUUID();
+  const branch = "chat/" + id.slice(0, 8);
+  await gitOutput(repo, "branch", branch);
+  const uuid = t.mock.method(crypto, "randomUUID", () => id);
+  syncBuiltinESMExports();
+  try {
+    const response = await call("POST", "/chats", {
+      folder: repo,
+      permissionMode: "ask",
+      text: "hi",
+      worktree: true,
+      trustFolder: true,
+    });
+    assert.deepEqual(response, {
+      status: 409,
+      json: { error: "branch-exists" },
+    });
+  } finally {
+    uuid.mock.restore();
+    syncBuiltinESMExports();
+  }
+  assert.equal(await gitOutput(repo, "branch", "--list", branch), branch);
+});

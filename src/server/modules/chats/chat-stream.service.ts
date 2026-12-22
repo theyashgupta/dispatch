@@ -1,3 +1,4 @@
+import { assertChatWorktreePresent } from "./chat-worktree.service.js";
 import { withTurnAdmission } from "../updates/index.js";
 import type { CommandItem } from "../../../shared/chat-commands.js";
 import {
@@ -247,9 +248,9 @@ export function chatTranscriptFile(
   });
 }
 
-export function insertChat(row: ChatRow): Promise<void> {
+export async function insertChat(row: ChatRow): Promise<void> {
+  await putChatRow({ ...row });
   records.set(row.id, row);
-  return putChatRow({ ...row });
 }
 
 /** The chats that have a process or a process that starts. See docs/adr/chat-admission.md. */
@@ -675,6 +676,7 @@ async function sendAdmitted(
   let firstCall = false;
   try {
     const chat = requireChat(id);
+    if (chat.worktree) await assertChatWorktreePresent(chat);
     firstCall = (first || chat.firstSendFailed !== undefined) && noProcess();
     if (firstCall) firstSends.set(id, { text, attachments: uploads.length });
     if (chat.resumeLost === true) {

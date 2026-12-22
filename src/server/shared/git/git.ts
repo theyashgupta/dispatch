@@ -380,10 +380,17 @@ export async function worktreeAddDetached(
 export async function worktreeRemove(
   repoPath: string,
   worktreePath: string,
+  force = true,
 ): Promise<void> {
   await run(
     "git",
-    ["worktree", "remove", "--force", END_OF_OPTIONS, worktreePath],
+    [
+      "worktree",
+      "remove",
+      ...(force ? ["--force"] : []),
+      END_OF_OPTIONS,
+      worktreePath,
+    ],
     {
       cwd: repoPath,
     },

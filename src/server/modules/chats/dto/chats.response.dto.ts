@@ -1,6 +1,9 @@
 import type { InterruptResult } from "../../../../shared/stream-session.js";
 
 export type {
+  ChatRepository,
+  ChatWorktreeStatus,
+  DeleteChatResponse,
   ChatCardLink,
   ChatDetail,
   ChatScratch,

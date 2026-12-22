@@ -1,0 +1,104 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import test from "node:test";
+import { isolateEnv } from "../../test-support/fixtures.js";
+
+const env = isolateEnv();
+test.after(() => env.cleanup());
+const { tempRepoWithWorkspace, gitOutput } =
+  await import("../../test-support/git-fixtures.js");
+const { cutWorktree } = await import("./worktree-cut.js");
+
+test("a cut falls back to the local base and reuses registration before fetch", async (t) => {
+  const { root, repo, ws } = await tempRepoWithWorkspace();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const warnings: string[] = [];
+  const options = {
+    repoPath: repo,
+    worktreePath: path.join(ws, "repo"),
+    base: "main",
+    branch: "new",
+    warn: (message: string) => warnings.push(message),
+    onExistingBranch: "attach" as const,
+  };
+  assert.equal(await cutWorktree(options), "created");
+  assert.equal(
+    await gitOutput(options.worktreePath, "branch", "--show-current"),
+    "new",
+  );
+  assert.equal(await cutWorktree(options), "registered");
+  assert.deepEqual(warnings, [
+    "git fetch origin main failed in repo, cut from local main",
+  ]);
+});
+
+test("only the attach policy uses an existing branch", async (t) => {
+  const { root, repo, ws } = await tempRepoWithWorkspace();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  await gitOutput(repo, "branch", "existing");
+  const options = {
+    repoPath: repo,
+    worktreePath: path.join(ws, "repo"),
+    base: "main",
+    branch: "existing",
+    warn: () => {},
+  };
+  await assert.rejects(
+    cutWorktree({ ...options, onExistingBranch: "refuse" }),
+    { variant: "branch-exists" },
+  );
+  assert.equal(fs.existsSync(options.worktreePath), false);
+  assert.equal(
+    await cutWorktree({ ...options, onExistingBranch: "attach" }),
+    "attached",
+  );
+});
+
+test("an inherited branch skips fetch and a missing parent warns before fallback", async (t) => {
+  const { root, repo, ws } = await tempRepoWithWorkspace();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const warnings: string[] = [];
+  const options = {
+    repoPath: repo,
+    base: "main",
+    warn: (message: string) => warnings.push(message),
+    onExistingBranch: "attach" as const,
+  };
+  await cutWorktree({
+    ...options,
+    branch: "child",
+    inheritBaseRef: "main",
+    worktreePath: path.join(ws, "child"),
+  });
+  assert.deepEqual(warnings, []);
+  await cutWorktree({
+    ...options,
+    branch: "second",
+    inheritBaseRef: "gone",
+    worktreePath: path.join(ws, "second"),
+  });
+  assert.deepEqual(warnings, [
+    "inherited branch gone not found in repo, cut from main",
+    "git fetch origin main failed in repo, cut from local main",
+  ]);
+});
+
+test("a missing base and a branch in use keep their separate errors", async (t) => {
+  const { root, repo, ws } = await tempRepoWithWorkspace();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const options = {
+    repoPath: repo,
+    worktreePath: path.join(ws, "repo"),
+    warn: () => {},
+    onExistingBranch: "attach" as const,
+  };
+  await assert.rejects(
+    cutWorktree({ ...options, branch: "child", base: "gone" }),
+    { variant: "config" },
+  );
+  await assert.rejects(
+    cutWorktree({ ...options, branch: "main", base: "main" }),
+    { variant: "branch-conflict" },
+  );
+});

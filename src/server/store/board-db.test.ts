@@ -775,3 +775,40 @@ void test("a stored policy that is JSON null or an array reads back as the defau
     );
   }
 });
+
+test("chat worktree data survives a reopen and old chats have no worktree", async (t) => {
+  const { tempRepoWithWorkspace } =
+    await import("../test-support/git-fixtures.js");
+  const { root, repo } = await tempRepoWithWorkspace();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const db = openBoardDb();
+  const at = new Date().toISOString();
+  const row = {
+    id: "old",
+    folder: repo,
+    title: "chat",
+    scratch: false,
+    permissionMode: "ask",
+    state: "idle",
+    turnLost: false,
+    cost: 0,
+    createdAt: at,
+    updatedAt: at,
+    lastMessageAt: at,
+  } as const;
+  db.putChat(row);
+  const linked = {
+    ...row,
+    id: "linked",
+    folder: path.join(env.dispatchDir, "chats", "linked", "repo"),
+    worktree: { repo, branch: "chat/12345678" },
+  };
+  db.putChat(linked);
+  const again = openBoardDb();
+  assert.deepEqual(again.getChat(row.id), row);
+  assert.deepEqual(again.getChat(linked.id), linked);
+  assert.deepEqual(
+    again.listChats().find((c) => c.id === linked.id),
+    linked,
+  );
+});

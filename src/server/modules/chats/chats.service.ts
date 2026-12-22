@@ -1,3 +1,9 @@
+import {
+  requireChatRepository,
+  withChatWorktree,
+  deleteWorktreeChat,
+  worktreeStatusForChat,
+} from "./chat-worktree.service.js";
 import { randomUUID } from "node:crypto";
 import fsp from "node:fs/promises";
 import path from "node:path";
@@ -42,6 +48,8 @@ import {
 } from "./data/index.js";
 import type {
   ChatCardLink,
+  DeleteChatInput,
+  DeleteChatResponse,
   ChatDetail,
   ChatSettings,
   ChatSummary,
@@ -70,6 +78,7 @@ function toSummary(chat: ChatRow): ChatSummary {
     title: chat.title,
     folder: chat.folder,
     scratch: chat.scratch,
+    ...(chat.worktree ? { worktree: { ...chat.worktree } } : {}),
     state: chat.state,
     lastMessageAt: chat.lastMessageAt,
     ...(chat.pinnedAt === undefined ? {} : { pinnedAt: chat.pinnedAt }),
@@ -176,7 +185,12 @@ async function ownScratchFolder(chat: ChatRow): Promise<string | null> {
 }
 
 /** Delete a chat. See docs/adr/chat-folders.md. */
-export async function deleteChat(id: string): Promise<void> {
+export async function deleteChat(
+  id: string,
+  input: DeleteChatInput = { worktree: "keep", discard: false },
+): Promise<DeleteChatResponse | void> {
+  const row = requireChat(id);
+  if (row.worktree) return deleteWorktreeChat(row, input, () => removeChat(id));
   const chat = await removeChat(id);
   if (!chat.scratch) return;
   const folder = await ownScratchFolder(chat);
@@ -204,6 +218,10 @@ export async function chatScratchFiles(id: string): Promise<number | null> {
 /** The error code of a failed file call, never its message, which holds a path. */
 function errCode(err: unknown): string {
   return (err as NodeJS.ErrnoException | null)?.code ?? "unknown";
+}
+
+export function chatWorktreeStatus(id: string) {
+  return worktreeStatusForChat(requireChat(id));
 }
 
 export function getChat(id: string): ChatDetail {
@@ -325,8 +343,11 @@ export function createChat(input: CreateChatInput): Promise<ChatDetail> {
 }
 
 async function createAndSend(input: CreateChatInput): Promise<ChatDetail> {
-  const picked =
-    input.folder === undefined ? undefined : await pickedFolder(input.folder);
+  const picked = input.worktree
+    ? await requireChatRepository(input.folder)
+    : input.folder === undefined
+      ? undefined
+      : await pickedFolder(input.folder);
   if (picked !== undefined) {
     await assertFolderTrusted(
       picked,
@@ -342,12 +363,11 @@ async function createAndSend(input: CreateChatInput): Promise<ChatDetail> {
   if (input.modelChoice) assertNewChatModel(id, input.modelChoice);
   if (input.accountId !== undefined) await assertUsableAccount(input.accountId);
   await admitChat(id);
-  const folder = picked ?? (await scratchFolder(id));
+
   const now = new Date().toISOString();
-  await insertChat({
+  const row: Omit<ChatRow, "folder"> = {
     id,
     title: chatTitle(input.text),
-    folder,
     scratch: picked === undefined,
     permissionMode: input.permissionMode,
     ...(input.modelChoice ? { modelChoice: input.modelChoice } : {}),
@@ -361,7 +381,14 @@ async function createAndSend(input: CreateChatInput): Promise<ChatDetail> {
     createdAt: now,
     updatedAt: now,
     lastMessageAt: now,
-  });
+  };
+  if (input.worktree && picked) {
+    await withChatWorktree(id, picked, (folder, worktree) =>
+      insertChat({ ...row, folder, worktree }),
+    );
+  } else {
+    await insertChat({ ...row, folder: picked ?? (await scratchFolder(id)) });
+  }
   await sendChatInput(id, input.text, input.attachments ?? [], true).catch(
     () => undefined,
   );

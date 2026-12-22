@@ -186,3 +186,34 @@ test("an account id is default or an id shape, in the create body and the accoun
   assert.equal(account({}), "invalid-account");
   assert.equal(account({ accountId: id, more: 1 }), "invalid-account");
 });
+
+test("worktree requests require a boolean and explicit delete choices", async () => {
+  const { repositoryQuerySchema, deleteChatSchema } =
+    await import("./chats.request.dto.js");
+  assert.equal(codeOf({ ...OK, worktree: true }), null);
+  assert.equal(codeOf({ ...OK, worktree: "yes" }), "invalid-worktree");
+  assert.equal(
+    repositoryQuerySchema.parse({ folder: "x".repeat(4096) }).folder.length,
+    4096,
+  );
+  assert.throws(
+    () => repositoryQuerySchema.parse({ folder: "x".repeat(4097) }),
+    /invalid-folder/,
+  );
+  assert.throws(
+    () => deleteChatSchema.parse({ worktree: "delete" }),
+    /invalid-worktree/,
+  );
+  assert.throws(
+    () => deleteChatSchema.parse({ discard: "yes" }),
+    /invalid-discard/,
+  );
+  assert.deepEqual(deleteChatSchema.parse({}), {
+    worktree: "keep",
+    discard: false,
+  });
+  assert.deepEqual(
+    deleteChatSchema.parse({ worktree: "remove", discard: "true" }),
+    { worktree: "remove", discard: true },
+  );
+});

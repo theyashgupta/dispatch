@@ -65,15 +65,28 @@ const modelChoiceSchema = z.strictObject(
   { error: "invalid-model-choice" },
 );
 
+export const repositoryQuerySchema = z.object({
+  folder: z
+    .string("invalid-folder")
+    .trim()
+    .min(1, "invalid-folder")
+    .max(FOLDER_MAX, "invalid-folder"),
+});
+
+export const deleteChatSchema = z.object({
+  worktree: z.enum(["keep", "remove"], "invalid-worktree").default("keep"),
+  discard: z
+    .enum(["true", "false"], "invalid-discard")
+    .optional()
+    .transform((value) => value === "true"),
+});
+export type DeleteChatInput = z.infer<typeof deleteChatSchema>;
+
 export const createChatSchema = z
   .strictObject(
     {
-      folder: z
-        .string("invalid-folder")
-        .trim()
-        .min(1, "invalid-folder")
-        .refine((f) => f.length <= FOLDER_MAX, "invalid-folder")
-        .optional(),
+      folder: repositoryQuerySchema.shape.folder.optional(),
+      worktree: z.boolean("invalid-worktree").optional(),
       trustFolder: z.boolean("invalid-trust-folder").optional(),
       permissionMode: z.enum(CHAT_PERMISSION_MODES, "invalid-permission-mode"),
       modelChoice: modelChoiceSchema.optional(),

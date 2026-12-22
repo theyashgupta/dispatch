@@ -68,6 +68,7 @@ export async function dirtyRepos(
 export async function removeWorkspaceFiles(
   workspacePath: string,
   repoPaths: string[],
+  worktreesOnly?: { discard: boolean },
 ): Promise<{
   failures: string[];
   worktreeRemoveMs: number;
@@ -84,7 +85,7 @@ export async function removeWorkspaceFiles(
         () => false,
       );
       if (!exists) return;
-      await worktreeRemove(repoPath, worktreePath);
+      await worktreeRemove(repoPath, worktreePath, worktreesOnly?.discard);
     }),
   );
   removeResults.forEach((r, i) => {
@@ -93,9 +94,11 @@ export async function removeWorkspaceFiles(
   const worktreeRemoveMs = perfCleanup ? performance.now() - removeT0 : 0;
 
   const rmT0 = perfCleanup ? performance.now() : 0;
-  await fsp
-    .rm(workspacePath, { recursive: true, force: true })
-    .catch(() => failures.push("workspace folder"));
+  if (worktreesOnly) await fsp.rmdir(workspacePath).catch(() => {});
+  else
+    await fsp
+      .rm(workspacePath, { recursive: true, force: true })
+      .catch(() => failures.push("workspace folder"));
   const fsRmMs = perfCleanup ? performance.now() - rmT0 : 0;
 
   const pruneT0 = perfCleanup ? performance.now() : 0;
