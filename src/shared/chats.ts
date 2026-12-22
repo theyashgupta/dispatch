@@ -41,6 +41,7 @@ export interface ChatWorktree {
 export interface ChatWorktreeStatus {
   state: "clean" | "dirty" | "missing" | "unknown";
   changed: number;
+  ignored?: number;
 }
 
 export interface ChatRepository {

@@ -15,6 +15,7 @@ import {
   ValidationError,
 } from "../../shared/errors/index.js";
 import {
+  countIgnoredEntries,
   cutWorktree,
   deleteBranchRefIfUnchanged,
   gitCommonDir,
@@ -73,7 +74,7 @@ async function undoChatWorktree(
   const { repo, branch } = chat.worktree;
   if (await worktreeRegistered(repo, chat.folder)) {
     if (
-      (await worktreeStatusForChat(chat)).state !== "clean" ||
+      (await checkWorktreeChanges(chat)).state !== "clean" ||
       !(await removeOwned(chat, repo, false))
     ) {
       console.warn(
@@ -156,6 +157,18 @@ const unknownStatus: ChatWorktreeStatus = { state: "unknown", changed: 0 };
 export async function worktreeStatusForChat(
   chat: ChatLocation,
 ): Promise<ChatWorktreeStatus> {
+  const status = await checkWorktreeChanges(chat);
+  if (status.state !== "clean" && status.state !== "dirty") return status;
+  try {
+    return { ...status, ignored: await countIgnoredEntries(chat.folder) };
+  } catch {
+    return unknownStatus;
+  }
+}
+
+async function checkWorktreeChanges(
+  chat: ChatLocation,
+): Promise<ChatWorktreeStatus> {
   if (!chat.worktree) throw new NotFoundError("no-worktree");
   const { repo } = chat.worktree;
   const { folder } = chat;
@@ -210,7 +223,7 @@ async function checkRemoval(
   chat: ChatLocation,
   confirmed: number,
 ): Promise<ChatWorktreeStatus> {
-  const status = await worktreeStatusForChat(chat);
+  const status = await checkWorktreeChanges(chat);
   if (status.state === "unknown") throw new ConflictError("worktree-unknown");
   if (status.state !== "missing" && status.changed !== confirmed) {
     throw new ConflictError("worktree-dirty", { changed: status.changed });

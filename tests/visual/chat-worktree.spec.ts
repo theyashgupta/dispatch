@@ -283,6 +283,22 @@ for (const theme of ["light", "dark"] as const) {
         ).toBeEnabled();
         await capture(page, "delete-keep");
       });
+      if (width === 390 || width === 1440)
+        test("clean removal warns about ignored files", async ({ page }) => {
+          await openChat(page, { status: { ...clean, ignored: 2 } });
+          const dialog = await openDelete(page);
+          await dialog
+            .getByRole("radio", { name: "Remove the worktree" })
+            .click();
+          await expect(
+            dialog.getByText("2 files that git ignores are deleted too."),
+          ).toBeVisible();
+          await expect(dialog.getByRole("checkbox")).toHaveCount(0);
+          await expect(
+            dialog.getByRole("button", { name: "Delete chat" }),
+          ).toBeEnabled();
+          await capture(page, "delete-remove-ignored");
+        });
       test("dirty removal needs consent", async ({ page }) => {
         await openChat(page, { status: dirty });
         const dialog = await openDelete(page);

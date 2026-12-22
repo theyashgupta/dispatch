@@ -48,6 +48,18 @@ export async function worktreeStatus(
   }
 }
 
+/** Normal mode counts each ignored directory once even if the repository requests all files. */
+export async function countIgnoredEntries(
+  worktreePath: string,
+): Promise<number> {
+  const { stdout } = await run(
+    "git",
+    ["status", "--porcelain", "--ignored", "--untracked-files=normal"],
+    { cwd: worktreePath },
+  );
+  return stdout.split("\n").filter((line) => line.startsWith("!! ")).length;
+}
+
 export async function fetchBase(repoPath: string, base: string): Promise<void> {
   await run("git", ["fetch", END_OF_OPTIONS, "origin", base], {
     cwd: repoPath,

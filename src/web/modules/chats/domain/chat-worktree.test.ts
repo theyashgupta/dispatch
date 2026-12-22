@@ -83,7 +83,29 @@ test("clean removal sends no discard", () => {
     null,
   );
   assert.equal(clean.disabled, false);
+  assert.equal(clean.warning, null);
   assert.deepEqual(clean.request, { worktree: "remove" });
+});
+
+test("only clean removal warns about ignored files without requiring confirmation", () => {
+  for (const [ignored, warning] of [
+    [0, null],
+    [1, "1 file that git ignores is deleted too."],
+    [2, "2 files that git ignores are deleted too."],
+  ] as const) {
+    const status = { state: "clean" as const, changed: 0, ignored };
+    assert.equal(worktreeDeleteState(status, "keep", null).warning, null);
+    const remove = worktreeDeleteState(status, "remove", null);
+    assert.equal(remove.warning, warning);
+    assert.equal(remove.label, null);
+    assert.equal(remove.disabled, false);
+    assert.deepEqual(remove.request, { worktree: "remove" });
+  }
+  const dirty = { state: "dirty" as const, changed: 1, ignored: 2 };
+  assert.equal(
+    worktreeDeleteState(dirty, "remove", null).warning,
+    "1 file has changes that are not committed. A remove deletes it. Files that git ignores go too.",
+  );
 });
 
 test("a missing folder offers keep and remove without discard", () => {

@@ -327,6 +327,7 @@ const galleryBranch = "chat/ab12cd34";
 const galleryTree = "/data/chats/ab12cd34-9876-4321-8111-0123456789ab/app";
 const galleryChecks: [string, WorktreeCheck][] = [
   ["Clean", { state: "clean", changed: 0 }],
+  ["Clean with 2 ignored files", { state: "clean", changed: 0, ignored: 2 }],
   ["1 changed file", { state: "dirty", changed: 1 }],
   ["3 changed files", { state: "dirty", changed: 3 }],
   ["500 changed files", { state: "dirty", changed: 500 }],

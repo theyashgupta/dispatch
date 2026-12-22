@@ -70,6 +70,10 @@ export function worktreeDeleteState(
   const dirty =
     remove && typeof status !== "string" && status.state === "dirty";
   const count = dirty ? status.changed : 0;
+  const ignored =
+    remove && typeof status !== "string" && status.state === "clean"
+      ? (status.ignored ?? 0)
+      : 0;
   const confirmed = dirty && approvedCount === count;
   const files = count === 1 ? "1 file has" : `${count} files have`;
   const request: WorktreeDelete = {
@@ -85,7 +89,11 @@ export function worktreeDeleteState(
     disabled: remove && (reason !== null || (dirty && !confirmed)),
     warning: dirty
       ? `${files} changes that are not committed. A remove deletes ${count === 1 ? "it" : "them"}. Files that git ignores go too.`
-      : null,
+      : ignored === 1
+        ? "1 file that git ignores is deleted too."
+        : ignored > 0
+          ? `${ignored} files that git ignores are deleted too.`
+          : null,
     label: dirty
       ? `Delete the ${count} changed ${count === 1 ? "file" : "files"}`
       : null,

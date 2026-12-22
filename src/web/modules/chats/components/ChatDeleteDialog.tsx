@@ -103,19 +103,19 @@ export function ChatDeleteDialog({
             <p className="text-sm text-muted-foreground">{view.reason}</p>
           )}
           {view.warning && (
-            <>
-              <p className="text-sm text-foreground">{view.warning}</p>
-              <Label className="min-h-6 cursor-pointer leading-5">
-                <Checkbox
-                  disabled={pending}
-                  checked={view.confirmed}
-                  onCheckedChange={(checked) =>
-                    setApproved(checked === true ? view.count : null)
-                  }
-                />
-                {view.label}
-              </Label>
-            </>
+            <p className="text-sm text-foreground">{view.warning}</p>
+          )}
+          {view.label && (
+            <Label className="min-h-6 cursor-pointer leading-5">
+              <Checkbox
+                disabled={pending}
+                checked={view.confirmed}
+                onCheckedChange={(checked) =>
+                  setApproved(checked === true ? view.count : null)
+                }
+              />
+              {view.label}
+            </Label>
           )}
         </>
       )}

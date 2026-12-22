@@ -103,11 +103,13 @@ test("repository, create, status and delete enforce the worktree choices", async
   assert.deepEqual((await call("GET", route + "/worktree")).json, {
     state: "clean",
     changed: 0,
+    ignored: 0,
   });
   fs.writeFileSync(path.join(chat.folder, "new"), "hi");
   assert.deepEqual((await call("GET", route + "/worktree")).json, {
     state: "dirty",
     changed: 1,
+    ignored: 0,
   });
   assert.deepEqual(await call("DELETE", route + "?worktree=remove"), {
     status: 409,

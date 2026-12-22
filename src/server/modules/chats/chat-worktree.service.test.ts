@@ -75,6 +75,44 @@ for (const kind of ["outside", "main", "unregistered", "link"]) {
   );
 }
 
+test("ignored files and directories count separately from changed files", async (t) => {
+  const { root, repo } = await tempRepoWithWorkspace();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  fs.writeFileSync(path.join(repo, ".gitignore"), "local.log\ncache/\n");
+  await gitOutput(repo, "add", ".gitignore");
+  await gitOutput(
+    repo,
+    "-c",
+    "user.name=t",
+    "-c",
+    "user.email=t@example.com",
+    "commit",
+    "-m",
+    "Ignore local files",
+  );
+  const id = randomUUID();
+  await withChatWorktree(id, repo, async (folder, worktree) => {
+    const chat = { id, folder, worktree };
+    fs.writeFileSync(path.join(folder, "local.log"), "log");
+    fs.mkdirSync(path.join(folder, "cache"));
+    for (const name of ["one", "two"])
+      fs.writeFileSync(path.join(folder, "cache", name), name);
+    assert.deepEqual(await worktreeStatusForChat(chat), {
+      state: "clean",
+      changed: 0,
+      ignored: 2,
+    });
+    fs.mkdirSync(path.join(folder, "notes"));
+    for (const name of ["one", "two"])
+      fs.writeFileSync(path.join(folder, "notes", name), name);
+    assert.deepEqual(await worktreeStatusForChat(chat), {
+      state: "dirty",
+      changed: 2,
+      ignored: 2,
+    });
+  });
+});
+
 test("clean removal preserves sibling files and the branch", async (t) => {
   const { root, repo } = await tempRepoWithWorkspace();
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
@@ -351,7 +389,7 @@ fi`,
     await worktreeStatusForChat({ id, folder, worktree });
     assert.equal(
       fs.readFileSync(path.join(folder, "..", "locales"), "utf8"),
-      "POSIX\nC\n",
+      "POSIX\nC\nPOSIX\n",
     );
   });
 });
