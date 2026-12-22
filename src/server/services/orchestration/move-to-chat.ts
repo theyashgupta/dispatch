@@ -1,8 +1,8 @@
-import { agentSessionId } from "../../../shared/active-session.js";
 import {
-  DEFAULT_PROVIDER_ID,
-  getProvider,
-} from "../../modules/providers/index.js";
+  agentSessionId,
+  sessionProvider,
+} from "../../../shared/active-session.js";
+import { getProvider } from "../../modules/providers/index.js";
 import {
   forgetEndedProcess,
   settleCard,
@@ -70,15 +70,17 @@ async function transcriptConfirmsIdle(
   cardId: string,
   sessionId: string,
 ): Promise<boolean> {
-  const file = store
+  const session = store
     .getCard(cardId)
-    ?.sessions?.find((s) => s.id === sessionId)?.transcriptPath;
+    ?.sessions?.find((s) => s.id === sessionId);
+  const file = session?.transcriptPath;
   if (!file) return false;
-  const tail = await getProvider(DEFAULT_PROVIDER_ID).history.readLines(file);
+  const { history } = getProvider(sessionProvider(session));
+  const tail = await history.readLines(file);
   if (tail === null || Date.now() - tail.mtimeMs < TRANSCRIPT_QUIET_MS) {
     return false;
   }
-  return getProvider(DEFAULT_PROVIDER_ID).history.turnEnded(tail.lines);
+  return history.turnEnded(tail.lines);
 }
 
 /**

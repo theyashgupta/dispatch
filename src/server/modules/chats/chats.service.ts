@@ -1,3 +1,4 @@
+import { DEFAULT_PROVIDER_ID } from "../../../shared/active-session.js";
 import { pickedFolder } from "./chat-folder.service.js";
 import {
   requireChatRepository,
@@ -354,6 +355,7 @@ async function createAndSend(input: CreateChatInput): Promise<ChatDetail> {
 
   const now = new Date().toISOString();
   const row: Omit<ChatRow, "folder"> = {
+    provider: DEFAULT_PROVIDER_ID,
     id,
     title: chatTitle(input.text),
     scratch: picked === undefined,

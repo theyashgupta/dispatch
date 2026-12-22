@@ -1,3 +1,4 @@
+import { sessionProvider } from "../../../shared/active-session.js";
 import { withTurnAdmission } from "../../modules/updates/index.js";
 import fsp from "node:fs/promises";
 import path from "node:path";
@@ -6,7 +7,6 @@ import { hasSession } from "../../shared/tmux/index.js";
 import { sleep } from "../../shared/exec/index.js";
 import {
   parseTranscriptEntry,
-  DEFAULT_PROVIDER_ID,
   getProvider,
   clearedFrom,
 } from "../../modules/providers/index.js";
@@ -119,7 +119,7 @@ async function deliverLine(
   timing: SendTiming,
   transcriptOf: () => Promise<string | null>,
 ): Promise<SendOutcome> {
-  const terminal = getProvider(DEFAULT_PROVIDER_ID).pane;
+  const { pane: terminal, history } = getProvider(sessionProvider(session));
   const name = session.tmuxSession;
   const target = `=${name}:`;
   const requestOpen = () =>
@@ -196,25 +196,16 @@ async function deliverLine(
   const matches = (text: string) => normalize(text).includes(needle);
   const tailMatches = async (path: string | null) =>
     path !== null &&
-    (
-      await getProvider(DEFAULT_PROVIDER_ID).history.readTail(path)
-    )?.userTexts.some(matches) === true;
+    (await history.readTail(path))?.userTexts.some(matches) === true;
   const file = await transcriptOf();
-  const before =
-    file === null
-      ? null
-      : await getProvider(DEFAULT_PROVIDER_ID).history.readFrom(file, 0, 0);
+  const before = file === null ? null : await history.readFrom(file, 0, 0);
   let offset = before?.size ?? 0;
   let matched = false;
   const appendedMatch = async () => {
     if (file === null || matched) return matched;
     let end = Infinity;
     while (offset < end) {
-      const chunk = await getProvider(DEFAULT_PROVIDER_ID).history.readFrom(
-        file,
-        offset,
-        HEAD_BYTES,
-      );
+      const chunk = await history.readFrom(file, offset, HEAD_BYTES);
       if (!chunk) return false;
       if (before && chunk.ino !== before.ino) return tailMatches(file);
       if (chunk.nextOffset === offset) break;
@@ -236,12 +227,7 @@ async function deliverLine(
     for (const name of (await transcriptNames(clearFile)) ?? []) {
       if (existing.has(name)) continue;
       const next = path.join(path.dirname(clearFile), name);
-      const head = await getProvider(DEFAULT_PROVIDER_ID).history.readFrom(
-        next,
-        0,
-        HEAD_BYTES,
-        HEAD_BYTES,
-      );
+      const head = await history.readFrom(next, 0, HEAD_BYTES, HEAD_BYTES);
       if (
         head?.lines.some((entry) => clearedFrom(entry) === id) &&
         (await tailMatches(next))

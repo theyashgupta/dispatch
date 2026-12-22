@@ -1,8 +1,8 @@
-import { agentSessionId } from "../../../shared/active-session.js";
 import {
-  DEFAULT_PROVIDER_ID,
-  getProvider,
-} from "../../modules/providers/index.js";
+  agentSessionId,
+  sessionProvider,
+} from "../../../shared/active-session.js";
+import { getProvider } from "../../modules/providers/index.js";
 import { backgroundTurn } from "../../modules/updates/index.js";
 import {
   forgetEndedProcess,
@@ -94,7 +94,7 @@ async function openTerminal(cardId: string): Promise<void> {
       sessionId: session.id,
       tmuxSession: name,
       cwd: card.workspacePath,
-      leadingArgs: getProvider(DEFAULT_PROVIDER_ID).resume(resumeId),
+      leadingArgs: getProvider(sessionProvider(session)).resume(resumeId),
       account,
       onCreated: () => {
         created = true;

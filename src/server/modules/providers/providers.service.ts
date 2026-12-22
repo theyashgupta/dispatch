@@ -1,3 +1,4 @@
+import { DEFAULT_PROVIDER_ID } from "../../../shared/active-session.js";
 import {
   isRecapOverlay,
   stripVolatile,
@@ -59,10 +60,18 @@ import {
   streamChildEnv,
 } from "./utils/index.js";
 
-export const DEFAULT_PROVIDER_ID = "claude";
+/** Calls without a session use the default because there is no provider picker. */
+export const NO_SESSION_PROVIDER_ID = DEFAULT_PROVIDER_ID;
+
+export class UnknownProviderError extends Error {
+  constructor(readonly providerId: string) {
+    super(`Unknown provider: ${providerId}`);
+    this.name = "UnknownProviderError";
+  }
+}
 
 const claude: ProviderAdapter = {
-  id: DEFAULT_PROVIDER_ID,
+  id: "claude",
   label: "Claude",
   icon: "claude",
   runtimes: ["stream", "tmux"],
@@ -129,6 +138,6 @@ const providers = new Map([[claude.id, claude]]);
 /** Reject unknown ids so a session cannot silently switch providers. */
 export function getProvider(id: string): ProviderAdapter {
   const provider = providers.get(id);
-  if (!provider) throw new Error(`Unknown provider: ${id}`);
+  if (!provider) throw new UnknownProviderError(id);
   return provider;
 }
