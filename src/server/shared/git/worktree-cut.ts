@@ -1,6 +1,7 @@
 import path from "node:path";
 import {
   branchExists,
+  createBranchRef,
   fetchBase,
   resolveCommit,
   revParseVerify,
@@ -44,15 +45,8 @@ function stderrOf(err: unknown): string {
 export class WorktreeCutError extends Error {
   readonly stderr: string;
   readonly variant: "generic" | "config" | "branch-conflict" | "branch-exists";
-  /** Only a failed add for a previously absent chat branch can authorize cleanup by commit. */
-  readonly newBranchBase?: string;
-  constructor(
-    stderr: string,
-    variant: WorktreeCutError["variant"],
-    newBranchBase?: string,
-  ) {
+  constructor(stderr: string, variant: WorktreeCutError["variant"]) {
     super(stderr);
-    this.newBranchBase = newBranchBase;
     this.stderr = stderr;
     this.variant = variant;
     this.name = "WorktreeCutError";
@@ -66,6 +60,7 @@ interface CutOptions {
   branch: string;
   inheritBaseRef?: string;
   onExistingBranch: "attach" | "refuse";
+  onBranchCreated?: (baseCommit: string) => void;
   warn: (message: string) => void;
 }
 
@@ -76,12 +71,11 @@ export async function cutWorktree({
   base,
   inheritBaseRef,
   onExistingBranch,
+  onBranchCreated,
   warn,
 }: CutOptions): Promise<"registered" | "created" | "attached"> {
   await worktreePrune(repoPath);
   if (await worktreeRegistered(repoPath, worktreePath)) return "registered";
-  if (onExistingBranch === "refuse" && (await branchExists(repoPath, branch)))
-    throw new WorktreeCutError("The branch already exists.", "branch-exists");
   let baseRef: string;
   if (
     inheritBaseRef != null &&
@@ -109,9 +103,23 @@ export async function cutWorktree({
     }
   }
 
+  if (onExistingBranch === "refuse") {
+    const baseCommit = await resolveCommit(repoPath, baseRef);
+    try {
+      await createBranchRef(repoPath, branch, baseCommit);
+    } catch (err) {
+      throw new WorktreeCutError(stderrOf(err), "branch-exists");
+    }
+    onBranchCreated?.(baseCommit);
+    try {
+      await worktreeAddExistingBranch(repoPath, worktreePath, branch);
+    } catch (err) {
+      throw new WorktreeCutError(stderrOf(err), "generic");
+    }
+    return "created";
+  }
+
   if (await branchExists(repoPath, branch)) {
-    if (onExistingBranch === "refuse")
-      throw new WorktreeCutError("The branch already exists.", "branch-exists");
     try {
       await worktreeAddExistingBranch(repoPath, worktreePath, branch);
     } catch (err) {
@@ -126,21 +134,10 @@ export async function cutWorktree({
     }
     return "attached";
   } else {
-    const newBranchBase =
-      onExistingBranch === "refuse"
-        ? await resolveCommit(repoPath, baseRef)
-        : undefined;
     try {
       await worktreeAddNewBranch(repoPath, worktreePath, branch, baseRef);
     } catch (err) {
-      const raw = stderrOf(err);
-      if (
-        onExistingBranch === "refuse" &&
-        /a branch named .* already exists/i.test(raw) &&
-        !(await worktreeRegistered(repoPath, worktreePath))
-      )
-        throw new WorktreeCutError(raw, "branch-exists");
-      throw new WorktreeCutError(raw, "generic", newBranchBase);
+      throw new WorktreeCutError(stderrOf(err), "generic");
     }
     return "created";
   }

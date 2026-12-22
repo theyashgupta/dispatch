@@ -106,6 +106,15 @@ test("a failed post-checkout removes the clean registration and the new branch",
   const { root, repo } = await tempRepoWithWorkspace();
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const id = randomUUID();
+  const base = await gitOutput(repo, "rev-parse", "HEAD");
+  const ref = "refs/heads/chat/" + id.slice(0, 8);
+  interceptGit(
+    t,
+    root,
+    `if [ "$1" = "update-ref" ]; then
+  echo "$# $*" >> ../ref-commands
+fi`,
+  );
   const before = await gitOutput(repo, "worktree", "list", "--porcelain");
   const hooks = path.join(root, "hooks");
   fs.mkdirSync(hooks);
@@ -127,6 +136,10 @@ test("a failed post-checkout removes the clean registration and the new branch",
   );
   assert.equal(fs.existsSync(path.join(workspace, "repo")), false);
   assert.equal(await gitOutput(repo, "branch", "--list", "chat/*"), "");
+  assert.equal(
+    fs.readFileSync(path.join(root, "ref-commands"), "utf8"),
+    `4 update-ref ${ref} ${base} \n4 update-ref -d ${ref} ${base}\n`,
+  );
 });
 
 test("a checkout failure before registration leaves no new branch", async (t) => {
@@ -205,55 +218,78 @@ test("rollback preserves the new branch when another checkout uses it", async (t
   );
 });
 
-for (const collision of [true, false]) {
-  test(
-    collision
-      ? "a branch created just before add survives a real Git collision"
-      : "a failed add preserves a branch with a different tip",
-    async (t) => {
-      const { root, repo } = await tempRepoWithWorkspace();
-      t.after(() => fs.rmSync(root, { recursive: true, force: true }));
-      const id = randomUUID();
-      const branch = "chat/" + id.slice(0, 8);
-      const tip = await gitOutput(repo, "rev-parse", "HEAD");
-      if (!collision)
-        await gitOutput(
-          repo,
-          "-c",
-          "user.name=t",
-          "-c",
-          "user.email=t@example.com",
-          "commit",
-          "--allow-empty",
-          "-m",
-          "new base",
-        );
-      const original = process.env.PATH;
-      assert.ok(original);
-      t.after(() => {
-        process.env.PATH = original;
-      });
-      fs.writeFileSync(
-        path.join(root, "git"),
-        `#!/bin/sh
+function interceptGit(t: TestContext, root: string, script: string) {
+  const original = process.env.PATH;
+  assert.ok(original);
+  t.after(() => {
+    process.env.PATH = original;
+  });
+  fs.writeFileSync(
+    path.join(root, "git"),
+    `#!/bin/sh
 export PATH="\${PATH#*:}"
-if [ "$1 $2 $3" = "worktree add -b" ]; then
-  git branch "$4" ${tip} || exit 1
-  ${collision ? "" : "exit 1"}
-fi
+${script}
 exec git "$@"
 `,
-        { mode: 0o755 },
-      );
-      process.env.PATH = root + path.delimiter + original;
-      await assert.rejects(
-        withChatWorktree(id, repo, () => assert.fail()),
-        { code: collision ? "branch-exists" : "worktree-failed" },
-      );
-      assert.equal(await gitOutput(repo, "rev-parse", branch), tip);
-    },
+    { mode: 0o755 },
   );
+  process.env.PATH = root + path.delimiter + original;
 }
+
+test("a foreign branch at the base survives a cannot lock ref failure", async (t) => {
+  const { root, repo } = await tempRepoWithWorkspace();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const id = randomUUID();
+  const branch = "chat/" + id.slice(0, 8);
+  const base = await gitOutput(repo, "rev-parse", "HEAD");
+  interceptGit(
+    t,
+    root,
+    `if [ "$1 $2" = "update-ref refs/heads/${branch}" ] || [ "$1 $2 $3" = "worktree add -b" ]; then
+  git branch ${branch} ${base} || exit 1
+  echo "fatal: cannot lock ref 'refs/heads/${branch}'" >&2
+  exit 1
+fi`,
+  );
+  await assert.rejects(
+    withChatWorktree(id, repo, () => assert.fail()),
+    { code: "branch-exists" },
+  );
+  assert.equal(await gitOutput(repo, "rev-parse", branch), base);
+});
+
+test("rollback preserves a branch moved just before deletion", async (t) => {
+  const { root, repo } = await tempRepoWithWorkspace();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const id = randomUUID();
+  const branch = "chat/" + id.slice(0, 8);
+  const other = await gitOutput(repo, "rev-parse", "HEAD");
+  await gitOutput(
+    repo,
+    "-c",
+    "user.name=t",
+    "-c",
+    "user.email=t@example.com",
+    "commit",
+    "--allow-empty",
+    "-m",
+    "new base",
+  );
+  interceptGit(
+    t,
+    root,
+    `if [ "$1 $2" = "update-ref -d" ] || [ "$1 $2" = "branch -D" ]; then
+  git update-ref refs/heads/${branch} ${other} || exit 1
+fi`,
+  );
+  await assert.rejects(
+    withChatWorktree(id, repo, async () => {
+      throw new Error("insert failed");
+    }),
+    /insert failed/,
+  );
+  assert.equal(await gitOutput(repo, "rev-parse", branch), other);
+});
 
 test("rollback warns once with the path of a locked worktree", async (t) => {
   const { root, repo } = await tempRepoWithWorkspace();
@@ -278,4 +314,33 @@ test("rollback warns once with the path of a locked worktree", async (t) => {
     warnings.filter((message) => message.includes(folder)).length,
     1,
   );
+});
+
+test("only chat status uses the C locale to parse Git errors", async (t) => {
+  const { root, repo } = await tempRepoWithWorkspace();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const id = randomUUID();
+  const { dirtyRepos } =
+    await import("../../services/orchestration/cleanup.js");
+  const original = process.env.LC_ALL;
+  t.after(() => {
+    if (original === undefined) delete process.env.LC_ALL;
+    else process.env.LC_ALL = original;
+  });
+  process.env.LC_ALL = "POSIX";
+  interceptGit(
+    t,
+    root,
+    `if [ "$1" = "status" ]; then
+  echo "$LC_ALL" >> "../locales"
+fi`,
+  );
+  await withChatWorktree(id, repo, async (folder, worktree) => {
+    await dirtyRepos(path.dirname(folder), [repo]);
+    await worktreeStatusForChat({ id, folder, worktree });
+    assert.equal(
+      fs.readFileSync(path.join(folder, "..", "locales"), "utf8"),
+      "POSIX\nC\n",
+    );
+  });
 });

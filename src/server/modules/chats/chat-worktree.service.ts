@@ -15,12 +15,11 @@ import {
   ValidationError,
 } from "../../shared/errors/index.js";
 import {
-  branchDelete,
   cutWorktree,
+  deleteBranchRefIfUnchanged,
   gitCommonDir,
   isMainCheckout,
   isRepositoryTop,
-  resolveCommit,
   withRepoLock,
   WorktreeCutError,
   worktreeRegistered,
@@ -69,7 +68,7 @@ async function workspaceFor(id: string): Promise<string> {
 
 async function undoChatWorktree(
   chat: ChatLocation & { worktree: ChatWorktree },
-  newBranchBase?: string,
+  createdBranchCommit: string,
 ): Promise<void> {
   const { repo, branch } = chat.worktree;
   if (await worktreeRegistered(repo, chat.folder)) {
@@ -83,14 +82,10 @@ async function undoChatWorktree(
       );
       return;
     }
-  } else {
-    if (!newBranchBase) return;
-    const tip = await resolveCommit(repo, "refs/heads/" + branch).catch(
-      () => null,
-    );
-    if (tip !== newBranchBase) return;
   }
-  await branchDelete(repo, branch).catch(() => {});
+  await deleteBranchRefIfUnchanged(repo, branch, createdBranchCommit).catch(
+    () => {},
+  );
 }
 
 export async function withChatWorktree(
@@ -103,6 +98,7 @@ export async function withChatWorktree(
     const workspace = await workspaceFor(id);
     const folder = worktreePath(workspace, repo);
     const chat = { id, folder, worktree: { repo, branch } };
+    let createdBranchCommit: string | undefined;
     try {
       const parent = path.dirname(workspace);
       await fs.mkdir(parent, { recursive: true });
@@ -121,13 +117,15 @@ export async function withChatWorktree(
           base,
           branch,
           onExistingBranch: "refuse",
+          onBranchCreated: (commit) => {
+            createdBranchCommit = commit;
+          },
           warn: (message) => console.warn("[chats]", message),
         });
         if (outcome !== "created") throw new ConflictError("branch-exists");
       } catch (err) {
-        if (err instanceof WorktreeCutError && err.variant === "generic") {
-          await undoChatWorktree(chat, err.newBranchBase);
-        }
+        if (createdBranchCommit)
+          await undoChatWorktree(chat, createdBranchCommit);
         await fs.rmdir(workspace).catch(() => {});
         throw err;
       }
@@ -146,7 +144,8 @@ export async function withChatWorktree(
     try {
       await insert(folder, chat.worktree);
     } catch (err) {
-      await undoChatWorktree(chat);
+      if (createdBranchCommit)
+        await undoChatWorktree(chat, createdBranchCommit);
       throw err;
     }
   });
@@ -185,7 +184,9 @@ export async function worktreeStatusForChat(
     const common = await gitCommonDir(repo);
     if (!common || (await gitCommonDir(folder)) !== common)
       return unknownStatus;
-    const { blocked, nonOrphanError } = await dirtyRepos(workspace, [repo]);
+    const { blocked, nonOrphanError } = await dirtyRepos(workspace, [repo], {
+      useCLocale: true,
+    });
     if (nonOrphanError) return unknownStatus;
     const changed = blocked[0]?.count ?? 0;
     return { state: changed ? "dirty" : "clean", changed };

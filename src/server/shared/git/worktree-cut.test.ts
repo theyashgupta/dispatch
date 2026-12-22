@@ -102,3 +102,39 @@ test("a missing base and a branch in use keep their separate errors", async (t) 
     { variant: "branch-conflict" },
   );
 });
+
+test("card and chat checkout hooks inherit the caller locale", async (t) => {
+  const { root, repo, ws } = await tempRepoWithWorkspace();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const hooks = path.join(root, "hooks");
+  fs.mkdirSync(hooks);
+  await gitOutput(repo, "config", "core.hooksPath", hooks);
+  fs.writeFileSync(
+    path.join(hooks, "post-checkout"),
+    '#!/bin/sh\necho "$LC_ALL" > locale\n',
+    { mode: 0o755 },
+  );
+  await gitOutput(repo, "branch", "existing");
+  const original = process.env.LC_ALL;
+  t.after(() => {
+    if (original === undefined) delete process.env.LC_ALL;
+    else process.env.LC_ALL = original;
+  });
+  process.env.LC_ALL = "POSIX";
+  const locales = [];
+  for (const branch of ["existing", "new", "chat"]) {
+    const worktreePath = path.join(ws, branch);
+    await cutWorktree({
+      repoPath: repo,
+      worktreePath,
+      branch,
+      base: "main",
+      onExistingBranch: branch === "chat" ? "refuse" : "attach",
+      warn: () => {},
+    });
+    locales.push(
+      fs.readFileSync(path.join(worktreePath, "locale"), "utf8").trim(),
+    );
+  }
+  assert.deepEqual(locales, ["POSIX", "POSIX", "POSIX"]);
+});

@@ -26,12 +26,16 @@ const ORPHAN_STDERR = ["not a git repository", "must be run in a work tree"];
  */
 export async function worktreeStatus(
   worktreePath: string,
+  options?: { useCLocale: boolean },
 ): Promise<WorktreeStatus> {
   try {
     const { stdout } = await run(
       "git",
       ["status", "--porcelain", "--untracked-files=all"],
-      { env: { LC_ALL: "C" }, cwd: worktreePath },
+      {
+        cwd: worktreePath,
+        env: options?.useCLocale ? { LC_ALL: "C" } : undefined,
+      },
     );
     const count = stdout.split("\n").filter((l) => l.trim() !== "").length;
     return count === 0 ? { kind: "clean" } : { kind: "dirty", count };
@@ -226,6 +230,32 @@ export async function resolveCommit(
   return stdout.trim();
 }
 
+export async function createBranchRef(
+  repoPath: string,
+  branch: string,
+  baseCommit: string,
+): Promise<void> {
+  await run("git", ["update-ref", "refs/heads/" + branch, baseCommit, ""], {
+    cwd: repoPath,
+  });
+}
+
+/** Unlike branch deletion, update-ref does not protect branches used by other checkouts. */
+export async function deleteBranchRefIfUnchanged(
+  repoPath: string,
+  branch: string,
+  baseCommit: string,
+): Promise<void> {
+  const ref = "refs/heads/" + branch;
+  const { stdout } = await run(
+    "git",
+    ["worktree", "list", "--porcelain", "-z"],
+    { cwd: repoPath },
+  );
+  if (stdout.split("\0").includes("branch " + ref)) return;
+  await run("git", ["update-ref", "-d", ref, baseCommit], { cwd: repoPath });
+}
+
 export async function branchExists(
   repoPath: string,
   branch: string,
@@ -357,7 +387,6 @@ export async function worktreeAddNewBranch(
   baseRef: string,
 ): Promise<void> {
   await run("git", ["worktree", "add", "-b", branch, worktreePath, baseRef], {
-    env: { LC_ALL: "C" },
     cwd: repoPath,
   });
 }
@@ -368,7 +397,6 @@ export async function worktreeAddExistingBranch(
   branch: string,
 ): Promise<void> {
   await run("git", ["worktree", "add", END_OF_OPTIONS, worktreePath, branch], {
-    env: { LC_ALL: "C" },
     cwd: repoPath,
   });
 }
