@@ -895,13 +895,17 @@ export async function sendStream(
     if (!session) throw new NotFoundError("unknown-session");
     if (session.terminal) throw new ConflictError("terminal-open");
     assertSettled(cardId, sessionId);
-    const files =
-      !fromSystem && typed === ""
-        ? await sentFiles(
-            portOf(sessionId) === cardPort ? cardId : sessionId,
-            content,
-          )
-        : null;
+    let files: StreamInterrupt["files"] = null;
+    if (!fromSystem && typed === "") {
+      files = await sentFiles(
+        portOf(sessionId) === cardPort ? cardId : sessionId,
+        content,
+      );
+      if (!findSession(cardId, sessionId)) {
+        throw new NotFoundError("unknown-session");
+      }
+      assertSettled(cardId, sessionId);
+    }
     const entry =
       streams.get(sessionId) ??
       (await ensureStream(cardId, sessionId, session.claudeSessionId));
