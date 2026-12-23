@@ -23,6 +23,7 @@ import { SessionLamp } from "@/components/badges/SessionLamp";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
+import { openDraft } from "./composer-draft";
 import { stepHistory, type Prompt } from "./composer-history";
 import { StopButton } from "./StopButton";
 import { attachmentsToRestore, mergeRestore } from "./composer-stop";
@@ -85,7 +86,8 @@ interface ChatComposerProps {
   terminalError?: string | null;
   model?: ComposerModel | null;
   account?: ComposerAccount | null;
-  preset?: { text: string } | null;
+  draftKey?: string;
+  preset?: { text: string; serverUnsent?: boolean } | null;
   restore?: { id: number; text: string } | null;
   controls?: ReactNode;
   placeholder?: string;
@@ -97,7 +99,7 @@ type Note = { text: string; error: boolean };
 export function ChatComposer({
   prompts = [],
   state,
-  pending,
+  pending: sendPending,
   feedback,
   onDraftChange,
   onSend,
@@ -110,6 +112,7 @@ export function ChatComposer({
   terminalError = null,
   model = null,
   account = null,
+  draftKey,
   preset = null,
   restore = null,
   controls = null,
@@ -121,18 +124,29 @@ export function ChatComposer({
   const labels = parkedNotice
     ? { label: "Message session", placeholder: "Write a message" }
     : DEFAULT_COMPOSER_LABELS;
-  const [draft, setDraft] = useState(preset?.text ?? "");
+  const [saved] = useState(() => openDraft(draftKey));
+  const [submitting, setSubmitting] = useState(!!saved.inherited);
+  const [restored, setRestored] = useState(!!saved.initial);
+  const [draft, setDraft] = useState(saved.initial || (preset?.text ?? ""));
   const [preview, setPreview] = useState<Prompt | null>(null);
   const value = preview?.text ?? draft;
   const writeDraft = useCallback((next: SetStateAction<string>) => {
+    setRestored(false);
     setPreview(null);
     setDraft(next);
   }, []);
   const [shownPreset, setShownPreset] = useState(preset);
   const box = useRef<HTMLTextAreaElement>(null);
+  const canRestore = restored && draft !== "" && !submitting;
+  if (canRestore && preset?.serverUnsent) {
+    const alreadyPresent = `\n${draft}\n`.includes(`\n${preset.text}\n`);
+    if (preset.text && !alreadyPresent)
+      writeDraft(mergeRestore(preset.text, draft));
+  }
   if (preset !== shownPreset) {
     setShownPreset(preset);
-    if (preset !== null) {
+    if (preset && restored && draft) setPreview(null);
+    else if (preset !== null) {
       writeDraft((current) =>
         current.trim() === "" || current === shownPreset?.text
           ? preset.text
@@ -161,7 +175,15 @@ export function ChatComposer({
   const urls = useRef(new Set<string>());
   const mounted = useRef(false);
   const [reads, setReads] = useState(0);
-  const [submitting, setSubmitting] = useState(false);
+  const pending = sendPending || submitting;
+  useEffect(() => {
+    void saved.inherited?.then((after) => {
+      if (after !== null)
+        setDraft((current) => (current === saved.initial ? after : current));
+      setPreview(null);
+      setSubmitting(false);
+    });
+  }, [saved]);
   const sending = useRef(false);
   const lastSent = useRef<{ text: string; items: ComposerAttachment[] } | null>(
     null,
@@ -279,8 +301,12 @@ export function ChatComposer({
   const rows = state.enabled && !preview ? commandMenu(value, commands) : null;
   const menuOpen = rows !== null && rows.length > 0 && closedAt !== value;
   const activeRow = menuOpen ? Math.min(active, rows.length - 1) : 0;
+  const edit = (text: string) => {
+    saved.edit(!text.trim() || text === preset?.text ? "" : text);
+    writeDraft(text);
+  };
   const pickCommand = (item: CommandItem) => {
-    writeDraft(`/${item.name} `);
+    edit(`/${item.name} `);
     setActive(0);
     box.current?.focus();
   };
@@ -305,13 +331,16 @@ export function ChatComposer({
     const sentIds = sent.map((a) => a.id);
     lastSent.current = { text, items: sent };
     const keepDraft = parkedNotice !== undefined && !preview;
+    const settle = saved.begin(keepDraft, !!preview);
     if (!keepDraft) writeDraft(preview ? (current) => current : "");
     commit(held.current.filter((a) => !sentIds.includes(a.id)));
     void onSend(text, uploads)
       .catch(() => false)
       .then((ok) => {
+        const untouched = settle(ok);
+        setPreview(null);
         if (ok) {
-          if (keepDraft && mounted.current)
+          if (keepDraft && untouched && mounted.current)
             writeDraft((current) => (current === typed ? "" : current));
           for (const a of sent) {
             if (a.url === null) continue;
@@ -421,7 +450,7 @@ export function ChatComposer({
           data-send-pending={submitting || undefined}
           value={value}
           onChange={(e) => {
-            writeDraft(e.target.value);
+            edit(e.target.value);
             setActive(0);
           }}
           onKeyDown={(e) => {

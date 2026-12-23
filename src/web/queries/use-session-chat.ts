@@ -652,6 +652,7 @@ export function useSessionChat({
     questionOpen: question !== null,
     chat: {
       statusBar,
+      draftKey: sessionId,
       sessionId,
       load,
       found: newest?.found ?? false,
