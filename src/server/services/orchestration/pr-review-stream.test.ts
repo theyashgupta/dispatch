@@ -580,6 +580,7 @@ const MOVE_SCENARIOS: Record<number, object[]> = {
   83: [{}],
   84: [{}],
   85: [{}],
+  86: [{ turns: [[QUESTION, { type: "result", cost: 0.1 }]] }],
   64: [{ turns: [LIMIT_END] }],
   71: [{ turns: [LIMIT_END] }],
   72: [{}],
@@ -1268,7 +1269,7 @@ for (const [number, phase] of [
             return assertUsableAccount(...args);
           };
         }
-        console.warn = (...args) => {
+        console.warn = (...args: unknown[]) => {
           if (!String(args[0]).includes(failure)) return warn(...args);
           logged = true;
           handled.release();
@@ -1820,6 +1821,56 @@ test("a move of a child in a usage limit wait on a capped run sends no continue 
   assert.equal(launchesOf(54).length, 1);
   assert.equal(alive(54), false);
   await svc.stopReview(idOf(54), "user");
+});
+
+test("a header switch drops the queued pick of a starting review and leaves its account unchanged", async () => {
+  const id = idOf(86);
+  const key = keyOf(86);
+  const sent = signal();
+  const release = signal();
+  const { startStream } = svc.prReviewTools;
+  svc.prReviewTools.startStream = async (...args) => {
+    await startStream(...args);
+    sent.release();
+    await release.promise;
+  };
+  try {
+    await startPr(86, ACCOUNT_A);
+    await sent.promise;
+    assert.equal((await svc.getReview(id)).state, "starting");
+    assert.equal(await svc.moveReviewAccount(id, ACCOUNT_B), "queued");
+    assert.equal((await svc.getReview(id)).pendingClaudeAccountId, ACCOUNT_B);
+    const result = await svc.applyReviewAccountChoice("all", ACCOUNT_C);
+    for (const list of [result.moved, result.queued, result.skipped]) {
+      assert.equal(
+        list.some((entry) => entry.cardId === id),
+        false,
+      );
+    }
+    assert.equal((await svc.getReview(id)).pendingClaudeAccountId, undefined);
+  } finally {
+    svc.prReviewTools.startStream = startStream;
+    release.release();
+  }
+  await waitFor(
+    async () =>
+      (await svc.getReview(id)).state === "live" &&
+      stream.streamStatus(id, key).requests.length === 1,
+    5000,
+    "first question",
+  );
+  const [request] = stream.streamStatus(id, key).requests;
+  await stream.answerStream(id, key, request.id, {
+    choice: "answer",
+    answers: { "Review the tests too?": "Yes" },
+  });
+  await idle(86);
+  assert.equal((await svc.getReview(id)).claudeAccountId, ACCOUNT_A);
+  assert.deepEqual(
+    launchesOf(86).map((l) => l.accountId),
+    [ACCOUNT_A],
+  );
+  await svc.stopReview(id, "user");
 });
 
 test("a header switch moves idle pinned reviews, skips or queues busy ones, and leaves unpinned and stopped reviews alone", async () => {
