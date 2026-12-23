@@ -7,7 +7,7 @@ import {
   withTurnAdmission,
 } from "../../modules/updates/index.js";
 import { redactStderr } from "../../shared/utils/index.js";
-import { hash } from "node:crypto";
+import { hash, randomUUID } from "node:crypto";
 import {
   TURN_LOST_NOTICE,
   type StreamAnswer,
@@ -201,7 +201,7 @@ const streams = new Map<string, LiveStream>();
 const launching = new Map<string, Promise<LiveStream>>();
 const notices = new Map<string, string>();
 const exitNotices = new Map<string, string>();
-const unsent = new Map<string, string>();
+const unsent = new Map<string, { text: string; id: string }>();
 const accountModels = new Map<string, SessionModelOption[]>();
 const stoppingIds = new Set<string>();
 let shuttingDown = false;
@@ -371,7 +371,10 @@ function keepUnsent(sessionId: string, dropped: UserContent[]): void {
   const text = dropped.flatMap(textParts).join("\n\n");
   if (text === "") return;
   const earlier = unsent.get(sessionId);
-  unsent.set(sessionId, earlier ? `${earlier}\n\n${text}` : text);
+  unsent.set(sessionId, {
+    text: earlier ? `${earlier.text}\n\n${text}` : text,
+    id: randomUUID(),
+  });
 }
 
 function unsentText(count: number): string {
@@ -1098,6 +1101,7 @@ export function streamStatus(cardId: string, sessionId: string): StreamStatus {
   const session = findSession(cardId, sessionId);
   const entry = streams.get(sessionId);
   const contextMax = entry?.contextMax ?? session?.contextMax;
+  const returned = unsent.get(sessionId);
   const stored = notices.get(sessionId);
   const notice =
     entry === undefined &&
@@ -1124,7 +1128,8 @@ export function streamStatus(cardId: string, sessionId: string): StreamStatus {
           ? TURN_LOST_NOTICE
           : null
         : notice,
-    unsent: unsent.get(sessionId) ?? null,
+    unsent: returned?.text ?? null,
+    ...(returned && { unsentId: returned.id }),
   };
 }
 

@@ -1305,3 +1305,42 @@ test.describe("review reruns", () => {
       ]);
   });
 });
+
+test("an empty review draft accepts Ask after clearing returned text", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.clock.install({ time: now });
+  await stubPullRequests(page, FINISHED, ITEMS, DETAIL);
+  await page.route("**/api/pr-reviews/visual__app__12/stream", (route) =>
+    route.fulfill({
+      json: {
+        alive: false,
+        turn: "idle",
+        queued: 0,
+        requests: [],
+        terminal: false,
+        notice: null,
+        unsent: "Check the retry",
+        unsentId: "first",
+      },
+    }),
+  );
+  await page.goto(DETAIL_URL);
+  await page
+    .getByRole("button", { name: /^Chat, / })
+    .locator("visible=true")
+    .click();
+  const box = page.getByRole("textbox", { name: "Message Claude" });
+  await expect(box).toHaveValue("Check the retry");
+  await box.clear();
+  await page
+    .getByRole("button", { name: "Close the chat" })
+    .locator("visible=true")
+    .click();
+  await page
+    .locator('button[aria-keyshortcuts="a"]')
+    .locator("visible=true")
+    .click();
+  await expect(box).toHaveValue(/^About finding f\d at \S+:\d+: $/);
+});

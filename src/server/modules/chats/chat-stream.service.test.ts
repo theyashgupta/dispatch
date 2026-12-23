@@ -1154,3 +1154,17 @@ test("the chat model list rejects an unknown provider", async () => {
   const id = await newChat({ provider: "missing" });
   assert.throws(() => svc.chatModelState(id), UnknownProviderError);
 });
+
+test("startup assigns a persistent return id to an older failed first send", async () => {
+  const id = await newChat({
+    firstSendFailed: { text: "older", notice: "Retry" },
+  });
+  await svc.markLostTurns();
+  const returned = svc.chatStreamStatus(id);
+  assert.ok(returned.unsentId);
+  assert.equal(returned.unsent, "older");
+  assert.equal(table.getChat(id)?.firstSendFailed?.unsentId, returned.unsentId);
+  assert.equal(table.getChat(id)?.turnLost, false);
+  await svc.markLostTurns();
+  assert.equal(svc.chatStreamStatus(id).unsentId, returned.unsentId);
+});

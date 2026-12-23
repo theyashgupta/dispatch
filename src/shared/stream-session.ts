@@ -39,6 +39,7 @@ export interface StreamStatus {
   terminal: boolean;
   notice: string | null;
   unsent: string | null;
+  unsentId?: string;
   firstSendFailed?: true;
 }
 

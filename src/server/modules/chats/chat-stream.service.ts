@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { forgetChat } from "../../shared/session-activity.js";
 import { assertChatWorktreePresent } from "./chat-worktree.service.js";
 import {
@@ -775,6 +776,7 @@ function keepFailedFirstSend(
   return writeChat(id, (c) => {
     c.firstSendFailed = {
       text,
+      ...(text && { unsentId: randomUUID() }),
       notice: `Your message was not sent: ${reason}. Send it again to retry.${files}`,
     };
   });
@@ -789,6 +791,11 @@ export function chatStreamStatus(id: string): StreamStatus {
       ...status,
       firstSendFailed: true,
       notice: failed.notice,
+      ...(failed.unsentId && {
+        unsentId: status.unsentId
+          ? failed.unsentId + ":" + status.unsentId
+          : failed.unsentId,
+      }),
       unsent:
         [failed.text, status.unsent]
           .filter((t) => t !== null && t !== "")
@@ -877,19 +884,25 @@ export function idleStopTick(now = chatStreamTools.now()): string[] {
   return ids;
 }
 
-export function markLostTurns(): Promise<void> {
-  const lost = listChatRows().filter(
-    (c) => c.state === "working" || ASKING.has(c.state),
-  );
-  return Promise.all(
-    lost.map((row) => {
-      records.set(row.id, row);
-      return writeChat(row.id, (c) => {
-        c.state = "idle";
-        c.turnLost = true;
-      });
-    }),
-  ).then(() => {});
+export async function markLostTurns(): Promise<void> {
+  const writes: Promise<void>[] = [];
+  for (const row of listChatRows()) {
+    const lost = row.state === "working" || ASKING.has(row.state);
+    const failed = row.firstSendFailed;
+    if (!lost && (!failed?.text || failed.unsentId)) continue;
+    records.set(row.id, row);
+    writes.push(
+      writeChat(row.id, (c) => {
+        if (lost) {
+          c.state = "idle";
+          c.turnLost = true;
+        }
+        if (c.firstSendFailed?.text)
+          c.firstSendFailed.unsentId ??= randomUUID();
+      }),
+    );
+  }
+  await Promise.all(writes);
 }
 
 export async function startChats(): Promise<() => void> {

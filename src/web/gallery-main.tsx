@@ -1534,6 +1534,11 @@ function ComposerDraftGallery() {
       <SessionChat
         sessionId={"gallery:" + session}
         unsent={session === "A" ? unsent : null}
+        unsentId={
+          session === "A" && unsent && mode !== "legacy"
+            ? (params.get("returnId") ?? "first")
+            : undefined
+        }
         preset={
           params.has("preset") ? { text: params.get("preset") ?? "" } : null
         }

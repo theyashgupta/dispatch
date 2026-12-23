@@ -283,6 +283,30 @@ test("a create refused at the cap leaves no record and no scratch folder", async
   assert.equal(fs.readdirSync(path.join(DISPATCH_DIR, "chats")).length, dirs);
 });
 
+test("each failed first send returns a stable id even when the retry has the same text", async () => {
+  const resolve = streamSvc.chatStreamTools.resolveClaude;
+  streamSvc.chatStreamTools.resolveClaude = () => Promise.resolve(null);
+  try {
+    const chat = await svc.createChat({
+      permissionMode: "ask",
+      text: "retry me",
+    });
+    const status = () => streamSvc.chatStreamStatus(chat.id);
+    const first = status().unsentId;
+    assert.ok(first);
+    assert.equal(status().unsentId, first);
+    assert.equal(table.getChat(chat.id)?.firstSendFailed?.unsentId, first);
+    await assert.rejects(streamSvc.sendChatInput(chat.id, "retry me", []));
+    const second = status();
+    assert.equal(second.unsent, "retry me");
+    assert.ok(second.unsentId);
+    assert.notEqual(second.unsentId, first);
+    assert.equal(status().unsentId, second.unsentId);
+  } finally {
+    streamSvc.chatStreamTools.resolveClaude = resolve;
+  }
+});
+
 test("a failed first launch keeps the chat with the error and the text, and the next send launches again", async () => {
   const resolveClaude = streamSvc.chatStreamTools.resolveClaude;
   streamSvc.chatStreamTools.resolveClaude = () => Promise.resolve(null);

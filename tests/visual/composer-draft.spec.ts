@@ -259,7 +259,7 @@ test("editing or clearing returned text survives switching, loading and reload",
   await expect(box).toHaveValue("new text");
 });
 
-test("only confirmed empty server status allows the same returned text again", async ({
+test("only a fresh return id allows the same sent text again", async ({
   page,
 }) => {
   const url = gallery + "?unsent=returned" + screen;
@@ -275,8 +275,10 @@ test("only confirmed empty server status allows the same returned text again", a
   await expect(box).toHaveValue("");
   await page.goto(gallery + "?mode=return" + screen);
   await expect(box).toHaveValue("");
+  await page.goto(url);
+  await expect(box).toHaveValue("");
   await box.fill("mine");
-  await page.getByRole("button", { name: "Return message" }).click();
+  await page.goto(gallery + "?unsent=returned&returnId=second" + screen);
   await expect(box).toHaveValue("returned\nmine");
 });
 
@@ -292,4 +294,60 @@ test("merged drafts preserve text beyond the typing limit", async ({
   await expect(box).toHaveValue("returned\n" + text);
   await page.reload();
   await expect(box).toHaveValue("returned\n" + text);
+});
+
+test("an empty marked draft accepts a finding preset on remount", async ({
+  page,
+}) => {
+  await page.goto(gallery + "?unsent=returned" + screen);
+  const box = page.locator("[data-composer]");
+  await expect(box).toHaveValue("returned");
+  await box.clear();
+  await page.goto(gallery + "?unsent=returned&preset=question" + screen);
+  await expect(box).toHaveValue("question");
+});
+
+test("legacy returned text fills only an empty composer", async ({ page }) => {
+  await page.goto(gallery + screen);
+  const box = page.locator("[data-composer]");
+  await box.fill("mine");
+  await page.goto(gallery + "?mode=legacy&unsent=returned" + screen);
+  await expect(box).toHaveValue("mine");
+  await box.clear();
+  await page.reload();
+  await expect(box).toHaveValue("returned");
+  expect(
+    await page.evaluate(() => localStorage.getItem("dsp.composer-drafts")),
+  ).toBeNull();
+});
+
+test("an already restored retry consumes the new id without repeating the text", async ({
+  page,
+}) => {
+  await page.goto(gallery + "?unsent=returned" + screen);
+  const box = page.locator("[data-composer]");
+  await box.fill("returned\nmore");
+  await page.goto(gallery + "?unsent=returned&returnId=retry" + screen);
+  await expect(box).toHaveValue("returned\nmore");
+  await box.fill("edited");
+  await page.reload();
+  await expect(box).toHaveValue("edited");
+});
+
+test("a tab opened before the return sees the edit already saved by another tab", async ({
+  page,
+  context,
+}) => {
+  await page.goto(gallery + "?mode=return" + screen);
+  const box = page.locator("[data-composer]");
+  await expect(box).toHaveValue("");
+  const other = await context.newPage();
+  await other.goto(gallery + "?unsent=returned" + screen);
+  const editor = other.locator("[data-composer]");
+  await expect(editor).toHaveValue("returned");
+  await editor.fill("edited elsewhere");
+  await other.getByText("Session B").click();
+  await other.close();
+  await page.getByRole("button", { name: "Return message" }).click();
+  await expect(box).toHaveValue("edited elsewhere");
 });

@@ -98,6 +98,7 @@ export function ChatContainer({ chat }: ChatContainerProps) {
       }
       live
       unsent={status?.unsent}
+      unsentId={status?.unsentId}
       empty={CHAT_EMPTY}
     />
   );

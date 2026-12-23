@@ -97,12 +97,12 @@ test("repair only the invalid entries and keep the other sessions", () => {
   });
 });
 
-test("a returned message marker survives edits, empty text and loading, until null or deletion", () => {
+test("a returned message marker survives edits, empty text and loading, null and stale writes until deletion", () => {
   const data = storage();
   const id = "chat:a";
-  writeDraft(id, "returned\nmine", "returned");
+  writeDraft(id, "returned\nmine", "return-1");
   const marker = readDraftEntry(id)?.marker;
-  assert.ok(marker);
+  assert.equal(marker, "return-1");
   writeDraft(id, "revised");
   assert.equal(readDraft(id), "revised");
   writeDraft(id, "", undefined);
@@ -112,16 +112,16 @@ test("a returned message marker survives edits, empty text and loading, until nu
   assert.equal(readDraftEntry(id)?.marker, marker);
   writeDraft(id, "new");
   writeDraft(id, "new", null);
-  assert.equal(readDraftEntry(id)?.marker, undefined);
+  assert.equal(readDraftEntry(id)?.marker, marker);
   assert.equal(readDraft(id), "new");
-  writeDraft(id, "", "returned");
+  writeDraft(id, "", "return-1");
   removeDraft(id);
   assert.equal(data.size, 0);
 });
 
 test("empty drafts with a return marker share the session limit", () => {
   storage();
-  for (let i = 0; i < 51; i++) writeDraft("s" + String(i), "", "returned");
+  for (let i = 0; i < 51; i++) writeDraft("s" + String(i), "", "return-1");
   assert.equal(readDraftEntry("s0"), undefined);
   assert.ok(readDraftEntry("s1")?.marker);
   assert.ok(readDraftEntry("s50")?.marker);
