@@ -1,4 +1,4 @@
-import test, { mock } from "node:test";
+import test, { mock, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { isolateEnv } from "../../test-support/fixtures.js";
 import {
@@ -1970,16 +1970,18 @@ const promptFrame = { hook_event_name: "UserPromptSubmit", prompt: "Check" };
 const stopFrame = { hook_event_name: "Stop", last_assistant_message: "Ready" };
 const failedFrame = { hook_event_name: "StopFailure", error: "api_error" };
 
-async function stoppedTurn(title: string) {
+async function stoppedTurn(t: TestContext, title: string) {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
   const ids = await cardWithSession(title);
   await store.setSessionStateIfSession(ids.cardId, ids.sessionId, "working");
   await saSend(ids, promptFrame);
+  t.mock.timers.tick(1000);
   await saSend(ids, stopFrame);
   return ids;
 }
 
-void test("the composer stops showing Working after Stop with no pending work", async () => {
-  const { cardId } = await stoppedTurn("composer-stop");
+void test("the composer stops showing Working after Stop with no pending work", async (t) => {
+  const { cardId } = await stoppedTurn(t, "composer-stop");
   const card = redactCard(store.getCard(cardId)!);
   assert.notEqual(chatStatus(card)?.label, "Working");
 });
@@ -2181,8 +2183,8 @@ void test("StopFailure removes the start of the failed turn", async () => {
   assert.equal(startOf(ids), undefined);
 });
 
-void test("the composer shows Working immediately on main PostToolUse after Stop", async () => {
-  const ids = await stoppedTurn("composer-resume");
+void test("the composer shows Working immediately on main PostToolUse after Stop", async (t) => {
+  const ids = await stoppedTurn(t, "composer-resume");
   const status = () => chatStatus(redactCard(store.getCard(ids.cardId)!));
   assert.equal(status()?.label, "Idle");
   await saSend(ids, { hook_event_name: "PostToolUse", tool_name: "Bash" });

@@ -43,7 +43,13 @@ export function chatStatus(
     const session = (card.sessions ?? card.sessionSummaries)?.find(
       (s) => s.id === card.activeSessionId,
     );
-    if (session?.turnEndedAt !== undefined) return SESSION_STATES.idle;
+    if (
+      session?.turnEndedAt !== undefined &&
+      (session.stateSince === undefined ||
+        Date.parse(session.turnEndedAt) > Date.parse(session.stateSince))
+    ) {
+      return SESSION_STATES.idle;
+    }
   }
   return card.state === undefined ? null : SESSION_STATES[card.state];
 }

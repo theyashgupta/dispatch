@@ -17,13 +17,14 @@ import {
   holdTestPermission,
   permissionPost,
 } from "../../test-support/held-question.js";
+import { chatStatus } from "../../../shared/chat-view.js";
 import { DEFAULT_BOARD_KEY, parseBoardKey } from "../../../shared/board-key.js";
 import type { BoardKey, SupervisorState } from "../../../shared/types.js";
 import type { RuleStep } from "../../test-support/in-progress-rule.js";
 import type { ActionDeps } from "./supervisor-actions.js";
 
 const env = isolateEnv();
-const { store } = await import("../../store/board.store.js");
+const { redactCard, store } = await import("../../store/board.store.js");
 const {
   dispatchWorks,
   ensureWatcher,
@@ -1755,9 +1756,32 @@ void test("transcript growth moves an idle session to working on a quiet pane", 
   const quiet = { ...ids, pane: pane("idle.txt") };
   await supervisePane(quiet);
   assert.equal(sessionOf(ids.cardId)?.state, "idle");
-  appendFileSync(file, '{"type":"summary"}\n');
+  appendFileSync(
+    file,
+    '{"type":"user","message":{"role":"user","content":"Continue"}}\n',
+  );
   await supervisePane(quiet);
   assert.equal(sessionOf(ids.cardId)?.state, "working");
+});
+
+void test("a busy pane after a button stop restores Working in chat without hooks", async (t) => {
+  const { recordTurnStopped } = await import("./session-turn.js");
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  const ids = await startedCard(SBX, "stop-resume");
+  await recordTurnStopped(ids.cardId, ids.sessionId);
+  const end = sessionOf(ids.cardId)?.turnEndedAt;
+  assert.ok(end);
+  t.mock.timers.tick(1000);
+  await supervisePane({ ...ids, pane: pane("working.txt") });
+  const card = redactCard(store.getCard(ids.cardId)!);
+  assert.equal(card.state, "working");
+  const session = card.sessionSummaries?.find((s) => s.id === ids.sessionId);
+  assert.ok(session);
+  assert.equal(session.turnEndedAt, end);
+  assert.ok(
+    session.stateSince && Date.parse(session.stateSince) > Date.parse(end),
+  );
+  assert.equal(chatStatus(card)?.label, "Working");
 });
 
 void test("a recorded stop keeps the card idle on a pane with no busy sign, until a busy pane clears the mark", async () => {

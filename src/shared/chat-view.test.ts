@@ -182,6 +182,16 @@ test("only the active terminal session end mark changes Working to idle", () => 
     sessionSummaries: [{ ...session, turnEndedAt: end }],
   };
   assert.deepEqual(chatStatus(card), SESSION_STATES.idle);
+  const statusSince = (stateSince: string) =>
+    chatStatus({
+      ...card,
+      sessionSummaries: [{ ...session, turnEndedAt: end, stateSince }],
+    });
+  assert.deepEqual(
+    statusSince("2026-01-01T00:59:59+01:00"),
+    SESSION_STATES.idle,
+  );
+  assert.deepEqual(statusSince(end), SESSION_STATES.working);
   assert.deepEqual(
     chatStatus({
       ...card,
