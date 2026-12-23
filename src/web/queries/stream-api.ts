@@ -13,7 +13,7 @@ import { sessionPath, type ChatOwner } from "./transcript-api.js";
 
 export type StreamActionResult =
   | { ok: true }
-  | { ok: false; status: number; error: string | null };
+  | { ok: false; status: number; error: string | null; message?: string };
 
 function streamPath(owner: ChatOwner): string {
   return `${sessionPath(owner)}/stream`;
@@ -45,9 +45,14 @@ async function streamAction<T>(
             body: JSON.stringify(body),
           }),
     });
-    return result.ok
-      ? { ok: true, data: result.data }
-      : { ok: false, status: result.status, error: result.error };
+    if (result.ok) return { ok: true, data: result.data };
+    const message = (result.body as { message?: unknown } | null)?.message;
+    return {
+      ok: false,
+      status: result.status,
+      error: result.error,
+      ...(typeof message === "string" ? { message } : {}),
+    };
   } catch {
     return { ok: false, status: 0, error: null };
   }

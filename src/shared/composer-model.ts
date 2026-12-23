@@ -74,6 +74,7 @@ export function modelResultCopy(result: SessionModelResult): string {
 export function modelFailureCopy(failure: {
   status: number;
   error: string | null;
+  message?: string;
 }): string {
   switch (failure.error) {
     case "turn-running":
@@ -84,9 +85,11 @@ export function modelFailureCopy(failure: {
       return "This session has no live process.";
     case "invalid-model":
       return "This model or effort is not available.";
-    default:
-      return failure.status === 0
-        ? "Couldn't reach Dispatch. Try again."
-        : "Couldn't change the model. Try again.";
+    case "session-busy":
+      if (failure.message?.trim()) return failure.message;
+      break;
   }
+  return failure.status === 0
+    ? "Couldn't reach Dispatch. Try again."
+    : "Couldn't change the model. Try again.";
 }

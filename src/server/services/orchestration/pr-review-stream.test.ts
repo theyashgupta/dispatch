@@ -2561,7 +2561,7 @@ for (const [number, write] of [
   [107, "run"],
   [108, "session"],
 ] as const) {
-  test(`order 1: a failed ${write} write on restart cannot revive the stopped launch`, async (t) => {
+  test(`a failed ${write} write on restart cannot revive the stopped launch`, async (t) => {
     const id = idOf(number);
     MOVE_SCENARIOS[number] = [{}];
     const captured = signal();
@@ -2635,7 +2635,7 @@ for (const [number, action, survives] of [
   [115, "rerun", false],
   [116, "Stop", true],
 ] as const) {
-  test(`order 2: ${action} ${survives ? "refuses a surviving tmux child" : "succeeds after tmux exits"}`, async (t) => {
+  test(`${action} ${survives ? "refuses a surviving tmux child" : "succeeds after tmux exits"}`, async (t) => {
     MOVE_SCENARIOS[number] = [{}];
     const session = await idleReviewOnA(number, true);
     const { id, tmuxSession } = session;
@@ -2676,7 +2676,7 @@ for (const [number, action, survives] of [
   });
 }
 
-test("order 2: a refused Stop keeps the running tmux review and its findings watch", async (t) => {
+test("a refused Stop keeps the running tmux review and its findings watch", async (t) => {
   const number = 117;
   MOVE_SCENARIOS[number] = [{}];
   const close = t.mock.fn();
@@ -2721,7 +2721,7 @@ for (const [number, choice, target, pinned] of [
   [113, "idle", ACCOUNT_A, true],
   [118, "none", ACCOUNT_C, false],
 ] as const) {
-  test(`order 5: ${choice} keeps a starting ${pinned ? "pinned" : "unpinned"} review's queued pick`, async () => {
+  test(`${choice} keeps a starting ${pinned ? "pinned" : "unpinned"} review's queued pick`, async () => {
     MOVE_SCENARIOS[number] = [{}];
     const id = idOf(number);
     try {
@@ -2756,7 +2756,7 @@ for (const [number, choice, target, pinned] of [
   });
 }
 
-test("order 5: none keeps a live pinned review's queued pick", async () => {
+test("none keeps a live pinned review's queued pick", async () => {
   const number = 119;
   MOVE_SCENARIOS[number] = [{}];
   const session = await idleReviewOnA(number, false);
@@ -2771,7 +2771,7 @@ test("order 5: none keeps a live pinned review's queued pick", async () => {
   }
 });
 
-test("order 3: a header switch skips a locked pick without cancelling it", async (t) => {
+test("a header switch skips a locked pick without cancelling it", async (t) => {
   const number = 110;
   MOVE_SCENARIOS[number] = [{}];
   const id = idOf(number);
@@ -2818,7 +2818,7 @@ test("order 3: a header switch skips a locked pick without cancelling it", async
   }
 });
 
-test("order 4: all applies a pick after a clean turn ends under the header locks during restart", async (t) => {
+test("all applies a pick after a clean turn ends under the header locks during restart", async (t) => {
   const number = 111;
   MOVE_SCENARIOS[number] = [{}, {}];
   const { id } = await idleReviewOnA(number, false);
@@ -2882,7 +2882,7 @@ test("order 4: all applies a pick after a clean turn ends under the header locks
   }
 });
 
-test("order 6: starting refuses model, effort and send with session-busy", async () => {
+test("starting refuses model, effort and send with session-busy", async () => {
   const number = 114;
   MOVE_SCENARIOS[number] = [{}];
   const id = idOf(number);
@@ -2919,7 +2919,7 @@ for (const [number, action] of [
   [120, "rerun"],
   [121, "Stop"],
 ] as const) {
-  test(`order 2: tmux check failure refuses ${action} until absence is confirmed`, async () => {
+  test(`tmux check failure refuses ${action} until absence is confirmed`, async () => {
     MOVE_SCENARIOS[number] = [{}];
     const session = await idleReviewOnA(number, true);
     const { id, tmuxSession } = session;
@@ -2970,7 +2970,7 @@ for (const [number, action] of [
   });
 }
 
-test("order 1: a superseded launch stops a child that starts and then fails after Stop", async (t) => {
+test("a superseded launch stops a child that starts and then fails after Stop", async (t) => {
   const number = 122;
   MOVE_SCENARIOS[number] = [{}];
   const id = idOf(number);
@@ -3010,6 +3010,29 @@ test("order 1: a superseded launch stops a child that starts and then fails afte
   } finally {
     release.release();
     await finished;
+    await stopCheckedReview(id);
+  }
+});
+
+test("none keeps a locked unpinned review's pick without listing it as skipped", async () => {
+  const number = 123;
+  MOVE_SCENARIOS[number] = [{}];
+  const session = await idleReviewOnA(number, false);
+  const { id } = session;
+  try {
+    await writeReviewSession({
+      ...session,
+      claudeAccountId: undefined,
+      pendingClaudeAccountId: ACCOUNT_B,
+    });
+    await svc.holdReviewLocks(id, async () => {
+      const result = await svc.applyReviewAccountChoice("none", ACCOUNT_C);
+      assert.equal((await svc.getReview(id)).pendingClaudeAccountId, ACCOUNT_B);
+      assert.deepEqual(result, { moved: [], queued: [], skipped: [] });
+    });
+    await svc.applyReviewAccountChoice("none", ACCOUNT_C);
+    assert.equal((await svc.getReview(id)).pendingClaudeAccountId, undefined);
+  } finally {
     await stopCheckedReview(id);
   }
 });

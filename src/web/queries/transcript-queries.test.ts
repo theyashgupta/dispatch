@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
+import { sendFailureCopy } from "../../shared/composer-state.js";
 import { InfiniteQueryObserver, QueryClient } from "@tanstack/react-query";
 import type {
   ChatEvent,
@@ -688,4 +689,24 @@ test("a connection keeps only the announced live id and a restart keeps none", (
   FakeSource.all[0].emit("chat-live", null);
   assert.deepEqual(ids(), ["e1"]);
   dispose();
+});
+
+test("a busy review shows the server message for a refused send", async () => {
+  const owner = { reviewId: "acme__api__12" };
+  const message = "The review is starting. Try again in a moment.";
+  serve(() => [409, { error: "session-busy", message }]);
+  const result = await postSessionInput(owner, "check again");
+  assert.ok(!result.ok);
+  assert.equal(sendFailureCopy(result), message);
+  assert.equal(
+    sendFailureCopy({ ...result, error: "no-live-session" }),
+    "This session has no live terminal.",
+  );
+  serve(() => [409, { error: "session-busy" }]);
+  const fallback = await postSessionInput(owner, "check again");
+  assert.ok(!fallback.ok);
+  assert.equal(
+    sendFailureCopy(fallback),
+    "Another message is still being typed. Try again in a moment.",
+  );
 });

@@ -1212,7 +1212,7 @@ export async function applyReviewAccountChoice(
       inFlight.has(`start:${review.id}`) ||
       inFlight.has(`run:${review.id}`)
     ) {
-      result.skipped.push({ ...ref, reason: "busy" });
+      if (eligible) result.skipped.push({ ...ref, reason: "busy" });
       continue;
     }
     try {
