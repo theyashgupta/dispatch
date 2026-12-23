@@ -113,9 +113,14 @@ test("the popover shows every account, active first", async ({ page }) => {
   const expired = popover.getByRole("region", {
     name: "ex***@example.com",
   });
+  const unavailable = expired.getByRole("button", { name: /Switch to/ });
+  await expect(unavailable).toBeDisabled();
+  await expect(unavailable).toHaveAccessibleDescription(
+    /Logged out, log in again/,
+  );
   await expect(expired.getByRole("progressbar")).toHaveCount(0);
   await expect(expired.getByTestId("account-state-line")).toHaveText(
-    "Login expired, sign in again",
+    "Logged out, log in again",
   );
 
   for (const email of ["Default", "Team", "ex***@example.com"]) {

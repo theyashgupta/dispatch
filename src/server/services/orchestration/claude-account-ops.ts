@@ -17,6 +17,7 @@ import { continueActionFor } from "../domain/limit-surface.js";
 import {
   accountDir,
   waitForRenewal,
+  renewalState,
   beginLoginChange,
   logoutAccount,
   canonicalAccountId,
@@ -142,6 +143,7 @@ export async function listAccountSummaries(): Promise<ClaudeAccountSummary[]> {
     readChainState(),
   ]);
   const activeId = getActiveAccountId();
+  const renewals = await Promise.all(accounts.map((a) => renewalState(a.id)));
   const hasFolder = await Promise.all(
     accounts.map((a) =>
       a.id === DEFAULT_CLAUDE_ACCOUNT_ID
@@ -169,6 +171,7 @@ export async function listAccountSummaries(): Promise<ClaudeAccountSummary[]> {
       const folderMissing = hasFolder[i] === false;
       return {
         ...a,
+        ...(renewals[i] ? { renewal: renewals[i] } : {}),
         usage,
         position: order.indexOf(a.id),
         ...stored,
@@ -190,7 +193,8 @@ export async function manualSwitchRefusal(
 ): Promise<"account-needs-login" | "account-shadowed-by-home" | null> {
   const state = (await readChainState()).accounts[canonicalAccountId(id)]
     ?.state;
-  if (state === "needs-login") return "account-needs-login";
+  if (state === "needs-login" || state === "login-expired")
+    return "account-needs-login";
   if (state === "shadowed-by-home") return "account-shadowed-by-home";
   return null;
 }
@@ -301,24 +305,24 @@ export async function removeAccountAndLogout(
   const known = (await readRegistry()).some((a) => a.id === id);
   if (!known || isExternalAccountDir(id))
     return { ok: false, error: "not-found" };
-  if (id === getManagedDefaultId()) {
-    for (const card of store.listCards(ALL_BOARDS)) {
-      for (const session of card.sessions ?? []) {
-        if (session.claudeAccountId === id) {
-          await store.setSessionAccount(
-            card.id,
-            session.id,
-            DEFAULT_CLAUDE_ACCOUNT_ID,
-          );
-        }
-      }
-    }
-  }
   const name = (await registryDisplayNames()).get(id) ?? id;
   const releaseLogin = beginLoginChange(id);
   let result;
   try {
     await waitForRenewal(id);
+    if (id === getManagedDefaultId()) {
+      for (const card of store.listCards(ALL_BOARDS)) {
+        for (const session of card.sessions ?? []) {
+          if (session.claudeAccountId === id) {
+            await store.setSessionAccount(
+              card.id,
+              session.id,
+              DEFAULT_CLAUDE_ACCOUNT_ID,
+            );
+          }
+        }
+      }
+    }
     await logoutAccount(id);
     result = await removeAccount(id);
   } finally {

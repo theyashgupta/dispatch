@@ -1,3 +1,4 @@
+import { RENEWAL_STUCK_CODE, RENEWAL_STUCK_MESSAGE } from "./account-chain.js";
 import { agentSessionId } from "./active-session.js";
 import {
   BUILTIN_COMMANDS,
@@ -145,6 +146,8 @@ export function draftRefusal(
 export function sendFailureCopy(failure: SendFailure): string {
   const why = failure.reason == null ? "" : ` (${failure.reason})`;
   switch (failure.error) {
+    case RENEWAL_STUCK_CODE:
+      return RENEWAL_STUCK_MESSAGE;
     case "resume-refused":
       return (
         parkRefusalText(failure.reason, failure.message) ??

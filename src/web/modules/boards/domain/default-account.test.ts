@@ -92,7 +92,7 @@ test("a signed-out account and an account with no folder are disabled with the r
   const reasons = Object.fromEntries(
     (view(null)?.options ?? []).map((o) => [o.id, o.disabledReason]),
   );
-  assert.equal(reasons[OUT], "Signed out");
+  assert.equal(reasons[OUT], "Logged out");
   assert.equal(reasons[BARE], "No folder, sign in again");
 });
 
@@ -104,7 +104,7 @@ test("an account at its limit can be picked and carries no reason or note", () =
 test("a stored default shows its name, and a signed-out default shows the reason", () => {
   assert.equal(view(WORK)?.name, "wo***@example.com");
   assert.equal(view(WORK)?.hint, null);
-  assert.equal(view(OUT)?.hint, "Signed out");
+  assert.equal(view(OUT)?.hint, "Logged out");
 });
 
 test("the field is hidden with one account, none, or while the list loads", () => {

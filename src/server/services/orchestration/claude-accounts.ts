@@ -1,3 +1,4 @@
+import { ConflictError } from "../../shared/errors/index.js";
 import { run } from "../../shared/exec/index.js";
 import { createHash, randomUUID } from "node:crypto";
 import fs from "node:fs";
@@ -9,6 +10,10 @@ import {
   type ClaudeAccountIdentity,
   type ClaudeAccountSummary,
 } from "../../../shared/types.js";
+import {
+  RENEWAL_STUCK_CODE,
+  RENEWAL_STUCK_MESSAGE,
+} from "../../../shared/account-chain.js";
 import { accountDisplayNames } from "../../../shared/account-name.js";
 import { isValidChainOrder } from "../domain/account-order.js";
 import {
@@ -804,8 +809,16 @@ export async function listAccountIdentities(
 const RENEW_WINDOW_MS = 4 * 60_000;
 const CLI_RENEW_WINDOW_MS = 5 * 60_000;
 const RENEW_RETRY_MS = 5 * 60_000;
+const RENEW_STUCK_MS = 10 * 60_000;
 const renewalRetry = new Map<string, number>();
-const renewals = new Map<string, Promise<boolean>>();
+interface Renewal {
+  safe: Promise<boolean>;
+  wait: Promise<void>;
+  state?: ClaudeAccountSummary["renewal"];
+  error?: ConflictError;
+}
+type ObserveChild = (pid: number, age?: number) => void;
+const renewals = new Map<string, Renewal>();
 const owners = new Map<string, number>();
 
 export function holdClaudeLogin(id: string): () => void {
@@ -866,40 +879,60 @@ async function savePid(id: string, pid: number): Promise<string | undefined> {
   }
 }
 
-async function runningPid(id: string): Promise<boolean> {
+async function runningPid(id: string) {
   let record: string;
+  let modified: number;
   try {
-    record = fs.readFileSync(pidFile(id), "utf8");
+    const file = pidFile(id);
+    record = fs.readFileSync(file, "utf8");
+    modified = fs.statSync(file).mtimeMs;
   } catch {
-    return false;
+    return;
   }
   try {
     const { pid, start } = JSON.parse(record) as { pid: number; start: string };
     if (Number.isSafeInteger(pid) && pid > 1 && start) {
       process.kill(pid, 0);
-      if ((await renewalTools.startTime(pid)) === start) return true;
+      if ((await renewalTools.startTime(pid)) === start)
+        return { pid, age: Math.max(0, Date.now() - modified) };
     }
   } catch {}
   clearPid(id, record);
-  return false;
-}
-
-export async function renewalRunning(id: string): Promise<boolean> {
-  return renewals.has(id) || (await runningPid(id));
+  return;
 }
 
 async function followRenewal(id: string): Promise<boolean> {
-  while (await runningPid(id)) {
+  do {
     await new Promise<void>((resolve) => setTimeout(resolve, 500));
-  }
+  } while (await runningPid(id));
   return freshForProbe(id);
 }
 
-export async function waitForRenewal(id: string): Promise<void> {
+async function currentRenewal(id: string): Promise<Renewal | undefined> {
+  if (id === DEFAULT_CLAUDE_ACCOUNT_ID) return;
   const current = renewals.get(id);
-  if (current) await current;
-  else if (await runningPid(id))
-    await (renewals.get(id) ?? trackRenewal(id, followRenewal(id)));
+  if (current) return current;
+  const child = await runningPid(id);
+  return (
+    renewals.get(id) ??
+    (child
+      ? trackRenewal(id, (observe) => {
+          observe(child.pid, child.age);
+          return followRenewal(id);
+        })
+      : undefined)
+  );
+}
+
+export async function renewalState(id: string) {
+  return (await currentRenewal(id))?.state;
+}
+
+export async function waitForRenewal(id: string): Promise<void> {
+  const current = await currentRenewal(id);
+  if (!current) return;
+  await current.wait;
+  if (current.error) throw current.error;
 }
 
 export function accountCredential(id: string) {
@@ -919,8 +952,16 @@ export async function logoutAccount(
   await logoutClaudeConfigDir(accountDir(id), current);
 }
 
-async function renewIfDue(id: string, windowMs: number): Promise<boolean> {
-  if (await runningPid(id)) return followRenewal(id);
+async function renewIfDue(
+  id: string,
+  windowMs: number,
+  observe: ObserveChild,
+): Promise<boolean> {
+  const child = await runningPid(id);
+  if (child) {
+    observe(child.pid, child.age);
+    return followRenewal(id);
+  }
   const credential = await accountCredential(id);
   const expiry = credential?.accessExpiresAt;
   const now = Date.now();
@@ -932,19 +973,15 @@ async function renewIfDue(id: string, windowMs: number): Promise<boolean> {
     return false;
   if (expiry > now + windowMs || (renewalRetry.get(id) ?? 0) > now)
     return false;
-  const home = id === DEFAULT_CLAUDE_ACCOUNT_ID;
-  if (home && getManagedDefaultId() !== undefined) return false;
-  const dir = home ? undefined : accountDir(id);
-  if (
-    dir !== undefined &&
-    (!fs.existsSync(dir) || !(await readRegistry()).some((a) => a.id === id))
-  )
+  const dir = accountDir(id);
+  if (!fs.existsSync(dir) || !(await readRegistry()).some((a) => a.id === id))
     return false;
   if ((await renewalTools.live(id)) || owners.has(id)) return false;
   fs.mkdirSync(CLAUDE_ACCOUNTS_DIR, { recursive: true, mode: 0o700 });
   let saved: Promise<string | undefined> | undefined;
   try {
     await renewalTools.renew(dir, (pid) => {
+      observe(pid);
       saved = savePid(id, pid);
     });
   } finally {
@@ -961,43 +998,69 @@ async function renewIfDue(id: string, windowMs: number): Promise<boolean> {
   );
 }
 
-/**
- * Share the renewal and tell short CLI callers whether they can safely start.
- * @remarks The CLI can start a renewal in the last five minutes. A short probe must never start one. Release callers after two minutes while the CLI finishes saving the login.
- */
-function trackRenewal(id: string, work: Promise<boolean>): Promise<boolean> {
-  let timer: NodeJS.Timeout;
-  const release = new Promise<boolean>((resolve) => {
-    timer = setTimeout(() => {
-      console.warn("[accounts] Claude renewal is still running");
-      resolve(false);
-    }, 120_000);
-  });
-  const finished = work
+/** Probes need a decision at spawn. Launches and login changes need the CLI to finish saving first. */
+function trackRenewal(
+  id: string,
+  work: (observe: ObserveChild) => Promise<boolean>,
+): Renewal {
+  let timer: NodeJS.Timeout | undefined;
+  let decide!: (safe: boolean) => void;
+  let release!: () => void;
+  const entry: Renewal = {
+    safe: new Promise<boolean>((resolve) => {
+      decide = resolve;
+    }),
+    wait: new Promise<void>((resolve) => {
+      release = resolve;
+    }),
+  };
+  renewals.set(id, entry);
+  const observe: ObserveChild = (pid, age = 0) => {
+    entry.state = "running";
+    decide(false);
+    const stuck = () => {
+      entry.state = "stuck";
+      entry.error = new ConflictError(RENEWAL_STUCK_CODE, {
+        message: RENEWAL_STUCK_MESSAGE,
+      });
+      console.warn(
+        `[accounts] Claude login renewal does not respond (pid ${pid})`,
+      );
+      release();
+    };
+    const remaining = RENEW_STUCK_MS - age;
+    if (remaining <= 0) stuck();
+    else timer = setTimeout(stuck, remaining);
+  };
+  void work(observe)
     .catch(() => false)
-    .finally(() => {
+    .then((safe) => {
       clearTimeout(timer);
       renewals.delete(id);
+      decide(safe);
+      release();
     });
-  const wait = Promise.race([finished, release]);
-  renewals.set(id, wait);
-  return wait;
+  return entry;
 }
 
 export function checkRenewal(
   id: string,
   windowMs = RENEW_WINDOW_MS,
 ): Promise<boolean> {
-  const current = renewals.get(id);
-  if (current) return current;
-  return trackRenewal(id, renewIfDue(id, windowMs));
+  if (id === DEFAULT_CLAUDE_ACCOUNT_ID) return Promise.resolve(true);
+  return (
+    renewals.get(id) ??
+    trackRenewal(id, (observe) => renewIfDue(id, windowMs, observe))
+  ).safe;
 }
 
 export async function accountIdentity(
   id: string = DEFAULT_CLAUDE_ACCOUNT_ID,
 ): Promise<ClaudeIdentity> {
   if (!(await checkRenewal(id, CLI_RENEW_WINDOW_MS))) {
-    const expiry = (await accountCredential(id))?.loginExpiresAt;
+    const expiry = renewals.get(id)?.state
+      ? undefined
+      : (await accountCredential(id))?.loginExpiresAt;
     if (!(expiry && Date.parse(expiry) <= Date.now()))
       return {
         loggedIn: null,
@@ -1037,14 +1100,17 @@ export async function runHeadlessClaude(
     ? canonicalAccountId(undefined)
     : DEFAULT_CLAUDE_ACCOUNT_ID;
   const env = await preparedClaudeEnv(managed);
+  const probe = (opts.timeout ?? Infinity) < 60_000;
   if (
-    (opts.timeout ?? Infinity) < 60_000 &&
+    id !== DEFAULT_CLAUDE_ACCOUNT_ID &&
+    probe &&
     (renewals.has(id) || !(await freshForProbe(id)))
   ) {
     return { stdout: "", stderr: "" };
   }
   const release = holdClaudeLogin(id);
   try {
+    if (!probe) await waitForRenewal(id);
     return await run(cmd, args, { ...opts, env: { ...opts.env, ...env } });
   } finally {
     release();

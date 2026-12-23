@@ -1034,6 +1034,7 @@ export interface ClaudeUsageSnapshot {
 }
 
 export interface ClaudeAccountSummary {
+  renewal?: "running" | "stuck";
   id: string;
   displayName: string;
   label?: string;

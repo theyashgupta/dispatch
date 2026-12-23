@@ -9,7 +9,7 @@ const env = isolateEnv();
 const accounts = await import("./claude-accounts.js");
 accounts.renewalTools.startTime = () => Promise.resolve("start");
 accounts.renewalTools.live = () => Promise.resolve(false);
-const { refreshUsage, runRenewalTick, runUsageTick } =
+const { refreshUsage, runRenewalTick, runUsageTick, getUsage, getUsagePlan } =
   await import("./claude-usage.js");
 const { setOrchestrationConfig } = await import("../../shared/config/index.js");
 setOrchestrationConfig({ linearApiKey: "", port: 4700 });
@@ -65,8 +65,9 @@ void test("two reads share one renewal and fetch with the replacement", async ()
     refreshUsage(id),
     refreshUsage(id),
   ]);
-  assert.equal(first.status, "ok");
   assert.equal(first, second);
+  await accounts.waitForRenewal(id);
+  assert.equal((await refreshUsage(id)).status, "ok");
   assert.deepEqual(headers, ["Bearer new"]);
   assert.deepEqual(fs.readFileSync(log, "utf8").trim().split("\n"), [
     dir,
@@ -99,16 +100,30 @@ void test("status stays away after failure and during backoff", async (t) => {
   const status = t.mock.method(getProvider(DEFAULT_PROVIDER_ID), "account");
   fs.writeFileSync(mode, "failure");
   assert.equal((await accounts.accountIdentity(id)).loggedIn, null);
+  await accounts.waitForRenewal(id);
   assert.equal((await accounts.accountIdentity(id)).loggedIn, null);
   assert.equal(status.mock.callCount(), 0);
   assert.equal(fs.readFileSync(log, "utf8").match(/\/usage/g)?.length, 1);
 });
 
-void test("the home renewal uses the default store", async () => {
+void test("the home account keeps CLI status checks without Dispatch renewal", async (t) => {
+  const { startAccountChain, whenChainIdle } =
+    await import("./account-chain.js");
+  const loggedIn = t.mock.fn(() => Promise.resolve(false));
+  const stop = await startAccountChain({ loggedIn, scanMs: 0, emit: () => {} });
+  t.after(stop);
+  write(Date.now() + 480000);
   dir = path.join(env.home, ".claude");
   write(1);
-  assert.equal((await refreshUsage("default")).status, "ok");
-  assert.equal(fs.readFileSync(log, "utf8").split("\n")[0], "unset");
+  await runRenewalTick();
+  assert.equal(await accounts.checkRenewal("default"), true);
+  assert.equal((await accounts.accountIdentity("default")).loggedIn, true);
+  await accounts.preparedClaudeEnv();
+  assert.equal((await refreshUsage("default")).error, "token-expired");
+  await whenChainIdle();
+  assert.equal(loggedIn.mock.callCount(), 1);
+  assert.equal(fs.existsSync(log), false);
+  write();
 });
 
 void test("usage skips valid, unknown and unrenewable credentials", async () => {
@@ -124,13 +139,18 @@ void test("usage skips valid, unknown and unrenewable credentials", async () => 
 void test("an unchanged token stays expired and backs off for five minutes", async (t) => {
   t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
   fs.writeFileSync(mode, "failure");
-  assert.equal((await refreshUsage(id)).error, "token-expired");
+  await refreshUsage(id);
+  await accounts.waitForRenewal(id);
+  await runUsageTick();
+  assert.equal(getUsage(id).error, "token-expired");
+  assert.ok(getUsagePlan(id).nextDueAt);
   fs.rmSync(log);
   t.mock.timers.tick(299999);
   await runRenewalTick();
   assert.equal(fs.existsSync(log), false);
   t.mock.timers.tick(1);
   await runRenewalTick();
+  await accounts.waitForRenewal(id);
   assert.equal(fs.existsSync(log), true);
 });
 
@@ -162,7 +182,11 @@ void test("a failed renewal never probes status and leaves the login intact", as
   const stop = await startAccountChain({ loggedIn, scanMs: 0, emit: () => {} });
   t.after(stop);
   fs.writeFileSync(mode, "failure");
-  assert.equal((await refreshUsage(id)).error, "token-expired");
+  await refreshUsage(id);
+  await accounts.waitForRenewal(id);
+  await runUsageTick();
+  assert.equal(getUsage(id).error, "token-expired");
+  assert.ok(getUsagePlan(id).nextDueAt);
   await whenChainIdle();
   assert.equal(loggedIn.mock.callCount(), 0);
   assert.equal((await readChainState()).accounts[id]?.state, "unknown");
@@ -176,10 +200,14 @@ void test("invalid grant removes the credential and only confirmed logout loses 
   const stop = await startAccountChain({ loggedIn, scanMs: 0, emit: () => {} });
   t.after(stop);
   fs.writeFileSync(mode, "invalid_grant");
+  await refreshUsage(id);
+  await accounts.waitForRenewal(id);
   assert.equal((await refreshUsage(id)).error, "no-token");
   await whenChainIdle();
   assert.equal(loggedIn.mock.callCount(), 1);
   assert.equal((await readChainState()).accounts[id]?.state, "login-expired");
+  const { manualSwitchRefusal } = await import("./claude-account-ops.js");
+  assert.equal(await manualSwitchRefusal(id), "account-needs-login");
   assert.deepEqual(headers, []);
 });
 
@@ -196,6 +224,7 @@ void test("the schedule skips live sessions, removed accounts and expired logins
   assert.equal(fs.existsSync(log), false);
   write(Date.now() + 240000);
   await runRenewalTick();
+  await accounts.waitForRenewal(id);
   assert.equal(fs.existsSync(log), true);
   fs.rmSync(log);
   await accounts.removeAccount(id);
@@ -214,7 +243,96 @@ function deferred() {
   return { promise, resolve };
 }
 
-void test("a launch waits and a slow renewal retains ownership after callers resume", async (t) => {
+void test("the poll reads an aged token owned by a live session and plans another read", async (t) => {
+  t.mock.method(accounts.renewalTools, "live", () => Promise.resolve(true));
+  await runUsageTick();
+  assert.ok(headers.includes("Bearer old"));
+  assert.equal(getUsage(id).error, "token-expired");
+  assert.ok(getUsagePlan(id).nextDueAt);
+  assert.equal(fs.existsSync(log), false);
+});
+
+void test("an unknown expiry still gets a usage read", async () => {
+  write();
+  await runUsageTick();
+  assert.equal(getUsage(id).error, "token-rejected");
+  assert.ok(getUsagePlan(id).nextDueAt);
+});
+
+void test(
+  "a renewal that never exits leaves the chain queue free for identity and fresh reads",
+  { timeout: 5000 },
+  async (t) => {
+    const {
+      startAccountChain,
+      handleUsageRead,
+      runInChainQueue,
+      whenChainIdle,
+    } = await import("./account-chain.js");
+    const stop = await startAccountChain({ scanMs: 0, emit: () => {} });
+    t.after(stop);
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const renew = t.mock.method(
+      accounts.renewalTools,
+      "renew",
+      (_dir: string, start: (pid: number) => void) => {
+        start(process.pid);
+        return new Promise<void>(() => {});
+      },
+    );
+    await handleUsageRead(id, {
+      status: "stale",
+      error: "token-rejected",
+      windows: [],
+      fetchedAt: null,
+    });
+    assert.equal(await accounts.renewalState(id), "running");
+    await runInChainQueue(() => refreshUsage(id, "fresh-read"));
+    await whenChainIdle();
+    assert.equal(await accounts.checkRenewal(id), false);
+    assert.equal(renew.mock.callCount(), 1);
+    assert.deepEqual(headers, []);
+  },
+);
+
+void test("poll starts a renewal without delaying the next account", async (t) => {
+  const other = randomUUID();
+  await accounts.upsertAccount({
+    ...(await accounts.readRegistry())[0],
+    id: other,
+  });
+  const folder = accounts.accountDir(other);
+  fs.mkdirSync(folder, { recursive: true });
+  fs.writeFileSync(
+    path.join(folder, ".credentials.json"),
+    JSON.stringify({ claudeAiOauth: { accessToken: "other" } }),
+  );
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const exit = deferred();
+  const started = deferred();
+  t.mock.method(
+    accounts.renewalTools,
+    "renew",
+    (_dir: string, onStart: (pid: number) => void) => {
+      onStart(process.pid);
+      started.resolve();
+      return exit.promise;
+    },
+  );
+  try {
+    await runUsageTick();
+    await started.promise;
+    assert.equal(await accounts.renewalState(id), "running");
+    assert.ok(headers.includes("Bearer other"));
+    assert.equal(headers.includes("Bearer old"), false);
+  } finally {
+    exit.resolve();
+    await accounts.waitForRenewal(id);
+    await accounts.removeAccount(other);
+  }
+});
+
+void test("a stuck renewal rejects launches after ten minutes and retains ownership", async (t) => {
   const started = deferred();
   const exit = deferred();
   const pidPath = path.join(path.dirname(dir), id + ".renewal.pid");
@@ -238,19 +356,34 @@ void test("a launch waits and a slow renewal retains ownership after callers res
   );
   await runUsageTick();
   assert.equal(headers.includes("Bearer old"), false);
-  const concurrent = accounts.checkRenewal(id);
+  const { listAccountSummaries } = await import("./claude-account-ops.js");
+  const row = async () =>
+    (await listAccountSummaries()).find((a) => a.id === id);
+  assert.equal((await row())?.renewal, "running");
+  assert.equal(await accounts.checkRenewal(id), false);
   let launched = false;
   await accounts.resolveLaunchAccount(id);
   const launch = accounts.waitForRenewal(id).then(() => {
     launched = true;
   });
   await accounts.setAccountLabel(id, "Work");
-  t.mock.timers.tick(119999);
+  t.mock.timers.tick(599999);
   await new Promise<void>((resolve) => setImmediate(resolve));
   assert.equal(launched, false);
   t.mock.timers.tick(1);
-  await Promise.all([tick, launch]);
-  assert.equal(await concurrent, false);
+  await assert.rejects(launch, {
+    name: "ConflictError",
+    code: "account-renewal-stuck",
+    status: 409,
+  });
+  await tick;
+  await assert.rejects(accounts.waitForRenewal(id), { name: "ConflictError" });
+  assert.equal((await row())?.renewal, "stuck");
+  assert.equal((await accounts.accountIdentity(id)).loggedIn, null);
+  assert.match(
+    String(warn.mock.calls[0].arguments[0]),
+    new RegExp(String(process.pid)),
+  );
   await runRenewalTick();
   assert.equal(renew.mock.callCount(), 1);
   assert.equal(warn.mock.callCount(), 1);
@@ -258,6 +391,20 @@ void test("a launch waits and a slow renewal retains ownership after callers res
   await exit.promise;
   await new Promise<void>((resolve) => setImmediate(resolve));
   assert.equal(fs.existsSync(pidPath), false);
+});
+
+void test("a restart counts the age of the renewal file", async (t) => {
+  const file = path.join(path.dirname(dir), id + ".renewal.pid");
+  fs.writeFileSync(file, JSON.stringify({ pid: process.pid, start: "start" }));
+  const old = new Date(Date.now() - 601000);
+  fs.utimesSync(file, old, old);
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const warn = t.mock.method(console, "warn", () => {});
+  await assert.rejects(accounts.waitForRenewal(id), { name: "ConflictError" });
+  assert.equal(warn.mock.callCount(), 1);
+  fs.rmSync(file);
+  t.mock.timers.tick(500);
+  await new Promise<void>((resolve) => setImmediate(resolve));
 });
 
 void test("a live renewal pid survives a restart and a stale pid is cleared", async (t) => {
@@ -276,6 +423,7 @@ void test("a live renewal pid survives a restart and a stale pid is cleared", as
   await waiting;
   fs.writeFileSync(file, JSON.stringify({ pid: 2147483647, start: "start" }));
   await runRenewalTick();
+  await accounts.waitForRenewal(id);
   assert.equal(fs.existsSync(file), false);
   assert.equal(fs.existsSync(log), true);
 });
@@ -300,24 +448,18 @@ void test("a reused pid cannot hold a renewal lock", async (t) => {
   assert.equal(fs.existsSync(file), false);
 });
 
-void test("headless calls try at four and a half minutes and proceed after failure or with a live owner", async (t) => {
+void test("home headless calls leave aged credentials to the CLI", async () => {
   dir = path.join(env.home, ".claude");
   write(Date.now() + 270000);
-  fs.writeFileSync(mode, "failure");
-  const live = t.mock.method(accounts.renewalTools, "live", () =>
-    Promise.resolve(true),
-  );
   assert.equal(
     (await accounts.preparedClaudeEnv()).CLAUDE_CONFIG_DIR,
     undefined,
   );
+  const probe = await accounts.runHeadlessClaude("/bin/echo", ["ready"], {
+    timeout: 20000,
+  });
+  assert.equal(probe.stdout.trim(), "ready");
   assert.equal(fs.existsSync(log), false);
-  live.mock.restore();
-  assert.equal(
-    (await accounts.preparedClaudeEnv()).CLAUDE_CONFIG_DIR,
-    undefined,
-  );
-  assert.equal(fs.existsSync(log), true);
   write();
 });
 
@@ -330,6 +472,7 @@ void test("overlapping launches suppress scheduled renewal until both release", 
   assert.equal(fs.existsSync(log), false);
   second();
   await runRenewalTick();
+  await accounts.waitForRenewal(id);
   assert.equal(fs.existsSync(log), true);
 });
 
@@ -368,5 +511,74 @@ void test("a minute-long headless command owns its login through exit and a shor
     await child;
   }
   await runRenewalTick();
+  await accounts.waitForRenewal(id);
   assert.equal(fs.existsSync(log), true);
+});
+
+void test(
+  "a headless command waits for renewal while a short probe skips",
+  { timeout: 5000 },
+  async (t) => {
+    const [record] = await accounts.readRegistry();
+    await accounts.adoptManagedDefault(record);
+    const started = deferred();
+    const exit = deferred();
+    let saved = false;
+    t.mock.method(
+      accounts.renewalTools,
+      "renew",
+      async (_dir: string, onStart: (pid: number) => void) => {
+        onStart(process.pid);
+        started.resolve();
+        await exit.promise;
+        write(Date.now() + 3600000);
+        saved = true;
+      },
+    );
+    const command = accounts.runHeadlessClaude(
+      "/bin/sh",
+      ["-c", 'echo "$SAVED"'],
+      {
+        timeout: 60000,
+        get env() {
+          return { SAVED: String(saved) };
+        },
+      },
+    );
+    await started.promise;
+    try {
+      const probe = await accounts.runHeadlessClaude(
+        "/bin/echo",
+        ["unexpected"],
+        { timeout: 59999 },
+      );
+      assert.equal(probe.stdout, "");
+    } finally {
+      exit.resolve();
+    }
+    assert.equal((await command).stdout.trim(), "true");
+  },
+);
+
+void test("a stalled renewal refuses a headless launch with the account conflict", async (t) => {
+  const [record] = await accounts.readRegistry();
+  await accounts.adoptManagedDefault(record);
+  const file = path.join(path.dirname(dir), id + ".renewal.pid");
+  fs.writeFileSync(file, JSON.stringify({ pid: process.pid, start: "start" }));
+  const old = new Date(Date.now() - 601000);
+  fs.utimesSync(file, old, old);
+  t.mock.method(console, "warn", () => {});
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  try {
+    await assert.rejects(
+      accounts.runHeadlessClaude("/bin/echo", ["unexpected"], {
+        timeout: 60000,
+      }),
+      { status: 409, code: "account-renewal-stuck" },
+    );
+  } finally {
+    fs.rmSync(file, { force: true });
+    t.mock.timers.tick(500);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+  }
 });

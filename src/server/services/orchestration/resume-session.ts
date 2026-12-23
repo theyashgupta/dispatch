@@ -1,4 +1,8 @@
 import {
+  RENEWAL_STUCK_CODE,
+  RENEWAL_STUCK_MESSAGE,
+} from "../../../shared/account-chain.js";
+import {
   agentSessionId,
   sessionProvider,
 } from "../../../shared/active-session.js";
@@ -342,7 +346,11 @@ export async function resumeSession(
     ).catch((err: unknown) => {
       throw new StartStepError(
         ACCOUNT_STEP,
-        err instanceof Error ? err.message : String(err),
+        err instanceof ConflictError && err.code === RENEWAL_STUCK_CODE
+          ? RENEWAL_STUCK_MESSAGE
+          : err instanceof Error
+            ? err.message
+            : String(err),
         "config",
       );
     });
@@ -429,10 +437,12 @@ export async function resumeSession(
     await store.recordResumeFailure(
       cardId,
       sessionId,
-      err instanceof StartStepError &&
-        (err.step === ACCOUNT_STEP || err.step === MEMORY_STEP)
-        ? err.stderr
-        : undefined,
+      err instanceof ConflictError && err.code === RENEWAL_STUCK_CODE
+        ? RENEWAL_STUCK_MESSAGE
+        : err instanceof StartStepError &&
+            (err.step === ACCOUNT_STEP || err.step === MEMORY_STEP)
+          ? err.stderr
+          : undefined,
     );
     if (sessionId) await forgetEndedProcess(cardId, sessionId);
     console.error(`[resume] failed for card ${cardId} (${step})`);

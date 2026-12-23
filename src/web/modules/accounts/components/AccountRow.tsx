@@ -1,3 +1,4 @@
+import { useId } from "react";
 import type { ClaudeAccountSummary } from "../../../../shared/types.js";
 import type { UsageThresholds } from "../../../../shared/usage-thresholds.js";
 import { Badge } from "@/components/ui/badge";
@@ -14,6 +15,7 @@ import { chainStateBadge } from "@/modules/accounts/domain/chain-state";
 import {
   tightestWindow,
   loginExpiryView,
+  loginStatus,
   toneFor,
   usageLine,
 } from "@/modules/accounts/domain/usage-format";
@@ -50,9 +52,11 @@ export function AccountRow({
       ? tightestWindow(account.usage.windows)
       : null;
   const expiry = loginExpiryView(account.usage.loginExpiresAt, now);
-  const lostLogin =
-    account.state === "login-expired" || account.state === "needs-login";
+  const statusId = useId();
+  const login = loginStatus(account, now);
+  const lostLogin = login !== null && !account.renewal;
   const shadowed = account.state === "shadowed-by-home";
+  const badge = chainStateBadge(lostLogin ? "login-expired" : account.state);
   const meta = [
     accountMeta(account),
     account.subscriptionType,
@@ -69,7 +73,7 @@ export function AccountRow({
       className="gap-2 bg-card p-2 text-foreground"
       data-account-id={account.id}
     >
-      <ItemContent className="min-w-40 flex-auto gap-1">
+      <ItemContent className="max-w-full min-w-40 flex-auto gap-1">
         <span
           className="truncate text-sm font-semibold"
           title={account.displayName}
@@ -107,14 +111,27 @@ export function AccountRow({
             }}
           />
         )}
-        <span className="text-xs text-muted-foreground">
-          <UsageDot
-            tone={tightest ? toneFor(tightest.percent, thresholds) : "muted"}
-            className="mr-1 inline-block"
-          />
-          {usageLine(account.usage)}
-        </span>
-        {expiry && (
+        {login ? (
+          <span
+            id={statusId}
+            className={
+              login.tone === "down"
+                ? "text-xs text-(--status-stale)"
+                : "text-xs text-muted-foreground"
+            }
+          >
+            {login.text}
+          </span>
+        ) : (
+          <span className="text-xs text-muted-foreground">
+            <UsageDot
+              tone={tightest ? toneFor(tightest.percent, thresholds) : "muted"}
+              className="mr-1 inline-block"
+            />
+            {usageLine(account.usage)}
+          </span>
+        )}
+        {!login && expiry && (
           <span
             className={
               expiry.tone === "warning"
@@ -128,46 +145,56 @@ export function AccountRow({
           </span>
         )}
       </ItemContent>
-      {(shadowed || lostLogin) && (
-        <Badge tone={chainStateBadge(account.state).tone}>
-          {chainStateBadge(account.state).label}
-        </Badge>
-      )}
-      {!active && !shadowed && (
-        <Button
-          variant="secondary"
-          size="md"
-          aria-label={`Switch to ${account.displayName}`}
-          onClick={onSwitch}
-        >
-          Switch
-        </Button>
-      )}
-      {shadowed && (
-        <Button
-          variant="secondary"
-          size="md"
-          aria-label={`Remove duplicate ${account.displayName}`}
-          onClick={onRemoveDuplicate}
-        >
-          Remove duplicate
-        </Button>
-      )}
-      {!account.isDefault && !shadowed && (
-        <>
-          <Button
-            variant="secondary"
-            size="md"
-            disabled={reloginDisabled}
-            onClick={onRelogin}
-          >
-            {lostLogin ? "Log in again" : "Re-login"}
-          </Button>
-          <Button variant="secondary" size="md" onClick={onRemove}>
-            Remove
-          </Button>
-        </>
-      )}
+      <div className="flex max-w-full flex-wrap items-center gap-2">
+        {(shadowed || lostLogin) && !account.renewal && (
+          <Badge tone={badge.tone}>{badge.label}</Badge>
+        )}
+        <div className="flex items-center gap-1">
+          {(!active || (lostLogin && !account.isDefault)) && !shadowed && (
+            <Button
+              variant="secondary"
+              size="md"
+              aria-label={`Switch to ${account.displayName}`}
+              disabled={lostLogin}
+              aria-describedby={lostLogin ? statusId : undefined}
+              onClick={onSwitch}
+            >
+              Switch
+            </Button>
+          )}
+          {shadowed && (
+            <Button
+              variant="secondary"
+              size="md"
+              aria-label={`Remove duplicate ${account.displayName}`}
+              onClick={onRemoveDuplicate}
+            >
+              Remove duplicate
+            </Button>
+          )}
+          {!account.isDefault && !shadowed && (
+            <>
+              {!account.renewal && (
+                <Button
+                  variant={lostLogin ? "primary" : "secondary"}
+                  size="md"
+                  disabled={reloginDisabled}
+                  onClick={onRelogin}
+                >
+                  {lostLogin ? "Log in again" : "Re-login"}
+                </Button>
+              )}
+              <Button
+                variant={lostLogin ? "ghost" : "secondary"}
+                size="md"
+                onClick={onRemove}
+              >
+                Remove
+              </Button>
+            </>
+          )}
+        </div>
+      </div>
     </Item>
   );
 }

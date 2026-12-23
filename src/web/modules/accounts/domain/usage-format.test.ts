@@ -355,7 +355,7 @@ void test("loginExpiryView warns within 3 days or past, stays neutral later, nul
   assert.equal(loginExpiryView(at(3 * day), now)?.tone, "warning");
   const past = loginExpiryView(at(-day), now);
   assert.equal(past?.tone, "warning");
-  assert.ok(past?.text.startsWith("Login expired"));
+  assert.ok(past?.text.startsWith("Logged out"));
   assert.equal(loginExpiryView(undefined, now), null);
   assert.equal(loginExpiryView("not-a-date", now), null);
 });
@@ -380,7 +380,7 @@ const account = (
 
 void test("accountStateLine: login expired by state or by a past loginExpiresAt, and it wins over limited", () => {
   const now = T0 + HOUR;
-  const expired = { text: "Login expired, sign in again", tone: "down" };
+  const expired = { text: "Logged out, log in again", tone: "down" };
   assert.deepEqual(
     accountStateLine(account({ state: "login-expired" }), now),
     expired,
@@ -419,7 +419,7 @@ void test("accountStateLine: login expired by state or by a past loginExpiresAt,
 void test("accountStateLine: needs login reads as a login line, like login expired", () => {
   assert.deepEqual(
     accountStateLine(account({ state: "needs-login" }), T0 + HOUR),
-    { text: "Login expired, sign in again", tone: "down" },
+    { text: "Logged out, log in again", tone: "down" },
   );
 });
 

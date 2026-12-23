@@ -329,7 +329,7 @@ async function ingest(
   const loggedIn =
     !limit &&
     !isShadow &&
-    usage.error !== "token-expired" &&
+    (id === DEFAULT_CLAUDE_ACCOUNT_ID || usage.error !== "token-expired") &&
     isTokenReadFailed(usage)
       ? await deps.loggedIn(id)
       : null;

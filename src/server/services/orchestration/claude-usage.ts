@@ -32,7 +32,7 @@ import {
 } from "../../shared/config/index.js";
 import {
   checkRenewal,
-  renewalRunning,
+  renewalState,
   accountCredential,
   getActiveAccountId,
   getManagedDefaultId,
@@ -187,13 +187,17 @@ export async function refreshUsage(
   if (isHeld(id, Date.now())) return getUsage(id);
   const pending = inFlight.get(id);
   if (pending) return pending;
-  const read = fetchAccountUsage(id, caller).finally(() => {
-    inFlight.delete(id);
-  });
+  const read = fetchAccountUsage(id, caller)
+    .then((snapshot) => {
+      if (!snapshot) return getUsage(id);
+      for (const listener of refreshListeners) listener(id, snapshot);
+      return snapshot;
+    })
+    .finally(() => {
+      inFlight.delete(id);
+    });
   inFlight.set(id, read);
-  const snapshot = await read;
-  for (const listener of refreshListeners) listener(id, snapshot);
-  return snapshot;
+  return read;
 }
 
 /** Tell whether a 401 comes from an access token that only aged out. See docs/adr/account-limits.md. */
@@ -210,13 +214,16 @@ function isIdleExpiry(
 async function fetchAccountUsage(
   id: string,
   caller: UsageCaller,
-): Promise<ClaudeUsageSnapshot> {
+): Promise<ClaudeUsageSnapshot | undefined> {
+  if (await renewalState(id)) return;
   let credential = await accountCredential(id);
   if (
+    id !== DEFAULT_CLAUDE_ACCOUNT_ID &&
     credential &&
     isIdleExpiry(credential.accessExpiresAt, credential.loginExpiresAt)
   ) {
     await checkRenewal(id);
+    if (await renewalState(id)) return;
     credential = await accountCredential(id);
   }
   if (!credential) {
@@ -323,7 +330,9 @@ async function pollableIds(): Promise<string[]> {
 }
 
 export async function runRenewalTick(): Promise<void> {
-  await Promise.all((await pollableIds()).map((id) => checkRenewal(id)));
+  await Promise.all(
+    (await readRegistry().catch(() => [])).map(({ id }) => checkRenewal(id)),
+  );
 }
 
 function pullActiveForward(now: number): void {
@@ -350,7 +359,7 @@ export async function runUsageTick(now = Date.now()): Promise<void> {
   for (const id of await pollableIds()) {
     const due = nextDueAt.get(id);
     if (due !== undefined && due > now) continue;
-    if (await renewalRunning(id)) continue;
+    if (inFlight.has(id)) continue;
     await refreshUsage(id, "poll").catch(() => undefined);
   }
 }

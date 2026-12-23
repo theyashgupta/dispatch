@@ -78,27 +78,30 @@ async function chatCard(title: string, claudeId?: string, fork?: string) {
 }
 
 void test("the terminal owns the login through launch and releases on failure", async (t) => {
-  const c = await chatCard("ownership", "conv-owner");
-  const { renewalTools, checkRenewal } = await import("./claude-accounts.js");
-  const mode = path.join(env.keychainDir, "renew-mode");
-  fs.writeFileSync(mode, "success");
-  t.after(() => fs.rmSync(mode, { force: true }));
-  const file = path.join(env.home, ".claude", ".credentials.json");
-  fs.writeFileSync(
-    file,
-    JSON.stringify({ claudeAiOauth: { accessToken: "fake", expiresAt: 1 } }),
-  );
-  t.after(() => fs.rmSync(file, { force: true }));
-  t.mock.method(renewalTools, "live", () => Promise.resolve(false));
-  const renew = t.mock.method(renewalTools, "renew", () => Promise.resolve());
-  t.mock.method(streamTerminalTools, "launch", async () => {
-    await checkRenewal("default");
-    assert.equal(renew.mock.callCount(), 0);
-    throw new Error("launch failed");
+  await withAccountB(async () => {
+    const c = await chatCard("ownership", "conv-owner");
+    await store.setPendingAccount(c.id, c.sessionId, ACCOUNT_B);
+    const { renewalTools, checkRenewal } = await import("./claude-accounts.js");
+    const mode = path.join(env.keychainDir, "renew-mode");
+    fs.writeFileSync(mode, "success");
+    t.after(() => fs.rmSync(mode, { force: true }));
+    const file = path.join(accountDir(ACCOUNT_B), ".credentials.json");
+    fs.writeFileSync(
+      file,
+      JSON.stringify({ claudeAiOauth: { accessToken: "fake", expiresAt: 1 } }),
+    );
+    t.after(() => fs.rmSync(file, { force: true }));
+    t.mock.method(renewalTools, "live", () => Promise.resolve(false));
+    const renew = t.mock.method(renewalTools, "renew", () => Promise.resolve());
+    t.mock.method(streamTerminalTools, "launch", async () => {
+      await checkRenewal(ACCOUNT_B);
+      assert.equal(renew.mock.callCount(), 0);
+      throw new Error("launch failed");
+    });
+    await assert.rejects(continueInTerminal(c.id), /launch failed/);
+    await checkRenewal(ACCOUNT_B);
+    assert.equal(renew.mock.callCount(), 1);
   });
-  await assert.rejects(continueInTerminal(c.id), /launch failed/);
-  await checkRenewal("default");
-  assert.equal(renew.mock.callCount(), 1);
 });
 
 void test("continueInTerminal stops the chat, resumes the same conversation in tmux, and attaches it", async () => {

@@ -32,6 +32,9 @@ function sessionWriter(
 
 setBoardRepository(
   fakeBoardRepository({
+    listCards: () => [
+      { id: "card-1", sessions: cardSessions } as unknown as Card,
+    ],
     getCard: () =>
       ({ id: "card-1", sessions: cardSessions }) as unknown as Card,
     setSessionAccount: sessionWriter("setSessionAccount", (sid, acct) => {
@@ -428,6 +431,48 @@ void test("a managed login or an adopted managed default leaves every running se
   } finally {
     await accounts.removeAccount(loginId);
     await accounts.removeAccount(addedId);
+  }
+});
+
+void test("a stalled managed renewal refuses login and removal before changing sessions", async (t) => {
+  const { removeAccountAndLogout } = await import("./claude-account-ops.js");
+  const id = randomUUID();
+  await accounts.materializeConfigDir(id);
+  await accounts.adoptManagedDefault({
+    id,
+    email: "stuck@example.com",
+    orgId: "stuck",
+    orgName: "Stuck",
+    subscriptionType: "pro",
+    createdAt: "",
+    lastLoginAt: "",
+  });
+  cardSessions.splice(0, cardSessions.length, {
+    id: "session",
+    claudeAccountId: id,
+  });
+  sessionWrites.length = 0;
+  const file = path.join(
+    path.dirname(accounts.accountDir(id)),
+    id + ".renewal.pid",
+  );
+  fs.writeFileSync(file, JSON.stringify({ pid: process.pid, start: "start" }));
+  const old = new Date(Date.now() - 601000);
+  fs.utimesSync(file, old, old);
+  t.mock.method(accounts.renewalTools, "startTime", () =>
+    Promise.resolve("start"),
+  );
+  t.mock.method(console, "warn", () => {});
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  try {
+    await assert.rejects(login.startLogin(id), { name: "ConflictError" });
+    await assert.rejects(removeAccountAndLogout(id), { name: "ConflictError" });
+    assert.deepEqual(sessionWrites, []);
+    assert.equal(accounts.getManagedDefaultId(), id);
+  } finally {
+    fs.rmSync(file, { force: true });
+    t.mock.timers.tick(500);
+    await accounts.removeAccount(id);
   }
 });
 

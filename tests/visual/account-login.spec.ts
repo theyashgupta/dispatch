@@ -15,9 +15,27 @@ for (const colorScheme of ["light", "dark"] as const) {
         );
         const rows = page.locator("main");
         await expect(rows.locator('[data-slot="badge"]')).toHaveText([
-          "Login expired",
-          "Needs login",
+          "Logged out",
+          "Logged out",
         ]);
+        await expect(rows.getByText("Renewing the login")).toBeVisible();
+        await expect(
+          rows.getByText("The login renewal does not respond"),
+        ).toBeVisible();
+        for (const id of ["login-expired", "needs-login"]) {
+          const row = rows.locator(`[data-account-id="${id}"]`);
+          const controls = row.getByRole("button");
+          await expect(controls).toHaveCount(3);
+          await expect(
+            row.getByRole("button", { name: /Switch/ }),
+          ).toBeDisabled();
+          if (width === 390) {
+            const tops = await controls.evaluateAll((nodes) =>
+              nodes.map((n) => n.getBoundingClientRect().top),
+            );
+            expect(new Set(tops).size).toBe(1);
+          }
+        }
         const buttons = rows.getByRole("button", { name: "Log in again" });
         await expect(buttons).toHaveCount(2);
         for (const button of await buttons.all())

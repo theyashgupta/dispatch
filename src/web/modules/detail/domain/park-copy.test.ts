@@ -45,3 +45,10 @@ void test("resume and park refusals keep the server explanation", () => {
     PARK_REFUSALS["resume-failed"],
   );
 });
+
+void test("a stalled renewal gives a readable refusal", () => {
+  assert.equal(
+    parkFailureCopy({ status: 409, error: "account-renewal-stuck" }, "resume"),
+    "The login renewal does not respond. Try again when it finishes.",
+  );
+});

@@ -1,3 +1,7 @@
+import {
+  RENEWAL_STUCK_CODE,
+  RENEWAL_STUCK_MESSAGE,
+} from "../../../../shared/account-chain.js";
 import type { ActionRefusal } from "../../../../shared/memory-refusal.js";
 import {
   PARK_REFUSALS,
@@ -8,6 +12,7 @@ export function parkFailureCopy(
   result: ActionRefusal,
   action: "park" | "resume" = "park",
 ): string {
+  if (result.error === RENEWAL_STUCK_CODE) return RENEWAL_STUCK_MESSAGE;
   if (result.error === "park-refused" || result.error === "resume-refused") {
     const text = parkRefusalText(result.reason, result.text);
     if (text) return text;

@@ -103,3 +103,19 @@ void test("a failed restart records its reason in the move history", async () =>
     card.statusReason,
   );
 });
+
+void test("a stalled renewal shows the recovery sentence on a failed card start", async (t) => {
+  const { ConflictError } = await import("../../shared/errors/index.js");
+  const { RENEWAL_STUCK_CODE, RENEWAL_STUCK_MESSAGE } =
+    await import("../../../shared/account-chain.js");
+  const id = await lostCard("renewal-start", "stream");
+  t.mock.method(streamTools, "start", () =>
+    Promise.reject(new ConflictError(RENEWAL_STUCK_CODE)),
+  );
+  await startSession(id, "", config);
+  assert.equal(store.getCard(id)?.startError?.stderr, RENEWAL_STUCK_MESSAGE);
+  assert.equal(
+    store.getCard(id)?.statusReason,
+    "Start failed: " + RENEWAL_STUCK_MESSAGE,
+  );
+});

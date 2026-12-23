@@ -99,15 +99,51 @@ void test("the home Default row has no label field, a managed Default row has on
 });
 
 for (const [state, badge] of [
-  ["needs-login", "Needs login"],
-  ["login-expired", "Login expired"],
+  ["needs-login", "Logged out"],
+  ["login-expired", "Logged out"],
 ] as const) {
   void test(`a ${state} row offers one login action`, () => {
     const html = render({ state });
     assert.match(html, new RegExp(`data-slot="badge"[^>]*>${badge}<`));
     assert.equal(html.match(/>Log in again<\/button>/g)?.length, 1);
     assert.doesNotMatch(html, /Re-login/);
-    assert.match(textOf(html), /Switch/);
+    assert.match(html, /data-variant="primary"[^>]*>Log in again/);
+    assert.match(html, /data-variant="ghost"[^>]*>Remove/);
+    assert.match(html, /disabled=""[^>]*>Switch/);
+    assert.match(
+      html,
+      /aria-describedby="([^"]+)".*id="\1"|id="([^"]+)".*aria-describedby="\2"/,
+    );
+    assert.match(textOf(html), /Logged out, log in again/);
+  });
+}
+
+void test("a lost active account retains the disabled switch with its recovery action", () => {
+  const html = render({ state: "needs-login" }, true);
+  assert.match(html, /disabled=""[^>]*>Switch/);
+  assert.match(html, />Log in again</);
+});
+
+void test("a past login expiry has the same recovery action", () => {
+  const html = render({
+    usage: {
+      ...account().usage,
+      loginExpiresAt: new Date(NOW - 1).toISOString(),
+    },
+  });
+  assert.match(html, /data-variant="primary"[^>]*>Log in again/);
+  assert.match(html, /disabled=""[^>]*>Switch/);
+});
+for (const renewal of ["running", "stuck"] as const) {
+  void test(`a ${renewal} renewal replaces stale login warnings`, () => {
+    const html = render({ state: "login-expired", renewal });
+    assert.doesNotMatch(html, /Logged out|Log in again|Re-login/);
+    assert.match(
+      html,
+      renewal === "running"
+        ? /Renewing the login/
+        : /login renewal does not respond/,
+    );
   });
 }
 
@@ -141,7 +177,7 @@ void test("a managed default row names the Dispatch login", () => {
 
 void test("an available, non-active row shows no login warnings", () => {
   const text = textOf(render({ state: "available" }));
-  assert.doesNotMatch(text, /Needs login/);
+  assert.doesNotMatch(text, /Logged out/);
   assert.doesNotMatch(text, /Same login as Default/);
 });
 

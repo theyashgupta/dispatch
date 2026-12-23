@@ -1079,6 +1079,23 @@ import("./fake-claude-stream.mjs");
   },
 );
 
+test("a stalled renewal explains a failed first chat send", async (t) => {
+  const { ConflictError } = await import("../../shared/errors/index.js");
+  const { RENEWAL_STUCK_CODE, RENEWAL_STUCK_MESSAGE } =
+    await import("../../../shared/account-chain.js");
+  const id = await newChat();
+  t.mock.method(svc.chatStreamTools, "prepareAccountDir", () =>
+    Promise.reject(new ConflictError(RENEWAL_STUCK_CODE)),
+  );
+  await assert.rejects(svc.sendChatInput(id, "hello", [], true), {
+    code: RENEWAL_STUCK_CODE,
+  });
+  assert.equal(
+    svc.chatRecord(id)?.firstSendFailed?.notice,
+    `Your message was not sent. ${RENEWAL_STUCK_MESSAGE}`,
+  );
+});
+
 test("a failed first send shows only the last redacted stderr line", async () => {
   scenario([], {
     startupError: "details\nAccess denied for person@example.org\n",

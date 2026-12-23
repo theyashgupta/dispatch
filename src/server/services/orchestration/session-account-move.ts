@@ -1,4 +1,8 @@
 import {
+  RENEWAL_STUCK_CODE,
+  RENEWAL_STUCK_MESSAGE,
+} from "../../../shared/account-chain.js";
+import {
   agentSessionId,
   sessionProvider,
 } from "../../../shared/active-session.js";
@@ -9,6 +13,7 @@ import { accountChangeRetried } from "../../modules/card-status/index.js";
 import { questionOpen, permissionHeld } from "../../modules/questions/index.js";
 import { boardRepository as store } from "../../store/board-repository.js";
 import { preSeedTrust } from "../../shared/claude/index.js";
+import { ConflictError } from "../../shared/errors/index.js";
 import { sleep } from "../../shared/exec/index.js";
 import {
   capturePane,
@@ -488,12 +493,13 @@ async function startFailed(
   cause: MoveCause,
   targetSet: boolean,
   pinned = false,
+  reason?: string,
 ): Promise<"not-started" | "pinned"> {
   const toName = await accountLabel(to.id);
   const fromId = canonicalAccountId(session.claudeAccountId);
   const restart = fromId === canonicalAccountId(to.id);
   const message = `${restart ? RESTART_FAILURE_PREFIX : MOVE_FAILURE_PREFIX}${toName}.`;
-  let text = `${message} Open the terminal to check the session.`;
+  let text = `${message} ${reason ?? "Open the terminal to check the session."}`;
   let shell = false;
   let restored = false;
   try {
@@ -507,12 +513,12 @@ async function startFailed(
       restored = true;
       await recordLaunchModel(card.id, session.id, argv);
       if (pinned) return "pinned";
-      text = `${message} The move needs your answer in the terminal. Still on ${await accountLabel(from.id)}.`;
+      text = `${message} ${reason ?? "The move needs your answer in the terminal."} Still on ${await accountLabel(from.id)}.`;
     } else if (from) {
       await pointShellAt(tmuxSession, from, session.workspacePath);
       restored = true;
       if (pinned) return "pinned";
-      text = `${message} Still on ${await accountLabel(from.id)}. There is no conversation ID to resume. Start a new conversation in the terminal.`;
+      text = `${message} Still on ${await accountLabel(from.id)}. ${reason ?? "There is no conversation ID to resume. Start a new conversation in the terminal."}`;
     }
   } catch {
     console.warn(
@@ -530,7 +536,7 @@ async function startFailed(
     ));
   if (onTarget) {
     await setMovedAccount(card.id, session, to.id, cause);
-    text = `${INCOMPLETE_MOVE_PREFIX}${toName} did not finish. The terminal is on ${toName}. Open the terminal.`;
+    text = `${INCOMPLETE_MOVE_PREFIX}${toName} did not finish. The terminal is on ${toName}. ${reason ?? "Open the terminal."}`;
   }
   if (!restart && agentSessionId(session)) {
     await store.setTerminalMove(card.id, session.id, {
@@ -727,6 +733,9 @@ export async function moveSessionAccount(
           cause,
           targetSet,
           err === pinError,
+          err instanceof ConflictError && err.code === RENEWAL_STUCK_CODE
+            ? RENEWAL_STUCK_MESSAGE
+            : undefined,
         );
       }
       if (inTerminal) {

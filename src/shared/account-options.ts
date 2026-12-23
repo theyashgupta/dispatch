@@ -1,6 +1,6 @@
 import type { ClaudeAccountSummary } from "./types.js";
 
-export const SIGNED_OUT_REASON = "Signed out";
+export const SIGNED_OUT_REASON = "Logged out";
 export const FOLDER_MISSING_REASON = "No folder, sign in again";
 
 export interface AccountOption {

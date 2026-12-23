@@ -91,7 +91,7 @@ test.describe("1440", () => {
     await trigger.click();
     const signedOut = page.getByRole("option", { name: /^wo\*\*\*@example/ });
     await expect(signedOut).toBeDisabled();
-    await expect(signedOut).toContainText("Signed out");
+    await expect(signedOut).toContainText("Logged out");
     await page.getByRole("option", { name: /^Default/ }).click();
     await expect(trigger).toHaveAccessibleName("Default account: Default");
 
