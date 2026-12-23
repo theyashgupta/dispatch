@@ -113,9 +113,15 @@ export { encodeFrame, decodeFrames } from "./utils/index.js";
 export { CodexClient } from "./codex-client.service.js";
 export { CodexServer } from "./codex-server.service.js";
 export { createSessionProvider } from "./session.service.js";
-export type { ProviderSession, TurnOptions } from "./types/index.js";
+export type {
+  ProviderSession,
+  TurnOptions,
+  TurnEvent,
+  ProviderFailure,
+} from "./types/index.js";
 export {
   lookupProvider,
   providerIds,
+  codexProbe,
   stopCodexProbe,
 } from "./providers.service.js";

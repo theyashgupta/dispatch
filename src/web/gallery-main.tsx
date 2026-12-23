@@ -1,3 +1,5 @@
+import type { CodexAccount } from "../shared/types.js";
+import { CodexAccountRow } from "@/modules/accounts/components/CodexAccountRow";
 import { AccountRow } from "@/modules/accounts/components/AccountRow";
 import { DEFAULT_USAGE_THRESHOLDS } from "../shared/usage-thresholds.js";
 import { StartDialog } from "@/modules/card-actions/components/StartDialog";
@@ -2356,6 +2358,75 @@ function ReReviewGallery() {
   );
 }
 
+function CodexGallery() {
+  const now = 1700000000000;
+  const ready = {
+    state: "ready",
+    version: "0.178.0",
+    maskedEmail: "de***@example.org",
+    plan: "Plus",
+  } as const;
+  const weekly = {
+    usedPercent: 42,
+    resetsAt: 1700090000,
+    windowDurationMins: 10080,
+  };
+  const stories: Record<string, CodexAccount | undefined> = {
+    pending: undefined,
+    "not-installed": { state: "not-installed", version: null },
+    "too-old": { state: "too-old", version: "0.177.0" },
+    "unknown-version": { state: "too-old", version: null },
+    "not-logged-in": { state: "not-logged-in", version: null },
+    weekly: { ...ready, usage: { weekly, atLimit: false } },
+    session: {
+      ...ready,
+      usage: {
+        weekly,
+        session: {
+          usedPercent: 100,
+          resetsAt: 1700003600,
+          windowDurationMins: 300,
+        },
+        atLimit: null,
+      },
+    },
+    "no-window": { ...ready, usage: { atLimit: null } },
+    limit: {
+      ...ready,
+      usage: {
+        weekly: { ...weekly, usedPercent: 100 },
+        session: {
+          usedPercent: 2,
+          resetsAt: 1700003600,
+          windowDurationMins: 300,
+        },
+        atLimit: true,
+      },
+    },
+    "limit-muted": { ...ready, usage: { weekly, atLimit: true } },
+    "no-usage": ready,
+    "long-email": {
+      ...ready,
+      maskedEmail: "de***@" + "example.".repeat(18) + "org",
+    },
+    error: { state: "error", version: null },
+  };
+  return (
+    <main className="flex flex-col gap-2 bg-background p-4">
+      {Object.entries(stories).map(([name, account]) => (
+        <section key={name} id={name}>
+          <CodexAccountRow
+            account={account}
+            now={now}
+            thresholds={DEFAULT_USAGE_THRESHOLDS}
+            onRecheck={noop}
+          />
+        </section>
+      ))}
+    </main>
+  );
+}
+
 function AccountLoginGallery() {
   const label = "Engineering and product development for international teams";
   return (
@@ -2399,7 +2470,9 @@ function AccountLoginGallery() {
 
 createRoot(rootEl).render(
   <StrictMode>
-    {location.hash === "#account-login" ? (
+    {location.hash === "#codex-account" ? (
+      <CodexGallery />
+    ) : location.hash === "#account-login" ? (
       <AccountLoginGallery />
     ) : location.hash === "#review-rerun" ? (
       <RerunGallery />

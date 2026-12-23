@@ -1585,3 +1585,22 @@ export interface PushoverGap {
   names: string[];
   since: string;
 }
+
+export interface CodexUsageWindow {
+  usedPercent: number;
+  resetsAt: number | null;
+  windowDurationMins?: number | null;
+}
+
+export interface CodexAccount {
+  state: "ready" | "not-installed" | "too-old" | "not-logged-in" | "error";
+  version: string | null;
+  failureKind?: string;
+  maskedEmail?: string;
+  plan?: string;
+  usage?: {
+    weekly?: CodexUsageWindow;
+    session?: CodexUsageWindow;
+    atLimit: boolean | null;
+  };
+}

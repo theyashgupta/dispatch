@@ -11,7 +11,8 @@ import type {
 import { failure, type CodexFailure } from "./utils/index.js";
 
 const MAX_MODEL_PAGES = 10;
-const CACHE_MS = 60000;
+const READY_CACHE_MS = 60_000;
+const INCOMPLETE_CACHE_MS = 5_000;
 const key = CodexServer.probeKey;
 interface Snapshot {
   status: Detected;
@@ -169,32 +170,45 @@ async function probe(
       console.warn("Codex orphanGroup", orphanGroup);
   }
 }
-export function createCodexProvider(
-  options: Options = {},
-): Provider & { shutdown: () => Promise<void> } {
+export function createCodexProvider(options: Options = {}): Provider & {
+  shutdown: () => Promise<void>;
+  snapshot: (force: boolean) => Promise<Snapshot>;
+} {
   const shutdown = new AbortController();
   const { timeoutMs = 15000 } = options;
   let pending: Promise<Snapshot> | undefined;
+  let recheckQueued = false;
   let cached: Snapshot | undefined;
   let expires = 0;
-  function load() {
-    if (cached && Date.now() < expires) return Promise.resolve(cached);
+
+  async function refresh(): Promise<Snapshot> {
+    recheckQueued = false;
     if (shutdown.signal.aborted)
-      return Promise.resolve<Snapshot>({
-        status: { state: "error", version: null, tested: false },
-      });
-    pending ??= probe(options, timeoutMs, shutdown.signal)
-      .then((result) => {
-        cached = result;
-        expires = Date.now() + CACHE_MS;
-        return result;
-      })
-      .finally(() => {
-        pending = undefined;
-      });
-    return pending;
+      return { status: { state: "error", version: null, tested: false } };
+    const snapshot = await probe(options, timeoutMs, shutdown.signal);
+    cached = snapshot;
+    expires =
+      Date.now() +
+      (snapshot.status.state === "ready" && snapshot.usage !== undefined
+        ? READY_CACHE_MS
+        : INCOMPLETE_CACHE_MS);
+    return snapshot;
+  }
+
+  function load(force = false) {
+    if (pending && (!force || recheckQueued)) return pending;
+    if (!force && cached && Date.now() < expires)
+      return Promise.resolve(cached);
+    recheckQueued = pending !== undefined;
+    const next = pending ? pending.then(refresh) : refresh();
+    const result = next.finally(() => {
+      if (pending === result) pending = undefined;
+    });
+    pending = result;
+    return result;
   }
   return {
+    snapshot: load,
     async shutdown() {
       shutdown.abort(failure("transport", "shutdown", "Dispatch is stopping."));
       await pending;

@@ -6,6 +6,9 @@ export type {
   Provider,
   ProviderSession,
   TurnOptions,
+  TurnEvent,
+  TurnDetails,
+  ProviderFailure,
   OpenInput,
 } from "./provider-adapter.js";
 export type { ProviderHistory } from "./provider-history.js";

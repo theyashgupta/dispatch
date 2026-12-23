@@ -766,6 +766,7 @@ async function spawnLive(
     let entry!: LiveStream;
     const opening = createSessionProvider(getProvider(providerId)).open({
       ...launch,
+      sessionId,
       turn: () => ({
         model: entry.model,
         effort: entry.effort,

@@ -1777,3 +1777,29 @@ test("both chats pass partial answers through the ordinary event list", () => {
     assert.deepEqual(chat.events, [answer]);
   }
 });
+
+for (const owner of ["card-1", { chatId: "a" }, { reviewId: "b" }]) {
+  test(
+    "account move offers only Claude logins for " + JSON.stringify(owner),
+    () => {
+      const client = new QueryClient();
+      client.setQueryData(["providers", "codex", "account"], {
+        state: "ready",
+        version: null,
+      });
+      client.setQueryData(accountsKeys.list, {
+        accounts: ["default", "team"].map((id) => ({
+          id,
+          displayName: id,
+          usage: { windows: [] },
+        })),
+      });
+      const { chat } = read({ owner }, client);
+      assert.deepEqual(
+        chat.account?.options.map((o) => o.id),
+        ["default", "team"],
+      );
+      client.clear();
+    },
+  );
+}
