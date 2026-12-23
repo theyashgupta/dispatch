@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { afterEach, beforeEach, mock, test } from "node:test";
 import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import { DEFAULT_BOARD_KEY as LOCAL } from "../../shared/board-key.js";
+import { columnCount, pageCounts } from "../../shared/snapshot-counts.js";
 import type {
   ActivityEvent,
   BoardKey,
@@ -751,6 +752,28 @@ function recordUrls(): string[] {
   };
   return urls;
 }
+
+test("split panes keep their own Done totals and the header keeps the primary board", () => {
+  const client = newClient();
+  for (const [key, total] of [
+    [LOCAL, 400],
+    [ACME, 70],
+  ] as const) {
+    applyBoardSnapshot(client, key, 50, {
+      ...boardSnap(key, 1),
+      cardCount: total + 10,
+      ticketCount: total,
+      doneCounts: { total, awaiting: 0, cleaned: total },
+    });
+  }
+  const primary = newestBoardSnapshot(client, LOCAL);
+  const secondary = newestBoardSnapshot(client, ACME);
+  assert.ok(primary && secondary);
+  assert.deepEqual(pageCounts(primary), { board: 410, tickets: 400 });
+  assert.equal(columnCount("done", 50, primary.doneCounts?.total), 400);
+  assert.equal(columnCount("done", 50, secondary.doneCounts?.total), 70);
+  assert.equal(latestBoard(undefined, secondary, LOCAL), null);
+});
 
 test("the detail and board keys carry the board", () => {
   assert.deepEqual(boardSnapshotKeys.board(ACME), ["board-snapshot", "ACME"]);

@@ -31,7 +31,7 @@ import {
 } from "../../../../shared/board-split.js";
 import { inboxWaitingCount } from "../../../../shared/inbox-count.js";
 import { syncSources } from "../../../../shared/item-actions.js";
-import { isTicketCard } from "../../../../shared/linear-state.js";
+import { pageCounts } from "../../../../shared/snapshot-counts.js";
 import {
   pinFromBoard,
   selectedCardOf,
@@ -415,11 +415,10 @@ export function ShellContainer({
   const prCount = githubEnabled
     ? listedPrRows(items, board.items ?? [], board.cards).length
     : 0;
-  const ticketsCount = board.cards.filter(isTicketCard).length;
-  const pageCounts: Partial<Record<Page, number>> = {
-    board: board.cards.length,
+  const totals = pageCounts(board);
+  const countsByPage: Partial<Record<Page, number>> = {
+    ...totals,
     inbox: inboxCount,
-    tickets: ticketsCount,
     "pull-requests": prCount,
     meetings: meetingItems.length,
   };
@@ -487,7 +486,7 @@ export function ShellContainer({
           inbox: inboxCount,
           meetings: meetingItems.length,
           "pull-requests": prCount,
-          tickets: ticketsCount,
+          tickets: totals.tickets,
         }}
         sync={{
           syncedAt: board.syncedAt ?? null,
@@ -514,7 +513,7 @@ export function ShellContainer({
           PAGE_TITLES[route.page],
           boardName,
         )}
-        pageCount={pageCounts[route.page]}
+        pageCount={countsByPage[route.page]}
         headerView={
           HeaderView ? (
             <PageErrorBoundary key={route.page} fallback={null}>
