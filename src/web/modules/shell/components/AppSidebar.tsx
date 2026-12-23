@@ -60,10 +60,7 @@ export function AppSidebar({
   const { state, isMobile, toggleSidebar } = useSidebar();
   const collapsed = state === "collapsed" && !isMobile;
   const canToggle = !isMobile && !carousel;
-  const selectedItem = boards.items?.find((i) => i.selected);
-  const selectedBoard = selectedItem
-    ? { key: selectedItem.key, loops: selectedItem.loops }
-    : null;
+  const selectedBoard = boards.items?.find((item) => item.selected) ?? null;
   const pageItems = navItems.filter((item) => item.group !== "System");
   const footerItems = navItems.filter((item) => item.group === "System");
   const brand = (
@@ -167,7 +164,7 @@ export function AppSidebar({
                     active={current === "boards"}
                     collapsed
                     spokenLabel={boardsRailLabel(selectedBoard)}
-                    dot={boardsRailDot(selectedBoard?.loops ?? 0)}
+                    dot={boardsRailDot(selectedBoard?.liveCards ?? 0)}
                     onNavigate={onNavigate}
                   />
                 </SidebarMenu>

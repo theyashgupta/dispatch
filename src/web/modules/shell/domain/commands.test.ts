@@ -199,7 +199,7 @@ const item = (key: string, name: string, selected: boolean): SwitcherItem => ({
   key: key as BoardKey,
   name,
   attention: 0,
-  loops: 0,
+  liveCards: 0,
   selected,
 });
 
