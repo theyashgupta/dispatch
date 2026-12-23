@@ -1,3 +1,4 @@
+import { providersRouter } from "../modules/provider-status/index.js";
 import { Router } from "express";
 import { boardRouter } from "./board.route.js";
 import { boardsRouter } from "./boards.route.js";
@@ -84,3 +85,4 @@ apiRouter.use(calendarRouter);
 apiRouter.use(workspacesRouter);
 apiRouter.use(askRouter);
 apiRouter.use(systemRouter);
+apiRouter.use(providersRouter);

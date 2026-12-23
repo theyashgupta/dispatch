@@ -313,3 +313,19 @@ export function spawnDetachedWorker(
     });
   });
 }
+
+/**
+ * Keep detached processes outside the owned set.
+ * @remarks These processes must stay active when Dispatch stops.
+ */
+export function spawnDetached(cmd: string, args: string[]): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(cmd, args, { detached: true, stdio: "ignore" });
+    child.once("error", reject);
+    child.once("spawn", () => {
+      child.unref();
+      if (child.pid === undefined) reject(new Error("Missing process ID"));
+      else resolve(child.pid);
+    });
+  });
+}

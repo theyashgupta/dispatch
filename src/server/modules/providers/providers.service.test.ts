@@ -21,7 +21,11 @@ import {
   readClaudeIdentity,
 } from "../../shared/claude/index.js";
 import { isolateEnv } from "../../test-support/fixtures.js";
-import { UnknownProviderError, getProvider } from "./providers.service.js";
+import {
+  UnknownProviderError,
+  getProvider,
+  lookupProvider,
+} from "./providers.service.js";
 import {
   promptIsInputRow,
   paneReady,
@@ -195,4 +199,11 @@ void test("Claude stream arguments and resume arguments stay in order for review
       "conv-1",
     ],
   );
+});
+
+test("only the generic lookup accepts Codex", () => {
+  assert.equal(lookupProvider("claude").id, "claude");
+  assert.equal(lookupProvider("codex").id, "codex");
+  assert.throws(() => getProvider("codex"), UnknownProviderError);
+  assert.throws(() => lookupProvider("missing"), UnknownProviderError);
 });

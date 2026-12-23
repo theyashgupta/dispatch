@@ -1,3 +1,4 @@
+import type { ClaudeIdentity } from "../../shared/claude/index.js";
 import fs from "node:fs";
 import { maskStoredEmails } from "../../../shared/account-name.js";
 import {
@@ -11,7 +12,6 @@ import {
   type Session,
   type SwitchableSession,
 } from "../../../shared/types.js";
-import type { ProviderAccount } from "../../modules/providers/index.js";
 import { getClaudeAccountsSettings } from "../../shared/config/index.js";
 import { continueActionFor } from "../domain/limit-surface.js";
 import {
@@ -73,12 +73,12 @@ export async function hasLiveClaudeSession(id: string): Promise<boolean> {
 
 const IDENTITY_TTL_MS = 5 * 60 * 1000;
 
-let homeIdentityCache: { at: number; identity: ProviderAccount } | null = null;
+let homeIdentityCache: { at: number; identity: ClaudeIdentity } | null = null;
 
-let homeRefresh: Promise<ProviderAccount> | undefined;
+let homeRefresh: Promise<ClaudeIdentity> | undefined;
 
 /** Serve the last known identity while a slow status check refreshes it. */
-export async function homeIdentity(): Promise<ProviderAccount> {
+export async function homeIdentity(): Promise<ClaudeIdentity> {
   const cached = homeIdentityCache;
   if (cached && Date.now() - cached.at < IDENTITY_TTL_MS)
     return cached.identity;
@@ -96,7 +96,7 @@ export async function homeIdentity(): Promise<ProviderAccount> {
   return cached?.identity ?? homeRefresh;
 }
 
-export function cacheHomeIdentity(identity: ProviderAccount): void {
+export function cacheHomeIdentity(identity: ClaudeIdentity): void {
   if (identity.loggedIn === null) return;
   homeIdentityCache = { at: Date.now(), identity };
 }

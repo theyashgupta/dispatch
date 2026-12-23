@@ -19,7 +19,9 @@ import {
   claudeBinaryPath,
   readClaudeIdentity,
 } from "../../shared/claude/index.js";
-import type { ProviderAdapter } from "./types/index.js";
+import { createCodexProvider } from "./codex-provider.service.js";
+import { createSessionProvider } from "./session.service.js";
+import type { ProviderAdapter, Provider } from "./types/index.js";
 import {
   promptIsInputRow,
   paneReady,
@@ -133,11 +135,29 @@ const claude: ProviderAdapter = {
   models: settingsModelOptions,
 };
 
-const providers = new Map([[claude.id, claude]]);
+const codex = createCodexProvider();
+export const stopCodexProbe = codex.shutdown;
+const providers = new Map<
+  string,
+  { provider: Provider; adapter?: ProviderAdapter }
+>([
+  [claude.id, { provider: createSessionProvider(claude), adapter: claude }],
+  [codex.id, { provider: codex }],
+]);
+
+export function lookupProvider(id: string): Provider {
+  const entry = providers.get(id);
+  if (!entry) throw new UnknownProviderError(id);
+  return entry.provider;
+}
+
+export function providerIds() {
+  return providers.keys();
+}
 
 /** Reject unknown ids so a session cannot silently switch providers. */
 export function getProvider(id: string): ProviderAdapter {
-  const provider = providers.get(id);
+  const provider = providers.get(id)?.adapter;
   if (!provider) throw new UnknownProviderError(id);
   return provider;
 }

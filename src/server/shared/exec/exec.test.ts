@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { run } from "./exec.js";
+import { run, spawnDetached, ownedChildrenBusy } from "./exec.js";
 
 test("run pipes input to the child's stdin and closes it", async () => {
   const { stdout } = await run("cat", [], { input: "hello stdin\n" });
@@ -103,4 +103,18 @@ test("a detached worker must send ready before the parent can leave", async (t) 
   writeFileSync(worker, 'if (process.argv[2]) process.send("ready");');
   await assert.rejects(spawnDetachedWorker(worker, []), /worker-start-failed/);
   await spawnDetachedWorker(worker, ["start"]);
+});
+
+test("a detached process has its own group and stays outside shutdown", async () => {
+  const pid = await spawnDetached(process.execPath, [
+    "-e",
+    "setTimeout(()=>{},5000)",
+  ]);
+  try {
+    assert.equal(ownedChildrenBusy(), false);
+    assert.ok(process.kill(-pid, 0));
+  } finally {
+    process.kill(pid);
+  }
+  await assert.rejects(spawnDetached("/no/such/program", []));
 });
