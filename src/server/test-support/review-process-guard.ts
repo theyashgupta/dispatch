@@ -40,7 +40,7 @@ export function installReviewProcessGuard(
     throw new Error(reason);
   }
 
-  const originalKill = process.kill;
+  const originalKill = process.kill.bind(process);
   const guardedKill: typeof process.kill = (pid, signal) => {
     if (signal === 0) return originalKill(pid, 0);
     return refuse("Blocked process.kill");
@@ -56,12 +56,8 @@ export function installReviewProcessGuard(
     const name = path.basename(command);
     const viaShell =
       shell || options?.shell || /^(?:ba|z|da|k)?sh$|^env$/.test(name);
-    if (
-      viaShell &&
-      /\btmux\b/.test(
-        [command, ...(Array.isArray(second) ? second : [])].join(" "),
-      )
-    )
+    const argv: unknown[] = Array.isArray(second) ? second : [];
+    if (viaShell && /\btmux\b/.test([command, ...argv].join(" ")))
       refuse("Blocked tmux outside the stub");
     if (name !== "tmux") return;
     const search = (options?.env ?? process.env).PATH;
@@ -122,7 +118,7 @@ export function installReviewProcessGuard(
     type SpawnRequest = { file: string; args: string[] };
     const prototype = childProcess.ChildProcess
       .prototype as typeof childProcess.ChildProcess.prototype & {
-      spawn(options: SpawnRequest): number;
+      spawn: (options: SpawnRequest) => number;
     };
     const spawn = prototype.spawn;
     prototype.spawn = function (options) {
@@ -161,9 +157,9 @@ export function installReviewProcessGuard(
       assert.ok(child, "Expected a live fake Claude stream child");
       child.kill("SIGKILL");
     },
-    selfCheck() {
+    selfCheck(this: void) {
       verify();
-      assert.equal(process.kill, guardedKill);
+      assert.ok(process.kill === guardedKill);
       assert.equal(childProcess.spawn, guardedSpawn);
       assert.equal(childProcess.execFile, guardedExecFile);
       assert.throws(
