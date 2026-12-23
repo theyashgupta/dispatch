@@ -586,6 +586,12 @@ const MOVE_SCENARIOS: Record<number, object[]> = {
   89: [{}],
   90: [{ turns: [LIMIT_END] }],
   91: [{}],
+  92: [{}],
+  93: [{}],
+  94: [{}],
+  95: [{}],
+  96: [{}],
+  97: [{}],
   64: [{ turns: [LIMIT_END] }],
   71: [{ turns: [LIMIT_END] }],
   72: [{}],
@@ -1291,6 +1297,144 @@ async function holdFirstTurnEnd(
     release.release();
   }
 }
+
+async function idleReviewOnA(number: number, tmux: boolean) {
+  const id = idOf(number);
+  await holdFirstTurnEnd(number, (finishLaunch) => finishLaunch());
+  assert.equal(alive(number), true);
+  assert.equal(busy(number), false);
+  assert.equal(launchesOf(number)[0].accountId, ACCOUNT_A);
+  if (tmux) {
+    await stream.stopStream(keyOf(number));
+    await writeReviewSession({
+      ...(await svc.getReview(id)),
+      runtime: "tmux",
+      tmuxSession: `dsp-pr-acme-api-${String(number)}`,
+    });
+  }
+  return svc.getReview(id);
+}
+
+for (const [number, action, tmux] of [
+  [92, "runAgain", false],
+  [93, "reReview", false],
+  [94, "runAgain", true],
+] as const) {
+  test(`${action} setup failure after picking a new account leaves no ${tmux ? "tmux" : "stream"} child on the old account`, async () => {
+    const session = await idleReviewOnA(number, tmux);
+    const { id } = session;
+    const { reviewComments, reviewThreads, commitExists } = svc.prReviewTools;
+    const { kill } = doneStopTools;
+    const failure = new Error("Review setup failed");
+    const killed: (string | undefined)[] = [];
+    doneStopTools.kill = (name) => {
+      killed.push(name);
+      return Promise.resolve();
+    };
+    svc.prReviewTools.reviewThreads = () =>
+      Promise.resolve({
+        truncated: false,
+        threads: [
+          {
+            id: "PRRT_open",
+            isResolved: false,
+            isOutdated: false,
+            path: "src/a.ts",
+            line: 2,
+            originalLine: 2,
+            comments: [
+              {
+                id: 1,
+                reviewId: null,
+                originalCommit: "b".repeat(40),
+                author: "yash",
+                isBot: false,
+                body: "Check this line",
+                createdAt: "2026-01-05T10:00:00Z",
+                inReplyTo: null,
+              },
+            ],
+          },
+        ],
+      });
+    svc.prReviewTools.reviewComments = () => Promise.reject(failure);
+    svc.prReviewTools.commitExists = () => Promise.reject(failure);
+    try {
+      await assert.rejects(svc[action](id, { accountId: ACCOUNT_C }), failure);
+      const stored = await readReviewSession(id);
+      assert.equal(stored?.state, "live");
+      assert.equal(stored.runs.length, session.runs.length + 1);
+      assert.equal(stored.runs.at(-1)?.status, "failed");
+      assert.equal(stored.runs.at(-1)?.error, String(failure));
+      assert.equal(stored.claudeAccountId, ACCOUNT_C);
+      if (tmux) assert.deepEqual(killed, [session.tmuxSession]);
+      if (alive(number))
+        assert.equal(
+          stream.streamAccountId(keyOf(number)),
+          stored.claudeAccountId,
+        );
+      await svc.sendReviewInput(id, "go on", []);
+      assert.equal(launchesOf(number).at(-1)?.accountId, ACCOUNT_C);
+      assert.equal(
+        stream.streamAccountId(keyOf(number)),
+        (await readReviewSession(id))?.claudeAccountId,
+      );
+    } finally {
+      svc.prReviewTools.reviewComments = reviewComments;
+      svc.prReviewTools.reviewThreads = reviewThreads;
+      svc.prReviewTools.commitExists = commitExists;
+      doneStopTools.kill = kill;
+      await svc.stopReview(id, "user");
+    }
+  });
+}
+
+for (const [number, tmux] of [
+  [95, false],
+  [96, true],
+] as const) {
+  test(`a ${tmux ? "tmux" : "stream"} stop failure before picking a new account leaves the review unchanged`, async () => {
+    const session = await idleReviewOnA(number, tmux);
+    const { stopStream } = svc.prReviewTools;
+    const { kill } = doneStopTools;
+    const failure = new Error("Cannot stop review");
+    if (tmux) doneStopTools.kill = () => Promise.reject(failure);
+    else svc.prReviewTools.stopStream = () => Promise.reject(failure);
+    try {
+      await assert.rejects(
+        svc.runAgain(session.id, { accountId: ACCOUNT_C }),
+        failure,
+      );
+      assert.deepEqual(await readReviewSession(session.id), session);
+    } finally {
+      doneStopTools.kill = kill;
+      svc.prReviewTools.stopStream = stopStream;
+      await svc.stopReview(session.id, "user");
+    }
+  });
+}
+
+test("a successful tmux rerun with a pick stops the old session once and launches the new account", async () => {
+  const session = await idleReviewOnA(97, true);
+  const { kill } = doneStopTools;
+  const killed: (string | undefined)[] = [];
+  doneStopTools.kill = (name) => {
+    killed.push(name);
+    return Promise.resolve();
+  };
+  try {
+    const moved = await svc.runAgain(session.id, { accountId: ACCOUNT_C });
+    assert.deepEqual(killed, [session.tmuxSession]);
+    assert.equal(moved.runtime, "stream");
+    assert.equal(moved.tmuxSession, undefined);
+    assert.equal(moved.runs.at(-1)?.costAtStartUsd, 0);
+    assert.equal(moved.claudeAccountId, ACCOUNT_C);
+    assert.equal(stream.streamAccountId(keyOf(97)), ACCOUNT_C);
+  } finally {
+    doneStopTools.kill = kill;
+    await svc.stopReview(session.id, "user");
+  }
+});
 
 test("a pick after the first turn ended applies when startup finishes", async () => {
   const id = idOf(80);

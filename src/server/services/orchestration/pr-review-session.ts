@@ -1362,7 +1362,10 @@ setTranscriptOwner("review", (key) => {
 });
 
 /** Move a review that runs in tmux to the stream. See docs/adr/review-budget.md. */
-async function leaveTmux(session: PrReviewSession): Promise<ReviewRun> {
+async function leaveTmux(
+  session: PrReviewSession,
+  nextRun?: ReviewRun,
+): Promise<ReviewRun> {
   await doneStopTools.kill(session.tmuxSession);
   if (session.tmuxSession) prReviewTools.killTtyd(session.tmuxSession);
   const moved = await updateSession(session.id, (s) => ({
@@ -1371,6 +1374,10 @@ async function leaveTmux(session: PrReviewSession): Promise<ReviewRun> {
     runtime: "stream",
     cost: 0,
   }));
+  if (nextRun) {
+    nextRun.costAtStartUsd = 0;
+    return nextRun;
+  }
   const run = lastRun(moved);
   if (!run) throw new NotFoundError("unknown-run");
   await updateRun(session.id, run.id, (r) => {
@@ -1382,13 +1389,14 @@ async function leaveTmux(session: PrReviewSession): Promise<ReviewRun> {
 async function sendToReview(
   session: PrReviewSession,
   text: string,
+  migratedRun?: ReviewRun,
 ): Promise<void> {
   const key = reviewKey(session.id);
   if (session.runtime === "stream") {
     await prReviewTools.sendStream(session.id, key, text, true);
     return;
   }
-  const run = await leaveTmux(session);
+  const run = migratedRun ?? (await leaveTmux(session));
   await prReviewTools.sendStream(
     session.id,
     key,
@@ -2670,9 +2678,19 @@ function hasRunPicks(picks: RunPicks) {
   );
 }
 
-async function saveNextRun(id: string, run: ReviewRun, picks: RunPicks) {
-  if (picks.accountId !== undefined)
+async function saveNextRun(
+  session: PrReviewSession,
+  run: ReviewRun,
+  picks: RunPicks,
+) {
+  const { id } = session;
+  let migratedRun: ReviewRun | undefined;
+  if (picks.accountId !== undefined) {
+    await prReviewTools.stopStream(reviewKey(id));
+    if (session.runtime !== "stream")
+      migratedRun = await leaveTmux(session, run);
     await writeAccount(id, canonicalAccountId(picks.accountId), false);
+  }
   const reset = hasRunPicks(picks);
   await updateSession(id, (s) => ({
     ...s,
@@ -2681,6 +2699,7 @@ async function saveNextRun(id: string, run: ReviewRun, picks: RunPicks) {
   }));
   if (reset) setModelNote(reviewKey(id), undefined);
   await createReviewRun(id, run);
+  return migratedRun;
 }
 
 /**
@@ -2751,13 +2770,14 @@ async function nextRun(id: string, picks: RunPicks): Promise<PrReviewSession> {
     capUsd: previous.capUsd,
     costAtStartUsd: session.cost ?? 0,
   });
-  await saveNextRun(id, run, picks);
+  const migratedRun = await saveNextRun(session, run, picks);
   try {
     await prReviewTools.removeContextWorktrees(session);
     await addContextWorktrees(session, run, extrasOf(session));
     const contextPath = await writeContext(session, run, base.base);
     watchRun(id, run.id);
-    await prReviewTools.stopStream(reviewKey(id));
+    if (picks.accountId === undefined)
+      await prReviewTools.stopStream(reviewKey(id));
     await sendToReview(
       session,
       [
@@ -2773,6 +2793,7 @@ async function nextRun(id: string, picks: RunPicks): Promise<PrReviewSession> {
         `Write the new findings file in the same format with headSha ${sha}. Keep the id of each previous finding and set its state to "open" when it still applies or "fixed" when the new commits fixed it. Add new findings with new ids.`,
         'Set status to "done" in the new findings file when you finish.',
       ].join("\n"),
+      migratedRun,
     );
   } catch (err: unknown) {
     await failRun(id, run.id, err);
@@ -2837,12 +2858,13 @@ async function nextReReview(
     ...reReviewFields(scope),
     startedAt,
   });
-  await saveNextRun(id, run, picks);
+  const migratedRun = await saveNextRun(session, run, picks);
   try {
     const kickoff = await prepareReReview(session, run, scope);
     watchRun(id, run.id);
-    await prReviewTools.stopStream(reviewKey(id));
-    await sendToReview(session, kickoff);
+    if (picks.accountId === undefined)
+      await prReviewTools.stopStream(reviewKey(id));
+    await sendToReview(session, kickoff, migratedRun);
   } catch (err: unknown) {
     await failRun(id, run.id, err);
     throw err;
