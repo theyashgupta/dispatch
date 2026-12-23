@@ -37,7 +37,11 @@ function inputOf(node: ReactNode): Input | undefined {
 }
 
 /** Mount the composer logic and attach its textarea ref before the focus and Stop effects run. */
-function composer(t: TestContext, ok = true, parked = false) {
+function composer(
+  t: TestContext,
+  ok: boolean | Promise<boolean> = true,
+  parked = false,
+) {
   const document = new EventTarget();
   const window = Object.assign(new EventTarget(), {
     document,
@@ -103,11 +107,14 @@ function composer(t: TestContext, ok = true, parked = false) {
     type(value: string) {
       act(() => input.onChange({ target: { value } }));
     },
-    async key(key: string) {
+    get keyHandler() {
+      return input.onKeyDown;
+    },
+    async key(key: string, handler = input.onKeyDown) {
       const at = key === "ArrowUp" ? 0 : box.value.length;
       box.setSelectionRange(at, at);
       await act(() => {
-        input.onKeyDown({
+        handler({
           key,
           nativeEvent: { key },
           currentTarget: box as HTMLTextAreaElement,
@@ -137,6 +144,7 @@ test("a returned preset ends recall and keeps what the user typed", async (t) =>
   const c = composer(t);
   c.type("held");
   await c.key("ArrowUp");
+  assert.equal(c.box.value, "earlier");
   c.render({ preset: { text: "returned" } });
   assert.equal(c.box.value, "held");
 });
@@ -145,6 +153,7 @@ test("Stop ends recall before restoring interrupted text", async (t) => {
   const c = composer(t);
   c.type("held");
   await c.key("ArrowUp");
+  assert.equal(c.box.value, "earlier");
   c.render({ restore: { id: 1, text: "interrupted" } });
   assert.equal(c.box.value, "interrupted\nheld");
 });
@@ -181,6 +190,7 @@ test("Down restores held text until the user edits a recall, without using stora
   await c.key("ArrowDown");
   assert.equal(c.box.value, "held");
   await c.key("ArrowUp");
+  assert.equal(c.box.value, "earlier");
   c.type("edited");
   await c.key("ArrowDown");
   assert.equal(c.box.value, "edited");
@@ -198,4 +208,100 @@ test("a return fills the empty box behind a recalled prompt", async (t) => {
   assert.equal(c.box.value, "returned");
   await c.key("ArrowDown");
   assert.equal(c.box.value, "returned");
+});
+
+function pendingSend(t: TestContext, parked = false) {
+  let resolve!: (ok: boolean) => void;
+  const response = new Promise<boolean>((done) => {
+    resolve = done;
+  });
+  const c = composer(t, response, parked);
+  return {
+    c,
+    finish: async (ok: boolean) => {
+      await act(async () => {
+        resolve(ok);
+        await response;
+      });
+    },
+  };
+}
+
+for (const recalled of [false, true]) {
+  test(`a failed ${recalled ? "recalled" : "typed"} send ends a later recall`, async (t) => {
+    const { c, finish } = pendingSend(t);
+    c.type("precious");
+    if (recalled) await c.key("ArrowUp");
+    await c.key("Enter");
+    assert.deepEqual(c.sent, [recalled ? "earlier" : "precious"]);
+    assert.equal(c.box.value, recalled ? "precious" : "");
+    await c.key("ArrowUp");
+    assert.equal(c.box.value, "earlier");
+    await finish(false);
+    assert.equal(c.box.value, recalled ? "earlier\nprecious" : "precious");
+  });
+}
+
+test("a parked acceptance clears the sent text behind a later recall", async (t) => {
+  const { c, finish } = pendingSend(t, true);
+  c.type("precious");
+  await c.key("Enter");
+  await c.key("ArrowUp");
+  assert.equal(c.box.value, "earlier");
+  await finish(true);
+  assert.equal(c.box.value, "");
+});
+
+test("a parked acceptance keeps changed text and dismisses the preview", async (t) => {
+  const { c, finish } = pendingSend(t, true);
+  c.type("first");
+  await c.key("Enter");
+  c.type("next");
+  await c.key("ArrowUp");
+  assert.equal(c.box.value, "earlier");
+  await finish(true);
+  assert.equal(c.box.value, "next");
+});
+
+test("a send clear from the previous render ends recall", async (t) => {
+  const c = composer(t);
+  c.type("precious");
+  const send = c.keyHandler;
+  await c.key("ArrowUp");
+  assert.equal(c.box.value, "earlier");
+  await c.key("Enter", send);
+  assert.deepEqual(c.sent, ["precious"]);
+  assert.equal(c.box.value, "");
+});
+
+test("a slash pick from the previous menu ends recall", async (t) => {
+  const c = composer(t);
+  c.type("/comp");
+  const pick = c.keyHandler;
+  c.type("held");
+  await c.key("ArrowUp");
+  assert.equal(c.box.value, "earlier");
+  await c.key("Tab", pick);
+  assert.equal(c.box.value, "/compact ");
+});
+
+test("Down returns held text when the transcript empties during recall", async (t) => {
+  const c = composer(t);
+  c.type("held");
+  await c.key("ArrowUp");
+  c.render({ prompts: [] });
+  assert.equal(c.box.value, "earlier");
+  await c.key("ArrowDown");
+  assert.equal(c.box.value, "held");
+});
+
+test("a failed send prepends the message to typing held behind recall", async (t) => {
+  const { c, finish } = pendingSend(t);
+  c.type("precious");
+  await c.key("Enter");
+  c.type("next");
+  await c.key("ArrowUp");
+  assert.equal(c.box.value, "earlier");
+  await finish(false);
+  assert.equal(c.box.value, "precious\nnext");
 });

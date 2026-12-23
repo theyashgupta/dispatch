@@ -51,7 +51,7 @@ export function stepHistory(
     event.metaKey ||
     event.altKey ||
     box.selectionStart !== box.selectionEnd ||
-    !entries.length
+    (!entries.length && current === null)
   )
     return;
   const index =

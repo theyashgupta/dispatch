@@ -1,4 +1,12 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type ReactNode,
+  type SetStateAction,
+} from "react";
 import {
   ArrowUp,
   MessageSquare,
@@ -116,21 +124,20 @@ export function ChatComposer({
   const [draft, setDraft] = useState(preset?.text ?? "");
   const [preview, setPreview] = useState<Prompt | null>(null);
   const value = preview?.text ?? draft;
-  const [shownRestore, setShownRestore] = useState(restore?.id);
-  if (restore && restore.id !== shownRestore) {
-    setShownRestore(restore.id);
+  const writeDraft = useCallback((next: SetStateAction<string>) => {
     setPreview(null);
-  }
+    setDraft(next);
+  }, []);
   const [shownPreset, setShownPreset] = useState(preset);
   const box = useRef<HTMLTextAreaElement>(null);
   if (preset !== shownPreset) {
     setShownPreset(preset);
-    if (preset !== null) setPreview(null);
-    if (
-      preset !== null &&
-      (draft.trim() === "" || draft === shownPreset?.text)
-    ) {
-      setDraft(preset.text);
+    if (preset !== null) {
+      writeDraft((current) =>
+        current.trim() === "" || current === shownPreset?.text
+          ? preset.text
+          : current,
+      );
     }
   }
 
@@ -179,8 +186,8 @@ export function ChatComposer({
   useEffect(() => {
     if (restore === null || restore.id === appliedRestore.current) return;
     appliedRestore.current = restore.id;
-    const current = box.current?.value ?? "";
-    setDraft(mergeRestore(restore.text, current));
+    const current = preview ? draft : (box.current?.value ?? "");
+    writeDraft(mergeRestore(restore.text, current));
     const back = attachmentsToRestore(restore.text, lastSent.current).filter(
       (a) => !held.current.some((h) => h.id === a.id),
     );
@@ -198,7 +205,7 @@ export function ChatComposer({
       ]);
     }
     setFocusTick((n) => n + 1);
-  }, [restore]);
+  }, [restore, preview, draft, writeDraft]);
 
   const drop = (ids: readonly string[]) => {
     const gone = held.current.filter((a) => ids.includes(a.id));
@@ -273,7 +280,7 @@ export function ChatComposer({
   const menuOpen = rows !== null && rows.length > 0 && closedAt !== value;
   const activeRow = menuOpen ? Math.min(active, rows.length - 1) : 0;
   const pickCommand = (item: CommandItem) => {
-    setDraft(`/${item.name} `);
+    writeDraft(`/${item.name} `);
     setActive(0);
     box.current?.focus();
   };
@@ -298,15 +305,14 @@ export function ChatComposer({
     const sentIds = sent.map((a) => a.id);
     lastSent.current = { text, items: sent };
     const keepDraft = parkedNotice !== undefined && !preview;
-    if (preview) setPreview(null);
-    else if (!keepDraft) setDraft("");
+    if (!keepDraft) writeDraft(preview ? (current) => current : "");
     commit(held.current.filter((a) => !sentIds.includes(a.id)));
     void onSend(text, uploads)
       .catch(() => false)
       .then((ok) => {
         if (ok) {
           if (keepDraft && mounted.current)
-            setDraft((current) => (current === typed ? "" : current));
+            writeDraft((current) => (current === typed ? "" : current));
           for (const a of sent) {
             if (a.url === null) continue;
             URL.revokeObjectURL(a.url);
@@ -317,7 +323,7 @@ export function ChatComposer({
         }
         if (!mounted.current) return;
         if (!keepDraft)
-          setDraft((current) =>
+          writeDraft((current) =>
             current === "" ? typed : `${typed}\n${current}`,
           );
         commit([...sent, ...held.current]);
@@ -415,8 +421,7 @@ export function ChatComposer({
           data-send-pending={submitting || undefined}
           value={value}
           onChange={(e) => {
-            setPreview(null);
-            setDraft(e.target.value);
+            writeDraft(e.target.value);
             setActive(0);
           }}
           onKeyDown={(e) => {

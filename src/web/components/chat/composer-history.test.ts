@@ -113,3 +113,8 @@ test("wrapped rows keep native moves until the caret reaches the visual edge", (
     undefined,
   );
 });
+
+test("Down leaves a recall even when no history remains", () => {
+  assert.equal(stepHistory([], entries[0], down, box, false), null);
+  assert.equal(stepHistory([], null, down, box, false), undefined);
+});
