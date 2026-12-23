@@ -163,7 +163,41 @@ export interface TurnOptions {
   permissionPolicy: readonly string[];
 }
 
+export interface ProviderFailure {
+  kind:
+    | "limit"
+    | "auth"
+    | "context"
+    | "busy"
+    | "policy"
+    | "transport"
+    | "sandbox"
+    | "other";
+  code: string;
+  message: string;
+  retry: "now" | "at" | "no";
+  /** An absent retryAt means the retry time is unknown. */
+  retryAt?: string;
+  limit?: { window: string; resetsAt: string };
+  denied?: boolean;
+  raw?: unknown;
+}
+
+export type TurnDetails =
+  | { type: "turn.started"; source: "chat" | "terminal" | "call" | "auto" }
+  | { type: "turn.ended"; status: "completed" | "cancelled"; failure?: never }
+  | { type: "turn.ended"; status: "failed"; failure: ProviderFailure };
+
+export type TurnEvent = TurnDetails & {
+  seq: number;
+  at: string;
+  sessionId: string;
+  turnId: string;
+};
+
 export interface OpenInput {
+  sessionId: string;
+  onEvent?(event: TurnEvent): void;
   argv: string[];
   env: Record<string, string>;
   cwd: string;

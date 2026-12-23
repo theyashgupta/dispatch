@@ -107,6 +107,7 @@ test("missing binary and unavailable sessions are distinct", async (t) => {
   assert.deepEqual(await p.commands("."), []);
   await assert.rejects(
     p.open({
+      sessionId: "dispatch",
       argv: [],
       cwd: ".",
       env: {},

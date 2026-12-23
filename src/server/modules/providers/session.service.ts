@@ -11,6 +11,7 @@ import type {
   Provider,
   ProviderAdapter,
   ProviderSession,
+  TurnDetails,
   TurnOptions,
 } from "./types/index.js";
 import {
@@ -81,6 +82,44 @@ function openSession(
   let nativeId = input.nativeId ?? "";
   const changes = new Map<string, Finish>();
   const turns: (Finish | null)[] = [];
+  type CountedTurn = {
+    turnId: string;
+    source: "chat" | "auto" | "effort";
+    cancelled: boolean;
+  };
+  const counted: CountedTurn[] = [];
+  let seq = 0;
+  let limited = false;
+
+  function emit(turnId: string, details: TurnDetails) {
+    try {
+      input.onEvent?.({
+        seq: seq++,
+        at: new Date().toISOString(),
+        sessionId: input.sessionId,
+        turnId,
+        ...details,
+      });
+    } catch {
+      console.warn("Provider turn event reader failed.");
+    }
+  }
+
+  function startHead(head: CountedTurn | undefined) {
+    if (head)
+      emit(head.turnId, {
+        type: "turn.started",
+        source: head.source === "effort" ? "auto" : head.source,
+      });
+  }
+
+  function enqueue(source: CountedTurn["source"]) {
+    const turnId = randomUUID();
+    counted.push({ turnId, source, cancelled: false });
+    if (counted.length === 1) startHead(counted[0]);
+    return turnId;
+  }
+
   let sawModelStart = false;
   type PendingSend = { reject?: (error: ConfigureError) => void };
   let waiting: PendingSend | undefined;
@@ -107,10 +146,40 @@ function openSession(
       (frame?.kind === "usage" && frame.from === "start" && !frame.child)
     ) {
       sawModelStart = true;
+      if (!counted.length) enqueue("auto");
+    } else if (frame?.kind === "rate_limit" && frame.status === "rejected") {
+      limited = true;
     } else if (frame?.kind === "result") {
-      const finish =
-        sawModelStart && turns[0] !== null ? undefined : turns.shift();
+      const skippedEffort = sawModelStart && typeof turns[0] === "function";
+      const finish = skippedEffort ? undefined : turns.shift();
       sawModelStart = false;
+      const head = counted[0];
+      const cancelled = head?.cancelled;
+      const limit = limited;
+      limited = false;
+      if (head) head.cancelled = false;
+      if (head && !(head.source === "effort" && skippedEffort)) {
+        counted.shift();
+        const next = counted[0];
+        if (!frame.isError || cancelled) {
+          emit(head.turnId, {
+            type: "turn.ended",
+            status: frame.isError ? "cancelled" : "completed",
+          });
+        } else {
+          emit(head.turnId, {
+            type: "turn.ended",
+            status: "failed",
+            failure: {
+              kind: limit ? "limit" : "other",
+              code: frame.subtype,
+              message: frame.text || frame.subtype,
+              retry: limit ? "at" : "no",
+            },
+          });
+        }
+        startHead(next);
+      }
       finish?.(
         frame.isError ? frame.text || frame.subtype || "Effort refused." : null,
       );
@@ -129,6 +198,24 @@ function openSession(
     for (const finish of turns) finish?.("Session closed.");
     turns.length = 0;
     changes.clear();
+    const head = counted[0];
+    counted.length = 0;
+    if (head) {
+      if (closing || head.cancelled) {
+        emit(head.turnId, { type: "turn.ended", status: "cancelled" });
+      } else {
+        emit(head.turnId, {
+          type: "turn.ended",
+          status: "failed",
+          failure: {
+            kind: "transport",
+            code: exit.error ? "spawn_error" : "child_exit",
+            message: exit.error || "Provider process exited.",
+            retry: "now",
+          },
+        });
+      }
+    }
     frames.emit("end");
     input.onExit?.(exit);
   });
@@ -166,6 +253,7 @@ function openSession(
         finish(error);
       });
       proc.write(adapter.send(message));
+      enqueue("effort");
     }, pending);
   }
 
@@ -211,7 +299,7 @@ function openSession(
         }
         turns.push(null);
         proc.write(adapter.send(content));
-        return { turnId: randomUUID() };
+        return { turnId: enqueue("chat") };
       } finally {
         if (waiting === pending) waiting = undefined;
       }
@@ -232,6 +320,7 @@ function openSession(
       });
     },
     cancel() {
+      if (counted[0]) counted[0].cancelled = true;
       cancelSend();
       proc.write(adapter.interrupt(requestId()));
       return Promise.resolve({ stopped: true, restoreText: null });
