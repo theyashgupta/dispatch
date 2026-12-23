@@ -100,7 +100,7 @@ type Note = { text: string; error: boolean };
 export function ChatComposer({
   prompts = [],
   state,
-  pending,
+  pending: sendPending,
   feedback,
   onDraftChange,
   onSend,
@@ -136,14 +136,16 @@ export function ChatComposer({
     setPreview(null);
     setDraft(next);
   }, []);
-  const [cached, setCached] = useState<typeof preset>(null);
-  const skipPreset = useEffectEvent(() => setCached(preset));
+  const [ignoredPreset, setIgnoredPreset] = useState<typeof preset>(null);
+  const ignoreCurrentPreset = useEffectEvent(() => setIgnoredPreset(preset));
   const [shownPreset, setShownPreset] = useState(preset);
   const box = useRef<HTMLTextAreaElement>(null);
-  const unsent = preset?.serverUnsent && preset !== cached && preset.text;
-  const returned = restored && draft && !submitting && unsent;
-  if (returned && !`\n${draft}\n`.includes(`\n${returned}\n`))
-    writeDraft(mergeRestore(returned, draft));
+  const canRestore = restored && draft !== "" && !submitting;
+  if (canRestore && preset?.serverUnsent && preset !== ignoredPreset) {
+    const alreadyPresent = `\n${draft}\n`.includes(`\n${preset.text}\n`);
+    if (preset.text && !alreadyPresent)
+      writeDraft(mergeRestore(preset.text, draft));
+  }
   if (preset !== shownPreset) {
     setShownPreset(preset);
     if (preset && restored && draft) setPreview(null);
@@ -176,10 +178,10 @@ export function ChatComposer({
   const urls = useRef(new Set<string>());
   const mounted = useRef(false);
   const [reads, setReads] = useState(0);
-  pending ||= submitting;
+  const pending = sendPending || submitting;
   useEffect(() => {
     void saved.inherited?.then(({ ok, after }) => {
-      if (ok) skipPreset();
+      if (ok) ignoreCurrentPreset();
       if (after !== null)
         setDraft((current) => (current === saved.initial ? after : current));
       setPreview(null);
