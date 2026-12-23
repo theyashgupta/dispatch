@@ -201,7 +201,7 @@ export function turnConformance(
     await d.session.close();
     d.ok();
   });
-  check("unmatched result", [], async (d) => {
+  check("unmatched result", ["auto", "completed"], async (d) => {
     d.ok();
     await d.exit();
   });

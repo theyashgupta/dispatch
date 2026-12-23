@@ -175,6 +175,7 @@ function openSession(
       const skippedEffort = sawModelStart && typeof turns[0] === "function";
       const finish = skippedEffort ? undefined : turns.shift();
       sawModelStart = false;
+      if (!counted.length && !skippedEffort) enqueue("auto");
       const head = counted[0];
       const cancelled = head?.cancelled;
       const limit = limited;
