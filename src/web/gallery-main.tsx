@@ -1704,16 +1704,34 @@ const thinkingFrames: ActivityItem[][] = [
   [],
 ];
 
+const sampleAnswer =
+  "Here is a **streaming example**.\n\n~~~ts\n" +
+  'const label = "A long line stays inside this code block on a narrow screen.";\n'.repeat(
+    12,
+  ) +
+  "~~~\n\nThe answer is complete.";
 function ChatActivityGallery() {
+  const streaming = location.hash === "#chat-stream";
+  const [count, setCount] = useState(0);
+  useEffect(() => {
+    if (!streaming) return;
+    const timer = setInterval(
+      () => setCount((n) => (n >= sampleAnswer.length + 240 ? 0 : n + 12)),
+      80,
+    );
+    return () => clearInterval(timer);
+  }, [streaming]);
   const scrolling = location.hash === "#chat-scroll";
   const [phase, setPhase] = useState(0);
   const finished =
     location.hash === "#chat-finished" || (scrolling && phase === 2);
   const base = scrolling ? chatHistory.length : 1;
   const single = location.hash === "#chat-tool";
-  const preview = scrolling
-    ? phase === 1
-    : finished || single || location.hash === "#chat-running";
+  const preview = streaming
+    ? count < sampleAnswer.length
+    : scrolling
+      ? phase === 1
+      : finished || single || location.hash === "#chat-running";
   const result = { text: "Passed", isError: false, truncated: false };
   const tools: ChatEvent[] = single
     ? []
@@ -1737,11 +1755,29 @@ function ChatActivityGallery() {
   });
   const [step, setStep] = useState(-1);
   const items = thinkingFrames[step];
-  const events = scrolling
-    ? [...chatHistory, ...(phase === 0 ? [] : tools)]
-    : preview
-      ? tools
-      : thinkingEvents.slice(0, step < 0 ? 0 : Math.max(1, step));
+  const events: ChatEvent[] = streaming
+    ? []
+    : scrolling
+      ? [...chatHistory, ...(phase === 0 ? [] : tools)]
+      : preview
+        ? tools
+        : thinkingEvents.slice(0, step < 0 ? 0 : Math.max(1, step));
+  if (streaming) {
+    events.push({
+      type: "user",
+      id: "prompt",
+      seq: 0,
+      text: "Show me a code example.",
+    });
+    if (count > 0)
+      events.push({
+        type: "assistant",
+        id: "reply",
+        seq: 1,
+        text: sampleAnswer.slice(0, count),
+        partial: count < sampleAnswer.length,
+      });
+  }
   if (scrolling && finished)
     events.push({
       type: "assistant",
@@ -1770,6 +1806,7 @@ function ChatActivityGallery() {
           ))}
         </div>
       ) : (
+        !streaming &&
         !preview && (
           <Button
             className="self-center"
@@ -1788,7 +1825,7 @@ function ChatActivityGallery() {
         }
         events={events}
         load="success"
-        found={scrolling || preview || step >= 0}
+        found={streaming || scrolling || preview || step >= 0}
         hasOlder={false}
         loadingOlder={false}
         formatNote={null}
@@ -2059,6 +2096,7 @@ createRoot(rootEl).render(
     ) : location.hash === "#chat-motion" ? (
       <ChatMotion />
     ) : [
+        "#chat-stream",
         "#chat-scroll",
         "#chat-thinking",
         "#chat-running",

@@ -1,5 +1,6 @@
 import type { SessionUsage } from "./types.js";
 
+export const TRANSCRIPT_TEXT_MAX = 64 * 1024;
 export const TRANSCRIPT_PAGE_DEFAULT = 200;
 export const TRANSCRIPT_PAGE_MAX = 500;
 
@@ -72,7 +73,7 @@ export interface ToolResult {
 
 export type ChatEventBody =
   | { type: "user"; text: string }
-  | { type: "assistant"; text: string }
+  | { type: "assistant"; text: string; partial?: boolean; ended?: boolean }
   | { type: "thinking"; text: string; durationMs?: number }
   | {
       type: "tool";

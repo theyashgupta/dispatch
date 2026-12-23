@@ -1,4 +1,5 @@
-import { useMemo } from "react";
+import { markdownSources } from "../../../shared/markdown-stream-blocks.js";
+import { memo, useMemo } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { CopyButton } from "@/components/CopyButton";
@@ -11,6 +12,7 @@ import { isWebUrl } from "../../../shared/web-url.js";
 
 interface MarkdownProps {
   source: string;
+  streaming?: boolean;
   attachmentBase?: string;
 }
 
@@ -184,7 +186,30 @@ function attachmentAware(base: string): Components {
   return { ...components, img: ({ src, alt }) => renderImage(src, alt, base) };
 }
 
-export function Markdown({ source, attachmentBase }: MarkdownProps) {
+const MarkdownBlock = memo(function MarkdownBlock({
+  text,
+  resolved,
+  separator,
+}: {
+  text: string;
+  resolved: Components;
+  separator: boolean;
+}) {
+  return (
+    <>
+      {separator ? "\n" : null}
+      <ReactMarkdown remarkPlugins={[remarkGfm]} skipHtml components={resolved}>
+        {text}
+      </ReactMarkdown>
+    </>
+  );
+});
+
+export function Markdown({
+  source,
+  attachmentBase,
+  streaming = false,
+}: MarkdownProps) {
   const resolved = useMemo(
     () =>
       attachmentBase === undefined
@@ -192,11 +217,17 @@ export function Markdown({ source, attachmentBase }: MarkdownProps) {
         : attachmentAware(attachmentBase),
     [attachmentBase],
   );
+  const blocks = markdownSources(source, streaming);
   return (
     <div className="md-body">
-      <ReactMarkdown remarkPlugins={[remarkGfm]} skipHtml components={resolved}>
-        {source}
-      </ReactMarkdown>
+      {blocks.map(({ text, offset }) => (
+        <MarkdownBlock
+          key={offset}
+          text={text}
+          resolved={resolved}
+          separator={offset > 0}
+        />
+      ))}
     </div>
   );
 }
