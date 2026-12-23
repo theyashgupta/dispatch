@@ -7,6 +7,10 @@ import type {
 } from "./utils/index.js";
 import type { CodexCallbacks } from "./types/index.js";
 import {
+  parseAccountReply,
+  parseModelPage,
+  parseRateLimits,
+  versionFromUserAgent,
   failure,
   policy,
   readMessage,
@@ -17,6 +21,7 @@ import {
 type ThreadResult = { thread: { id: string } };
 type Pending = {
   method: string;
+  parse?: (value: unknown) => unknown;
   resolve: (result: unknown) => void;
   reject: (error: CodexFailure) => void;
 };
@@ -30,6 +35,7 @@ export class CodexClient {
   #closed = false;
   #started = false;
   warning?: string;
+  version: string | null = null;
   constructor(
     private readonly path: string,
     private readonly callbacks: CodexCallbacks & { timeoutMs?: number } = {},
@@ -53,6 +59,7 @@ export class CodexClient {
         clientInfo: { name: "dispatch", title: "Dispatch", version: "1.0.0" },
         capabilities: { experimentalApi: true, requestAttestation: false },
       });
+      this.version = versionFromUserAgent(init?.userAgent);
       this.warning = versionWarning(init?.userAgent);
       this.#write({ method: "initialized" });
     } catch (error) {
@@ -65,7 +72,24 @@ export class CodexClient {
       throw failure("transport", "closed", "The client is not connected.");
     this.#socket.send(JSON.stringify(message));
   }
-  #call<T>(method: string, params: object): Promise<T> {
+  readAccount() {
+    return this.#call(
+      "account/read",
+      { refreshToken: false },
+      parseAccountReply,
+    );
+  }
+  readRateLimits() {
+    return this.#call("account/rateLimits/read", {}, parseRateLimits);
+  }
+  listModels(cursor?: string) {
+    return this.#call("model/list", { cursor }, parseModelPage);
+  }
+  #call<T>(
+    method: string,
+    params: object,
+    parse?: (value: unknown) => T,
+  ): Promise<T> {
     const id = ++this.#next;
     return new Promise<T>((resolve, reject) => {
       const timer = setTimeout(() => {
@@ -74,6 +98,7 @@ export class CodexClient {
       }, this.callbacks.timeoutMs ?? 30_000);
       this.#pending.set(id, {
         method,
+        parse,
         resolve: (result) => {
           clearTimeout(timer);
           resolve(result as T);

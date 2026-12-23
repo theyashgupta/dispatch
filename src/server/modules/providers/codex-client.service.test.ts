@@ -324,3 +324,23 @@ test(
     client.close();
   },
 );
+
+test("provider reads use schema methods without refreshing credentials", async (t) => {
+  const fake = await fakeCodex();
+  t.after(() => fake.close());
+  const client = new CodexClient(fake.path);
+  t.after(() => client.close());
+  await client.connect();
+  assert.equal(client.version, "0.178.0");
+  await client.readAccount();
+  await client.readRateLimits();
+  await client.listModels("2");
+  const reads = fake.received.slice(2);
+  assert.deepEqual(
+    reads.map((r) => r.method),
+    ["account/read", "account/rateLimits/read", "model/list"],
+  );
+  for (const r of reads) assert.ok(schema.clientRequests.includes(r.method));
+  assert.deepEqual(reads[0].params, { refreshToken: false });
+  assert.deepEqual(reads[2].params, { cursor: "2" });
+});

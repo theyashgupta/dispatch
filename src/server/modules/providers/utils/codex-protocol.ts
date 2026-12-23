@@ -94,7 +94,10 @@ interface Message {
 }
 export function readMessage(
   text: string,
-  pending?: ReadonlyMap<CodexId, { method: string }>,
+  pending?: ReadonlyMap<
+    CodexId,
+    { method: string; parse?: (value: unknown) => unknown }
+  >,
 ): Message {
   const raw = JSON.parse(text) as Message;
   if (raw.method !== undefined) {
@@ -106,6 +109,9 @@ export function readMessage(
       return mask(raw, "account") as Message;
     return raw;
   }
+  const parse = raw.id === undefined ? undefined : pending?.get(raw.id)?.parse;
+  if (parse && "result" in raw)
+    return { id: raw.id, result: parse(raw.result) };
   if (raw.error) raw.error = mask(raw.error, "error") as RpcError;
   if (
     "result" in raw &&

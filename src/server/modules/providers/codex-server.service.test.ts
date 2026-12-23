@@ -287,3 +287,18 @@ test("a replacement reports the old group without signaling it", async (t) => {
     await server.stop(key);
   }
 });
+
+test("a failed replacement reports the old group", async (t) => {
+  const { key, pid, root, ps } = processRecord(t);
+  ps(pid + " node helper");
+  t.mock.method(process, "kill", (target: number, signal: number) => {
+    assert.equal(signal, 0);
+    if (target === pid)
+      throw Object.assign(new Error("gone"), { code: "ESRCH" });
+    return true;
+  });
+  await assert.rejects(
+    new CodexServer(root, [resolve(root, "missing")]).start(key),
+    { code: "ENOENT", orphanGroup: pid },
+  );
+});

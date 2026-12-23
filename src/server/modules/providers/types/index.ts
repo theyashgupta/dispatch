@@ -1,6 +1,8 @@
 export type { ProviderAccount } from "./provider-account.js";
 export type {
   ProviderAdapter,
+  Detected,
+  ProviderUsage,
   Provider,
   ProviderSession,
   TurnOptions,

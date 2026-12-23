@@ -130,6 +130,8 @@ Scope: this doc exists for what layer 1 cannot express — a route file with zer
 
 ## Named exceptions (do NOT flag these)
 
+- **Provider status.** `GET /api/providers` waits for detection because only this response carries the provider states. Concurrent Codex reads share one bounded check and cache its result for 60 seconds.
+
 Every exception below is a named, narrow allow-rule that survives the error-level flip, cross-checked to exist in the as-landed `oxlint.config.ts` and `eslint.config.ts`, never treated as debt to clear:
 
 - **The 4-file `node:child_process` allow-list.** Only `shared/exec/exec.ts` (the chokepoint itself), `adapters/ttyd.ts`, `adapters/cloudflared.ts`, and `bootstrap/cli.ts` may import `node:child_process` directly — the AUDIT-01 ruling (`ttyd.ts`, `cli.ts`) plus the Phase-74 `cloudflared.ts` extension (`docs/standards/architecture.md` exec-chokepoint rulings). Any other file importing it directly is a real violation, not a review judgment call.

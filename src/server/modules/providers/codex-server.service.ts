@@ -1,3 +1,4 @@
+import { splitLines } from "./utils/index.js";
 import { createHash } from "node:crypto";
 import { chmod, mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
@@ -46,7 +47,7 @@ async function groupOwnership({
     timeout: 2000,
     maxBuffer: 16 * 1024 * 1024,
   });
-  for (const line of stdout.split("\n")) {
+  for (const line of splitLines(stdout + "\n").lines) {
     const row = /^\s*(\d+)\s+(.+)$/.exec(line);
     if (row && Number(row[1]) === pid && row[2].includes(socketPath))
       return "owned";
@@ -156,11 +157,12 @@ export class CodexServer {
   }
   async start(key: string): Promise<StartedServer> {
     const { dir, file, socketPath } = this.#paths(key);
+    let orphanGroup: number | undefined;
     return serialize(file, async () => {
       await mkdir(dir, { recursive: true, mode: 0o700 });
       await chmod(dir, 0o700);
       const existing = await this.#record(key);
-      let orphanGroup: number | undefined;
+
       if (existing) {
         const state = await ownership(existing);
         if (state === "owned") return waitForSocket(existing, this.timeout);
@@ -198,6 +200,10 @@ export class CodexServer {
         }
         throw error;
       }
+    }).catch((error: unknown) => {
+      if (orphanGroup !== undefined && error instanceof Error)
+        Object.assign(error, { orphanGroup });
+      throw error;
     });
   }
   async stop(key: string) {

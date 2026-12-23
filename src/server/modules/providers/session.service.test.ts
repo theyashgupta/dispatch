@@ -248,7 +248,7 @@ void test("detection leaves the version unknown without running the child", asyn
     detect: () => Promise.resolve("/bin/fake"),
   });
   assert.deepEqual(await provider.detect(), {
-    state: "available",
+    state: "ready",
     version: null,
     tested: false,
   });

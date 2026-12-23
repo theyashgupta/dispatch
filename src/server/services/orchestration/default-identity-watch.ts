@@ -1,8 +1,8 @@
+import type { ClaudeIdentity } from "../../shared/claude/index.js";
 import { DEFAULT_CLAUDE_ACCOUNT_ID } from "../../../shared/types.js";
 import {
   DEFAULT_PROVIDER_ID,
   getProvider,
-  type ProviderAccount,
 } from "../../modules/providers/index.js";
 import { boardRepository as store } from "../../store/board-repository.js";
 import { noteHomeIdentity } from "./account-chain.js";
@@ -27,7 +27,7 @@ const WATCH_INTERVAL_MS = 5 * 60 * 1000;
  */
 export function compareIdentity(
   stored: DefaultIdentity | undefined,
-  read: ProviderAccount,
+  read: ClaudeIdentity,
 ): IdentityVerdict {
   if (!read.loggedIn || read.email === "") return "ignore";
   if (stored === undefined) return "store-first";

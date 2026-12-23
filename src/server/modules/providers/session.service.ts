@@ -36,13 +36,14 @@ export function createSessionProvider(adapter: ProviderAdapter): Provider {
     async detect() {
       const path = await adapter.detect();
       return {
-        state: path === "claude" ? "missing" : "available",
+        state: path === "claude" ? "not-installed" : "ready",
         version: null,
         tested: false,
       };
     },
     account: {
       identity: (dir) => adapter.account(dir),
+      usage: () => Promise.resolve(null),
       loginHelp: "Run claude auth login.",
     },
     models: () => Promise.resolve(adapter.models()),

@@ -1,6 +1,6 @@
 import { createServer } from "node:http";
 import { createHash, randomUUID } from "node:crypto";
-import { readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Duplex } from "node:stream";
@@ -10,6 +10,7 @@ import { decodeFrames, encodeFrame } from "../modules/providers/index.js";
 interface Options {
   path?: string;
   version?: string;
+  mode?: string;
   approval?: boolean;
   missing?: string;
   hold?: string;
@@ -78,6 +79,57 @@ export async function fakeCodex(options: Options = {}) {
       const version = options.version ?? "0.178.0";
       reply(version ? { userAgent: "dispatch/" + version + " (test)" } : {});
       return;
+    }
+    if (method === "account/read")
+      return reply({
+        requiresOpenaiAuth: true,
+        account:
+          options.mode === "logout"
+            ? null
+            : {
+                type: "chatgpt",
+                email: "test@example.org",
+                planType: "plus",
+                workspaceName: null,
+                token: "private",
+              },
+        userId: "private",
+        workspaceRouting: null,
+      });
+    if (method === "account/rateLimits/read") {
+      const empty = options.mode === "many";
+      return reply({
+        ordinaryUsageAllowed: empty ? null : false,
+        accountId: "private",
+        rateLimits: {
+          rateLimitReachedType: empty ? null : "rate_limit_reached",
+          primary: empty
+            ? null
+            : { windowDurationMins: 10080, usedPercent: 1, resetsAt: 1 },
+          secondary: empty
+            ? null
+            : { windowDurationMins: 300, usedPercent: 100, resetsAt: null },
+        },
+      });
+    }
+    if (method === "model/list") {
+      const page = Number(params.cursor ?? 1);
+      const model = {
+        id: "m" + page,
+        displayName: "Model " + page,
+        hidden: false,
+        isDefault: page === 1,
+        defaultReasoningEffort: "low",
+        supportedReasoningEfforts: ["low", "high"].map((reasoningEffort) => ({
+          reasoningEffort,
+          description: "",
+        })),
+      };
+      return reply({
+        data: [model, { ...model, hidden: true, id: "hidden" }],
+        nextCursor:
+          options.mode === "many" || page === 1 ? String(page + 1) : null,
+      });
     }
     peers.set(peer, threadId);
     if (
@@ -198,5 +250,20 @@ if (
     });
     writeFileSync(process.argv[3], String(helper.pid));
   }
-  await fakeCodex({ path: listen.slice(7), approval: true, dropTmp: true });
+  const mode = process.argv[2];
+  if (
+    mode !== "helper" &&
+    mode !== "app-server" &&
+    process.argv[3] !== "app-server"
+  )
+    appendFileSync(process.argv[3], String(process.pid) + "\n");
+  await fakeCodex({
+    mode,
+    version: mode === "old" ? "0.99.0" : mode === "new" ? "0.179.0" : undefined,
+    missing: mode === "missing" ? "model/list" : undefined,
+    hold: mode === "hold" ? "account/read" : undefined,
+    path: listen.slice(7),
+    approval: true,
+    dropTmp: true,
+  });
 }
