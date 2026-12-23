@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { QueryClient } from "@tanstack/react-query";
+import { act, createElement } from "react";
+import { createRoot } from "react-dom/client";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
+  useCodexAccount,
   codexKeys,
   codexQueryOptions,
   recheckOptions,
@@ -57,25 +60,68 @@ test("HTTP and network failures show the same error without server details", asy
   client.clear();
 });
 
-test("freshness lasts a minute only for ready accounts", () => {
+test("reconnect always reads the local account", () => {
+  assert.equal(codexQueryOptions().refetchOnReconnect, "always");
+});
+
+test("window focus joins an active read and stops refreshing after unmount", async (t) => {
+  const document = Object.assign(new EventTarget(), {
+    visibilityState: "visible",
+  });
+  const window = Object.assign(new EventTarget(), {
+    document,
+    HTMLIFrameElement: class {},
+  });
+  Object.assign(globalThis, {
+    document,
+    window,
+    IS_REACT_ACT_ENVIRONMENT: true,
+  });
+  const container = Object.assign(new EventTarget(), {
+    nodeType: 1,
+    tagName: "DIV",
+    ownerDocument: document,
+  });
+  const root = createRoot(container as unknown as Element);
   const client = new QueryClient();
-  const options = codexQueryOptions();
-  const query = client
-    .getQueryCache()
-    .build(client, { ...options, queryKey: codexKeys.account });
-  const staleTime = options.staleTime;
-  assert.ok(typeof staleTime === "function");
-  for (const state of [
-    "ready",
-    "error",
-    "not-logged-in",
-    "too-old",
-    "not-installed",
-  ] as const) {
-    client.setQueryData(options.queryKey, { state, version: null });
-    assert.equal(staleTime(query), state === "ready" ? 60000 : 0);
+  t.after(() => {
+    client.clear();
+    for (const key of ["document", "window", "IS_REACT_ACT_ENVIRONMENT"])
+      Reflect.deleteProperty(globalThis, key);
+  });
+  const calls: string[] = [];
+  t.mock.method(globalThis, "fetch", (url: string) => {
+    calls.push(url);
+    return Promise.resolve(Response.json({ state: "ready", version: null }));
+  });
+  function Probe() {
+    useCodexAccount();
+    return null;
   }
-  client.clear();
+  const focus = () => window.dispatchEvent(new Event("focus"));
+  try {
+    await act(() => {
+      root.render(
+        createElement(QueryClientProvider, { client }, createElement(Probe)),
+      );
+      return Promise.resolve();
+    });
+    assert.equal(client.isFetching(), 0);
+    assert.equal(calls.length, 1);
+    await act(() => {
+      focus();
+      focus();
+      return Promise.resolve();
+    });
+    assert.deepEqual(calls, [
+      "/api/providers/codex/account",
+      "/api/providers/codex/account",
+    ]);
+  } finally {
+    act(() => root.unmount());
+  }
+  focus();
+  assert.equal(calls.length, 2);
 });
 
 test("both reads and rechecks use local network mode even offline", () => {

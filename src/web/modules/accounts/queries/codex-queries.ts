@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import {
   queryOptions,
   useMutation,
@@ -18,7 +19,7 @@ export function codexQueryOptions() {
     queryKey: codexKeys.account,
     networkMode: "always",
     queryFn: () => readCodex(false),
-    staleTime: (query) => (query.state.data?.state === "ready" ? 60_000 : 0),
+    refetchOnReconnect: "always",
     refetchOnMount: "always",
     refetchOnWindowFocus: "always",
     refetchInterval: false,
@@ -39,9 +40,17 @@ export function recheckOptions(client: QueryClient) {
 
 export function useCodexAccount() {
   const recheck = useMutation(recheckOptions(useQueryClient()));
-  const query = useQuery(codexQueryOptions());
+  const { data, refetch } = useQuery(codexQueryOptions());
+  useEffect(() => {
+    if (recheck.isPending) return;
+    const onFocus = () => {
+      void refetch({ cancelRefetch: false });
+    };
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, [refetch, recheck.isPending]);
   return {
-    account: recheck.isPending ? undefined : query.data,
+    account: recheck.isPending ? undefined : data,
     onRecheck: () => recheck.mutate(),
   };
 }

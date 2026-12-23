@@ -404,8 +404,27 @@ test("detect reports a missing CLI outside both search locations", async (t) => 
   assert.equal((await provider.detect()).state, "not-installed");
 });
 
-test("two concurrent recheck POSTs bypass the warm cache with one probe", async (t) => {
-  const { provider, start } = mockProbe(t);
+test("a running recheck queues one shared probe for later POSTs and GETs", async (t) => {
+  const { provider, start, stop } = mockProbe(t);
+  const order: string[] = [];
+  start.mock.mockImplementation(() => {
+    order.push("start");
+    return Promise.resolve({ socketPath: "fake", pid: 1234 });
+  });
+  stop.mock.mockImplementation(() => {
+    order.push("stop");
+    return Promise.resolve();
+  });
+  t.mock.method(CodexClient.prototype, "readAccount", () =>
+    Promise.resolve({
+      signedIn: true,
+      account: {
+        type: "chatgpt",
+        maskedEmail: null,
+        plan: "plan-" + start.mock.callCount(),
+      },
+    }),
+  );
   t.mock.method(codexProbe, "snapshot", provider.snapshot);
   function call(method: "GET" | "POST") {
     const url =
@@ -422,14 +441,34 @@ test("two concurrent recheck POSTs bypass the warm cache with one probe", async 
   }
   await call("GET");
   assert.equal(start.mock.callCount(), 1);
-  const [first, second, read] = await Promise.all([
+  const [first, second, third, read] = await Promise.all([
+    call("POST"),
     call("POST"),
     call("POST"),
     call("GET"),
   ]);
-  assert.deepEqual(first, second);
-  assert.deepEqual(read, first);
-  assert.deepEqual(await call("GET"), first);
+  assert.deepEqual(order, ["start", "stop", "start", "stop", "start", "stop"]);
+  assert.notDeepEqual(first, second);
+  assert.deepEqual(third, second);
+  assert.deepEqual(read, second);
+  assert.deepEqual(await call("GET"), second);
+  assert.equal(start.mock.callCount(), 3);
+});
+
+test("ready without usage expires after five seconds", async (t) => {
+  let now = 0;
+  t.mock.method(Date, "now", () => now);
+  const { provider, start } = mockProbe(t);
+  t.mock.method(CodexClient.prototype, "readRateLimits", () =>
+    Promise.resolve(null),
+  );
+  const snapshot = await provider.snapshot(false);
+  assert.equal(snapshot.status.state, "ready");
+  assert.equal(snapshot.usage, undefined);
+  now = 4999;
+  assert.equal(await provider.snapshot(false), snapshot);
+  now = 5000;
+  await provider.snapshot(false);
   assert.equal(start.mock.callCount(), 2);
 });
 
