@@ -553,7 +553,7 @@ export function requestState(kind: StreamRequestKind): SupervisorState {
  * @remarks The limit comes from a `rejected` `rate_limit_event` seen in the same turn, not from the result text.
  */
 export function resultState(
-  result: Extract<StreamFrame, { kind: "result" }>,
+  result: { isError: boolean },
   turn: { interrupted: boolean; limited: boolean },
 ): SupervisorState {
   if (!result.isError || turn.interrupted) return "idle";

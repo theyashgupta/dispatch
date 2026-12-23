@@ -437,13 +437,13 @@ void test("cancel after a model reply prevents the effort and message writes", a
   await session.close();
 });
 
-function messageStart(usage: boolean, child = false) {
+function messageStart(usage: boolean, child = false, id = "auto") {
   return JSON.stringify({
     type: "stream_event",
     parent_tool_use_id: child ? "tool" : null,
     event: {
       type: "message_start",
-      message: { id: "auto", usage: usage ? { input_tokens: 1 } : undefined },
+      message: { id, usage: usage ? { input_tokens: 1 } : undefined },
     },
   });
 }
@@ -1210,3 +1210,133 @@ void test("usage follows chat and precedes raw delivery even when either reader 
     "Provider event reader failed: usage",
   ]);
 });
+
+void test("each result line has one matching end before onLine except an automatic result skipped during effort", async () => {
+  const ends: TurnEvent[] = [];
+  const lines: [string, TurnEvent[]][] = [];
+  const { session, line } = await fixture(undefined, {
+    onEvent(event) {
+      if (event.type === "turn.ended") ends.push(event);
+    },
+    onLine(_, frame) {
+      if (frame?.kind === "result") lines.push([frame.subtype, ends.splice(0)]);
+    },
+  });
+  line(success);
+  await session.send("first", turn);
+  await session.send("second", turn);
+  line(success);
+  await session.cancel();
+  line(failure);
+  line(messageStart(false));
+  const behindAuto = session.configure({ ...turn, effort: "high" });
+  line(failure);
+  line(success);
+  await behindAuto;
+  const pending = session.configure(turn);
+  line(messageStart(true, false, "second-auto"));
+  line(success);
+  line(messageStart(false, false, "third-auto"));
+  line(failure);
+  line(failure);
+  await assert.rejects(pending);
+  await session.send("unfinished", { ...turn, effort: null });
+  await session.close();
+
+  assert.deepEqual(
+    lines.map(([code]) => code),
+    [
+      "success",
+      "success",
+      "error",
+      "error",
+      "success",
+      "success",
+      "error",
+      "error",
+    ],
+  );
+  assert.deepEqual(
+    lines.map(([, events]) =>
+      events.map((event) => ("code" in event ? event.code : undefined)),
+    ),
+    [
+      ["success"],
+      ["success"],
+      ["error"],
+      ["error"],
+      ["success"],
+      [],
+      [],
+      ["error"],
+    ],
+  );
+  assert.equal(ends.length, 1);
+  assert.equal("code" in ends[0], false);
+});
+
+void test("result metadata preserves zero cost and the main model window and is absent on child exit", async () => {
+  const { session, events, line, exit } = await observed();
+  const first = await session.send("first", turn);
+  line('{"type":"assistant","message":{"model":"main"}}');
+  line(
+    '{"type":"assistant","parent_tool_use_id":"task","message":{"model":"child"}}',
+  );
+  line(
+    JSON.stringify({
+      type: "result",
+      subtype: "error_max_budget_usd",
+      is_error: true,
+      total_cost_usd: 0,
+      modelUsage: {
+        main: { contextWindow: 200000 },
+        child: { contextWindow: 1000000 },
+      },
+    }),
+  );
+  line(success);
+  const last = await session.send("unfinished", turn);
+  exit({ code: 3, signal: null });
+  await Promise.resolve();
+  const ends = events.filter((event) => event.type === "turn.ended");
+  assert.equal(ends.length, 3);
+  assert.partialDeepStrictEqual(ends[0], {
+    code: "error_max_budget_usd",
+    status: "failed",
+    costTotalUsd: 0,
+    contextMax: 200000,
+  });
+  assert.equal(ends[1].code, "success");
+  assert.equal(ends[2].failure?.kind, "transport");
+  assert.equal("code" in ends[2], false);
+  for (const end of ends.slice(1)) {
+    assert.equal("costTotalUsd" in end, false);
+    assert.equal("contextMax" in end, false);
+  }
+  assertTurnRules(events, [first.turnId, last.turnId]);
+});
+
+for (const when of ["before", "after"]) {
+  void test(`a repeated usage start ${when} /effort cannot steal its result`, async () => {
+    const { session, line, events, current } = await observed();
+    const first = await session.send("first", turn);
+    line(messageStart(false));
+    line(success);
+    if (when === "before") line(messageStart(true));
+    const configured = session.configure({ ...turn, effort: "high" });
+    if (when === "after") line(messageStart(true));
+    line(success);
+    assert.equal(current.effort, "high");
+    await configured;
+    assert.deepEqual(
+      events
+        .filter(isTurnEvent)
+        .map((event) =>
+          event.type === "turn.started" ? event.source : event.status,
+        ),
+      ["chat", "completed", "auto", "completed"],
+    );
+    await session.close();
+    assertTurnRules(events, [first.turnId]);
+  });
+}

@@ -5,12 +5,12 @@ export function railLabel(label: string, parts: readonly string[]): string {
 }
 
 export function boardsRailLabel(
-  selected: { key: string; loops: number } | null,
+  selected: { key: string; liveCards: number } | null,
 ): string {
-  if (selected === null || selected.loops <= 0) return "Boards";
+  if (selected === null || selected.liveCards <= 0) return "Boards";
   return railLabel("Boards", [
     selected.key,
-    `${formatCount(selected.loops)} live`,
+    `${formatCount(selected.liveCards)} live`,
   ]);
 }
 
@@ -18,8 +18,8 @@ export function navRailLabel(label: string, count: number): string {
   return count > 0 ? railLabel(label, [formatCount(count)]) : label;
 }
 
-export function boardsRailDot(loops: number): "live" | null {
-  return loops > 0 ? "live" : null;
+export function boardsRailDot(liveCards: number): "live" | null {
+  return liveCards > 0 ? "live" : null;
 }
 
 export function navRailDot(

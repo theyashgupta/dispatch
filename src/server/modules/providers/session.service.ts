@@ -17,6 +17,8 @@ import type {
 import {
   controlErrorLine,
   controlRequestLine,
+  readAssistantModel,
+  readContextWindow,
   type StreamFrame,
 } from "./utils/index.js";
 
@@ -124,6 +126,8 @@ function openSession(
     return turnId;
   }
 
+  let assistantModel: string | undefined;
+  const messageIds = new Set<string>();
   let sawModelStart = false;
   type PendingSend = { reject?: (error: ConfigureError) => void };
   let waiting: PendingSend | undefined;
@@ -139,6 +143,7 @@ function openSession(
   const proc = adapter.spawnStream(input.argv, { cwd, env }, (line) => {
     if (ended || closing) return;
     const frame = adapter.events(line, changes);
+    assistantModel = readAssistantModel(line) ?? assistantModel;
     if (frame?.kind === "init") {
       if (frame.sessionId) nativeId = frame.sessionId;
       emit({ type: "session", nativeId: frame.sessionId, model: frame.model });
@@ -164,8 +169,11 @@ function openSession(
       frame?.kind === "message_start" ||
       (frame?.kind === "usage" && frame.from === "start" && !frame.child)
     ) {
-      sawModelStart = true;
-      if (!counted.length) enqueue("auto");
+      if (frame.messageId !== "" && !messageIds.has(frame.messageId)) {
+        messageIds.add(frame.messageId);
+        sawModelStart = true;
+        if (!counted.length) enqueue("auto");
+      }
       emit({ type: "chat", id: frame.messageId });
     } else if (frame?.kind === "answer") {
       emit({ type: "chat", text: frame.text, index: frame.index });
@@ -175,6 +183,7 @@ function openSession(
       const skippedEffort = sawModelStart && typeof turns[0] === "function";
       const finish = skippedEffort ? undefined : turns.shift();
       sawModelStart = false;
+      if (!counted.length && !skippedEffort) enqueue("auto");
       const head = counted[0];
       const cancelled = head?.cancelled;
       const limit = limited;
@@ -183,16 +192,27 @@ function openSession(
       if (head && !(head.source === "effort" && skippedEffort)) {
         counted.shift();
         const next = counted[0];
+        const contextMax = readContextWindow(line, assistantModel);
+        const result = {
+          turnId: head.turnId,
+          type: "turn.ended" as const,
+          code: frame.subtype,
+          ...(finish && !turns.some((queued) => queued !== null)
+            ? { settlesEffort: true }
+            : {}),
+          ...(frame.totalCostUsd === null
+            ? {}
+            : { costTotalUsd: frame.totalCostUsd }),
+          ...(contextMax === null ? {} : { contextMax }),
+        };
         if (!frame.isError || cancelled) {
           emit({
-            turnId: head.turnId,
-            type: "turn.ended",
+            ...result,
             status: frame.isError ? "cancelled" : "completed",
           });
         } else {
           emit({
-            turnId: head.turnId,
-            type: "turn.ended",
+            ...result,
             status: "failed",
             failure: {
               kind: limit ? "limit" : "other",
@@ -286,7 +306,7 @@ function openSession(
   function setEffort(effort: string, pending?: PendingSend) {
     return change((finish) => {
       const message = `/effort ${effort}`;
-      input.onEffort?.(message);
+      input.onEffort?.(message, effort);
       turns.push((error) => {
         if (!ended && !turns.some((queued) => queued !== null))
           input.onEffortResult?.(effort, error);

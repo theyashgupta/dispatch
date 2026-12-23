@@ -1,4 +1,4 @@
-import test, { after } from "node:test";
+import test, { after, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
@@ -2149,4 +2149,349 @@ void test("live tokens sum only running usage deltas and reset at the next turn"
     "second turn ended",
   );
   assert.deepEqual(seen, ["12 tokens", "20 tokens", "5 tokens"]);
+});
+
+/** Record owner calls and child writes together to check their order within one result line. */
+async function resultStream(
+  t: TestContext,
+  onUser?: (content: string) => void,
+) {
+  const { getProvider } = await import("../../modules/providers/index.js");
+  const adapter = getProvider("claude");
+  const s = await streamCard("result-order", []);
+  let persistedEffort: string | undefined;
+  const key = `result:${s.sessionId}`;
+  const status = () => stream.streamStatus(s.cardId, key);
+  const calls: unknown[] = [];
+  const waits: (string | null)[] = [];
+  const record = (...args: unknown[]) => Promise.resolve(calls.push(args));
+  let receive!: (line: string) => void;
+  let exit!: (value: { code: number; signal: null }) => void;
+  const exited = new Promise<{ code: number; signal: null }>((resolve) => {
+    exit = resolve;
+  });
+  const spawn: typeof adapter.spawnStream = (_, __, line) => {
+    receive = line;
+    return {
+      exited,
+      stop() {
+        exit({ code: 0, signal: null });
+        return exited;
+      },
+      write(value) {
+        const frame = JSON.parse(value) as {
+          type: string;
+          message?: { content: string };
+        };
+        if (frame.type === "user" && frame.message) {
+          const text = frame.message.content;
+          calls.push(["send", text, stream.streamModelState(key)?.effort]);
+          onUser?.(text);
+        }
+      },
+    };
+  };
+  t.mock.method(adapter, "spawnStream", spawn);
+  stream.setStreamOwner("result", {
+    find: () => ({ provider: "claude", terminal: false, turnLost: false }),
+    isStarting: () => false,
+    launch: () => Promise.resolve(s.launch()),
+    setModelChoice: (_, __, choice) => {
+      persistedEffort = choice.effort;
+      return Promise.resolve();
+    },
+    setState: (_, __, state, interrupted) =>
+      record("state", state, interrupted),
+    addCost: (_, __, delta, max) => record("cost", delta, max),
+    setContextMax: (_, __, max) => record("context", max),
+    budgetEnded: () => record("budget"),
+    permissionWait: (_, __, tool) => Promise.resolve(waits.push(tool)),
+    exited: (_, __, midTurn) => record("exit", midTurn),
+  });
+  t.after(() => stream.stopStream(key));
+  await stream.startStream(s.cardId, key, s.launch(), "first");
+  calls.length = 0;
+  const line = (frame: object) => receive(JSON.stringify(frame));
+  return {
+    key,
+    persistedEffort: () => persistedEffort,
+    status,
+    calls,
+    waits,
+    line,
+    send: (text: string) => stream.sendStream(s.cardId, key, text),
+    choose: (choice: { effort: "low" | "high" }) =>
+      stream.setStreamModel(s.cardId, key, choice),
+    cancel: () => stream.interruptStream(s.cardId, key),
+    result: (fields: object = {}) =>
+      line({ type: "result", subtype: "success", ...fields }),
+    crash: () => {
+      exit({ code: 3, signal: null });
+      return exited;
+    },
+  };
+}
+
+void test("an effort result writes cost, starts working and sends one held message at the confirmed effort", async (t) => {
+  const choice: { effort: "low" | "high" } = { effort: "high" };
+  const s = await resultStream(t, (text) => {
+    if (text === "/effort high") choice.effort = "low";
+  });
+  s.result();
+  await s.choose(choice);
+  assert.equal(
+    stream.streamModelState(s.key)?.effort,
+    "low",
+    "the optimistic choice differs from the command awaiting confirmation",
+  );
+  assert.equal(await s.send("held"), "queued");
+  assert.equal(await s.send("later"), "queued");
+  assert.deepEqual(s.calls.splice(0), [
+    ["state", "idle", false],
+    ["state", "working", false],
+    ["send", "/effort high", null],
+  ]);
+  s.result({ total_cost_usd: 1 });
+  assert.deepEqual(s.calls, [
+    ["cost", 1, undefined],
+    ["state", "working", false],
+    ["send", "held", "high"],
+  ]);
+  assert.equal(s.status().queued, 1);
+});
+
+const cappedResult = { subtype: "error_max_budget_usd", is_error: true };
+
+void test("a spend cap writes cost then error state before ending the budget", async (t) => {
+  const s = await resultStream(t);
+  await s.send("held");
+  s.result({ ...cappedResult, total_cost_usd: 2 });
+  await Promise.resolve();
+  assert.deepEqual(s.calls, [
+    ["cost", 2, undefined],
+    ["state", "api_error", false],
+    ["budget"],
+  ]);
+});
+
+void test("a spend cap without cost ends the budget before the state write", async (t) => {
+  const s = await resultStream(t);
+  s.result(cappedResult);
+  assert.deepEqual(s.calls, [["budget"], ["state", "api_error", false]]);
+});
+
+void test("a cancelled spend cap still ends the budget and drops messages queued after cancel", async (t) => {
+  const s = await resultStream(t);
+  assert.equal(await s.cancel(), true);
+  assert.equal(await s.send("after cancel"), "queued");
+  s.result({ ...cappedResult, total_cost_usd: 1 });
+  await Promise.resolve();
+  assert.deepEqual(s.calls.splice(0), [
+    ["cost", 1, undefined],
+    ["state", "idle", true],
+    ["budget"],
+  ]);
+  assert.equal(
+    s.status().notice,
+    "1 queued message was not sent: the turn was stopped.",
+  );
+  assert.equal(s.status().unsent, "after cancel");
+  assert.equal(s.status().queued, 0);
+  await s.send("again");
+  await s.send("held");
+  s.result({ subtype: "error_during_execution", is_error: true });
+  assert.deepEqual(s.calls.at(-1), ["state", "api_error", false]);
+  assert.equal(
+    s.status().notice,
+    "Claude could not answer: error_during_execution. 1 queued message was not sent: the turn failed.",
+  );
+  assert.equal(s.status().unsent, "held");
+  assert.equal(s.status().queued, 0);
+});
+
+void test("a limited result drops the queue without an API notice and clears the limit", async (t) => {
+  const s = await resultStream(t);
+  await s.send("held");
+  s.line({ type: "rate_limit_event", rate_limit_info: { status: "rejected" } });
+  s.result({ is_error: true, result: "limit" });
+  assert.deepEqual(s.calls, [
+    ["state", "usage_limit_wait", false],
+    ["state", "usage_limit_wait", false],
+  ]);
+  assert.equal(s.status().queued, 0);
+  assert.equal(s.status().unsent, "held");
+  assert.equal(
+    s.status().notice,
+    "1 queued message was not sent: the turn failed.",
+  );
+  await s.send("again");
+  s.result({ is_error: true, result: "another error" });
+  assert.deepEqual(s.calls.at(-1), ["state", "api_error", false]);
+  assert.equal(s.status().notice, "Claude could not answer: another error.");
+});
+
+void test("a result clears unanswered requests and the permission wait", async (t) => {
+  const s = await resultStream(t);
+  s.line(approvalRequest("open").frame);
+  assert.deepEqual(
+    s.status().requests.map((r) => r.id),
+    ["open"],
+  );
+  assert.deepEqual(s.waits, ["Bash"]);
+  s.result();
+  assert.deepEqual(s.status().requests, []);
+  assert.deepEqual(s.waits, ["Bash", null]);
+  assert.deepEqual(s.calls.at(-1), ["state", "idle", false]);
+});
+
+for (const end of ["exit", "close"]) {
+  void test(`a child ${end} during a turn adds no result writes`, async (t) => {
+    const s = await resultStream(t);
+    assert.equal(await s.send("held"), "queued");
+    if (end === "exit") await s.crash();
+    else await stream.stopStream(s.key);
+    s.result({
+      ...cappedResult,
+      total_cost_usd: 1,
+      modelUsage: { x: { contextWindow: 200000 } },
+    });
+    await Promise.resolve();
+    assert.equal(s.status().alive, false);
+    assert.deepEqual(
+      s.calls,
+      end === "exit"
+        ? [
+            ["exit", true],
+            ["state", "idle", false],
+          ]
+        : [],
+    );
+    assert.equal(s.status().unsent, "held");
+  });
+}
+
+void test("an unmatched result writes cost once with the saved window and leaves no unanswered message", async (t) => {
+  const s = await resultStream(t);
+  s.result({ modelUsage: { x: { contextWindow: 200000 } } });
+  assert.deepEqual(s.calls.splice(0), [
+    ["context", 200000],
+    ["state", "idle", false],
+  ]);
+  assert.equal(s.status().turn, "idle");
+  s.result({ total_cost_usd: 2 });
+  assert.deepEqual(s.calls, [
+    ["cost", 2, 200000],
+    ["state", "idle", false],
+  ]);
+  await s.crash();
+  assert.match(s.status().notice ?? "", /code 3/);
+  assert.doesNotMatch(s.status().notice ?? "", /got no answer/);
+});
+
+for (const when of ["before", "after"]) {
+  void test(`late usage for the same message ${when} /effort leaves the next turn usable`, async (t) => {
+    const s = await resultStream(t);
+    const start = (id: string) =>
+      s.line({
+        type: "stream_event",
+        parent_tool_use_id: null,
+        event: {
+          type: "message_start",
+          message: { id, usage: { input_tokens: 1 } },
+        },
+      });
+    start("original");
+    s.result();
+    assert.equal(s.status().turn, "idle");
+    if (when === "before") start("original");
+    await s.choose({ effort: "high" });
+    assert.deepEqual(s.calls.at(-1), ["send", "/effort high", null]);
+    if (when === "after") start("original");
+    s.result();
+    assert.equal(s.status().turn, "idle", "effort result");
+    assert.equal(stream.streamModelState(s.key)?.effort, "high");
+    assert.equal(await s.send("next"), "sent");
+    assert.deepEqual(s.calls.at(-1), ["send", "next", "high"]);
+    start("next");
+    assert.equal(s.status().turn, "running");
+    s.result();
+    assert.equal(s.status().turn, "idle", "next result");
+  });
+}
+
+for (const outcome of ["success", "error"]) {
+  void test(`an automatic ${outcome} while /effort waits settles the held message before the effort result`, async (t) => {
+    const choice: { effort: "low" | "high" } = { effort: "high" };
+    const s = await resultStream(t, (text) => {
+      if (text === "/effort high") choice.effort = "low";
+    });
+    s.result();
+    await s.choose(choice);
+    assert.equal(await s.send("held"), "queued");
+    assert.deepEqual(s.calls.splice(0), [
+      ["state", "idle", false],
+      ["state", "working", false],
+      ["send", "/effort high", null],
+    ]);
+    s.line({
+      type: "stream_event",
+      parent_tool_use_id: null,
+      event: { type: "message_start", message: { id: "automatic" } },
+    });
+    const failed = outcome === "error";
+    s.result({
+      subtype: outcome,
+      is_error: failed,
+      result: "automatic failure",
+      total_cost_usd: 1,
+      modelUsage: { main: { contextWindow: 200000 } },
+    });
+    assert.deepEqual(s.calls.splice(0), [
+      ["cost", 1, 200000],
+      ["state", failed ? "api_error" : "working", false],
+      ...(failed ? [] : [["send", "held", "low"]]),
+    ]);
+    assert.equal(s.status().turn, failed ? "idle" : "running");
+    assert.equal(s.status().queued, 0);
+    assert.equal(s.status().unsent, failed ? "held" : null);
+    assert.equal(
+      s.status().notice,
+      failed
+        ? "Claude could not answer: automatic failure. 1 queued message was not sent: the turn failed."
+        : null,
+    );
+    assert.equal(stream.streamModelState(s.key)?.effort, "low");
+    s.result({ total_cost_usd: 3 });
+    assert.deepEqual(s.calls, [
+      ["cost", 2, 200000],
+      ["state", "idle", false],
+    ]);
+    assert.equal(s.status().turn, "idle");
+    assert.equal(stream.streamModelState(s.key)?.effort, "high");
+    assert.equal(s.persistedEffort(), "low");
+  });
+}
+
+void test("a held message result cannot confirm a later effort choice", async (t) => {
+  const choice: { effort: "low" | "high" } = { effort: "low" };
+  const s = await resultStream(t, (text) => {
+    if (text === "/effort low") choice.effort = "high";
+  });
+  s.result();
+  await s.choose({ effort: "high" });
+  await s.send("held");
+  s.line({
+    type: "stream_event",
+    parent_tool_use_id: null,
+    event: { type: "message_start", message: { id: "automatic" } },
+  });
+  s.result();
+  s.result();
+  await s.choose(choice);
+  assert.equal(stream.streamModelState(s.key)?.effort, "high");
+  s.result();
+  assert.equal(stream.streamModelState(s.key)?.effort, "high");
+  s.result();
+  assert.equal(stream.streamModelState(s.key)?.effort, "low");
+  assert.equal(s.persistedEffort(), "high");
 });

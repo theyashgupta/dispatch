@@ -26,7 +26,7 @@ export function SidebarBoardRow({
   onOpen: (key: BoardKey) => void;
   children?: ReactNode;
 }) {
-  const live = showStatus ? liveText(item.loops) : null;
+  const live = showStatus ? liveText(item.liveCards) : null;
   return (
     <SidebarMenuItem>
       <SidebarMenuButton

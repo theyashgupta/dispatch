@@ -14,6 +14,7 @@ test("boardRows lists active boards with counts, clash and archive action", () =
       {
         key: "LOCAL" as BoardKey,
         running: 3,
+        archiveBlockers: 3,
         openGroups: 1,
         attention: 0,
         loops: [],
@@ -21,6 +22,7 @@ test("boardRows lists active boards with counts, clash and archive action", () =
       {
         key: "ACME" as BoardKey,
         running: 2,
+        archiveBlockers: 2,
         openGroups: 0,
         attention: 4,
         loops: [],
@@ -42,4 +44,27 @@ test("boardRows keeps null counts while the counts are unknown", () => {
   const rows = boardRows([board("ACME")], undefined, []);
   assert.equal(rows[0]?.counts, null);
   assert.deepEqual(rows[0]?.archive, { kind: "enabled" });
+});
+
+test("boardRows disables Archive for one blocker even with no live cards", () => {
+  const acme = board("ACME");
+  const [row] = boardRows(
+    [acme],
+    [
+      {
+        key: acme.key,
+        running: 0,
+        archiveBlockers: 1,
+        openGroups: 0,
+        attention: 0,
+        loops: [],
+      },
+    ],
+    [],
+  );
+  assert.equal(row?.counts?.running, 0);
+  assert.deepEqual(row?.archive, {
+    kind: "disabled",
+    reason: "Stop the 1 running session first.",
+  });
 });

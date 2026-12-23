@@ -174,7 +174,7 @@ Mount prefix: `/api`.
 | Method | Path                                    | Auth | Purpose                                                                                                                                                |
 | ------ | --------------------------------------- | ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | GET    | `/api/boards`                           | User | List the boards and the known Linear team keys.                                                                                                        |
-| GET    | `/api/boards/counts`                    | User | Read the running, open group, attention and loop counts of each board.                                                                                 |
+| GET    | `/api/boards/counts`                    | User | Read each board’s live card count, `archiveBlockers`, open group count, attention count and loop list.                                                 |
 | POST   | `/api/boards`                           | User | Create a board.                                                                                                                                        |
 | GET    | `/api/boards/:key`                      | User | Read one board.                                                                                                                                        |
 | GET    | `/api/boards/:key/orchestration`        | User | Read the orchestration summary of a board. The card detail cost line reads it.                                                                         |
@@ -649,8 +649,10 @@ a `workspaceRoot` that equals the current one. `DELETE /api/workspace-folders?bo
 remove the last repository of a board other than `LOCAL`.
 
 **Counts route.** `GET /api/boards/counts` returns
-`{ counts: [{ key, running, openGroups, attention, loops }], at }` for each board, archived boards
-included. `running` counts the cards that show the Live session chip. `openGroups` counts the group
+`{ counts: [{ key, running, archiveBlockers, openGroups, attention, loops }], at }` for each board,
+including archived boards. `running` counts cards with at least one live session that is not parked.
+It excludes cards that are starting. `archiveBlockers` counts the cards that block Archive, using
+the same count as the server's archive check. `openGroups` counts the group
 cards that are not in Done. `attention` is the length of the attention queue of the board, built by
 `buildAttentionQueue` in `src/shared/attention-queue.ts` from the cards of that board. `loops` lists `{ groupId, percent }` for each group card of the board whose loop
 progress is `running`, sorted by `groupId`.

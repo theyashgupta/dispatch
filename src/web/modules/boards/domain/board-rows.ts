@@ -31,7 +31,7 @@ export function boardRows(
         board,
         counts: count,
         keyClash: keyClash(board, knownLinearTeamKeys),
-        archive: archiveAction(board, count?.running ?? 0),
+        archive: archiveAction(board, count?.archiveBlockers ?? 0),
       };
     });
 }
