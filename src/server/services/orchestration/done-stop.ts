@@ -14,14 +14,14 @@ interface DoneStopDeps {
   find: typeof findWorktreeProcesses;
   kill: typeof killSessionProcesses;
   terminate: typeof terminatePids;
-  has: (name: string) => Promise<boolean>;
+  has: typeof hasSession;
 }
 
 export const doneStopTools: DoneStopDeps = {
   find: findWorktreeProcesses,
   kill: killSessionProcesses,
   terminate: terminatePids,
-  has: (name) => hasSession(`=${name}`),
+  has: (name, options) => hasSession(`=${name}`, options),
 };
 
 function live(session: Session): boolean {

@@ -94,6 +94,7 @@ export interface StreamRecord {
 export interface StreamOwnerPort {
   find(ownerId: string, sessionId: string): StreamRecord | undefined;
   isStarting(ownerId: string): boolean;
+  startingMessage?(ownerId: string): string | undefined;
   setState(
     ownerId: string,
     sessionId: string,
@@ -977,12 +978,13 @@ function ensureStream(
  * would otherwise kill the child right after the message was written and reported sent.
  */
 function assertSettled(cardId: string, sessionId: string): void {
-  if (
-    shuttingDown ||
-    stoppingIds.has(sessionId) ||
-    portOf(sessionId).isStarting(cardId)
-  ) {
+  if (shuttingDown || stoppingIds.has(sessionId)) {
     throw new ConflictError("session-busy");
+  }
+  const port = portOf(sessionId);
+  if (port.isStarting(cardId)) {
+    const message = port.startingMessage?.(cardId);
+    throw new ConflictError("session-busy", message ? { message } : undefined);
   }
 }
 

@@ -33,6 +33,8 @@ Hold both review locks for a direct review choice.
 Queue a limit inside a turn.
 After a limit ends a turn, move and send the continue prompt.
 Skip locked reviews on a header switch.
+A starting review keeps its queued pick under `none` and `idle`. Only `all` replaces it.
+A review that a header switch skips as busy keeps its queued pick.
 Apply a queued review choice only if the run lock is free.
 Start the stop immediately after the busy check.
 

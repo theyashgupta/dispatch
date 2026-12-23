@@ -76,7 +76,7 @@ export function PrReviewChatContainer({
   });
   const unsent = status?.unsent ?? null;
   const unsentPreset = useMemo(
-    () => (unsent ? { text: unsent } : null),
+    () => (unsent ? { text: unsent, serverUnsent: true } : null),
     [unsent],
   );
 

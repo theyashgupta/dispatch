@@ -156,6 +156,7 @@ export function sendFailureCopy(failure: SendFailure): string {
     case "session-state-refused":
       return `Claude can't take input right now${why}.`;
     case "session-busy":
+      if (failure.message?.trim()) return failure.message;
       return "Another message is still being typed. Try again in a moment.";
     case "no-live-session":
       return "This session has no live terminal.";

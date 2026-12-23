@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import path from "node:path";
 import { after, afterEach, test, type TestContext } from "node:test";
 import { DEFAULT_BOARD_KEY } from "../../../shared/board-key.js";
@@ -2553,5 +2554,525 @@ test("a clear while a question or a permission request is open is refused and ne
     await assertReviewAccounts();
     assert.equal(childGot(number, 0, "/clear"), false);
     await stopCheckedReview(idOf(number));
+  }
+});
+
+for (const [number, write] of [
+  [107, "run"],
+  [108, "session"],
+] as const) {
+  test(`a failed ${write} write on restart cannot revive the stopped launch`, async (t) => {
+    const id = idOf(number);
+    MOVE_SCENARIOS[number] = [{}];
+    const captured = signal();
+    const release = signal();
+    let finished: Promise<void> | undefined;
+    const { launch, launchReview } = svc.prReviewTools;
+    svc.prReviewTools.launchReview = (...args) => {
+      finished = launchReview(...args);
+      return finished;
+    };
+    svc.prReviewTools.launch = async (input) => {
+      const prepared = await launch(input);
+      captured.release();
+      await release.promise;
+      return prepared;
+    };
+    try {
+      await startPr(number, ACCOUNT_A);
+      await captured.promise;
+      const stopped = await svc.stopReview(id, "user");
+      const failure = new Error(`Cannot save ${write}`);
+      const { mkdir } = fs.promises;
+      const dirs = t.mock.method(
+        fs.promises,
+        "mkdir",
+        (...args: Parameters<typeof mkdir>) => {
+          if (
+            args[0] ===
+            (write === "run" ? insideReviews(id, "runs") : insideReviews(id))
+          )
+            return Promise.reject(failure);
+          return mkdir(...args);
+        },
+      );
+      try {
+        await assert.rejects(startPr(number, ACCOUNT_B), failure);
+      } finally {
+        dirs.mock.restore();
+      }
+      release.release();
+      await finished;
+      if (write === "session") {
+        const stored = await readReviewSession(id);
+        assert.deepEqual(
+          stored?.runs.map((run) => run.id),
+          stopped.runs.map((run) => run.id),
+        );
+      }
+      await assertReviewAccounts();
+      assert.equal(alive(number), false);
+      if (write === "run") {
+        assert.equal((await svc.getReview(id)).state, "stopped");
+        await assert.rejects(svc.runAgain(id), { code: "session-not-live" });
+        await startPr(number, ACCOUNT_B);
+        await finished;
+        assert.equal(stream.streamAccountId(keyOf(number)), ACCOUNT_B);
+        await assertReviewAccounts();
+      }
+    } finally {
+      release.release();
+      await finished;
+      svc.prReviewTools.launch = launch;
+      svc.prReviewTools.launchReview = launchReview;
+      await svc.stopReview(id, "user");
+    }
+  });
+}
+
+for (const [number, action, survives] of [
+  [109, "rerun", true],
+  [115, "rerun", false],
+  [116, "Stop", true],
+] as const) {
+  test(`${action} ${survives ? "refuses a surviving tmux child" : "succeeds after tmux exits"}`, async (t) => {
+    MOVE_SCENARIOS[number] = [{}];
+    const session = await idleReviewOnA(number, true);
+    const { id, tmuxSession } = session;
+    assert.ok(tmuxSession);
+    const kill = t.mock.method(doneStopTools, "kill", async () => {});
+    const has = t.mock.method(doneStopTools, "has", (name: string) =>
+      Promise.resolve(survives && name === tmuxSession),
+    );
+    try {
+      const result =
+        action === "Stop"
+          ? svc.stopReview(id, "user")
+          : svc.runAgain(id, { accountId: ACCOUNT_B });
+      if (survives) {
+        await assert.rejects(result, {
+          code: "tmux-still-running",
+          details: {
+            message: `The tmux session ${tmuxSession} is still running. Stop it in tmux and try again.`,
+          },
+        });
+        assert.deepEqual(await readReviewSession(id), session);
+        assert.equal(alive(number), false);
+      } else {
+        await result;
+        const stored = await readReviewSession(id);
+        assert.equal(stored?.claudeAccountId, ACCOUNT_B);
+        assert.equal(stored?.tmuxSession, undefined);
+        assert.equal(stream.streamAccountId(keyOf(number)), ACCOUNT_B);
+      }
+      assert.deepEqual(
+        kill.mock.calls.map((call) => call.arguments[0]),
+        [tmuxSession],
+      );
+    } finally {
+      has.mock.restore();
+      await stopCheckedReview(id);
+    }
+  });
+}
+
+test("a refused Stop keeps the running tmux review and its findings watch", async (t) => {
+  const number = 117;
+  MOVE_SCENARIOS[number] = [{}];
+  const close = t.mock.fn();
+  const watch = t.mock.method(fs, "watch", () => ({ close }));
+  syncBuiltinESMExports();
+  t.after(() => {
+    watch.mock.restore();
+    syncBuiltinESMExports();
+  });
+  const { id, tmuxSession, runs } = await idleReviewOnA(number, true);
+  const run = runs.at(-1)!;
+  await writeReviewRun(id, { ...run, status: "running" });
+  const before = await readReviewSession(id);
+  const has = t.mock.method(doneStopTools, "has", (name: string) =>
+    Promise.resolve(name === tmuxSession),
+  );
+  const kill = t.mock.method(doneStopTools, "kill", {});
+  const terminal = t.mock.method(svc.prReviewTools, "killTtyd", () => {});
+  const terminate = t.mock.method(doneStopTools, "terminate", async () => {});
+  try {
+    await assert.rejects(svc.stopReview(id, "user"), {
+      code: "tmux-still-running",
+    });
+    assert.deepEqual(await readReviewSession(id), before);
+    assert.equal(watch.mock.callCount(), 1);
+    assert.equal(close.mock.callCount(), 0);
+    assert.deepEqual(kill.mock.calls[0].arguments, [
+      tmuxSession,
+      { keepTtyd: true },
+    ]);
+    assert.equal(terminal.mock.callCount(), 0);
+    assert.equal(terminate.mock.callCount(), 0);
+  } finally {
+    has.mock.restore();
+    await stopCheckedReview(id);
+  }
+  assert.equal(close.mock.callCount(), 1);
+});
+
+for (const [number, choice, target, pinned] of [
+  [112, "none", ACCOUNT_C, true],
+  [113, "idle", ACCOUNT_A, true],
+  [118, "none", ACCOUNT_C, false],
+] as const) {
+  test(`${choice} keeps a starting ${pinned ? "pinned" : "unpinned"} review's queued pick`, async () => {
+    MOVE_SCENARIOS[number] = [{}];
+    const id = idOf(number);
+    try {
+      await holdFirstTurnEnd(number, async (finishLaunch) => {
+        try {
+          if (!pinned) {
+            await writeReviewSession({
+              ...(await svc.getReview(id)),
+              claudeAccountId: undefined,
+            });
+          }
+          assert.equal(await svc.moveReviewAccount(id, ACCOUNT_B), "queued");
+          const result = await svc.applyReviewAccountChoice(choice, target);
+          assert.equal(
+            [...result.moved, ...result.queued, ...result.skipped].some(
+              (r) => r.cardId === id,
+            ),
+            false,
+          );
+          assert.equal(
+            (await svc.getReview(id)).pendingClaudeAccountId,
+            ACCOUNT_B,
+          );
+        } finally {
+          await finishLaunch();
+        }
+      });
+      assert.equal((await svc.getReview(id)).claudeAccountId, ACCOUNT_B);
+    } finally {
+      await stopCheckedReview(id);
+    }
+  });
+}
+
+test("none keeps a live pinned review's queued pick", async () => {
+  const number = 119;
+  MOVE_SCENARIOS[number] = [{}];
+  const session = await idleReviewOnA(number, false);
+  try {
+    await writeReviewSession({ ...session, pendingClaudeAccountId: ACCOUNT_B });
+    await svc.applyReviewAccountChoice("none", ACCOUNT_C);
+    const stored = await svc.getReview(session.id);
+    assert.equal(stored.claudeAccountId, ACCOUNT_A);
+    assert.equal(stored.pendingClaudeAccountId, ACCOUNT_B);
+  } finally {
+    await stopCheckedReview(session.id);
+  }
+});
+
+test("a header switch skips a locked pick without cancelling it", async (t) => {
+  const number = 110;
+  MOVE_SCENARIOS[number] = [{}];
+  const id = idOf(number);
+  try {
+    await holdFirstTurnEnd(number, async (finishLaunch) => {
+      await svc.moveReviewAccount(id, ACCOUNT_B);
+      const stopping = signal();
+      const release = signal();
+      const { stopStream } = svc.prReviewTools;
+      const stop = t.mock.method(
+        svc.prReviewTools,
+        "stopStream",
+        async (...args: Parameters<typeof stopStream>) => {
+          if (args[0] === keyOf(number)) {
+            stopping.release();
+            await release.promise;
+          }
+          return stopStream(...args);
+        },
+      );
+      const applying = finishLaunch();
+      let pending: string | undefined;
+      try {
+        await stopping.promise;
+        const result = await svc.applyReviewAccountChoice("all", ACCOUNT_C);
+        assert.equal(
+          result.skipped.find((r) => r.cardId === id)?.reason,
+          "busy",
+        );
+        pending = (await readReviewSession(id))?.pendingClaudeAccountId;
+      } finally {
+        release.release();
+        await applying;
+        stop.mock.restore();
+      }
+      const applied = (await readReviewSession(id))?.claudeAccountId;
+      assert.deepEqual(
+        { pending, applied },
+        { pending: ACCOUNT_B, applied: ACCOUNT_B },
+      );
+    });
+  } finally {
+    await stopCheckedReview(id);
+  }
+});
+
+test("all applies a pick after a clean turn ends under the header locks during restart", async (t) => {
+  const number = 111;
+  MOVE_SCENARIOS[number] = [{}, {}];
+  const { id } = await idleReviewOnA(number, false);
+  const listed = signal();
+  const restart = signal();
+  const locked = signal();
+  const finishRead = signal();
+  const { readFile } = fs.promises;
+  let phase: "list" | "restart" | "switch" | "launch" = "list";
+  t.mock.method(
+    fs.promises,
+    "readFile",
+    async (...args: Parameters<typeof readFile>) => {
+      const data = await readFile(...args);
+      if (args[0] !== insideReviews(id, "session.json")) return data;
+      if (phase === "list") {
+        phase = "restart";
+        listed.release();
+        await restart.promise;
+      } else if (phase === "switch") {
+        phase = "launch";
+        locked.release();
+        await finishRead.promise;
+      }
+      return data;
+    },
+  );
+  const header = svc.applyReviewAccountChoice("all", ACCOUNT_B);
+  try {
+    await listed.promise;
+    await svc.stopReview(id, "user");
+    await holdFirstTurnEnd(
+      number,
+      async (finishLaunch) => {
+        await finishLaunch();
+        finishRead.release();
+      },
+      async () => {
+        phase = "switch";
+        restart.release();
+        await locked.promise;
+      },
+    );
+    const result = await header;
+    assert.ok([...result.queued, ...result.moved].some((r) => r.cardId === id));
+    assert.equal(busy(number), false);
+    const stored = await readReviewSession(id);
+    assert.deepEqual(
+      [
+        alive(number),
+        stream.streamAccountId(keyOf(number)),
+        stored?.claudeAccountId,
+        stored?.pendingClaudeAccountId,
+      ],
+      [false, undefined, ACCOUNT_B, undefined],
+    );
+  } finally {
+    restart.release();
+    finishRead.release();
+    await header.finally(() => stopCheckedReview(id));
+  }
+});
+
+test("starting refuses model, effort and send with session-busy", async () => {
+  const number = 114;
+  MOVE_SCENARIOS[number] = [{}];
+  const id = idOf(number);
+  try {
+    await holdFirstTurnEnd(number, async (finishLaunch) => {
+      try {
+        const { options } = await svc.reviewModelState(id);
+        const model = options[0].value;
+        const refusal = {
+          code: "session-busy",
+          details: {
+            message: "The review is starting. Try again in a moment.",
+          },
+        };
+        await assert.rejects(svc.setReviewModel(id, { model }), refusal);
+        await assert.rejects(
+          svc.setReviewModel(id, { effort: "low" }),
+          refusal,
+        );
+        await assert.rejects(
+          svc.sendReviewInput(id, "check again", []),
+          refusal,
+        );
+      } finally {
+        await finishLaunch();
+      }
+    });
+  } finally {
+    await stopCheckedReview(id);
+  }
+});
+
+for (const [number, action] of [
+  [120, "rerun"],
+  [121, "Stop"],
+] as const) {
+  test(`tmux check failure refuses ${action} until absence is confirmed`, async () => {
+    MOVE_SCENARIOS[number] = [{}];
+    const session = await idleReviewOnA(number, true);
+    const { id, tmuxSession } = session;
+    assert.ok(tmuxSession);
+    const tmux = path.join(env.binDir, "tmux");
+    const originalPath = process.env.PATH;
+    const attempt = () =>
+      action === "Stop"
+        ? svc.stopReview(id, "user")
+        : svc.runAgain(id, { accountId: ACCOUNT_B });
+    try {
+      if (action === "Stop") process.env.PATH = env.binDir;
+      else {
+        fs.writeFileSync(
+          tmux,
+          '#!/bin/sh\necho "error connecting to /tmp/tmux (Permission denied)" >&2\nexit 1\n',
+          { mode: 0o755 },
+        );
+      }
+      assert.equal(await doneStopTools.has(tmuxSession), false);
+      await assert.rejects(attempt(), {
+        code: "tmux-check-failed",
+        details: {
+          message: `Could not check the tmux session ${tmuxSession}. Check that tmux works, stop the session if it is still running, and try again.`,
+        },
+      });
+      assert.deepEqual(await readReviewSession(id), session);
+      assert.equal(alive(number), false);
+      process.env.PATH = originalPath;
+      const absent =
+        action === "Stop"
+          ? "no server running on /tmp/tmux"
+          : `can't find session: =${tmuxSession}`;
+      fs.writeFileSync(tmux, `#!/bin/sh\necho "${absent}" >&2\nexit 1\n`, {
+        mode: 0o755,
+      });
+      await attempt();
+      if (action === "Stop") {
+        assert.equal((await svc.getReview(id)).state, "stopped");
+      } else {
+        assert.equal(stream.streamAccountId(keyOf(number)), ACCOUNT_B);
+      }
+    } finally {
+      process.env.PATH = originalPath;
+      fs.rmSync(tmux, { force: true });
+      await stopCheckedReview(id);
+    }
+  });
+}
+
+test("a superseded launch stops a child that starts and then fails after Stop", async (t) => {
+  const number = 122;
+  MOVE_SCENARIOS[number] = [{}];
+  const id = idOf(number);
+  const held = signal();
+  const release = signal();
+  const { launchReview, startStream } = svc.prReviewTools;
+  let finished: Promise<void> | undefined;
+  let started = false;
+  t.mock.method(
+    svc.prReviewTools,
+    "launchReview",
+    (...args: Parameters<typeof launchReview>) => {
+      finished = launchReview(...args);
+      return finished;
+    },
+  );
+  t.mock.method(
+    svc.prReviewTools,
+    "startStream",
+    async (...args: Parameters<typeof startStream>) => {
+      held.release();
+      await release.promise;
+      await startStream(...args);
+      started = alive(number);
+      throw new Error("Launch failed after startup");
+    },
+  );
+  try {
+    await startPr(number, ACCOUNT_A);
+    await held.promise;
+    await svc.stopReview(id, "user");
+    release.release();
+    await finished;
+    assert.equal(started, true);
+    assert.equal(alive(number), false);
+    assert.equal((await svc.getReview(id)).state, "stopped");
+  } finally {
+    release.release();
+    await finished;
+    await stopCheckedReview(id);
+  }
+});
+
+test("none keeps a locked unpinned review's pick without listing it as skipped", async () => {
+  const number = 123;
+  MOVE_SCENARIOS[number] = [{}];
+  const session = await idleReviewOnA(number, false);
+  const { id } = session;
+  try {
+    await writeReviewSession({
+      ...session,
+      claudeAccountId: undefined,
+      pendingClaudeAccountId: ACCOUNT_B,
+    });
+    await svc.holdReviewLocks(id, async () => {
+      const result = await svc.applyReviewAccountChoice("none", ACCOUNT_C);
+      assert.equal((await svc.getReview(id)).pendingClaudeAccountId, ACCOUNT_B);
+      assert.deepEqual(result, { moved: [], queued: [], skipped: [] });
+    });
+    await svc.applyReviewAccountChoice("none", ACCOUNT_C);
+    assert.equal((await svc.getReview(id)).pendingClaudeAccountId, undefined);
+  } finally {
+    await stopCheckedReview(id);
+  }
+});
+
+test("idle skips a busy pinned review without clearing its queued pick", async (t) => {
+  const number = 124;
+  const id = idOf(number);
+  MOVE_SCENARIOS[number] = [
+    { turns: [[QUESTION, { type: "result", cost: 0.1 }]] },
+  ];
+  const finished = signal();
+  const waiting = signal();
+  const setState = svc.reviewStreamPort.setState.bind(svc.reviewStreamPort);
+  t.mock.method(
+    svc.reviewStreamPort,
+    "setState",
+    async (...args: Parameters<typeof setState>) => {
+      await setState(...args);
+      if (args[0] === id && args[2] === "needs_input") waiting.release();
+    },
+  );
+  const { launchReview } = svc.prReviewTools;
+  t.mock.method(
+    svc.prReviewTools,
+    "launchReview",
+    (...args: Parameters<typeof launchReview>) =>
+      launchReview(...args).finally(finished.release),
+  );
+  try {
+    await startPr(number, ACCOUNT_A);
+    await Promise.all([finished.promise, waiting.promise]);
+    assert.equal(busy(number), true);
+    assert.equal(await svc.moveReviewAccount(id, ACCOUNT_B), "queued");
+    const before = await svc.getReview(id);
+    assert.equal(before.pendingClaudeAccountId, ACCOUNT_B);
+    const result = await svc.applyReviewAccountChoice("idle", ACCOUNT_C);
+    assert.equal(result.skipped.find((r) => r.cardId === id)?.reason, "busy");
+    assert.deepEqual(await readReviewSession(id), before);
+    assert.equal(stream.streamAccountId(keyOf(number)), ACCOUNT_A);
+  } finally {
+    await stopCheckedReview(id);
   }
 });

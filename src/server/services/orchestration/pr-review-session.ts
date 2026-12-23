@@ -1196,32 +1196,39 @@ export async function applyReviewAccountChoice(
   for (const review of await listReviews()) {
     const pending = review.pendingClaudeAccountId;
     const eligible = choice !== "none" && canSwitchReview(review, target);
-    const starting = eligible && review.state === "starting";
-    if (
-      !starting &&
+    const starting = review.state === "starting";
+    const keepPending = starting
+      ? choice !== "all" || eligible
+      : choice === "none" &&
+        review.state === "live" &&
+        review.claudeAccountId !== undefined;
+    const clearPending =
+      !keepPending &&
       pending !== undefined &&
-      canonicalAccountId(pending) !== target
-    ) {
-      await dropPending(review.id, pending);
-    }
-    if (!eligible) continue;
+      canonicalAccountId(pending) !== target;
+    if (!eligible && !clearPending) continue;
     const ref = { cardId: review.id, sessionId: reviewKey(review.id) };
     if (
       inFlight.has(`start:${review.id}`) ||
       inFlight.has(`run:${review.id}`)
     ) {
-      result.skipped.push({ ...ref, reason: "busy" });
+      if (eligible) result.skipped.push({ ...ref, reason: "busy" });
       continue;
     }
     try {
-      const outcome = await holdReviewLocks(review.id, () =>
-        switchReview(review.id, target, choice),
-      );
+      const outcome = await holdReviewLocks(review.id, async () => {
+        const change = eligible
+          ? await switchReview(review.id, target, choice)
+          : "none";
+        if (clearPending && change === "none")
+          await dropPending(review.id, pending);
+        return change;
+      });
       if (outcome === "moved") result.moved.push(ref);
       else if (outcome === "queued") result.queued.push(ref);
       else if (outcome === "busy")
         result.skipped.push({ ...ref, reason: "busy" });
-      if (starting && outcome === "queued" && !reviewBusy(review.id))
+      if (outcome === "queued" && !reviewBusy(review.id))
         await tryApplyQueuedAccount(review.id);
     } catch (err) {
       console.warn(
@@ -1301,6 +1308,10 @@ export const reviewStreamPort: StreamOwnerPort = {
     };
   },
   isStarting,
+  startingMessage: (id) =>
+    stopping.has(id)
+      ? undefined
+      : "The review is starting. Try again in a moment.",
   setState: async (id, _key, state) => {
     if (state === "usage_limit_wait") limitedReviews.add(id);
     else limitedReviews.delete(id);
@@ -1361,10 +1372,25 @@ setTranscriptOwner("review", (key) => {
   };
 });
 
+async function stopReviewTmux(name: string | undefined): Promise<void> {
+  await doneStopTools.kill(name, { keepTtyd: true });
+  if (!name) return;
+  const present = await doneStopTools.has(name, { strict: true }).catch(() => {
+    throw new ConflictError("tmux-check-failed", {
+      message: `Could not check the tmux session ${name}. Check that tmux works, stop the session if it is still running, and try again.`,
+    });
+  });
+  if (present) {
+    throw new ConflictError("tmux-still-running", {
+      message: `The tmux session ${name} is still running. Stop it in tmux and try again.`,
+    });
+  }
+  prReviewTools.killTtyd(name);
+}
+
 /** Move a review that runs in tmux to the stream. See docs/adr/review-budget.md. */
 async function leaveTmux(session: PrReviewSession): Promise<ReviewRun> {
-  await doneStopTools.kill(session.tmuxSession);
-  if (session.tmuxSession) prReviewTools.killTtyd(session.tmuxSession);
+  await stopReviewTmux(session.tmuxSession);
   const moved = await updateSession(session.id, (s) => ({
     ...s,
     tmuxSession: undefined,
@@ -2200,6 +2226,8 @@ function extrasOf(session: PrReviewSession): ReviewExtraRepo[] {
   }));
 }
 
+const launching = new Map<string, ReviewRun>();
+
 async function launch(
   session: PrReviewSession,
   run: ReviewRun,
@@ -2213,13 +2241,14 @@ async function launch(
 ): Promise<void> {
   const { boardKey, playbookBody, prBase } = input;
   const key = reviewKey(session.id);
+  launching.set(session.id, run);
   const ended = async () => {
     do {
       await waitForReviewStop(session.id);
       if (await isStopped(session.id)) return true;
       if (await replaced(session.id, run.id)) return true;
     } while (stopping.has(session.id));
-    return false;
+    return launching.get(session.id) !== run;
   };
   try {
     const memory = await prReviewTools.waitForMemory(boardKey);
@@ -2262,6 +2291,11 @@ async function launch(
     else await tryApplyQueuedAccount(session.id);
   } catch (err) {
     if (await replaced(session.id, run.id).catch(() => false)) return;
+    const current = launching.get(session.id);
+    if (current !== run) {
+      if (!current) await prReviewTools.stopStream(key).catch(() => {});
+      return;
+    }
     stopRunWatch(session.id);
     await prReviewTools.stopStream(key).catch(() => {});
     await prReviewTools.removeContextWorktrees(session).catch(() => {});
@@ -2278,6 +2312,8 @@ async function launch(
     await updateSession(session.id, (s) => {
       s.state = "stopped";
     }).catch(() => {});
+  } finally {
+    if (launching.get(session.id) === run) launching.delete(session.id);
   }
 }
 
@@ -2474,7 +2510,16 @@ async function start(
   await serial(id, async () => {
     session.claudeAccountId = await startAccount(id, req);
     await writeReviewSession(session);
-    await createReviewRun(id, run);
+    try {
+      await createReviewRun(id, run);
+    } catch (err) {
+      session.state = "stopped";
+      try {
+        await writeReviewSession(session);
+        remember(session);
+      } catch {}
+      throw err;
+    }
   });
   session.runs = [...session.runs, run];
   remember(session);
@@ -3506,15 +3551,15 @@ async function stopHeld(
   reason: StopReason,
 ): Promise<PrReviewSession> {
   const session = await getReview(id);
+  let pids: number[] | undefined;
+  if (session.tmuxSession) {
+    pids = await doneStopTools.find(session.worktreePath, session.tmuxSession);
+    await stopReviewTmux(session.tmuxSession);
+  }
   stopRunWatch(id);
   clearLiveTurn(id);
   await prReviewTools.stopStream(reviewKey(id));
-  const pids = await doneStopTools.find(
-    session.worktreePath,
-    session.tmuxSession ?? "",
-  );
-  await doneStopTools.kill(session.tmuxSession);
-  if (session.tmuxSession) prReviewTools.killTtyd(session.tmuxSession);
+  pids ??= await doneStopTools.find(session.worktreePath, "");
   await doneStopTools.terminate(pids);
   if (reason === "merged" || reason === "closed") {
     await resolvePrItem(session.owner, session.repo, session.number, reason);
@@ -3527,10 +3572,12 @@ async function stopHeld(
       r.finishedAt = new Date().toISOString();
     });
   }
-  return updateSession(id, (s) => {
+  const stopped = await updateSession(id, (s) => {
     s.state = "stopped";
     s.stoppedReason = reason;
   });
+  launching.delete(id);
+  return stopped;
 }
 
 async function markLost(session: PrReviewSession): Promise<void> {
