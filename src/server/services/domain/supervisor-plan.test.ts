@@ -7,6 +7,7 @@ import type {
 } from "../../../shared/types.js";
 import {
   declineKeys,
+  holdsQuietState,
   holdsNeedsInput,
   initialPlanMemory,
   planActions,
@@ -147,6 +148,20 @@ void test("a second API error in the same phase gives up, and a sleep cut shares
   assert.deepEqual(cut.actions, [
     { kind: "needs_input", reason: "supervisor_gave_up" },
   ]);
+});
+
+void test("idle holds only when working has no busy sign", () => {
+  assert.equal(holdsQuietState("idle", { state: "working" }), true);
+  assert.equal(
+    holdsQuietState("idle", { state: "working", busy: true }),
+    false,
+  );
+  assert.equal(holdsQuietState("idle", { state: "needs_input" }), false);
+});
+
+void test("a quiet working detection can replace other stored states", () => {
+  assert.equal(holdsQuietState("paused", { state: "working" }), false);
+  assert.equal(holdsQuietState(null, { state: "working" }), false);
 });
 
 void test("a frozen detection releases only a supervisor_gave_up hold", () => {

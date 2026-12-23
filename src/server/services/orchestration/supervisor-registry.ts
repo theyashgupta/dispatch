@@ -23,6 +23,7 @@ import {
 } from "../../modules/providers/index.js";
 import { promiseCompletes } from "../domain/loop-completion.js";
 import {
+  holdsQuietState,
   holdsNeedsInput,
   initialPlanMemory,
   planActions,
@@ -441,6 +442,7 @@ export async function supervisePane(
         session.state ?? null,
         claudeShown && !floorExiting(session.id) && !isResuming(card.id),
       ) &&
+      !holdsQuietState(session.state ?? null, detection, session.stateReason) &&
       !holdsNeedsInput(
         session.state ?? null,
         session.stateReason,

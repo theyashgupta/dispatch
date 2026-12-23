@@ -36,6 +36,7 @@ import {
   type StreamFrame,
   type UserContent,
   type ProviderSession,
+  type TurnEvent,
   type TurnOptions,
   type LiveTurn,
   type StreamExit,
@@ -129,7 +130,7 @@ export interface StreamOwnerPort {
   usage?(
     ownerId: string,
     sessionId: string,
-    frame: Extract<StreamFrame, { kind: "usage" }>,
+    event: Extract<TurnEvent, { type: "usage" }>,
   ): void;
   exited?(
     ownerId: string,
@@ -523,6 +524,75 @@ function endTurn(
   entry.limited = false;
 }
 
+function onEvent(entry: LiveStream, event: TurnEvent): void {
+  if (entry.stopping || streams.get(entry.sessionId) !== entry) return;
+  if (event.type === "chat") {
+    if ("id" in event) {
+      const { id } = event;
+      if (id === "" || entry.messageIds.has(id)) return;
+      entry.messageIds.add(id);
+      if (entry.turn === "idle") beginTurn(entry, null, null, null);
+      entry.answerStream.start(id);
+    } else if (entry.turn === "running") {
+      entry.answerStream.append(event.text, event.index);
+    }
+    return;
+  }
+  if (event.type === "usage") {
+    if (entry.turn === "running") {
+      entry.port.usage?.(entry.cardId, entry.sessionId, event);
+      if (event.from === "delta") {
+        entry.live.tokens += event.usage.output_tokens ?? 0;
+        publishLive(entry);
+      }
+    }
+    return;
+  }
+  if (event.type === "request.opened") {
+    if (event.requestId === "") {
+      notices.set(
+        entry.sessionId,
+        "Claude sent an approval request without an id. Dispatch could not show it.",
+      );
+      return;
+    }
+    const pending = toPendingRequest({ kind: "request", ...event }, event.at);
+    entry.requests.set(pending.view.id, pending);
+    setState(entry, requestState(pending.view.kind));
+    if (pending.view.kind === "permission")
+      permissionWait(entry, pending.view.toolName);
+    return;
+  }
+  if (event.type === "request.resolved") {
+    if (entry.requests.delete(event.requestId)) syncRequestState(entry);
+    return;
+  }
+  if (event.type !== "session") return;
+  if (event.model != null) entry.model = event.model;
+  if (event.nativeId && entry.port.setClaudeSessionId) {
+    logWrite(
+      "session id",
+      entry.port.setClaudeSessionId(
+        entry.cardId,
+        entry.sessionId,
+        event.nativeId,
+      ),
+    );
+  }
+  if (event.models !== undefined) {
+    entry.models = event.models.length > 0 ? event.models : null;
+    if (entry.models !== null && entry.accountId !== undefined) {
+      accountModels.set(entry.accountId, entry.models);
+    }
+  }
+  if (event.refusedRequest !== undefined) {
+    notices.set(
+      entry.sessionId,
+      `Claude sent a request Dispatch does not handle (${event.refusedRequest.slice(0, 40)}). Dispatch refused it.`,
+    );
+  }
+}
+
 /**
  * Apply one stdout line of the child to the registry and the session state.
  *
@@ -538,79 +608,12 @@ function onLine(
   entry.sawLine = true;
   entry.assistantModel = readAssistantModel(line) ?? entry.assistantModel;
   if (frame === null) return;
-  if (
-    frame.kind === "message_start" ||
-    (frame.kind === "usage" && frame.from === "start" && !frame.child)
-  ) {
-    const id = frame.messageId;
-    if (id !== "" && !entry.messageIds.has(id)) {
-      entry.messageIds.add(id);
-      if (entry.turn === "idle") beginTurn(entry, null, null, null);
-      entry.answerStream.start(id);
-    }
-  }
   switch (frame.kind) {
-    case "init":
-      if (frame.model !== null) entry.model = frame.model;
-      if (frame.sessionId !== "" && entry.port.setClaudeSessionId) {
-        logWrite(
-          "session id",
-          entry.port.setClaudeSessionId(
-            entry.cardId,
-            entry.sessionId,
-            frame.sessionId,
-          ),
-        );
-      }
-      break;
-    case "models":
-      entry.models = frame.models.length > 0 ? frame.models : null;
-      if (entry.models !== null && entry.accountId !== undefined) {
-        accountModels.set(entry.accountId, entry.models);
-      }
-      break;
-    case "request": {
-      if (frame.requestId === "") {
-        notices.set(
-          entry.sessionId,
-          "Claude sent an approval request without an id. Dispatch could not show it.",
-        );
-        break;
-      }
-      const pending = toPendingRequest(frame, new Date().toISOString());
-      entry.requests.set(pending.view.id, pending);
-      setState(entry, requestState(pending.view.kind));
-      if (pending.view.kind === "permission")
-        permissionWait(entry, pending.view.toolName);
-      break;
-    }
-    case "unknown_request":
-      notices.set(
-        entry.sessionId,
-        `Claude sent a request Dispatch does not handle (${frame.subtype.slice(0, 40)}). Dispatch refused it.`,
-      );
-      break;
-    case "cancel":
-      if (entry.requests.delete(frame.requestId)) syncRequestState(entry);
-      break;
     case "rate_limit":
       if (frame.status === "rejected") {
         entry.limited = true;
         setState(entry, "usage_limit_wait");
       }
-      break;
-    case "usage":
-      if (entry.turn === "running") {
-        entry.port.usage?.(entry.cardId, entry.sessionId, frame);
-        if (frame.from === "delta") {
-          entry.live.tokens += frame.usage.output_tokens ?? 0;
-          publishLive(entry);
-        }
-      }
-      break;
-    case "answer":
-      if (entry.turn === "running")
-        entry.answerStream.append(frame.text, frame.index);
       break;
     case "block_start":
     case "block_delta":
@@ -773,6 +776,7 @@ async function spawnLive(
       }),
       nativeId: session?.claudeSessionId,
       lookup: (id) => entry.requests.get(id),
+      onEvent: (event) => onEvent(entry, event),
       onLine: (line, frame) => onLine(entry, line, frame),
       onExit: (exit) => onExit(entry, exit),
       onModel: (model, error) => applyModelResult(entry, model, error),

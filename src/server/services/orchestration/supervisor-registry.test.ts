@@ -1,6 +1,7 @@
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import {
+  appendFileSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -16,13 +17,14 @@ import {
   holdTestPermission,
   permissionPost,
 } from "../../test-support/held-question.js";
+import { chatStatus } from "../../../shared/chat-view.js";
 import { DEFAULT_BOARD_KEY, parseBoardKey } from "../../../shared/board-key.js";
 import type { BoardKey, SupervisorState } from "../../../shared/types.js";
 import type { RuleStep } from "../../test-support/in-progress-rule.js";
 import type { ActionDeps } from "./supervisor-actions.js";
 
 const env = isolateEnv();
-const { store } = await import("../../store/board.store.js");
+const { redactCard, store } = await import("../../store/board.store.js");
 const {
   dispatchWorks,
   ensureWatcher,
@@ -1720,6 +1722,68 @@ void test("a refusal shown on a wait survives a second dialog that opens before 
   );
 });
 
+void test("rewrapping a quiet pane keeps an idle session idle without a stop mark", async () => {
+  const ids = await startedCard(SBX, "idle-resize");
+  await store.setSessionStateIfSession(ids.cardId, ids.sessionId, "idle");
+  const wide =
+    "⏺ All checks passed and the report is ready to read.\n✻ Worked for 6s · done 4:01 AM\n❯ \n";
+  const narrow = wide.replace("the report", "the\nreport");
+  await supervisePane({ ...ids, pane: wide });
+  assert.equal(sessionOf(ids.cardId)?.state, "idle");
+  await supervisePane({ ...ids, pane: narrow });
+  assert.equal(sessionOf(ids.cardId)?.state, "idle");
+});
+
+void test("a busy pane moves an idle session to working", async () => {
+  const ids = await startedCard(SBX, "idle-busy");
+  await store.setSessionStateIfSession(ids.cardId, ids.sessionId, "idle");
+  await supervisePane({ ...ids, pane: pane("working.txt") });
+  assert.equal(sessionOf(ids.cardId)?.state, "working");
+});
+
+void test("transcript growth moves an idle session to working on a quiet pane", async () => {
+  const ids = await startedCard(SBX, "idle-growth");
+  const file = path.join(
+    env.root,
+    "projects",
+    "idle-growth",
+    "transcript.jsonl",
+  );
+  mkdirSync(path.dirname(file), { recursive: true });
+  writeFileSync(file, '{"type":"summary"}\n');
+  await store.setTranscriptPath(ids.cardId, ids.sessionId, file);
+  await store.setSessionStateIfSession(ids.cardId, ids.sessionId, "idle");
+  const quiet = { ...ids, pane: pane("idle.txt") };
+  await supervisePane(quiet);
+  assert.equal(sessionOf(ids.cardId)?.state, "idle");
+  appendFileSync(
+    file,
+    '{"type":"user","message":{"role":"user","content":"Continue"}}\n',
+  );
+  await supervisePane(quiet);
+  assert.equal(sessionOf(ids.cardId)?.state, "working");
+});
+
+void test("a busy pane after a button stop restores Working in chat without hooks", async (t) => {
+  const { recordTurnStopped } = await import("./session-turn.js");
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  const ids = await startedCard(SBX, "stop-resume");
+  await recordTurnStopped(ids.cardId, ids.sessionId);
+  const end = sessionOf(ids.cardId)?.turnEndedAt;
+  assert.ok(end);
+  t.mock.timers.tick(1000);
+  await supervisePane({ ...ids, pane: pane("working.txt") });
+  const card = redactCard(store.getCard(ids.cardId)!);
+  assert.equal(card.state, "working");
+  const session = card.sessionSummaries?.find((s) => s.id === ids.sessionId);
+  assert.ok(session);
+  assert.equal(session.turnEndedAt, end);
+  assert.ok(
+    session.stateSince && Date.parse(session.stateSince) > Date.parse(end),
+  );
+  assert.equal(chatStatus(card)?.label, "Working");
+});
+
 void test("a recorded stop keeps the card idle on a pane with no busy sign, until a busy pane clears the mark", async () => {
   const { recordTurnStopped } = await import("./session-turn.js");
   const ids = await startedCard(SBX, "stopped-mark");
@@ -1751,4 +1815,42 @@ void test("a clear keeps a quiet pane idle until a busy pane cancels the mark", 
   await supervisePane({ ...ids, pane: pane("working.txt") });
   assert.equal(sessionOf(ids.cardId)?.state, "working");
   assert.equal(sessionCleared(ids.cardId, ids.sessionId), false);
+});
+
+void test("rewrapping a quiet pane keeps a question waiting for input", async () => {
+  const ids = await startedCard(SBX, "question-resize");
+  await store.setSessionStateIfSession(
+    ids.cardId,
+    ids.sessionId,
+    "needs_input",
+  );
+  const wide =
+    "⏺ Which report should I send to the team?\n✻ Worked for 6s · done 4:01 AM\n❯ \n";
+  await supervisePane({ ...ids, pane: wide });
+  assert.equal(sessionOf(ids.cardId)?.state, "needs_input");
+  assert.equal(sessionOf(ids.cardId)?.stateReason, undefined);
+  await supervisePane({ ...ids, pane: wide.replace("the team", "the\nteam") });
+  assert.equal(sessionOf(ids.cardId)?.state, "needs_input");
+});
+
+void test("transcript growth after a terminal answer moves a question to working", async () => {
+  const ids = await startedCard(SBX, "question-answer");
+  const file = path.join(env.root, "projects", "question", "transcript.jsonl");
+  mkdirSync(path.dirname(file), { recursive: true });
+  writeFileSync(file, '{"type":"summary"}\n');
+  await store.setTranscriptPath(ids.cardId, ids.sessionId, file);
+  await store.setSessionStateIfSession(
+    ids.cardId,
+    ids.sessionId,
+    "needs_input",
+  );
+  const quiet = { ...ids, pane: pane("idle.txt") };
+  await supervisePane(quiet);
+  assert.equal(sessionOf(ids.cardId)?.state, "needs_input");
+  appendFileSync(
+    file,
+    '{"type":"user","message":{"role":"user","content":"Yes"}}\n',
+  );
+  await supervisePane(quiet);
+  assert.equal(sessionOf(ids.cardId)?.state, "working");
 });

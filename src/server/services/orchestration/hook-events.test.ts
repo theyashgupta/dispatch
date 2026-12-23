@@ -1,4 +1,4 @@
-import test, { mock } from "node:test";
+import test, { mock, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { isolateEnv } from "../../test-support/fixtures.js";
 import {
@@ -10,13 +10,14 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { DEFAULT_BOARD_KEY, parseBoardKey } from "../../../shared/board-key.js";
+import { chatStatus } from "../../../shared/chat-view.js";
 import type { BoardKey } from "../../../shared/types.js";
 import type { RuleStep } from "../../test-support/in-progress-rule.js";
 import type { PendingEntry } from "../../modules/card-status/index.js";
 import { startedGroup } from "../../test-support/group-fixtures.js";
 
 isolateEnv();
-const { store } = await import("../../store/board.store.js");
+const { redactCard, store } = await import("../../store/board.store.js");
 const { applyHookEvent } = await import("./hook-events.js");
 const { questionOpen } = await import("../../modules/questions/index.js");
 const { setHooksRuntime } = await import("../../shared/config/index.js");
@@ -1969,6 +1970,22 @@ const promptFrame = { hook_event_name: "UserPromptSubmit", prompt: "Check" };
 const stopFrame = { hook_event_name: "Stop", last_assistant_message: "Ready" };
 const failedFrame = { hook_event_name: "StopFailure", error: "api_error" };
 
+async function stoppedTurn(t: TestContext, title: string) {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  const ids = await cardWithSession(title);
+  await store.setSessionStateIfSession(ids.cardId, ids.sessionId, "working");
+  await saSend(ids, promptFrame);
+  t.mock.timers.tick(1000);
+  await saSend(ids, stopFrame);
+  return ids;
+}
+
+void test("the composer stops showing Working after Stop with no pending work", async (t) => {
+  const { cardId } = await stoppedTurn(t, "composer-stop");
+  const card = redactCard(store.getCard(cardId)!);
+  assert.notEqual(chatStatus(card)?.label, "Working");
+});
+
 for (const [name, endIndex, frames] of [
   ["short", 1, [promptFrame, stopFrame]],
   ["child-stop", -1, [promptFrame, { ...stopFrame, agent_id: "child" }]],
@@ -2164,4 +2181,12 @@ void test("StopFailure removes the start of the failed turn", async () => {
   assert.ok(startOf(ids));
   await saSend(ids, failedFrame);
   assert.equal(startOf(ids), undefined);
+});
+
+void test("the composer shows Working immediately on main PostToolUse after Stop", async (t) => {
+  const ids = await stoppedTurn(t, "composer-resume");
+  const status = () => chatStatus(redactCard(store.getCard(ids.cardId)!));
+  assert.equal(status()?.label, "Idle");
+  await saSend(ids, { hook_event_name: "PostToolUse", tool_name: "Bash" });
+  assert.equal(status()?.label, "Working");
 });
