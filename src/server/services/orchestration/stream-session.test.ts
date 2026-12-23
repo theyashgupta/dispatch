@@ -2113,3 +2113,40 @@ void test("a fresh main message starts one turn before its own usage is counted"
     "idle",
   ]);
 });
+
+void test("live tokens sum only running usage deltas and reset at the next turn", async (t) => {
+  const { subscribeActivity } =
+    await import("../../shared/session-activity.js");
+  const delta = (tokens: number) => ({
+    type: "raw",
+    frame: {
+      type: "stream_event",
+      event: { type: "message_delta", usage: { output_tokens: tokens } },
+    },
+  });
+  const s = await streamCard("token-sum", [
+    [
+      { type: "message", id: "one", usage: { output_tokens: 12 } },
+      delta(8),
+      { type: "raw", frame: { type: "result", subtype: "success" } },
+      delta(90),
+      { type: "message", id: "two", usage: { output_tokens: 5 } },
+      { type: "result" },
+    ],
+  ]);
+  const seen: string[] = [];
+  const off = subscribeActivity(s.cardId, ({ items }) => {
+    const detail = items[0]?.detail;
+    if (detail) seen.push(detail);
+  });
+  t.after(off);
+  t.after(() => stream.stopStream(s.sessionId));
+  await stream.startStream(s.cardId, s.sessionId, s.launch(), "go");
+  await waitFor(
+    () =>
+      Promise.resolve(seen.includes("5 tokens") && s.status().turn === "idle"),
+    5000,
+    "second turn ended",
+  );
+  assert.deepEqual(seen, ["12 tokens", "20 tokens", "5 tokens"]);
+});
