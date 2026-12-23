@@ -90,7 +90,8 @@ interface SessionChatProps {
   move?: MoveToChatBarProps | null;
   notice?: ReactNode;
   notes?: ReactNode;
-  preset?: { text: string } | null;
+  draftKey?: string;
+  preset?: { text: string; serverUnsent?: boolean } | null;
   restore?: { id: number; text: string } | null;
   stop?: { pending: boolean; onStop: () => void } | null;
   empty?: { title: string; description: string };
@@ -130,6 +131,7 @@ export function SessionChat({
   move = null,
   notice = null,
   notes = null,
+  draftKey,
   preset = null,
   restore = null,
   stop = null,
@@ -432,6 +434,7 @@ export function SessionChat({
               terminalError={stream?.terminalError}
               model={model}
               account={account}
+              draftKey={draftKey}
               preset={preset}
               commands={commands}
               restore={restore}
