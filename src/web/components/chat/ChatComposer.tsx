@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useEffectEvent,
   useId,
   useRef,
   useState,
@@ -99,7 +100,7 @@ type Note = { text: string; error: boolean };
 export function ChatComposer({
   prompts = [],
   state,
-  pending: sendPending,
+  pending,
   feedback,
   onDraftChange,
   onSend,
@@ -135,11 +136,14 @@ export function ChatComposer({
     setPreview(null);
     setDraft(next);
   }, []);
+  const [cached, setCached] = useState<typeof preset>(null);
+  const skipPreset = useEffectEvent(() => setCached(preset));
   const [shownPreset, setShownPreset] = useState(preset);
   const box = useRef<HTMLTextAreaElement>(null);
-  const unsent = restored && draft && !submitting && preset?.serverUnsent;
-  if (unsent && !`\n${draft}\n`.includes(`\n${preset.text}\n`))
-    writeDraft(mergeRestore(preset.text, draft));
+  const unsent = preset?.serverUnsent && preset !== cached && preset.text;
+  const returned = restored && draft && !submitting && unsent;
+  if (returned && !`\n${draft}\n`.includes(`\n${returned}\n`))
+    writeDraft(mergeRestore(returned, draft));
   if (preset !== shownPreset) {
     setShownPreset(preset);
     if (preset && restored && draft) setPreview(null);
@@ -172,10 +176,10 @@ export function ChatComposer({
   const urls = useRef(new Set<string>());
   const mounted = useRef(false);
   const [reads, setReads] = useState(0);
-  const pending = sendPending || submitting;
+  pending ||= submitting;
   useEffect(() => {
-    void saved.inherited?.then((result) => {
-      const after = saved.settle(result);
+    void saved.inherited?.then(({ ok, after }) => {
+      if (ok) skipPreset();
       if (after !== null)
         setDraft((current) => (current === saved.initial ? after : current));
       setPreview(null);

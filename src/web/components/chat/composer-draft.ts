@@ -1,6 +1,7 @@
 import { mergeRestore } from "./composer-stop";
 
-type Flight = { done: Promise<string | null>; changed: boolean };
+type Result = { ok: boolean; text: string | null };
+type Flight = { done: Promise<Result>; changed: boolean };
 const tabs = new WeakMap<Window, Map<string, Flight>>();
 
 function access(key: string, text?: string): string {
@@ -9,38 +10,37 @@ function access(key: string, text?: string): string {
     if (text === undefined) return store.getItem(key) ?? "";
     if (text) store.setItem(key, text);
     else store.removeItem(key);
-    return text;
   } catch {
     if (text) access(key, "");
   }
-  return "";
+  return text ?? "";
 }
 
-/** Only edits in the sending composer belong after the pending text. */
 export function openDraft(id?: string) {
   const key = id && "dsp.draft." + id;
-  const tab = globalThis.window;
-  const pending = tabs.get(tab) ?? new Map<string, Flight>();
-  if (key && tab && !tabs.has(tab)) tabs.set(tab, pending);
+  const pending = tabs.get(globalThis.window) ?? new Map<string, Flight>();
+  if (key && globalThis.window) tabs.set(window, pending);
   let stored = key ? access(key) : "";
   const inherited = key ? pending.get(key) : undefined;
   let prefix = "";
   let edited = false;
   return {
     initial: stored,
-    inherited: inherited?.done,
+    inherited: inherited?.done.then(({ ok, text }) => {
+      if (!edited && text !== null) stored = text;
+      return { ok, after: edited ? null : text };
+    }),
     edit(text: string) {
       if (inherited) inherited.changed = true;
       edited = true;
-      stored = mergeRestore(prefix, text);
-      if (key) access(key, stored);
+      if (key) stored = access(key, mergeRestore(prefix, text));
     },
     begin(parked: boolean, recall: boolean) {
       const sent = stored;
       prefix = parked || recall ? "" : sent;
       edited = false;
-      let release!: (after: string | null) => void;
-      const done = new Promise<string | null>((resolve) => {
+      let release!: (result: Result) => void;
+      const done = new Promise<Result>((resolve) => {
         release = resolve;
       });
       const flight = { done, changed: false };
@@ -49,19 +49,12 @@ export function openDraft(id?: string) {
         prefix = "";
         if (!key) return true;
         pending.delete(key);
-        let after = null;
-        const untouched = !flight.changed && !(parked && edited);
-        if (ok && !recall && untouched && sent && access(key) === stored) {
-          after = stored.slice(sent.length + 1);
-          stored = access(key, after);
-        }
-        release(after);
-        return untouched;
+        const intact = !flight.changed && !(parked && edited);
+        const take = ok && !recall && intact && sent && access(key) === stored;
+        if (take) stored = access(key, stored.slice(sent.length + 1));
+        release({ ok, text: take ? stored : null });
+        return intact;
       };
-    },
-    settle(after: string | null) {
-      if (!edited && after !== null) stored = after;
-      return edited ? null : after;
     },
   };
 }

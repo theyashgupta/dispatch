@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouteContext, useRouter } from "@tanstack/react-router";
 import type { ChatPermissionMode } from "../../../../shared/chats.js";
 import {
@@ -137,9 +137,17 @@ export function ChatHomeContainer({
     folder: string;
     answer: (ok: boolean) => void;
   } | null>(null);
-  useEffect(() => () => trustAsk?.answer(false), [trustAsk]);
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      trustAsk?.answer(false);
+    };
+  }, [trustAsk]);
   const askTrust = (path: string) =>
     new Promise<boolean>((resolve) => {
+      if (!mounted.current) return resolve(false);
       setTrustAsk({
         folder: path,
         answer: (ok) => {
@@ -190,7 +198,6 @@ export function ChatHomeContainer({
       note={note}
       composer={
         <ChatComposer
-          key={fromCardId}
           draftKey={fromCardId ? `new:${fromCardId}` : "new"}
           state={ENABLED}
           pending={

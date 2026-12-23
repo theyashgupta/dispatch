@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { test, type TestContext } from "node:test";
 import {
   act,
   Children,
@@ -10,7 +10,12 @@ import {
   type ReactNode,
 } from "react";
 import { createRoot } from "react-dom/client";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  QueryClient,
+  QueryClientProvider,
+  notifyManager,
+  defaultScheduler,
+} from "@tanstack/react-query";
 import {
   createMemoryHistory,
   createRootRoute,
@@ -21,7 +26,12 @@ import type { ChatComposer } from "@/components/chat/ChatComposer";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { ChatHomeContainer } from "./ChatHomeContainer.js";
 
-test("leaving chat home refuses an open trust request", async (t) => {
+test("leaving chat home refuses an open trust request", (t) =>
+  leaveHome(t, false));
+test("leaving chat home before the trust response refuses the request", (t) =>
+  leaveHome(t, true));
+
+async function leaveHome(t: TestContext, leaveEarly: boolean) {
   const router = createRouter({
     routeTree: createRootRoute(),
     history: createMemoryHistory({ initialEntries: ["/"] }),
@@ -33,6 +43,8 @@ test("leaving chat home refuses an open trust request", async (t) => {
     },
   });
   await router.load();
+  notifyManager.setScheduler(queueMicrotask);
+  t.after(() => notifyManager.setScheduler(defaultScheduler));
   const client = new QueryClient({
     defaultOptions: { queries: { enabled: false, retry: false } },
   });
@@ -59,9 +71,13 @@ test("leaving chat home refuses an open trust request", async (t) => {
       Reflect.deleteProperty(globalThis, name);
   });
   let requests = 0;
+  let reply!: () => void;
+  const waiting = new Promise<void>((resolve) => {
+    reply = resolve;
+  });
   t.mock.method(globalThis, "fetch", (_url: string, init?: RequestInit) => {
     if (init?.method === "POST") requests++;
-    return Promise.resolve(
+    return waiting.then(() =>
       Response.json(
         { error: "folder-untrusted", folder: "/repo" },
         { status: 409 },
@@ -95,6 +111,7 @@ test("leaving chat home refuses an open trust request", async (t) => {
       ),
     ),
   );
+  if (!leaveEarly) reply();
   let accepted: boolean | undefined;
   await act(() => {
     void send("D", []).then((ok) => {
@@ -102,11 +119,19 @@ test("leaving chat home refuses an open trust request", async (t) => {
     });
     return Promise.resolve();
   });
-  assert.ok(open);
+  if (leaveEarly) {
+    assert.equal(requests, 1);
+    assert.ok(!open);
+  } else assert.ok(open);
   await act(() => {
     root.render(null);
     return Promise.resolve();
   });
+  if (leaveEarly)
+    await act(() => {
+      reply();
+      return waiting;
+    });
   assert.equal(accepted, false);
   assert.equal(requests, 1);
-});
+}

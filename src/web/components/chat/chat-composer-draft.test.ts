@@ -277,7 +277,29 @@ rows.forEach(([name, start, type, accepted, refused, preset, stop], index) => {
       c.remount({ text: "V", serverUnsent: true });
       check(c, "D/D", "before settlement");
       await c.finish(true);
-      check(c, "VD/D", "unsent at remount");
+      check(c, "D/D", "unsent at remount");
+      c.render({ preset: { text: "V", serverUnsent: true } });
+      check(c, "VD/D", "new object after acceptance");
+      const refusedSend = composer(t);
+      await prepare(refusedSend, row);
+      refusedSend.remount({ text: "V", serverUnsent: true });
+      await refusedSend.finish(false);
+      check(refusedSend, "VD/D", "unsent after refusal");
+    }
+    if (row === 17) {
+      const c = composer(t);
+      const preset = { text: "V", serverUnsent: true };
+      c.render({ preset });
+      await c.key("Enter");
+      c.type("T");
+      c.remount(preset);
+      await c.finish(true);
+      check(c, "T/T", "accepted server preset");
+      c.render({ preset });
+      check(c, "T/T", "cached status");
+      c.render({ preset: null });
+      c.render({ preset });
+      check(c, "T/T", "same cached object");
     }
     if (row === 16) {
       const c = composer(t);
