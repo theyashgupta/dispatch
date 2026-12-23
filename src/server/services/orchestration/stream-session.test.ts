@@ -1819,3 +1819,334 @@ void test("choosing the model shown by streamModelState writes no model control"
     await stream.stopStream(s.sessionId);
   }
 });
+
+function approvalRequest(requestId: string) {
+  return {
+    type: "raw",
+    frame: {
+      type: "control_request",
+      request_id: requestId,
+      request: { subtype: "can_use_tool", tool_name: "Bash", input: {} },
+    },
+  };
+}
+
+void test("control_cancel_request drops the permission and restores working", async (t) => {
+  const s = await streamCard("cancel-request", [
+    [
+      approvalRequest("pending"),
+      {
+        type: "raw",
+        frame: { type: "control_cancel_request", request_id: "pending" },
+      },
+      { type: "wait" },
+    ],
+  ]);
+  const states = t.mock.method(store, "setSessionStateIfSession");
+  await stream.startStream(s.cardId, s.sessionId, s.launch(), "go");
+  try {
+    const writes = () =>
+      states.mock.calls
+        .filter(({ arguments: args }) => args[1] === s.sessionId)
+        .map(({ arguments: args }) => args[2]);
+    await waitFor(
+      () =>
+        Promise.resolve(
+          writes().includes("permission_prompt") &&
+            writes().at(-1) === "working",
+        ),
+      5000,
+      "permission cancelled",
+    );
+    await s.state("working");
+    assert.deepEqual(writes().slice(-2), ["permission_prompt", "working"]);
+    assert.deepEqual(s.status().requests, []);
+    assert.equal(s.status().turn, "running");
+  } finally {
+    await stream.stopStream(s.sessionId);
+  }
+});
+
+void test("an approval request with an empty id sets a notice", async () => {
+  const s = await streamCard("empty-request", [
+    [approvalRequest(""), { type: "wait" }],
+  ]);
+  await stream.startStream(s.cardId, s.sessionId, s.launch(), "go");
+  try {
+    await waitFor(
+      () => Promise.resolve(s.status().notice !== null),
+      5000,
+      "approval notice",
+    );
+    assert.equal(
+      s.status().notice,
+      "Claude sent an approval request without an id. Dispatch could not show it.",
+    );
+    assert.deepEqual(s.status().requests, []);
+    assert.equal(s.session().state, "working");
+  } finally {
+    await stream.stopStream(s.sessionId);
+  }
+});
+
+void test("a rejected rate limit sets usage_limit_wait during the running turn", async () => {
+  const s = await streamCard("running-limit", [
+    [{ type: "rate_limit", status: "rejected" }, { type: "wait" }],
+  ]);
+  await stream.startStream(s.cardId, s.sessionId, s.launch(), "go");
+  try {
+    await s.state("usage_limit_wait");
+    assert.equal(s.status().turn, "running");
+  } finally {
+    await stream.stopStream(s.sessionId);
+  }
+});
+
+void test("an /effort result releases the held message at the selected effort", async () => {
+  const s = await streamCard("held-effort", [[], [RM], [{ type: "wait" }]]);
+  const messages = () =>
+    s
+      .stdin()
+      .filter((f) => f.type === "user")
+      .map((f) => f.message);
+  await stream.startStream(s.cardId, s.sessionId, s.launch(), "first");
+  try {
+    await s.state("idle");
+    await stream.setStreamModel(s.cardId, s.sessionId, { effort: "high" });
+    await s.state("permission_prompt");
+    assert.equal(s.status().turn, "running");
+    assert.equal(
+      await stream.sendStream(s.cardId, s.sessionId, "held"),
+      "queued",
+    );
+    assert.equal(s.status().queued, 1);
+    const before = [
+      { role: "user", content: "first" },
+      { role: "user", content: "/effort high" },
+    ];
+    assert.deepEqual(messages(), before);
+    await stream.answerStream(
+      s.cardId,
+      s.sessionId,
+      s.status().requests[0].id,
+      { choice: "deny" },
+    );
+    await waitFor(
+      () => Promise.resolve(messages().length === 3),
+      5000,
+      "held message written",
+    );
+    assert.deepEqual(messages(), [
+      ...before,
+      { role: "user", content: "held" },
+    ]);
+    assert.equal(s.status().queued, 0);
+    assert.equal(s.status().turn, "running");
+    assert.equal(stream.streamModelState(s.sessionId)?.effort, "high");
+    assert.equal(s.session().modelChoice?.effort, "high");
+  } finally {
+    await stream.stopStream(s.sessionId);
+  }
+});
+
+void test("an automatic answer keeps its id and idle block and text frames change nothing", async () => {
+  const { subscribeActivity, subscribeChat } =
+    await import("../../shared/session-activity.js");
+  const event = (event: unknown) => ({
+    type: "raw",
+    frame: { type: "stream_event", event },
+  });
+  const end = { type: "raw", frame: { type: "result", subtype: "success" } };
+  const s = await streamCard("idle-frames", [
+    [
+      end,
+      { type: "message", id: "automatic", text: "reply" },
+      end,
+      event({
+        type: "content_block_start",
+        index: 1,
+        content_block: {
+          type: "tool_use",
+          name: "Read",
+          id: "late",
+          input: {},
+        },
+      }),
+      event({
+        type: "content_block_delta",
+        index: 0,
+        delta: { type: "text_delta", text: "late" },
+      }),
+      {
+        type: "raw",
+        frame: { type: "system", subtype: "init", model: "done" },
+      },
+      { type: "wait" },
+    ],
+  ]);
+  const answers: string[][] = [];
+  const idleActivity: string[] = [];
+  const offChat = subscribeChat(s.sessionId, ({ id, text }) =>
+    answers.push([id, text]),
+  );
+  const off = subscribeActivity(s.cardId, ({ items }) => {
+    if (s.status().turn === "idle")
+      idleActivity.push(...items.map((item) => item.label));
+  });
+  try {
+    await stream.startStream(s.cardId, s.sessionId, s.launch(), "go");
+    await waitFor(
+      () =>
+        Promise.resolve(stream.streamModelState(s.sessionId)?.model === "done"),
+      5000,
+      "idle frames read",
+    );
+    assert.equal(s.status().turn, "idle");
+    assert.deepEqual(idleActivity, []);
+  } finally {
+    await stream.stopStream(s.sessionId);
+    offChat();
+    off();
+  }
+  assert.deepEqual(answers, [["automatic:0", "reply"]]);
+});
+
+void test("permission state sees stored requests and cancellation removes only its own request", async (t) => {
+  const s = await streamCard("pending-order", [
+    [
+      approvalRequest("first"),
+      approvalRequest("second"),
+      {
+        type: "raw",
+        frame: { type: "control_cancel_request", request_id: "first" },
+      },
+      { type: "wait" },
+    ],
+  ]);
+  const visible: string[][] = [];
+  const write = store.setSessionStateIfSession.bind(store);
+  t.mock.method(
+    store,
+    "setSessionStateIfSession",
+    (...args: Parameters<typeof write>) => {
+      if (args[1] === s.sessionId && args[2] === "permission_prompt")
+        visible.push(s.status().requests.map((request) => request.id));
+      return write(...args);
+    },
+  );
+  await stream.startStream(s.cardId, s.sessionId, s.launch(), "go");
+  try {
+    await waitFor(
+      () => Promise.resolve(visible.length >= 3),
+      5000,
+      "remaining permission",
+    );
+    assert.deepEqual(visible, [["first"], ["first", "second"], ["second"]]);
+    assert.equal(
+      s.stdin().some((frame) => frame.type === "control_response"),
+      false,
+    );
+  } finally {
+    await stream.stopStream(s.sessionId);
+  }
+});
+
+void test("a fresh main message starts one turn before its own usage is counted", async (t) => {
+  const start = (id: string, parent: string | null = null) => ({
+    type: "raw",
+    frame: {
+      type: "stream_event",
+      parent_tool_use_id: parent,
+      event: {
+        type: "message_start",
+        message: { id, usage: { input_tokens: 7 } },
+      },
+    },
+  });
+  const end = { type: "raw", frame: { type: "result", subtype: "success" } };
+  const s = await streamCard("chat-usage", [
+    [
+      end,
+      start(""),
+      start("child", "task"),
+      start("first"),
+      start("second"),
+      end,
+      start("first"),
+      {
+        type: "raw",
+        frame: { type: "system", subtype: "init", model: "done" },
+      },
+      { type: "wait" },
+    ],
+  ]);
+  const key = "chat-usage:" + s.sessionId;
+  const seen: string[] = [];
+  stream.setStreamOwner("chat-usage", {
+    find: () => undefined,
+    isStarting: () => false,
+    launch: () => Promise.resolve(s.launch()),
+    setContextMax: () => Promise.resolve(),
+    setModelChoice: () => Promise.resolve(),
+    addCost: () => Promise.resolve(),
+    setState: (_owner, _session, state) => {
+      seen.push(state);
+      return Promise.resolve();
+    },
+    usage: (_owner, _session, frame) => {
+      seen.push(frame.from + " " + frame.messageId);
+    },
+  });
+  t.after(() => stream.stopStream(key));
+  await stream.startStream(s.cardId, key, s.launch(), "go");
+  await waitFor(
+    () => Promise.resolve(stream.streamModelState(key)?.model === "done"),
+    5000,
+    "all starts read",
+  );
+  assert.deepEqual(seen, [
+    "working",
+    "idle",
+    "working",
+    "start first",
+    "start second",
+    "idle",
+  ]);
+});
+
+void test("live tokens sum only running usage deltas and reset at the next turn", async (t) => {
+  const { subscribeActivity } =
+    await import("../../shared/session-activity.js");
+  const delta = (tokens: number) => ({
+    type: "raw",
+    frame: {
+      type: "stream_event",
+      event: { type: "message_delta", usage: { output_tokens: tokens } },
+    },
+  });
+  const s = await streamCard("token-sum", [
+    [
+      { type: "message", id: "one", usage: { output_tokens: 12 } },
+      delta(8),
+      { type: "raw", frame: { type: "result", subtype: "success" } },
+      delta(90),
+      { type: "message", id: "two", usage: { output_tokens: 5 } },
+      { type: "result" },
+    ],
+  ]);
+  const seen: string[] = [];
+  const off = subscribeActivity(s.cardId, ({ items }) => {
+    const detail = items[0]?.detail;
+    if (detail) seen.push(detail);
+  });
+  t.after(off);
+  t.after(() => stream.stopStream(s.sessionId));
+  await stream.startStream(s.cardId, s.sessionId, s.launch(), "go");
+  await waitFor(
+    () =>
+      Promise.resolve(seen.includes("5 tokens") && s.status().turn === "idle"),
+    5000,
+    "second turn ended",
+  );
+  assert.deepEqual(seen, ["12 tokens", "20 tokens", "5 tokens"]);
+});
