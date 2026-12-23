@@ -1001,3 +1001,80 @@ void test("reader warnings identify the event type without exposing payloads or 
     ],
   );
 });
+
+void test("request events precede raw delivery and a throwing reader sends no answer", async (t) => {
+  const warn = t.mock.method(console, "warn", () => {});
+  const events: TurnEvent[] = [];
+  const order: string[] = [];
+  const { session, writes, line } = await fixture(undefined, {
+    onEvent(event) {
+      events.push(event);
+      order.push(event.type);
+      if (!isTurnEvent(event)) throw new Error("private input");
+    },
+    onLine: (_, frame) => order.push(frame!.kind),
+  });
+  const { turnId } = await session.send("go", turn);
+  const input = { command: "pwd" };
+  const suggestions = [{ type: "setMode", mode: "acceptEdits" }];
+  const opened = JSON.stringify({
+    type: "control_request",
+    request_id: "r",
+    request: {
+      subtype: "can_use_tool",
+      tool_name: "Bash",
+      input,
+      permission_suggestions: suggestions,
+      description: "working directory",
+      tool_use_id: "toolu_1",
+    },
+  });
+  const cancelled = '{"type":"control_cancel_request","request_id":"r"}';
+  const reader = session.events[Symbol.asyncIterator]();
+  const raw = reader.next();
+  line(opened);
+  line(cancelled);
+  assert.deepEqual((await raw).value, adapter.events(opened));
+  assert.deepEqual((await reader.next()).value, adapter.events(cancelled));
+  line(success);
+  await session.close();
+  assertTurnRules(events, [turnId]);
+  assert.deepEqual(order, [
+    "turn.started",
+    "request.opened",
+    "request",
+    "request.resolved",
+    "cancel",
+    "turn.ended",
+    "result",
+  ]);
+  assert.deepEqual(events.slice(1, 3), [
+    {
+      seq: 1,
+      at: events[1].at,
+      sessionId: "dispatch",
+      type: "request.opened",
+      requestId: "r",
+      toolName: "Bash",
+      input,
+      suggestions,
+      description: "working directory",
+      toolUseId: "toolu_1",
+    },
+    {
+      seq: 2,
+      at: events[2].at,
+      sessionId: "dispatch",
+      type: "request.resolved",
+      requestId: "r",
+    },
+  ]);
+  assert.deepEqual(writes.slice(1), [adapter.send("go")]);
+  assert.deepEqual(
+    warn.mock.calls.map((call) => call.arguments),
+    [
+      ["Provider event reader failed: request.opened"],
+      ["Provider event reader failed: request.resolved"],
+    ],
+  );
+});

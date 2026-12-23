@@ -526,6 +526,25 @@ function endTurn(
 
 function onEvent(entry: LiveStream, event: TurnEvent): void {
   if (entry.stopping || streams.get(entry.sessionId) !== entry) return;
+  if (event.type === "request.opened") {
+    if (event.requestId === "") {
+      notices.set(
+        entry.sessionId,
+        "Claude sent an approval request without an id. Dispatch could not show it.",
+      );
+      return;
+    }
+    const pending = toPendingRequest({ kind: "request", ...event }, event.at);
+    entry.requests.set(pending.view.id, pending);
+    setState(entry, requestState(pending.view.kind));
+    if (pending.view.kind === "permission")
+      permissionWait(entry, pending.view.toolName);
+    return;
+  }
+  if (event.type === "request.resolved") {
+    if (entry.requests.delete(event.requestId)) syncRequestState(entry);
+    return;
+  }
   if (event.type !== "session") return;
   if (event.model != null) entry.model = event.model;
   if (event.nativeId && entry.port.setClaudeSessionId) {
@@ -579,24 +598,6 @@ function onLine(
     }
   }
   switch (frame.kind) {
-    case "request": {
-      if (frame.requestId === "") {
-        notices.set(
-          entry.sessionId,
-          "Claude sent an approval request without an id. Dispatch could not show it.",
-        );
-        break;
-      }
-      const pending = toPendingRequest(frame, new Date().toISOString());
-      entry.requests.set(pending.view.id, pending);
-      setState(entry, requestState(pending.view.kind));
-      if (pending.view.kind === "permission")
-        permissionWait(entry, pending.view.toolName);
-      break;
-    }
-    case "cancel":
-      if (entry.requests.delete(frame.requestId)) syncRequestState(entry);
-      break;
     case "rate_limit":
       if (frame.status === "rejected") {
         entry.limited = true;

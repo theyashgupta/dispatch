@@ -185,6 +185,8 @@ export interface ProviderFailure {
   raw?: unknown;
 }
 
+type Json = Record<string, unknown>;
+
 type TurnLifecycle =
   | { type: "turn.started"; source: "chat" | "terminal" | "call" | "auto" }
   | { type: "turn.ended"; status: "completed" | "cancelled"; failure?: never }
@@ -199,7 +201,18 @@ export type TurnDetails =
       model?: string | null;
       models?: SessionModelOption[];
       refusedRequest?: string;
-    };
+    }
+  | {
+      type: "request.opened";
+      turnId?: string;
+      requestId: string;
+      toolName: string;
+      input: Json;
+      suggestions: unknown[];
+      description: string;
+      toolUseId: string;
+    }
+  | { type: "request.resolved"; turnId?: string; requestId: string };
 
 export type TurnEvent = TurnDetails & {
   seq: number;

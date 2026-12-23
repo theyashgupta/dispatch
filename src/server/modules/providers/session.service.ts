@@ -144,6 +144,18 @@ function openSession(
       emit({ type: "session", nativeId: frame.sessionId, model: frame.model });
     } else if (frame?.kind === "models") {
       emit({ type: "session", models: frame.models });
+    } else if (frame?.kind === "request") {
+      emit({
+        type: "request.opened",
+        requestId: frame.requestId,
+        toolName: frame.toolName,
+        input: frame.input,
+        suggestions: frame.suggestions,
+        description: frame.description,
+        toolUseId: frame.toolUseId,
+      });
+    } else if (frame?.kind === "cancel") {
+      emit({ type: "request.resolved", requestId: frame.requestId });
     } else if (frame?.kind === "control_result") {
       const finish = changes.get(frame.requestId);
       changes.delete(frame.requestId);
