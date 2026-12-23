@@ -1,7 +1,6 @@
 import { mergeRestore } from "./composer-stop";
 
-type Result = { ok: boolean; text: string | null };
-type Flight = { done: Promise<Result>; changed: boolean };
+type Flight = { done: Promise<string | null>; changed: boolean };
 const tabs = new WeakMap<Window, Map<string, Flight>>();
 
 function read(key: string): string {
@@ -33,9 +32,9 @@ export function openDraft(id?: string) {
   let edited = false;
   return {
     initial: stored,
-    inherited: inherited?.done.then(({ ok, text }) => {
+    inherited: inherited?.done.then((text) => {
       if (!edited && text !== null) stored = text;
-      return { ok, after: edited ? null : text };
+      return edited ? null : text;
     }),
     edit(text: string) {
       if (inherited) inherited.changed = true;
@@ -48,8 +47,8 @@ export function openDraft(id?: string) {
       const sent = stored;
       prefix = parked || recall ? "" : sent;
       edited = false;
-      let release!: (result: Result) => void;
-      const done = new Promise<Result>((resolve) => {
+      let release!: (text: string | null) => void;
+      const done = new Promise<string | null>((resolve) => {
         release = resolve;
       });
       const flight = { done, changed: false };
@@ -65,7 +64,7 @@ export function openDraft(id?: string) {
           stored = remaining;
           write(key, remaining);
         }
-        release({ ok, text: remaining });
+        release(remaining);
         return untouched;
       };
     },

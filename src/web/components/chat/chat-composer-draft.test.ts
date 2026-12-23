@@ -274,12 +274,11 @@ rows.forEach(([name, start, type, accepted, refused, preset, stop], index) => {
     if (row === 19) {
       const c = composer(t);
       await prepare(c, row);
-      c.remount({ text: "V", serverUnsent: true });
+      c.remount();
+      c.render({ preset: { text: "W", serverUnsent: true } });
       check(c, "D/D", "before settlement");
       await c.finish(true);
-      check(c, "D/D", "unsent at remount");
-      c.render({ preset: { text: "V", serverUnsent: true } });
-      check(c, "VD/D", "new object after acceptance");
+      check(c, "WD/D", "new unsent during inherited send");
       const refusedSend = composer(t);
       await prepare(refusedSend, row);
       refusedSend.remount({ text: "V", serverUnsent: true });
@@ -294,12 +293,22 @@ rows.forEach(([name, start, type, accepted, refused, preset, stop], index) => {
       c.type("T");
       c.remount(preset);
       await c.finish(true);
-      check(c, "T/T", "accepted server preset");
+      check(c, "VT/T", "returned server preset");
       c.render({ preset });
-      check(c, "T/T", "cached status");
+      check(c, "VT/T", "stable status");
       c.render({ preset: null });
       c.render({ preset });
-      check(c, "T/T", "same cached object");
+      check(c, "VT/T", "same object shown once");
+
+      const later = composer(t);
+      later.render({ preset });
+      await later.key("Enter");
+      later.type("T");
+      later.remount();
+      await later.finish(true);
+      check(later, "T/T", "before return");
+      later.render({ preset });
+      check(later, "VT/T", "sent preset returned later");
     }
     if (row === 16) {
       const c = composer(t);

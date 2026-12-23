@@ -1,7 +1,6 @@
 import {
   useCallback,
   useEffect,
-  useEffectEvent,
   useId,
   useRef,
   useState,
@@ -136,12 +135,10 @@ export function ChatComposer({
     setPreview(null);
     setDraft(next);
   }, []);
-  const [ignoredPreset, setIgnoredPreset] = useState<typeof preset>(null);
-  const ignoreCurrentPreset = useEffectEvent(() => setIgnoredPreset(preset));
   const [shownPreset, setShownPreset] = useState(preset);
   const box = useRef<HTMLTextAreaElement>(null);
   const canRestore = restored && draft !== "" && !submitting;
-  if (canRestore && preset?.serverUnsent && preset !== ignoredPreset) {
+  if (canRestore && preset?.serverUnsent) {
     const alreadyPresent = `\n${draft}\n`.includes(`\n${preset.text}\n`);
     if (preset.text && !alreadyPresent)
       writeDraft(mergeRestore(preset.text, draft));
@@ -180,8 +177,7 @@ export function ChatComposer({
   const [reads, setReads] = useState(0);
   const pending = sendPending || submitting;
   useEffect(() => {
-    void saved.inherited?.then(({ ok, after }) => {
-      if (ok) ignoreCurrentPreset();
+    void saved.inherited?.then((after) => {
       if (after !== null)
         setDraft((current) => (current === saved.initial ? after : current));
       setPreview(null);
