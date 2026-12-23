@@ -90,3 +90,18 @@ test("runningLoopKey counts a parked ticket only with another live session", () 
   ticket.sessionSummaries = [active, { ...other, state: "released" }];
   assert.equal(runningLoopKey([ticket]), "");
 });
+
+test("runningLoopKey counts a ticket with a dead active session and a live sibling", () => {
+  const summary = { createdAt: "", updatedAt: "" };
+  const ticket = card({
+    id: "ticket",
+    source: "linear",
+    sessionSummaries: [
+      { ...summary, id: "a", ordinal: 1, active: true, lost: true },
+      { ...summary, id: "b", ordinal: 2, active: false, lost: false },
+    ],
+  });
+  assert.notEqual(runningLoopKey([ticket]), "");
+  const lost = { ...ticket, tmuxSession: "dsp-a", sessionLost: true };
+  assert.notEqual(runningLoopKey([lost]), "");
+});

@@ -13,12 +13,12 @@ export function hasRunningSession(card: Card): boolean {
 /**
  * Count a card once when it has a live session for the board sidebar.
  *
- * @remarks A parked terminal keeps its tmux name, so another session must be live for the card to count.
+ * @remarks A live, unparked sibling can keep the card live even when the active session is parked or dead.
  */
 export function hasBoardLiveSession(card: Card): boolean {
   if (card.provisioningStep != null) return false;
   const parked = card.sessions ? activeSessionParked(card) : isParked(card);
-  if (!parked) return hasRunningSession(card);
+  if (!parked && hasRunningSession(card)) return true;
   if (card.sessions) {
     return card.sessions.some(
       (session) =>
