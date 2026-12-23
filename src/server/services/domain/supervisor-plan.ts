@@ -46,6 +46,15 @@ export function initialPlanMemory(): PlanMemory {
   return { prompts: {} };
 }
 
+export function holdsIdle(
+  stored: SupervisorState | null,
+  detected: Pick<Detection, "state" | "busy">,
+): boolean {
+  return (
+    stored === "idle" && detected.state === "working" && detected.busy !== true
+  );
+}
+
 /** Keep a stored `needs_input` until the session shows life. See docs/adr/supervisor-evidence.md. */
 export function holdsNeedsInput(
   stored: SupervisorState | null,

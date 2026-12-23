@@ -1,6 +1,7 @@
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import {
+  appendFileSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -1718,6 +1719,45 @@ void test("a refusal shown on a wait survives a second dialog that opens before 
     store.getCard(card.cardId)?.statusReason ?? "",
     /^Supervisor answered No/,
   );
+});
+
+void test("rewrapping a quiet pane keeps an idle session idle without a stop mark", async () => {
+  const ids = await startedCard(SBX, "idle-resize");
+  await store.setSessionStateIfSession(ids.cardId, ids.sessionId, "idle");
+  const wide =
+    "⏺ All checks passed and the report is ready to read.\n✻ Worked for 6s · done 4:01 AM\n❯ \n";
+  const narrow = wide.replace("the report", "the\nreport");
+  await supervisePane({ ...ids, pane: wide });
+  assert.equal(sessionOf(ids.cardId)?.state, "idle");
+  await supervisePane({ ...ids, pane: narrow });
+  assert.equal(sessionOf(ids.cardId)?.state, "idle");
+});
+
+void test("a busy pane moves an idle session to working", async () => {
+  const ids = await startedCard(SBX, "idle-busy");
+  await store.setSessionStateIfSession(ids.cardId, ids.sessionId, "idle");
+  await supervisePane({ ...ids, pane: pane("working.txt") });
+  assert.equal(sessionOf(ids.cardId)?.state, "working");
+});
+
+void test("transcript growth moves an idle session to working on a quiet pane", async () => {
+  const ids = await startedCard(SBX, "idle-growth");
+  const file = path.join(
+    env.root,
+    "projects",
+    "idle-growth",
+    "transcript.jsonl",
+  );
+  mkdirSync(path.dirname(file), { recursive: true });
+  writeFileSync(file, '{"type":"summary"}\n');
+  await store.setTranscriptPath(ids.cardId, ids.sessionId, file);
+  await store.setSessionStateIfSession(ids.cardId, ids.sessionId, "idle");
+  const quiet = { ...ids, pane: pane("idle.txt") };
+  await supervisePane(quiet);
+  assert.equal(sessionOf(ids.cardId)?.state, "idle");
+  appendFileSync(file, '{"type":"summary"}\n');
+  await supervisePane(quiet);
+  assert.equal(sessionOf(ids.cardId)?.state, "working");
 });
 
 void test("a recorded stop keeps the card idle on a pane with no busy sign, until a busy pane clears the mark", async () => {
