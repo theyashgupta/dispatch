@@ -2105,7 +2105,7 @@ test("a permission answer leaves the next request without a focused option", asy
   ]);
 });
 
-test("sending a returned chat message reveals the stored draft", async ({
+test("sending a returned chat message keeps the draft hidden until reload", async ({
   page,
 }) => {
   let unsent: string | null = null;
@@ -2142,7 +2142,8 @@ test("sending a returned chat message reveals the stored draft", async ({
     return route.fulfill({ json: { result: "confirmed" } });
   });
   await box.press("Enter");
-  await expect(box).toHaveValue("mine");
+  await expect(box).not.toHaveAttribute("data-send-pending", "true");
+  await expect(box).toHaveValue("");
   await page.reload();
   await expect(box).toHaveValue("mine");
 });

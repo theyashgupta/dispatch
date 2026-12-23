@@ -206,7 +206,7 @@ test("an open question leaves with its session without duplicate keys", async ({
 });
 
 for (const late of [false, true]) {
-  test(`returned text ${late ? "after" : "at"} mount leaves the stored draft for after send`, async ({
+  test(`returned text ${late ? "after" : "at"} mount keeps the stored draft hidden until reload`, async ({
     page,
   }) => {
     const box = page.locator("[data-composer]");
@@ -232,7 +232,13 @@ for (const late of [false, true]) {
     await showReturn();
     await box.fill("send this");
     await box.press("Enter");
-    await expect(box).toHaveValue("mine");
+    await expect(box).not.toHaveAttribute("data-send-pending", "true");
+    await expect(box).toHaveValue("");
+    await page.getByText("Session B").click();
+    await page.getByText("Session A").click();
+    await expect(box).toHaveValue("");
+    await box.press("ArrowUp");
+    await expect(box).toHaveValue("");
     await page.goto(gallery + screen);
     await expect(box).toHaveValue("mine");
   });
@@ -304,9 +310,10 @@ for (const action of ["Accept", "Refuse", "Stop"]) {
     );
     await box.press("Enter");
     await accept.click();
-    await expect(box).toHaveValue("mine");
+    await expect(box).not.toHaveAttribute("data-send-pending", "true");
+    await expect(box).toHaveValue("");
     await box.press("ArrowUp");
-    await expect(box).toHaveValue("Summarize the changes.");
+    await expect(box).toHaveValue("");
     await page.goto(gallery + screen);
     await expect(box).toHaveValue("mine");
   });
@@ -327,15 +334,50 @@ test("a return arriving while sending follows the sent text on failure", async (
   await expect(box).toHaveValue("");
 });
 
-test("a finding suggestion becomes a draft and never replaces one", async ({
-  page,
-}) => {
+test("a finding suggestion is saved only after editing", async ({ page }) => {
   const box = page.locator("[data-composer]");
-  await page.goto(gallery + "?preset=question" + screen);
-  await expect(box).toHaveValue("question");
+  await page.goto(gallery + "?preset=first" + screen);
+  await expect(box).toHaveValue("first");
+  await page.goto(gallery + "?preset=second" + screen);
+  await expect(box).toHaveValue("second");
   await page.goto(gallery + screen);
-  await expect(box).toHaveValue("question");
+  await expect(box).toHaveValue("");
+  await page.goto(gallery + "?preset=third" + screen);
+  await expect(box).toHaveValue("third");
   await box.fill("mine");
   await page.goto(gallery + "?preset=another" + screen);
   await expect(box).toHaveValue("mine");
+});
+
+test("sending B after a return removes B across switches and reloads", async ({
+  page,
+}) => {
+  await page.clock.install({ time: 1000 });
+  await page.goto(gallery + "?mode=return" + screen);
+  await page.clock.pauseAt(60000);
+  const box = page.locator("[data-composer]");
+  await box.fill("B");
+  await page.clock.runFor(250);
+  const stored = () =>
+    page.evaluate(() => localStorage.getItem("dsp.composer-drafts"));
+  expect(await stored()).toContain('"text":"B"');
+  await page.getByRole("button", { name: "Return message" }).click();
+  await expect(box).toHaveValue("B");
+  await box.press("Enter");
+  await expect(box).not.toHaveAttribute("data-send-pending", "true");
+  await expect(box).toHaveValue("");
+  expect(await stored()).toBeNull();
+  await page.clock.resume();
+  await page.getByText("Session B").click();
+  await box.fill("other");
+  await page.getByText("Session A").click();
+  await expect(box).toHaveValue("");
+  await box.press("ArrowUp");
+  await expect(box).toHaveValue("");
+  await page.reload();
+  await expect(box).toHaveValue("");
+  await box.press("ArrowUp");
+  await expect(box).toHaveValue("Summarize the changes.");
+  await page.getByText("Session B").click();
+  await expect(box).toHaveValue("other");
 });

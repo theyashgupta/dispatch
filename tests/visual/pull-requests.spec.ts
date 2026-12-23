@@ -1306,7 +1306,7 @@ test.describe("review reruns", () => {
   });
 });
 
-test("sending a returned review message reveals the stored draft", async ({
+test("sending a returned review message keeps the draft hidden until reload", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -1346,7 +1346,8 @@ test("sending a returned review message reveals the stored draft", async ({
     return route.fulfill({ json: { result: "confirmed" } });
   });
   await box.press("Enter");
-  await expect(box).toHaveValue("mine");
+  await expect(box).not.toHaveAttribute("data-send-pending", "true");
+  await expect(box).toHaveValue("");
   await page.reload();
   await openChat();
   await expect(box).toHaveValue("mine");

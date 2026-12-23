@@ -122,11 +122,11 @@ export function ChatComposer({
     text: saved,
     edit,
     beginSend,
-    inPlay,
+    draftsOff,
     suggestion,
   } = useComposerDraft(draftKey, preset, unsent);
   const [preview, setPreview] = useState<Prompt | null>(null);
-  if (inPlay && preview) setPreview(null);
+  if (draftsOff && preview) setPreview(null);
   const draft = preview?.text ?? saved;
   const box = useRef<HTMLTextAreaElement>(null);
   const setDraft = (value: string) => {
@@ -181,7 +181,10 @@ export function ChatComposer({
     appliedRestore.current = restore.id;
     setPreview(null);
     edit(
-      mergeRestore(restore.text, inPlay ? (box.current?.value ?? "") : saved),
+      mergeRestore(
+        restore.text,
+        draftsOff ? (box.current?.value ?? "") : saved,
+      ),
     );
     const back = attachmentsToRestore(restore.text, lastSent.current).filter(
       (a) => !held.current.some((h) => h.id === a.id),
@@ -200,7 +203,7 @@ export function ChatComposer({
       ]);
     }
     setFocusTick((n) => n + 1);
-  }, [restore, edit, saved, inPlay]);
+  }, [restore, edit, saved, draftsOff]);
 
   const drop = (ids: readonly string[]) => {
     const gone = held.current.filter((a) => ids.includes(a.id));
@@ -301,13 +304,13 @@ export function ChatComposer({
     const sentIds = sent.map((a) => a.id);
     lastSent.current = { text, items: sent };
     const keepDraft = parkedNotice !== undefined;
-    const finish = preview === null ? beginSend(typed, keepDraft) : null;
+    const finish = beginSend(typed, keepDraft, preview !== null);
     setPreview(null);
     commit(held.current.filter((a) => !sentIds.includes(a.id)));
     void onSend(text, uploads)
       .catch(() => false)
       .then((ok) => {
-        finish?.(ok);
+        finish(ok);
         if (ok) {
           for (const a of sent) {
             if (a.url === null) continue;
@@ -442,7 +445,7 @@ export function ChatComposer({
                 return;
               }
             }
-            if (!inPlay && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
+            if (!draftsOff && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
               const next = stepHistory(
                 prompts,
                 preview,

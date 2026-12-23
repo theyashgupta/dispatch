@@ -72,6 +72,9 @@ function persist(drafts: Drafts) {
   } catch {}
 }
 
-export function removeDraft(id: string): void {
-  writeDraft(id, "");
+/** An accepted send may settle after the user has saved a different draft. */
+export function removeDraft(id: string, expected?: string): void {
+  const drafts = load();
+  if (expected !== undefined && drafts.get(id)?.text !== expected) return;
+  if (drafts.delete(id)) persist(drafts);
 }

@@ -2,6 +2,7 @@ import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { readDraft, writeDraft, removeDraft } from "./composer-drafts";
 
 type Update = (current: Box) => Box;
+const sessionsWithReturns = new Set<string>();
 const editors = new Map<string, (update: Update) => void>();
 
 /** A send can settle after its session has been closed or reopened. */
@@ -12,24 +13,15 @@ export function clearComposerDraft(id: string) {
 
 type Box = {
   text: string;
-  inPlay: boolean;
-  source: "stored" | "preset" | "typing" | "send" | "restore";
+  draftsOff: boolean;
+  source: "stored" | "preset" | "typing" | "send";
 };
 
 function clear(box: Box): Box {
   return { ...box, text: "", source: "send" };
 }
 
-function settle(box: Box, typed: string, keep: boolean, ok: boolean): Box {
-  let text = box.text;
-  if (ok && keep && text === typed) text = "";
-  if (!ok && !keep) text = text === "" ? typed : typed + "\n" + text;
-  if (ok && !text && box.inPlay)
-    return { text, inPlay: false, source: "restore" };
-  return text === box.text ? box : { ...box, text, source: "send" };
-}
-
-/** While returned text is in play even an empty box belongs to the ongoing conversation. */
+/** A session that received returned text leaves drafts and recall off until the page reloads. */
 export function useComposerDraft(
   id: string | undefined,
   preset: { text: string } | null,
@@ -41,10 +33,11 @@ export function useComposerDraft(
   );
   const [shown, setShown] = useState({ suggestion, unsent });
   const [box, setBox] = useState<Box>(() => {
-    const stored = !unsent && id ? readDraft(id) : "";
+    const draftsOff = !!unsent || (!!id && sessionsWithReturns.has(id));
+    const stored = !draftsOff && id ? readDraft(id) : "";
     return {
       text: stored || suggestion?.text || "",
-      inPlay: !!unsent,
+      draftsOff,
       source: stored ? "stored" : "preset",
     };
   });
@@ -59,14 +52,14 @@ export function useComposerDraft(
     ) {
       setBox({
         text: suggestion.text,
-        inPlay: entering || box.inPlay,
+        draftsOff: entering || box.draftsOff,
         source: "preset",
       });
     } else if (entering) {
-      setBox({ ...box, inPlay: true });
+      setBox({ ...box, draftsOff: true });
+    } else if (!suggestion && !box.draftsOff && box.source === "preset") {
+      setBox(clear);
     }
-  } else if (box.source === "restore") {
-    setBox({ text: id ? readDraft(id) : "", source: "stored", inPlay: false });
   }
 
   const latest = useRef(box);
@@ -83,9 +76,9 @@ export function useComposerDraft(
   useLayoutEffect(() => {
     latest.current = box;
     cancel();
-    if (!id || box.inPlay) return;
-    if (box.source === "typing") timer.current = setTimeout(flush, 250);
-    else if (box.source === "preset" && box.text) writeDraft(id, box.text);
+    if (!id) return;
+    if (box.draftsOff) sessionsWithReturns.add(id);
+    else if (box.source === "typing") timer.current = setTimeout(flush, 250);
   }, [box, id, cancel, flush]);
 
   const edit = useCallback((text: string) => {
@@ -95,7 +88,7 @@ export function useComposerDraft(
   const apply = useCallback(
     (update: Update) => {
       const current = latest.current;
-      if (current.inPlay) {
+      if (current.draftsOff) {
         setBox(update);
         return;
       }
@@ -104,7 +97,7 @@ export function useComposerDraft(
       latest.current = next;
       setBox(next);
       cancel();
-      if (id) writeDraft(id, next.text);
+      if (id && next.text) writeDraft(id, next.text);
     },
     [id, cancel],
   );
@@ -119,25 +112,41 @@ export function useComposerDraft(
     };
   }, [id, apply, flush]);
 
-  function beginSend(typed: string, keep: boolean) {
-    if (!keep) {
-      if (box.inPlay) setBox(clear);
-      else apply(clear);
+  function beginSend(typed: string, keep: boolean, preview = false) {
+    if (!keep && !preview) {
+      apply(clear);
+      if (id && !box.draftsOff && box.source !== "preset") removeDraft(id);
     }
     return (ok: boolean) => {
-      const update: Update = (current) => settle(current, typed, keep, ok);
-      if (box.inPlay) {
+      if (ok && id) removeDraft(id, typed);
+      if (preview || (ok && !keep) || (!ok && keep)) return;
+      const update: Update = (current) => {
+        if (ok) return current.text === typed ? clear(current) : current;
+        const text = current.text ? typed + "\n" + current.text : typed;
+        return { ...current, text, source: "send" };
+      };
+      if (box.draftsOff || (id && sessionsWithReturns.has(id))) {
         setBox(update);
+        return;
+      }
+      if (!ok && box.source === "preset") {
+        setBox((current) => (current.text ? update(current) : box));
         return;
       }
       const active = id ? editors.get(id) : apply;
       if (active) active(update);
-      else if (id && ((keep && ok) || (!keep && !ok))) {
+      else if (id && !ok) {
         const text = readDraft(id);
-        const next = update({ text, inPlay: false, source: "stored" });
+        const next = update({ text, draftsOff: false, source: "stored" });
         if (next.text !== text) writeDraft(id, next.text);
       }
     };
   }
-  return { text: box.text, edit, beginSend, inPlay: box.inPlay, suggestion };
+  return {
+    text: box.text,
+    edit,
+    beginSend,
+    draftsOff: box.draftsOff,
+    suggestion,
+  };
 }
