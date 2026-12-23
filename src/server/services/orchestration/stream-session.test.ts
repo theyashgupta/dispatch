@@ -2382,3 +2382,34 @@ void test("an unmatched result writes cost once with the saved window and leaves
   assert.match(s.status().notice ?? "", /code 3/);
   assert.doesNotMatch(s.status().notice ?? "", /got no answer/);
 });
+
+for (const when of ["before", "after"]) {
+  void test(`late usage for the same message ${when} /effort leaves the next turn usable`, async (t) => {
+    const s = await resultStream(t);
+    const start = (id: string) =>
+      s.line({
+        type: "stream_event",
+        parent_tool_use_id: null,
+        event: {
+          type: "message_start",
+          message: { id, usage: { input_tokens: 1 } },
+        },
+      });
+    start("original");
+    s.result();
+    assert.equal(s.status().turn, "idle");
+    if (when === "before") start("original");
+    await s.choose({ effort: "high" });
+    assert.deepEqual(s.calls.at(-1), ["send", "/effort high", null]);
+    if (when === "after") start("original");
+    s.result();
+    assert.equal(s.status().turn, "idle", "effort result");
+    assert.equal(stream.streamModelState(s.key)?.effort, "high");
+    assert.equal(await s.send("next"), "sent");
+    assert.deepEqual(s.calls.at(-1), ["send", "next", "high"]);
+    start("next");
+    assert.equal(s.status().turn, "running");
+    s.result();
+    assert.equal(s.status().turn, "idle", "next result");
+  });
+}

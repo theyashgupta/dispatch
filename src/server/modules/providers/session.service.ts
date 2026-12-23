@@ -124,6 +124,7 @@ function openSession(
     return turnId;
   }
 
+  const messageIds = new Set<string>();
   let sawModelStart = false;
   type PendingSend = { reject?: (error: ConfigureError) => void };
   let waiting: PendingSend | undefined;
@@ -164,8 +165,11 @@ function openSession(
       frame?.kind === "message_start" ||
       (frame?.kind === "usage" && frame.from === "start" && !frame.child)
     ) {
-      sawModelStart = true;
-      if (!counted.length) enqueue("auto");
+      if (frame.messageId !== "" && !messageIds.has(frame.messageId)) {
+        messageIds.add(frame.messageId);
+        sawModelStart = true;
+        if (!counted.length) enqueue("auto");
+      }
       emit({ type: "chat", id: frame.messageId });
     } else if (frame?.kind === "answer") {
       emit({ type: "chat", text: frame.text, index: frame.index });

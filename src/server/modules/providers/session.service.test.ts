@@ -437,13 +437,13 @@ void test("cancel after a model reply prevents the effort and message writes", a
   await session.close();
 });
 
-function messageStart(usage: boolean, child = false) {
+function messageStart(usage: boolean, child = false, id = "auto") {
   return JSON.stringify({
     type: "stream_event",
     parent_tool_use_id: child ? "tool" : null,
     event: {
       type: "message_start",
-      message: { id: "auto", usage: usage ? { input_tokens: 1 } : undefined },
+      message: { id, usage: usage ? { input_tokens: 1 } : undefined },
     },
   });
 }
@@ -1210,3 +1210,28 @@ void test("usage follows chat and precedes raw delivery even when either reader 
     "Provider event reader failed: usage",
   ]);
 });
+
+for (const when of ["before", "after"]) {
+  void test(`a repeated usage start ${when} /effort cannot steal its result`, async () => {
+    const { session, line, events, current } = await observed();
+    const first = await session.send("first", turn);
+    line(messageStart(false));
+    line(success);
+    if (when === "before") line(messageStart(true));
+    const configured = session.configure({ ...turn, effort: "high" });
+    if (when === "after") line(messageStart(true));
+    line(success);
+    assert.equal(current.effort, "high");
+    await configured;
+    assert.deepEqual(
+      events
+        .filter(isTurnEvent)
+        .map((event) =>
+          event.type === "turn.started" ? event.source : event.status,
+        ),
+      ["chat", "completed", "auto", "completed"],
+    );
+    await session.close();
+    assertTurnRules(events, [first.turnId]);
+  });
+}
