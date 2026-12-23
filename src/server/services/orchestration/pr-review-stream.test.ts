@@ -2555,3 +2555,76 @@ test("a clear while a question or a permission request is open is refused and ne
     await stopCheckedReview(idOf(number));
   }
 });
+
+for (const [number, write] of [
+  [107, "run"],
+  [108, "session"],
+] as const) {
+  test(`order 1: a failed ${write} write on restart cannot revive the stopped launch`, async (t) => {
+    const id = idOf(number);
+    MOVE_SCENARIOS[number] = [{}];
+    const captured = signal();
+    const release = signal();
+    let finished: Promise<void> | undefined;
+    const { launch, launchReview } = svc.prReviewTools;
+    svc.prReviewTools.launchReview = (...args) => {
+      finished = launchReview(...args);
+      return finished;
+    };
+    svc.prReviewTools.launch = async (input) => {
+      const prepared = await launch(input);
+      captured.release();
+      await release.promise;
+      return prepared;
+    };
+    try {
+      await startPr(number, ACCOUNT_A);
+      await captured.promise;
+      const stopped = await svc.stopReview(id, "user");
+      const failure = new Error(`Cannot save ${write}`);
+      const { mkdir } = fs.promises;
+      const dirs = t.mock.method(
+        fs.promises,
+        "mkdir",
+        (...args: Parameters<typeof mkdir>) => {
+          if (
+            args[0] ===
+            (write === "run" ? insideReviews(id, "runs") : insideReviews(id))
+          )
+            return Promise.reject(failure);
+          return mkdir(...args);
+        },
+      );
+      try {
+        await assert.rejects(startPr(number, ACCOUNT_B), failure);
+      } finally {
+        dirs.mock.restore();
+      }
+      release.release();
+      await finished;
+      if (write === "session") {
+        const stored = await readReviewSession(id);
+        assert.deepEqual(
+          stored?.runs.map((run) => run.id),
+          stopped.runs.map((run) => run.id),
+        );
+      }
+      await assertReviewAccounts();
+      assert.equal(alive(number), false);
+      if (write === "run") {
+        assert.equal((await svc.getReview(id)).state, "stopped");
+        await assert.rejects(svc.runAgain(id), { code: "session-not-live" });
+        await startPr(number, ACCOUNT_B);
+        await finished;
+        assert.equal(stream.streamAccountId(keyOf(number)), ACCOUNT_B);
+        await assertReviewAccounts();
+      }
+    } finally {
+      release.release();
+      await finished;
+      svc.prReviewTools.launch = launch;
+      svc.prReviewTools.launchReview = launchReview;
+      await svc.stopReview(id, "user");
+    }
+  });
+}

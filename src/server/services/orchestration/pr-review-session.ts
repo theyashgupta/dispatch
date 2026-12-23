@@ -2200,6 +2200,8 @@ function extrasOf(session: PrReviewSession): ReviewExtraRepo[] {
   }));
 }
 
+const launching = new Map<string, ReviewRun>();
+
 async function launch(
   session: PrReviewSession,
   run: ReviewRun,
@@ -2213,13 +2215,14 @@ async function launch(
 ): Promise<void> {
   const { boardKey, playbookBody, prBase } = input;
   const key = reviewKey(session.id);
+  launching.set(session.id, run);
   const ended = async () => {
     do {
       await waitForReviewStop(session.id);
       if (await isStopped(session.id)) return true;
       if (await replaced(session.id, run.id)) return true;
     } while (stopping.has(session.id));
-    return false;
+    return launching.get(session.id) !== run;
   };
   try {
     const memory = await prReviewTools.waitForMemory(boardKey);
@@ -2261,6 +2264,7 @@ async function launch(
     if (await ended()) await prReviewTools.stopStream(key);
     else await tryApplyQueuedAccount(session.id);
   } catch (err) {
+    if (launching.get(session.id) !== run) return;
     if (await replaced(session.id, run.id).catch(() => false)) return;
     stopRunWatch(session.id);
     await prReviewTools.stopStream(key).catch(() => {});
@@ -2278,6 +2282,8 @@ async function launch(
     await updateSession(session.id, (s) => {
       s.state = "stopped";
     }).catch(() => {});
+  } finally {
+    if (launching.get(session.id) === run) launching.delete(session.id);
   }
 }
 
@@ -2474,7 +2480,14 @@ async function start(
   await serial(id, async () => {
     session.claudeAccountId = await startAccount(id, req);
     await writeReviewSession(session);
-    await createReviewRun(id, run);
+    try {
+      await createReviewRun(id, run);
+    } catch (err) {
+      session.state = "stopped";
+      await writeReviewSession(session);
+      remember(session);
+      throw err;
+    }
   });
   session.runs = [...session.runs, run];
   remember(session);
@@ -3527,10 +3540,12 @@ async function stopHeld(
       r.finishedAt = new Date().toISOString();
     });
   }
-  return updateSession(id, (s) => {
+  const stopped = await updateSession(id, (s) => {
     s.state = "stopped";
     s.stoppedReason = reason;
   });
+  launching.delete(id);
+  return stopped;
 }
 
 async function markLost(session: PrReviewSession): Promise<void> {
