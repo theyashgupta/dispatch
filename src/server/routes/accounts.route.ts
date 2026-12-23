@@ -10,6 +10,7 @@ import {
   listAccountIdentityRows,
   manualSwitchRefusal,
   listAccountSummaries,
+  refreshAccountUsage,
   setAccountLabel,
   setActiveAccount,
   setChainOrder,
@@ -37,7 +38,6 @@ import {
   startLogin,
   submitLoginCode,
 } from "../services/orchestration/claude-login.js";
-import { refreshUsageManually } from "../services/orchestration/claude-usage.js";
 import {
   ConflictError,
   HttpError,
@@ -114,7 +114,7 @@ accountsRouter.put("/accounts/active", async (req, res) => {
     );
     if (!result.ok) return result;
     await noteManualSwitch();
-    void refreshUsageManually(getActiveAccountId()).catch(() => undefined);
+    void refreshAccountUsage(getActiveAccountId()).catch(() => undefined);
     const cards = await orFail("accounts-apply-failed", () =>
       applyAccountChoice(applyToRunning, id),
     );
@@ -207,7 +207,7 @@ accountsRouter.post("/accounts/:id/usage/refresh", async (req, res) => {
   );
   if (!known) throw new NotFoundError("not-found");
   const result = await orFail("usage-refresh-failed", () =>
-    refreshUsageManually(id),
+    refreshAccountUsage(id),
   );
   if (!result.ok) throw new HttpError(429, result.error);
   res.status(200).json({ usage: result.usage });

@@ -13,6 +13,7 @@ export {
   manualSwitchRefusal,
   maskStoredAccountRows,
   isAccountId,
+  refreshAccountUsage,
   getActiveAccountId,
   setActiveAccount,
   setChainOrder,

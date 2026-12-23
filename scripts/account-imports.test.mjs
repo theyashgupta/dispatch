@@ -17,15 +17,15 @@ test("routes and controllers may import Claude services only through the allowed
   const accounts = "orchestration/claude-accounts";
   const operations = [
     "orchestration/claude-login",
-    "orchestration/claude-usage",
     "orchestration/claude-account-ops",
   ];
+  const usage = "orchestration/claude-usage";
   const launch = "domain/claude-launch";
-  const services = [accounts, ...operations, launch];
+  const services = [accounts, ...operations, usage, launch];
   const fixtures = [
     ["routes/accounts.route.ts", operations],
-    ["routes/board-schemas.ts", [launch]],
-    ["routes/boards-schemas.ts", [launch]],
+    ["routes/board-schemas.ts", []],
+    ["routes/boards-schemas.ts", []],
     ["routes/other.route.ts", []],
     ["modules/example/example.controller.ts", []],
     ["modules/example/controllers/nested.controller.ts", []],
