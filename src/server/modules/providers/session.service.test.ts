@@ -5,6 +5,7 @@ import path from "node:path";
 import test from "node:test";
 import {
   assertTurnRules,
+  isTurnEvent,
   turnConformance,
 } from "../../test-support/turn-conformance.js";
 import {
@@ -562,6 +563,7 @@ void test("only the first written message starts until its result", async () => 
   line(success);
   assert.equal(events.length, 3);
   await session.close();
+  assert.ok(events.every(isTurnEvent));
   assert.deepEqual(
     events.map((event) =>
       event.type === "turn.started" ? event.source : event.status,
@@ -646,10 +648,10 @@ void test("an effort ends at its own result and ignores an automatic result", as
   await session.cancel();
   line('{"type":"rate_limit_event","rate_limit_info":{"status":"rejected"}}');
   line(success);
-  assert.equal(events.length, 1);
+  assert.equal(events.filter(isTurnEvent).length, 1);
   line(failure);
   await assert.rejects(configured);
-  assert.partialDeepStrictEqual(events[1], {
+  assert.partialDeepStrictEqual(events.filter(isTurnEvent)[1], {
     status: "failed",
     failure: { kind: "other", retry: "now" },
   });
@@ -663,6 +665,7 @@ void test("close cancels the second chat after one result for two sends", async 
   const second = await session.send("two", turn);
   line(success);
   await session.close();
+  assert.ok(events.every(isTurnEvent));
   assert.deepEqual(
     events.map((event) => [
       event.type === "turn.started" ? event.source : event.status,
@@ -682,15 +685,17 @@ void test("a chat waits behind a standalone usage start", async () => {
   const { session, events, line } = await observed();
   line(messageStart(true));
   const { turnId } = await session.send("next", turn);
-  assert.equal(events.length, 1);
+  assert.equal(events.filter(isTurnEvent).length, 1);
   line(success);
-  assert.equal(events.length, 3);
+  assert.equal(events.filter(isTurnEvent).length, 3);
   line(success);
   await session.close();
   assert.deepEqual(
-    events.map((event) =>
-      event.type === "turn.started" ? event.source : event.status,
-    ),
+    events
+      .filter(isTurnEvent)
+      .map((event) =>
+        event.type === "turn.started" ? event.source : event.status,
+      ),
     ["auto", "completed", "chat", "completed"],
   );
   assertTurnRules(events, [turnId]);
@@ -700,7 +705,7 @@ void test("a child usage start opens no turn", async () => {
   const { session, events, line } = await observed();
   line(messageStart(true, true));
   await session.close();
-  assert.deepEqual(events, []);
+  assert.deepEqual(events.filter(isTurnEvent), []);
   assertTurnRules(events, []);
 });
 
@@ -809,8 +814,8 @@ void test("a fake stream crash ends the written turn once", async (t) => {
   t.after(() => session.close());
   const { turnId } = await session.send("crash", turn);
   assert.equal((await exited).code, 17);
-  assert.equal(events.length, 2);
-  assert.partialDeepStrictEqual(events[1], {
+  assert.equal(events.filter(isTurnEvent).length, 2);
+  assert.partialDeepStrictEqual(events.filter(isTurnEvent)[1], {
     status: "failed",
     failure: { kind: "transport", retry: "now" },
   });
@@ -821,16 +826,18 @@ void test("an automatic head ends before a queued effort", async () => {
   const { session, line, events } = await observed();
   line(messageStart(false));
   const configured = session.configure({ ...turn, effort: "high" });
-  assert.equal(events.length, 1);
+  assert.equal(events.filter(isTurnEvent).length, 1);
   line(success);
-  assert.equal(events.length, 3);
+  assert.equal(events.filter(isTurnEvent).length, 3);
   line(success);
   await configured;
   await session.close();
   assert.deepEqual(
-    events.map((event) =>
-      event.type === "turn.started" ? event.source : event.status,
-    ),
+    events
+      .filter(isTurnEvent)
+      .map((event) =>
+        event.type === "turn.started" ? event.source : event.status,
+      ),
     ["auto", "completed", "auto", "completed"],
   );
   assertTurnRules(events, []);
@@ -886,9 +893,11 @@ void test("three results end a standalone turn, a chat and an effort", async () 
   line(success);
   await session.close();
   assert.deepEqual(
-    events.map((event) =>
-      event.type === "turn.started" ? event.source : event.status,
-    ),
+    events
+      .filter(isTurnEvent)
+      .map((event) =>
+        event.type === "turn.started" ? event.source : event.status,
+      ),
     ["auto", "completed", "chat", "completed", "auto", "completed"],
   );
   assertTurnRules(events, [turnId]);
