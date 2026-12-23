@@ -8,13 +8,17 @@ import {
 import type { CodexAccount } from "../../../../shared/types.js";
 import { readCodex } from "./codex-api.js";
 
-const queryKey = ["providers", "codex", "account"] as const;
+export const codexKeys = {
+  all: ["providers", "codex"] as const,
+  account: ["providers", "codex", "account"] as const,
+};
 
 export function codexQueryOptions() {
   return queryOptions({
-    queryKey,
+    queryKey: codexKeys.account,
+    networkMode: "always",
     queryFn: () => readCodex(false),
-    staleTime: 60_000,
+    staleTime: (query) => (query.state.data?.state === "ready" ? 60_000 : 0),
     refetchOnMount: "always",
     refetchOnWindowFocus: "always",
     refetchInterval: false,
@@ -24,20 +28,18 @@ export function codexQueryOptions() {
 
 export function recheckOptions(client: QueryClient) {
   return {
+    networkMode: "always" as const,
     mutationFn: () => readCodex(true),
     onSuccess: async (account: CodexAccount) => {
-      await client.cancelQueries({ queryKey });
-      client.setQueryData(queryKey, account);
+      await client.cancelQueries({ queryKey: codexKeys.account });
+      client.setQueryData(codexKeys.account, account);
     },
   };
 }
 
 export function useCodexAccount() {
   const recheck = useMutation(recheckOptions(useQueryClient()));
-  const query = useQuery({
-    ...codexQueryOptions(),
-    enabled: !recheck.isPending,
-  });
+  const query = useQuery(codexQueryOptions());
   return {
     account: recheck.isPending ? undefined : query.data,
     onRecheck: () => recheck.mutate(),

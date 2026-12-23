@@ -17,6 +17,14 @@ interface CodexAccountRowProps {
   onRecheck: () => void;
 }
 
+function meetsMinimumVersion(version: string) {
+  const [major, minor] = version.split(".").map(Number);
+  return (
+    major > 0 ||
+    (major === 0 && minor >= 178 && !version.startsWith("0.178.0-"))
+  );
+}
+
 function statusText(account?: CodexAccount) {
   switch (account?.state) {
     case undefined:
@@ -24,6 +32,8 @@ function statusText(account?: CodexAccount) {
     case "not-installed":
       return "Codex is not installed. Install the Codex CLI to see it here.";
     case "too-old":
+      if (account.version && meetsMinimumVersion(account.version))
+        return `Codex ${account.version} is not supported. A method that Dispatch needs is missing.`;
       return `Codex${account.version ? " " + account.version : ""} is too old. Update to 0.178.0 or later.`;
     case "not-logged-in":
       return "Run codex login in a terminal";

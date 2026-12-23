@@ -11,7 +11,8 @@ import type {
 import { failure, type CodexFailure } from "./utils/index.js";
 
 const MAX_MODEL_PAGES = 10;
-const CACHE_MS = 60000;
+const READY_CACHE_MS = 60_000;
+const NON_READY_CACHE_MS = 5_000;
 const key = CodexServer.probeKey;
 interface Snapshot {
   status: Detected;
@@ -175,33 +176,37 @@ export function createCodexProvider(options: Options = {}): Provider & {
 } {
   const shutdown = new AbortController();
   const { timeoutMs = 15000 } = options;
-  let pending: Promise<Snapshot> | undefined;
+  let pending: { forced: boolean; result: Promise<Snapshot> } | undefined;
   let cached: Snapshot | undefined;
   let expires = 0;
+
+  async function refresh(): Promise<Snapshot> {
+    if (shutdown.signal.aborted)
+      return { status: { state: "error", version: null, tested: false } };
+    const snapshot = await probe(options, timeoutMs, shutdown.signal);
+    cached = snapshot;
+    expires =
+      Date.now() +
+      (snapshot.status.state === "ready" ? READY_CACHE_MS : NON_READY_CACHE_MS);
+    return snapshot;
+  }
+
   function load(force = false) {
-    if (pending) return pending;
+    if (pending && (!force || pending.forced)) return pending.result;
     if (!force && cached && Date.now() < expires)
       return Promise.resolve(cached);
-    if (shutdown.signal.aborted)
-      return Promise.resolve<Snapshot>({
-        status: { state: "error", version: null, tested: false },
-      });
-    pending = probe(options, timeoutMs, shutdown.signal)
-      .then((result) => {
-        cached = result;
-        expires = Date.now() + CACHE_MS;
-        return result;
-      })
-      .finally(() => {
-        pending = undefined;
-      });
-    return pending;
+    const next = pending ? pending.result.then(refresh) : refresh();
+    const result = next.finally(() => {
+      if (pending?.result === result) pending = undefined;
+    });
+    pending = { forced: force, result };
+    return result;
   }
   return {
     snapshot: load,
     async shutdown() {
       shutdown.abort(failure("transport", "shutdown", "Dispatch is stopping."));
-      await pending;
+      await pending?.result;
     },
     id: "codex",
     label: "Codex",

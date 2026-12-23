@@ -67,3 +67,26 @@ test("ready distinguishes missing usage and windows and uses Unix seconds", () =
     assert.equal(html.includes("At limit"), atLimit === true);
   }
 });
+
+test("missing method copy applies only at or above the minimum release", () => {
+  for (const version of ["0.177.99", "0.178.0-beta.1"]) {
+    assert.ok(
+      render({ state: "too-old", version }).includes(
+        `Codex ${version} is too old. Update to 0.178.0 or later.`,
+      ),
+    );
+  }
+  for (const version of [
+    "0.178.0",
+    "0.178.0+build",
+    "0.178.1-beta",
+    "0.179.0",
+    "1.0.0",
+  ]) {
+    assert.ok(
+      render({ state: "too-old", version }).includes(
+        `Codex ${version} is not supported. A method that Dispatch needs is missing.`,
+      ),
+    );
+  }
+});

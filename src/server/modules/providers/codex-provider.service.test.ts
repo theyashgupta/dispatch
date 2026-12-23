@@ -432,3 +432,40 @@ test("two concurrent recheck POSTs bypass the warm cache with one probe", async 
   assert.deepEqual(await call("GET"), first);
   assert.equal(start.mock.callCount(), 2);
 });
+
+test("a non-ready snapshot expires after five seconds", async (t) => {
+  let now = 0;
+  t.mock.method(Date, "now", () => now);
+  const { provider, start } = mockProbe(t);
+  t.mock.method(CodexClient.prototype, "readAccount", () =>
+    Promise.resolve({ signedIn: false, account: null }),
+  );
+  assert.equal((await provider.detect()).state, "not-logged-in");
+  now = 4999;
+  await provider.detect();
+  assert.equal(start.mock.callCount(), 1);
+  now = 5000;
+  await provider.detect();
+  assert.equal(start.mock.callCount(), 2);
+});
+
+test("rechecks during a pending GET share one fresh probe after cleanup", async (t) => {
+  const { provider, start, stop } = mockProbe(t);
+  const order: string[] = [];
+  start.mock.mockImplementation(() => {
+    order.push("start");
+    return Promise.resolve({ socketPath: "fake", pid: 1234 });
+  });
+  stop.mock.mockImplementation(() => {
+    order.push("stop");
+    return Promise.resolve();
+  });
+  const get = provider.snapshot(false);
+  const first = provider.snapshot(true);
+  const second = provider.snapshot(true);
+  const [before, after, joined] = await Promise.all([get, first, second]);
+  assert.deepEqual(order, ["start", "stop", "start", "stop"]);
+  assert.notEqual(before, after);
+  assert.equal(joined, after);
+  assert.equal(await provider.snapshot(false), after);
+});
