@@ -121,8 +121,11 @@ export interface ProviderAdapter {
     runtime?: Runtime,
   ): Promise<CommandItem[]>;
 
-  detect(): Promise<string>;
-  account(configDir?: string): Promise<Required<ProviderAccount>>;
+  detect(prefixes?: readonly string[]): Promise<string>;
+  account(
+    configDir?: string,
+    prefixes?: readonly string[],
+  ): Promise<Required<ProviderAccount>>;
   models(): SessionModelOption[];
 }
 

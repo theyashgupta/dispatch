@@ -44,7 +44,7 @@ void test("readClaudeIdentity is logged out for a dir without a login and has un
   assert.equal(home.email, "home@example.com");
   const previousPath = process.env.PATH;
   process.env.PATH = path.join(env.root, "empty-bin");
-  const missing = await cli.readClaudeIdentity(dir);
+  const missing = await cli.readClaudeIdentity(dir, []);
   process.env.PATH = previousPath;
   assert.equal(missing.loggedIn, null);
 });

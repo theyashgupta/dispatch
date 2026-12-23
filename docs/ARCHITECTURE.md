@@ -3914,10 +3914,12 @@ install would otherwise re-read as "still missing". The storage line reuses the 
 `probeStorageHealth()` and NEVER `connect()` — a health probe must not quarantine or mutate
 `board.db`.
 
-`resolveBinaryPath` — in `shared/binary/resolve-binary.ts` — stays PATH-only (via `which`) and resolves the
-absolute `claude` path the start saga passes to tmux, immunizing the session against tmux-server
-env/PATH drift; it never rejects. Its sibling `resolveWithPrefixes` unions the known install prefixes
-and is used ONLY by the post-install re-probe. The formerly built-but-unwired degraded-serving surface
+`claudeBinaryPath`, the Codex probe, and the post-install check use `resolveWithPrefixes` in
+`shared/binary/resolve-binary.ts`. It searches `PATH` first, then known install folders, including
+the directory containing the running Node executable and `~/.local/bin`. Other `claude` callers
+still use `resolveBinaryPath`, which searches only `PATH` via `which` and returns `null` on failure.
+
+The formerly built-but-unwired degraded-serving surface
 (`StartupErrorScreen`) has since been DELETED; its disposition is recorded under
 [Known Residuals](#known-residuals).
 

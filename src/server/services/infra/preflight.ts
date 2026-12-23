@@ -14,7 +14,7 @@ import { probeStorageHealth } from "../../store/board-db.js";
 
 export const REQUIRED_BINARIES = ["tmux", "ttyd", "git", "claude"] as const;
 
-const INSTALLABLE_BINARIES = new Set(["tmux", "ttyd", "git"]);
+const INSTALLABLE_BINARIES = ["tmux", "ttyd", "git"] as const;
 
 const CLAUDE_HINT = "install Claude Code: https://docs.claude.com/claude-code";
 
@@ -70,7 +70,7 @@ function detectPackageManager(os: "darwin" | "linux" | "other"): string | null {
 
 /** Resolve the exact install command. See docs/adr/setup-checks.md. */
 export function installArgv(target: string): InstallCommand | null {
-  if (!INSTALLABLE_BINARIES.has(target)) return null;
+  if (!INSTALLABLE_BINARIES.some((name) => name === target)) return null;
   const manager = detectPackageManager(detectPlatform());
   if (manager === "brew") {
     if (target === "git") {
@@ -186,9 +186,11 @@ export async function runInstall(
   target: string,
   opts: { interactive: boolean },
 ): Promise<{ ok: boolean; command: string; status: PrerequisiteStatus }> {
-  const argv = installArgv(target);
+  const binary = INSTALLABLE_BINARIES.find((name) => name === target);
+  if (!binary) throw new Error("Unsupported install target.");
+  const argv = installArgv(binary);
   if (!argv) {
-    return { ok: false, command: "", status: await reprobeStatus(target) };
+    return { ok: false, command: "", status: await reprobeStatus(binary) };
   }
   let ok: boolean;
   if (opts.interactive) {
@@ -201,5 +203,5 @@ export async function runInstall(
       ok = false;
     }
   }
-  return { ok, command: argv.display, status: await reprobeStatus(target) };
+  return { ok, command: argv.display, status: await reprobeStatus(binary) };
 }

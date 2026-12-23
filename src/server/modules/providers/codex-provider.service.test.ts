@@ -4,6 +4,7 @@ import { CodexClient } from "./codex-client.service.js";
 import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
 import {
+  symlinkSync,
   writeFileSync,
   mkdtempSync,
   readFileSync,
@@ -360,4 +361,43 @@ test("a missing rate limit method still marks Codex as too old", async (t) => {
     Promise.reject(rpcFailure({ code: -32601, message: "Missing method" })),
   );
   assert.equal((await provider.detect()).state, "too-old");
+});
+
+function isolatedProbe(t: TestContext) {
+  const root = mkdtempSync(resolve(".cx"));
+  const prefix = mkdtempSync(resolve(".install"));
+  const previous = process.env.PATH;
+  t.after(() => {
+    process.env.PATH = previous;
+    for (const dir of [root, prefix])
+      rmSync(dir, { recursive: true, force: true });
+  });
+  symlinkSync("/usr/bin/which", resolve(root, "which"));
+  writeFileSync(resolve(root, "ps"), "#!/bin/sh\necho fake\n", { mode: 0o755 });
+  process.env.PATH = root;
+  return {
+    prefix,
+    provider: createCodexProvider({
+      root: resolve(root, "data"),
+      prefixes: [prefix],
+    }),
+  };
+}
+
+test("detect starts and checks the version of a CLI installed outside PATH after construction", async (t) => {
+  const { prefix, provider } = isolatedProbe(t);
+  writeFileSync(
+    resolve(prefix, "codex"),
+    '#!/bin/sh\nif [ "$1" = "--version" ]; then echo 0.178.0; else exit 1; fi\n',
+    { mode: 0o755 },
+  );
+  const result = await provider.detect();
+  assert.equal(result.state, "error");
+  assert.equal(result.failure?.code, "early-exit");
+  assert.equal(result.version, "0.178.0");
+});
+
+test("detect reports a missing CLI outside both search locations", async (t) => {
+  const { provider } = isolatedProbe(t);
+  assert.equal((await provider.detect()).state, "not-installed");
 });

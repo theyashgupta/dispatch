@@ -113,6 +113,9 @@ test("shutdown waits for the active Codex probe", async (t) => {
     return new Promise<never>(() => {});
   });
   const provider = lookupProvider("codex");
+  fs.writeFileSync(path.join(env.binDir, "codex"), "#!/bin/sh\nexit 0\n", {
+    mode: 0o755,
+  });
   const result = provider.detect();
   await reading;
   await stopChildren();

@@ -1,5 +1,5 @@
 import { run, runDetached } from "../exec/index.js";
-import { resolveBinaryPath } from "../binary/index.js";
+import { resolveWithPrefixes } from "../binary/index.js";
 
 export interface ClaudeIdentity {
   loggedIn: boolean | null;
@@ -39,12 +39,14 @@ export async function renewClaudeLogin(
 }
 
 /**
- * The absolute `claude` path on PATH.
+ * Return the absolute path to Claude or the bare name `claude` if missing.
  *
- * @remarks The bare name when `which` finds nothing so the spawn error names the binary.
+ * @remarks The bare name lets the spawn error identify the missing CLI.
  */
-export async function claudeBinaryPath(): Promise<string> {
-  return (await resolveBinaryPath("claude")) ?? "claude";
+export async function claudeBinaryPath(
+  prefixes?: readonly string[],
+): Promise<string> {
+  return (await resolveWithPrefixes("claude", prefixes)) ?? "claude";
 }
 
 /**
@@ -54,6 +56,7 @@ export async function claudeBinaryPath(): Promise<string> {
  */
 export async function readClaudeIdentity(
   configDir?: string,
+  prefixes?: readonly string[],
 ): Promise<ClaudeIdentity> {
   const unknownIdentity: ClaudeIdentity = {
     loggedIn: null,
@@ -64,7 +67,7 @@ export async function readClaudeIdentity(
   };
   try {
     const { stdout } = await run(
-      await claudeBinaryPath(),
+      await claudeBinaryPath(prefixes),
       ["auth", "status", "--json"],
       {
         timeout: 90_000,
