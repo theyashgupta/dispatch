@@ -1,4 +1,12 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type ReactNode,
+  type SetStateAction,
+} from "react";
 import {
   ArrowUp,
   MessageSquare,
@@ -15,6 +23,7 @@ import { SessionLamp } from "@/components/badges/SessionLamp";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
+import { stepHistory, type Prompt } from "./composer-history";
 import { StopButton } from "./StopButton";
 import { attachmentsToRestore, mergeRestore } from "./composer-stop";
 import { Textarea } from "@/components/ui/textarea";
@@ -58,6 +67,7 @@ export interface ComposerTerminal {
 }
 
 interface ChatComposerProps {
+  prompts?: readonly Prompt[];
   state: ComposerState;
   pending: boolean;
   feedback: { text: string; error: boolean } | null;
@@ -85,6 +95,7 @@ interface ChatComposerProps {
 type Note = { text: string; error: boolean };
 
 export function ChatComposer({
+  prompts = [],
   state,
   pending,
   feedback,
@@ -111,15 +122,22 @@ export function ChatComposer({
     ? { label: "Message session", placeholder: "Write a message" }
     : DEFAULT_COMPOSER_LABELS;
   const [draft, setDraft] = useState(preset?.text ?? "");
+  const [preview, setPreview] = useState<Prompt | null>(null);
+  const value = preview?.text ?? draft;
+  const writeDraft = useCallback((next: SetStateAction<string>) => {
+    setPreview(null);
+    setDraft(next);
+  }, []);
   const [shownPreset, setShownPreset] = useState(preset);
   const box = useRef<HTMLTextAreaElement>(null);
   if (preset !== shownPreset) {
     setShownPreset(preset);
-    if (
-      preset !== null &&
-      (draft.trim() === "" || draft === shownPreset?.text)
-    ) {
-      setDraft(preset.text);
+    if (preset !== null) {
+      writeDraft((current) =>
+        current.trim() === "" || current === shownPreset?.text
+          ? preset.text
+          : current,
+      );
     }
   }
 
@@ -168,8 +186,8 @@ export function ChatComposer({
   useEffect(() => {
     if (restore === null || restore.id === appliedRestore.current) return;
     appliedRestore.current = restore.id;
-    const current = box.current?.value ?? "";
-    setDraft(mergeRestore(restore.text, current));
+    const current = preview ? draft : (box.current?.value ?? "");
+    writeDraft(mergeRestore(restore.text, current));
     const back = attachmentsToRestore(restore.text, lastSent.current).filter(
       (a) => !held.current.some((h) => h.id === a.id),
     );
@@ -187,7 +205,7 @@ export function ChatComposer({
       ]);
     }
     setFocusTick((n) => n + 1);
-  }, [restore]);
+  }, [restore, preview, draft, writeDraft]);
 
   const drop = (ids: readonly string[]) => {
     const gone = held.current.filter((a) => ids.includes(a.id));
@@ -249,7 +267,7 @@ export function ChatComposer({
     setRefusals([...unreadable, ...refused]);
   };
 
-  const hasDraft = hasSendableContent(draft, attachments.length);
+  const hasDraft = hasSendableContent(value, attachments.length);
   useEffect(() => {
     onDraftChange?.(hasDraft);
     return () => onDraftChange?.(false);
@@ -258,15 +276,15 @@ export function ChatComposer({
   const menuId = useId();
   const [active, setActive] = useState(0);
   const [closedAt, setClosedAt] = useState<string | null>(null);
-  const rows = state.enabled ? commandMenu(draft, commands) : null;
-  const menuOpen = rows !== null && rows.length > 0 && closedAt !== draft;
+  const rows = state.enabled && !preview ? commandMenu(value, commands) : null;
+  const menuOpen = rows !== null && rows.length > 0 && closedAt !== value;
   const activeRow = menuOpen ? Math.min(active, rows.length - 1) : 0;
   const pickCommand = (item: CommandItem) => {
-    setDraft(`/${item.name} `);
+    writeDraft(`/${item.name} `);
     setActive(0);
     box.current?.focus();
   };
-  const refusal = menuOpen ? null : draftRefusal(draft, commands);
+  const refusal = menuOpen ? null : draftRefusal(value, commands);
   const canSend =
     state.enabled &&
     !pending &&
@@ -277,7 +295,7 @@ export function ChatComposer({
     if (!canSend || sending.current) return;
     sending.current = true;
     setSubmitting(true);
-    const typed = draft;
+    const typed = value;
     const text = typed.trim() === "" ? "" : typed;
     const sent = attachments;
     const uploads = sent.map((a) => ({
@@ -286,15 +304,15 @@ export function ChatComposer({
     }));
     const sentIds = sent.map((a) => a.id);
     lastSent.current = { text, items: sent };
-    const keepDraft = parkedNotice !== undefined;
-    if (!keepDraft) setDraft("");
+    const keepDraft = parkedNotice !== undefined && !preview;
+    if (!keepDraft) writeDraft(preview ? (current) => current : "");
     commit(held.current.filter((a) => !sentIds.includes(a.id)));
     void onSend(text, uploads)
       .catch(() => false)
       .then((ok) => {
         if (ok) {
           if (keepDraft && mounted.current)
-            setDraft((current) => (current === typed ? "" : current));
+            writeDraft((current) => (current === typed ? "" : current));
           for (const a of sent) {
             if (a.url === null) continue;
             URL.revokeObjectURL(a.url);
@@ -305,7 +323,7 @@ export function ChatComposer({
         }
         if (!mounted.current) return;
         if (!keepDraft)
-          setDraft((current) =>
+          writeDraft((current) =>
             current === "" ? typed : `${typed}\n${current}`,
           );
         commit([...sent, ...held.current]);
@@ -401,9 +419,9 @@ export function ChatComposer({
             attachments.length > 0 || reads > 0 || undefined
           }
           data-send-pending={submitting || undefined}
-          value={draft}
+          value={value}
           onChange={(e) => {
-            setDraft(e.target.value);
+            writeDraft(e.target.value);
             setActive(0);
           }}
           onKeyDown={(e) => {
@@ -428,7 +446,23 @@ export function ChatComposer({
               if (e.key === "Escape") {
                 e.preventDefault();
                 e.stopPropagation();
-                setClosedAt(draft);
+                setClosedAt(value);
+                return;
+              }
+            }
+            if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+              const next = stepHistory(
+                prompts,
+                preview,
+                e.nativeEvent,
+                e.currentTarget,
+                menuOpen,
+                (edge) => atVisualEdge(e.currentTarget, edge),
+              );
+              if (next !== undefined) {
+                e.preventDefault();
+                setPreview(next);
+                setFocusTick((n) => n + 1);
                 return;
               }
             }
@@ -607,4 +641,52 @@ export function ChatComposer({
       </div>
     </div>
   );
+}
+
+function atVisualEdge(box: HTMLTextAreaElement, edge: "start" | "end") {
+  const end = edge === "start" ? 0 : box.value.length;
+  if (box.selectionStart === end) return true;
+  const style = getComputedStyle(box);
+  const mirror = document.createElement("div");
+  const width =
+    box.clientWidth -
+    parseFloat(style.paddingLeft) -
+    parseFloat(style.paddingRight);
+  Object.assign(mirror.style, {
+    position: "fixed",
+    visibility: "hidden",
+    pointerEvents: "none",
+    top: "0",
+    left: "0",
+    width: width + "px",
+    fontFamily: style.fontFamily,
+    fontSize: style.fontSize,
+    fontWeight: style.fontWeight,
+    fontStyle: style.fontStyle,
+    lineHeight: style.lineHeight,
+    letterSpacing: style.letterSpacing,
+    wordSpacing: style.wordSpacing,
+    whiteSpace: style.whiteSpace,
+    overflowWrap: style.overflowWrap,
+    wordBreak: style.wordBreak,
+    tabSize: style.tabSize,
+    direction: style.direction,
+  });
+  const text = document.createTextNode(box.value + "\u200b");
+  mirror.append(text);
+  document.body.append(mirror);
+  try {
+    const range = document.createRange();
+    const row = (offset: number) => {
+      range.setStart(text, offset);
+      range.collapse(true);
+      return range.getBoundingClientRect().top;
+    };
+    return (
+      Math.abs(row(box.selectionStart) - row(end)) <
+      parseFloat(style.lineHeight) / 2
+    );
+  } finally {
+    mirror.remove();
+  }
 }

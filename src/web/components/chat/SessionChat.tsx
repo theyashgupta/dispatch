@@ -47,6 +47,7 @@ import { StatusBar } from "./StatusBar";
 import { ChatSubagentStrip } from "./ChatSubagentStrip";
 import { ChatComposer } from "./ChatComposer";
 import { ClearContextDialog } from "./ClearContextDialog";
+import { promptHistory } from "./composer-history";
 import { stopKeyAction } from "./composer-stop";
 import { ComposerAccountControl } from "./ComposerAccountControl";
 import { ChatRequestCard } from "./ChatRequestCard";
@@ -153,6 +154,10 @@ export function SessionChat({
         sent?.sessionId === sessionId ? sent : null,
       ),
     [transcriptEvents, sent, sessionId],
+  );
+  const prompts = useMemo(
+    () => (sessionId ? promptHistory(transcriptEvents) : []),
+    [sessionId, transcriptEvents],
   );
   const request = stream?.requests[0] ?? null;
   const readOnly = stream?.answerInTerminal?.readOnly === true;
@@ -393,6 +398,7 @@ export function SessionChat({
           <div ref={inputBox} className="contents">
             <ChatComposer
               key={sessionId}
+              prompts={prompts}
               state={asking === null ? composer : { enabled: true }}
               pending={
                 asking === null ? sendPending : shown?.answering === asking.id

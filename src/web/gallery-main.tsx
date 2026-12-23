@@ -1449,6 +1449,88 @@ const chatHistory = Array.from({ length: 200 }, (_, i): ChatEvent => ({
       : "The totals agree.",
 }));
 
+function ComposerRecall() {
+  const params = new URLSearchParams(location.search);
+  const mode = params.get("mode") ?? "";
+  const [preset, setPreset] = useState<{ text: string } | null>(null);
+  const [restore, setRestore] = useState<{ id: number; text: string } | null>(
+    null,
+  );
+  const [events, setEvents] = useState<ChatEvent[]>(() => {
+    const prompts = params.has("empty")
+      ? []
+      : [
+          "Review the patch.",
+          "Check the tests.\nList failures.",
+          "Summarize the changes.",
+        ];
+    if (params.has("slash")) prompts.push("/compact");
+    return prompts.map((text, seq) => ({
+      id: String(seq),
+      seq,
+      type: "user",
+      text,
+    }));
+  });
+  return (
+    <main className="flex h-dvh flex-col bg-background text-foreground">
+      <div className="flex flex-wrap justify-center gap-2 p-4">
+        <Button onClick={() => setPreset({ text: "Returned message" })}>
+          Return message
+        </Button>
+        <Button
+          variant="secondary"
+          onClick={() => setPreset({ text: "Ask about this finding" })}
+        >
+          Suggest finding
+        </Button>
+        <Button
+          variant="secondary"
+          onClick={() =>
+            setRestore({
+              id: (restore?.id ?? 0) + 1,
+              text: "Interrupted message",
+            })
+          }
+        >
+          Restore interrupted message
+        </Button>
+      </div>
+      <SessionChat
+        sessionId="gallery:recall"
+        events={events}
+        preset={preset}
+        restore={restore}
+        live
+        load="success"
+        found
+        hasOlder={false}
+        loadingOlder={false}
+        formatNote={null}
+        status={null}
+        composer={{
+          enabled: true,
+          parkedNotice: mode.startsWith("parked")
+            ? "Session parked"
+            : undefined,
+        }}
+        sendPending={false}
+        sendFeedback={null}
+        onLoadOlder={noop}
+        onRetry={noop}
+        onSend={(text) => {
+          if (mode.endsWith("failed")) return Promise.resolve(false);
+          setEvents((old) => [
+            ...old,
+            { id: String(old.length), seq: old.length, type: "user", text },
+          ]);
+          return Promise.resolve(true);
+        }}
+      />
+    </main>
+  );
+}
+
 function ChatMotion() {
   const [run, setRun] = useState(0);
   const [events, setEvents] = useState(chatHistory);
@@ -2197,6 +2279,8 @@ createRoot(rootEl).render(
         "#chat-tool",
       ].includes(location.hash) ? (
       <ChatActivityGallery />
+    ) : location.hash === "#composer-recall" ? (
+      <ComposerRecall />
     ) : location.hash === "#composer-row" ? (
       <ComposerRow />
     ) : (
