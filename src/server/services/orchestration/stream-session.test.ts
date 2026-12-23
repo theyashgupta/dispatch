@@ -2050,3 +2050,66 @@ void test("permission state sees stored requests and cancellation removes only i
     await stream.stopStream(s.sessionId);
   }
 });
+
+void test("a fresh main message starts one turn before its own usage is counted", async (t) => {
+  const start = (id: string, parent: string | null = null) => ({
+    type: "raw",
+    frame: {
+      type: "stream_event",
+      parent_tool_use_id: parent,
+      event: {
+        type: "message_start",
+        message: { id, usage: { input_tokens: 7 } },
+      },
+    },
+  });
+  const end = { type: "raw", frame: { type: "result", subtype: "success" } };
+  const s = await streamCard("chat-usage", [
+    [
+      end,
+      start(""),
+      start("child", "task"),
+      start("first"),
+      start("second"),
+      end,
+      start("first"),
+      {
+        type: "raw",
+        frame: { type: "system", subtype: "init", model: "done" },
+      },
+      { type: "wait" },
+    ],
+  ]);
+  const key = "chat-usage:" + s.sessionId;
+  const seen: string[] = [];
+  stream.setStreamOwner("chat-usage", {
+    find: () => undefined,
+    isStarting: () => false,
+    launch: () => Promise.resolve(s.launch()),
+    setContextMax: () => Promise.resolve(),
+    setModelChoice: () => Promise.resolve(),
+    addCost: () => Promise.resolve(),
+    setState: (_owner, _session, state) => {
+      seen.push(state);
+      return Promise.resolve();
+    },
+    usage: (_owner, _session, frame) => {
+      seen.push(frame.from + " " + frame.messageId);
+    },
+  });
+  t.after(() => stream.stopStream(key));
+  await stream.startStream(s.cardId, key, s.launch(), "go");
+  await waitFor(
+    () => Promise.resolve(stream.streamModelState(key)?.model === "done"),
+    5000,
+    "all starts read",
+  );
+  assert.deepEqual(seen, [
+    "working",
+    "idle",
+    "working",
+    "start first",
+    "start second",
+    "idle",
+  ]);
+});
