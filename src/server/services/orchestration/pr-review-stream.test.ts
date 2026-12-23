@@ -2628,3 +2628,49 @@ for (const [number, write] of [
     }
   });
 }
+
+for (const [number, action, survives] of [
+  [109, "rerun", true],
+  [115, "rerun", false],
+  [116, "Stop", true],
+] as const) {
+  test(`order 2: ${action} ${survives ? "refuses a surviving tmux child" : "succeeds after tmux exits"}`, async (t) => {
+    MOVE_SCENARIOS[number] = [{}];
+    const session = await idleReviewOnA(number, true);
+    const { id, tmuxSession } = session;
+    assert.ok(tmuxSession);
+    const kill = t.mock.method(doneStopTools, "kill", async () => {});
+    const has = t.mock.method(doneStopTools, "has", (name: string) =>
+      Promise.resolve(survives && name === tmuxSession),
+    );
+    try {
+      const result =
+        action === "Stop"
+          ? svc.stopReview(id, "user")
+          : svc.runAgain(id, { accountId: ACCOUNT_B });
+      if (survives) {
+        await assert.rejects(result, {
+          code: "tmux-still-running",
+          details: {
+            message: `The tmux session ${tmuxSession} is still running. Stop it in tmux and try again.`,
+          },
+        });
+        assert.deepEqual(await readReviewSession(id), session);
+        assert.equal(alive(number), false);
+      } else {
+        await result;
+        const stored = await readReviewSession(id);
+        assert.equal(stored?.claudeAccountId, ACCOUNT_B);
+        assert.equal(stored?.tmuxSession, undefined);
+        assert.equal(stream.streamAccountId(keyOf(number)), ACCOUNT_B);
+      }
+      assert.deepEqual(
+        kill.mock.calls.map((call) => call.arguments[0]),
+        [tmuxSession],
+      );
+    } finally {
+      has.mock.restore();
+      await stopCheckedReview(id);
+    }
+  });
+}

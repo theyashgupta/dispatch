@@ -1361,10 +1361,20 @@ setTranscriptOwner("review", (key) => {
   };
 });
 
+async function stopReviewTmux(name: string | undefined): Promise<void> {
+  await doneStopTools.kill(name);
+  if (!name) return;
+  if (await doneStopTools.has(name)) {
+    throw new ConflictError("tmux-still-running", {
+      message: `The tmux session ${name} is still running. Stop it in tmux and try again.`,
+    });
+  }
+  prReviewTools.killTtyd(name);
+}
+
 /** Move a review that runs in tmux to the stream. See docs/adr/review-budget.md. */
 async function leaveTmux(session: PrReviewSession): Promise<ReviewRun> {
-  await doneStopTools.kill(session.tmuxSession);
-  if (session.tmuxSession) prReviewTools.killTtyd(session.tmuxSession);
+  await stopReviewTmux(session.tmuxSession);
   const moved = await updateSession(session.id, (s) => ({
     ...s,
     tmuxSession: undefined,
@@ -2484,8 +2494,10 @@ async function start(
       await createReviewRun(id, run);
     } catch (err) {
       session.state = "stopped";
-      await writeReviewSession(session);
-      remember(session);
+      try {
+        await writeReviewSession(session);
+        remember(session);
+      } catch {}
       throw err;
     }
   });
@@ -3526,8 +3538,7 @@ async function stopHeld(
     session.worktreePath,
     session.tmuxSession ?? "",
   );
-  await doneStopTools.kill(session.tmuxSession);
-  if (session.tmuxSession) prReviewTools.killTtyd(session.tmuxSession);
+  await stopReviewTmux(session.tmuxSession);
   await doneStopTools.terminate(pids);
   if (reason === "merged" || reason === "closed") {
     await resolvePrItem(session.owner, session.repo, session.number, reason);
