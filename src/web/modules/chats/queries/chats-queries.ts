@@ -11,7 +11,7 @@ import type {
   UpdateChatRequest,
 } from "../../../../shared/chats.js";
 import type { SupervisorState } from "../../../../shared/types.js";
-import { chatMark } from "@/modules/chats/domain/chat-state";
+import { chatMark, chatSessionId } from "@/modules/chats/domain/chat-state";
 import { getCard } from "@/queries/cards-api";
 import { chatListKeys } from "@/queries/chat-list-queries";
 import { modelKeys } from "@/queries/stream-queries";
@@ -67,6 +67,7 @@ export function useUpdateChatMutation() {
 export function deleteChatMutationOptions(
   queryClient: QueryClient,
   leave?: (id: string) => Promise<void> | void,
+  clearDraft?: (sessionId: string) => void,
 ) {
   return {
     mutationFn: deleteChat,
@@ -76,6 +77,7 @@ export function deleteChatMutationOptions(
       try {
         await leave?.(id);
       } finally {
+        clearDraft?.(chatSessionId(id));
         queryClient.setQueryData<ChatSummary[]>(chatsKeys.list, (list) =>
           list?.filter((c) => c.id !== id),
         );
@@ -87,10 +89,11 @@ export function deleteChatMutationOptions(
 }
 
 export function useDeleteChatMutation(
-  leave?: (id: string) => Promise<void> | void,
+  leave: (id: string) => Promise<void> | void,
+  clearDraft: (sessionId: string) => void,
 ) {
   const queryClient = useQueryClient();
-  return useMutation(deleteChatMutationOptions(queryClient, leave));
+  return useMutation(deleteChatMutationOptions(queryClient, leave, clearDraft));
 }
 
 /**

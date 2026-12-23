@@ -3,6 +3,7 @@ import { useRouteContext, useRouter } from "@tanstack/react-router";
 import { toast } from "sonner";
 import type { ChatSummary } from "../../../../shared/chats.js";
 import { pageLocation } from "../../../../shared/route.js";
+import { clearComposerDraft } from "@/components/ui/hooks/use-composer-draft";
 import { useAppStore } from "@/components/ui/hooks/use-app-store";
 import { openOverlay } from "@/components/ui/hooks/overlay-return";
 import {
@@ -41,7 +42,7 @@ export function useChatActions(activeId: string | null) {
   const remove = useDeleteChatMutation(async (id) => {
     if (id !== activeRef.current) return;
     await router.navigate({ href: pageLocation({ page: "chat" }, boardKey) });
-  });
+  }, clearComposerDraft);
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const pinningRef = useRef(new Set<string>());
   const [pinningIds, setPinningIds] = useState<ReadonlySet<string>>(new Set());

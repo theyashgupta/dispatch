@@ -1,3 +1,4 @@
+import type { SessionChatStream } from "../shared/stream-chat.js";
 import type { ReviewRun } from "../shared/pr-review.js";
 import {
   THREAD_VERDICTS,
@@ -1443,6 +1444,135 @@ const chatHistory = Array.from({ length: 200 }, (_, i): ChatEvent => ({
       : "The totals agree.",
 }));
 
+function galleryQuestion(open: boolean, close: () => void): SessionChatStream {
+  return {
+    requests: open
+      ? [
+          {
+            id: "format",
+            kind: "question",
+            agent: "Agent",
+            toolName: "",
+            summary: "",
+            input: "",
+            canAllowSession: false,
+            at: "",
+            questions: [
+              {
+                question: "Which file format do you want?",
+                options: ["Text", "PDF"],
+                multiSelect: false,
+              },
+            ],
+          },
+        ]
+      : [],
+    answering: null,
+    answerError: null,
+    onAnswer: close,
+    answerInTerminal: null,
+    notice: null,
+    stop: null,
+    hint: null,
+    terminalAction: null,
+    terminalPending: false,
+    terminalError: null,
+    onTerminalAction: noop,
+  };
+}
+
+const draftEvents: ChatEvent[] = [
+  "Review the patch.",
+  "Check the tests.\nList failures.",
+  "Summarize the changes.",
+].map((text, seq) => ({ id: String(seq), seq, type: "user", text }));
+
+function ComposerDraftGallery() {
+  const params = new URLSearchParams(location.search);
+  const mode = params.get("mode") ?? "";
+  const [session, setSession] = useState("A");
+  const [stopped, setStopped] = useState(false);
+  const [open, setOpen] = useState(false);
+  const [sessions, setSessions] = useState<Record<string, ChatEvent[]>>({
+    A: draftEvents,
+    B: [],
+  });
+  const events = sessions[session];
+  return (
+    <main className="flex h-dvh flex-col bg-background text-foreground">
+      <div className="flex flex-wrap justify-center gap-2 p-4">
+        {["A", "B"].map((id) => (
+          <Button
+            key={id}
+            variant={session === id ? "primary" : "secondary"}
+            onClick={() => {
+              setOpen(false);
+              setSession(id);
+            }}
+          >
+            Session {id}
+          </Button>
+        ))}
+        <Button variant="secondary" onClick={() => setOpen(!open)}>
+          Question
+        </Button>
+      </div>
+      <SessionChat
+        sessionId={"gallery:" + session}
+        stop={
+          mode === "stop" && session === "A" && !stopped
+            ? { pending: false, onStop: () => setStopped(true) }
+            : null
+        }
+        restore={
+          stopped && session === "A"
+            ? { id: 1, text: "Interrupted message" }
+            : null
+        }
+        events={events}
+        live
+        load="success"
+        found
+        hasOlder={false}
+        loadingOlder={false}
+        formatNote={null}
+        status={null}
+        composer={
+          params.has("disabled")
+            ? { enabled: false, permission: false, reason: "Session paused" }
+            : {
+                enabled: true,
+                parkedNotice: mode.startsWith("parked")
+                  ? "Session parked"
+                  : undefined,
+              }
+        }
+        sendPending={false}
+        sendFeedback={null}
+        onLoadOlder={noop}
+        onRetry={noop}
+        stream={galleryQuestion(open, () => setOpen(false))}
+        onSend={(text) => {
+          if (mode.endsWith("failed")) return Promise.resolve(false);
+          setSessions({
+            ...sessions,
+            [session]: [
+              ...events,
+              {
+                id: String(events.length),
+                seq: events.length,
+                type: "user",
+                text,
+              },
+            ],
+          });
+          return Promise.resolve(true);
+        }}
+      />
+    </main>
+  );
+}
+
 function ChatMotion() {
   const [run, setRun] = useState(0);
   const [events, setEvents] = useState(chatHistory);
@@ -1545,40 +1675,7 @@ function ChatMotion() {
           ]);
           return Promise.resolve(true);
         }}
-        stream={{
-          requests: open
-            ? [
-                {
-                  id: "format",
-                  kind: "question",
-                  agent: "Agent",
-                  toolName: "",
-                  summary: "",
-                  input: "",
-                  canAllowSession: false,
-                  at: "",
-                  questions: [
-                    {
-                      question: "Which file format do you want?",
-                      options: ["Text", "PDF"],
-                      multiSelect: false,
-                    },
-                  ],
-                },
-              ]
-            : [],
-          answering: null,
-          answerError: null,
-          onAnswer: () => setOpen(false),
-          answerInTerminal: null,
-          notice: null,
-          stop: null,
-          hint: null,
-          terminalAction: null,
-          terminalPending: false,
-          terminalError: null,
-          onTerminalAction: noop,
-        }}
+        stream={galleryQuestion(open, () => setOpen(false))}
       />
     </main>
   );
@@ -2066,6 +2163,8 @@ createRoot(rootEl).render(
         "#chat-tool",
       ].includes(location.hash) ? (
       <ChatActivityGallery />
+    ) : location.hash === "#composer-draft" ? (
+      <ComposerDraftGallery />
     ) : location.hash === "#composer-row" ? (
       <ComposerRow />
     ) : (

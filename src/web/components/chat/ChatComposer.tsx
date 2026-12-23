@@ -15,6 +15,8 @@ import { SessionLamp } from "@/components/badges/SessionLamp";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
+import { useComposerDraft } from "@/components/ui/hooks/use-composer-draft";
+import { stepHistory, type Prompt } from "./composer-history";
 import { StopButton } from "./StopButton";
 import { attachmentsToRestore, mergeRestore } from "./composer-stop";
 import { Textarea } from "@/components/ui/textarea";
@@ -58,6 +60,8 @@ export interface ComposerTerminal {
 }
 
 interface ChatComposerProps {
+  draftKey?: string;
+  prompts?: readonly Prompt[];
   state: ComposerState;
   pending: boolean;
   feedback: { text: string; error: boolean } | null;
@@ -85,6 +89,8 @@ interface ChatComposerProps {
 type Note = { text: string; error: boolean };
 
 export function ChatComposer({
+  draftKey,
+  prompts = [],
   state,
   pending,
   feedback,
@@ -110,18 +116,14 @@ export function ChatComposer({
   const labels = parkedNotice
     ? { label: "Message session", placeholder: "Write a message" }
     : DEFAULT_COMPOSER_LABELS;
-  const [draft, setDraft] = useState(preset?.text ?? "");
-  const [shownPreset, setShownPreset] = useState(preset);
+  const { text: saved, edit, beginSend } = useComposerDraft(draftKey, preset);
+  const [preview, setPreview] = useState<Prompt | null>(null);
+  const draft = preview?.text ?? saved;
   const box = useRef<HTMLTextAreaElement>(null);
-  if (preset !== shownPreset) {
-    setShownPreset(preset);
-    if (
-      preset !== null &&
-      (draft.trim() === "" || draft === shownPreset?.text)
-    ) {
-      setDraft(preset.text);
-    }
-  }
+  const setDraft = (value: string) => {
+    setPreview(null);
+    edit(value);
+  };
 
   useEffect(() => {
     const el = box.current;
@@ -168,8 +170,8 @@ export function ChatComposer({
   useEffect(() => {
     if (restore === null || restore.id === appliedRestore.current) return;
     appliedRestore.current = restore.id;
-    const current = box.current?.value ?? "";
-    setDraft(mergeRestore(restore.text, current));
+    setPreview(null);
+    edit(mergeRestore(restore.text, saved));
     const back = attachmentsToRestore(restore.text, lastSent.current).filter(
       (a) => !held.current.some((h) => h.id === a.id),
     );
@@ -187,7 +189,7 @@ export function ChatComposer({
       ]);
     }
     setFocusTick((n) => n + 1);
-  }, [restore]);
+  }, [restore, edit, saved]);
 
   const drop = (ids: readonly string[]) => {
     const gone = held.current.filter((a) => ids.includes(a.id));
@@ -287,14 +289,15 @@ export function ChatComposer({
     const sentIds = sent.map((a) => a.id);
     lastSent.current = { text, items: sent };
     const keepDraft = parkedNotice !== undefined;
-    if (!keepDraft) setDraft("");
+    const finish = beginSend(typed, keepDraft);
+    if (!keepDraft) setPreview(null);
     commit(held.current.filter((a) => !sentIds.includes(a.id)));
     void onSend(text, uploads)
       .catch(() => false)
       .then((ok) => {
+        finish(ok);
         if (ok) {
-          if (keepDraft && mounted.current)
-            setDraft((current) => (current === typed ? "" : current));
+          if (keepDraft) setPreview(null);
           for (const a of sent) {
             if (a.url === null) continue;
             URL.revokeObjectURL(a.url);
@@ -304,10 +307,7 @@ export function ChatComposer({
           return;
         }
         if (!mounted.current) return;
-        if (!keepDraft)
-          setDraft((current) =>
-            current === "" ? typed : `${typed}\n${current}`,
-          );
+        setPreview(null);
         commit([...sent, ...held.current]);
       })
       .finally(() => {
@@ -429,6 +429,21 @@ export function ChatComposer({
                 e.preventDefault();
                 e.stopPropagation();
                 setClosedAt(draft);
+                return;
+              }
+            }
+            if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+              const next = stepHistory(
+                prompts,
+                preview,
+                e.nativeEvent,
+                e.currentTarget,
+                menuOpen,
+              );
+              if (next !== undefined) {
+                e.preventDefault();
+                setPreview(next);
+                setFocusTick((n) => n + 1);
                 return;
               }
             }

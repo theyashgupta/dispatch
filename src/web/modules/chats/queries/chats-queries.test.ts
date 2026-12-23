@@ -448,3 +448,19 @@ test("a missing worktree always sends the prune request", async () => {
     assert.equal(calls.at(-1)?.url, "/api/chats/a%2Fb?worktree=remove");
   }
 });
+
+test("only a successful delete removes the matching main chat draft", async () => {
+  const drafts = new Set(["chat:c1", "review:c1"]);
+  const options = deleteChatMutationOptions(
+    new QueryClient(),
+    undefined,
+    (id) => drafts.delete(id),
+  );
+  await options.onSuccess(
+    { ok: false, status: 500, error: "chat-delete-failed", reason: null },
+    "c1",
+  );
+  assert.ok(drafts.has("chat:c1"));
+  await options.onSuccess({ ok: true }, "c1");
+  assert.deepEqual([...drafts], ["review:c1"]);
+});
