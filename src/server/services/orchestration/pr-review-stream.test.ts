@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { after, test } from "node:test";
+import { after, test, type TestContext } from "node:test";
 import { DEFAULT_BOARD_KEY } from "../../../shared/board-key.js";
 import { isolateEnv, waitFor } from "../../test-support/fixtures.js";
 
@@ -581,6 +581,11 @@ const MOVE_SCENARIOS: Record<number, object[]> = {
   84: [{}],
   85: [{}],
   86: [{ turns: [[QUESTION, { type: "result", cost: 0.1 }]] }],
+  87: [{ turns: [[QUESTION, { type: "result", cost: 0.1 }]] }],
+  88: [{}],
+  89: [{}],
+  90: [{ turns: [LIMIT_END] }],
+  91: [{}],
   64: [{ turns: [LIMIT_END] }],
   71: [{ turns: [LIMIT_END] }],
   72: [{}],
@@ -1080,10 +1085,7 @@ for (const [number, target, refused, scenario] of [
     try {
       await pickDuringSetup(number, false);
       await checking.promise;
-      assert.equal(
-        await svc.moveReviewAccount(id, target),
-        target === ACCOUNT_A ? "same" : "queued",
-      );
+      assert.equal(await svc.moveReviewAccount(id, target), "queued");
     } finally {
       svc.prReviewTools.chosenAccountRefusal = chosenAccountRefusal;
       release.release();
@@ -1138,6 +1140,104 @@ test("a pick compares against the account written during validation before the c
   assert.equal((await svc.getReview(id)).pendingClaudeAccountId, undefined);
   await svc.stopReview(id, "user");
 });
+
+function pauseSecondSessionRead(
+  t: TestContext,
+  id: string,
+  pause: () => Promise<void>,
+) {
+  const { readFile } = fs.promises;
+  let reads = 0;
+  return t.mock.method(
+    fs.promises,
+    "readFile",
+    async (...args: Parameters<typeof readFile>) => {
+      const data = await readFile(...args);
+      if (args[0] === insideReviews(id, "session.json") && ++reads === 2)
+        await pause();
+      return data;
+    },
+  );
+}
+
+for (const [number, scenario, target] of [
+  [88, "the active account changes after launch preparation", ACCOUNT_B],
+  [89, "the first launch writes a queued pick during a pick back", ACCOUNT_A],
+  [90, "the pick pins the captured account at a usage limit", ACCOUNT_A],
+] as const) {
+  test(`the child account agrees with the stored pick when ${scenario}`, async (t) => {
+    const id = idOf(number);
+    const checking = signal();
+    const commit = signal();
+    const captured = signal();
+    const begin = signal();
+    const { launch, chosenAccountRefusal } = svc.prReviewTools;
+    svc.prReviewTools.launch = async (input) => {
+      if (input.reviewId !== id) return launch(input);
+      captured.release();
+      await begin.promise;
+      return launch(input);
+    };
+    let reply;
+    try {
+      setActive(ACCOUNT_A);
+      if (number === 89) {
+        svc.prReviewTools.chosenAccountRefusal = async (account) => {
+          checking.release();
+          await commit.promise;
+          return chosenAccountRefusal(account);
+        };
+        await pickDuringSetup(number, false);
+        await checking.promise;
+        const reads = pauseSecondSessionRead(t, id, async () => {
+          commit.release();
+          await captured.promise;
+        });
+        try {
+          reply = await svc.moveReviewAccount(id, target);
+        } finally {
+          reads.mock.restore();
+        }
+      } else {
+        await startPr(number);
+        await captured.promise;
+        setActive(target);
+        reply = await svc.moveReviewAccount(id, target);
+      }
+    } finally {
+      svc.prReviewTools.launch = launch;
+      svc.prReviewTools.chosenAccountRefusal = chosenAccountRefusal;
+      setActive(ACCOUNT_A);
+      commit.release();
+      begin.release();
+    }
+    await waitFor(
+      async () => {
+        const session = await svc.getReview(id);
+        return (
+          session.state === "live" &&
+          session.pendingClaudeAccountId === undefined &&
+          !busy(number)
+        );
+      },
+      5000,
+      "first turn and queued pick settled",
+    );
+    if (number === 90) {
+      assert.equal(alive(number), true);
+      assert.equal(launchesOf(number).length, 1);
+    }
+    await stream.sendStream(id, keyOf(number), "go on");
+    await idle(number);
+    const stored = await readReviewSession(id);
+    assert.equal(stored?.claudeAccountId, launchesOf(number).at(-1)?.accountId);
+    assert.equal(stored?.claudeAccountId, target);
+    assert.equal(stored?.pendingClaudeAccountId, undefined);
+    assert.equal(reply, "queued");
+    if (number === 90) assert.equal(launchesOf(number).length, 1);
+    await svc.stopReview(id, "user");
+  });
+}
 
 async function holdFirstTurnEnd(
   number: number,
@@ -1823,53 +1923,98 @@ test("a move of a child in a usage limit wait on a capped run sends no continue 
   await svc.stopReview(idOf(54), "user");
 });
 
-test("a header switch drops the queued pick of a starting review and leaves its account unchanged", async () => {
-  const id = idOf(86);
-  const key = keyOf(86);
-  const sent = signal();
-  const release = signal();
-  const { startStream } = svc.prReviewTools;
-  svc.prReviewTools.startStream = async (...args) => {
-    await startStream(...args);
-    sent.release();
-    await release.promise;
-  };
-  try {
-    await startPr(86, ACCOUNT_A);
-    await sent.promise;
-    assert.equal((await svc.getReview(id)).state, "starting");
-    assert.equal(await svc.moveReviewAccount(id, ACCOUNT_B), "queued");
-    assert.equal((await svc.getReview(id)).pendingClaudeAccountId, ACCOUNT_B);
-    const result = await svc.applyReviewAccountChoice("all", ACCOUNT_C);
-    for (const list of [result.moved, result.queued, result.skipped]) {
+for (const [number, pin] of [
+  [86, ACCOUNT_A],
+  [87, undefined],
+] as const) {
+  test(`a header switch replaces the queued pick of a starting ${pin ? "pinned" : "unpinned"} review`, async (t) => {
+    const eventCount = accountEvents.length;
+    t.after(() => {
+      accountEvents.length = eventCount;
+    });
+    const id = idOf(number);
+    const key = keyOf(number);
+    const sent = signal();
+    const release = signal();
+    const { startStream } = svc.prReviewTools;
+    svc.prReviewTools.startStream = async (...args) => {
+      await startStream(...args);
+      sent.release();
+      await release.promise;
+    };
+    try {
+      await startPr(number, pin);
+      await sent.promise;
+      assert.equal((await svc.getReview(id)).state, "starting");
+      assert.equal(await svc.moveReviewAccount(id, ACCOUNT_B), "queued");
+      assert.equal((await svc.getReview(id)).pendingClaudeAccountId, ACCOUNT_B);
+      const ref = { cardId: id, sessionId: key };
+      const skipped = await svc.applyReviewAccountChoice("idle", ACCOUNT_C);
+      assert.deepEqual(
+        skipped.skipped.filter((r) => r.cardId === id),
+        [{ ...ref, reason: "busy" }],
+      );
+      assert.equal((await svc.getReview(id)).pendingClaudeAccountId, ACCOUNT_B);
+      const result = await svc.applyReviewAccountChoice("all", ACCOUNT_C);
+      assert.deepEqual(
+        result.queued.filter((r) => r.cardId === id),
+        [ref],
+      );
       assert.equal(
-        list.some((entry) => entry.cardId === id),
+        result.moved.some((r) => r.cardId === id),
         false,
       );
+      assert.equal(
+        result.skipped.some((r) => r.cardId === id),
+        false,
+      );
+      assert.equal((await svc.getReview(id)).pendingClaudeAccountId, ACCOUNT_C);
+    } finally {
+      svc.prReviewTools.startStream = startStream;
+      release.release();
     }
+    await waitFor(
+      async () =>
+        (await svc.getReview(id)).state === "live" &&
+        stream.streamStatus(id, key).requests.length === 1,
+      5000,
+      "first question",
+    );
+    const [request] = stream.streamStatus(id, key).requests;
+    await stream.answerStream(id, key, request.id, {
+      choice: "answer",
+      answers: { "Review the tests too?": "Yes" },
+    });
+    await applied(number, ACCOUNT_C);
     assert.equal((await svc.getReview(id)).pendingClaudeAccountId, undefined);
-  } finally {
-    svc.prReviewTools.startStream = startStream;
-    release.release();
-  }
-  await waitFor(
-    async () =>
-      (await svc.getReview(id)).state === "live" &&
-      stream.streamStatus(id, key).requests.length === 1,
-    5000,
-    "first question",
-  );
-  const [request] = stream.streamStatus(id, key).requests;
-  await stream.answerStream(id, key, request.id, {
-    choice: "answer",
-    answers: { "Review the tests too?": "Yes" },
+    assert.deepEqual(
+      launchesOf(number).map((l) => l.accountId),
+      [ACCOUNT_A],
+    );
+    await svc.stopReview(id, "user");
   });
-  await idle(86);
-  assert.equal((await svc.getReview(id)).claudeAccountId, ACCOUNT_A);
-  assert.deepEqual(
-    launchesOf(86).map((l) => l.accountId),
-    [ACCOUNT_A],
-  );
+}
+
+test("a header switch finishes a queued move after startup completes under its locks", async (t) => {
+  const eventCount = accountEvents.length;
+  t.after(() => {
+    accountEvents.length = eventCount;
+  });
+  const id = idOf(91);
+  await holdFirstTurnEnd(91, async (finishLaunch) => {
+    const reads = pauseSecondSessionRead(t, id, finishLaunch);
+    try {
+      const result = await svc.applyReviewAccountChoice("all", ACCOUNT_C);
+      assert.deepEqual(
+        result.queued.filter((r) => r.cardId === id),
+        [{ cardId: id, sessionId: keyOf(91) }],
+      );
+    } finally {
+      reads.mock.restore();
+    }
+  });
+  await applied(91, ACCOUNT_C);
+  assert.equal((await svc.getReview(id)).pendingClaudeAccountId, undefined);
   await svc.stopReview(id, "user");
 });
 

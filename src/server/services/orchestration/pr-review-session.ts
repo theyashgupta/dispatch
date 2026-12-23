@@ -1085,6 +1085,10 @@ async function applyQueuedAccount(id: string): Promise<void> {
       return;
     }
     if (reviewBusy(id)) return;
+    if (pending === streamAccountId(reviewKey(id))) {
+      await writeAccount(id, pending, false);
+      return;
+    }
     const resume = continuesAfterMove(session);
     await prReviewTools.stopStream(reviewKey(id));
     await writeAccount(id, pending, true);
@@ -1122,7 +1126,10 @@ export async function moveReviewAccount(
     const session = await getReview(id);
     if (session.state !== "starting") assertLive(session);
     const target = canonicalAccountId(accountId);
-    if (target === effectiveAccount(session)) {
+    const awaitingChild =
+      session.state === "starting" &&
+      streamAccountId(reviewKey(id)) === undefined;
+    if (!awaitingChild && target === effectiveAccount(session)) {
       await writeAccount(id, target, false);
       return "same";
     }
@@ -1150,21 +1157,23 @@ export async function moveReviewAccount(
   return outcome;
 }
 
+function canSwitchReview(s: PrReviewSession, target: string): boolean {
+  if (s.claudeAccountId === undefined)
+    return s.state === "starting" && s.pendingClaudeAccountId !== undefined;
+  return (
+    s.state !== "stopped" && canonicalAccountId(s.claudeAccountId) !== target
+  );
+}
+
 async function switchReview(
   id: string,
   target: string,
   choice: ApplyChoice,
 ): Promise<"moved" | "queued" | "busy" | "none"> {
   const session = await getReview(id);
-  if (
-    session.runtime !== "stream" ||
-    session.state !== "live" ||
-    session.claudeAccountId === undefined ||
-    canonicalAccountId(session.claudeAccountId) === target
-  ) {
+  if (session.runtime !== "stream" || !canSwitchReview(session, target))
     return "none";
-  }
-  if (reviewBusy(id)) {
+  if (session.state === "starting" || reviewBusy(id)) {
     if (choice !== "all") return "busy";
     await updateSession(id, (s) => ({ ...s, pendingClaudeAccountId: target }));
     return "queued";
@@ -1186,17 +1195,16 @@ export async function applyReviewAccountChoice(
   const result: AccountApplyResult = { moved: [], queued: [], skipped: [] };
   for (const review of await listReviews()) {
     const pending = review.pendingClaudeAccountId;
-    if (pending !== undefined && canonicalAccountId(pending) !== target) {
-      await dropPending(review.id);
-    }
+    const eligible = choice !== "none" && canSwitchReview(review, target);
+    const starting = eligible && review.state === "starting";
     if (
-      choice === "none" ||
-      review.state !== "live" ||
-      review.claudeAccountId === undefined ||
-      canonicalAccountId(review.claudeAccountId) === target
+      !starting &&
+      pending !== undefined &&
+      canonicalAccountId(pending) !== target
     ) {
-      continue;
+      await dropPending(review.id, pending);
     }
+    if (!eligible) continue;
     const ref = { cardId: review.id, sessionId: reviewKey(review.id) };
     if (
       inFlight.has(`start:${review.id}`) ||
@@ -1213,6 +1221,8 @@ export async function applyReviewAccountChoice(
       else if (outcome === "queued") result.queued.push(ref);
       else if (outcome === "busy")
         result.skipped.push({ ...ref, reason: "busy" });
+      if (starting && outcome === "queued" && !reviewBusy(review.id))
+        await tryApplyQueuedAccount(review.id);
     } catch (err) {
       console.warn(
         `[pr-review] account switch of ${review.id} failed: ${(err as Error).message}`,
