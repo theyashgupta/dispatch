@@ -270,17 +270,36 @@ export async function widenNarrowWindow(name: string): Promise<void> {
 
 /**
  * True if tmux session `name` exists (`has-session -t <name>` exits 0).
- * Swallows failure into `false` (never rethrows) — a dead tmux server means "no session",
- * and this is the idempotency probe (an existing `dsp-<id>` session → reattach, never recreate).
- * @remarks Tolerant swallow-to-default (NEW-10): any error → `false`, never rethrown.
+ *
+ * @remarks Any error reads as `false`, because a dead tmux server means "no session" (NEW-10). With
+ * `strict`, only a missing session or server reads as `false` and any other error is thrown.
  * @see docs/ARCHITECTURE.md#resilience-and-reconcile
  */
-export async function hasSession(name: string): Promise<boolean> {
+export async function hasSession(
+  name: string,
+  options?: { strict: boolean },
+): Promise<boolean> {
   try {
     await tmux(["has-session", "-t", name]);
     return true;
-  } catch {
-    return false;
+  } catch (err) {
+    if (!options?.strict) return false;
+    const { code, stderr } = err as { code?: number; stderr?: string };
+    const message = stderr?.trim() ?? "";
+    const missing = /^(?:can't find session|no such session): (.+)$/.exec(
+      message,
+    );
+    if (
+      code === 1 &&
+      ((missing &&
+        (missing[1] === name || missing[1] === name.replace(/^=/, ""))) ||
+        message === "no such session" ||
+        /^no server running(?: on .+)?$/.test(message) ||
+        /^error connecting to .+ \(No such file or directory\)$/.test(message))
+    ) {
+      return false;
+    }
+    throw err;
   }
 }
 

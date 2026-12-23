@@ -2914,3 +2914,102 @@ test("order 6: starting refuses model, effort and send with session-busy", async
     await stopCheckedReview(id);
   }
 });
+
+for (const [number, action] of [
+  [120, "rerun"],
+  [121, "Stop"],
+] as const) {
+  test(`order 2: tmux check failure refuses ${action} until absence is confirmed`, async () => {
+    MOVE_SCENARIOS[number] = [{}];
+    const session = await idleReviewOnA(number, true);
+    const { id, tmuxSession } = session;
+    assert.ok(tmuxSession);
+    const tmux = path.join(env.binDir, "tmux");
+    const originalPath = process.env.PATH;
+    const attempt = () =>
+      action === "Stop"
+        ? svc.stopReview(id, "user")
+        : svc.runAgain(id, { accountId: ACCOUNT_B });
+    try {
+      if (action === "Stop") process.env.PATH = env.binDir;
+      else {
+        fs.writeFileSync(
+          tmux,
+          '#!/bin/sh\necho "error connecting to /tmp/tmux (Permission denied)" >&2\nexit 1\n',
+          { mode: 0o755 },
+        );
+      }
+      assert.equal(await doneStopTools.has(tmuxSession), false);
+      await assert.rejects(attempt(), {
+        code: "tmux-check-failed",
+        details: {
+          message: `Could not check the tmux session ${tmuxSession}. Check that tmux works, stop the session if it is still running, and try again.`,
+        },
+      });
+      assert.deepEqual(await readReviewSession(id), session);
+      assert.equal(alive(number), false);
+      process.env.PATH = originalPath;
+      const absent =
+        action === "Stop"
+          ? "no server running on /tmp/tmux"
+          : `can't find session: =${tmuxSession}`;
+      fs.writeFileSync(tmux, `#!/bin/sh\necho "${absent}" >&2\nexit 1\n`, {
+        mode: 0o755,
+      });
+      await attempt();
+      if (action === "Stop") {
+        assert.equal((await svc.getReview(id)).state, "stopped");
+      } else {
+        assert.equal(stream.streamAccountId(keyOf(number)), ACCOUNT_B);
+      }
+    } finally {
+      process.env.PATH = originalPath;
+      fs.rmSync(tmux, { force: true });
+      await stopCheckedReview(id);
+    }
+  });
+}
+
+test("order 1: a superseded launch stops a child that starts and then fails after Stop", async (t) => {
+  const number = 122;
+  MOVE_SCENARIOS[number] = [{}];
+  const id = idOf(number);
+  const held = signal();
+  const release = signal();
+  const { launchReview, startStream } = svc.prReviewTools;
+  let finished: Promise<void> | undefined;
+  let started = false;
+  t.mock.method(
+    svc.prReviewTools,
+    "launchReview",
+    (...args: Parameters<typeof launchReview>) => {
+      finished = launchReview(...args);
+      return finished;
+    },
+  );
+  t.mock.method(
+    svc.prReviewTools,
+    "startStream",
+    async (...args: Parameters<typeof startStream>) => {
+      held.release();
+      await release.promise;
+      await startStream(...args);
+      started = alive(number);
+      throw new Error("Launch failed after startup");
+    },
+  );
+  try {
+    await startPr(number, ACCOUNT_A);
+    await held.promise;
+    await svc.stopReview(id, "user");
+    release.release();
+    await finished;
+    assert.equal(started, true);
+    assert.equal(alive(number), false);
+    assert.equal((await svc.getReview(id)).state, "stopped");
+  } finally {
+    release.release();
+    await finished;
+    await stopCheckedReview(id);
+  }
+});

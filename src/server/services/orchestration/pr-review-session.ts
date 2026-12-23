@@ -1372,7 +1372,12 @@ setTranscriptOwner("review", (key) => {
 async function stopReviewTmux(name: string | undefined): Promise<void> {
   await doneStopTools.kill(name, { keepTtyd: true });
   if (!name) return;
-  if (await doneStopTools.has(name)) {
+  const present = await doneStopTools.has(name, { strict: true }).catch(() => {
+    throw new ConflictError("tmux-check-failed", {
+      message: `Could not check the tmux session ${name}. Check that tmux works, stop the session if it is still running, and try again.`,
+    });
+  });
+  if (present) {
     throw new ConflictError("tmux-still-running", {
       message: `The tmux session ${name} is still running. Stop it in tmux and try again.`,
     });
@@ -2282,8 +2287,12 @@ async function launch(
     if (await ended()) await prReviewTools.stopStream(key);
     else await tryApplyQueuedAccount(session.id);
   } catch (err) {
-    if (launching.get(session.id) !== run) return;
     if (await replaced(session.id, run.id).catch(() => false)) return;
+    const current = launching.get(session.id);
+    if (current !== run) {
+      if (!current) await prReviewTools.stopStream(key).catch(() => {});
+      return;
+    }
     stopRunWatch(session.id);
     await prReviewTools.stopStream(key).catch(() => {});
     await prReviewTools.removeContextWorktrees(session).catch(() => {});
