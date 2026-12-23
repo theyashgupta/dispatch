@@ -1305,6 +1305,10 @@ export const reviewStreamPort: StreamOwnerPort = {
     };
   },
   isStarting,
+  startingMessage: (id) =>
+    stopping.has(id)
+      ? undefined
+      : "The review is starting. Try again in a moment.",
   setState: async (id, _key, state) => {
     if (state === "usage_limit_wait") limitedReviews.add(id);
     else limitedReviews.delete(id);

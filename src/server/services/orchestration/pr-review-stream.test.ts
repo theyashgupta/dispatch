@@ -2881,3 +2881,36 @@ test("order 4: all applies a pick after a clean turn ends under the header locks
     await header.finally(() => stopCheckedReview(id));
   }
 });
+
+test("order 6: starting refuses model, effort and send with session-busy", async () => {
+  const number = 114;
+  MOVE_SCENARIOS[number] = [{}];
+  const id = idOf(number);
+  try {
+    await holdFirstTurnEnd(number, async (finishLaunch) => {
+      try {
+        const { options } = await svc.reviewModelState(id);
+        const model = options[0].value;
+        const refusal = {
+          code: "session-busy",
+          details: {
+            message: "The review is starting. Try again in a moment.",
+          },
+        };
+        await assert.rejects(svc.setReviewModel(id, { model }), refusal);
+        await assert.rejects(
+          svc.setReviewModel(id, { effort: "low" }),
+          refusal,
+        );
+        await assert.rejects(
+          svc.sendReviewInput(id, "check again", []),
+          refusal,
+        );
+      } finally {
+        await finishLaunch();
+      }
+    });
+  } finally {
+    await stopCheckedReview(id);
+  }
+});
