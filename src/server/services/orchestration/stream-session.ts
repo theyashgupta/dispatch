@@ -180,6 +180,8 @@ interface LiveStream {
   requests: Map<string, PendingRequest>;
   interrupted: boolean;
   limited: boolean;
+  endedOnLine: boolean;
+  pendingEffort?: string;
   stopping: boolean;
   lastTotalCost: number;
   contextMax?: number;
@@ -456,14 +458,14 @@ export function streamRestoreText(
 }
 
 /**
- * End the turn a `result` frame closes, then write the next held message after a clean turn.
+ * End the turn a provider result closes, then write the next held message after a clean turn.
  *
  * @remarks A turn that was interrupted, failed or hit a limit drops the held messages with a
  * notice, because the user stopped it or the next turn would fail the same way.
  */
 function endTurn(
   entry: LiveStream,
-  frame: Extract<StreamFrame, { kind: "result" }>,
+  frame: Omit<Extract<StreamFrame, { kind: "result" }>, "kind">,
   contextMax: number | null,
 ): void {
   entry.requests.clear();
@@ -526,6 +528,24 @@ function endTurn(
 
 function onEvent(entry: LiveStream, event: TurnEvent): void {
   if (entry.stopping || streams.get(entry.sessionId) !== entry) return;
+  if (event.type === "turn.ended" && event.code !== undefined) {
+    entry.endedOnLine = true;
+    const isError = event.status !== "completed";
+    if (event.settlesEffort && entry.pendingEffort !== undefined) {
+      if (!isError) entry.effort = entry.pendingEffort;
+      entry.pendingEffort = undefined;
+    }
+    return endTurn(
+      entry,
+      {
+        subtype: event.code,
+        isError,
+        totalCostUsd: event.costTotalUsd ?? null,
+        text: event.failure?.message ?? "",
+      },
+      event.contextMax ?? null,
+    );
+  }
   if (event.type === "chat") {
     if ("id" in event) {
       const { id } = event;
@@ -605,6 +625,8 @@ function onLine(
   frame: StreamFrame | null,
 ): void {
   if (entry.stopping || streams.get(entry.sessionId) !== entry) return;
+  const ended = entry.endedOnLine;
+  entry.endedOnLine = false;
   entry.sawLine = true;
   entry.assistantModel = readAssistantModel(line) ?? entry.assistantModel;
   if (frame === null) return;
@@ -625,7 +647,8 @@ function onLine(
       }
       break;
     case "result":
-      endTurn(entry, frame, readContextWindow(line, entry.assistantModel));
+      if (!ended)
+        endTurn(entry, frame, readContextWindow(line, entry.assistantModel));
       break;
   }
 }
@@ -759,6 +782,7 @@ async function spawnLive(
       requests: new Map(),
       interrupted: false,
       limited: false,
+      endedOnLine: false,
       stopping: false,
       lastTotalCost: resumed ? (session?.cost ?? 0) : 0,
       models: null,
@@ -780,10 +804,8 @@ async function spawnLive(
       onLine: (line, frame) => onLine(entry, line, frame),
       onExit: (exit) => onExit(entry, exit),
       onModel: (model, error) => applyModelResult(entry, model, error),
-      onEffortResult(effort, error) {
-        if (error === null) entry.effort = effort;
-      },
-      onEffort: (message) => {
+      onEffort: (message, effort) => {
+        entry.pendingEffort = effort;
         notices.delete(sessionId);
         beginTurn(entry, null, null, message);
       },

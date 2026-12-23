@@ -189,8 +189,16 @@ type Json = Record<string, unknown>;
 
 type TurnLifecycle =
   | { type: "turn.started"; source: "chat" | "terminal" | "call" | "auto" }
-  | { type: "turn.ended"; status: "completed" | "cancelled"; failure?: never }
-  | { type: "turn.ended"; status: "failed"; failure: ProviderFailure };
+  | ({
+      type: "turn.ended";
+      code?: string;
+      settlesEffort?: boolean;
+      costTotalUsd?: number;
+      contextMax?: number;
+    } & (
+      | { status: "completed" | "cancelled"; failure?: never }
+      | { status: "failed"; failure: ProviderFailure }
+    ));
 
 export type TurnDetails =
   | (TurnLifecycle & { turnId: string })
@@ -251,7 +259,7 @@ export interface OpenInput {
   onLine?(line: string, frame: SessionEvent | null): void;
   onExit?(exit: StreamExit): void;
   onModel?(model: string, error: string | null): void;
-  onEffort?(message: string): void;
+  onEffort?(message: string, effort: string): void;
   onEffortResult?(effort: string, error: string | null): void;
   onAnswered?(id: string): void;
 }
