@@ -1,3 +1,5 @@
+import { hasControlByte } from "../../shared/utils/index.js";
+
 /**
  * Quote argv tokens into one POSIX shell command line where every token survives as exactly one
  * literal argument, refusing any token that carries a control byte.
@@ -24,13 +26,4 @@ export function accountEnvLine(configDir: string | undefined): string {
   return configDir === undefined
     ? "unset CLAUDE_CONFIG_DIR"
     : `export CLAUDE_CONFIG_DIR=${shellQuote([configDir])}`;
-}
-
-/** True when `text` holds a byte the shell's line editor interprets, except newline, which an open quote carries onto a continuation prompt as ordinary text. */
-export function hasControlByte(text: string): boolean {
-  for (const ch of text) {
-    const code = ch.charCodeAt(0);
-    if ((code < 0x20 && ch !== "\n") || code === 0x7f) return true;
-  }
-  return false;
 }

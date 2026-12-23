@@ -7,7 +7,7 @@ import {
 } from "../../shared/board-key.js";
 import { TEAM_KEY_RE } from "../../shared/orchestrator-limits.js";
 import type { BoardKey } from "../../shared/types.js";
-import { hasControlByte } from "../services/domain/claude-launch.js";
+import { hasControlByte } from "../shared/utils/index.js";
 import { BoardValidationError } from "../shared/errors/index.js";
 import { fieldsOf, intText } from "../shared/http/index.js";
 

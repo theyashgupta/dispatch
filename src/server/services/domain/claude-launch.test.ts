@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { run } from "../../shared/exec/index.js";
-import { hasControlByte, shellQuote } from "./claude-launch.js";
+import { shellQuote } from "./claude-launch.js";
 
 const HOSTILE_TOKENS = [
   "/Users/x y/.local/bin/claude",
@@ -39,8 +39,5 @@ void test("shellQuote joins single-quoted tokens and escapes embedded quotes", (
 void test("shellQuote refuses tokens carrying a control byte, which the line editor would act on before the parser", () => {
   for (const bad of ["\x15touch /tmp/x; #", "\x04", "a\tb", "\x7f", "\x1b[A"]) {
     assert.throws(() => shellQuote(["/bin/claude", bad]), /control character/);
-    assert.equal(hasControlByte(bad), true);
   }
-  assert.equal(hasControlByte("plain 'text' $(id)\nwith a newline"), false);
-  assert.equal(hasControlByte("plain 'text' $(id) with spaces"), false);
 });

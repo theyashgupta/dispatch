@@ -17,6 +17,7 @@ import * as claude from "../../services/orchestration/claude-accounts.js";
 import { readChainState } from "../../services/orchestration/account-chain-state.js";
 import {
   getUsage,
+  refreshUsageManually,
   usageBuckets,
 } from "../../services/orchestration/claude-usage.js";
 
@@ -42,6 +43,10 @@ export async function listAccountSummaries(): Promise<ClaudeAccountSummary[]> {
 
 export function isAccountId(raw: unknown): raw is string {
   return claude.isAccountId(raw);
+}
+
+export function refreshAccountUsage(id: string) {
+  return refreshUsageManually(id);
 }
 
 export function getActiveAccountId() {

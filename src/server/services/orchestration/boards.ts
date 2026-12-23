@@ -38,7 +38,7 @@ import {
   boardRepository as store,
 } from "../../store/board-repository.js";
 import { boardWorkspace } from "../domain/board-workspace.js";
-import { hasControlByte } from "../domain/claude-launch.js";
+import { hasControlByte } from "../../shared/utils/index.js";
 import {
   BoardConflictError,
   BoardNotFoundError,

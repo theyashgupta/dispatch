@@ -10,7 +10,6 @@ const serviceDirection = (name, from, to) => ({
 });
 
 const accountsRoute = "^src/server/routes/accounts\\.route\\.ts$";
-const boardSchemas = "^src/server/routes/boards?-schemas\\.ts$";
 const claudeServices = "^src/server/services/.*claude-";
 
 module.exports = {
@@ -25,7 +24,7 @@ module.exports = {
           "^src/server/routes/",
           "^src/server/modules/.*\\.controller\\.ts$",
         ],
-        pathNot: ["\\.test\\.ts$", accountsRoute, boardSchemas],
+        pathNot: ["\\.test\\.ts$", accountsRoute],
       },
       to: { path: claudeServices },
     },
@@ -34,29 +33,15 @@ module.exports = {
       severity: "error",
       comment:
         "Call the accounts module from accounts.route.ts. " +
-        "It uses claude-login for login challenges until part b moves login into the accounts service. " +
-        "It uses claude-usage for manual refresh until part b moves usage into the accounts service. " +
-        "It uses claude-account-ops for session views and logout until part b removes this exception.",
+        "claude-login and claude-account-ops handle actions specific to the Claude provider. " +
+        "Dispatch does not log a Codex account in or out. C3 decides where the chain view goes.",
       from: { path: accountsRoute },
       to: {
         path: claudeServices,
         pathNot: [
           "^src/server/services/orchestration/claude-login\\.ts$",
-          "^src/server/services/orchestration/claude-usage\\.ts$",
           "^src/server/services/orchestration/claude-account-ops\\.ts$",
         ],
-      },
-    },
-    {
-      name: "routes-no-claude-services-board-schemas",
-      severity: "error",
-      comment:
-        "Call the accounts module from board schemas. " +
-        "board-schemas.ts and boards-schemas.ts use claude-launch to validate launch arguments until part b removes this exception.",
-      from: { path: boardSchemas },
-      to: {
-        path: claudeServices,
-        pathNot: "^src/server/services/domain/claude-launch\\.ts$",
       },
     },
     {

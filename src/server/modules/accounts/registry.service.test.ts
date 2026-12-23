@@ -16,6 +16,25 @@ const claude = await import("../../services/orchestration/claude-accounts.js");
 const { assertUsableAccount, startAccountFor } =
   await import("./accounts.service.js");
 
+void test("manual refresh preserves the missing account result and shares Claude's per-account gap", async () => {
+  const { refreshUsageManually } =
+    await import("../../services/orchestration/claude-usage.js");
+  const id = "33333333-3333-4333-8333-333333333333";
+  assert.deepEqual(await registry.refreshAccountUsage(id), {
+    ok: true,
+    usage: {
+      status: "unavailable",
+      windows: [],
+      fetchedAt: null,
+      error: "no-token",
+    },
+  });
+  assert.deepEqual(await refreshUsageManually(id), {
+    ok: false,
+    error: "too-soon",
+  });
+});
+
 for (const id of ["33333333-3333-4333-8333-333333333333", "codex"]) {
   void test(`an unregistered account cannot become active: ${id}`, async () => {
     const before = registry.getActiveAccountId();
