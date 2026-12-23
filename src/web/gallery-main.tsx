@@ -1497,7 +1497,9 @@ function ComposerDraftGallery() {
   const params = new URLSearchParams(location.search);
   const mode = params.get("mode") ?? "";
   const [session, setSession] = useState("A");
-  const [unsent, setUnsent] = useState(params.get("unsent"));
+  const [unsent, setUnsent] = useState(
+    mode === "loading" ? undefined : params.get("unsent"),
+  );
   const [stopped, setStopped] = useState(false);
   const [open, setOpen] = useState(false);
   const [sessions, setSessions] = useState<Record<string, ChatEvent[]>>({

@@ -32,8 +32,18 @@ test("a saved draft wins over a preset only for its own session", () => {
     const returned = (unsent: string) =>
       renderToStaticMarkup(createElement(Editor, { id: "chat:1", unsent }));
     assert.equal(returned("returned"), "returned\nmine");
-    writeDraft("chat:1", "returned\nmine");
+    writeDraft("chat:1", "returned\nmine", "returned");
     assert.equal(returned("returned"), "returned\nmine");
+    writeDraft("chat:1", "edited");
+    assert.equal(returned("returned"), "edited");
+    assert.equal(returned("different"), "different\nedited");
+    writeDraft("chat:1", "");
+    assert.equal(returned("returned"), "");
+    writeDraft("chat:1", "new");
+    assert.equal(returned("returned"), "new");
+    writeDraft("chat:1", "new", null);
+    assert.equal(returned("returned"), "returned\nnew");
+    writeDraft("chat:1", "", "returned");
     clearComposerDraft("chat:1");
     assert.equal(returned("returned"), "returned");
     assert.equal(render("chat:1"), "preset");

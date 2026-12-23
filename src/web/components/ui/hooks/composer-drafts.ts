@@ -1,15 +1,19 @@
 const key = "dsp.composer-drafts";
-const maxLength = 20000;
+const maxLength = 100000;
 const maxDrafts = 50;
 const maxTotal = 200000;
-type Draft = { text: string; at: number };
+type Draft = { text: string; at: number; marker?: string };
 type Drafts = Map<string, Draft>;
 
 function valid(value: unknown): value is Draft {
   return (
     typeof value === "object" &&
     value !== null &&
-    Object.keys(value).length === 2 &&
+    ("marker" in value
+      ? Object.keys(value).length === 3 &&
+        typeof value.marker === "string" &&
+        /^[0-9a-f]{16}$/.test(value.marker)
+      : Object.keys(value).length === 2) &&
     "text" in value &&
     typeof value.text === "string" &&
     "at" in value &&
@@ -54,14 +58,42 @@ function limited(drafts: Drafts) {
   return new Map(ordered);
 }
 
-export function readDraft(id: string): string {
-  return load().get(id)?.text ?? "";
+/** Keep a fixed-size fingerprint so clearing a draft also erases the returned text. */
+export function unsentMarker(text: string): string {
+  let hash = 0xcbf29ce484222325n;
+  for (let i = 0; i < text.length; i++) {
+    hash = BigInt.asUintN(
+      64,
+      (hash ^ BigInt(text.charCodeAt(i))) * 0x100000001b3n,
+    );
+  }
+  return hash.toString(16).padStart(16, "0");
 }
 
-export function writeDraft(id: string, text: string): void {
+export function readDraftEntry(id: string) {
+  return load().get(id);
+}
+
+export function readDraft(id: string): string {
+  return readDraftEntry(id)?.text ?? "";
+}
+
+/** Edits and sends retain the marker until the server explicitly clears its unsent message. */
+export function writeDraft(
+  id: string,
+  text: string,
+  unsent?: string | null,
+): void {
   const drafts = load();
+  const marker =
+    unsent === undefined
+      ? drafts.get(id)?.marker
+      : unsent
+        ? unsentMarker(unsent)
+        : undefined;
   drafts.delete(id);
-  if (text) drafts.set(id, { text: text.slice(0, maxLength), at: Date.now() });
+  if (text || marker)
+    drafts.set(id, { text: text.slice(0, maxLength), at: Date.now(), marker });
   persist(limited(drafts));
 }
 
@@ -73,5 +105,5 @@ function persist(drafts: Drafts) {
 }
 
 export function removeDraft(id: string): void {
-  writeDraft(id, "");
+  writeDraft(id, "", null);
 }

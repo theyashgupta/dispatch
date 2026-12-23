@@ -131,7 +131,7 @@ export function SessionChat({
   move = null,
   notice = null,
   notes = null,
-  unsent = null,
+  unsent,
   preset = null,
   restore = null,
   stop = null,

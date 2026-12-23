@@ -106,7 +106,7 @@ export function ChatComposer({
   terminalError = null,
   model = null,
   account = null,
-  unsent = null,
+  unsent,
   preset = null,
   restore = null,
   controls = null,

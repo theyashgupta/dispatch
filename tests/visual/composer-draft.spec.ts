@@ -233,3 +233,63 @@ test("returned text arriving after typing includes the pending edit", async ({
   await page.reload();
   await expect(box).toHaveValue("returned\njust typed");
 });
+
+test("editing or clearing returned text survives switching, loading and reload", async ({
+  page,
+}) => {
+  const url = gallery + "?unsent=returned" + screen;
+  await page.goto(url);
+  const box = page.locator("[data-composer]");
+  await expect(box).toHaveValue("returned");
+  await box.fill("edited");
+  await page.getByText("Session B").click();
+  await page.getByText("Session A").click();
+  await expect(box).toHaveValue("edited");
+  await page.reload();
+  await expect(box).toHaveValue("edited");
+  await box.clear();
+  await page.reload();
+  await expect(box).toHaveValue("");
+  await box.fill("new text");
+  await page.goto(gallery + "?mode=loading" + screen);
+  await expect(box).toHaveValue("new text");
+  await page.goto(url);
+  await expect(box).toHaveValue("new text");
+  await page.reload();
+  await expect(box).toHaveValue("new text");
+});
+
+test("only confirmed empty server status allows the same returned text again", async ({
+  page,
+}) => {
+  const url = gallery + "?unsent=returned" + screen;
+  await page.goto(url);
+  const box = page.locator("[data-composer]");
+  await expect(box).toHaveValue("returned");
+  await box.press("Enter");
+  await expect(box).toHaveValue("");
+  await page.getByText("Session B").click();
+  await page.getByText("Session A").click();
+  await expect(box).toHaveValue("");
+  await page.reload();
+  await expect(box).toHaveValue("");
+  await page.goto(gallery + "?mode=return" + screen);
+  await expect(box).toHaveValue("");
+  await box.fill("mine");
+  await page.getByRole("button", { name: "Return message" }).click();
+  await expect(box).toHaveValue("returned\nmine");
+});
+
+test("merged drafts preserve text beyond the typing limit", async ({
+  page,
+}) => {
+  await page.goto(gallery + "?mode=return" + screen);
+  const box = page.locator("[data-composer]");
+  const text = "x".repeat(20000);
+  await expect(box).toHaveAttribute("maxlength", "20000");
+  await box.fill(text);
+  await page.getByRole("button", { name: "Return message" }).click();
+  await expect(box).toHaveValue("returned\n" + text);
+  await page.reload();
+  await expect(box).toHaveValue("returned\n" + text);
+});
