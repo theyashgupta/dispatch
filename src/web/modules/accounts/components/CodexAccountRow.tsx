@@ -67,7 +67,10 @@ export function CodexAccountRow({
     return (
       <span className="text-xs text-muted-foreground">
         <UsageDot
-          tone={toneFor(window.usedPercent, thresholds)}
+          tone={toneFor(
+            usage?.atLimit === true ? 100 : window.usedPercent,
+            thresholds,
+          )}
           className="mr-1 inline-block"
         />
         {`${label} ${window.usedPercent}%${reset ? ` (resets ${reset})` : ""}`}

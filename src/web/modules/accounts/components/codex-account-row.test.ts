@@ -90,3 +90,20 @@ test("missing method copy applies only at or above the minimum release", () => {
     );
   }
 });
+
+test("a reported limit gives both usage dots the critical tone without changing the percentages", () => {
+  for (const atLimit of [false, null, true]) {
+    const html = render({
+      state: "ready",
+      version: null,
+      usage: {
+        atLimit,
+        weekly: { usedPercent: 42, resetsAt: null },
+        session: { usedPercent: 2, resetsAt: null },
+      },
+    });
+    const tone = atLimit === true ? "down" : "ok";
+    assert.equal(html.split(`data-tone="${tone}"`).length - 1, 2);
+    assert.match(html, /Weekly 42%.*Session 2%/);
+  }
+});

@@ -2391,7 +2391,10 @@ function CodexGallery() {
       },
     },
     "no-window": { ...ready, usage: { atLimit: null } },
-    limit: { ...ready, usage: { weekly, atLimit: true } },
+    limit: {
+      ...ready,
+      usage: { weekly: { ...weekly, usedPercent: 100 }, atLimit: true },
+    },
     "no-usage": ready,
     "long-email": {
       ...ready,
