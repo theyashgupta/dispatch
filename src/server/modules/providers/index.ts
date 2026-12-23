@@ -76,13 +76,10 @@ export {
   prepareAccountDir,
   STREAM_ARGS,
   streamChildEnv,
-  type ClaudeStreamProcess,
   type StreamExit,
 } from "./utils/index.js";
 export {
   answerDecision,
-  controlErrorLine,
-  controlRequestLine,
   parseStreamLine,
   requestState,
   resultState,
@@ -112,3 +109,5 @@ export {
   type TranscriptMapper,
 } from "./utils/index.js";
 export { syncRepoHooks } from "./repo-hooks.service.js";
+export { createSessionProvider } from "./session.service.js";
+export type { ProviderSession, TurnOptions } from "./types/index.js";

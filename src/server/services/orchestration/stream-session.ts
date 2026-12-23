@@ -27,8 +27,7 @@ import {
   foldStreamActivity,
   liveActivityItems,
   newLiveTurn,
-  controlErrorLine,
-  controlRequestLine,
+  createSessionProvider,
   requestState,
   resultState,
   toPendingRequest,
@@ -36,7 +35,8 @@ import {
   type PendingRequest,
   type StreamFrame,
   type UserContent,
-  type ClaudeStreamProcess,
+  type ProviderSession,
+  type TurnOptions,
   type LiveTurn,
   type StreamExit,
 } from "../../modules/providers/index.js";
@@ -55,7 +55,6 @@ import {
   ConflictError,
   InternalError,
   NotFoundError,
-  ValidationError,
 } from "../../shared/errors/index.js";
 import { permissionAccountLabel } from "./claude-accounts.js";
 import { locateTranscript } from "./session-transcript.js";
@@ -156,7 +155,7 @@ export interface StreamInterrupt {
 }
 
 interface LiveStream {
-  provider: string;
+  permissionPolicy: TurnOptions["permissionPolicy"];
   spawnedAt: number;
   sawLine: boolean;
   cwd: string;
@@ -165,14 +164,13 @@ interface LiveStream {
   sessionId: string;
   accountId: string | undefined;
   port: StreamOwnerPort;
-  proc: ClaudeStreamProcess;
+  child: ProviderSession;
   turn: "idle" | "running";
   answerStream: ReturnType<typeof streamAnswer>;
   messageIds: Set<string>;
   held: HeldMessage[];
   turnText: string | null;
   files: StreamInterrupt["files"];
-  modelRequests: Map<string, string>;
   requests: Map<string, PendingRequest>;
   interrupted: boolean;
   limited: boolean;
@@ -208,7 +206,6 @@ const accountModels = new Map<string, SessionModelOption[]>();
 const stoppingIds = new Set<string>();
 let shuttingDown = false;
 let launcher: StreamLauncher | null = null;
-let controlSeq = 0;
 
 export function setStreamLauncher(fn: StreamLauncher): void {
   launcher = fn;
@@ -516,11 +513,14 @@ function endTurn(
  * @remarks Lines after a stop or exit are dropped. The caller of the stop owns the state, and an
  * exit can fire before readline drains the last lines.
  */
-function onLine(entry: LiveStream, line: string): void {
+function onLine(
+  entry: LiveStream,
+  line: string,
+  frame: StreamFrame | null,
+): void {
   if (entry.stopping || streams.get(entry.sessionId) !== entry) return;
   entry.sawLine = true;
   entry.assistantModel = readAssistantModel(line) ?? entry.assistantModel;
-  const frame = getProvider(entry.provider).events(line, entry.modelRequests);
   if (frame === null) return;
   if (
     frame.kind === "message_start" ||
@@ -534,9 +534,6 @@ function onLine(entry: LiveStream, line: string): void {
     }
   }
   switch (frame.kind) {
-    case "control_result":
-      applyModelResult(entry, frame.requestId, frame.error);
-      break;
     case "init":
       if (frame.model !== null) entry.model = frame.model;
       if (frame.sessionId !== "" && entry.port.setClaudeSessionId) {
@@ -572,9 +569,6 @@ function onLine(entry: LiveStream, line: string): void {
       break;
     }
     case "unknown_request":
-      entry.proc.write(
-        controlErrorLine(frame.requestId, `unsupported: ${frame.subtype}`),
-      );
       notices.set(
         entry.sessionId,
         `Claude sent a request Dispatch does not handle (${frame.subtype.slice(0, 40)}). Dispatch refused it.`,
@@ -619,12 +613,10 @@ function onLine(entry: LiveStream, line: string): void {
 
 function applyModelResult(
   entry: LiveStream,
-  requestId: string,
+  model: string,
   error: string | null,
 ): void {
-  const model = entry.modelRequests.get(requestId);
-  if (model === undefined) return;
-  entry.modelRequests.delete(requestId);
+  if (entry.stopping) return;
   if (error !== null) {
     notices.set(
       entry.sessionId,
@@ -722,8 +714,10 @@ async function spawnLive(
   if (shuttingDown) throw new ConflictError("session-busy");
   if (streams.has(sessionId)) throw new ConflictError("stream-running");
   const providerId = session ? session.provider : NO_SESSION_PROVIDER_ID;
-  const entry: LiveStream = {
-    provider: providerId,
+  const state: Omit<LiveStream, "child"> = {
+    model: session?.modelChoice?.model ?? null,
+    effort: session?.modelChoice?.effort ?? null,
+    permissionPolicy: launch.argv,
     cardId,
     sessionId,
     accountId: launch.accountId,
@@ -732,35 +726,52 @@ async function spawnLive(
     port: portOf(sessionId),
     spawnedAt: performance.now(),
     sawLine: false,
-    proc: getProvider(providerId).spawnStream(
-      launch.argv,
-      { cwd: launch.cwd, env: launch.env },
-      (line) => onLine(entry, line),
-    ),
     turn: "idle",
     answerStream: streamAnswer(sessionId),
     messageIds: new Set(),
     held: [],
     turnText: null,
     files: null,
-    modelRequests: new Map(),
     requests: new Map(),
     interrupted: false,
     limited: false,
     stopping: false,
     lastTotalCost: resumed ? (session?.cost ?? 0) : 0,
     models: null,
-    model: session?.modelChoice?.model ?? null,
-    effort: session?.modelChoice?.effort ?? null,
     current: null,
     live: newLiveTurn(),
   };
-  void entry.proc.exited.then((exit) => onExit(entry, exit));
-  streams.set(sessionId, entry);
-  exitNotices.delete(sessionId);
-  entry.proc.write(
-    controlRequestLine(`dispatch-${++controlSeq}`, "initialize"),
-  );
+  let entry!: LiveStream;
+  const opening = createSessionProvider(getProvider(providerId)).open({
+    ...launch,
+    turn: () => ({
+      model: entry.model,
+      effort: entry.effort,
+      permissionPolicy: entry.permissionPolicy,
+    }),
+    nativeId: session?.claudeSessionId,
+    lookup: (id) => entry.requests.get(id),
+    onLine: (line, frame) => onLine(entry, line, frame),
+    onExit: (exit) => onExit(entry, exit),
+    onModel: (model, error) => applyModelResult(entry, model, error),
+    onEffortResult(effort, error) {
+      if (error === null) entry.effort = effort;
+    },
+    onEffort: (message) => {
+      notices.delete(sessionId);
+      beginTurn(entry, null, null, message);
+    },
+    onAnswered: (id) => {
+      entry.requests.delete(id);
+      if (!entry.stopping) syncRequestState(entry);
+    },
+    onOpen(child) {
+      entry = { ...state, child };
+      streams.set(sessionId, entry);
+      exitNotices.delete(sessionId);
+    },
+  });
+  await opening;
   return entry;
 }
 
@@ -840,8 +851,19 @@ function writeMessage(
   }
   notices.delete(entry.sessionId);
   beginTurn(entry, typed, files, textParts(content).join(" "));
-  entry.proc.write(getProvider(entry.provider).send(content));
+  logWrite("message", entry.child.send(content, turnOptions(entry)));
   return "sent";
+}
+
+function turnOptions(
+  entry: LiveStream,
+  choice: SessionModelChoice = {},
+): TurnOptions {
+  return {
+    model: choice.model ?? null,
+    effort: choice.effort ?? null,
+    permissionPolicy: entry.permissionPolicy,
+  };
 }
 
 function contentSize(content: UserContent): number {
@@ -979,17 +1001,12 @@ export async function setStreamModel(
   let persist = choice;
   if (entry?.cardId === cardId) {
     if (choice.model !== undefined && choice.model !== entry.model) {
-      const requestId = `dispatch-${++controlSeq}`;
-      entry.modelRequests.set(requestId, choice.model);
-      entry.proc.write(
-        getProvider(entry.provider).setModel(requestId, choice.model),
-      );
       persist = choice.effort === undefined ? {} : { effort: choice.effort };
     }
-    if (choice.effort !== undefined) {
-      writeMessage(entry, `/effort ${choice.effort}`);
-      entry.effort = choice.effort;
-    }
+    void entry.child
+      .configure(turnOptions(entry, choice))
+      .catch(() => undefined);
+    if (choice.effort !== undefined) entry.effort = choice.effort;
   }
   if (Object.keys(persist).length > 0)
     await portOf(sessionId).setModelChoice(cardId, sessionId, persist);
@@ -1053,9 +1070,7 @@ function interruptNow(
   if (!keep && entry.interrupted) return null;
   entry.interrupted = true;
   const queue = dropHeld(entry, STOP_REASON, keep);
-  entry.proc.write(
-    getProvider(entry.provider).interrupt(`dispatch-${++controlSeq}`),
-  );
+  void entry.child.cancel();
   settleRequests(entry);
   return { turnText: entry.turnText, files: entry.files, ...queue };
 }
@@ -1066,21 +1081,10 @@ export function answerStream(
   requestId: string,
   answer: StreamAnswer,
 ): Promise<void> {
-  return settle(() => {
-    const entry = streams.get(sessionId);
-    const pending =
-      entry?.cardId === cardId ? entry.requests.get(requestId) : undefined;
-    if (!entry || !pending) throw new NotFoundError("unknown-request");
-    const line = getProvider(entry.provider).answer(pending, answer);
-    if (line === null) {
-      if (pending.view.kind === "permission" && answer.choice !== "answer")
-        throw new ConflictError("invalid-answer");
-      throw new ValidationError("invalid-answer");
-    }
-    entry.proc.write(line);
-    entry.requests.delete(requestId);
-    syncRequestState(entry);
-  });
+  const entry = streams.get(sessionId);
+  if (entry?.cardId !== cardId)
+    return Promise.reject(new NotFoundError("unknown-request"));
+  return entry.child.answer(requestId, answer);
 }
 
 /**
@@ -1176,15 +1180,13 @@ export async function stopStream(
     }
     dropHeld(entry, why ?? "the session stopped");
     for (const pending of entry.requests.values()) {
-      const line = getProvider(entry.provider).answer(pending, {
-        choice: "deny",
-        message: STOP_DENY,
-      });
-      if (line !== null) entry.proc.write(line);
+      void entry.child
+        .answer(pending.view.id, { choice: "deny", message: STOP_DENY })
+        .catch(() => undefined);
     }
     entry.requests.clear();
     permissionWait(entry, null);
-    await entry.proc.stop();
+    await entry.child.close();
   } finally {
     stoppingIds.delete(sessionId);
   }
