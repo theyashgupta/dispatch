@@ -772,6 +772,8 @@ function onReviewUsage(
 async function capStopTimedOut(id: string, turn: LiveTurn): Promise<void> {
   if (liveTurns.get(id) !== turn) return;
   liveTurns.delete(id);
+  const current = known.get(id);
+  if (current && lastRun(current)?.id !== turn.runId) return;
   const stopped = prReviewTools.stopStream(reviewKey(id));
   const amount = turnUsageCost(turn.usage);
   try {

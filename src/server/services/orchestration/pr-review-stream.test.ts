@@ -3736,13 +3736,14 @@ function watchChatTurn(t: TestContext, id: string) {
   };
 }
 
-function interruptibleChat(interruptCost: number) {
+function interruptibleChat(interruptCost?: number) {
   return [
     {
       type: "ask",
       tool: "Bash",
       input: { command: "ls" },
       interruptCost,
+      omitCost: interruptCost === undefined,
     },
   ];
 }
@@ -3819,3 +3820,60 @@ test("a done run interrupted just under the cap lets the next chat spend the las
   await charges.mock.calls[1].result;
   assert.equal((await svc.getReview(id)).runs.at(-1)?.status, "done");
 });
+
+/**
+ * The timer discards capStopTimedOut().catch(...). Observe only the
+ * synchronous tick so we can await the handler even if it skips the stop.
+ */
+async function fireCapTimer(t: TestContext) {
+  const handlers = t.mock.method(Promise.prototype, "catch", {});
+  try {
+    t.mock.timers.tick(svc.prReviewTools.capStopWaitMs);
+  } finally {
+    handlers.mock.restore();
+    t.mock.timers.reset();
+  }
+  await Promise.all(handlers.mock.calls.map((call) => call.result));
+}
+
+for (const [number, again, name] of [
+  [507, true, "a done run's cap timer leaves the next run and its child alone"],
+  [508, false, "a done run's cap timer stops its child when no new run starts"],
+] as const) {
+  test(name, async (t) => {
+    const child = capChild(t, number, [], { forwardInterrupt: true });
+    const { id, runs } = await child.start();
+    await stream.stopStream(child.key);
+    const done = runs.at(-1)!;
+    await writeReviewRun(id, { ...done, status: "done" });
+    MOVE_SCENARIOS[number][1] = { turns: [interruptibleChat()] };
+    MOVE_SCENARIOS[number][2] = { turns: [[{ type: "wait" }]] };
+    const turn = watchChatTurn(t, id);
+    await child.chat();
+    await turn.request;
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    child.check();
+    await turn.idle;
+
+    const current = again ? await svc.runAgain(id) : await svc.getReview(id);
+    const run = current.runs.at(-1)!;
+    assert.equal(run.id !== done.id, again);
+    assert.equal(alive(number), true);
+    const stops = t.mock.method(svc.prReviewTools, "stopStream", {});
+
+    await fireCapTimer(t);
+
+    const latest = (await svc.getReview(id)).runs.at(-1)!;
+    assert.equal(latest.id, run.id);
+    assert.deepEqual(
+      {
+        capped: latest.status === "capped",
+        alive: alive(number),
+        stopped: stops.mock.calls.some(
+          (call) => call.arguments[0] === child.key,
+        ),
+      },
+      { capped: false, alive: again, stopped: !again },
+    );
+  });
+}
