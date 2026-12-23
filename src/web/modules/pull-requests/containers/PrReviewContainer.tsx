@@ -9,7 +9,7 @@ import {
 } from "react";
 import { useClearContext } from "@/queries/use-clear-context";
 import { nowMs } from "../../../../shared/format-age.js";
-import { lastFullRun } from "../../../../shared/pr-review.js";
+
 import type {
   FindingCode,
   FindingDecision,
@@ -118,7 +118,8 @@ interface PrReviewContainerProps {
   run: ReviewRun;
   header: Omit<ComponentProps<typeof PrDetail>, "children" | "chat">;
   onNotice: (text: string) => void;
-  onFullStart: () => void;
+  rerun: (mode: "review" | "re-review") => void;
+  runningAgain: boolean;
   onChangeRepos: () => void;
 }
 
@@ -129,7 +130,8 @@ export function PrReviewContainer({
   header,
   onNotice,
   onChangeRepos,
-  onFullStart,
+  rerun,
+  runningAgain,
 }: PrReviewContainerProps) {
   const gone = header.gone ?? null;
   const locked = gone !== null;
@@ -176,7 +178,7 @@ export function PrReviewContainer({
   }
 
   const stop = usePrReviewSessionMutation();
-  const again = usePrReviewSessionMutation();
+
   const cap = usePrReviewSessionMutation();
   const decideMutation = usePrReviewSessionMutation();
   const edit = usePrReviewSessionMutation();
@@ -360,21 +362,6 @@ export function PrReviewContainer({
       );
   }
 
-  function rerun(mode: "review" | "re-review") {
-    if (mode === "review" && !lastFullRun(session)) {
-      onFullStart();
-      return;
-    }
-    setError(null);
-    void again
-      .mutateAsync(prReviewActions.again(session, mode))
-      .then((result) => {
-        if (!result.ok && result.error === "playbook-needed") onFullStart();
-        else if (!result.ok && result.error === "nothing-to-re-review")
-          onNotice(reviewFailureText(result));
-        else report(result);
-      });
-  }
   function runAgain() {
     rerun(run.status === "done" ? "review" : (run.kind ?? "review"));
   }
@@ -564,7 +551,7 @@ export function PrReviewContainer({
           locked={locked}
           stopping={stop.isPending}
           raiseCap={raiseCap("Raise cap and continue", false)}
-          runningAgain={again.isPending}
+          runningAgain={runningAgain}
           error={error}
           onCancel={() => send(stop, prReviewActions.stop(session.id))}
           onRunAgain={runAgain}
@@ -594,7 +581,7 @@ export function PrReviewContainer({
     const moved = refusal === "head-moved" || stage.kind === "head-moved";
     const closed = locked || refusal === "pr-not-open";
     const busy =
-      again.isPending ||
+      runningAgain ||
       preview.isPending ||
       verdict.isPending ||
       submitReplies.isPending ||
@@ -825,7 +812,7 @@ export function PrReviewContainer({
             : undefined
         }
         previewing={preview.isPending}
-        runningAgain={again.isPending}
+        runningAgain={runningAgain}
         onView={show}
         onJump={open}
         onPost={() => void openConfirm()}

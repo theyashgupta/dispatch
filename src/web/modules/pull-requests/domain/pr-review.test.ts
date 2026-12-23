@@ -8,6 +8,7 @@ import type {
 } from "../../../../shared/pr-review.js";
 import {
   REVIEW_MODELS,
+  REVIEW_EFFORTS,
   reviewContextLine,
   restartExtras,
   anyRunActive,
@@ -35,7 +36,9 @@ import {
   startHelperText,
   startRefusal,
   reviewChatCard,
-  restartRequest,
+  reviewDefaults,
+  reviewRefusalTarget,
+  reviewLookupReady,
   showsReviewAccount,
   reviewStartAccount,
   reviewPicksChanged,
@@ -53,6 +56,11 @@ test("reviews offer only Opus 5.5, Sonnet 5.5 and Fable 5.2", () => {
     REVIEW_MODELS.map((m) => m.id),
     ["claude-opus-5-5", "claude-sonnet-5-5", "claude-fable-5-2"],
   );
+});
+
+test("the effort picker includes all levels that a review can store", () => {
+  for (const effort of ["low", "medium", "high", "xhigh", "max"])
+    assert.ok(REVIEW_EFFORTS.some((e) => e.id === effort));
 });
 
 function finding(
@@ -713,18 +721,34 @@ test("BT-273-02: a refused cap raise names one reason", () => {
   assert.equal(capRefusal("$8", capped), null);
 });
 
-test("run again restarts only a stopped session, from its last run", () => {
-  const r = run({ status: "failed" });
-  assert.equal(restartRequest(session([r])), null);
-  assert.deepEqual(restartRequest(session([r], { state: "stopped" })), {
-    owner: "acme",
-    repo: "api",
-    number: 412,
-    playbook: r.playbook,
-    model: r.model,
-    effort: r.effort,
-    capUsd: r.capUsd,
-    clonePath: "/r",
+test("a capped review keeps its settings and replaces an unavailable model", () => {
+  const r = run({
+    status: "capped",
+    model: "old",
+    effort: "low",
+    capUsd: 8,
+    playbook: "P",
+  });
+  assert.deepEqual(reviewDefaults(session([r])), {
+    model: REVIEW_MODELS[0].id,
+    effort: "low",
+    capUsd: 8,
+    playbook: "P",
+  });
+  const next = run({
+    kind: "re-review",
+    model: REVIEW_MODELS[1].id,
+    effort: "medium",
+    capUsd: 2,
+    playbook: "",
+  });
+  assert.equal(reviewDefaults(session([r, next]), "review")?.capUsd, r.capUsd);
+  assert.equal(reviewDefaults(session([r, next]))?.capUsd, next.capUsd);
+  assert.deepEqual(reviewDefaults(session([r, next]), "re-review"), {
+    model: next.model,
+    effort: "medium",
+    capUsd: 2,
+    playbook: "P",
   });
 });
 
@@ -880,12 +904,6 @@ test("a re-review checks threads and finishes without a playbook", () => {
   assert.equal(reviewStage(s, r).kind, "re-review");
   assert.doesNotMatch(runningCostLine(r, 0), /·\s*$/);
   assert.doesNotMatch(doneCostLine(r, 0), /·\s*$/);
-  assert.equal(restartRequest(s), null);
-  assert.equal(restartRequest(s, "re-review")?.mode, "re-review");
-  assert.equal(
-    restartRequest({ ...s, runs: [run(), r] })?.playbook,
-    run().playbook,
-  );
   const active = run({ ...r, status: "running" });
   assert.equal(reviewScreen(session([active])), "running");
   assert.match(runningTitle(active), /threads/);
@@ -941,7 +959,7 @@ test("a re-review counts only open approval threads and non-dismissed new proble
   );
 });
 
-test("review picks compare clone, repository paths and bases, and the chosen account", () => {
+test("only clone, repository paths and bases require replacement", () => {
   const extraRepos = [
     { path: "/a", base: "main" },
     { path: "/b", base: "release" },
@@ -966,7 +984,7 @@ test("review picks compare clone, repository paths and bases, and the chosen acc
     false,
   );
   assert.equal(reviewPicksChanged(s, { ...pick, clonePath: "/new" }), true);
-  assert.equal(reviewPicksChanged(s, { ...pick, accountId: "other" }), true);
+  assert.equal(reviewPicksChanged(s, { ...pick, accountId: "other" }), false);
   assert.equal(reviewPicksChanged(s, { ...pick, extraRepos: [] }), true);
   assert.equal(
     reviewPicksChanged(s, {
@@ -980,7 +998,7 @@ test("review picks compare clone, repository paths and bases, and the chosen acc
       { ...s, pendingClaudeAccountId: "other" },
       { ...pick, accountId: "team" },
     ),
-    true,
+    false,
   );
 });
 test("only an available playbook list can reject a full start on the client", () => {
@@ -993,4 +1011,41 @@ test("only an available playbook list can reject a full start on the client", ()
     "playbook-needed",
   );
   assert.equal(playbookRefusal("re-review", "", [], false), null);
+});
+
+test("a refusal uses the submitting dialog's state when the response arrives", async () => {
+  let open = true;
+  const isOpen = () => open;
+  assert.equal(reviewRefusalTarget("account-unknown", true, isOpen), "dialog");
+  assert.equal(reviewRefusalTarget("playbook-needed", true, isOpen), "start");
+  const responses = [
+    "account-unknown",
+    "playbook-needed",
+    "pr-not-open",
+    "nothing-to-re-review",
+  ].map((error) =>
+    Promise.resolve(error).then((code) =>
+      reviewRefusalTarget(code, true, isOpen),
+    ),
+  );
+  open = false;
+  for (const response of responses) assert.equal(await response, "notice");
+});
+test("a list rerun waits while a lookup retries with no detail", () => {
+  assert.equal(
+    reviewLookupReady({ hasDetail: false, fetching: true, settled: true }),
+    false,
+  );
+  assert.equal(
+    reviewLookupReady({ hasDetail: true, fetching: true, settled: true }),
+    true,
+  );
+  assert.equal(
+    reviewLookupReady({ hasDetail: false, fetching: false, settled: true }),
+    true,
+  );
+  assert.equal(
+    reviewLookupReady({ hasDetail: false, fetching: false, settled: false }),
+    false,
+  );
 });

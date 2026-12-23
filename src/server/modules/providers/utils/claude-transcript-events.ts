@@ -1,4 +1,5 @@
 import {
+  TRANSCRIPT_TEXT_MAX,
   type ChatEvent,
   type ChatEventBody,
   type DiffHunk,
@@ -14,7 +15,6 @@ import {
 import { isInterruptMarker } from "./claude-transcript-turn.js";
 import { shortDuration } from "../../../../shared/chat-view.js";
 
-const TEXT_MAX = 64 * 1024;
 const RESULT_MAX = 16 * 1024;
 const OTHER_INPUT_MAX = 2 * 1024;
 const NOTICE_MAX = 500;
@@ -100,7 +100,7 @@ const str = (value: unknown): string =>
 const num = (value: unknown): number | undefined =>
   typeof value === "number" && Number.isFinite(value) ? value : undefined;
 
-function cap(text: string, max = TEXT_MAX): string {
+function cap(text: string, max = TRANSCRIPT_TEXT_MAX): string {
   return text.length > max ? text.slice(0, max) + TRUNCATED : text;
 }
 

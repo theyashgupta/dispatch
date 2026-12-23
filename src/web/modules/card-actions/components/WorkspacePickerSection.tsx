@@ -1,5 +1,4 @@
 import type { ComponentProps } from "react";
-import type { DiscoveredRepo } from "../../../../shared/types.js";
 import type { WorkspaceAdd } from "@/components/WorkspaceAdd";
 import { Field } from "@/components/ui/field";
 import { FolderPicker } from "./FolderPicker";
@@ -9,7 +8,10 @@ import {
 } from "./NoRepositoryNotice";
 import { RepoRow } from "./RepoRow";
 import { ModalFieldLabel } from "./ModalFieldLabel";
-import { isRepoChecked } from "@/modules/card-actions/domain/workspace-picker";
+import {
+  isRepoChecked,
+  type WorkspaceRepo,
+} from "@/modules/card-actions/domain/workspace-picker";
 
 export interface PinnedRepo {
   path: string;
@@ -21,7 +23,9 @@ export interface WorkspacePickerModel {
   folders: string[];
   selectedFolder: string | null;
   noRepository: NoRepositoryModel | null;
-  repos: DiscoveredRepo[] | null;
+  repos: WorkspaceRepo[] | null;
+  missingRepos?: string[];
+  newChat?: boolean;
   defaultChecked: boolean;
   pinned?: PinnedRepo | null;
   toggles: Record<string, boolean>;
@@ -36,6 +40,33 @@ export interface WorkspacePickerModel {
 
 interface WorkspacePickerSectionProps {
   workspace: WorkspacePickerModel;
+}
+
+export function MissingReviewRepos({
+  paths,
+  newChat,
+}: {
+  paths: string[];
+  newChat?: boolean;
+}) {
+  if (paths.length === 0) return null;
+  return (
+    <div role="status" className="flex flex-col gap-2 text-sm">
+      {paths.map((path) => (
+        <div
+          key={path}
+          className="flex flex-wrap justify-between gap-x-2 text-muted-foreground"
+        >
+          <span className="font-mono break-all">{path}</span>
+          <span>No longer in the workspace</span>
+        </div>
+      ))}
+      <p>
+        The review will start{newChat ? " in a new chat," : ""} without{" "}
+        {paths.length === 1 ? "this repository" : "these repositories"}.
+      </p>
+    </div>
+  );
 }
 
 export function WorkspacePickerSection({
@@ -95,6 +126,12 @@ export function WorkspacePickerSection({
             </div>
           )}
         </Field>
+      )}
+      {workspace.missingRepos && (
+        <MissingReviewRepos
+          paths={workspace.missingRepos}
+          newChat={workspace.newChat}
+        />
       )}
     </div>
   );

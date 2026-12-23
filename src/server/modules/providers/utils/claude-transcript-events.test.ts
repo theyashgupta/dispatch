@@ -1155,3 +1155,27 @@ test("a marker that follows other work stays when the line before it is hidden e
   );
   assert.equal(events.length, 2);
 });
+
+void test("each saved text block has its own row and a bounded prefix", () => {
+  const mapper = createTranscriptMapper({ cwd: "" });
+  const text = "a".repeat(65537);
+  const rows = mapper.push(
+    JSON.stringify({
+      type: "assistant",
+      uuid: "reply",
+      message: {
+        content: [
+          { type: "text", text: "First" },
+          { type: "text", text },
+        ],
+      },
+    }),
+  );
+  assert.deepEqual(
+    rows.map((row) => row.id),
+    ["reply:0", "reply:1"],
+  );
+  const last = rows[1];
+  assert.equal(last.type, "assistant");
+  assert.equal(last.text, text.slice(0, 65536) + "\n[truncated]");
+});

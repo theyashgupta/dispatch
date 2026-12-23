@@ -14,7 +14,10 @@ import { TERMINAL_QUESTION_REASON } from "../../shared/composer-state.js";
 import type { SessionModelState } from "../../shared/session-model.js";
 import { streamActionFailureCopy } from "../../shared/stream-chat.js";
 import type { StreamStatus } from "../../shared/stream-session.js";
-import type { TranscriptPage } from "../../shared/transcript-events.js";
+import type {
+  ChatEvent,
+  TranscriptPage,
+} from "../../shared/transcript-events.js";
 import { accountsKeys } from "./accounts-queries.js";
 import { modelKeys, streamKeys } from "./stream-queries.js";
 import type { ChatOwner } from "./transcript-api.js";
@@ -1759,4 +1762,18 @@ test("a missing worktree refusal clears the working line before the stream refre
   await view.reply(409, { error: "worktree-missing", reason, message: reason });
   assert.equal(view.chat().working, false);
   assert.deepEqual(view.chat().sendFeedback, { text: reason, error: true });
+});
+
+test("both chats pass partial answers through the ordinary event list", () => {
+  const answer: ChatEvent = {
+    type: "assistant",
+    id: "live",
+    seq: 1,
+    text: "hello",
+    partial: true,
+  };
+  for (const owner of ["card-1", { chatId: "c1" }]) {
+    const { chat } = read({ owner }, undefined, { ...PAGE, events: [answer] });
+    assert.deepEqual(chat.events, [answer]);
+  }
 });

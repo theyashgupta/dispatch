@@ -13,6 +13,8 @@ const { run } = await import("../../shared/exec/index.js");
 const { createKey, listKeys, readCurrent, setValue } =
   await import("./vault.service.js");
 const {
+  setHooksRuntime,
+  updateCrossSessionInbound,
   HOOK_SCRIPT_PATH,
   HOOK_SETTINGS_PATH,
   VAULT_RUN_PATH,
@@ -430,4 +432,33 @@ test("An unscoped hook keeps its shell command, folder, environment and error ou
     stderr: "blocked\n",
     stdout: input,
   });
+});
+
+void test("installation and inbound rewrites use the detected CLI version for every settings file", async () => {
+  const files = [
+    HOOK_SETTINGS_PATH,
+    ...CROSS_SESSION_INBOUND_VALUES.map((value) => hookSettingsPath(value)),
+  ];
+  for (const version of ["2.1.356", "2.1.355", null]) {
+    const check = () => {
+      for (const file of files) {
+        assert.equal(
+          Object.hasOwn(read(file).hooks, "MessageDisplay"),
+          version === "2.1.356",
+          file,
+        );
+      }
+    };
+    await installHookArtifacts("accept", version);
+    check();
+    setHooksRuntime({
+      capable: version !== null,
+      version,
+      port: 1,
+      statusChannel: "auto",
+    });
+    await updateCrossSessionInbound("hold");
+    assert.equal(read(HOOK_SETTINGS_PATH).crossSessionInbound, "hold");
+    check();
+  }
 });

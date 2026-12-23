@@ -50,6 +50,8 @@ export const REVIEW_EFFORTS = [
   { id: "high", label: "High" },
   { id: "medium", label: "Medium" },
   { id: "low", label: "Low" },
+  { id: "xhigh", label: "Extra high" },
+  { id: "max", label: "Max" },
 ] as const;
 
 export const DEFAULT_CAP_TEXT = "$3.00";
@@ -487,9 +489,6 @@ export function reviewPicksChanged(
   picked: Pick<StartReviewRequest, "clonePath" | "extraRepos" | "accountId">,
 ): boolean {
   if (picked.clonePath !== session.repoPath) return true;
-  const account = session.pendingClaudeAccountId ?? session.claudeAccountId;
-  if (picked.accountId !== undefined && picked.accountId !== account)
-    return true;
   const extras = session.extraWorktrees ?? [];
   const repos = picked.extraRepos ?? [];
   if (repos.length !== extras.length) return true;
@@ -548,24 +547,37 @@ export function approveBlock(input: {
   return null;
 }
 
-/** The server refuses `run-again` with `session-not-live` once the session stopped, so a stopped session starts a new one with the settings of its last run. */
-export function restartRequest(
+export function reviewLookupReady(input: {
+  hasDetail: boolean;
+  fetching: boolean;
+  settled: boolean;
+}) {
+  return input.hasDetail || (!input.fetching && input.settled);
+}
+
+export function reviewRefusalTarget(
+  error: string,
+  reviewing: boolean,
+  isOpen: () => boolean,
+) {
+  if (!isOpen() || error === "nothing-to-re-review") return "notice";
+  if (reviewing && error === "playbook-needed") return "start";
+  return "dialog";
+}
+
+export function reviewDefaults(
   session: PrReviewSession,
-  mode: "review" | "re-review" = "review",
-): StartReviewRequest | null {
-  const run = mode === "review" ? lastFullRun(session) : lastRun(session);
-  if (session.state !== "stopped" || !run) return null;
+  mode: ReviewRunKind = lastRun(session)?.kind ?? "review",
+) {
+  const run = lastRun(session);
+  if (!run) return null;
+  const full = lastFullRun(session) ?? run;
   return {
-    owner: session.owner,
-    repo: session.repo,
-    number: session.number,
-    ...(mode === "re-review" && { mode }),
-    playbook: run.playbook,
-    model: run.model,
+    playbook: full.playbook,
+    capUsd: mode === "re-review" ? run.capUsd : full.capUsd,
+    model:
+      REVIEW_MODELS.find((m) => m.id === run.model)?.id ?? REVIEW_MODELS[0].id,
     effort: run.effort,
-    capUsd: run.capUsd,
-    clonePath: session.repoPath,
-    ...restartExtras(session),
   };
 }
 

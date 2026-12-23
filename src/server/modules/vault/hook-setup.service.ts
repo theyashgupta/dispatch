@@ -384,6 +384,7 @@ deny(
 /** Regenerating every boot keeps the script paths in the settings current. See docs/adr/hook-installation.md. */
 export async function installHookArtifacts(
   inbound: CrossSessionInbound,
+  version: string | null = null,
 ): Promise<void> {
   await sealVaultModes();
   await fsp.mkdir(DISPATCH_DIR, { recursive: true, mode: 0o700 });
@@ -398,7 +399,7 @@ export async function installHookArtifacts(
   await writeFileAtomic(VAULT_GUARD_PATH, VAULT_GUARD_SCRIPT, { mode: 0o755 });
   await fsp.chmod(VAULT_GUARD_PATH, 0o755);
   await writeFileAtomic(REPO_HOOK_PATH, REPO_HOOK_SCRIPT, { mode: 0o644 });
-  await writeHookSettings(inbound);
+  await writeHookSettings(inbound, version);
   await ensureVaultScaffold();
 }
 

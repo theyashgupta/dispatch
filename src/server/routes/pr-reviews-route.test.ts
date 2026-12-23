@@ -9,7 +9,7 @@ import { isolateEnv, waitFor } from "../test-support/fixtures.js";
 const env = isolateEnv();
 const express = (await import("express")).default;
 const { prReviewsRouter } = await import("./pr-reviews.route.js");
-const { prReviewTools } =
+const { prReviewTools, reviewStreamPort } =
   await import("../services/orchestration/pr-review-session.js");
 const { doneStopTools } =
   await import("../services/orchestration/done-stop.js");
@@ -866,6 +866,22 @@ test("review detail includes the stored conversation id", async () => {
   });
 });
 
+test("both rerun routes reject unknown fields, models, efforts and accounts", async () => {
+  for (const path of ["run-again", "re-review"]) {
+    for (const body of [
+      { extra: 1 },
+      { model: "bad" },
+      { effort: "bad" },
+      { accountId: "22222222-2222-4222-8222-222222222222" },
+    ]) {
+      assert.equal(
+        (await call("POST", "/pr-reviews/" + ID + "/" + path, body)).status,
+        400,
+      );
+    }
+  }
+});
+
 test("a live re-review returns the account view of the session", async () => {
   const id = "acme__api__78";
   const store = await import("../store/review.store.js");
@@ -875,6 +891,8 @@ test("a live re-review returns the account view of the session", async () => {
     owner: "acme",
     repo: "api",
     number: 78,
+    modelChoice: { model: start.model, effort: "max" },
+    pendingClaudeAccountId: ACCOUNT_A,
     author: "mchen",
     isMine: false,
     repoPath: "/repo",
@@ -954,11 +972,43 @@ test("a live re-review returns the account view of the session", async () => {
           ],
         }),
     });
-    const result = await call("POST", "/pr-reviews/" + id + "/re-review");
+    const picks = {
+      model: "claude-sonnet-5-5",
+      effort: "low",
+      accountId: ACCOUNT_B,
+    };
+    const full = (await store.readReviewSession(id))!.runs[0];
+    const previousId = "mihx1a2b-0a1b2d";
+    await store.createReviewRun(id, {
+      ...full,
+      id: previousId,
+      kind: "re-review",
+      startedAt: "2026-01-02T00:00:00Z",
+      playbook: "",
+      capUsd: 6,
+      findingsPath: store.reviewFile(id, previousId, "findings.json"),
+    });
+    const launches: Parameters<typeof prReviewTools.launch>[0][] = [];
+    prReviewTools.launch = (input) => {
+      launches.push(input);
+      return Promise.resolve({ argv: [], env: {}, cwd: "/" });
+    };
+    const result = await call(
+      "POST",
+      "/pr-reviews/" + id + "/re-review",
+      picks,
+    );
     assert.equal(result.status, 200);
     const session = result.json as PrReviewSession;
     assert.equal(session.accountPinned, true);
-    assert.equal(session.claudeAccountId, ACCOUNT_A);
+    assert.equal(session.claudeAccountId, ACCOUNT_B);
+    assert.equal(session.pendingClaudeAccountId, undefined);
+    assert.equal(session.modelChoice, undefined);
+    assert.equal(session.runs.at(-1)?.model, picks.model);
+    assert.equal(session.runs.at(-1)?.capUsd, 6);
+    assert.equal(session.runs.at(-1)?.playbook, full.playbook);
+    await reviewStreamPort.launch(id, "review:" + id, undefined);
+    assert.deepEqual({ ...launches[0], ...picks }, launches[0]);
     assert.equal(session.runs.at(-1)?.kind, "re-review");
   } finally {
     Object.assign(prReviewTools, original);

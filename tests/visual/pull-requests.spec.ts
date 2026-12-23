@@ -31,7 +31,7 @@ import {
   finishedWith,
   openPost,
 } from "./pull-requests-fixture.js";
-import { mockAccounts } from "./accounts-fixture.js";
+import { accountsBody, mockAccounts, okUsage } from "./accounts-fixture.js";
 
 async function expectCappedStatus(page: Page) {
   if (page.viewportSize()!.width < 1024) return;
@@ -1030,5 +1030,278 @@ test.describe("dark 1440 merged while the review runs", () => {
     await expect(
       page.locator('[id="pr-row-github:visual/app#12"]'),
     ).toHaveCount(0);
+  });
+});
+
+test.describe("review reruns", () => {
+  test.use({ viewport: { width: 1440, height: 900 } });
+
+  const last = { model: "claude-sonnet-5-5", effort: "medium" };
+  const session = {
+    repoPath: CLONE_PATH,
+    accountPinned: true,
+    claudeAccountId: "a1",
+    extraWorktrees: [
+      {
+        repoPath: "/Users/visual/shared/lib",
+        worktreePath: "/tmp/lib-review",
+        base: "release",
+        baseRef: null,
+      },
+    ],
+  };
+  const failed = reviewed(
+    { ...last, status: "failed", findings: [], error: "Review failed" },
+    session,
+  );
+  const moved = reviewed(last, {
+    ...session,
+    latestHeadSha: "89abcdef".padEnd(40, "0"),
+  });
+
+  async function openRerun(page: Page, seed: PrReviewSession, action: string) {
+    await page.clock.install({ time: now });
+    await stubPullRequests(page, seed, ITEMS);
+    const accounts = accountsBody(now, 2);
+    accounts.accounts[1] = {
+      ...accounts.accounts[1],
+      state: "available",
+      limitedUntil: null,
+      usage: okUsage(now, 21, 45),
+    };
+    await page.route("**/api/accounts", (route) =>
+      route.request().method() === "GET"
+        ? route.fulfill({ json: accounts })
+        : route.fallback(),
+    );
+    const shared = "/Users/visual/shared";
+    await page.route(
+      (url) => url.pathname.startsWith("/api/workspace-folders"),
+      (route) => {
+        const url = new URL(route.request().url());
+        if (route.request().method() !== "GET") return route.abort();
+        if (url.pathname === "/api/workspace-folders") {
+          return route.fulfill({
+            json: { folders: ["/Users/visual/work", shared], lastUsed: null },
+          });
+        }
+        if (url.searchParams.get("path") !== shared) return route.fallback();
+        return route.fulfill({
+          json: {
+            repos: [{ path: shared + "/lib", name: "lib", base: "main" }],
+          },
+        });
+      },
+    );
+    const calls: { path: string; body: unknown }[] = [];
+    await page.route(
+      (url) => url.pathname.startsWith("/api/pr-reviews"),
+      (route) => {
+        const req = route.request();
+        if (req.method() !== "POST") return route.fallback();
+        calls.push({
+          path: new URL(req.url()).pathname,
+          body: req.postDataJSON(),
+        });
+        return route.fulfill({ json: seed });
+      },
+    );
+    await page.goto(DETAIL_URL);
+    await expect(page.locator("div.z-9999")).toHaveCount(0);
+    await page
+      .getByRole("button", { name: action, exact: true })
+      .locator("visible=true")
+      .click();
+    const dialog = page.getByRole("dialog", { name: "Start review" });
+    const start = dialog.getByRole("button", { name: "Start", exact: true });
+    await expect(start).toBeFocused();
+    expect(calls).toEqual([]);
+    return { dialog, start, calls };
+  }
+
+  for (const [label, seed, route] of [
+    ["Run again", failed, "run-again"],
+    ["Re-review", moved, "re-review"],
+  ] as const) {
+    test(
+      label + " keeps context and sends the new account and model",
+      async ({ page }) => {
+        const { dialog, start, calls } = await openRerun(page, seed, label);
+        const model = dialog.getByRole("combobox", { name: "Model" });
+        await expect(model).toHaveText("Sonnet 5.5");
+        await expect(
+          dialog.getByRole("combobox", { name: "Effort" }),
+        ).toHaveText("Medium");
+        await expect(
+          dialog.getByRole("checkbox", {
+            name: "/Users/visual/shared/lib",
+            exact: true,
+          }),
+        ).toBeChecked();
+        await expect(
+          dialog.getByRole("button", {
+            name: "Edit base branch for /Users/visual/shared/lib",
+          }),
+        ).toHaveText("release");
+        await dialog
+          .getByRole("button", { name: "Account: Default, This review" })
+          .click();
+        await page.getByRole("option", { name: "Team", exact: true }).click();
+        await model.click();
+        await page
+          .getByRole("option", { name: "Opus 5.5", exact: true })
+          .click();
+        expect(calls).toEqual([]);
+        await start.click();
+        await expect
+          .poll(() => calls)
+          .toEqual([
+            {
+              path: `/api/pr-reviews/${seed.id}/${route}`,
+              body: {
+                accountId: "a2",
+                model: "claude-opus-5-5",
+                effort: "medium",
+              },
+            },
+          ]);
+      },
+    );
+  }
+
+  test("a live review with missing context starts a new chat without that repository", async ({
+    page,
+  }) => {
+    const seed = {
+      ...failed,
+      extraWorktrees: [
+        ...session.extraWorktrees,
+        {
+          repoPath: "/archive/old",
+          worktreePath: "/tmp/old-review",
+          base: "main",
+          baseRef: null,
+        },
+      ],
+    };
+    const { dialog, start, calls } = await openRerun(page, seed, "Run again");
+    await expect(dialog.getByText("/archive/old")).toBeVisible();
+    await expect(
+      dialog.getByText(
+        "The review will start in a new chat, without this repository.",
+      ),
+    ).toBeVisible();
+    await start.click();
+    await expect
+      .poll(() => calls)
+      .toEqual([
+        {
+          path: "/api/pr-reviews",
+          body: expect.objectContaining({
+            replaceRunId: seed.runs[0].id,
+            extraRepos: [{ path: "/Users/visual/shared/lib", base: "release" }],
+          }),
+        },
+      ]);
+  });
+
+  test("a stopped review restarts with the edited context and omits a missing repository", async ({
+    page,
+  }) => {
+    const stopped: PrReviewSession = {
+      ...failed,
+      state: "stopped",
+      stoppedReason: "user",
+      extraWorktrees: [
+        ...session.extraWorktrees,
+        {
+          repoPath: "/archive/old",
+          worktreePath: "/tmp/old-review",
+          base: "main",
+          baseRef: null,
+        },
+      ],
+    };
+    const { dialog, start, calls } = await openRerun(
+      page,
+      stopped,
+      "Run again",
+    );
+    const lib = dialog.getByRole("checkbox", { name: "lib" });
+    const api = dialog.getByRole("checkbox", {
+      name: /^(?:\/Users\/visual\/work\/)?api$/,
+    });
+    await api.check();
+    await expect(lib).toBeChecked();
+    await dialog
+      .getByRole("button", {
+        name: "Edit base branch for /Users/visual/shared/lib",
+      })
+      .click();
+    const base = dialog.getByRole("textbox", {
+      name: "Edit base branch for /Users/visual/shared/lib",
+    });
+    await base.fill("next");
+    await base.press("Enter");
+    for (const folder of ["/Users/visual/shared", "/Users/visual/work"]) {
+      await dialog.locator("#start-workspace").click();
+      await page.getByRole("button", { name: folder, exact: true }).click();
+      await expect(lib).toBeChecked();
+      await expect(api).toBeChecked();
+    }
+    await api.uncheck();
+    await expect(dialog.getByText("/archive/old")).toBeVisible();
+    await expect(dialog.getByText("No longer in the workspace")).toBeVisible();
+    await expect(
+      dialog.getByText(
+        "The review will start in a new chat, without this repository.",
+      ),
+    ).toBeVisible();
+    expect(calls).toEqual([]);
+    await start.click();
+    await expect
+      .poll(() => calls)
+      .toEqual([
+        {
+          path: "/api/pr-reviews",
+          body: expect.objectContaining({
+            extraRepos: [{ path: "/Users/visual/shared/lib", base: "next" }],
+          }),
+        },
+      ]);
+  });
+
+  test("Escape closes the dialog without a request", async ({ page }) => {
+    const { dialog, calls } = await openRerun(page, failed, "Run again");
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+    expect(calls).toEqual([]);
+  });
+
+  test("a usage limit selects another ready account", async ({ page }) => {
+    const limited = reviewed(
+      { ...last, status: "waiting", findings: [], limitedAccountId: "a1" },
+      session,
+    );
+    const { dialog, start, calls } = await openRerun(
+      page,
+      limited,
+      "Run again",
+    );
+    await expect(
+      dialog.getByText(/The last run stopped at a usage limit/),
+    ).toBeVisible();
+    await expect(
+      dialog.getByRole("button", { name: "Account: Team", exact: true }),
+    ).toBeVisible();
+    await start.click();
+    await expect
+      .poll(() => calls)
+      .toEqual([
+        {
+          path: `/api/pr-reviews/${limited.id}/run-again`,
+          body: { ...last, accountId: "a2" },
+        },
+      ]);
   });
 });

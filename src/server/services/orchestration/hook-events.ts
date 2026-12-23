@@ -1,3 +1,4 @@
+import { displayBatch, clearDisplay } from "../../shared/session-activity.js";
 import { sessionProvider } from "../../../shared/active-session.js";
 import { parseCommand } from "../../../shared/chat-commands.js";
 import { RESUMING_TEXT } from "../../../shared/session-park.js";
@@ -250,6 +251,14 @@ export async function applyHookEvent(
     session ? sessionProvider(session) : NO_SESSION_PROVIDER_ID,
   );
   const body = provider.ingestHook(rawBody);
+  if (body.display !== undefined || body.promptTurn !== undefined) {
+    if (session && session.runtime !== "stream") {
+      if (body.display) displayBatch(sessionId, body.display);
+      if (body.promptTurn !== undefined)
+        clearDisplay(sessionId, body.promptTurn);
+    }
+    if (body.display !== undefined) return;
+  }
   if (getHooksRuntime()?.statusChannel === "pane") return;
   const event = body?.hook_event_name;
   const fromSubagent =

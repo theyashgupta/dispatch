@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  revealLength,
   interruptsFollow,
   wheelPixels,
   followBehavior,
@@ -201,4 +202,25 @@ test("the first wheel leaves the reader above the bottom or pinned at the lower 
       delta > 0 ? "instant" : null,
     );
   }
+});
+
+test("reveal catches up within 300 ms even during a burst", () => {
+  assert.equal(revealLength(0, 1000, 0), 952);
+  assert.equal(revealLength(952, 1000, 100), 968);
+  assert.equal(revealLength(968, 1000, 200), 1000);
+  assert.equal(revealLength(3, 4, 50), 4);
+});
+
+test("the transcript replacement never starts a second rise", () => {
+  const before = rowMotion(null, rows("user", "partial"), false, false);
+  const after = rowMotion(before, rows("user", "saved"), false, false);
+  assert.deepEqual(after.active, []);
+  assert.equal(after.arrival, false);
+});
+
+test("reveal skips intermediate frames and finishes a burst in six ticks", () => {
+  assert.equal(revealLength(0, 40, 49), 0);
+  let shown = revealLength(0, 200, 0);
+  for (let i = 0; i < 6; i++) shown = revealLength(shown, 200, 50);
+  assert.equal(shown, 200);
 });

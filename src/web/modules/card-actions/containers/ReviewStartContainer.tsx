@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
+import type { BoardKey } from "../../../../shared/types.js";
 import { DEFAULT_BOARD_KEY } from "../../../../shared/board-key.js";
 import { useDialogClose } from "@/components/ui/hooks/use-dialog-close";
 import { StartDialog } from "@/modules/card-actions/components/StartDialog";
@@ -15,13 +16,17 @@ interface ReviewStartContainerProps {
   repository: string;
   base: string;
   clones: string[] | null;
+  contextBoard?: BoardKey;
   kept: string | null;
   pending: boolean;
   error: string | null;
   refusal: string | null;
   reviewAccount: string | undefined;
+  limitedAccountId?: string;
+  fields?: ReactNode;
+  extraRepos?: ReviewStartPick["extraRepos"];
   onFolderChange: () => Promise<unknown>;
-  onStart: (picked: ReviewStartPick) => void;
+  onStart: (picked: ReviewStartPick, isOpen: () => boolean) => void;
   onClose: () => void;
 }
 
@@ -30,16 +35,25 @@ export function ReviewStartContainer({
   repository,
   base,
   clones,
+  contextBoard,
   kept,
   pending,
   error,
   refusal,
   reviewAccount,
+  limitedAccountId,
+  fields,
+  extraRepos,
   onFolderChange,
   onStart,
   onClose,
 }: ReviewStartContainerProps) {
-  const { open, requestClose, onOpenChange } = useDialogClose(onClose);
+  const { open, requestClose } = useDialogClose(onClose);
+  const dismissed = useRef(false);
+  function dismiss() {
+    dismissed.current = true;
+    requestClose();
+  }
   const startRef = useRef<HTMLButtonElement>(null);
   const [touched, setTouched] = useState(false);
   const account = useStartAccount(
@@ -47,7 +61,7 @@ export function ReviewStartContainer({
     undefined,
     false,
     () => setTouched(true),
-    { account: reviewAccount },
+    { account: reviewAccount, limitedAccountId },
   );
   const accountRefusal = refusal?.startsWith("account-") ? refusal : null;
   const refreshAccounts = useRef(account.refresh);
@@ -57,18 +71,26 @@ export function ReviewStartContainer({
   useEffect(() => {
     if (accountRefusal !== null) refreshAccounts.current();
   }, [accountRefusal]);
+  const [board, setBoard] = useState<BoardKey | null>(null);
+  if (board === null && extraRepos && clones !== null) {
+    setBoard(contextBoard ?? DEFAULT_BOARD_KEY);
+  }
   const picker = useWorkspacePicker(
-    DEFAULT_BOARD_KEY,
+    board ?? DEFAULT_BOARD_KEY,
     () => setTouched(true),
     undefined,
     kept,
-    { defaultChecked: false },
+    {
+      defaultChecked: false,
+      initial: extraRepos,
+      checkingClones: clones === null,
+    },
   );
   const { selectedFolder, folders, repos } = picker.view;
   const folderKey = `${selectedFolder ?? ""}\n${folders.length}`;
   const [checkedKey, setCheckedKey] = useState<string | null>(null);
   const freshClones = checkedKey === folderKey ? clones : null;
-  const pinned = pinnedRepoPath(repos, freshClones, kept);
+  const pinned = pinnedRepoPath(picker.folderRepos, freshClones, kept);
   const canStart = pinned !== null && !pending;
 
   const onFolderChangeRef = useRef(onFolderChange);
@@ -91,8 +113,10 @@ export function ReviewStartContainer({
   return (
     <StartDialog
       open={open}
-      onOpenChange={onOpenChange}
-      onCancel={requestClose}
+      onOpenChange={(next) => {
+        if (!next) dismiss();
+      }}
+      onCancel={dismiss}
       title={title}
       ariaLabel="Start review"
       workspace={{
@@ -103,7 +127,12 @@ export function ReviewStartContainer({
             : { path: pinned, base, label: "This pull request" },
       }}
       notice={
-        noClone ? (
+        picker.contextError ? (
+          <p role="alert">
+            Could not check the workspace repositories. Close the dialog and try
+            again.
+          </p>
+        ) : noClone ? (
           <p className="m-0 text-sm text-muted-foreground">
             No repository in this folder has {repository} as its origin. Select
             or add the folder that holds it.
@@ -111,6 +140,8 @@ export function ReviewStartContainer({
         ) : null
       }
       account={account.view}
+      fields={fields}
+      limitNotice={account.limitNotice}
       startRef={startRef}
       failure={error === null ? null : { variant: null, text: error }}
       pending={pending}
@@ -123,6 +154,7 @@ export function ReviewStartContainer({
             chosen: picker.chosen,
             accountId: account.accountId,
           }),
+          () => !dismissed.current,
         );
       }}
     />

@@ -14,6 +14,7 @@ import type {
   ClearContext,
   CommandItem,
 } from "../../../shared/chat-commands.js";
+import { isPartialAnswer } from "../../../shared/chat-merge.js";
 import { withPendingSend } from "../../../shared/chat-groups.js";
 import type { SessionActivity } from "../../../shared/session-activity.js";
 import type { SessionTone } from "../../../shared/session-states.js";
@@ -231,7 +232,9 @@ export function SessionChat({
     if (asking !== null) return answerTyped(text, attachments);
     const mine = {
       text,
-      after: transcriptEvents.at(-1)?.seq ?? 0,
+      after:
+        transcriptEvents.filter((event) => !isPartialAnswer(event)).at(-1)
+          ?.seq ?? 0,
       sessionId,
     };
     if (text.trim() !== "") setSent(mine);
@@ -305,6 +308,7 @@ export function SessionChat({
           </Button>
         </div>
       ) : !working &&
+        !events.some((e) => isPartialAnswer(e) && e.text.trim()) &&
         ((!found && events === transcriptEvents) || events.length === 0) ? (
         <Empty className="flex-auto">
           <EmptyHeader>

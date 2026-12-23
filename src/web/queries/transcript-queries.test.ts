@@ -565,3 +565,127 @@ test("a send that cannot resume keeps the server text", async () => {
     message: "Still parked.",
   });
 });
+
+test("chat updates one assistant item without advancing the transcript cursor", () => {
+  const client = newClient();
+  const key = transcriptKeys.pages("c1", "s1");
+  client.setQueryData(key, {
+    pages: [page([1], false, "g1", 3)],
+    pageParams: [undefined],
+  });
+  const dispose = connectTranscriptStream({
+    cardId: "c1",
+    sessionId: "s1",
+    queryClient: client,
+    eventSource: FakeSource,
+  });
+  const source = FakeSource.all[0];
+  const current = () =>
+    client.getQueryData<{ pages: TranscriptPage[] }>(key)!.pages[0];
+  const chat = {
+    type: "assistant",
+    id: "live",
+    seq: 2,
+    text: "Hello",
+    partial: true,
+  };
+  source.emit("chat", chat);
+  assert.deepEqual(current().events, [event(1), chat]);
+  source.emit("chat", { ...chat, text: "Hello world", extra: "ignored" });
+  for (const data of [
+    null,
+    { ...chat, type: "future" },
+    { ...chat, text: 0 },
+    { ...chat, partial: "unknown" },
+  ])
+    source.emit("chat", data);
+  assert.deepEqual(current().events, [
+    event(1),
+    { ...chat, text: "Hello world" },
+  ]);
+  assert.equal(current().rev, 3);
+  const final = {
+    type: "assistant",
+    id: "file",
+    seq: 2,
+    text: "Hello  world!",
+  };
+  source.emit("delta", {
+    generation: "g1",
+    rev: 4,
+    format: FORMAT,
+    events: [final],
+  });
+  source.emit("chat", { ...chat, text: "Hello world" });
+  assert.deepEqual(current().events, [event(1), final]);
+  source.emit("chat", { ...chat, id: "second", text: "Another" });
+  source.emit("chat", { ...chat, id: "second", text: "" });
+  assert.deepEqual(current().events, [event(1), final]);
+  dispose();
+});
+
+test("a refetch after stop keeps a partial answer until the transcript contains it", async () => {
+  const client = newClient();
+  const options = transcriptQueryOptions("c1", "s1");
+  const initial = page([1], false);
+  client.setQueryData(options.queryKey, {
+    pages: [initial],
+    pageParams: [undefined],
+  });
+  const dispose = connectTranscriptStream({
+    cardId: "c1",
+    sessionId: "s1",
+    queryClient: client,
+    eventSource: FakeSource,
+  });
+  FakeSource.all[0].emit("chat", {
+    type: "assistant",
+    partial: true,
+    id: "live",
+    seq: 0,
+    text: "Stopped",
+  });
+  dispose();
+  serve(() => [200, initial]);
+  const refetch = () => client.fetchInfiniteQuery({ ...options, staleTime: 0 });
+  assert.equal((await refetch()).pages[0].events.at(-1)?.id, "live");
+  const saved = {
+    type: "assistant",
+    seq: 2,
+    id: "saved",
+    text: "Stopped here",
+  };
+  serve(() => [200, { ...initial, events: [event(1), saved] }]);
+  assert.deepEqual((await refetch()).pages[0].events, [event(1), saved]);
+});
+
+test("a connection keeps only the announced live id and a restart keeps none", () => {
+  const client = newClient();
+  const key = transcriptKeys.pages("c1", "s1");
+  const head = page([1], false);
+  head.events.push(
+    ...["stale", "live"].map((id, i) => ({
+      type: "assistant" as const,
+      id,
+      seq: i + 2,
+      text: id,
+      partial: true,
+    })),
+  );
+  client.setQueryData(key, { pages: [head], pageParams: [undefined] });
+  const dispose = connectTranscriptStream({
+    cardId: "c1",
+    sessionId: "s1",
+    queryClient: client,
+    eventSource: FakeSource,
+  });
+  const ids = () =>
+    client
+      .getQueryData<{ pages: TranscriptPage[] }>(key)!
+      .pages[0].events.map((e) => e.id);
+  FakeSource.all[0].emit("chat-live", "live");
+  assert.deepEqual(ids(), ["e1", "live"]);
+  FakeSource.all[0].emit("chat-live", null);
+  assert.deepEqual(ids(), ["e1"]);
+  dispose();
+});

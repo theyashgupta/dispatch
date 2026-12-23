@@ -46,6 +46,7 @@ export function getCrossSessionInbound(): CrossSessionInbound {
 }
 
 export interface HooksRuntime {
+  version?: string | null;
   capable: boolean;
   port: number;
   statusChannel: StatusChannel;
@@ -323,7 +324,7 @@ export async function updateCrossSessionInbound(
   value: CrossSessionInbound,
 ): Promise<void> {
   patchConfig({ crossSessionInbound: value });
-  await writeHookSettings(value);
+  await writeHookSettings(value, hooksRuntime?.version ?? null);
 }
 
 /**
