@@ -19,6 +19,7 @@ import type { SessionModelOption } from "../../../../shared/session-model.js";
 import type {
   InterruptResult,
   StreamAnswer,
+  StreamRequest,
 } from "../../../../shared/stream-session.js";
 import type {
   CodexFailure,
@@ -179,7 +180,7 @@ export interface ProviderFailure {
   /** An absent retryAt means the retry time is unknown. */
   retryAt?: string;
   limit?: { window: string; resetsAt: string };
-  denied?: boolean;
+  denied?: StreamRequest[];
   raw?: unknown;
 }
 
