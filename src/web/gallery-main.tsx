@@ -1,3 +1,9 @@
+import { StartDialog } from "@/modules/card-actions/components/StartDialog";
+import {
+  reviewLimitNotice,
+  startAccountChoice,
+} from "@/modules/card-actions/domain/account-choice";
+import { PrReviewModelFields } from "@/modules/pull-requests/components/PrReviewModelFields";
 import type { ReviewRun } from "../shared/pr-review.js";
 import {
   THREAD_VERDICTS,
@@ -45,7 +51,7 @@ import { RestartNotice } from "@/modules/detail/components/RestartNotice";
 import { PROCESS_FEATURES } from "../shared/server-version.js";
 import type { UpdateStatus } from "../shared/types.js";
 import { DEFAULT_BOARD_KEY } from "../shared/board-key.js";
-import { StrictMode, useEffect, useState, type ReactNode } from "react";
+import { StrictMode, useEffect, useRef, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { toast } from "sonner";
 import "./styles/tokens.css";
@@ -1868,6 +1874,91 @@ function ChatCopy() {
   );
 }
 
+function RerunGallery() {
+  const state = new URLSearchParams(location.search).get("state");
+  const limited = state === "limited";
+  const [open, setOpen] = useState(true);
+  const [picked, setPicked] = useState<string | null>(null);
+  const [model, setModel] = useState("claude-sonnet-5-5");
+  const [effort, setEffort] = useState("high");
+  const ref = useRef<HTMLButtonElement>(null);
+  const options = [
+    { id: "personal", name: "Personal", disabledReason: null },
+    {
+      id: "team",
+      name: "Platform engineering and infrastructure review account",
+      disabledReason: null,
+    },
+  ];
+  const choice = startAccountChoice({
+    options,
+    picked,
+    review: {
+      account: "personal",
+      limitedAccountId: limited ? "personal" : undefined,
+    },
+    activeId: "personal",
+    cardAccount: undefined,
+    boardDefault: null,
+  });
+  const path = "/work/api";
+  return (
+    <StartDialog
+      open={open}
+      onOpenChange={setOpen}
+      onCancel={() => setOpen(false)}
+      title={state === "re-review" ? "acme/api#42 · Re-review" : "acme/api#42"}
+      ariaLabel="Start review"
+      startRef={ref}
+      canStart
+      pending={false}
+      failure={null}
+      onStart={() => setOpen(false)}
+      workspace={{
+        folders: ["/work"],
+        selectedFolder: "/work",
+        repos: [{ path, name: "api", base: "main" }],
+        newChat: state === "missing",
+        missingRepos: state === "missing" ? ["/archive/shared-lib"] : undefined,
+        pinned: { path, base: "main", label: "This pull request" },
+        noRepository: null,
+        defaultChecked: false,
+        toggles: {},
+        bases: {},
+        browser: {
+          open: false,
+          onOpenChange: noop,
+          listing: undefined,
+          loading: false,
+          error: false,
+          onNavigate: noop,
+        },
+        onSelectFolder: noop,
+        onRemoveFolder: noop,
+        onAddFolder: () => Promise.resolve(null),
+        onToggleRepo: noop,
+        onBaseChange: noop,
+      }}
+      account={{
+        options,
+        selectedId: choice.selectedId,
+        sourceText: choice.sourceText,
+        note: null,
+        onPick: setPicked,
+      }}
+      limitNotice={limited ? reviewLimitNotice(options, "personal") : undefined}
+      fields={
+        <PrReviewModelFields
+          model={model}
+          effort={effort}
+          onModelChange={setModel}
+          onEffortChange={setEffort}
+        />
+      }
+    />
+  );
+}
+
 function ReReviewGallery() {
   const state = new URLSearchParams(location.search).get("state");
   const partial = state === "partial";
@@ -2087,7 +2178,9 @@ function ReReviewGallery() {
 
 createRoot(rootEl).render(
   <StrictMode>
-    {location.hash === "#re-review" ? (
+    {location.hash === "#review-rerun" ? (
+      <RerunGallery />
+    ) : location.hash === "#re-review" ? (
       <ReReviewGallery />
     ) : location.hash === "#update-flow" ? (
       <UpdateFlow />

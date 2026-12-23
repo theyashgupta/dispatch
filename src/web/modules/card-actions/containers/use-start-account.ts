@@ -4,6 +4,7 @@ import type { BoardKey } from "../../../../shared/types.js";
 import type { StartAccountSectionProps } from "@/modules/card-actions/components/StartAccountSection";
 import {
   droppedPickNote,
+  reviewLimitNotice,
   reviewAccountOptions,
   startAccountChoice,
 } from "@/modules/card-actions/domain/account-choice";
@@ -14,6 +15,7 @@ export interface StartAccount {
   view: StartAccountSectionProps;
   accountId: string | undefined;
   selectedName: string;
+  limitNotice?: string;
   refresh: () => void;
 }
 
@@ -23,7 +25,7 @@ export function useStartAccount(
   cardAccount: string | undefined,
   cardPinned: boolean,
   onInteraction: () => void,
-  review?: { account: string | undefined },
+  review?: { account: string | undefined; limitedAccountId?: string },
 ): StartAccount {
   const accounts = useAccountsQuery();
   const boardDefault = useBoardListQuery(
@@ -40,12 +42,13 @@ export function useStartAccount(
     review === undefined
       ? accountOptions(list, new Date(), cardPinned ? cardAccount : undefined)
       : reviewAccountOptions(list, new Date());
+  const activeId = list.find((a) => a.inUse)?.id ?? "default";
   const choice = startAccountChoice({
     options,
     picked: picked?.id ?? null,
     cardAccount,
     boardDefault: boardDefault.data ?? null,
-    activeId: list.find((a) => a.inUse)?.id ?? "default",
+    activeId,
     review,
   });
   if (picked !== null && choice.picked === null) {
@@ -69,6 +72,9 @@ export function useStartAccount(
       },
     },
     accountId: choice.accountId,
+    limitNotice: review?.limitedAccountId
+      ? reviewLimitNotice(options, review.limitedAccountId)
+      : undefined,
     selectedName:
       options.find((o) => o.id === choice.selectedId)?.name ??
       choice.selectedId,

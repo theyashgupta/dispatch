@@ -8,7 +8,6 @@ import {
   type PrRow,
 } from "../../../../shared/pr-rows.js";
 import {
-  lastFullRun,
   prReviewSessionId,
   type PrReviewSession,
 } from "../../../../shared/pr-review.js";
@@ -41,7 +40,6 @@ import { PrRow as PrRowView } from "@/modules/pull-requests/components/PrRow";
 import {
   githubConnectionNotice,
   prFailureText,
-  reviewFailureText,
 } from "@/modules/pull-requests/domain/pr-error-copy";
 import { classifyPrQuery } from "@/modules/pull-requests/domain/pr-query";
 import {
@@ -86,15 +84,13 @@ import {
   usePrShortcuts,
 } from "@/modules/pull-requests/hooks/use-pr-shortcuts";
 import {
-  prReviewActions,
   useGithubReposQuery,
-  usePrReviewSessionMutation,
   useGithubSyncOnFocus,
   usePrReviewsQuery,
   usePrLookup,
   useRecentPrDetails,
 } from "@/modules/pull-requests/queries/pull-requests-queries";
-import { useSingleFlight } from "@/queries/single-flight";
+
 import { PrDetailContainer, type StartDialogSlot } from "./PrDetailContainer";
 
 const LIST_ID = "pr-list";
@@ -272,9 +268,11 @@ function PullRequestsPage({
     "dsp.pr.list.collapsed",
     parseCollapsed,
   );
-  const again = usePrReviewSessionMutation();
-  const [pickRun, onPickRun] = useState<string | null>(null);
-  const runAgain = useSingleFlight(again.mutate);
+  const [requested, setRequested] = useState<{
+    key: string;
+    mode: "review" | "re-review";
+  } | null>(null);
+
   const allRows = useMemo(
     () => listedPrRows(items, board.items ?? [], board.cards),
     [items, board.items, board.cards],
@@ -402,8 +400,8 @@ function PullRequestsPage({
     if (row === null) return null;
     return (
       <PrDetailContainer
-        pickRun={pickRun}
-        onPickRun={onPickRun}
+        requested={requested?.key === row.key ? requested : null}
+        onHandled={() => setRequested(null)}
         chatLayout={{
           chatWidth,
           expanded: layout === "expanded",
@@ -449,24 +447,11 @@ function PullRequestsPage({
       handleSelect(row);
       return;
     }
-    setCursorKey(row.key);
-    const last = session.runs.at(-1);
-    const mode = action.mode ?? last?.kind ?? "review";
-    if (mode === "review" && last && !lastFullRun(session)) {
-      onPickRun(last.id);
-      handleSelect(row);
-      return;
-    }
-    runAgain(prReviewActions.again(session, mode), {
-      onSuccess: (outcome) => {
-        if (!outcome.ok && outcome.error === "playbook-needed" && last) {
-          onPickRun(last.id);
-          handleSelect(row);
-          return;
-        }
-        if (!outcome.ok) onNotice(reviewFailureText(outcome));
-      },
+    setRequested({
+      key: row.key,
+      mode: action.mode ?? session.runs.at(-1)?.kind ?? "review",
     });
+    handleSelect(row);
   }
 
   const input = usePrSearchInput({
@@ -540,11 +525,6 @@ function PullRequestsPage({
       }
       renderRow={(entry, section) => {
         const session = sessionOf(entry.row);
-        const id = prReviewSessionId(
-          entry.row.owner,
-          entry.row.name,
-          entry.row.number,
-        );
         return (
           <PrRowView
             key={entry.row.key}
@@ -560,7 +540,7 @@ function PullRequestsPage({
             severities={openSeverityCounts(session)}
             layout={open || narrow ? "pane" : "table"}
             selected={entry.row.key === (selectedKey ?? returnedKey)}
-            busy={again.isPending && again.variables.id === id}
+            busy={requested?.key === entry.row.key}
             onSelect={() => handleSelect(entry.row)}
             onAction={() => handleAction(entry)}
           />

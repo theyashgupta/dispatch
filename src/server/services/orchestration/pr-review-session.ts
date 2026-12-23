@@ -867,12 +867,26 @@ async function reviewTurnState(
   if (state === "idle" || state === "api_error") dropTurnUsage(id);
   const session = known.get(id);
   const run = session && lastRun(session);
-  if (!run) return;
+  if (!session || !run) return;
   if (state === "working") {
     await updateRun(id, run.id, (r) => {
+      delete r.limitedAccountId;
       if (r.status === "waiting") r.status = "running";
     });
     return;
+  }
+  if (state === "usage_limit_wait" && OPEN_RUN.has(run.status)) {
+    const accountId = effectiveAccount(session);
+    await updateRun(id, run.id, (r) => {
+      if (OPEN_RUN.has(r.status)) r.limitedAccountId = accountId;
+    });
+  } else if (
+    state === "api_error" ||
+    (state === "idle" && prReviewTools.streamAlive(reviewKey(id)))
+  ) {
+    await updateRun(id, run.id, (r) => {
+      delete r.limitedAccountId;
+    });
   }
   if (!ACTIVE.has(run.status)) return;
   if (ASKING.has(state)) {
@@ -1574,6 +1588,7 @@ async function readFindings(id: string, runId: string): Promise<void> {
         run.status === "waiting")
     ) {
       run.status = "done";
+      delete run.limitedAccountId;
       run.finishedAt = new Date().toISOString();
     }
   }).catch((err: unknown) => {
@@ -2558,13 +2573,14 @@ function assertLive(session: PrReviewSession): void {
 }
 
 /**
- * Refuse with `pr-not-open` and stop the session when its pull request merged or closed.
+ * A refused rerun must leave the session intact until the next review tick.
  *
  * @remarks Run again and Recheck read the state first, so they never start between the merge and
  * the next 60 second review tick.
  */
 async function assertPrOpen(
   session: PrReviewSession,
+  stopClosed = true,
 ): Promise<Awaited<ReturnType<typeof prReviewTools.prState>>> {
   const pr = await prReviewTools.prState(
     session.owner,
@@ -2572,8 +2588,44 @@ async function assertPrOpen(
     session.number,
   );
   if (pr.state === "open") return pr;
-  await stopReview(session.id, pr.state);
+  if (stopClosed) await stopReview(session.id, pr.state);
   throw notOpen(pr.state);
+}
+
+type RunPicks = Partial<
+  Pick<StartReviewRequest, "model" | "effort" | "accountId">
+>;
+
+async function checkRunAccount(accountId: string | undefined) {
+  if (accountId === undefined) return;
+  try {
+    await assertUsableAccount(accountId);
+  } catch (error) {
+    if (error instanceof ConflictError && error.code === "account-unknown")
+      throw new ValidationError(error.code, error.details);
+    throw error;
+  }
+}
+
+function hasRunPicks(picks: RunPicks) {
+  return (
+    picks.model !== undefined ||
+    picks.effort !== undefined ||
+    picks.accountId !== undefined
+  );
+}
+
+async function saveNextRun(id: string, run: ReviewRun, picks: RunPicks) {
+  if (picks.accountId !== undefined)
+    await writeAccount(id, canonicalAccountId(picks.accountId), false);
+  const reset = hasRunPicks(picks);
+  await updateSession(id, (s) => ({
+    ...s,
+    latestHeadSha: run.headSha,
+    ...(reset && { modelChoice: undefined }),
+  }));
+  if (reset) setModelNote(reviewKey(id), undefined);
+  await createReviewRun(id, run);
 }
 
 /**
@@ -2582,12 +2634,15 @@ async function assertPrOpen(
  * @remarks The worktree and the context worktrees move only while no run is active, so claude never
  * reads files that change under it. The session marks each finding of the previous run open or fixed.
  */
-export function runAgain(id: string): Promise<PrReviewSession> {
+export function runAgain(
+  id: string,
+  picks: RunPicks = {},
+): Promise<PrReviewSession> {
   return once(
     `run:${id}`,
     "run-in-progress",
     "Wait until the current run finishes.",
-    () => nextRun(id),
+    () => nextRun(id, picks),
   );
 }
 
@@ -2616,7 +2671,8 @@ async function failRun(id: string, runId: string, err: unknown): Promise<void> {
   });
 }
 
-async function nextRun(id: string): Promise<PrReviewSession> {
+async function nextRun(id: string, picks: RunPicks): Promise<PrReviewSession> {
+  await checkRunAccount(picks.accountId);
   const session = await getReview(id);
   idleLastRun(session);
   const previous = lastFullRun(session);
@@ -2624,7 +2680,7 @@ async function nextRun(id: string): Promise<PrReviewSession> {
     throw new ConflictError("playbook-needed", {
       message: "Choose a playbook to run a full review.",
     });
-  const pr = await assertPrOpen(session);
+  const pr = await assertPrOpen(session, false);
   const base = await resolveBase(session.repoPath, pr.base);
   const sha = await prReviewTools.updateWorktree(
     session.worktreePath,
@@ -2635,15 +2691,12 @@ async function nextRun(id: string): Promise<PrReviewSession> {
     headSha: sha,
     previousRunId: previous.id,
     playbook: previous.playbook,
-    model: previous.model,
-    effort: previous.effort,
+    model: picks.model ?? previous.model,
+    effort: picks.effort ?? previous.effort,
     capUsd: previous.capUsd,
     costAtStartUsd: session.cost ?? 0,
   });
-  await updateSession(id, (s) => {
-    s.latestHeadSha = sha;
-  });
-  await createReviewRun(id, run);
+  await saveNextRun(id, run, picks);
   try {
     await prReviewTools.removeContextWorktrees(session);
     await addContextWorktrees(session, run, extrasOf(session));
@@ -2683,19 +2736,27 @@ async function nextRun(id: string): Promise<PrReviewSession> {
  * no run and sends no message. The run starts at the time before the thread read, so a comment that
  * comes during the git work makes its thread due again.
  */
-export function reReview(id: string): Promise<PrReviewSession> {
+export function reReview(
+  id: string,
+  picks: RunPicks = {},
+): Promise<PrReviewSession> {
   return once(
     `run:${id}`,
     "run-in-progress",
     "Wait until the current run finishes.",
-    () => nextReReview(id),
+    () => nextReReview(id, picks),
   );
 }
 
-async function nextReReview(id: string): Promise<PrReviewSession> {
+async function nextReReview(
+  id: string,
+  picks: RunPicks,
+): Promise<PrReviewSession> {
+  await checkRunAccount(picks.accountId);
   const session = await getReview(id);
   const previous = idleLastRun(session);
-  const pr = await assertPrOpen(session);
+  const full = lastFullRun(session);
+  const pr = await assertPrOpen(session, false);
   const startedAt = new Date().toISOString();
   const found = await reReviewScope(
     session,
@@ -2713,18 +2774,15 @@ async function nextReReview(id: string): Promise<PrReviewSession> {
     ...(await reviewMergeBase(session.worktreePath, base)),
     headSha: sha,
     previousRunId: previous.id,
-    playbook: previous.playbook,
-    model: previous.model,
-    effort: previous.effort,
+    playbook: full?.playbook ?? previous.playbook,
+    model: picks.model ?? previous.model,
+    effort: picks.effort ?? previous.effort,
     capUsd: previous.capUsd,
     costAtStartUsd: session.cost ?? 0,
     ...reReviewFields(scope),
     startedAt,
   });
-  await updateSession(id, (s) => {
-    s.latestHeadSha = sha;
-  });
-  await createReviewRun(id, run);
+  await saveNextRun(id, run, picks);
   try {
     const kickoff = await prepareReReview(session, run, scope);
     watchRun(id, run.id);

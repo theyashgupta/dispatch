@@ -24,6 +24,8 @@ export function resolveFolder(
     : (folders[0] ?? null);
 }
 
+export type WorkspaceRepo = DiscoveredRepo & { outsideFolder?: boolean };
+
 export function isRepoChecked(
   toggles: Readonly<Record<string, boolean>>,
   path: string,
@@ -32,11 +34,28 @@ export function isRepoChecked(
   return toggles[path] ?? defaultChecked;
 }
 
-/**
- * Return the ticked repos with their base branch.
- *
- * @remarks In discovery order.
- */
+/** Other folders contribute only context the user has already seen or selected. */
+export function reviewRepoRows(
+  folder: readonly DiscoveredRepo[],
+  others: readonly DiscoveredRepo[],
+  toggles: Readonly<Record<string, boolean>>,
+) {
+  const rows = new Map<string, WorkspaceRepo>(
+    folder.map((repo) => [repo.path, repo]),
+  );
+  for (const repo of others) {
+    if (Object.hasOwn(toggles, repo.path) && !rows.has(repo.path)) {
+      rows.set(repo.path, { ...repo, outsideFolder: true });
+    }
+  }
+  return {
+    repos: [...rows.values()],
+    missingRepos: Object.keys(toggles).filter(
+      (path) => toggles[path] && !rows.has(path),
+    ),
+  };
+}
+
 export function chosenRepos(
   repos: readonly DiscoveredRepo[] | null,
   toggles: Readonly<Record<string, boolean>>,
@@ -61,4 +80,11 @@ export function pinnedRepoPath(
   if (repos === null || clones === null) return null;
   const matches = repos.filter((r) => clones.includes(r.path));
   return matches.find((r) => r.path === kept)?.path ?? matches[0]?.path ?? null;
+}
+
+export function initialRepos(repos: readonly RepoChoice[]) {
+  return {
+    toggles: Object.fromEntries(repos.map((r) => [r.path, true])),
+    bases: Object.fromEntries(repos.map((r) => [r.path, r.base])),
+  };
 }

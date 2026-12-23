@@ -69,9 +69,9 @@ export function PrReviewRunning({
                 Cancel
               </LoadingButton>
               {capped && raiseCap}
-              {waiting && (
+              {(waiting || capped) && (
                 <LoadingButton
-                  variant="primary"
+                  variant={capped ? "secondary" : "primary"}
                   loading={runningAgain}
                   onClick={onRunAgain}
                 >
@@ -85,7 +85,7 @@ export function PrReviewRunning({
         {capped && (
           <p className="m-0 text-sm text-muted-foreground">
             The session is kept. Raise the cap to let the review continue, or
-            cancel it.
+            run the review again.
           </p>
         )}
         {waiting && (
