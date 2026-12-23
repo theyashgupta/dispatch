@@ -2,6 +2,24 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { openDraft } from "./composer-draft.js";
 
+test("composers opened before either send share the window's pending sends", (t) => {
+  Object.assign(globalThis, {
+    window: { sessionStorage: { getItem: () => null } },
+  });
+  t.after(() => {
+    Reflect.deleteProperty(globalThis, "window");
+  });
+  const a = openDraft("a");
+  const b = openDraft("b");
+  const finishA = a.begin(false, false);
+  const finishB = b.begin(false, false);
+  assert.ok(openDraft("a").inherited);
+  finishA(false);
+  assert.ok(!openDraft("a").inherited);
+  assert.ok(openDraft("b").inherited);
+  finishB(false);
+});
+
 test("blocked reads and writes", (t) => {
   Object.assign(globalThis, {
     window: {

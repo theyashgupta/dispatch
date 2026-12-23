@@ -21,6 +21,7 @@ export function openDraft(id?: string) {
   const key = id && "dsp.draft." + id;
   const tab = globalThis.window;
   const pending = tabs.get(tab) ?? new Map<string, Flight>();
+  if (key && tab && !tabs.has(tab)) tabs.set(tab, pending);
   let stored = key ? access(key) : "";
   const inherited = key ? pending.get(key) : undefined;
   let prefix = "";
@@ -43,7 +44,7 @@ export function openDraft(id?: string) {
         release = resolve;
       });
       const flight = { done, changed: false };
-      if (key && tab) tabs.set(tab, pending.set(key, flight));
+      if (key) pending.set(key, flight);
       return (ok: boolean) => {
         prefix = "";
         if (!key) return true;
