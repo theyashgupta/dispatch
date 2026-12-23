@@ -9,29 +9,30 @@ const card = (over: Partial<Card>): Card =>
 test("runningLoopKey gives the same key for the same cards in another order", () => {
   const a = card({ id: "a", tmuxSession: "dsp-a" });
   const b = card({ id: "b", tmuxSession: "dsp-b" });
-  assert.equal(runningLoopKey([a, b]), "a,b");
-  assert.equal(runningLoopKey([b, a]), "a,b");
+  assert.equal(runningLoopKey([a, b]), runningLoopKey([b, a]));
 });
 
-test("runningLoopKey skips a group card in Done", () => {
-  assert.equal(
-    runningLoopKey([card({ id: "a", column: "done", tmuxSession: "dsp-a" })]),
-    "",
-  );
+test("runningLoopKey tracks a live group card in Done only for its session", () => {
+  const live = card({ id: "a", tmuxSession: "dsp-a" });
+  const done = { ...live, column: "done" as const };
+  assert.notEqual(runningLoopKey([done]), runningLoopKey([]));
+  assert.notEqual(runningLoopKey([done]), runningLoopKey([live]));
 });
 
-test("runningLoopKey skips a ticket card", () => {
-  assert.equal(
-    runningLoopKey([card({ id: "a", source: "linear", tmuxSession: "dsp-a" })]),
-    "",
-  );
+test("runningLoopKey changes when a ticket gains or loses a live session", () => {
+  const ticket = card({ id: "a", source: "linear" });
+  const live = { ...ticket, tmuxSession: "dsp-a" };
+  const lost = { ...live, sessionLost: true };
+  assert.notEqual(runningLoopKey([ticket]), runningLoopKey([live]));
+  assert.notEqual(runningLoopKey([live]), runningLoopKey([lost]));
+  assert.equal(runningLoopKey([lost]), runningLoopKey([ticket]));
 });
 
-test("runningLoopKey includes a group card that is only provisioning", () => {
-  assert.equal(
-    runningLoopKey([card({ id: "a", provisioningStep: "worktree" })]),
-    "a",
-  );
+test("runningLoopKey changes when a group starts provisioning and goes live", () => {
+  const starting = card({ id: "a", provisioningStep: "worktree" });
+  const live = card({ id: "a", tmuxSession: "dsp-a" });
+  assert.notEqual(runningLoopKey([starting]), runningLoopKey([]));
+  assert.notEqual(runningLoopKey([starting]), runningLoopKey([live]));
 });
 
 test("runningLoopKey skips a group card with a lost session", () => {
