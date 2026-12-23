@@ -1,3 +1,4 @@
+import { sessionProvider } from "../../../shared/active-session.js";
 import { hash } from "node:crypto";
 import type { InterruptResult } from "../../../shared/stream-session.js";
 import type { Card, Session } from "../../../shared/types.js";
@@ -31,7 +32,6 @@ import {
   recordTurnStopped,
 } from "../../services/orchestration/session-turn.js";
 import {
-  DEFAULT_PROVIDER_ID,
   getProvider,
   claudeTurnWork,
   readInterruptPane,
@@ -75,7 +75,7 @@ async function transcriptLines(
   const where = await locateTranscript(key);
   if (!where?.path) return [];
   const offset = boundary?.path === where.path ? boundary.offset : 0;
-  const tail = await getProvider(DEFAULT_PROVIDER_ID).history.readLines(
+  const tail = await getProvider(where.provider).history.readLines(
     where.path,
     offset,
     boundary?.imageBytes,
@@ -192,7 +192,11 @@ function interruptPane(card: Card, session: Session): Promise<InterruptResult> {
       const hook = recordedTurnState(card.id, session.id);
       const path = (await locateTranscript(card.id))?.path;
       const boundary = path
-        ? await getProvider(DEFAULT_PROVIDER_ID).history.readFrom(path, 0, 0)
+        ? await getProvider(sessionProvider(session)).history.readFrom(
+            path,
+            0,
+            0,
+          )
         : null;
       if (heldForMove()) return NOTHING;
       dropQuestions(session.id);
@@ -210,7 +214,7 @@ function interruptPane(card: Card, session: Session): Promise<InterruptResult> {
           )
             return true;
           if (path && !boundary) return false;
-          return getProvider(DEFAULT_PROVIDER_ID).history.turnEnded(
+          return getProvider(sessionProvider(session)).history.turnEnded(
             await transcriptLines(
               card.id,
               path && boundary ? { path, offset: boundary.size } : null,

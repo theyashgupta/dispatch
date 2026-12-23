@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import type { DiscoveredRepo } from "../../../../shared/types.js";
+import type { WorkspaceRepo } from "@/modules/card-actions/domain/workspace-picker";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 
 interface RepoRowProps {
-  repo: DiscoveredRepo;
+  repo: WorkspaceRepo;
   checked: boolean;
   base: string;
   onToggle: () => void;
@@ -23,6 +23,7 @@ export function RepoRow({
   onBaseChange,
   pinnedLabel,
 }: RepoRowProps) {
+  const label = repo.outsideFolder ? repo.path : repo.name;
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(base);
   const draftRef = useRef(base);
@@ -53,7 +54,9 @@ export function RepoRow({
           onCheckedChange={onToggle}
           className="cursor-pointer"
         />
-        <span className="truncate">{repo.name}</span>
+        <span className={repo.outsideFolder ? "break-all" : "truncate"}>
+          {label}
+        </span>
         {pinnedLabel !== undefined && (
           <Badge tone="accent">{pinnedLabel}</Badge>
         )}
@@ -70,7 +73,7 @@ export function RepoRow({
             }}
             value={draft}
             data-escape-local=""
-            aria-label={`Edit base branch for ${repo.name}`}
+            aria-label={`Edit base branch for ${label}`}
             onChange={(e) => {
               setDraft(e.target.value);
               draftRef.current = e.target.value;
@@ -92,7 +95,7 @@ export function RepoRow({
           <Button
             variant="secondary"
             size="sm"
-            aria-label={`Edit base branch for ${repo.name}`}
+            aria-label={`Edit base branch for ${label}`}
             className="font-mono text-sm font-normal text-muted-foreground"
             onClick={startEdit}
           >

@@ -1,5 +1,7 @@
+import { EventEmitter } from "node:events";
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
+import type { Request, Response } from "express";
 import fs from "node:fs";
 import path from "node:path";
 import { isolateEnv } from "../test-support/fixtures.js";
@@ -11,9 +13,12 @@ const express = (await import("express")).default;
 const { setBoardRepository } = await import("../store/board-repository.js");
 const { fakeBoardRepository } =
   await import("../test-support/fake-board-repository.js");
-const { sessionTranscriptRouter, transcriptStreamLimits } =
-  await import("./session-transcript.route.js");
-const { transcriptPollerCount, transcriptTiming } =
+const {
+  serveTranscriptStream,
+  sessionTranscriptRouter,
+  transcriptStreamLimits,
+} = await import("./session-transcript.route.js");
+const { setTranscriptOwner, transcriptPollerCount, transcriptTiming } =
   await import("../services/orchestration/session-transcript.js");
 
 const { publishActivity } = await import("../shared/session-activity.js");
@@ -72,6 +77,7 @@ async function stream(route: string, headers: Record<string, string> = {}) {
   const abort = new AbortController();
   const res = await fetch(`${base}${route}`, { headers, signal: abort.signal });
   const frames: Frame[] = [];
+  const chats: Frame[] = [];
   const activity: Frame[] = [];
   let buffer = "";
   let ended = false;
@@ -87,7 +93,13 @@ async function stream(route: string, headers: Record<string, string> = {}) {
             const at = row.indexOf(": ");
             frame[row.slice(0, at) as keyof Frame] = row.slice(at + 2);
           }
-          (frame.event === "activity" ? activity : frames).push(frame);
+          if (frame.event !== "chat-live")
+            (frame.event === "chat"
+              ? chats
+              : frame.event === "activity"
+                ? activity
+                : frames
+            ).push(frame);
           buffer = buffer.slice(end + 2);
         }
       }
@@ -97,6 +109,7 @@ async function stream(route: string, headers: Record<string, string> = {}) {
   return {
     res,
     frames,
+    chats,
     activity,
     ended: () => ended,
     close: () => abort.abort(),
@@ -145,6 +158,33 @@ void test("GET transcript refuses an unknown card and bad query values", async (
     assert.equal(reply.status, 400, query);
     assert.equal(reply.body.error, error, query);
   }
+});
+
+void test("an unknown provider fails before the transcript stream sends headers", (t) => {
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  setTranscriptOwner("invalid", () => ({
+    provider: "missing",
+    live: true,
+    locate: () => Promise.resolve({ path: null, sessionId: "s", cwd: "" }),
+  }));
+  const req = {
+    get: () => undefined,
+    query: { generation: "initial" },
+  } as unknown as Request;
+  const flushHeaders = t.mock.fn();
+  const res = {
+    on() {},
+    status() {
+      return this;
+    },
+    set() {},
+    flushHeaders,
+  } as unknown as Response;
+  assert.throws(() => serveTranscriptStream(req, res, "invalid:s"), {
+    name: "UnknownProviderError",
+  });
+  assert.equal(flushHeaders.mock.callCount(), 0);
+  assert.equal(transcriptPollerCount(), 0);
 });
 
 void test("the stream refuses bad input with JSON before it opens", async () => {
@@ -338,6 +378,7 @@ void test("a new stream with no live activity starts with an empty activity fram
   );
   try {
     await until(() => s.activity.length === 1);
+    assert.equal(s.chats.length, 0);
     assert.deepEqual(
       (JSON.parse(s.activity[0].data!) as { items: unknown[] }).items,
       [],
@@ -371,5 +412,53 @@ void test("a client that stops reading is dropped by activity writes too", async
     transcriptStreamLimits.bufferBytes = saved;
     publishActivity("slowact", null);
     await res.body?.cancel().catch(() => {});
+  }
+});
+
+void test("chat snapshots replay on connect and reconnect without moving the transcript cursor", async () => {
+  const { serveTranscriptStream } =
+    await import("./session-transcript.route.js");
+  const { setTranscriptOwner } =
+    await import("../services/orchestration/session-transcript.js");
+  const { streamAnswer } = await import("../shared/session-activity.js");
+  const key = "example:chat";
+  setTranscriptOwner("example", () => ({
+    provider: "claude",
+    live: true,
+    locate: () =>
+      Promise.resolve({ path: null, sessionId: key, cwd: env.root }),
+  }));
+  const chat = streamAnswer(key);
+  chat.start("first");
+  chat.append("partial");
+  chat.stop();
+  for (const header of [undefined, "gen:2"]) {
+    const frames: string[] = [];
+    const req = {
+      get: () => header,
+      query: { generation: "gen" },
+    } as unknown as Request;
+    const res = Object.assign(new EventEmitter(), {
+      status: () => ({ set: () => {} }),
+      flushHeaders: () => {},
+      writableLength: 0,
+      write: (frame: string) => frames.push(frame),
+    });
+    try {
+      serveTranscriptStream(req, res as unknown as Response, key);
+      const frame = frames.find((line) => line.startsWith("event: chat\n"));
+      assert.ok(frame);
+      assert.ok(frames.includes('event: chat-live\ndata: "first:0"\n\n'));
+      assert.match(frame, /"text":"partial"/);
+      assert.match(frame, /"type":"assistant"/);
+      assert.match(frame, /"partial":true/);
+      assert.doesNotMatch(frame, /^id:/m);
+      if (header) {
+        chat.clear();
+        assert.match(frames.at(-1)!, /"ended":true/);
+      }
+    } finally {
+      res.emit("close");
+    }
   }
 });

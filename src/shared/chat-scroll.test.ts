@@ -85,3 +85,12 @@ for (const [label, top, bottom] of [
     assert.equal(groupScrollPinned(body, null), true);
   });
 }
+
+test("a partial answer does not advance the read marker or the new count", () => {
+  const events: ChatEvent[] = [
+    msg(1, "user"),
+    { type: "assistant", text: "hello", id: "live", seq: 2, partial: true },
+  ];
+  assert.equal(newMessageCount(events, 1), 0);
+  assert.equal(newestTopSeq(events), 1);
+});

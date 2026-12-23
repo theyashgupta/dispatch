@@ -42,6 +42,7 @@ export type ReviewRunStatus =
   | "stopped";
 
 export interface ReviewRun {
+  limitedAccountId?: string;
   id: string;
   headSha: string;
   previousRunId?: string;
@@ -98,6 +99,7 @@ export interface ReReviewPostResult {
 export type ReviewSessionState = "starting" | "live" | "stopped";
 
 export interface PrReviewSession {
+  provider?: string;
   agentLabel?: string;
   id: string;
   owner: string;

@@ -768,6 +768,7 @@ void test("a failed read leaves the last usage snapshot intact", async () => {
     }),
   );
   setTranscriptOwner("unreadable", () => ({
+    provider: "claude",
     live: true,
     locate: () =>
       Promise.resolve({ path: file, cwd: env.root, sessionId: "same" }),
@@ -939,6 +940,7 @@ void test("an earlier file that links out of a rooted owner's folder is not read
   const current = path.join(dir, "r-new.jsonl");
   fs.writeFileSync(current, clearedHead("r-new", "r-old") + said("n", "new"));
   setTranscriptOwner("rooted", () => ({
+    provider: "claude",
     live: true,
     locate: () =>
       Promise.resolve({ path: current, sessionId: "r-new", cwd: "/w", root }),

@@ -1,4 +1,9 @@
-import { memo, useId, useState } from "react";
+import {
+  REVEAL_INTERVAL_MS,
+  revealLength,
+} from "../../../shared/chat-motion.js";
+import { useMediaQuery } from "@/components/ui/hooks/use-media-query";
+import { memo, useId, useState, useLayoutEffect, useRef } from "react";
 import { Brain, CircleHelp, Layers } from "lucide-react";
 import type { StreamAnswer } from "../../../shared/stream-session.js";
 import type { ChatEvent } from "../../../shared/transcript-events.js";
@@ -60,6 +65,47 @@ function UserBubble({ text }: { text: string }) {
   );
 }
 
+function PartialAnswer({ text }: { text: string }) {
+  const reduced = useMediaQuery("(prefers-reduced-motion: reduce)");
+  const [shown, setShown] = useState(() =>
+    typeof window === "undefined" || reduced
+      ? text.length
+      : Math.max(1, revealLength(0, text.length, 0)),
+  );
+  const length = reduced ? text.length : revealLength(shown, text.length, 0);
+  if (reduced && shown !== length) setShown(length);
+  const clock = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    if (length >= text.length) {
+      clock.current = null;
+      return;
+    }
+    const start = clock.current ?? performance.now();
+    clock.current = start;
+    const timer = setTimeout(
+      () => {
+        const now = performance.now();
+        clock.current = now;
+        setShown(
+          revealLength(
+            length,
+            text.length,
+            Math.max(REVEAL_INTERVAL_MS, now - start),
+          ),
+        );
+      },
+      Math.max(0, start + REVEAL_INTERVAL_MS - performance.now()),
+    );
+    return () => clearTimeout(timer);
+  }, [length, text.length]);
+  const visible = Math.floor(length);
+  const end =
+    visible < text.length && /[\uD800-\uDBFF]/.test(text.charAt(visible - 1))
+      ? visible + 1
+      : visible;
+  return <Markdown source={text.slice(0, end)} streaming />;
+}
+
 function EventRow({
   event,
   running = false,
@@ -75,7 +121,11 @@ function EventRow({
     case "assistant":
       return (
         <div className="min-w-0 px-(--space-xs) py-0.5 text-base wrap-anywhere">
-          <Markdown source={event.text} />
+          {event.partial && !event.ended ? (
+            <PartialAnswer text={event.text} />
+          ) : (
+            <Markdown source={event.text} />
+          )}
         </div>
       );
     case "thinking":

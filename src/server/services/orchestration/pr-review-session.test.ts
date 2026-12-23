@@ -365,6 +365,7 @@ test("start refuses a repository that is not in the stored board repositories an
 test("start makes no card, launches claude on the stream in the PR worktree and sends the kickoff", async () => {
   gitCalls.length = 0;
   const session = await svc.startReview(start);
+  assert.equal(session.provider, "claude");
   assert.equal(session.state, "starting");
   assert.equal(session.runtime, "stream");
   assert.equal(session.tmuxSession, undefined);
@@ -375,6 +376,7 @@ test("start makes no card, launches claude on the stream in the PR worktree and 
     "live",
   );
   assert.deepEqual(launchInput, {
+    provider: "claude",
     reviewId: ID,
     cwd: path.join(root, "pr-acme-api-12"),
     model: "claude-opus-5-5",
@@ -717,7 +719,28 @@ test("run again moves to the new head, opens a new run and names the previous fi
   gitCalls.length = 0;
   pr = { ...pr, base: "release/2" };
   localRefs.add("refs/remotes/origin/release/2");
-  const session = await svc.runAgain(ID);
+  await svc.reviewStreamPort.setModelChoice(ID, "review:" + ID, {
+    model: start.model,
+    effort: "high",
+  });
+  const picks = {
+    model: "claude-sonnet-5-5",
+    effort: "low",
+    accountId: "default",
+  };
+  const beforePick = await store.readReviewSession(ID);
+  for (const rerun of [svc.runAgain, svc.reReview]) {
+    await assert.rejects(
+      rerun(ID, { accountId: "22222222-2222-4222-8222-222222222222" }),
+      { code: "account-unknown", status: 400 },
+    );
+    assert.deepEqual(await store.readReviewSession(ID), beforePick);
+  }
+  const session = await svc.runAgain(ID, picks);
+  await svc.reviewStreamPort.launch(ID, "review:" + ID, undefined);
+  assert.equal(launchInput?.model, picks.model);
+  assert.equal(launchInput?.effort, picks.effort);
+  assert.equal(session.modelChoice, undefined);
   pr = { ...pr, base: "main" };
   assert.deepEqual(gitCalls, [
     "fetch base release/2",
@@ -741,7 +764,11 @@ test("run again moves to the new head, opens a new run and names the previous fi
   );
   assert.ok(text.includes("Base branch: release/2 (ref origin/release/2)"));
   assert.ok(text.includes(`git diff ${BASE_SHA}..HEAD`));
-  await assert.rejects(svc.runAgain(ID), { code: "run-in-progress" });
+  const stored = await store.readReviewSession(ID);
+  await assert.rejects(svc.runAgain(ID, { effort: "low" }), {
+    code: "run-in-progress",
+  });
+  assert.deepEqual(await store.readReviewSession(ID), stored);
 });
 
 test("run again marks the new run failed when the send fails", async () => {
@@ -863,17 +890,18 @@ const liveAgain = async (status: string) => {
   );
 };
 
-test("run again and recheck read the PR state first: a closed PR stops the session, refuses with pr-not-open and resolves its list row", async () => {
+test("a closed PR leaves a refused rerun unchanged and stops a recheck", async () => {
   await liveAgain("done");
   await waitFor(async () => (await lastRun()).status === "done", 3000, "done");
   pr = { ...pr, state: "closed" };
   resolved.length = 0;
-  const runs = (await svc.getReview(ID)).runs.length;
-  await assert.rejects(svc.runAgain(ID), { code: "pr-not-open" });
-  let session = await svc.getReview(ID);
-  assert.equal(session.runs.length, runs, "no new run");
-  assert.equal(session.stoppedReason, "closed");
-  assert.deepEqual(resolved, ["acme/api#12 closed"]);
+  const stored = await store.readReviewSession(ID);
+  await assert.rejects(svc.runAgain(ID, { model: "claude-sonnet-5-5" }), {
+    code: "pr-not-open",
+  });
+  assert.deepEqual(await store.readReviewSession(ID), stored);
+  assert.deepEqual(resolved, []);
+  await svc.stopReview(ID, "user");
   pr = { ...pr, state: "open" };
 
   await liveAgain("running");
@@ -882,7 +910,7 @@ test("run again and recheck read the PR state first: a closed PR stops the sessi
   await assert.rejects(svc.recheckFinding(ID, (await lastRun()).id, "f1"), {
     code: "pr-not-open",
   });
-  session = await svc.getReview(ID);
+  let session = await svc.getReview(ID);
   assert.equal(session.stoppedReason, "merged");
   assert.equal(sent.length, count, "nothing reached the chat");
 
@@ -1377,9 +1405,17 @@ test("a turn end does not make the run waiting when a new turn started during it
   await Promise.all([end, port.setState(id, key, "working")]);
   busy = false;
   assert.equal(await status(), "running");
-  await port.setState(id, key, "idle");
+  await port.setState(id, key, "usage_limit_wait");
+  assert.equal(
+    (await store.readReviewSession(id))?.runs.at(-1)?.limitedAccountId,
+    "default",
+  );
   assert.equal(await status(), "waiting");
   await port.setState(id, key, "working");
+  assert.equal(
+    (await store.readReviewSession(id))?.runs.at(-1)?.limitedAccountId,
+    undefined,
+  );
   assert.equal(await status(), "running");
   await svc.stopReview(id, "user");
 });
@@ -3169,6 +3205,7 @@ test("a review stream passes the remaining budget and optional conversation to t
   for (const resumeId of [undefined, "conv-1"]) {
     await svc.reviewStreamPort.launch(id, "review:" + id, resumeId);
     assert.deepEqual(launchInput, {
+      provider: "claude",
       reviewId: id,
       cwd: "/work/review",
       model: "sonnet",
@@ -3323,4 +3360,124 @@ test("the tick keeps the run active while the move to chat starts the stream", a
     await move;
   }
   await assertLiveChat(id);
+});
+
+async function limitFixture(number: number) {
+  const { id } = await seedLiveReview(number);
+  const session = await svc.getReview(id);
+  const run = { ...session.runs[0], status: "running" as const };
+  const account = "11111111-1111-4111-8111-111111111111";
+  await store.writeReviewSession({ ...session, claudeAccountId: account });
+  await store.writeReviewRun(id, run);
+  await svc.getReview(id);
+  const key = "review:" + id;
+  const port = svc.reviewStreamPort;
+  const read = async () => (await store.readReviewSession(id))?.runs[0];
+  return { id, key, run, port, read, account };
+}
+test("review limit records the account and clears on recovery or more work", async () => {
+  const { id, key, port, read, account } = await limitFixture(191);
+  for (const state of ["idle", "working", "api_error"] as const) {
+    await port.setState(id, key, "usage_limit_wait");
+    assert.equal((await read())?.limitedAccountId, account);
+    assert.equal((await read())?.status, "waiting");
+    await port.setState(id, key, state);
+    assert.equal((await read())?.limitedAccountId, undefined);
+  }
+});
+test("review limit survives the idle state of a child exit", async (t) => {
+  const { id, key, port, read, account } = await limitFixture(192);
+  await port.setState(id, key, "usage_limit_wait");
+  t.mock.method(tools, "streamAlive", () => false);
+  await Promise.all([
+    port.exited!(id, key, true, "exit"),
+    port.setState(id, key, "idle"),
+  ]);
+  assert.equal((await read())?.status, "failed");
+  assert.equal((await read())?.limitedAccountId, account);
+});
+test("review limit clears when the findings file completes the run", async () => {
+  const { id, key, port, read, run, account } = await limitFixture(193);
+  await store.writeReviewRun(id, { ...run, limitedAccountId: account });
+  await svc.getReview(id);
+  fs.writeFileSync(run.findingsPath, findings());
+  await port.setState(id, key, "usage_limit_wait");
+  assert.equal((await read())?.status, "done");
+  assert.equal((await read())?.limitedAccountId, undefined);
+});
+test("a review keeps unknown fields after a context change", async () => {
+  const id = "team__repo__998";
+  const row = {
+    id,
+    owner: "team",
+    repo: "repo",
+    number: 998,
+    author: "writer",
+    isMine: false,
+    repoPath: "/work/repo",
+    worktreePath: "/work/review",
+    state: "live" as const,
+    runtime: "stream" as const,
+    latestHeadSha: "a",
+    runs: [],
+    posts: [],
+    extra: "keep",
+  };
+  await store.writeReviewSession(row);
+  const old = await svc.getReview(id);
+  const { sessionProvider } = await import("../../../shared/active-session.js");
+
+  assert.equal(sessionProvider(old), "claude");
+
+  await svc.reviewStreamPort.setContextMax(id, "review:" + id, 123);
+  const saved = await store.readReviewSession(id);
+  assert.equal(saved?.contextMax, 123);
+  assert.equal(Reflect.get(saved, "extra"), "keep");
+});
+
+test("a review stores its provider before launch and rejects an unknown provider", async (t) => {
+  t.mock.method(tools, "loadPlaybooks", replacementPlaybooks);
+  t.mock.method(tools, "waitForMemory", () =>
+    Promise.resolve({
+      ok: false,
+      reason: "low memory",
+    }),
+  );
+  const { id } = await svc.startReview({ ...start, number: 997 });
+  await waitFor(
+    async () => (await svc.getReview(id)).state === "stopped",
+    3000,
+    "review stop",
+  );
+  const saved = await svc.getReview(id);
+  assert.equal(saved.provider, "claude");
+  await store.writeReviewSession({ ...saved, provider: "missing" });
+  const { UnknownProviderError } =
+    await import("../../modules/providers/index.js");
+  await assert.rejects(svc.reviewModelState(id), UnknownProviderError);
+});
+
+test("review stream arguments put the budget after the optional resume id", () => {
+  const args = [
+    "-p",
+    "--input-format",
+    "stream-json",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--include-partial-messages",
+    "--permission-prompt-tool",
+    "stdio",
+  ];
+  for (const resumeId of [undefined, "conv-1"]) {
+    assert.deepEqual(
+      svc.reviewStreamArgs({ provider: "claude", resumeId, budgetUsd: 2 }),
+      [
+        ...args,
+        ...(resumeId ? ["--resume", "conv-1"] : []),
+        "--max-budget-usd",
+        "2",
+      ],
+    );
+  }
 });

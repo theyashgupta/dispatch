@@ -393,7 +393,12 @@ void test("a chat or review stream owner resolves a command against its own fold
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), "input-owner-"));
   fs.mkdirSync(path.join(folder, ".claude/commands"), { recursive: true });
   fs.writeFileSync(path.join(folder, ".claude/commands/local.md"), "Local");
-  const target = { ownerId: "chat-1", sessionId: "k1", root: folder };
+  const target = {
+    provider: "claude",
+    ownerId: "chat-1",
+    sessionId: "k1",
+    root: folder,
+  };
   assert.equal(
     await streamSendInput(target, "/clear", [], () => {}),
     "confirmed",

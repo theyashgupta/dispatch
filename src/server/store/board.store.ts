@@ -1,3 +1,4 @@
+import { DEFAULT_PROVIDER_ID } from "../../shared/active-session.js";
 import { randomUUID } from "node:crypto";
 import { EventEmitter } from "node:events";
 import fs from "node:fs";
@@ -367,6 +368,7 @@ function migrateCardsToSessionEntity(cards: Card[]): number {
     }
     const now = new Date().toISOString();
     const session: Session = {
+      provider: DEFAULT_PROVIDER_ID,
       id: randomUUID(),
       createdAt: now,
       updatedAt: now,
@@ -568,6 +570,12 @@ class BoardStore extends EventEmitter {
     this.releaseHookToken = release;
   }
 
+  private removeCardRecord(id: string): void {
+    for (const session of this.cards.get(id)?.sessions ?? [])
+      this.emit("session-removed", session.id);
+    this.cards.delete(id);
+  }
+
   /** Clear a card's hookToken AND unregister it. See docs/adr/board-secrets.md. */
   private clearHookToken(card: Card, sessionId?: string): void {
     const resolvedId = sessionId ?? card.activeSessionId;
@@ -673,13 +681,23 @@ class BoardStore extends EventEmitter {
     let minted = false;
     if (mintSibling) {
       const now = new Date().toISOString();
-      active = { id: randomUUID(), createdAt: now, updatedAt: now };
+      active = {
+        provider: DEFAULT_PROVIDER_ID,
+        id: randomUUID(),
+        createdAt: now,
+        updatedAt: now,
+      };
       card.sessions = card.sessions ?? [];
       card.sessions.push(active);
       minted = true;
     } else if (!active && targetSessionId === undefined && patchHasValue) {
       const now = new Date().toISOString();
-      active = { id: randomUUID(), createdAt: now, updatedAt: now };
+      active = {
+        provider: DEFAULT_PROVIDER_ID,
+        id: randomUUID(),
+        createdAt: now,
+        updatedAt: now,
+      };
       card.sessions = card.sessions ?? [];
       card.sessions.push(active);
       card.activeSessionId = active.id;
@@ -2703,7 +2721,7 @@ class BoardStore extends EventEmitter {
         boardKey: boardOf(card),
       };
       this.db.upsertArchive(row);
-      this.cards.delete(card.id);
+      this.removeCardRecord(card.id);
       for (const m of members) {
         m.groupId = undefined;
         m.column = destination;
@@ -4016,6 +4034,7 @@ class BoardStore extends EventEmitter {
     const resolvedId = sessionId ?? card.activeSessionId;
     const target = card.sessions?.find((s) => s.id === resolvedId);
     if (!target) return;
+    this.emit("session-removed", target.id);
     const wasActive = resolvedId === card.activeSessionId;
     card.sessions = (card.sessions ?? []).filter((s) => s.id !== resolvedId);
     if (!wasActive) return;
@@ -4385,7 +4404,7 @@ class BoardStore extends EventEmitter {
         for (const s of card.sessions ?? []) {
           if (s.hookToken) this.releaseHookToken(s.hookToken, card.id, s.id);
         }
-        this.cards.delete(card.id);
+        this.removeCardRecord(card.id);
         removed.push(card);
       }
       return [];
@@ -4536,7 +4555,7 @@ class BoardStore extends EventEmitter {
         for (const s of card.sessions ?? []) {
           if (s.hookToken) this.releaseHookToken(s.hookToken, card.id, s.id);
         }
-        this.cards.delete(card.id);
+        this.removeCardRecord(card.id);
       }
       this.boards.delete(key);
       this.pendingHistoryWrites.push({ kind: "delete-board", boardKey: key });
@@ -4688,7 +4707,7 @@ class BoardStore extends EventEmitter {
       }
       for (const dup of duplicates) {
         this.clearHookToken(dup);
-        this.cards.delete(dup.id);
+        this.removeCardRecord(dup.id);
       }
       card.source = "linear";
       card.identifier = adopted.identifier;
@@ -5048,7 +5067,7 @@ class BoardStore extends EventEmitter {
         this.syncWarning = `${src} pull was truncated (pagination cap), removals skipped this cycle.`;
       } else {
         if ((opts.kind ?? "snapshot") === "snapshot") {
-          for (const id of r.removeIds) this.cards.delete(id);
+          for (const id of r.removeIds) this.removeCardRecord(id);
           for (const id of r.goneIds) {
             const card = this.cards.get(id);
             if (card) card.goneFromLinear = true;

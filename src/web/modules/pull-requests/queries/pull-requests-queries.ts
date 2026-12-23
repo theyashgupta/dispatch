@@ -42,7 +42,6 @@ import {
   anyRunActive,
   pollsRun,
   lastRun,
-  restartRequest,
   reviewPicksChanged,
 } from "@/modules/pull-requests/domain/pr-review";
 
@@ -312,10 +311,26 @@ export const prReviewActions = {
   pickedStart: (
     session: PrReviewSession | null | undefined,
     req: StartReviewRequest,
+    rerun = false,
   ): PrReviewAction => {
     const live = session?.state === "live" ? session : null;
-    if (live && req.mode === "re-review" && !reviewPicksChanged(live, req)) {
-      return prReviewActions.reReview(live.id);
+    if (
+      live &&
+      (rerun || req.mode === "re-review") &&
+      !reviewPicksChanged(live, req)
+    ) {
+      const action =
+        req.mode === "re-review"
+          ? prReviewActions.reReview(live.id)
+          : prReviewActions.runAgain(live.id);
+      return {
+        ...action,
+        body: {
+          model: req.model,
+          effort: req.effort,
+          ...(req.accountId !== undefined && { accountId: req.accountId }),
+        },
+      };
     }
     const replaceRunId = live ? lastRun(live)?.id : undefined;
     return prReviewActions.start(replaceRunId ? { ...req, replaceRunId } : req);
@@ -332,17 +347,6 @@ export const prReviewActions = {
     path: `/${enc(id)}/run-again`,
     method: "POST",
   }),
-  again: (
-    session: PrReviewSession,
-    mode: "review" | "re-review" = "review",
-  ): PrReviewAction => {
-    const restart = restartRequest(session, mode);
-    return restart
-      ? prReviewActions.start(restart)
-      : mode === "re-review"
-        ? prReviewActions.reReview(session.id)
-        : prReviewActions.runAgain(session.id);
-  },
   stop: (id: string): PrReviewAction => ({
     id,
     path: `/${enc(id)}/stop`,

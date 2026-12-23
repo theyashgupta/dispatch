@@ -1,7 +1,5 @@
-import {
-  DEFAULT_PROVIDER_ID,
-  getProvider,
-} from "../../modules/providers/index.js";
+import { sessionProvider } from "../../../shared/active-session.js";
+import { getProvider } from "../../modules/providers/index.js";
 import fsp from "node:fs/promises";
 import path from "node:path";
 import { DEFAULT_BOARD_KEY } from "../../../shared/board-key.js";
@@ -406,7 +404,7 @@ async function defaultUserTexts(
   const tail =
     file === null
       ? null
-      : await getProvider(DEFAULT_PROVIDER_ID).history.readTail(file);
+      : await getProvider(sessionProvider(session)).history.readTail(file);
   return tail?.userTexts ?? [];
 }
 

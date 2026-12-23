@@ -10,7 +10,10 @@ import { streamsBusy } from "../services/orchestration/stream-session.js";
 import { cardInputBusy } from "../services/orchestration/session-input.js";
 import { cardLocked } from "../services/orchestration/card-lock.js";
 import { readPaneActivity } from "../modules/providers/index.js";
-import { publishActiveActivity } from "../shared/session-activity.js";
+import {
+  forgetChat,
+  publishActiveActivity,
+} from "../shared/session-activity.js";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import type { IncomingMessage, Server } from "node:http";
@@ -421,9 +424,9 @@ export async function main(opts: MainOptions = {}): Promise<{ port: number }> {
   await startPushoverWatch();
 
   const statusChannel = config.statusChannel ?? "auto";
-  await installHookArtifacts(getCrossSessionInbound());
-  await installPtyShim();
   const { capable, version } = await checkHooksCapability();
+  await installHookArtifacts(getCrossSessionInbound(), version);
+  await installPtyShim();
   if (statusChannel === "hooks" && !capable) {
     console.warn(
       `[hooks] statusChannel is "hooks" but ${
@@ -433,6 +436,7 @@ export async function main(opts: MainOptions = {}): Promise<{ port: number }> {
         "or flip this run",
     );
   }
+  store.on("session-removed", forgetChat);
   store.setHookTokenReleaser((token, cardId, sessionId) => {
     unregisterHookToken(token);
     reapActivityThrottle(cardId, sessionId);
@@ -521,7 +525,7 @@ export async function main(opts: MainOptions = {}): Promise<{ port: number }> {
   process.on("SIGINT", () => void shutdown("SIGINT"));
   process.on("SIGTERM", () => void shutdown("SIGTERM"));
 
-  setHooksRuntime({ capable, port, statusChannel });
+  setHooksRuntime({ capable, version, port, statusChannel });
   startEnabledPollers();
   startGranolaRound();
   stopCardStatus = startCardStatus({

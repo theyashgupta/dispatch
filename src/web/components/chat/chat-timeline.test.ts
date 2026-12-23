@@ -455,3 +455,18 @@ test("the scroll gallery switches three states around one mounted chat", () => {
   assert.match(scene, /chatHistory/);
   assert.match(scene, /\[0, 1, 2\]/);
 });
+
+test("partial text uses the ordinary assistant row and stable event id", () => {
+  const partial = ev("live", {
+    type: "assistant",
+    partial: true,
+    text: "**Hello** world",
+  });
+  const html = render([partial]);
+  assert.match(html, /data-event-id="live"/);
+  assert.match(html, /<strong>Hello<\/strong> world/);
+  assert.equal(
+    render([ev("empty", { type: "assistant", partial: true, text: "" })]),
+    render([]),
+  );
+});

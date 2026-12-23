@@ -41,3 +41,31 @@ void test("only malformed Stop messages warn once without logging content", (t) 
     ],
   );
 });
+
+void test("only well formed main display batches reach the answer feed", () => {
+  const raw = {
+    hook_event_name: "MessageDisplay",
+    turn_id: "turn",
+    message_id: "answer",
+    index: 0,
+    final: false,
+    delta: "line\n",
+  };
+  assert.deepEqual(ingestClaudeHook(raw).display, {
+    id: "answer",
+    turn: "turn",
+    text: "line\n",
+    index: 0,
+    final: false,
+  });
+  for (const change of [
+    { agent_id: "child" },
+    { index: -1 },
+    { index: 1.5 },
+    { final: 0 },
+    { delta: [] },
+    { message_id: "" },
+    { turn_id: null },
+  ])
+    assert.equal(ingestClaudeHook({ ...raw, ...change }).display, null);
+});

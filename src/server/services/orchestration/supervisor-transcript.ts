@@ -1,8 +1,8 @@
-import { agentSessionId } from "../../../shared/active-session.js";
 import {
-  DEFAULT_PROVIDER_ID,
-  getProvider,
-} from "../../modules/providers/index.js";
+  agentSessionId,
+  sessionProvider,
+} from "../../../shared/active-session.js";
+import { getProvider } from "../../modules/providers/index.js";
 import {
   DEFAULT_CLAUDE_ACCOUNT_ID,
   type Card,
@@ -26,7 +26,7 @@ export function sessionTranscriptPath(
   card: Card,
   session: Session,
 ): Promise<string | null> {
-  return getProvider(DEFAULT_PROVIDER_ID).history.resolvePath({
+  return getProvider(sessionProvider(session)).history.resolvePath({
     stored: session.transcriptPath,
     configDir: configDirOf(session),
     cwd: rootOf(card, session),

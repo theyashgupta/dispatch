@@ -2070,6 +2070,89 @@ void test("Escape records an end without a Stop hook", async () => {
   );
 });
 
+void test("display batches publish only contiguous main answers without changing the card", async () => {
+  const { cardId, sessionId } = await cardWithSession("display");
+  const { subscribeChat } = await import("../../shared/session-activity.js");
+  const seen: string[] = [];
+  const off = subscribeChat(sessionId, (d) => seen.push(d.text));
+  const before = structuredClone(store.getCard(cardId));
+  const send = (index: number, delta: string, agent_id?: string) =>
+    applyHookEvent(cardId, sessionId, {
+      hook_event_name: "MessageDisplay",
+      message_id: "m",
+      turn_id: "t",
+      index,
+      final: index === 2,
+      delta,
+      agent_id,
+    });
+  await send(2, "c");
+  await send(0, "child", "child");
+  await send(0, "a\n");
+  await send(0, "a\n");
+  await send(1, "b\n");
+  assert.deepEqual(seen, ["a\n", "a\nb\nc"]);
+  assert.deepEqual(store.getCard(cardId), before);
+  await applyHookEvent(cardId, sessionId, {
+    hook_event_name: "UserPromptSubmit",
+  });
+  await send(2, "late");
+  assert.equal(seen.at(-1), "a\nb\nc");
+  await store.setSessionRuntime(cardId, sessionId, "stream");
+  await send(0, "duplicate");
+  assert.equal(seen.length, 3);
+  off();
+});
+
+for (const turn of ["same", undefined]) {
+  void test(`a prompt with ${turn ?? "no"} turn id preserves display batches`, async () => {
+    const { cardId, sessionId } = await cardWithSession(
+      `display-mid-turn-${turn ?? "missing"}`,
+    );
+    const { subscribeChat } = await import("../../shared/session-activity.js");
+    const seen: string[] = [];
+    const off = subscribeChat(sessionId, (event) => seen.push(event.text));
+    const send = (index: number, delta: string) =>
+      applyHookEvent(cardId, sessionId, {
+        hook_event_name: "MessageDisplay",
+        turn_id: "same",
+        message_id: "a",
+        index,
+        delta,
+        final: index === 2,
+      });
+    await send(0, "a");
+    await send(2, "c");
+    await applyHookEvent(cardId, sessionId, {
+      hook_event_name: "UserPromptSubmit",
+      ...(turn ? { turn_id: turn } : {}),
+    });
+    await send(1, "b");
+    assert.deepEqual(seen, turn ? ["a", "abc"] : ["a", "a", "abc"]);
+    off();
+  });
+}
+
+void test("an unknown provider rejects a hook before it changes state", async () => {
+  const { recordedTurnState } = await import("./session-turn.js");
+  const { UnknownProviderError } =
+    await import("../../modules/providers/index.js");
+  const { cardId, sessionId } = await cardWithSession("hook-provider");
+  const card = store.getCard(cardId)!;
+  const session = card.sessions!.find((s) => s.id === sessionId)!;
+  session.provider = "missing";
+  const before = structuredClone(card);
+  await assert.rejects(
+    applyHookEvent(cardId, sessionId, {
+      hook_event_name: "UserPromptSubmit",
+      session_id: "conv-unexpected",
+    }),
+    UnknownProviderError,
+  );
+  assert.equal(recordedTurnState(cardId, sessionId), "unknown");
+  assert.deepEqual(store.getCard(cardId), before);
+});
+
 function startOf({ cardId, sessionId }: { cardId: string; sessionId: string }) {
   return store.getCard(cardId)?.sessions?.find((s) => s.id === sessionId)
     ?.turnStartedAt;

@@ -1,7 +1,5 @@
-import {
-  DEFAULT_PROVIDER_ID,
-  getProvider,
-} from "../../modules/providers/index.js";
+import { sessionProvider } from "../../../shared/active-session.js";
+import { getProvider } from "../../modules/providers/index.js";
 import { APPLY_MARKER_EXCLUDED_SOURCES } from "../../../shared/column-transitions.js";
 import { PERMISSION_MARKER_PREFIX } from "../../../shared/marker-key.js";
 import type { Card, Session, SupervisorState } from "../../../shared/types.js";
@@ -395,7 +393,7 @@ export async function supervisePane(
       sessionTranscriptPath(card, session).then((f) =>
         f === null
           ? null
-          : getProvider(DEFAULT_PROVIDER_ID).history.readTail(f),
+          : getProvider(sessionProvider(session)).history.readTail(f),
       ),
       atShellPrompt(watcher),
     ]);

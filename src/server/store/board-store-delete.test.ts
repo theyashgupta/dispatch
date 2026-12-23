@@ -174,3 +174,29 @@ void test("a delete refuses with board-changed when the card set differs from th
   assert.ok(store.getCard(a.id));
   assert.ok((await store.deleteBoard(SEEN, [b.id, a.id])).ok);
 });
+
+void test("removing a session or its board signals answer cleanup", async (t) => {
+  const removed: string[] = [];
+  const collect = (id: string) => removed.push(id);
+  store.on("session-removed", collect);
+  t.after(() => {
+    store.off("session-removed", collect);
+  });
+  for (const whole of [false, true]) {
+    const key = await board(whole ? "WHOLE" : "SINGLE", false);
+    const card = await store.createLocalCard(key, "answer", "");
+    await store.completeStart(card.id, undefined, {
+      workspacePath: "/sessions/answer",
+      branch: card.identifier,
+      tmuxSession: "dsp-answer",
+    });
+    const session = store.getCard(card.id)!.activeSessionId!;
+
+    if (whole) {
+      await store.markSessionLost(card.id, session);
+      await store.setBoardArchived(key, true);
+      assert.ok((await store.deleteBoard(key)).ok);
+    } else await store.finishCleanup(card.id, session);
+    assert.equal(removed.at(-1), session);
+  }
+});

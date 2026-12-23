@@ -2,6 +2,8 @@ import { Router, type Request, type Response } from "express";
 import { z } from "zod";
 import type { SessionActivity } from "../../shared/session-activity.js";
 import {
+  liveChatId,
+  subscribeChat,
   currentActivity,
   subscribeActivity,
 } from "../shared/session-activity.js";
@@ -12,6 +14,7 @@ import {
 } from "../../shared/transcript-events.js";
 import { NotFoundError } from "../shared/errors/index.js";
 import {
+  assertTranscriptProvider,
   subscribeTranscript,
   transcriptPage,
   type TranscriptFrame,
@@ -127,6 +130,7 @@ export function serveTranscriptStream(
   req: Request,
   res: Response,
   key: string,
+  chatKey = key,
 ): void {
   const header = req.get("last-event-id");
   const cursor =
@@ -134,6 +138,7 @@ export function serveTranscriptStream(
       ? parseOrThrow(streamQuerySchema, req.query)
       : parseOrThrow(lastEventIdSchema, header);
 
+  assertTranscriptProvider(key);
   res.on("error", () => {});
   res.status(200).set({
     "Content-Type": "text/event-stream",
@@ -163,11 +168,23 @@ export function serveTranscriptStream(
   stop = subscribeTranscript(key, cursor, (frame) => {
     if (!sendFrame(res, frame)) close();
   });
+  if (
+    !guardedWrite(
+      res,
+      `event: chat-live\ndata: ${JSON.stringify(liveChatId(chatKey))}\n\n`,
+    )
+  )
+    close();
+  const offChat = subscribeChat(chatKey, (event) => {
+    if (!guardedWrite(res, `event: chat\ndata: ${JSON.stringify(event)}\n\n`))
+      close();
+  });
   const offActivity = subscribeActivity(key, sendActivity);
   sendActivity(
     currentActivity(key) ?? { items: [], at: new Date().toISOString() },
   );
   res.on("close", () => {
+    offChat();
     offActivity();
     close();
   });
@@ -177,9 +194,9 @@ sessionTranscriptRouter.get(
   "/sessions/:cardId/transcript/stream",
   (req, res) => {
     const { cardId } = parseOrThrow(cardParamsSchema, req.params);
-    if (!boardRepository.getCard(cardId))
-      throw new NotFoundError("unknown-card");
-    serveTranscriptStream(req, res, cardId);
+    const card = boardRepository.getCard(cardId);
+    if (!card) throw new NotFoundError("unknown-card");
+    serveTranscriptStream(req, res, cardId, card.activeSessionId ?? cardId);
   },
 );
 

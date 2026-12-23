@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { DEFAULT_PROVIDER_ID, getProvider } from "../providers/index.js";
+import { NO_SESSION_PROVIDER_ID, getProvider } from "../providers/index.js";
 import { CLAUDE_HOME_DIR } from "../../shared/config/index.js";
 import { run } from "../../shared/exec/index.js";
 
@@ -29,7 +29,7 @@ export async function readSessionList(
 ): Promise<ListedSession[] | null> {
   try {
     const { stdout } = await run(
-      await getProvider(DEFAULT_PROVIDER_ID).detect(),
+      await getProvider(NO_SESSION_PROVIDER_ID).detect(),
       ["agents", "--json"],
       {
         timeout: LIST_TIMEOUT_MS,

@@ -105,6 +105,33 @@ async function streamCard(
   };
 }
 
+void test("an answer survives its result and exit until the next turn", async () => {
+  const { subscribeChat } = await import("../../shared/session-activity.js");
+  const s = await streamCard("answer", [
+    [{ type: "message", text: "first" }, { type: "result" }],
+    [{ type: "message", text: "second" }, { type: "result" }],
+  ]);
+  const seen: string[] = [];
+  const off = subscribeChat(s.sessionId, (d) => seen.push(d.text));
+  await stream.startStream(s.cardId, s.sessionId, s.launch(), "go");
+  await waitFor(
+    () =>
+      Promise.resolve(s.status().turn === "idle" && seen.at(-1) === "first"),
+    5000,
+    "first answer",
+  );
+  await stream.sendStream(s.cardId, s.sessionId, "again");
+  assert.equal(seen.at(-1), "first");
+  await waitFor(
+    () => Promise.resolve(s.status().turn === "idle"),
+    5000,
+    "second answer",
+  );
+  await stream.stopStream(s.sessionId);
+  assert.deepEqual(seen, ["first", "first", "second"]);
+  off();
+});
+
 for (const { name, queue, expected, notice } of [
   { name: "only", queue: [""], expected: [""], notice: null },
   {
@@ -273,7 +300,10 @@ void test("a question sets needs_input and a mid-turn message is held until the 
     { question: "Colour?", options: [{ label: "red" }, { label: "blue" }] },
   ];
   const s = await streamCard("question", [
-    [{ type: "ask", tool: "AskUserQuestion", input: { questions } }],
+    [
+      { type: "ask", tool: "AskUserQuestion", input: { questions } },
+      { type: "message", id: "held-reply", text: "First answer" },
+    ],
     [{ type: "text", text: "second" }],
   ]);
   const userTexts = () =>
@@ -303,6 +333,13 @@ void test("a question sets needs_input and a mid-turn message is held until the 
   assert.equal(s.status().queued, 0);
   assert.equal(s.status().turn, "idle");
   assert.deepEqual(userTexts(), ["ask me", "also this"]);
+  const { subscribeChat } = await import("../../shared/session-activity.js");
+  const replay: string[] = [];
+  subscribeChat(s.sessionId, (event) => {
+    assert.equal(event.ended, true);
+    replay.push(event.text);
+  })();
+  assert.deepEqual(replay, ["First answer"]);
   const answer = s.stdin().find((f) => f.type === "control_response");
   assert.deepEqual(answer?.response?.response?.updatedInput, {
     questions,
@@ -1614,7 +1651,7 @@ void test("a fresh main response after a result runs without a send and late fra
 });
 
 void test("an interrupted response cannot restart from its trailing usage", async () => {
-  const { subscribeActivity } =
+  const { subscribeActivity, subscribeChat } =
     await import("../../shared/session-activity.js");
   const event = (event: unknown) => ({
     type: "raw",
@@ -1624,9 +1661,17 @@ void test("an interrupted response cannot restart from its trailing usage", asyn
     type: "message_start",
     message: { id: "interrupted" },
   });
+  const answer = (text: string) =>
+    event({
+      type: "content_block_delta",
+      index: 0,
+      delta: { type: "text_delta", text },
+    });
   const s = await streamCard("late-interrupt", [
     [
       start,
+      answer("part"),
+      answer("ial"),
       event({ type: "message_delta", usage: { output_tokens: 10 } }),
       {
         type: "raw",
@@ -1637,6 +1682,7 @@ void test("an interrupted response cannot restart from its trailing usage", asyn
         },
       },
       start,
+      answer("late"),
       event({ type: "message_delta", usage: { output_tokens: 90 } }),
       {
         type: "raw",
@@ -1645,6 +1691,10 @@ void test("an interrupted response cannot restart from its trailing usage", asyn
       { type: "wait" },
     ],
   ]);
+  let partial: string | undefined;
+  const offChat = subscribeChat(s.sessionId, (d) => {
+    partial = d.text;
+  });
   let interrupted: Promise<boolean> | undefined;
   const off = subscribeActivity(s.cardId, (a) => {
     if (a.items[0]?.detail === "10 tokens")
@@ -1658,9 +1708,15 @@ void test("an interrupted response cannot restart from its trailing usage", asyn
       5000,
       "trailing usage",
     );
+    await waitFor(
+      () => Promise.resolve(partial === "partial"),
+      5000,
+      "interrupted answer",
+    );
     assert.equal(await interrupted, true);
     assert.equal(s.status().turn, "idle");
   } finally {
+    offChat();
     off();
     await stream.stopStream(s.sessionId);
   }
@@ -1699,6 +1755,61 @@ void test("an automatic turn preserves an unread error until the next send", asy
     assert.match(s.status().notice ?? "", /First failure/);
     await stream.sendStream(s.cardId, s.sessionId, "continue");
     assert.equal(s.status().notice, null);
+  } finally {
+    await stream.stopStream(s.sessionId);
+  }
+});
+
+void test("each explicit effort starts a turn and a plain send writes only its message", async () => {
+  const s = await streamCard("repeat-effort", [[], [], [], []]);
+  await stream.startStream(s.cardId, s.sessionId, s.launch(), "hello");
+  try {
+    await s.state("idle");
+    const start = s.stdin().length;
+    for (let i = 0; i < 2; i++) {
+      await stream.setStreamModel(s.cardId, s.sessionId, { effort: "high" });
+      await s.state("idle");
+    }
+    await stream.sendStream(s.cardId, s.sessionId, "plain");
+    await s.state("idle");
+    assert.deepEqual(
+      s
+        .stdin()
+        .slice(start)
+        .map((frame) => frame.message),
+      [
+        { role: "user", content: "/effort high" },
+        { role: "user", content: "/effort high" },
+        { role: "user", content: "plain" },
+      ],
+    );
+  } finally {
+    await stream.stopStream(s.sessionId);
+  }
+});
+
+void test("choosing the model shown by streamModelState writes no model control", async () => {
+  const s = await streamCard("shown-model", [
+    [
+      {
+        type: "raw",
+        frame: { type: "system", subtype: "init", model: "reported" },
+      },
+    ],
+    [],
+  ]);
+  await stream.startStream(s.cardId, s.sessionId, s.launch(), "first");
+  try {
+    await s.state("idle");
+    const model = stream.streamModelState(s.sessionId)?.model;
+    assert.equal(model, "reported");
+    await stream.setStreamModel(s.cardId, s.sessionId, { model });
+    await stream.sendStream(s.cardId, s.sessionId, "next");
+    await s.state("idle");
+    assert.equal(
+      s.stdin().filter((f) => f.request?.subtype === "set_model").length,
+      0,
+    );
   } finally {
     await stream.stopStream(s.sessionId);
   }

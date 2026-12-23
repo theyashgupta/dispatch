@@ -1,5 +1,6 @@
 import fsp from "node:fs/promises";
 import path from "node:path";
+import { compareVersions } from "../../../shared/server-version.js";
 import writeFileAtomic from "write-file-atomic";
 import {
   CROSS_SESSION_INBOUND_VALUES,
@@ -62,7 +63,10 @@ export function vaultSettingsJson(): string {
  * @see docs/ARCHITECTURE.md#hooks-status-channel
  * @see docs/ARCHITECTURE.md#security-threat-model
  */
-export function hookSettingsJson(inbound: CrossSessionInbound): string {
+export function hookSettingsJson(
+  inbound: CrossSessionInbound,
+  version: string | null = null,
+): string {
   const hold = (statusMessage: string) => ({
     hooks: [
       {
@@ -81,6 +85,10 @@ export function hookSettingsJson(inbound: CrossSessionInbound): string {
     permissions: vault.permissions,
     crossSessionInbound: inbound,
     hooks: {
+      MessageDisplay:
+        version !== null && compareVersions(version, "2.1.356") >= 0
+          ? [{ hooks: [{ ...entry[0].hooks[0], async: true }] }]
+          : undefined,
       SessionStart: entry,
       Stop: entry,
       StopFailure: entry,
@@ -114,15 +122,24 @@ export function hookSettingsJson(inbound: CrossSessionInbound): string {
  */
 export async function writeHookSettings(
   configValue: CrossSessionInbound,
+  version: string | null,
 ): Promise<void> {
   for (const value of CROSS_SESSION_INBOUND_VALUES) {
-    await writeFileAtomic(hookSettingsPath(value), hookSettingsJson(value), {
-      mode: 0o644,
-    });
+    await writeFileAtomic(
+      hookSettingsPath(value),
+      hookSettingsJson(value, version),
+      {
+        mode: 0o644,
+      },
+    );
   }
-  await writeFileAtomic(HOOK_SETTINGS_PATH, hookSettingsJson(configValue), {
-    mode: 0o644,
-  });
+  await writeFileAtomic(
+    HOOK_SETTINGS_PATH,
+    hookSettingsJson(configValue, version),
+    {
+      mode: 0o644,
+    },
+  );
 }
 
 /**
