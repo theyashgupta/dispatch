@@ -2770,3 +2770,50 @@ test("order 5: none keeps a live pinned review's queued pick", async () => {
     await stopCheckedReview(session.id);
   }
 });
+
+test("order 3: a header switch skips a locked pick without cancelling it", async (t) => {
+  const number = 110;
+  MOVE_SCENARIOS[number] = [{}];
+  const id = idOf(number);
+  try {
+    await holdFirstTurnEnd(number, async (finishLaunch) => {
+      await svc.moveReviewAccount(id, ACCOUNT_B);
+      const stopping = signal();
+      const release = signal();
+      const { stopStream } = svc.prReviewTools;
+      const stop = t.mock.method(
+        svc.prReviewTools,
+        "stopStream",
+        async (...args: Parameters<typeof stopStream>) => {
+          if (args[0] === keyOf(number)) {
+            stopping.release();
+            await release.promise;
+          }
+          return stopStream(...args);
+        },
+      );
+      const applying = finishLaunch();
+      let pending: string | undefined;
+      try {
+        await stopping.promise;
+        const result = await svc.applyReviewAccountChoice("all", ACCOUNT_C);
+        assert.equal(
+          result.skipped.find((r) => r.cardId === id)?.reason,
+          "busy",
+        );
+        pending = (await readReviewSession(id))?.pendingClaudeAccountId;
+      } finally {
+        release.release();
+        await applying;
+        stop.mock.restore();
+      }
+      const applied = (await readReviewSession(id))?.claudeAccountId;
+      assert.deepEqual(
+        { pending, applied },
+        { pending: ACCOUNT_B, applied: ACCOUNT_B },
+      );
+    });
+  } finally {
+    await stopCheckedReview(id);
+  }
+});

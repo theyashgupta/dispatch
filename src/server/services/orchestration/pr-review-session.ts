@@ -1202,14 +1202,11 @@ export async function applyReviewAccountChoice(
       : choice === "none" &&
         review.state === "live" &&
         review.claudeAccountId !== undefined;
-    if (
+    const clearPending =
       !keepPending &&
       pending !== undefined &&
-      canonicalAccountId(pending) !== target
-    ) {
-      await dropPending(review.id, pending);
-    }
-    if (!eligible) continue;
+      canonicalAccountId(pending) !== target;
+    if (!eligible && !clearPending) continue;
     const ref = { cardId: review.id, sessionId: reviewKey(review.id) };
     if (
       inFlight.has(`start:${review.id}`) ||
@@ -1219,9 +1216,11 @@ export async function applyReviewAccountChoice(
       continue;
     }
     try {
-      const outcome = await holdReviewLocks(review.id, () =>
-        switchReview(review.id, target, choice),
-      );
+      const outcome = await holdReviewLocks(review.id, async () => {
+        if (clearPending) await dropPending(review.id, pending);
+        if (!eligible) return "none";
+        return switchReview(review.id, target, choice);
+      });
       if (outcome === "moved") result.moved.push(ref);
       else if (outcome === "queued") result.queued.push(ref);
       else if (outcome === "busy")
