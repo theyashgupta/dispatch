@@ -1,5 +1,4 @@
 import { usageCostUsd } from "./model-pricing.js";
-import type { StreamFrame } from "../../modules/providers/index.js";
 
 export interface TurnUsage {
   messages: Map<string, { model: string; usage: Record<string, number> }>;
@@ -13,7 +12,12 @@ export function newTurnUsage(): TurnUsage {
 /** Add one usage frame to the turn, by message id. See docs/adr/usage-cost.md. */
 export function addTurnUsage(
   turn: TurnUsage,
-  frame: Extract<StreamFrame, { kind: "usage" }>,
+  frame: {
+    from: "start" | "delta" | "message";
+    messageId: string;
+    model: string | null;
+    usage: Record<string, number>;
+  },
 ): void {
   if (frame.from === "start") turn.lastStart = frame.messageId;
   const id = frame.from === "delta" ? turn.lastStart : frame.messageId;

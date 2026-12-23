@@ -1133,3 +1133,80 @@ void test("chat starts and indexed text precede raw frames even when the chat re
     ],
   );
 });
+
+void test("usage follows chat and precedes raw delivery even when either reader throws", async (t) => {
+  const warn = t.mock.method(console, "warn", () => {});
+  const events: TurnEvent[] = [];
+  const order: string[] = [];
+  const { session, line } = await fixture(undefined, {
+    onEvent(event) {
+      events.push(event);
+      order.push(event.type);
+      if (event.type === "chat" || event.type === "usage")
+        throw new Error("private input");
+    },
+    onLine: (_, frame) => order.push("raw " + frame!.kind),
+  });
+  const reader = session.events[Symbol.asyncIterator]();
+  const raw = reader.next();
+  line(messageStart(true));
+  assert.deepEqual((await raw).value, adapter.events(messageStart(true)));
+  line(messageStart(true, true));
+  line(
+    '{"type":"assistant","message":{"id":"auto","model":"chosen","usage":{"input_tokens":7}}}',
+  );
+  line(
+    '{"type":"stream_event","event":{"type":"message_delta","usage":{"output_tokens":12}}}',
+  );
+  line(success);
+  await session.close();
+  assertTurnRules(events, []);
+  assert.deepEqual(order, [
+    "turn.started",
+    "chat",
+    "usage",
+    "raw usage",
+    "usage",
+    "raw usage",
+    "usage",
+    "raw usage",
+    "usage",
+    "raw usage",
+    "turn.ended",
+    "raw result",
+  ]);
+  const header = (seq: number) => ({
+    seq,
+    type: "usage",
+    sessionId: "dispatch",
+    at: events[seq].at,
+  });
+  const start = {
+    from: "start",
+    messageId: "auto",
+    model: null,
+    usage: { input_tokens: 1 },
+  };
+  assert.deepEqual(events.slice(2, 6), [
+    { ...header(2), ...start },
+    { ...header(3), ...start, child: true },
+    {
+      ...header(4),
+      from: "message",
+      messageId: "auto",
+      model: "chosen",
+      usage: { input_tokens: 7 },
+    },
+    {
+      ...header(5),
+      from: "delta",
+      messageId: "",
+      model: null,
+      usage: { output_tokens: 12 },
+    },
+  ]);
+  assert.equal(warn.mock.callCount(), 5);
+  assert.deepEqual(warn.mock.calls[1].arguments, [
+    "Provider event reader failed: usage",
+  ]);
+});

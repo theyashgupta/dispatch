@@ -130,7 +130,7 @@ export interface StreamOwnerPort {
   usage?(
     ownerId: string,
     sessionId: string,
-    frame: Extract<StreamFrame, { kind: "usage" }>,
+    event: Extract<TurnEvent, { type: "usage" }>,
   ): void;
   exited?(
     ownerId: string,
@@ -538,6 +538,16 @@ function onEvent(entry: LiveStream, event: TurnEvent): void {
     }
     return;
   }
+  if (event.type === "usage") {
+    if (entry.turn === "running") {
+      entry.port.usage?.(entry.cardId, entry.sessionId, event);
+      if (event.from === "delta") {
+        entry.live.tokens += event.usage.output_tokens ?? 0;
+        publishLive(entry);
+      }
+    }
+    return;
+  }
   if (event.type === "request.opened") {
     if (event.requestId === "") {
       notices.set(
@@ -603,15 +613,6 @@ function onLine(
       if (frame.status === "rejected") {
         entry.limited = true;
         setState(entry, "usage_limit_wait");
-      }
-      break;
-    case "usage":
-      if (entry.turn === "running") {
-        entry.port.usage?.(entry.cardId, entry.sessionId, frame);
-        if (frame.from === "delta") {
-          entry.live.tokens += frame.usage.output_tokens ?? 0;
-          publishLive(entry);
-        }
       }
       break;
     case "block_start":

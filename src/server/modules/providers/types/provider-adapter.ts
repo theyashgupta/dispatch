@@ -214,7 +214,16 @@ export type TurnDetails =
     }
   | { type: "request.resolved"; turnId?: string; requestId: string }
   | { type: "chat"; turnId?: string; id: string }
-  | { type: "chat"; turnId?: string; text: string; index: number };
+  | { type: "chat"; turnId?: string; text: string; index: number }
+  | {
+      type: "usage";
+      turnId?: string;
+      from: "start" | "delta" | "message";
+      messageId: string;
+      model: string | null;
+      child?: boolean;
+      usage: Record<string, number>;
+    };
 
 export type TurnEvent = TurnDetails & {
   seq: number;

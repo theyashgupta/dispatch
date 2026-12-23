@@ -217,6 +217,16 @@ function openSession(
       );
       emit({ type: "session", refusedRequest: frame.subtype });
     }
+    if (frame?.kind === "usage") {
+      emit({
+        type: "usage",
+        from: frame.from,
+        messageId: frame.messageId,
+        model: frame.model,
+        ...(frame.child === undefined ? {} : { child: frame.child }),
+        usage: frame.usage,
+      });
+    }
     input.onLine?.(line, frame);
     if (frame) frames.emit("frame", frame);
   });
