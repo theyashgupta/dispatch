@@ -692,6 +692,14 @@ test("a queued pick of a removed account is dropped and the chat stays on its ac
   assert.equal(svc.chatRecord(id)?.pickedAccountId, undefined);
 });
 
+test("an unknown account id cannot launch a chat", async () => {
+  const id = await newChat({ pickedAccountId: "codex" });
+  await assert.rejects(svc.sendChatInput(id, "hi", []), {
+    code: "account-unknown",
+  });
+  assert.deepEqual(resolved, []);
+});
+
 test("a picked account that was removed refuses the send with the composer copy, and a pick of it is refused", async () => {
   const id = await newChat({ pickedAccountId: REMOVED });
   await assert.rejects(svc.sendChatInput(id, "hi", []), {

@@ -55,6 +55,7 @@ void test("GET /accounts lists Default first with the CLI identity and no token 
   const { status, body } = await call("GET", "/accounts");
   assert.equal(status, 200);
   assert.equal(body.activeId, "default");
+  assert.doesNotMatch(JSON.stringify(body), /"provider":/);
   const list = body.accounts as {
     id: string;
     displayName: string;
@@ -436,7 +437,7 @@ void test("login: managedDefault validates, moves the home login under the offer
   const loggedOut = path.join(env.root, "logged-out-identity.json");
   fs.writeFileSync(loggedOut, '{"loggedIn":false,"authMethod":"none"}');
   process.env.FAKE_CLAUDE_IDENTITY_FILE = loggedOut;
-  const ops = await import("../services/orchestration/claude-account-ops.js");
+  const ops = await import("../modules/accounts/index.js");
   const { readClaudeIdentity } = await import("../shared/claude/index.js");
   ops.cacheHomeIdentity(await readClaudeIdentity());
   const offline = await call("GET", "/accounts");
@@ -934,6 +935,7 @@ void test("GET /accounts marks an added account whose folder is gone, never the 
   try {
     fs.rmSync(accounts.accountDir(id), { recursive: true, force: true });
     assert.equal((await row(id))?.folderMissing, true);
+    assert.equal("provider" in ((await row(id)) ?? {}), false);
     assert.equal("folderMissing" in ((await row("default")) ?? {}), false);
     await accounts.materializeConfigDir(id);
     assert.equal("folderMissing" in ((await row(id)) ?? {}), false);

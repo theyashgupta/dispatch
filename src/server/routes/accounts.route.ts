@@ -6,18 +6,18 @@ import {
 } from "../../shared/types.js";
 import {
   getActiveAccountId,
-  readRegistry,
+  isKnownAccount,
+  listAccountIdentityRows,
+  manualSwitchRefusal,
+  listAccountSummaries,
   setAccountLabel,
   setActiveAccount,
   setChainOrder,
-} from "../services/orchestration/claude-accounts.js";
+} from "../modules/accounts/index.js";
 import {
-  listAccountIdentityRows,
   listAccountSessions,
   listSwitchableSessions,
   managedDefaultOffered,
-  manualSwitchRefusal,
-  listAccountSummaries,
   readChainView,
   removeAccountAndLogout,
 } from "../services/orchestration/claude-account-ops.js";
@@ -203,9 +203,7 @@ accountsRouter.post("/accounts/:id/usage/refresh", async (req, res) => {
   const id = parseOrThrow(accountOrDefaultIdSchema, req.params.id);
   const known = await orFail(
     "usage-refresh-failed",
-    async () =>
-      id === DEFAULT_CLAUDE_ACCOUNT_ID ||
-      (await readRegistry()).some((a) => a.id === id),
+    async () => id === DEFAULT_CLAUDE_ACCOUNT_ID || (await isKnownAccount(id)),
   );
   if (!known) throw new NotFoundError("not-found");
   const result = await orFail("usage-refresh-failed", () =>

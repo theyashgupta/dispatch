@@ -374,3 +374,23 @@ void test("the terminal fork launches the recorded conversation with the complet
     [bin, "--resume", "conv-1", "--dangerously-skip-permissions"],
   ]);
 });
+
+for (const id of ["33333333-3333-4333-8333-333333333333", "codex"]) {
+  void test(`a terminal never launches on an unregistered session account: ${id}`, async (t) => {
+    const accounts = await import("./claude-accounts.js");
+    t.mock.method(
+      streamTerminalTools,
+      "account",
+      accounts.resolveLaunchAccount,
+    );
+    const c = await chatCard("unregistered-" + id, "conv-missing");
+    await store.setSessionAccount(c.id, c.sessionId, id);
+    await assert.rejects(
+      continueInTerminal(c.id),
+      id === "codex"
+        ? /not a valid account id/
+        : { message: accounts.REMOVED_ACCOUNT_MESSAGE },
+    );
+    assert.equal(launched, undefined);
+  });
+}

@@ -12,7 +12,7 @@ process.env.FAKE_CLAUDE_IDENTITY_FILE = identityFile;
 
 const { store } = await import("../../store/board.store.js");
 const accounts = await import("./claude-accounts.js");
-const ops = await import("./claude-account-ops.js");
+const ops = await import("../../modules/accounts/index.js");
 const watch = await import("./default-identity-watch.js");
 const { startAccountChain, whenChainIdle } = await import("./account-chain.js");
 const { readChainState } = await import("./account-chain-state.js");

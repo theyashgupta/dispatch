@@ -9,8 +9,56 @@ const serviceDirection = (name, from, to) => ({
   to: { path: to },
 });
 
+const accountsRoute = "^src/server/routes/accounts\\.route\\.ts$";
+const boardSchemas = "^src/server/routes/boards?-schemas\\.ts$";
+const claudeServices = "^src/server/services/.*claude-";
+
 module.exports = {
   forbidden: [
+    {
+      name: "routes-no-claude-services",
+      severity: "error",
+      comment:
+        "Call the accounts module from routes and controllers (docs/standards/backend-modules.md).",
+      from: {
+        path: [
+          "^src/server/routes/",
+          "^src/server/modules/.*\\.controller\\.ts$",
+        ],
+        pathNot: ["\\.test\\.ts$", accountsRoute, boardSchemas],
+      },
+      to: { path: claudeServices },
+    },
+    {
+      name: "routes-no-claude-services-accounts",
+      severity: "error",
+      comment:
+        "Call the accounts module from accounts.route.ts. " +
+        "It uses claude-login for login challenges until part b moves login into the accounts service. " +
+        "It uses claude-usage for manual refresh until part b moves usage into the accounts service. " +
+        "It uses claude-account-ops for session views and logout until part b removes this exception.",
+      from: { path: accountsRoute },
+      to: {
+        path: claudeServices,
+        pathNot: [
+          "^src/server/services/orchestration/claude-login\\.ts$",
+          "^src/server/services/orchestration/claude-usage\\.ts$",
+          "^src/server/services/orchestration/claude-account-ops\\.ts$",
+        ],
+      },
+    },
+    {
+      name: "routes-no-claude-services-board-schemas",
+      severity: "error",
+      comment:
+        "Call the accounts module from board schemas. " +
+        "board-schemas.ts and boards-schemas.ts use claude-launch to validate launch arguments until part b removes this exception.",
+      from: { path: boardSchemas },
+      to: {
+        path: claudeServices,
+        pathNot: "^src/server/services/domain/claude-launch\\.ts$",
+      },
+    },
     {
       name: "no-circular",
       severity: "error",

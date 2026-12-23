@@ -2313,11 +2313,50 @@ void test("sendContinuePrompt types nothing on a ready pane while a question is 
   assert.equal(await sendContinuePrompt(s.cardId, s.sessionId), true);
 });
 
-const { assertRule, columnOf } =
-  await import("../../test-support/in-progress-rule.js");
-
 const LIMIT_MENU_PANE =
   "What do you want to do?\n\n ❯ 1. Stop and wait for limit to reset\n   2. Switch to usage credits\n";
+
+void test("available chain entries outside the registry cannot receive launches, failover or limit moves", async () => {
+  const { limitMoveCandidates } = await import("./account-chain.js");
+  const { moveOrWait } = await import("./supervisor-limit.js");
+  await withWeeklyLimit85(async () => {
+    await begin({ hysteresisPercent: 10 });
+    for (const id of ["33333333-3333-4333-8333-333333333333", "codex"]) {
+      await handleUsageRead(id, weeklyUsage(1));
+      assert.equal((await readChainState()).accounts[id]?.state, "available");
+    }
+    assert.deepEqual(
+      (await limitMoveCandidates()).map((a) => a.id),
+      ["default", ACCOUNT_A, ACCOUNT_B],
+    );
+    await handleUsageRead(ACCOUNT_A, weeklyUsage(100));
+    const loop = await sessionCard("unregistered", undefined, ACCOUNT_B);
+    await handleUsageRead("default", weeklyUsage(80));
+    await handleUsageRead(ACCOUNT_B, weeklyUsage(90));
+    assert.equal(sessionOf(loop)?.claudeAccountId, ACCOUNT_B);
+    assert.equal(await launchAccountFor(ACCOUNT_B), ACCOUNT_B);
+    await handleUsageRead("default", weeklyUsage(100));
+    assert.ok((await readChainState()).exhausted);
+    assert.equal(getActiveAccountId(), "default");
+    const move = mock.fn(() => Promise.resolve("pinned" as const));
+    await moveOrWait(
+      store.getCard(loop.cardId)!,
+      sessionOf(loop)!,
+      LIMIT_MENU_PANE,
+      {
+        now: () => clock,
+        schedule: () => undefined,
+        usageResetAt: () => null,
+        cursorWaitMs: 0,
+        move,
+      },
+    );
+    assert.equal(move.mock.callCount(), 0);
+  });
+});
+
+const { assertRule, columnOf } =
+  await import("../../test-support/in-progress-rule.js");
 
 async function limitedCard(title: string, accountId?: string) {
   assert.equal(

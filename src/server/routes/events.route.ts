@@ -7,7 +7,7 @@ import {
 import { z } from "zod";
 import { boardRepository as store } from "../store/board-repository.js";
 import { resolveBoard } from "../services/orchestration/boards.js";
-import { maskStoredAccountRows } from "../services/orchestration/claude-account-ops.js";
+import { maskStoredAccountRows } from "../modules/accounts/index.js";
 import { parseBoardParam } from "./boards-schemas.js";
 
 export const eventsRouter = Router();
