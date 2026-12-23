@@ -652,6 +652,12 @@ for (const [name, freeMb, breakCard] of [
   ],
   ["low memory", 812, () => Promise.resolve()],
   [
+    "an invalid account",
+    2048,
+    (cardId: string, sessionId: string) =>
+      store.setSessionAccount(cardId, sessionId, "codex"),
+  ],
+  [
     "a removed account",
     2048,
     (cardId: string, sessionId: string) =>
@@ -673,6 +679,9 @@ for (const [name, freeMb, breakCard] of [
     await withMemoryFakes([freeMb], () => resumeSession(lost.cardId));
     const card = store.getCard(lost.cardId);
     assert.match(card?.resumeError ?? "", /^Resume failed: /);
+    if (name === "an invalid account") {
+      assert.match(card?.resumeError ?? "", /not a valid account id/);
+    }
     assert.equal(card?.sessionLost, true);
     assert.equal(store.isStarting(lost.cardId), false);
     assertRule(lost.cardId, false);

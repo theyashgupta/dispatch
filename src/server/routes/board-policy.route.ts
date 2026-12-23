@@ -5,7 +5,7 @@ import {
   CROSS_SESSION_INBOUND_VALUES,
   DEFAULT_CLAUDE_ACCOUNT_ID,
 } from "../../shared/types.js";
-import { isAccountId } from "../services/orchestration/claude-accounts.js";
+import { isAccountId } from "../modules/accounts/index.js";
 import { setBoardPolicy } from "../services/orchestration/boards.js";
 import { parseBoardKeyParam } from "./boards-schemas.js";
 import {

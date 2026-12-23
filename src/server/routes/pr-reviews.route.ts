@@ -17,7 +17,7 @@ import {
   SESSION_ID_PATTERN,
 } from "../../shared/pr-review.js";
 import { DEFAULT_CLAUDE_ACCOUNT_ID } from "../../shared/types.js";
-import { isAccountId } from "../services/orchestration/claude-accounts.js";
+import { isAccountId } from "../modules/accounts/index.js";
 import {
   decideFindings,
   dismissFinding,

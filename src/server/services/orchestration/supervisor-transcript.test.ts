@@ -74,3 +74,18 @@ void test("a project folder with no transcript gives null", async () => {
   const { card, session } = subject("empty");
   assert.equal(await sessionTranscriptPath(card, session), null);
 });
+
+void test("configDirOf uses the stored session id without consulting registry membership", async () => {
+  const { configDirOf } = await import("./supervisor-transcript.js");
+  const { accountDir } = await import("./claude-accounts.js");
+  const id = "33333333-3333-4333-8333-333333333333";
+  assert.equal(configDirOf({ claudeAccountId: id }), accountDir(id));
+});
+
+void test("configDirOf falls back to the Claude home directory for the invalid account id codex", async () => {
+  const { configDirOf } = await import("./supervisor-transcript.js");
+  assert.equal(
+    configDirOf({ claudeAccountId: "codex" }),
+    path.join(env.home, ".claude"),
+  );
+});

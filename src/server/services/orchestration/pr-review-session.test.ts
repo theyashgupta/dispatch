@@ -298,6 +298,16 @@ test("the account default model launches with the effort and no model flag", () 
   assert.ok(!launch.argv.includes("--model"));
 });
 
+test("a review refuses an unregistered account before starting a stream", async () => {
+  for (const accountId of ["22222222-2222-4222-8222-222222222222", "codex"]) {
+    await assert.rejects(svc.startReview({ ...start, accountId }), {
+      code: "account-unknown",
+    });
+  }
+  assert.equal(launchInput, undefined);
+  assert.deepEqual(await svc.listReviews(), []);
+});
+
 test("start refuses an unknown playbook, the wrong case, a closed PR and a repo with no clone", async () => {
   const code = (p: Promise<unknown>) =>
     p.then(

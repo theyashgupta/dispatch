@@ -346,6 +346,11 @@ void test("starting claude resolves the account the start asked for, not the act
     stepNamed("starting claude").run(ctx),
     /^Error: The account of this session was removed from Dispatch\. Pick another account in the composer\.$/,
   );
+  ctx.requestedAccountId = "codex";
+  await assert.rejects(
+    stepNamed("starting claude").run(ctx),
+    /not a valid account id/,
+  );
   assert.equal(await tmux.hasSession(`=${tmuxSession}`), false);
 });
 

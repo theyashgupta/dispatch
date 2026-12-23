@@ -1,10 +1,9 @@
 import fs from "node:fs";
+import { accountLabel, getActiveAccountId } from "./registry.service.js";
 import { DEFAULT_CLAUDE_ACCOUNT_ID } from "../../../shared/types.js";
 import {
   accountDir,
-  accountLabel,
   canonicalAccountId,
-  getActiveAccountId,
   readRegistry,
   REMOVED_ACCOUNT_MESSAGE,
 } from "../../services/orchestration/claude-accounts.js";

@@ -8,8 +8,9 @@ import { isolateEnv, waitFor } from "../../test-support/fixtures.js";
 const env = isolateEnv();
 const tmux = installFakeTmux(env);
 const { setBoardRepository } = await import("../../store/board-repository.js");
-const { hasLiveClaudeSession, homeIdentity, cacheHomeIdentity } =
-  await import("./claude-account-ops.js");
+const { homeIdentity, cacheHomeIdentity } =
+  await import("../../modules/accounts/index.js");
+const { hasLiveClaudeSession } = await import("./claude-account-ops.js");
 const session = { tmuxSession: "work", claudeAccountId: "work" } as Session & {
   tmuxSession: string;
 };

@@ -206,7 +206,8 @@ void test("invalid grant removes the credential and only confirmed logout loses 
   await whenChainIdle();
   assert.equal(loggedIn.mock.callCount(), 1);
   assert.equal((await readChainState()).accounts[id]?.state, "login-expired");
-  const { manualSwitchRefusal } = await import("./claude-account-ops.js");
+  const { manualSwitchRefusal } =
+    await import("../../modules/accounts/index.js");
   assert.equal(await manualSwitchRefusal(id), "account-needs-login");
   assert.deepEqual(headers, []);
 });
@@ -356,7 +357,8 @@ void test("a stuck renewal rejects launches after ten minutes and retains owners
   );
   await runUsageTick();
   assert.equal(headers.includes("Bearer old"), false);
-  const { listAccountSummaries } = await import("./claude-account-ops.js");
+  const { listAccountSummaries } =
+    await import("../../modules/accounts/index.js");
   const row = async () =>
     (await listAccountSummaries()).find((a) => a.id === id);
   assert.equal((await row())?.renewal, "running");
@@ -582,4 +584,18 @@ void test("a stalled renewal refuses a headless launch with the account conflict
     t.mock.timers.tick(500);
     await new Promise<void>((resolve) => setImmediate(resolve));
   }
+});
+
+void test("a stale credential outside the registry is neither polled nor renewed", async () => {
+  await accounts.removeAccount(id);
+  fs.mkdirSync(dir, { recursive: true });
+  write(1);
+  await runUsageTick();
+  await runRenewalTick();
+  for (const missing of [id, "codex"]) {
+    assert.equal(getUsagePlan(missing).nextDueAt, null);
+    assert.equal(await accounts.checkRenewal(missing), false);
+  }
+  assert.ok(!headers.includes("Bearer old"));
+  assert.equal(fs.existsSync(log), false);
 });
