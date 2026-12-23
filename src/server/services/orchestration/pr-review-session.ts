@@ -1225,7 +1225,7 @@ export async function applyReviewAccountChoice(
       else if (outcome === "queued") result.queued.push(ref);
       else if (outcome === "busy")
         result.skipped.push({ ...ref, reason: "busy" });
-      if (starting && outcome === "queued" && !reviewBusy(review.id))
+      if (outcome === "queued" && !reviewBusy(review.id))
         await tryApplyQueuedAccount(review.id);
     } catch (err) {
       console.warn(

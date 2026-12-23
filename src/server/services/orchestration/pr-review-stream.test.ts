@@ -2817,3 +2817,67 @@ test("order 3: a header switch skips a locked pick without cancelling it", async
     await stopCheckedReview(id);
   }
 });
+
+test("order 4: all applies a pick after a clean turn ends under the header locks during restart", async (t) => {
+  const number = 111;
+  MOVE_SCENARIOS[number] = [{}, {}];
+  const { id } = await idleReviewOnA(number, false);
+  const listed = signal();
+  const restart = signal();
+  const locked = signal();
+  const finishRead = signal();
+  const { readFile } = fs.promises;
+  let phase: "list" | "restart" | "switch" | "launch" = "list";
+  t.mock.method(
+    fs.promises,
+    "readFile",
+    async (...args: Parameters<typeof readFile>) => {
+      const data = await readFile(...args);
+      if (args[0] !== insideReviews(id, "session.json")) return data;
+      if (phase === "list") {
+        phase = "restart";
+        listed.release();
+        await restart.promise;
+      } else if (phase === "switch") {
+        phase = "launch";
+        locked.release();
+        await finishRead.promise;
+      }
+      return data;
+    },
+  );
+  const header = svc.applyReviewAccountChoice("all", ACCOUNT_B);
+  try {
+    await listed.promise;
+    await svc.stopReview(id, "user");
+    await holdFirstTurnEnd(
+      number,
+      async (finishLaunch) => {
+        await finishLaunch();
+        finishRead.release();
+      },
+      async () => {
+        phase = "switch";
+        restart.release();
+        await locked.promise;
+      },
+    );
+    const result = await header;
+    assert.ok([...result.queued, ...result.moved].some((r) => r.cardId === id));
+    assert.equal(busy(number), false);
+    const stored = await readReviewSession(id);
+    assert.deepEqual(
+      [
+        alive(number),
+        stream.streamAccountId(keyOf(number)),
+        stored?.claudeAccountId,
+        stored?.pendingClaudeAccountId,
+      ],
+      [false, undefined, ACCOUNT_B, undefined],
+    );
+  } finally {
+    restart.release();
+    finishRead.release();
+    await header.finally(() => stopCheckedReview(id));
+  }
+});
