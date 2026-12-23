@@ -153,7 +153,13 @@ void test("an unknown provider error includes the requested id", () => {
 void test("detect resolves the same executable as claudeBinaryPath", async (t) => {
   const env = isolateEnv();
   t.after(() => env.cleanup());
-  assert.equal(await getProvider("claude").detect(), await claudeBinaryPath());
+  process.env.PATH = env.root;
+  const prefixes = [env.binDir];
+  assert.equal(
+    await getProvider("claude").detect(prefixes),
+    env.binDir + "/claude",
+  );
+  assert.equal(await claudeBinaryPath(prefixes), env.binDir + "/claude");
 });
 
 void test("a missing executable leaves the bare name and an unknown login", async (t) => {
@@ -161,8 +167,8 @@ void test("a missing executable leaves the bare name and an unknown login", asyn
   t.after(() => env.cleanup());
   process.env.PATH = env.root;
   const adapter = getProvider("claude");
-  assert.equal(await adapter.detect(), "claude");
-  assert.deepEqual(await adapter.account(env.home), {
+  assert.equal(await adapter.detect([]), "claude");
+  assert.deepEqual(await adapter.account(env.home, []), {
     loggedIn: null,
     email: "",
     orgId: "",

@@ -1,6 +1,6 @@
-import { accessSync, constants } from "node:fs";
+import { accessSync, constants, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { run } from "../exec/index.js";
 
 /**
@@ -18,34 +18,30 @@ export async function resolveBinaryPath(bin: string): Promise<string | null> {
   }
 }
 
-const KNOWN_PREFIXES: Record<"darwin" | "linux", string[]> = {
-  darwin: ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin"],
-  linux: [
-    "/usr/bin",
-    "/usr/local/bin",
-    "/home/linuxbrew/.linuxbrew/bin",
-    join(homedir(), ".local/bin"),
-  ],
-};
+const KNOWN_PREFIXES = [
+  dirname(process.execPath),
+  join(homedir(), ".local/bin"),
+  ...(process.platform === "darwin"
+    ? ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin"]
+    : ["/usr/bin", "/usr/local/bin", "/home/linuxbrew/.linuxbrew/bin"]),
+];
 
 /**
- * Resolve `name` first on the live PATH, then against known absolute install prefixes.
+ * Find an executable on PATH, then in known install folders.
  *
- * @remarks The process inherits PATH at startup, so `which` can miss a new Homebrew install.
- * Check known folders only after installation to keep {@link resolveBinaryPath} limited
- * to PATH when a session starts.
+ * @remarks A service can inherit a PATH that omits the CLI installed alongside Node.
  */
 export async function resolveWithPrefixes(
   name: string,
+  prefixes: readonly string[] = KNOWN_PREFIXES,
 ): Promise<string | null> {
   const onPath = await resolveBinaryPath(name);
-  if (onPath != null) return onPath;
-  const platform = process.platform === "darwin" ? "darwin" : "linux";
-  for (const prefix of KNOWN_PREFIXES[platform]) {
-    const candidate = join(prefix, name);
+  if (onPath != null) return resolve(onPath);
+  for (const prefix of prefixes) {
+    const candidate = resolve(prefix, name);
     try {
       accessSync(candidate, constants.X_OK);
-      return candidate;
+      if (statSync(candidate).isFile()) return candidate;
     } catch {}
   }
   return null;

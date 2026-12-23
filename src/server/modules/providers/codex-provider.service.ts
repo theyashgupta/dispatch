@@ -1,3 +1,4 @@
+import { resolveWithPrefixes } from "../../shared/binary/index.js";
 import type { SessionModelOption } from "../../../shared/session-model.js";
 import { CodexClient } from "./codex-client.service.js";
 import { CodexServer } from "./codex-server.service.js";
@@ -20,6 +21,7 @@ interface Snapshot {
 }
 interface Options {
   root?: string;
+  prefixes?: readonly string[];
   command?: readonly [string, ...string[]];
   timeoutMs?: number;
 }
@@ -83,7 +85,7 @@ async function read(
 }
 
 async function probe(
-  server: CodexServer,
+  { root, command, prefixes }: Options,
   timeoutMs: number,
   shutdown: AbortSignal,
 ): Promise<Snapshot> {
@@ -100,6 +102,14 @@ async function probe(
   let client: CodexClient | undefined;
   let orphanGroup: number | undefined;
   try {
+    let launch = command;
+    if (!launch) {
+      const binary = await resolveWithPrefixes("codex", prefixes);
+      if (!binary)
+        throw failure("other", "not-installed", "Codex is not installed.");
+      launch = [binary];
+    }
+    const server = new CodexServer(root, launch, timeoutMs);
     let snapshot: Snapshot;
     try {
       const started = await server
@@ -121,7 +131,6 @@ async function probe(
       });
       snapshot = await read(client, cancelled);
     } finally {
-      clearTimeout(timer);
       client?.close();
       await server.stop(key);
     }
@@ -133,7 +142,7 @@ async function probe(
     const reason =
       error instanceof Error && "kind" in error && "retry" in error
         ? (error as CodexFailure)
-        : err.code === "ENOENT"
+        : command && err.code === "ENOENT"
           ? failure("other", "not-installed", "Codex is not installed.")
           : failure("transport", "server", "Cannot run the Codex server.");
     const { kind, code, message, retry } = reason;
@@ -155,17 +164,16 @@ async function probe(
       },
     };
   } finally {
+    clearTimeout(timer);
     if (orphanGroup !== undefined)
       console.warn("Codex orphanGroup", orphanGroup);
   }
 }
-export function createCodexProvider({
-  root,
-  command,
-  timeoutMs = 15000,
-}: Options = {}): Provider & { shutdown: () => Promise<void> } {
+export function createCodexProvider(
+  options: Options = {},
+): Provider & { shutdown: () => Promise<void> } {
   const shutdown = new AbortController();
-  const server = new CodexServer(root, command, timeoutMs);
+  const { timeoutMs = 15000 } = options;
   let pending: Promise<Snapshot> | undefined;
   let cached: Snapshot | undefined;
   let expires = 0;
@@ -175,7 +183,7 @@ export function createCodexProvider({
       return Promise.resolve<Snapshot>({
         status: { state: "error", version: null, tested: false },
       });
-    pending ??= probe(server, timeoutMs, shutdown.signal)
+    pending ??= probe(options, timeoutMs, shutdown.signal)
       .then((result) => {
         cached = result;
         expires = Date.now() + CACHE_MS;
