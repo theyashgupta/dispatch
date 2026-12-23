@@ -3764,7 +3764,10 @@ for (const fail of [false, true]) {
     } finally {
       write.restore();
     }
-    if (fail) await child.chat();
+    if (fail) {
+      assert.equal((await svc.getReview(id)).runtime, "tmux");
+      await svc.recheckFinding(id, run.id, capFinding.id);
+    }
     await answerCostTurn(child, turn);
     await charged.promise;
     assert.equal((await svc.getReview(id)).cost, 1);
@@ -3815,17 +3818,26 @@ for (const [number, interrupted, title] of [
   });
 }
 
-function watchChatTurn(t: TestContext, id: string) {
+function watchChatTurn(
+  t: TestContext,
+  id: string,
+  { waitForWorkingBeforeIdle = false } = {},
+) {
   const port = svc.reviewStreamPort;
   const state = port.setState.bind(port);
   const working = signal();
+  let workingWrite: ReturnType<typeof state> | undefined;
   const request = signal();
   const idle = signal();
   const states = t.mock.method(
     port,
     "setState",
     async (...args: Parameters<typeof state>) => {
-      await state(...args);
+      if (waitForWorkingBeforeIdle && args[0] === id && args[2] === "idle")
+        await workingWrite;
+      const write = state(...args);
+      if (args[0] === id && args[2] === "working") workingWrite = write;
+      await write;
       if (args[0] !== id) return;
       if (args[2] === "working") working.release();
       if (args[2] === "permission_prompt") request.release();
@@ -4148,7 +4160,7 @@ test("Run again counts an old child result during setup only in the previous run
       return charge(...args);
     },
   );
-  const first = watchChatTurn(t, id);
+  const first = watchChatTurn(t, id, { waitForWorkingBeforeIdle: true });
   await child.chat();
   await answerCostTurn(child, first);
   t.mock.method(svc.prReviewTools, "updateWorktree", async () => {

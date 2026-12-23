@@ -13,6 +13,7 @@ import {
   accountDefaultModelArgs,
   groupLaunchArgs,
   chatCommands,
+  turnCost,
 } from "../../modules/providers/index.js";
 import { constants as fsConstants, watch, type FSWatcher } from "node:fs";
 import fsp from "node:fs/promises";
@@ -716,7 +717,7 @@ function reviewKey(id: string): string {
 interface LiveTurn {
   runId: string;
   usage: TurnUsage;
-  committing: number;
+  pendingTotal?: number;
   capStop?: NodeJS.Timeout;
 }
 
@@ -738,6 +739,30 @@ export function withTurnCost(session: PrReviewSession): PrReviewSession {
   };
 }
 
+function runCost(session: PrReviewSession, run: ReviewRun): number {
+  return Math.max(run.costUsd, (session.cost ?? 0) - run.costAtStartUsd);
+}
+
+/** Save any cost missing from the run before its session total is reset or used as the next base. */
+async function reconcileRunCost(session: PrReviewSession): Promise<void> {
+  const run = lastRun(session);
+  if (!run) return;
+  const costUsd = runCost(session, run);
+  if (costUsd === run.costUsd) return;
+  await writeReviewRun(session.id, { ...run, costUsd });
+  run.costUsd = costUsd;
+}
+
+function liveTurn(id: string, run: ReviewRun): LiveTurn {
+  let turn = liveTurns.get(id);
+  if (turn?.runId !== run.id) {
+    clearLiveTurn(id);
+    turn = { runId: run.id, usage: newTurnUsage() };
+    liveTurns.set(id, turn);
+  }
+  return turn;
+}
+
 /** Price one usage event of the running turn. See docs/adr/review-budget.md. */
 function onReviewUsage(
   id: string,
@@ -745,20 +770,18 @@ function onReviewUsage(
 ): void {
   const session = known.get(id);
   const run = session && lastRun(session);
-  if (!run) return;
-  let turn = liveTurns.get(id);
-  if (turn?.runId !== run.id) {
-    clearLiveTurn(id);
-    turn = { runId: run.id, usage: newTurnUsage(), committing: 0 };
-    liveTurns.set(id, turn);
-  }
+  if (!session || !run) return;
+  const turn = liveTurn(id, run);
   addTurnUsage(turn.usage, event);
   if (turn.capStop) return;
-  if (run.costUsd + turn.committing + turnUsageCost(turn.usage) < run.capUsd)
+  const pending =
+    turn.pendingTotal === undefined
+      ? 0
+      : turnCost(session.childTotal ?? session.cost ?? 0, turn.pendingTotal);
+  if (runCost(session, run) + pending + turnUsageCost(turn.usage) < run.capUsd)
     return;
-  const stopping = turn;
   turn.capStop = setTimeout(() => {
-    void capStopTimedOut(id, stopping).catch((err: unknown) =>
+    void capStopTimedOut(id, turn).catch((err: unknown) =>
       console.warn(
         `[pr-review] cap stop of ${id} failed: ${(err as Error).message}`,
       ),
@@ -803,37 +826,43 @@ async function addReviewCost(
   id: string,
   delta: number,
   contextMax?: number,
+  total?: number,
 ): Promise<void> {
-  const turn = liveTurns.get(id);
+  const current = known.get(id);
+  const run = current && lastRun(current);
+  const turn = run && liveTurn(id, run);
   const capStop = turn?.capStop !== undefined;
-  let pending = 0;
   if (turn) {
     clearTimeout(turn.capStop);
     turn.usage = newTurnUsage();
-    turn.committing += delta;
-    pending = delta;
+    if (total !== undefined) turn.pendingTotal = total;
   }
-  const release = () => {
-    if (turn) turn.committing -= pending;
-    pending = 0;
-  };
   let over = false;
   try {
-    const session = await updateSession(id, (s) => ({
-      ...s,
-      cost: (s.cost ?? 0) + delta,
-      contextMax: contextMax ?? s.contextMax,
-      costCountedAt: new Date().toISOString(),
-    }));
-    const run = lastRun(session);
-    if (!run) return;
-    await updateRun(id, run.id, (r) => {
-      r.costUsd = Math.max(0, (session.cost ?? 0) - r.costAtStartUsd);
-      over = r.costUsd >= r.capUsd;
-      release();
+    await serial(id, async () => {
+      const s = await getReview(id);
+      const amount =
+        total === undefined
+          ? delta
+          : turnCost(s.childTotal ?? s.cost ?? 0, total);
+      const session = {
+        ...s,
+        cost: (s.cost ?? 0) + amount,
+        childTotal: total ?? s.childTotal,
+        contextMax: contextMax ?? s.contextMax,
+        costCountedAt: new Date().toISOString(),
+      };
+      await writeReviewSession(session);
+      remember(session);
+      if (turn && turn.pendingTotal === total) delete turn.pendingTotal;
+      const r = lastRun(session);
+      if (!r) return;
+      const costUsd = runCost(session, r);
+      over = costUsd >= r.capUsd;
+      await writeReviewRun(id, { ...r, costUsd });
+      r.costUsd = costUsd;
     });
   } finally {
-    release();
     if (over || capStop) await capReview(id);
   }
 }
@@ -1273,7 +1302,7 @@ async function reviewStreamLaunch(
   const session = await applyPendingAtLaunch(await getReview(id));
   const run = lastRun(session);
   if (!run) throw new NotFoundError("unknown-run");
-  const budgetUsd = run.capUsd - run.costUsd;
+  const budgetUsd = run.capUsd - runCost(session, run);
   if (run.status === "capped" || budgetUsd <= 0) {
     throw new ConflictError("cap-reached", {
       message: `This run reached its $${run.capUsd.toFixed(2)} spend cap. Raise the cap or run the review again.`,
@@ -1283,6 +1312,10 @@ async function reviewStreamLaunch(
     await assertUsableAccount(session.claudeAccountId, true);
   }
   const accountId = session.claudeAccountId ?? getActiveAccountId();
+  if (resumeId === undefined) {
+    await updateSession(id, (s) => ({ ...s, childTotal: 0 }));
+    clearLiveTurn(id);
+  }
   const launch = await prReviewTools.launch({
     provider: sessionProvider(session),
     reviewId: id,
@@ -1313,7 +1346,7 @@ export const reviewStreamPort: StreamOwnerPort = {
     if (s?.runtime !== "stream" || s.state === "stopped") return undefined;
     return {
       provider: sessionProvider(s),
-      cost: s.cost,
+      cost: s.childTotal ?? s.cost,
       contextMax: s.contextMax,
       modelChoice: s.modelChoice,
       claudeSessionId: agentSessionId(s),
@@ -1339,8 +1372,8 @@ export const reviewStreamPort: StreamOwnerPort = {
   },
   setContextMax: (id, _key, contextMax) =>
     updateSession(id, (s) => ({ ...s, contextMax })),
-  addCost: (id, _key, delta, contextMax) =>
-    addReviewCost(id, delta, contextMax),
+  addCost: (id, _key, delta, contextMax, total) =>
+    addReviewCost(id, delta, contextMax, total),
   setModelChoice: (id, _key, choice) =>
     updateSession(id, (s) => ({
       ...s,
@@ -1405,20 +1438,22 @@ async function stopReviewTmux(name: string | undefined): Promise<void> {
 }
 
 /** Move a review that runs in tmux to the stream. See docs/adr/review-budget.md. */
-async function leaveTmux(session: PrReviewSession): Promise<ReviewRun> {
+async function leaveTmux(session: PrReviewSession): Promise<PrReviewSession> {
+  const run = lastRun(session);
+  if (!run) throw new NotFoundError("unknown-run");
   await stopReviewTmux(session.tmuxSession);
-  const moved = await updateSession(session.id, (s) => ({
-    ...s,
+  const base = -run.costUsd;
+  await writeReviewRun(session.id, { ...run, costAtStartUsd: base });
+  run.costAtStartUsd = base;
+  const moved: PrReviewSession = {
+    ...session,
     tmuxSession: undefined,
     runtime: "stream",
     cost: 0,
-  }));
-  const run = lastRun(moved);
-  if (!run) throw new NotFoundError("unknown-run");
-  await updateRun(session.id, run.id, (r) => {
-    r.costAtStartUsd = -r.costUsd;
-  });
-  return run;
+    childTotal: 0,
+  };
+  await writeReviewSession(moved);
+  return remember(moved);
 }
 
 async function sendToReview(
@@ -1431,7 +1466,11 @@ async function sendToReview(
     await prReviewTools.sendStream(session.id, key, text, true);
     return;
   }
-  const run = migratedRun ?? (await leaveTmux(session));
+  const run =
+    migratedRun ??
+    (await serial(session.id, async () =>
+      lastRun(await leaveTmux(await getReview(session.id)))!,
+    ));
   await prReviewTools.sendStream(
     session.id,
     key,
@@ -2134,7 +2173,6 @@ function newRun(
     | "model"
     | "effort"
     | "capUsd"
-    | "costAtStartUsd"
     | "previousRunId"
     | "baseRef"
     | "mergeBase"
@@ -2153,6 +2191,7 @@ function newRun(
     status: "starting",
     startedAt: fields.startedAt ?? new Date().toISOString(),
     costUsd: 0,
+    costAtStartUsd: 0,
     findingsPath: reviewFile(sessionId, id, "findings.json"),
     findings: [],
     dismissed: [],
@@ -2393,12 +2432,11 @@ export function reviewWorktreePath(
  * @remarks It reads the record at write time, so a pick that landed while the start ran is kept. A
  * queued pick is newer than the stored one, so it wins.
  */
-async function startAccount(
-  id: string,
+function startAccount(
+  fresh: PrReviewSession | null,
   req: StartReviewRequest,
-): Promise<string | undefined> {
+): string | undefined {
   if (req.accountId !== undefined) return canonicalAccountId(req.accountId);
-  const fresh = await readReviewSession(id);
   return fresh?.pendingClaudeAccountId ?? fresh?.claudeAccountId;
 }
 
@@ -2486,7 +2524,12 @@ async function start(
   const worktreePath = reviewWorktreePath(clone.workspaceRoot, req);
   const extras = await resolveExtras(req, clone);
   if (req.replaceRunId !== undefined) {
-    assertReplaceable(await getReview(id), req.replaceRunId);
+    const replaceRunId = req.replaceRunId;
+    await serial(id, async () => {
+      const current = await getReview(id);
+      assertReplaceable(current, replaceRunId);
+      await reconcileRunCost(current);
+    });
     existing = await stopReview(id, "user");
   }
   await keepClone(req.owner, req.repo, clone.path);
@@ -2520,14 +2563,19 @@ async function start(
     model: req.model,
     effort: req.effort,
     capUsd: req.capUsd,
-    costAtStartUsd: 0,
     ...(scope ? { ...reReviewFields(scope), startedAt } : {}),
   });
   await serial(id, async () => {
-    session.claudeAccountId = await startAccount(id, req);
+    const fresh = await readReviewSession(id);
+    if (fresh) {
+      await reconcileRunCost(fresh);
+      session.runs = fresh.runs;
+    }
+    session.claudeAccountId = startAccount(fresh, req);
     await writeReviewSession(session);
     try {
       await createReviewRun(id, run);
+      clearLiveTurn(id);
     } catch (err) {
       session.state = "stopped";
       try {
@@ -2741,40 +2789,47 @@ function hasRunPicks(picks: RunPicks) {
   );
 }
 
-async function saveNextRun(
-  session: PrReviewSession,
-  run: ReviewRun,
-  picks: RunPicks,
-) {
-  const { id } = session;
-  let migratedRun: ReviewRun | undefined;
-  if (picks.accountId !== undefined) {
-    const target = canonicalAccountId(picks.accountId);
-    const key = reviewKey(id);
-    if (prReviewTools.streamAlive(key) && streamAccountId(key) !== target) {
-      await prReviewTools.stopStream(key);
+async function saveNextRun(id: string, run: ReviewRun, picks: RunPicks) {
+  return serial(id, async () => {
+    let session = await getReview(id);
+    await reconcileRunCost(session);
+    let migratedRun: ReviewRun | undefined;
+    if (picks.accountId !== undefined) {
+      const target = canonicalAccountId(picks.accountId);
+      const key = reviewKey(id);
+      if (prReviewTools.streamAlive(key) && streamAccountId(key) !== target) {
+        await prReviewTools.stopStream(key);
+      }
+      if (
+        session.runtime !== "stream" &&
+        session.tmuxSession &&
+        (session.claudeAccountId === undefined ||
+          canonicalAccountId(session.claudeAccountId) !== target)
+      ) {
+        session = await leaveTmux(session);
+        migratedRun = run;
+      }
+      session = {
+        ...session,
+        claudeAccountId: target,
+        pendingClaudeAccountId: undefined,
+      };
     }
-    if (
-      session.runtime !== "stream" &&
-      session.tmuxSession &&
-      (session.claudeAccountId === undefined ||
-        canonicalAccountId(session.claudeAccountId) !== target)
-    ) {
-      await leaveTmux(session);
-      run.costAtStartUsd = 0;
-      migratedRun = run;
-    }
-    await writeAccount(id, target, false);
-  }
-  const reset = hasRunPicks(picks);
-  await updateSession(id, (s) => ({
-    ...s,
-    latestHeadSha: run.headSha,
-    ...(reset && { modelChoice: undefined }),
-  }));
-  if (reset) setModelNote(reviewKey(id), undefined);
-  await createReviewRun(id, run);
-  return migratedRun;
+    const reset = hasRunPicks(picks);
+    session = {
+      ...session,
+      latestHeadSha: run.headSha,
+      ...(reset && { modelChoice: undefined }),
+    };
+    await writeReviewSession(session);
+    remember(session);
+    if (reset) setModelNote(reviewKey(id), undefined);
+    run.costAtStartUsd = session.cost ?? 0;
+    await createReviewRun(id, run);
+    clearLiveTurn(id);
+    remember({ ...session, runs: [...session.runs, run] });
+    return migratedRun;
+  });
 }
 
 /**
@@ -2843,9 +2898,8 @@ async function nextRun(id: string, picks: RunPicks): Promise<PrReviewSession> {
     model: picks.model ?? previous.model,
     effort: picks.effort ?? previous.effort,
     capUsd: previous.capUsd,
-    costAtStartUsd: session.cost ?? 0,
   });
-  const migratedRun = await saveNextRun(session, run, picks);
+  const migratedRun = await saveNextRun(id, run, picks);
   try {
     await prReviewTools.removeContextWorktrees(session);
     await addContextWorktrees(session, run, extrasOf(session));
@@ -2928,11 +2982,10 @@ async function nextReReview(
     model: picks.model ?? previous.model,
     effort: picks.effort ?? previous.effort,
     capUsd: previous.capUsd,
-    costAtStartUsd: session.cost ?? 0,
     ...reReviewFields(scope),
     startedAt,
   });
-  const migratedRun = await saveNextRun(session, run, picks);
+  const migratedRun = await saveNextRun(id, run, picks);
   try {
     const kickoff = await prepareReReview(session, run, scope);
     watchRun(id, run.id);

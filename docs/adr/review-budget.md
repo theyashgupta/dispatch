@@ -31,7 +31,8 @@ When chat starts at zero, set the base to the negative of the previous cost.
 After a restart, check usage counts because the review can edit its transcript.
 Skip future entries to prevent repeated counts.
 Record the time before adjusting the base.
-Keep the CLI total for resume.
+Store the CLI total covered by the session cost in `childTotal` for resume.
+Write both values together so that after a failed session cost write, the charge is counted only when a later result of the same conversation arrives.
 
 ## Consequences
 
