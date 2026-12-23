@@ -3036,3 +3036,43 @@ test("none keeps a locked unpinned review's pick without listing it as skipped",
     await stopCheckedReview(id);
   }
 });
+
+test("idle skips a busy pinned review without clearing its queued pick", async (t) => {
+  const number = 124;
+  const id = idOf(number);
+  MOVE_SCENARIOS[number] = [
+    { turns: [[QUESTION, { type: "result", cost: 0.1 }]] },
+  ];
+  const finished = signal();
+  const waiting = signal();
+  const setState = svc.reviewStreamPort.setState.bind(svc.reviewStreamPort);
+  t.mock.method(
+    svc.reviewStreamPort,
+    "setState",
+    async (...args: Parameters<typeof setState>) => {
+      await setState(...args);
+      if (args[0] === id && args[2] === "needs_input") waiting.release();
+    },
+  );
+  const { launchReview } = svc.prReviewTools;
+  t.mock.method(
+    svc.prReviewTools,
+    "launchReview",
+    (...args: Parameters<typeof launchReview>) =>
+      launchReview(...args).finally(finished.release),
+  );
+  try {
+    await startPr(number, ACCOUNT_A);
+    await Promise.all([finished.promise, waiting.promise]);
+    assert.equal(busy(number), true);
+    assert.equal(await svc.moveReviewAccount(id, ACCOUNT_B), "queued");
+    const before = await svc.getReview(id);
+    assert.equal(before.pendingClaudeAccountId, ACCOUNT_B);
+    const result = await svc.applyReviewAccountChoice("idle", ACCOUNT_C);
+    assert.equal(result.skipped.find((r) => r.cardId === id)?.reason, "busy");
+    assert.deepEqual(await readReviewSession(id), before);
+    assert.equal(stream.streamAccountId(keyOf(number)), ACCOUNT_A);
+  } finally {
+    await stopCheckedReview(id);
+  }
+});

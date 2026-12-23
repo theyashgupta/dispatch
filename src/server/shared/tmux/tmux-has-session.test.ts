@@ -23,7 +23,7 @@ for (const message of [
   "no server running on /tmp/tmux-501/default",
   "error connecting to /tmp/tmux-501/default (No such file or directory)",
 ]) {
-  test(`order 2: both tmux checks report absence for ${message}`, async () => {
+  test(`both tmux checks report absence for ${message}`, async () => {
     failTmux(message);
     assert.equal(await hasSession("=nope", { strict: true }), false);
     assert.equal(await hasSession("=nope"), false);
@@ -37,7 +37,7 @@ for (const [message, code] of [
   ["unexpected error", 1],
   ["", 1],
 ] as const) {
-  test(`order 2: only strict tmux checks reject exit ${code} with ${message || "empty stderr"}`, async () => {
+  test(`only strict tmux checks reject exit ${code} with ${message || "empty stderr"}`, async () => {
     failTmux(message, code);
     await assert.rejects(hasSession("=nope", { strict: true }), {
       code,
@@ -47,7 +47,7 @@ for (const [message, code] of [
   });
 }
 
-test("order 2: only strict checks reject a missing tmux binary", async () => {
+test("only strict checks reject a missing tmux binary", async () => {
   fs.rmSync(binary, { force: true });
   await assert.rejects(hasSession("=nope", { strict: true }), {
     code: "ENOENT",

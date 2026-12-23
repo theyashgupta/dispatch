@@ -1217,9 +1217,12 @@ export async function applyReviewAccountChoice(
     }
     try {
       const outcome = await holdReviewLocks(review.id, async () => {
-        if (clearPending) await dropPending(review.id, pending);
-        if (!eligible) return "none";
-        return switchReview(review.id, target, choice);
+        const change = eligible
+          ? await switchReview(review.id, target, choice)
+          : "none";
+        if (clearPending && change === "none")
+          await dropPending(review.id, pending);
+        return change;
       });
       if (outcome === "moved") result.moved.push(ref);
       else if (outcome === "queued") result.queued.push(ref);
