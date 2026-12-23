@@ -657,6 +657,27 @@ void test("an effort ends at its own result and ignores an automatic result", as
   assertTurnRules(events, []);
 });
 
+void test("close cancels the second chat after one result for two sends", async () => {
+  const { session, events, line } = await observed();
+  const first = await session.send("one", turn);
+  const second = await session.send("two", turn);
+  line(success);
+  await session.close();
+  assert.deepEqual(
+    events.map((event) => [
+      event.type === "turn.started" ? event.source : event.status,
+      event.turnId,
+    ]),
+    [
+      ["chat", first.turnId],
+      ["completed", first.turnId],
+      ["chat", second.turnId],
+      ["cancelled", second.turnId],
+    ],
+  );
+  assertTurnRules(events, [first.turnId, second.turnId]);
+});
+
 void test("a chat waits behind a standalone usage start", async () => {
   const { session, events, line } = await observed();
   line(messageStart(true));
