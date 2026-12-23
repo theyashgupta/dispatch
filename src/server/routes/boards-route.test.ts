@@ -74,6 +74,7 @@ afterEach(() => {
 interface Count {
   key: string;
   running: number;
+  archiveBlockers: number;
   openGroups: number;
   attention: number;
 }
@@ -397,6 +398,7 @@ test("GET /boards/counts gives one entry per board, archived ones included, and 
       counts.body.counts as {
         key: string;
         running: number;
+        archiveBlockers: number;
         openGroups: number;
         attention: number;
       }[]
@@ -405,6 +407,7 @@ test("GET /boards/counts gives one entry per board, archived ones included, and 
   assert.deepEqual(byKey.RUNB, {
     key: "RUNB",
     running: 1,
+    archiveBlockers: 1,
     openGroups: 1,
     attention: 1,
     loops: [],
@@ -412,6 +415,7 @@ test("GET /boards/counts gives one entry per board, archived ones included, and 
   assert.deepEqual(byKey.OLDB, {
     key: "OLDB",
     running: 0,
+    archiveBlockers: 0,
     openGroups: 0,
     attention: 0,
     loops: [],
@@ -447,6 +451,7 @@ test("GET /boards/counts leaves a Done group, a lost card and a provisioning car
   assert.deepEqual(await counted(), {
     key: "CNTX",
     running: 1,
+    archiveBlockers: 1,
     openGroups: 0,
     attention: 0,
     loops: [],
@@ -463,6 +468,7 @@ test("GET /boards/counts leaves a Done group, a lost card and a provisioning car
   assert.deepEqual(await counted(), {
     key: "CNTX",
     running: 1,
+    archiveBlockers: 2,
     openGroups: 1,
     attention: 0,
     loops: [],

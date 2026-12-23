@@ -235,6 +235,7 @@ export function boardCounts(): BoardCounts {
       {
         key: board.key,
         running: 0,
+        archiveBlockers: activeSessionCount(board.key),
         openGroups: 0,
         attention: 0,
         loops: [],

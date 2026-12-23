@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   hasAnyRunningSession,
+  hasBoardLiveSession,
   hasLoopProgress,
   hasRunningSession,
   isActiveCard,
@@ -93,4 +94,61 @@ test("a store card whose active session runs on the stream runtime is running wi
     false,
   );
   assert.equal(hasRunningSession(group()), false);
+});
+
+test("hasBoardLiveSession counts live sessions on store and wire cards", () => {
+  const active: Session = {
+    id: "a",
+    createdAt: "",
+    updatedAt: "",
+    tmuxSession: "dsp-a",
+    state: "idle",
+  };
+  const sibling: Session = { ...active, id: "b", tmuxSession: "dsp-b" };
+  const parked: Session = { ...active, state: "released" };
+  function check(
+    name: string,
+    expected: boolean,
+    selected: Session,
+    other?: Session,
+    fields: Partial<Card> = {},
+  ) {
+    const sessions = other ? [selected, other] : [selected];
+    const common = {
+      activeSessionId: selected.id,
+      tmuxSession: selected.tmuxSession,
+      ...fields,
+    };
+    const stored = group({ ...common, sessions });
+    const wire = group({
+      ...common,
+      state: selected.state,
+      sessionSummaries: sessions.map((session, index) => ({
+        id: session.id,
+        ordinal: index + 1,
+        active: session.id === selected.id,
+        lost: session.tmuxSession == null,
+        state: session.state,
+        createdAt: session.createdAt,
+        updatedAt: session.updatedAt,
+      })),
+    });
+    assert.equal(hasBoardLiveSession(stored), expected, name + " (store)");
+    assert.equal(hasBoardLiveSession(wire), expected, name + " (wire)");
+  }
+
+  check("active live", true, active);
+  check("active parked", false, parked);
+  check("parked with live sibling", true, parked, sibling);
+  check("both parked", false, parked, { ...sibling, state: "released" });
+  check(
+    "dead with live sibling",
+    true,
+    { ...active, tmuxSession: undefined },
+    sibling,
+  );
+  check("lost with live sibling", true, active, sibling, { sessionLost: true });
+  check("lost sibling", false, parked, { ...sibling, state: "lost" });
+  check("stopped sibling", false, parked, { ...sibling, state: "stopped" });
+  check("starting", false, active, sibling, { provisioningStep: "worktrees" });
 });

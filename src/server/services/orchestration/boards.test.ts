@@ -869,3 +869,41 @@ test("boardCounts counts a card with a parked active session only while another 
   await store.setSessionStateIfSession(card.id, first, "released");
   assert.equal(running(), 0);
 });
+
+test("boardCounts matches the archive refusal for parked, starting and secondary sessions", async () => {
+  const board = key("LOCK");
+  await createBoard(input({ key: board, name: board }), countingReader([]));
+  const counts = () => boardCounts().counts.find((c) => c.key === board);
+  const parked = await startedOn(board, "parked");
+  assert.ok(parked.activeSessionId);
+  await store.setSessionStateIfSession(
+    parked.id,
+    parked.activeSessionId,
+    "released",
+  );
+  assert.equal(counts()?.running, 0);
+  assert.equal(counts()?.archiveBlockers, 1);
+
+  const starting = await store.createLocalCard(board, "starting", "");
+  await store.setProvisioning(starting.id, "worktrees");
+  const multi = await startedOn(board, "live sibling");
+  const second = await store.reserveNewSession(multi.id, multi.identifier);
+  assert.ok(second);
+  await store.completeStart(multi.id, second.sessionId, {
+    workspacePath: path.join(env.root, "ws", second.sessionName),
+    branch: second.sessionName,
+    tmuxSession: second.sessionName,
+  });
+  await store.markSessionLost(multi.id, second.sessionId);
+  await store.switchActiveSession(multi.id, second.sessionId);
+  assert.equal(store.getCard(multi.id)?.activeSessionId, second.sessionId);
+  assert.equal(store.getCard(multi.id)?.tmuxSession, undefined);
+  const blockers = counts()?.archiveBlockers;
+  assert.equal(blockers, 3);
+  await assert.rejects(
+    archiveBoard(board),
+    refusal(409, "sessions-running", "Stop the 3 running sessions first.", {
+      running: blockers,
+    }),
+  );
+});

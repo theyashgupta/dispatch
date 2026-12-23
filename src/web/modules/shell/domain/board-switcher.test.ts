@@ -17,10 +17,18 @@ const loop = (groupId: string) => ({ groupId, percent: null });
 
 test("switcherItems lists active boards in order with counts and the selected mark", () => {
   const counts = [
-    { key: LOCAL, running: 0, openGroups: 0, attention: 2, loops: [] },
+    {
+      key: LOCAL,
+      running: 0,
+      archiveBlockers: 0,
+      openGroups: 0,
+      attention: 2,
+      loops: [],
+    },
     {
       key: ACME,
       running: 1,
+      archiveBlockers: 1,
       openGroups: 0,
       attention: 0,
       loops: [loop("g1"), loop("g2")],
@@ -62,8 +70,22 @@ test("switcherItems reads zero counts before the counts load", () => {
 
 test("liveText counts cards with live sessions regardless of loop groups", () => {
   const counts = [
-    { key: LOCAL, running: 3, openGroups: 0, attention: 0, loops: [] },
-    { key: ACME, running: 5, openGroups: 1, attention: 0, loops: [loop("g1")] },
+    {
+      key: LOCAL,
+      running: 3,
+      archiveBlockers: 3,
+      openGroups: 0,
+      attention: 0,
+      loops: [],
+    },
+    {
+      key: ACME,
+      running: 5,
+      archiveBlockers: 5,
+      openGroups: 1,
+      attention: 0,
+      loops: [loop("g1")],
+    },
   ];
   const items = switcherItems(boards, counts, LOCAL);
   assert.deepEqual(
@@ -77,6 +99,7 @@ test("liveText stays hidden for a starting loop and a board missing from counts"
     {
       key: LOCAL,
       running: 0,
+      archiveBlockers: 0,
       openGroups: 1,
       attention: 0,
       loops: [loop("g1")],

@@ -8,13 +8,13 @@ export type ArchiveAction =
 
 export function archiveAction(
   board: Pick<Board, "key">,
-  running: number,
+  archiveBlockers: number,
 ): ArchiveAction {
   if (board.key === DEFAULT_BOARD_KEY) return { kind: "none" };
-  if (running > 0) {
+  if (archiveBlockers > 0) {
     return {
       kind: "disabled",
-      reason: `Stop the ${running} running ${running === 1 ? "session" : "sessions"} first.`,
+      reason: `Stop the ${archiveBlockers} running ${archiveBlockers === 1 ? "session" : "sessions"} first.`,
     };
   }
   return { kind: "enabled" };
