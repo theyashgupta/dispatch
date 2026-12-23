@@ -3833,7 +3833,9 @@ async function fireCapTimer(t: TestContext) {
     handlers.mock.restore();
     t.mock.timers.reset();
   }
-  await Promise.all(handlers.mock.calls.map((call) => call.result));
+  await Promise.all(
+    handlers.mock.calls.map((call) => Promise.resolve(call.result)),
+  );
 }
 
 for (const [number, again, name] of [
