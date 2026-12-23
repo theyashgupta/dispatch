@@ -84,7 +84,6 @@ import {
   fetchReviewThreads,
   postReview,
   postThreadReply,
-  type ExistingReviewComment,
   type RawReviewThread,
 } from "../../adapters/source-gateway.js";
 import {
@@ -1756,19 +1755,10 @@ function contextBlock(
   ].join("\n");
 }
 
-function reviewCommentsOf(session: PrReviewSession) {
-  return prReviewTools.reviewComments(
-    session.owner,
-    session.repo,
-    session.number,
-  );
-}
-
 async function writeContext(
   session: PrReviewSession,
   run: ReviewRun,
   base: string | null,
-  comments?: ExistingReviewComment[],
 ): Promise<string> {
   await writeRunFile(session.id, run.id, "context.json", {
     repo: `${session.owner}/${session.repo}`,
@@ -1783,7 +1773,11 @@ async function writeContext(
     worktreePath: session.worktreePath,
     contextWorktrees: session.extraWorktrees ?? [],
     findingsPath: run.findingsPath,
-    reviewComments: comments ?? (await reviewCommentsOf(session)),
+    reviewComments: await prReviewTools.reviewComments(
+      session.owner,
+      session.repo,
+      session.number,
+    ),
   });
   return reviewFile(session.id, run.id, "context.json");
 }
@@ -2737,12 +2731,22 @@ async function saveNextRun(
   picks: RunPicks,
 ) {
   const { id } = session;
-  if (session.runtime !== "stream") run.costAtStartUsd = 0;
+  let migratedRun: ReviewRun | undefined;
   if (picks.accountId !== undefined) {
     const target = canonicalAccountId(picks.accountId);
     const key = reviewKey(id);
     if (prReviewTools.streamAlive(key) && streamAccountId(key) !== target) {
       await prReviewTools.stopStream(key);
+    }
+    if (
+      session.runtime !== "stream" &&
+      session.tmuxSession &&
+      (session.claudeAccountId === undefined ||
+        canonicalAccountId(session.claudeAccountId) !== target)
+    ) {
+      await leaveTmux(session);
+      run.costAtStartUsd = 0;
+      migratedRun = run;
     }
     await writeAccount(id, target, false);
   }
@@ -2754,7 +2758,7 @@ async function saveNextRun(
   }));
   if (reset) setModelNote(reviewKey(id), undefined);
   await createReviewRun(id, run);
-  return session.runtime === "stream" ? undefined : run;
+  return migratedRun;
 }
 
 /**
@@ -2792,10 +2796,12 @@ function idleLastRun(session: PrReviewSession): ReviewRun {
   return previous;
 }
 
-function markRunFailed(run: ReviewRun, err: unknown): void {
-  run.status = "failed";
-  run.error = String(err).slice(0, 2000);
-  run.finishedAt = new Date().toISOString();
+async function failRun(id: string, runId: string, err: unknown): Promise<void> {
+  await updateRun(id, runId, (r) => {
+    r.status = "failed";
+    r.error = String(err).slice(0, 2000);
+    r.finishedAt = new Date().toISOString();
+  });
 }
 
 async function nextRun(id: string, picks: RunPicks): Promise<PrReviewSession> {
@@ -2823,29 +2829,11 @@ async function nextRun(id: string, picks: RunPicks): Promise<PrReviewSession> {
     capUsd: previous.capUsd,
     costAtStartUsd: session.cost ?? 0,
   });
-  let comments: ExistingReviewComment[] | undefined;
-  if (session.runtime !== "stream") {
-    if (
-      picks.accountId !== undefined &&
-      session.claudeAccountId !== undefined &&
-      canonicalAccountId(session.claudeAccountId) ===
-        canonicalAccountId(picks.accountId)
-    ) {
-      try {
-        comments = await reviewCommentsOf(session);
-      } catch (err) {
-        markRunFailed(run, err);
-        await createReviewRun(id, run);
-        throw err;
-      }
-    }
-    await leaveTmux(session);
-  }
   const migratedRun = await saveNextRun(session, run, picks);
   try {
     await prReviewTools.removeContextWorktrees(session);
     await addContextWorktrees(session, run, extrasOf(session));
-    const contextPath = await writeContext(session, run, base.base, comments);
+    const contextPath = await writeContext(session, run, base.base);
     watchRun(id, run.id);
     await prReviewTools.stopStream(reviewKey(id));
     await sendToReview(
@@ -2866,7 +2854,7 @@ async function nextRun(id: string, picks: RunPicks): Promise<PrReviewSession> {
       migratedRun,
     );
   } catch (err: unknown) {
-    await updateRun(id, run.id, (r) => markRunFailed(r, err));
+    await failRun(id, run.id, err);
     throw err;
   }
   await updateRun(id, run.id, (r) => {
@@ -2928,7 +2916,6 @@ async function nextReReview(
     ...reReviewFields(scope),
     startedAt,
   });
-  if (session.runtime !== "stream") await leaveTmux(session);
   const migratedRun = await saveNextRun(session, run, picks);
   try {
     const kickoff = await prepareReReview(session, run, scope);
@@ -2936,7 +2923,7 @@ async function nextReReview(
     await prReviewTools.stopStream(reviewKey(id));
     await sendToReview(session, kickoff, migratedRun);
   } catch (err: unknown) {
-    await updateRun(id, run.id, (r) => markRunFailed(r, err));
+    await failRun(id, run.id, err);
     throw err;
   }
   await updateRun(id, run.id, (r) => {
