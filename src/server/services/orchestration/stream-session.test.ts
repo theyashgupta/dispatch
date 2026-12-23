@@ -2010,3 +2010,43 @@ void test("an automatic answer keeps its id and idle block and text frames chang
   }
   assert.deepEqual(answers, [["automatic:0", "reply"]]);
 });
+
+void test("permission state sees stored requests and cancellation removes only its own request", async (t) => {
+  const s = await streamCard("pending-order", [
+    [
+      approvalRequest("first"),
+      approvalRequest("second"),
+      {
+        type: "raw",
+        frame: { type: "control_cancel_request", request_id: "first" },
+      },
+      { type: "wait" },
+    ],
+  ]);
+  const visible: string[][] = [];
+  const write = store.setSessionStateIfSession.bind(store);
+  t.mock.method(
+    store,
+    "setSessionStateIfSession",
+    (...args: Parameters<typeof write>) => {
+      if (args[1] === s.sessionId && args[2] === "permission_prompt")
+        visible.push(s.status().requests.map((request) => request.id));
+      return write(...args);
+    },
+  );
+  await stream.startStream(s.cardId, s.sessionId, s.launch(), "go");
+  try {
+    await waitFor(
+      () => Promise.resolve(visible.length >= 3),
+      5000,
+      "remaining permission",
+    );
+    assert.deepEqual(visible, [["first"], ["first", "second"], ["second"]]);
+    assert.equal(
+      s.stdin().some((frame) => frame.type === "control_response"),
+      false,
+    );
+  } finally {
+    await stream.stopStream(s.sessionId);
+  }
+});
