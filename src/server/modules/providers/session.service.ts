@@ -91,17 +91,23 @@ function openSession(
   let seq = 0;
   let limited = false;
 
+  function warnReaderFailure() {
+    console.warn("Provider turn event reader failed.");
+  }
+
   function emit(turnId: string, details: TurnDetails) {
+    if (!input.onEvent) return;
     try {
-      input.onEvent?.({
+      const result = input.onEvent({
         seq: seq++,
         at: new Date().toISOString(),
         sessionId: input.sessionId,
         turnId,
         ...details,
       });
+      void Promise.resolve(result).catch(warnReaderFailure);
     } catch {
-      console.warn("Provider turn event reader failed.");
+      warnReaderFailure();
     }
   }
 
@@ -174,7 +180,11 @@ function openSession(
               kind: limit ? "limit" : "other",
               code: frame.subtype,
               message: frame.text || frame.subtype,
-              retry: limit ? "at" : "no",
+              retry: limit
+                ? "at"
+                : frame.subtype === "error_max_budget_usd"
+                  ? "no"
+                  : "now",
             },
           });
         }

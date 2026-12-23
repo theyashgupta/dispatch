@@ -651,7 +651,7 @@ void test("an effort ends at its own result and ignores an automatic result", as
   await assert.rejects(configured);
   assert.partialDeepStrictEqual(events[1], {
     status: "failed",
-    failure: { kind: "other" },
+    failure: { kind: "other", retry: "now" },
   });
   await session.close();
   assertTurnRules(events, []);
@@ -755,6 +755,34 @@ void test("a throwing reader preserves writes, lines, raw frames and exit", asyn
   assertTurnRules(events, [first.turnId, second.turnId]);
 });
 
+void test("a rejected reader promise leaves later events in order", async (t) => {
+  const warn = t.mock.method(console, "warn", () => {});
+  const unhandled: unknown[] = [];
+  function onUnhandled(reason: unknown) {
+    unhandled.push(reason);
+  }
+  process.on("unhandledRejection", onUnhandled);
+  t.after(() => {
+    process.off("unhandledRejection", onUnhandled);
+  });
+  const events: TurnEvent[] = [];
+  const { session, line } = await fixture(undefined, {
+    onEvent(event) {
+      events.push(event);
+      if (event.seq === 0) return Promise.reject(new Error("reader failed"));
+      return Promise.resolve();
+    },
+  });
+  const { turnId } = await session.send("first", turn);
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  line(success);
+  await session.close();
+  assert.deepEqual(unhandled, []);
+  assert.equal(warn.mock.callCount(), 1);
+  assert.partialDeepStrictEqual(events[1], { status: "completed" });
+  assertTurnRules(events, [turnId]);
+});
+
 void test("a fake stream crash ends the written turn once", async (t) => {
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "fake-stream-"));
   t.after(() => fs.rmSync(cwd, { recursive: true, force: true }));
@@ -820,7 +848,7 @@ void test("cancel takes precedence over a limit for only the head", async () => 
   assert.partialDeepStrictEqual(events[1], { status: "cancelled" });
   assert.partialDeepStrictEqual(events[3], {
     status: "failed",
-    failure: { kind: "other" },
+    failure: { kind: "other", retry: "now" },
   });
   assertTurnRules(events, [first.turnId, second.turnId]);
 });

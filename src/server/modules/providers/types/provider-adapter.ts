@@ -164,6 +164,7 @@ export interface TurnOptions {
   permissionPolicy: readonly string[];
 }
 
+/** Retry is "at" for limits, "no" for the spend cap and "now" for other result errors and transport failures. */
 export interface ProviderFailure {
   kind:
     | "limit"

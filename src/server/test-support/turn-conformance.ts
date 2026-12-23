@@ -103,7 +103,10 @@ export function turnConformance(
         } else if (failure.kind === "transport") {
           assert.equal(failure.retry, "now");
         } else {
-          assert.equal(failure.retry, "no");
+          assert.equal(
+            failure.retry,
+            failure.code === spendCapCode ? "no" : "now",
+          );
           return failure.kind + " " + failure.code;
         }
         return failure.kind;
