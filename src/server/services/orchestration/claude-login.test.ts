@@ -104,4 +104,117 @@ void test("the login timeout (DISPATCH_LOGIN_TIMEOUT_MS) kills a login the user 
   assert.equal(login.getLoginView().state, "idle");
 });
 
+void test("cancel during startup cannot replace the next login", async () => {
+  const old = login.startLogin();
+  await login.cancelLogin();
+  const next = login.startLogin();
+  const starting = login.getLoginView();
+  assert.equal(starting.state, "starting");
+  await Promise.all([old, next]);
+  await waitFor("awaiting-code");
+  const current = login.getLoginView();
+  assert.equal(
+    current.state === "awaiting-code" && current.accountId,
+    starting.accountId,
+  );
+  await login.cancelLogin();
+});
+
+for (const target of ["home", "added"] as const) {
+  void test(`unknown ${target} identity ${target === "home" ? "preserves" : "discards"} the new folder`, async (t) => {
+    const invalid = path.join(env.root, "unknown.json");
+    fs.writeFileSync(invalid, "bad");
+    const key =
+      target === "home"
+        ? "FAKE_CLAUDE_IDENTITY_FILE"
+        : "FAKE_CLAUDE_LOGIN_IDENTITY_FILE";
+    process.env[key] = invalid;
+    t.after(() => {
+      delete process.env[key];
+    });
+    const { getProvider, DEFAULT_PROVIDER_ID } =
+      await import("../../modules/providers/index.js");
+    const status = t.mock.method(getProvider(DEFAULT_PROVIDER_ID), "account");
+    const logout = path.join(env.root, "logout-" + target);
+    process.env.FAKE_CLAUDE_LOGOUT_LOG = logout;
+    t.after(() => {
+      delete process.env.FAKE_CLAUDE_LOGOUT_LOG;
+    });
+    const id = await startToAwaiting();
+    login.submitLoginCode("good");
+    await waitFor("error");
+    assert.match(errorMessage(), /could not check.*try again/i);
+    if (target === "home")
+      assert.ok(
+        fs.existsSync(path.join(accounts.accountDir(id), ".fake-login")),
+      );
+    else {
+      assert.equal(status.mock.callCount(), 3);
+      assert.equal(fs.existsSync(accounts.accountDir(id)), false);
+      assert.ok(
+        fs.readFileSync(logout, "utf8").includes(accounts.accountDir(id)),
+      );
+    }
+    await login.cancelLogin();
+  });
+}
+
+void test("unknown home status uses the saved home identity", async (t) => {
+  const invalid = path.join(env.root, "missing-home.json");
+  fs.writeFileSync(invalid, "bad");
+  process.env.FAKE_CLAUDE_IDENTITY_FILE = invalid;
+  t.after(() => {
+    delete process.env.FAKE_CLAUDE_IDENTITY_FILE;
+  });
+  await accounts.writeDefaultIdentity({
+    email: "home@example.com",
+    orgId: "org-home",
+  });
+  const id = await startToAwaiting();
+  login.submitLoginCode("good");
+  await waitFor("done");
+  assert.ok((await accounts.readRegistry()).some((row) => row.id === id));
+  await login.cancelLogin();
+});
+void test("unknown identity on re-login keeps the account and only logs out before starting", async (t) => {
+  const row = {
+    id: "5b925bec-34ae-4524-91a8-82f74f8250a0",
+    email: "prior@example.com",
+    orgId: "org",
+    orgName: "Org",
+    subscriptionType: "pro",
+    createdAt: "",
+    lastLoginAt: "",
+  };
+  await accounts.upsertAccount(row);
+  const before = await accounts.readRegistry();
+  await accounts.materializeConfigDir(row.id);
+  const file = path.join(env.root, "invalid-login");
+  fs.writeFileSync(file, "bad");
+  const logout = path.join(env.root, "relogin-log");
+  process.env.FAKE_CLAUDE_LOGIN_IDENTITY_FILE = file;
+  process.env.FAKE_CLAUDE_LOGOUT_LOG = logout;
+  t.after(() => {
+    delete process.env.FAKE_CLAUDE_LOGIN_IDENTITY_FILE;
+    delete process.env.FAKE_CLAUDE_LOGOUT_LOG;
+  });
+  const dir = accounts.accountDir(row.id);
+  fs.writeFileSync(
+    path.join(dir, ".credentials.json"),
+    JSON.stringify({ claudeAiOauth: { accessToken: "fake", expiresAt: 1 } }),
+  );
+  assert.deepEqual(await login.startLogin(row.id), { ok: true });
+  await waitFor("awaiting-code");
+  login.submitLoginCode("good");
+  await waitFor("error");
+  assert.match(errorMessage(), /could not check.*try again/i);
+  assert.deepEqual(await accounts.readRegistry(), before);
+  assert.ok(fs.existsSync(path.join(dir, ".fake-login")));
+  assert.equal(
+    fs.readFileSync(logout, "utf8").trim(),
+    "CLAUDE_CONFIG_DIR=" + dir,
+  );
+  await login.cancelLogin();
+});
+
 void test.after(() => env.cleanup());

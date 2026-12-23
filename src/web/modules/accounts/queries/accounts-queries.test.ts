@@ -60,6 +60,16 @@ afterEach(() => {
   calls.length = 0;
 });
 
+test("a stalled renewal explains why login and removal must wait", async () => {
+  reply(409, { error: "account-renewal-stuck" });
+  const refusal = {
+    ok: false,
+    error: "The login renewal does not respond. Try again when it finishes.",
+  };
+  assert.deepEqual(await startLogin({ accountId: "a" }), refusal);
+  assert.deepEqual(await removeAccount("a"), refusal);
+});
+
 test("loginStateQueryOptions requests the login state", async () => {
   const options = loginStateQueryOptions();
   assert.deepEqual(options.queryKey, ["accounts", "login"]);

@@ -5,7 +5,10 @@ import {
   markStarting,
   markBooted,
 } from "../modules/updates/index.js";
-import { listAccountSessions } from "../services/orchestration/claude-account-ops.js";
+import {
+  hasLiveClaudeSession,
+  listAccountSessions,
+} from "../services/orchestration/claude-account-ops.js";
 import { streamsBusy } from "../services/orchestration/stream-session.js";
 import { cardInputBusy } from "../services/orchestration/session-input.js";
 import { cardLocked } from "../services/orchestration/card-lock.js";
@@ -39,7 +42,10 @@ import {
   terminalProxyUpgrade,
 } from "../adapters/terminal-proxy.js";
 import { probePreflight } from "../services/infra/preflight.js";
-import { loadManagedDefault } from "../services/orchestration/claude-accounts.js";
+import {
+  loadManagedDefault,
+  renewalTools,
+} from "../services/orchestration/claude-accounts.js";
 import {
   onDefaultUsageRefreshed,
   startUsagePollLoop,
@@ -414,6 +420,7 @@ export async function main(opts: MainOptions = {}): Promise<{ port: number }> {
   const config = loadConfig();
   setOrchestrationConfig(config);
   setBoardRepository(store);
+  renewalTools.live = hasLiveClaudeSession;
   setCredentialResolver("github", resolveGithubToken);
   setGithubReposReader(githubReposReader);
   setMacCalendarReader(readMacEvents);

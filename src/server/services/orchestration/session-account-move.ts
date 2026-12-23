@@ -1,4 +1,8 @@
 import {
+  RENEWAL_STUCK_CODE,
+  RENEWAL_STUCK_MESSAGE,
+} from "../../../shared/account-chain.js";
+import {
   agentSessionId,
   sessionProvider,
 } from "../../../shared/active-session.js";
@@ -9,6 +13,7 @@ import { accountChangeRetried } from "../../modules/card-status/index.js";
 import { questionOpen, permissionHeld } from "../../modules/questions/index.js";
 import { boardRepository as store } from "../../store/board-repository.js";
 import { preSeedTrust } from "../../shared/claude/index.js";
+import { ConflictError } from "../../shared/errors/index.js";
 import { sleep } from "../../shared/exec/index.js";
 import {
   capturePane,
@@ -42,6 +47,8 @@ import {
 } from "../domain/limit-surface.js";
 import {
   accountLabel,
+  waitForRenewal,
+  holdClaudeLogin,
   canonicalAccountId,
   type LaunchAccount,
 } from "./claude-accounts.js";
@@ -458,17 +465,23 @@ async function launchOnAccount(
   );
   await options.onShellChanged?.();
   options.beforeInput?.();
-  await typeLaunchLine(tmuxSession, argv, options.beforeInput);
-  forgetTurnState(card.id, session.id);
-  await store.clearTurnStarted(card.id, session.id);
-  if (options.inTerminal) return { argv, copied: false };
-  const { copied } = await awaitReplReady(
-    tmuxSession,
-    options.copy,
-    options.timeoutMs,
-  );
-  markRelaunched(card.id, session.id);
-  return { argv, copied };
+  const release = holdClaudeLogin(account.id);
+  try {
+    await waitForRenewal(account.id);
+    await typeLaunchLine(tmuxSession, argv, options.beforeInput);
+    forgetTurnState(card.id, session.id);
+    await store.clearTurnStarted(card.id, session.id);
+    if (options.inTerminal) return { argv, copied: false };
+    const { copied } = await awaitReplReady(
+      tmuxSession,
+      options.copy,
+      options.timeoutMs,
+    );
+    markRelaunched(card.id, session.id);
+    return { argv, copied };
+  } finally {
+    release();
+  }
 }
 
 /** A refused resume must never turn into a fresh conversation or a second recovery attempt. */
@@ -480,12 +493,13 @@ async function startFailed(
   cause: MoveCause,
   targetSet: boolean,
   pinned = false,
+  reason?: string,
 ): Promise<"not-started" | "pinned"> {
   const toName = await accountLabel(to.id);
   const fromId = canonicalAccountId(session.claudeAccountId);
   const restart = fromId === canonicalAccountId(to.id);
   const message = `${restart ? RESTART_FAILURE_PREFIX : MOVE_FAILURE_PREFIX}${toName}.`;
-  let text = `${message} Open the terminal to check the session.`;
+  let text = `${message} ${reason ?? "Open the terminal to check the session."}`;
   let shell = false;
   let restored = false;
   try {
@@ -499,12 +513,12 @@ async function startFailed(
       restored = true;
       await recordLaunchModel(card.id, session.id, argv);
       if (pinned) return "pinned";
-      text = `${message} The move needs your answer in the terminal. Still on ${await accountLabel(from.id)}.`;
+      text = `${message} ${reason ?? "The move needs your answer in the terminal."} Still on ${await accountLabel(from.id)}.`;
     } else if (from) {
       await pointShellAt(tmuxSession, from, session.workspacePath);
       restored = true;
       if (pinned) return "pinned";
-      text = `${message} Still on ${await accountLabel(from.id)}. There is no conversation ID to resume. Start a new conversation in the terminal.`;
+      text = `${message} Still on ${await accountLabel(from.id)}. ${reason ?? "There is no conversation ID to resume. Start a new conversation in the terminal."}`;
     }
   } catch {
     console.warn(
@@ -522,7 +536,7 @@ async function startFailed(
     ));
   if (onTarget) {
     await setMovedAccount(card.id, session, to.id, cause);
-    text = `${INCOMPLETE_MOVE_PREFIX}${toName} did not finish. The terminal is on ${toName}. Open the terminal.`;
+    text = `${INCOMPLETE_MOVE_PREFIX}${toName} did not finish. The terminal is on ${toName}. ${reason ?? "Open the terminal."}`;
   }
   if (!restart && agentSessionId(session)) {
     await store.setTerminalMove(card.id, session.id, {
@@ -657,96 +671,108 @@ export async function moveSessionAccount(
       if (exited !== "exited") return exited;
     }
 
-    const original = { ...session };
-    let launch;
-    let environmentChanged = false;
-    let paneTouched = false;
-    let targetSet = false;
-    const pinError = new Error("The session is pinned.");
+    const releaseTarget = holdClaudeLogin(account.id);
     try {
-      launch = await launchOnAccount(card, original, tmuxSession, account, {
-        onShellChanged: () => {
-          targetSet = true;
-        },
-        beforeInput: (step) => {
-          if (pinned()) throw pinError;
-          if (step === "environment") environmentChanged = true;
-          else paneTouched = true;
-        },
-        copy: copyConversation,
-        inTerminal,
-      });
-    } catch (err) {
-      if (err === pinError && shell && !paneTouched) {
-        if (environmentChanged) {
-          const from = await movableAccount(
-            canonicalAccountId(original.claudeAccountId),
-            true,
-          );
-          if (from)
-            await setSessionEnv(
-              sessionTarget,
-              "CLAUDE_CONFIG_DIR",
-              from.configDir,
+      const original = { ...session };
+      let launch;
+      let environmentChanged = false;
+      let paneTouched = false;
+      let targetSet = false;
+      const pinError = new Error("The session is pinned.");
+      try {
+        launch = await launchOnAccount(card, original, tmuxSession, account, {
+          onShellChanged: () => {
+            targetSet = true;
+          },
+          beforeInput: (step) => {
+            if (pinned()) throw pinError;
+            if (step === "environment") environmentChanged = true;
+            else paneTouched = true;
+          },
+          copy: copyConversation,
+          inTerminal,
+        });
+      } catch (err) {
+        if (err === pinError && shell && !paneTouched) {
+          if (environmentChanged) {
+            const from = await movableAccount(
+              canonicalAccountId(original.claudeAccountId),
+              true,
             );
+            if (from)
+              await setSessionEnv(
+                sessionTarget,
+                "CLAUDE_CONFIG_DIR",
+                from.configDir,
+              );
+          }
+          return "pinned";
         }
-        return "pinned";
+        if (inTerminal) {
+          await store.setTerminalMove(
+            card.id,
+            session.id,
+            original.terminalMove,
+          );
+          if (await paneAtPrompt(paneTarget)) {
+            const from = await movableAccount(
+              canonicalAccountId(original.claudeAccountId),
+              true,
+            );
+            if (from)
+              await pointShellAt(tmuxSession, from, original.workspacePath);
+          }
+          throw err;
+        }
+        seen.ready = false;
+        return await startFailed(
+          card,
+          original,
+          tmuxSession,
+          account,
+          cause,
+          targetSet,
+          err === pinError,
+          err instanceof ConflictError && err.code === RENEWAL_STUCK_CODE
+            ? RENEWAL_STUCK_MESSAGE
+            : undefined,
+        );
       }
       if (inTerminal) {
-        await store.setTerminalMove(card.id, session.id, original.terminalMove);
-        if (await paneAtPrompt(paneTarget)) {
-          const from = await movableAccount(
-            canonicalAccountId(original.claudeAccountId),
-            true,
-          );
-          if (from)
-            await pointShellAt(tmuxSession, from, original.workspacePath);
-        }
-        throw err;
+        await markNeedsInput(
+          card,
+          session,
+          "resume_failed",
+          `${TERMINAL_MOVE_PREFIX}${await accountLabel(account.id)}.`,
+        );
+        return "waiting";
       }
-      seen.ready = false;
-      return startFailed(
-        card,
+      const written = await setMovedAccount(
+        card.id,
         original,
-        tmuxSession,
-        account,
+        account.id,
         cause,
-        targetSet,
-        err === pinError,
+        () => !pinned(),
+        launch.copied,
       );
+      if (!written) {
+        await exitClaude(tmuxSession, {}).catch(() => "busy");
+        return await startFailed(
+          card,
+          original,
+          tmuxSession,
+          account,
+          cause,
+          true,
+          true,
+        );
+      }
+      await recordLaunchModel(card.id, session.id, launch.argv);
+      await clearMoveFailure(card, session);
+      return "moved";
+    } finally {
+      releaseTarget();
     }
-    if (inTerminal) {
-      await markNeedsInput(
-        card,
-        session,
-        "resume_failed",
-        `${TERMINAL_MOVE_PREFIX}${await accountLabel(account.id)}.`,
-      );
-      return "waiting";
-    }
-    const written = await setMovedAccount(
-      card.id,
-      original,
-      account.id,
-      cause,
-      () => !pinned(),
-      launch.copied,
-    );
-    if (!written) {
-      await exitClaude(tmuxSession, {}).catch(() => "busy");
-      return startFailed(
-        card,
-        original,
-        tmuxSession,
-        account,
-        cause,
-        true,
-        true,
-      );
-    }
-    await recordLaunchModel(card.id, session.id, launch.argv);
-    await clearMoveFailure(card, session);
-    return "moved";
   });
 }
 

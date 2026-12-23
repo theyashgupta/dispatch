@@ -3,6 +3,7 @@ export {
   type ClaudeIdentity,
   logoutClaudeConfigDir,
   readClaudeIdentity,
+  renewClaudeLogin,
 } from "./claude-cli.js";
 export { hasAcceptedTrust, preSeedTrust } from "./claude-trust.js";
 export {

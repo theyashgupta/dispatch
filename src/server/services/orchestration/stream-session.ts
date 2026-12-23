@@ -56,7 +56,12 @@ import {
   InternalError,
   NotFoundError,
 } from "../../shared/errors/index.js";
-import { permissionAccountLabel } from "./claude-accounts.js";
+import {
+  permissionAccountLabel,
+  canonicalAccountId,
+  waitForRenewal,
+  holdClaudeLogin,
+} from "./claude-accounts.js";
 import { locateTranscript } from "./session-transcript.js";
 import { cardLocked } from "./card-lock.js";
 
@@ -198,6 +203,17 @@ const BUDGET_END = "error_max_budget_usd";
 export const CAP_REASON = "the spend cap was reached";
 
 const streams = new Map<string, LiveStream>();
+export function streamOwnsLogin(id: string): boolean {
+  for (const entry of streams.values()) {
+    if (
+      !entry.sessionId.startsWith("review:") &&
+      canonicalAccountId(entry.accountId) === id
+    )
+      return true;
+  }
+  return false;
+}
+
 const launching = new Map<string, Promise<LiveStream>>();
 const notices = new Map<string, string>();
 const exitNotices = new Map<string, string>();
@@ -711,68 +727,76 @@ async function spawnLive(
   const account = await permissionAccountLabel(
     launch.accountId ?? session?.claudeAccountId,
   );
-  if (shuttingDown) throw new ConflictError("session-busy");
-  if (streams.has(sessionId)) throw new ConflictError("stream-running");
-  const providerId = session ? session.provider : NO_SESSION_PROVIDER_ID;
-  const state: Omit<LiveStream, "child"> = {
-    model: session?.modelChoice?.model ?? null,
-    effort: session?.modelChoice?.effort ?? null,
-    permissionPolicy: launch.argv,
-    cardId,
-    sessionId,
-    accountId: launch.accountId,
-    cwd: launch.cwd,
-    account,
-    port: portOf(sessionId),
-    spawnedAt: performance.now(),
-    sawLine: false,
-    turn: "idle",
-    answerStream: streamAnswer(sessionId),
-    messageIds: new Set(),
-    held: [],
-    turnText: null,
-    files: null,
-    requests: new Map(),
-    interrupted: false,
-    limited: false,
-    stopping: false,
-    lastTotalCost: resumed ? (session?.cost ?? 0) : 0,
-    models: null,
-    current: null,
-    live: newLiveTurn(),
-  };
-  let entry!: LiveStream;
-  const opening = createSessionProvider(getProvider(providerId)).open({
-    ...launch,
-    turn: () => ({
-      model: entry.model,
-      effort: entry.effort,
-      permissionPolicy: entry.permissionPolicy,
-    }),
-    nativeId: session?.claudeSessionId,
-    lookup: (id) => entry.requests.get(id),
-    onLine: (line, frame) => onLine(entry, line, frame),
-    onExit: (exit) => onExit(entry, exit),
-    onModel: (model, error) => applyModelResult(entry, model, error),
-    onEffortResult(effort, error) {
-      if (error === null) entry.effort = effort;
-    },
-    onEffort: (message) => {
-      notices.delete(sessionId);
-      beginTurn(entry, null, null, message);
-    },
-    onAnswered: (id) => {
-      entry.requests.delete(id);
-      if (!entry.stopping) syncRequestState(entry);
-    },
-    onOpen(child) {
-      entry = { ...state, child };
-      streams.set(sessionId, entry);
-      exitNotices.delete(sessionId);
-    },
-  });
-  await opening;
-  return entry;
+  const id = canonicalAccountId(launch.accountId ?? session?.claudeAccountId);
+  const review = sessionId.startsWith("review:");
+  const release = review ? undefined : holdClaudeLogin(id);
+  try {
+    if (!review) await waitForRenewal(id);
+    if (shuttingDown) throw new ConflictError("session-busy");
+    if (streams.has(sessionId)) throw new ConflictError("stream-running");
+    const providerId = session ? session.provider : NO_SESSION_PROVIDER_ID;
+    const state: Omit<LiveStream, "child"> = {
+      model: session?.modelChoice?.model ?? null,
+      effort: session?.modelChoice?.effort ?? null,
+      permissionPolicy: launch.argv,
+      cardId,
+      sessionId,
+      accountId: launch.accountId,
+      cwd: launch.cwd,
+      account,
+      port: portOf(sessionId),
+      spawnedAt: performance.now(),
+      sawLine: false,
+      turn: "idle",
+      answerStream: streamAnswer(sessionId),
+      messageIds: new Set(),
+      held: [],
+      turnText: null,
+      files: null,
+      requests: new Map(),
+      interrupted: false,
+      limited: false,
+      stopping: false,
+      lastTotalCost: resumed ? (session?.cost ?? 0) : 0,
+      models: null,
+      current: null,
+      live: newLiveTurn(),
+    };
+    let entry!: LiveStream;
+    const opening = createSessionProvider(getProvider(providerId)).open({
+      ...launch,
+      turn: () => ({
+        model: entry.model,
+        effort: entry.effort,
+        permissionPolicy: entry.permissionPolicy,
+      }),
+      nativeId: session?.claudeSessionId,
+      lookup: (id) => entry.requests.get(id),
+      onLine: (line, frame) => onLine(entry, line, frame),
+      onExit: (exit) => onExit(entry, exit),
+      onModel: (model, error) => applyModelResult(entry, model, error),
+      onEffortResult(effort, error) {
+        if (error === null) entry.effort = effort;
+      },
+      onEffort: (message) => {
+        notices.delete(sessionId);
+        beginTurn(entry, null, null, message);
+      },
+      onAnswered: (id) => {
+        entry.requests.delete(id);
+        if (!entry.stopping) syncRequestState(entry);
+      },
+      onOpen(child) {
+        entry = { ...state, child };
+        streams.set(sessionId, entry);
+        exitNotices.delete(sessionId);
+      },
+    });
+    await opening;
+    return entry;
+  } finally {
+    release?.();
+  }
 }
 
 /**

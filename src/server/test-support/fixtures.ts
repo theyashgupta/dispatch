@@ -14,15 +14,28 @@ export interface IsolatedEnv {
 const FAKE_CLAUDE = `#!/bin/sh
 HOME_IDENTITY='{"loggedIn":true,"email":"home@example.com","orgId":"org-home","orgName":"Home Org","subscriptionType":"max"}'
 case "$1 $2" in
+  "-p /usage")
+    [ -n "$FAKE_KEYCHAIN_DIR" ] || exit 1
+    printf '%s\\n' "\${CLAUDE_CONFIG_DIR-unset}" "$PWD" "$@" >> "$FAKE_KEYCHAIN_DIR/renewals"
+    file="\${CLAUDE_CONFIG_DIR:-$HOME/.claude}/.credentials.json"
+    case "$(cat "$FAKE_KEYCHAIN_DIR/renew-mode" 2>/dev/null)" in
+      success) echo '{"claudeAiOauth":{"accessToken":"new","expiresAt":4102444800000}}' > "$file" ;;
+      invalid_grant) rm -f "$file"; exit 1 ;;
+      *) exit 1 ;;
+    esac
+    ;;
   "auth status")
     if [ -z "$CLAUDE_CONFIG_DIR" ] && [ -f "$FAKE_CLAUDE_IDENTITY_FILE" ]; then
       cat "$FAKE_CLAUDE_IDENTITY_FILE"
+      if grep -Eq '"loggedIn"[[:space:]]*:[[:space:]]*false' "$FAKE_CLAUDE_IDENTITY_FILE"; then exit 1; fi
     elif [ -z "$CLAUDE_CONFIG_DIR" ]; then
       echo "$HOME_IDENTITY"
     elif [ -f "$CLAUDE_CONFIG_DIR/.fake-login" ]; then
       cat "$CLAUDE_CONFIG_DIR/.fake-login"
+      if grep -Eq '"loggedIn"[[:space:]]*:[[:space:]]*false' "$CLAUDE_CONFIG_DIR/.fake-login"; then exit 1; fi
     else
       echo '{"loggedIn":false,"authMethod":"none"}'
+      exit 1
     fi
     ;;
   "auth logout")
@@ -92,6 +105,7 @@ esac
 `;
 
 const FAKE_SECURITY = `#!/bin/sh
+[ ! -f "$FAKE_KEYCHAIN_DIR/renew-mode" ] || exit 44
 service=""
 account=""
 while [ "$#" -gt 0 ]; do
@@ -167,7 +181,8 @@ export function isolateEnv(): IsolatedEnv {
   );
   fs.mkdirSync(binDir, { recursive: true });
   fs.writeFileSync(path.join(binDir, "claude"), FAKE_CLAUDE, { mode: 0o755 });
-  fs.writeFileSync(path.join(binDir, "security"), FAKE_SECURITY, {
+  const security = path.resolve(binDir, "security");
+  fs.writeFileSync(security, FAKE_SECURITY, {
     mode: 0o755,
   });
   const previous: Record<string, string | undefined> = {
@@ -175,11 +190,13 @@ export function isolateEnv(): IsolatedEnv {
     DISPATCH_DIR: process.env.DISPATCH_DIR,
     PATH: process.env.PATH,
     FAKE_KEYCHAIN_DIR: process.env.FAKE_KEYCHAIN_DIR,
+    DISPATCH_TEST_SECURITY_BIN: process.env.DISPATCH_TEST_SECURITY_BIN,
   };
   for (const key of CLEARED_SHELL_VARS) {
     previous[key] = process.env[key];
     delete process.env[key];
   }
+  process.env.DISPATCH_TEST_SECURITY_BIN = security;
   process.env.FAKE_KEYCHAIN_DIR = keychainDir;
   process.env.HOME = home;
   process.env.DISPATCH_DIR = dispatchDir;
@@ -238,7 +255,7 @@ function stateDirRepl(stateDir: string, refuseContinue: string): string {
   const state = `'${stateDir.replace(/'/g, `'\\''`)}'`;
   return `#!/bin/bash
 state=${state}
-if [ "$1" = "auth" ]; then
+if [ "$1" = "auth" ] || [ "$1 $2" = "-p /usage" ]; then
   FAKE_CLAUDE_IDENTITY_FILE="$state/identity.json" FAKE_CLAUDE_LOGIN_IDENTITY_FILE="$state/login-identity.json" exec "$(dirname "$0")/claude-auth" "$@"
 fi
 if [ "$1" = "--version" ]; then

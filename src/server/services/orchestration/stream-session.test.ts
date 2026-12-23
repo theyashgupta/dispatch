@@ -613,11 +613,14 @@ void test("the model list is kept for the account the launch names, not the acco
     5_000,
     "model list",
   );
+  assert.equal(stream.streamOwnsLogin("launch-account"), true);
+  assert.equal(stream.streamOwnsLogin("record-account"), false);
   assert.deepEqual(stream.accountModelList("launch-account"), [
     { value: "claude-sonnet-5-5", label: "Sonnet 5.5", efforts: [] },
   ]);
   assert.equal(stream.accountModelList("record-account"), undefined);
   await stream.stopStream(s.sessionId);
+  assert.equal(stream.streamOwnsLogin("launch-account"), false);
   assert.equal(stream.accountModelList("launch-account")?.length, 1);
 });
 
@@ -1189,12 +1192,14 @@ void test("a review result without a total saves the window and leaves the cap s
     id,
     key,
     {
+      accountId: "sandbox-account",
       argv: fakeStreamArgv(script),
       env: { FAKE_CLAUDE_STREAM_SCENARIO: scenario },
       cwd,
     },
     "review",
   );
+  assert.equal(stream.streamOwnsLogin("sandbox-account"), false);
   await waitFor(
     async () => (await records.readReviewSession(id))?.contextMax === 200000,
     3000,

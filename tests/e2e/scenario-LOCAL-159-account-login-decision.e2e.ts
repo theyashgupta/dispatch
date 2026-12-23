@@ -89,7 +89,7 @@ interface UsageServer {
 /**
  * Serve the usage endpoint on an ephemeral loopback port from a mutable answer map, with a 401 for any token the map does not hold.
  *
- * @remarks The Default account token comes from the machine keychain and can reach this server, so the handler reads the authorization header only to pick the answer and never logs or stores a header.
+ * @remarks The handler reads the authorization header only to pick the answer and never logs or stores a header.
  */
 async function startUsageServer(
   answers: Record<string, UsageLimit[]>,

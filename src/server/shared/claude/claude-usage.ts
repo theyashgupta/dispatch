@@ -1,3 +1,6 @@
+import fs from "node:fs";
+import { isTestProcess } from "../../../shared/test-process.js";
+import { InternalError } from "../errors/index.js";
 import fsp from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -60,6 +63,72 @@ export function parseCredential(raw: string): ClaudeCredential | null {
   }
 }
 
+/** Keep swallowed refusals visible without exposing service names or filesystem paths. */
+function refuseCredentialRead(): never {
+  const error = new InternalError("test-credential-read-refused");
+  const frames = error.stack
+    ?.split("\n")
+    .slice(1)
+    .map((frame) => {
+      const name =
+        frame.match(/^\s*at (?:async )?([\w.$<>]+) \(/)?.[1] ?? "<anonymous>";
+      const location = frame.match(/:\d+:\d+\)?$/)?.[0].replace(")", "") ?? "";
+      return `at ${name}${location}`;
+    });
+  console.error(
+    `[test] real credential read refused ${frames?.join(" ") ?? ""}`,
+  );
+  throw error;
+}
+
+/** Filesystem errors can disclose private paths, including targets of broken symlinks. */
+function checkTestPath<T>(check: () => T): T {
+  try {
+    return check();
+  } catch {
+    return refuseCredentialRead();
+  }
+}
+
+export function credentialReader(
+  test: boolean,
+  stub: string | undefined,
+): string {
+  if (!test) return "security";
+  if (!stub || !path.isAbsolute(stub)) return refuseCredentialRead();
+  const reader = checkTestPath(() => {
+    const resolved = fs.realpathSync(stub);
+    fs.accessSync(resolved, fs.constants.X_OK);
+    return fs.statSync(resolved).isFile() ? resolved : undefined;
+  });
+  if (!reader || reader === "/usr/bin/security") return refuseCredentialRead();
+  return reader;
+}
+
+/** A removed account can have no folder left. Check its nearest existing parent before treating the file as absent. */
+function testCredentialFile(configDir: string): string | undefined {
+  const root = checkTestPath(() => fs.realpathSync(os.tmpdir()));
+  const dir = path.resolve(configDir);
+  let existing = dir;
+  while (
+    !checkTestPath(() => fs.lstatSync(existing, { throwIfNoEntry: false }))
+  ) {
+    const parent = path.dirname(existing);
+    if (parent === existing) return refuseCredentialRead();
+    existing = parent;
+  }
+  const real = checkTestPath(() => fs.realpathSync(existing));
+  if (!real.startsWith(root + path.sep) && !(real === root && existing !== dir))
+    return refuseCredentialRead();
+  if (existing !== dir) return;
+  const file = path.join(real, ".credentials.json");
+  if (!checkTestPath(() => fs.lstatSync(file, { throwIfNoEntry: false })))
+    return;
+  const target = checkTestPath(() => fs.realpathSync(file));
+  if (!target.startsWith(root + path.sep)) return refuseCredentialRead();
+  return target;
+}
+
 /**
  * Read an account's OAuth token and login expiry into memory.
  *
@@ -72,6 +141,11 @@ export async function readCredential(
   keychainService: string,
   configDir: string,
 ): Promise<ClaudeCredential | null> {
+  const test = isTestProcess();
+  const reader = credentialReader(test, process.env.DISPATCH_TEST_SECURITY_BIN);
+  const file = test
+    ? testCredentialFile(configDir)
+    : path.join(configDir, ".credentials.json");
   if (process.platform === "darwin") {
     const attempts = [
       ["-s", keychainService, "-a", os.userInfo().username, "-w"],
@@ -80,7 +154,7 @@ export async function readCredential(
     for (const args of attempts) {
       try {
         const { stdout } = await run(
-          "security",
+          reader,
           ["find-generic-password", ...args],
           { timeout: 5_000 },
         );
@@ -89,11 +163,9 @@ export async function readCredential(
       } catch {}
     }
   }
+  if (!file) return null;
   try {
-    const raw = await fsp.readFile(
-      path.join(configDir, ".credentials.json"),
-      "utf8",
-    );
+    const raw = await fsp.readFile(file, "utf8");
     return parseCredential(raw);
   } catch {
     return null;

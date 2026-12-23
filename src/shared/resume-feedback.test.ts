@@ -64,3 +64,10 @@ test("resumeFailureCopy gives the neutral copy for any other failure", () => {
 test("the resume watchdog waits 30 seconds", () => {
   assert.equal(RESUME_WATCHDOG_MS, 30000);
 });
+
+void test("a stalled renewal gives a readable refusal", () => {
+  assert.equal(
+    resumeFailureCopy(null, { status: 409, error: "account-renewal-stuck" }),
+    "The login renewal does not respond. Try again when it finishes.",
+  );
+});

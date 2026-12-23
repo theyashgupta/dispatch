@@ -1027,6 +1027,50 @@ void test("a pin while /exit settles cancels the command before Enter", async ()
   assert.equal(accountOf(cardId, sessionId), "default");
 });
 
+for (const action of ["resume", "move"] as const) {
+  void test(`a stalled renewal explains a failed ${action} on the card`, async (t) => {
+    const { renewalTools } = await import("./claude-accounts.js");
+    const { RENEWAL_STUCK_MESSAGE } =
+      await import("../../../shared/account-chain.js");
+    const account = action === "resume" ? ACCOUNT_A : ACCOUNT_B;
+    const file = path.join(
+      path.dirname(accountDir(account)),
+      account + ".renewal.pid",
+    );
+    fs.writeFileSync(
+      file,
+      JSON.stringify({ pid: process.pid, start: "start" }),
+    );
+    const old = new Date(Date.now() - 601000);
+    fs.utimesSync(file, old, old);
+    t.mock.method(renewalTools, "startTime", () => Promise.resolve("start"));
+    t.mock.method(console, "warn", () => {});
+    t.after(() => fs.rmSync(file, { force: true }));
+    const { cardId, sessionId, s } = await sessionCard(
+      "renewal-" + action,
+      ACCOUNT_A,
+    );
+    if (action === "resume") {
+      const { resumeSession } = await import("./resume-session.js");
+      const { memoryWaitTools } = await import("./memory-wait.js");
+      t.mock.method(memoryWaitTools, "check", () => ({ ok: true }));
+      await store.markSessionLost(cardId, sessionId);
+      fake.reset({ ["dead." + s]: "", "at-prompt": "" });
+      await resumeSession(cardId);
+      assert.equal(
+        store.getCard(cardId)?.resumeError,
+        "Resume failed: " + RENEWAL_STUCK_MESSAGE,
+      );
+    } else {
+      fake.reset();
+      assert.equal(await moveSessionAccount(cardId, account), "not-started");
+      const notice = store.getCard(cardId)?.statusReason ?? "";
+      assert.ok(notice.includes(RENEWAL_STUCK_MESSAGE));
+      assert.doesNotMatch(notice, /needs your answer/);
+    }
+  });
+}
+
 void test.after(() => env.cleanup());
 
 void test("an update restart leaves a parked shell untouched", async () => {

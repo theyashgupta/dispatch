@@ -12,18 +12,18 @@ import {
   type Session,
   type SwitchableSession,
 } from "../../../shared/types.js";
-import {
-  DEFAULT_PROVIDER_ID,
-  getProvider,
-} from "../../modules/providers/index.js";
-import { logoutClaudeConfigDir } from "../../shared/claude/index.js";
 import { getClaudeAccountsSettings } from "../../shared/config/index.js";
 import { continueActionFor } from "../domain/limit-surface.js";
 import {
   accountDir,
+  waitForRenewal,
+  renewalState,
+  beginLoginChange,
+  logoutAccount,
   canonicalAccountId,
   isExternalAccountDir,
   getActiveAccountId,
+  accountIdentity,
   getManagedDefaultId,
   listAccountIdentities,
   listAccounts,
@@ -40,36 +40,64 @@ import { forgetUsage, getUsage, usageBuckets } from "./claude-usage.js";
 import { streamTools } from "./cleanup.js";
 import { chatStreamSessions } from "./session-account-apply.js";
 import { chatTurnState, switchesWithCard } from "./session-account-plan.js";
-import { streamAccountId } from "./stream-session.js";
+import { streamAccountId, streamOwnsLogin } from "./stream-session.js";
+import { terminalMoveActive } from "./supervisor-record.js";
 import { liveTurnState } from "./session-turn.js";
 import { SHELL_SESSION_ENV } from "./steps.js";
-import { sessionEnvHas } from "../../shared/tmux/index.js";
+import {
+  sessionEnvHas,
+  paneTerminal,
+  hasSession,
+} from "../../shared/tmux/index.js";
 import { boardRepository as store } from "../../store/board-repository.js";
 import { readReviewSessions } from "../../store/review.store.js";
 import { ALL_BOARDS } from "../../../shared/board-key.js";
+
+export async function hasLiveClaudeSession(id: string): Promise<boolean> {
+  if (streamOwnsLogin(id)) return true;
+  for (const { session } of store.sessionsWithTmux(ALL_BOARDS)) {
+    const pending =
+      terminalMoveActive(session) &&
+      canonicalAccountId(session.terminalMove?.accountId) === id;
+    if (!pending && canonicalAccountId(session.claudeAccountId) !== id)
+      continue;
+    const target = `=${session.tmuxSession}`;
+    if (!(await hasSession(target))) continue;
+    if (pending) return true;
+    if (!(await sessionEnvHas(target, SHELL_SESSION_ENV))) return true;
+    const terminal = await paneTerminal(`${target}:`);
+    if (terminal === null || terminal.pgid !== terminal.tpgid) return true;
+  }
+  return streamOwnsLogin(id);
+}
 
 const IDENTITY_TTL_MS = 5 * 60 * 1000;
 
 let homeIdentityCache: { at: number; identity: ClaudeIdentity } | null = null;
 
-/**
- * The home login's identity, cached for five minutes.
- *
- * @remarks Every read spawns the CLI.
- */
+let homeRefresh: Promise<ClaudeIdentity> | undefined;
+
+/** Serve the last known identity while a slow status check refreshes it. */
 export async function homeIdentity(): Promise<ClaudeIdentity> {
-  if (
-    homeIdentityCache &&
-    Date.now() - homeIdentityCache.at < IDENTITY_TTL_MS
-  ) {
-    return homeIdentityCache.identity;
+  const cached = homeIdentityCache;
+  if (cached && Date.now() - cached.at < IDENTITY_TTL_MS)
+    return cached.identity;
+  if (!homeRefresh) {
+    homeRefresh = accountIdentity()
+      .then((identity) => {
+        if (homeIdentityCache === cached) cacheHomeIdentity(identity);
+        return homeIdentityCache?.identity ?? identity;
+      })
+      .finally(() => {
+        homeRefresh = undefined;
+      });
+    if (cached) void homeRefresh.catch(() => undefined);
   }
-  const identity = await getProvider(DEFAULT_PROVIDER_ID).account();
-  homeIdentityCache = { at: Date.now(), identity };
-  return identity;
+  return cached?.identity ?? homeRefresh;
 }
 
 export function cacheHomeIdentity(identity: ClaudeIdentity): void {
+  if (identity.loggedIn === null) return;
   homeIdentityCache = { at: Date.now(), identity };
 }
 
@@ -115,6 +143,7 @@ export async function listAccountSummaries(): Promise<ClaudeAccountSummary[]> {
     readChainState(),
   ]);
   const activeId = getActiveAccountId();
+  const renewals = await Promise.all(accounts.map((a) => renewalState(a.id)));
   const hasFolder = await Promise.all(
     accounts.map((a) =>
       a.id === DEFAULT_CLAUDE_ACCOUNT_ID
@@ -142,6 +171,7 @@ export async function listAccountSummaries(): Promise<ClaudeAccountSummary[]> {
       const folderMissing = hasFolder[i] === false;
       return {
         ...a,
+        ...(renewals[i] ? { renewal: renewals[i] } : {}),
         usage,
         position: order.indexOf(a.id),
         ...stored,
@@ -163,7 +193,8 @@ export async function manualSwitchRefusal(
 ): Promise<"account-needs-login" | "account-shadowed-by-home" | null> {
   const state = (await readChainState()).accounts[canonicalAccountId(id)]
     ?.state;
-  if (state === "needs-login") return "account-needs-login";
+  if (state === "needs-login" || state === "login-expired")
+    return "account-needs-login";
   if (state === "shadowed-by-home") return "account-shadowed-by-home";
   return null;
 }
@@ -274,22 +305,29 @@ export async function removeAccountAndLogout(
   const known = (await readRegistry()).some((a) => a.id === id);
   if (!known || isExternalAccountDir(id))
     return { ok: false, error: "not-found" };
-  if (id === getManagedDefaultId()) {
-    for (const card of store.listCards(ALL_BOARDS)) {
-      for (const session of card.sessions ?? []) {
-        if (session.claudeAccountId === id) {
-          await store.setSessionAccount(
-            card.id,
-            session.id,
-            DEFAULT_CLAUDE_ACCOUNT_ID,
-          );
+  const name = (await registryDisplayNames()).get(id) ?? id;
+  const releaseLogin = beginLoginChange(id);
+  let result;
+  try {
+    await waitForRenewal(id);
+    if (id === getManagedDefaultId()) {
+      for (const card of store.listCards(ALL_BOARDS)) {
+        for (const session of card.sessions ?? []) {
+          if (session.claudeAccountId === id) {
+            await store.setSessionAccount(
+              card.id,
+              session.id,
+              DEFAULT_CLAUDE_ACCOUNT_ID,
+            );
+          }
         }
       }
     }
+    await logoutAccount(id);
+    result = await removeAccount(id);
+  } finally {
+    releaseLogin();
   }
-  const name = (await registryDisplayNames()).get(id) ?? id;
-  await logoutClaudeConfigDir(accountDir(id));
-  const result = await removeAccount(id);
   if (result.ok) {
     forgetUsage(id);
     const dropped = store

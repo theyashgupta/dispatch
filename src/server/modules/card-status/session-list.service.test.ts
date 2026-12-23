@@ -27,6 +27,49 @@ const read = (list: string, dir = CLAUDE_HOME_DIR) => {
   return readListedSession("conv-1", dir);
 };
 
+void test(
+  "the watchdog skips a renewal that never exits without starting a list command",
+  { timeout: 5000 },
+  async (t) => {
+    const accounts =
+      await import("../../services/orchestration/claude-accounts.js");
+    const id = "88888888-8888-4888-8888-888888888888";
+    const dir = accounts.accountDir(id);
+    fs.mkdirSync(dir, { recursive: true });
+    await accounts.upsertAccount({
+      id,
+      email: "fake@example.com",
+      orgId: "org",
+      orgName: "Org",
+      subscriptionType: "pro",
+      createdAt: "",
+      lastLoginAt: "",
+    });
+    fs.writeFileSync(
+      path.join(dir, ".credentials.json"),
+      JSON.stringify({ claudeAiOauth: { accessToken: "old", expiresAt: 1 } }),
+    );
+    fs.writeFileSync(path.join(env.keychainDir, "renew-mode"), "failure");
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    t.mock.method(accounts.renewalTools, "live", () => Promise.resolve(false));
+    t.mock.method(accounts.renewalTools, "startTime", () =>
+      Promise.resolve("start"),
+    );
+    const renew = t.mock.method(
+      accounts.renewalTools,
+      "renew",
+      (_dir: string, start: (pid: number) => void) => {
+        start(process.pid);
+        return new Promise<void>(() => {});
+      },
+    );
+    assert.equal(await readSessionList(dir), null);
+    assert.equal(await readSessionList(dir), null);
+    assert.equal(renew.mock.callCount(), 1);
+    assert.equal(fs.existsSync(calls), false);
+  },
+);
+
 void test("readListedSession returns the entry of the conversation and drops the fields it does not know", async () => {
   const list = JSON.stringify([
     { pid: 1, sessionId: "conv-2", status: "busy" },

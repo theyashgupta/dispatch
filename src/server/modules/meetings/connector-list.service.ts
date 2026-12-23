@@ -1,6 +1,5 @@
-import { run } from "../../shared/exec/index.js";
 import { DISPATCH_DIR } from "../../shared/config/index.js";
-import { managedClaudeEnv } from "../../services/orchestration/claude-accounts.js";
+import { runHeadlessClaude } from "../../services/orchestration/claude-accounts.js";
 
 export type ConnectorCheck =
   | { state: "connected"; server: string }
@@ -46,12 +45,11 @@ export async function readMcpList(
   claude: string,
   signal?: AbortSignal,
 ): Promise<string> {
-  const list = await run(claude, ["mcp", "list"], {
+  const list = await runHeadlessClaude(claude, ["mcp", "list"], {
     cwd: DISPATCH_DIR,
     timeout: LIST_TIMEOUT_MS,
     signal,
     killEscalationMs: KILL_GRACE_MS,
-    env: managedClaudeEnv(),
   });
   return list.stdout;
 }

@@ -1,4 +1,8 @@
 import {
+  RENEWAL_STUCK_CODE,
+  RENEWAL_STUCK_MESSAGE,
+} from "../../../shared/account-chain.js";
+import {
   agentSessionId,
   sessionProvider,
 } from "../../../shared/active-session.js";
@@ -27,7 +31,12 @@ import {
   killSession,
   widenNarrowWindow,
 } from "../../shared/tmux/index.js";
-import { canonicalAccountId, resolveLaunchAccount } from "./claude-accounts.js";
+import {
+  canonicalAccountId,
+  resolveLaunchAccount,
+  waitForRenewal,
+  holdClaudeLogin,
+} from "./claude-accounts.js";
 import { applyPendingAtLaunch, terminalLaunchModel } from "./session-model.js";
 import {
   launchClaude,
@@ -256,6 +265,7 @@ export async function resumeSession(
   store.beginStart(cardId);
   let recovering = false;
   let launched = false;
+  let releaseLogin: (() => void) | undefined;
   let killTarget: string | null = null;
   let sessionId: string | undefined;
   let attempted: string | undefined;
@@ -336,7 +346,11 @@ export async function resumeSession(
     ).catch((err: unknown) => {
       throw new StartStepError(
         ACCOUNT_STEP,
-        err instanceof Error ? err.message : String(err),
+        err instanceof ConflictError && err.code === RENEWAL_STUCK_CODE
+          ? RENEWAL_STUCK_MESSAGE
+          : err instanceof Error
+            ? err.message
+            : String(err),
         "config",
       );
     });
@@ -348,6 +362,7 @@ export async function resumeSession(
     }
     killTarget = null;
     let hookSilent = false;
+    releaseLogin = holdClaudeLogin(account.id);
     await launchClaude({
       cardId,
       sessionId,
@@ -422,14 +437,17 @@ export async function resumeSession(
     await store.recordResumeFailure(
       cardId,
       sessionId,
-      err instanceof StartStepError &&
-        (err.step === ACCOUNT_STEP || err.step === MEMORY_STEP)
-        ? err.stderr
-        : undefined,
+      err instanceof ConflictError && err.code === RENEWAL_STUCK_CODE
+        ? RENEWAL_STUCK_MESSAGE
+        : err instanceof StartStepError &&
+            (err.step === ACCOUNT_STEP || err.step === MEMORY_STEP)
+          ? err.stderr
+          : undefined,
     );
     if (sessionId) await forgetEndedProcess(cardId, sessionId);
     console.error(`[resume] failed for card ${cardId} (${step})`);
   } finally {
+    releaseLogin?.();
     store.endStart(cardId);
     const after = store.getCard(cardId);
     if (!parked && after?.resumeError)
@@ -524,13 +542,22 @@ async function relaunch(
     terminalLaunchModel(sessionOf(card.id, sessionId)),
     providerId,
   );
-  await typeLaunchLine(tmuxSession, argv, () => {
-    if (wait) return assertParkedLaunch(card.id, sessionId, attempted);
-    const current = store.getCard(card.id);
-    if (current?.activeSessionId !== sessionId || activeSessionParked(current))
-      throw new Error("Session changed before launch");
-  });
-  await recordLaunchModel(card.id, sessionId, argv);
+  const release = holdClaudeLogin(account.id);
+  try {
+    await waitForRenewal(account.id);
+    await typeLaunchLine(tmuxSession, argv, () => {
+      if (wait) return assertParkedLaunch(card.id, sessionId, attempted);
+      const current = store.getCard(card.id);
+      if (
+        current?.activeSessionId !== sessionId ||
+        activeSessionParked(current)
+      )
+        throw new Error("Session changed before launch");
+    });
+    await recordLaunchModel(card.id, sessionId, argv);
+  } finally {
+    release();
+  }
   forgetTurnState(card.id, sessionId);
   await store.clearTurnStarted(card.id, sessionId);
   const ready = awaitReplReady(

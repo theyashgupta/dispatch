@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import os from "node:os";
 import http from "node:http";
 import path from "node:path";
 import { REAL_USAGE_PAYLOAD } from "../../test-support/claude-transcripts.js";
@@ -109,7 +110,98 @@ void test("mapUsageResponse maps the enterprise spend budget when there are no r
   );
 });
 
-void test("readCredential tries the keychain service first, then the credentials file, never throws", async () => {
+void test("readCredential ignores the test reader outside a test process", () => {
+  assert.equal(usage.credentialReader(false, "/fake/reader"), "security");
+});
+
+void test("readCredential refuses keychain and file reads without an absolute reader", async (t) => {
+  const reader = process.env.DISPATCH_TEST_SECURITY_BIN;
+  const log = t.mock.method(console, "error", () => {});
+  const dir = path.join(env.home, ".claude");
+  try {
+    delete process.env.DISPATCH_TEST_SECURITY_BIN;
+    for (const service of ["Claude Code-credentials", "private-fake-service"]) {
+      await assert.rejects(usage.readCredential(service, dir), {
+        name: "InternalError",
+        code: "test-credential-read-refused",
+      });
+    }
+    for (const invalid of ["security", path.join(env.root, "missing-reader")]) {
+      process.env.DISPATCH_TEST_SECURITY_BIN = invalid;
+      await assert.rejects(usage.readCredential("private-fake-service", dir), {
+        code: "test-credential-read-refused",
+      });
+    }
+  } finally {
+    if (reader === undefined) delete process.env.DISPATCH_TEST_SECURITY_BIN;
+    else process.env.DISPATCH_TEST_SECURITY_BIN = reader;
+  }
+  assert.equal(log.mock.callCount(), 4);
+  for (const call of log.mock.calls) {
+    const line = call.arguments.join(" ");
+    assert.match(
+      line,
+      /^\[test\] real credential read refused .*readCredential/,
+    );
+    assert.doesNotMatch(
+      line,
+      /[\r\n/]|private-fake-service|FAKE-HOME|Claude Code-credentials/,
+    );
+  }
+});
+
+void test("readCredential uses the explicit reader even when a different security stub is on PATH", async () => {
+  const reader = path.join(env.binDir, "explicit-reader");
+  fs.writeFileSync(
+    reader,
+    `#!/bin/sh\necho '{"claudeAiOauth":{"accessToken":"explicit-fake"}}'\n`,
+    { mode: 0o755 },
+  );
+  const prior = process.env.DISPATCH_TEST_SECURITY_BIN;
+  assert.ok(prior);
+  process.env.DISPATCH_TEST_SECURITY_BIN = reader;
+  try {
+    const credential = await usage.readCredential(
+      "Claude Code-credentials",
+      path.join(env.home, ".claude"),
+    );
+    assert.equal(
+      credential?.token,
+      process.platform === "darwin"
+        ? "explicit-fake"
+        : "sk-ant-oat01-FAKE-HOME-FILE",
+    );
+  } finally {
+    process.env.DISPATCH_TEST_SECURITY_BIN = prior;
+  }
+});
+
+void test("readCredential refuses directories and file links outside the real temporary root", async (t) => {
+  const root = path.join(env.root, "temp");
+  const outside = path.join(env.root, "temp-other");
+  fs.mkdirSync(root);
+  fs.mkdirSync(outside);
+  const target = path.join(outside, ".credentials.json");
+  fs.writeFileSync(target, '{"claudeAiOauth":{"accessToken":"fake-outside"}}');
+  const linked = path.join(root, "linked");
+  fs.symlinkSync(outside, linked, "dir");
+  const dir = path.join(root, "inside");
+  fs.mkdirSync(dir);
+  fs.symlinkSync(target, path.join(dir, ".credentials.json"));
+  t.mock.method(os, "tmpdir", () => root);
+  const log = t.mock.method(console, "error", () => {});
+  const broken = path.join(root, "broken");
+  fs.symlinkSync(path.join(outside, "missing"), broken, "dir");
+  for (const location of [outside, linked, dir, broken]) {
+    await assert.rejects(usage.readCredential("fake-outside", location), {
+      name: "InternalError",
+      code: "test-credential-read-refused",
+    });
+  }
+  assert.equal(log.mock.callCount(), 4);
+});
+
+void test("readCredential tries the stub first, then the credentials file", async () => {
   const dir = path.join(env.root, "usage-dir");
   fs.mkdirSync(dir, { recursive: true });
   if (process.platform === "darwin") {
@@ -254,3 +346,5 @@ void test("fetchUsage honours DISPATCH_USAGE_URL at call time and sends the bear
     server.close();
   }
 });
+
+test.after(() => env.cleanup());

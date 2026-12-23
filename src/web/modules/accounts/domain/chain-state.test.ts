@@ -16,11 +16,11 @@ test("each chain state has a label and a tone", () => {
     tone: "danger",
   });
   assert.deepEqual(chainStateBadge("login-expired"), {
-    label: "Login expired",
+    label: "Logged out",
     tone: "danger",
   });
   assert.deepEqual(chainStateBadge("needs-login"), {
-    label: "Needs login",
+    label: "Logged out",
     tone: "danger",
   });
   assert.deepEqual(chainStateBadge("shadowed-by-home"), {

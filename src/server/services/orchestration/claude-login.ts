@@ -5,14 +5,17 @@ import {
   DEFAULT_PROVIDER_ID,
   getProvider,
 } from "../../modules/providers/index.js";
-import { logoutClaudeConfigDir } from "../../shared/claude/index.js";
 import {
   spawnClaudeLogin,
   type LoginProcess,
 } from "../../adapters/claude-login.js";
 import {
-  accountDir,
+  readDefaultIdentity,
+  logoutAccount,
+  waitForRenewal,
+  beginLoginChange,
   adoptManagedDefault,
+  accountIdentity,
   getManagedDefaultId,
   isExternalAccountDir,
   materializeConfigDir,
@@ -42,6 +45,7 @@ type LoginFailure =
 
 interface ActiveLogin {
   accountId: string;
+  releaseLogin: () => void;
   isNew: boolean;
   managed: boolean;
   process: LoginProcess;
@@ -54,7 +58,7 @@ interface ActiveLogin {
 
 let view: ClaudeLoginView = { state: "idle" };
 let active: ActiveLogin | null = null;
-let cancelledStartId: string | null = null;
+let currentStart: symbol | null = null;
 const managedAdoptedListeners: (() => Promise<void>)[] = [];
 
 /**
@@ -137,16 +141,23 @@ function matchesIdentity(
   return a.email === b.email && (!a.orgId || !b.orgId || a.orgId === b.orgId);
 }
 
+async function identityUnknown(): Promise<void> {
+  view = {
+    state: "error",
+    message: "Claude could not check the login. Try again.",
+  };
+  await recordFailure("no-identity").catch(() => undefined);
+}
+
 async function settle(
   login: ActiveLogin,
   code: number | null,
   accessDenied: boolean,
 ): Promise<void> {
-  const dir = accountDir(login.accountId);
   const existing = await readRegistry();
   const prior = existing.find((a) => a.id === login.accountId);
   if (!login.isNew && !prior) {
-    await logoutClaudeConfigDir(dir);
+    await logoutAccount(login.accountId);
     view = { state: "idle" };
     await recordFailure("cancelled");
     return;
@@ -157,7 +168,21 @@ async function settle(
   }
 
   view = { state: "finishing", accountId: login.accountId };
-  const identity = await getProvider(DEFAULT_PROVIDER_ID).account(dir);
+  let identity = await accountIdentity(login.accountId);
+  for (
+    let attempt = 1;
+    login.isNew && identity.loggedIn === null && attempt < 3;
+    attempt++
+  ) {
+    identity = await accountIdentity(login.accountId);
+  }
+  if (identity.loggedIn === null) {
+    if (login.isNew) {
+      await logoutAccount(login.accountId);
+      await cleanupNewDir(login);
+    }
+    return identityUnknown();
+  }
   if (!identity.loggedIn || identity.email === "") {
     await fail(
       login,
@@ -167,11 +192,18 @@ async function settle(
     return;
   }
 
-  const home = await getProvider(DEFAULT_PROVIDER_ID).account();
+  const status = await accountIdentity();
+  const home =
+    status.loggedIn === null
+      ? await readDefaultIdentity().catch(() => undefined)
+      : status.loggedIn
+        ? status
+        : undefined;
+  if (status.loggedIn === null && !home) return identityUnknown();
   if (login.managed) {
-    const reference = prior ?? (home.loggedIn ? home : undefined);
+    const reference = prior ?? home;
     if (!reference || !matchesIdentity(identity, reference)) {
-      await logoutClaudeConfigDir(dir);
+      await logoutAccount(login.accountId);
       await fail(
         login,
         "not-home-identity",
@@ -183,10 +215,10 @@ async function settle(
     }
   } else if (
     getManagedDefaultId() === undefined &&
-    home.loggedIn &&
+    home &&
     sameIdentity(home, identity)
   ) {
-    await logoutClaudeConfigDir(dir);
+    await logoutAccount(login.accountId);
     await fail(login, "home-login", "This is already your home login");
     return;
   }
@@ -194,7 +226,7 @@ async function settle(
     (a) => a.id !== login.accountId && sameIdentity(a, identity),
   );
   if (duplicate) {
-    await logoutClaudeConfigDir(dir);
+    await logoutAccount(login.accountId);
     await fail(
       login,
       "duplicate",
@@ -203,7 +235,7 @@ async function settle(
     return;
   }
   if (login.cancelRequested) {
-    await logoutClaudeConfigDir(dir);
+    await logoutAccount(login.accountId);
     await cleanupNewDir(login);
     view = { state: "idle" };
     await recordFailure("cancelled");
@@ -277,6 +309,7 @@ async function finish(
       "Claude login could not be saved. Try again.",
     ).catch(() => undefined);
   } finally {
+    login.releaseLogin();
     if (active === login) active = null;
   }
 }
@@ -299,34 +332,52 @@ export async function startLogin(
   const isNew = accountId === undefined;
   const id = accountId ?? randomUUID();
   view = { state: "starting", accountId: id };
-  cancelledStartId = null;
+  const token = Symbol();
+  currentStart = token;
+  const cancelled = async (): Promise<{ ok: true }> => {
+    releaseLogin();
+    if (isNew) await removeConfigDir(id);
+    return { ok: true };
+  };
 
   let dir: string;
   let claudePath: string;
+  const releaseLogin = beginLoginChange(id);
   try {
+    await waitForRenewal(id);
+    if (currentStart !== token) return cancelled();
     if (!isNew) {
       const known = (await readRegistry()).some((a) => a.id === id);
+      if (currentStart !== token) return cancelled();
       if (!known) {
+        releaseLogin();
+        currentStart = null;
         view = { state: "idle" };
         return { ok: false, error: "not-found" };
       }
     }
     dir = await materializeConfigDir(id);
+    if (currentStart !== token) return cancelled();
     claudePath = await getProvider(DEFAULT_PROVIDER_ID).detect();
-    if (!isNew) await logoutClaudeConfigDir(dir);
+    if (currentStart !== token) return cancelled();
+    if (!isNew) {
+      await logoutAccount(id, () => currentStart === token);
+      if (currentStart !== token) return cancelled();
+    }
   } catch (err) {
+    if (currentStart !== token) return cancelled();
+    releaseLogin();
     if (isNew) await removeConfigDir(id);
-    view = { state: "idle" };
+    if (currentStart === token) {
+      currentStart = null;
+      view = { state: "idle" };
+    }
     throw err;
   }
-  if (cancelledStartId === id) {
-    cancelledStartId = null;
-    if (isNew) await removeConfigDir(id);
-    view = { state: "idle" };
-    return { ok: true };
-  }
+  currentStart = null;
 
   const login: ActiveLogin = {
+    releaseLogin,
     accountId: id,
     isNew,
     managed:
@@ -387,13 +438,14 @@ export async function cancelLogin(): Promise<void> {
       active = null;
       login.process.kill();
       await login.process.exited;
+      login.releaseLogin();
       await cleanupNewDir(login);
       await recordFailure("cancelled");
     } else {
       return;
     }
   } else if (view.state === "starting") {
-    cancelledStartId = view.accountId;
+    currentStart = null;
   }
   view = { state: "idle" };
 }

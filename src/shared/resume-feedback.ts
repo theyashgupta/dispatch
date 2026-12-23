@@ -1,3 +1,4 @@
+import { RENEWAL_STUCK_CODE, RENEWAL_STUCK_MESSAGE } from "./account-chain.js";
 import { memoryRefusalCopy, type ActionRefusal } from "./memory-refusal.js";
 
 export const RESUME_WATCHDOG_MS = 30000;
@@ -12,6 +13,7 @@ export function resumeFailureCopy(
   resumeError: string | null | undefined,
   failure: ActionRefusal | null,
 ): string {
+  if (failure?.error === RENEWAL_STUCK_CODE) return RENEWAL_STUCK_MESSAGE;
   if (failure?.status === 409 && failure.error === "memory-pressure") {
     return memoryRefusalCopy("resume", failure.reason);
   }

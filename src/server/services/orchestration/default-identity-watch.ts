@@ -1,13 +1,10 @@
 import type { ClaudeIdentity } from "../../shared/claude/index.js";
 import { DEFAULT_CLAUDE_ACCOUNT_ID } from "../../../shared/types.js";
-import {
-  DEFAULT_PROVIDER_ID,
-  getProvider,
-} from "../../modules/providers/index.js";
 import { boardRepository as store } from "../../store/board-repository.js";
 import { noteHomeIdentity } from "./account-chain.js";
 import { cacheHomeIdentity } from "./claude-account-ops.js";
 import {
+  accountIdentity,
   getManagedDefaultId,
   readDefaultIdentity,
   writeDefaultIdentity,
@@ -38,7 +35,7 @@ export function compareIdentity(
 let chain: Promise<void> = Promise.resolve();
 
 async function runCheck(): Promise<void> {
-  const read = await getProvider(DEFAULT_PROVIDER_ID).account();
+  const read = await accountIdentity();
   const stored = await readDefaultIdentity();
   const verdict = compareIdentity(stored, read);
   if (verdict === "ignore") return;

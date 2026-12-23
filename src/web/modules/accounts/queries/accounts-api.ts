@@ -6,6 +6,10 @@ import type {
   ClaudeLoginView,
   ClaudeUsageSnapshot,
 } from "../../../../shared/types.js";
+import {
+  RENEWAL_STUCK_CODE,
+  RENEWAL_STUCK_MESSAGE,
+} from "../../../../shared/account-chain.js";
 import { http, httpError } from "@/lib/http";
 
 const SWITCH_REFUSALS = new Map([
@@ -108,7 +112,7 @@ export async function refreshAccountUsage(
 /**
  * Start a Claude login for a new, repaired or managed Default account.
  *
- * @remarks A 409 means one is already running, unless its code is `managed-exists`.
+ * @remarks Only a login already in progress should reopen the pending dialog.
  */
 export async function startLogin(
   target: { accountId?: string; managedDefault?: true } = {},
@@ -131,6 +135,8 @@ export async function startLogin(
           : (target.accountId ?? null),
     };
   }
+  if (result.status === 409 && result.error === RENEWAL_STUCK_CODE)
+    return { ok: false, error: RENEWAL_STUCK_MESSAGE };
   if (result.status === 409 && result.error === "managed-exists") {
     return {
       ok: false,
@@ -194,6 +200,8 @@ export async function removeAccount(
     method: "DELETE",
   });
   if (result.ok) return { ok: true };
+  if (result.status === 409 && result.error === RENEWAL_STUCK_CODE)
+    return { ok: false, error: RENEWAL_STUCK_MESSAGE };
   if (result.status === 404) {
     return { ok: false, error: "That account is no longer registered." };
   }

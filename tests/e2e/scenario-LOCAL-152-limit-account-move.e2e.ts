@@ -76,7 +76,7 @@ interface UsageServer {
 /**
  * Serve the usage endpoint on an ephemeral loopback port, one answer per fake token and a 401 for any other token.
  *
- * @remarks The Default account token comes from the machine keychain and can reach this server, so the handler reads the authorization header only to pick the answer and never logs or stores a header.
+ * @remarks The handler reads the authorization header only to pick the answer and never logs or stores a header.
  */
 async function startUsageServer(
   answers: Record<string, UsageLimit[]>,

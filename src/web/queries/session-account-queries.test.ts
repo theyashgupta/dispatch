@@ -193,3 +193,12 @@ test("a terminal move posts only the selected session and accepts waiting", asyn
   reply(202, { outcome: "queued" });
   assert.equal((await mutation.mutate(vars)).ok, false);
 });
+
+test("a stalled renewal explains a refused move", async () => {
+  reply(409, { error: "account-renewal-stuck" });
+  assert.deepEqual(await moveSessionAccount("c", "target"), {
+    ok: false,
+    error: "account-renewal-stuck",
+    message: "The login renewal does not respond. Try again when it finishes.",
+  });
+});
