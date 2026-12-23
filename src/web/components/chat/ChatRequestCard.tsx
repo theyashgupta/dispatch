@@ -428,7 +428,7 @@ function QuestionStep({
   const other = draft.others[q.question] ?? "";
   const items = q.options.map((option, i) => (
     <ToggleGroupItem
-      key={option}
+      key={`${option}:${i}`}
       value={option}
       onClick={() => onPick(option)}
       className="h-auto w-full shrink justify-start gap-(--space-sm) px-(--space-sm) py-(--space-xs) text-left whitespace-normal"

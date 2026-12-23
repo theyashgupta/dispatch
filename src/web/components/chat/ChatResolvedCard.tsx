@@ -64,11 +64,8 @@ export function ChatResolvedCard({
       )}
       {card.lines.length > 0 && (
         <dl className="m-0 ms-8 flex flex-col gap-0.5 text-sm">
-          {card.lines.map((line) => (
-            <div
-              key={line.question}
-              className="flex min-w-0 flex-wrap gap-x-(--space-sm)"
-            >
+          {card.lines.map((line, i) => (
+            <div key={i} className="flex min-w-0 flex-wrap gap-x-(--space-sm)">
               <dt className="text-muted-foreground">{line.question}</dt>
               <dd className="m-0 font-medium wrap-anywhere text-foreground">
                 {line.answer}

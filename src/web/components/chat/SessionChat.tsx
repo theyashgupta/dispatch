@@ -359,7 +359,7 @@ export function SessionChat({
         className="mx-auto flex min-h-0 w-full max-w-184 flex-col gap-(--space-sm) px-(--space-lg) pt-(--space-sm) pb-(--space-md) @5xl/chat:max-w-6xl"
       >
         <StreamRequests
-          key={sessionId}
+          key={`requests:${sessionId}`}
           held={held}
           stream={shown}
           draft={draft}
@@ -393,7 +393,11 @@ export function SessionChat({
             ))}
           </div>
         )}
-        <ChatSubagentStrip key={sessionId} events={events} live={live} />
+        <ChatSubagentStrip
+          key={`subagents:${sessionId}`}
+          events={events}
+          live={live}
+        />
         {notice == null && (
           <div ref={inputBox} className="contents">
             <ChatComposer

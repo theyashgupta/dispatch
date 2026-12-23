@@ -38,8 +38,13 @@ import {
 } from "@/modules/chats/domain/chat-worktree";
 import { ChatToolDetail } from "@/components/chat/ChatToolRow";
 import { Markdown } from "@/components/markdown/Markdown";
+import { ChatRequestCard } from "@/components/chat/ChatRequestCard";
+import { ChatResolvedCard } from "@/components/chat/ChatResolvedCard";
+import { EMPTY_DRAFT } from "../shared/question-steps.js";
 import { SessionChat } from "@/components/chat/SessionChat";
 import type { ActivityItem } from "../shared/session-activity.js";
+import type { StreamRequest } from "../shared/stream-session.js";
+import type { SessionChatStream } from "../shared/stream-chat.js";
 import type { ChatEvent } from "../shared/transcript-events.js";
 import { ChatComposer } from "@/components/chat/ChatComposer";
 import { useCssVars } from "@/components/ui/hooks/use-css-vars";
@@ -1531,6 +1536,130 @@ function ComposerRecall() {
   );
 }
 
+const formatRequest: StreamRequest = {
+  id: "format",
+  kind: "question",
+  agent: "Agent",
+  toolName: "",
+  summary: "",
+  input: "",
+  canAllowSession: false,
+  at: "",
+  questions: [
+    {
+      question: "Which file format do you want?",
+      options: ["Text", "PDF"],
+      multiSelect: false,
+    },
+  ],
+};
+
+function questionStream(
+  open: boolean,
+  onAnswer: () => void,
+): SessionChatStream {
+  return {
+    requests: open ? [formatRequest] : [],
+    answering: null,
+    answerError: null,
+    onAnswer,
+    answerInTerminal: null,
+    notice: null,
+    stop: null,
+    hint: null,
+    terminalAction: null,
+    terminalPending: false,
+    terminalError: null,
+    onTerminalAction: noop,
+  };
+}
+
+function RepeatedQuestions() {
+  const [draft, setDraft] = useState(EMPTY_DRAFT);
+  const [updated, setUpdated] = useState(false);
+  const format = {
+    question: "Which format?",
+    options: ["Text", "Text", "PDF"],
+    multiSelect: false,
+  };
+  const size = {
+    question: "Which size?",
+    options: ["Small", "Large"],
+    multiSelect: false,
+  };
+  const lines = [
+    { question: format.question, answer: "PDF" },
+    { question: format.question, answer: "PDF" },
+    { question: size.question, answer: "Small" },
+  ];
+  return (
+    <main className="flex h-dvh flex-col gap-4 bg-background p-4 text-foreground">
+      <ChatRequestCard
+        request={{
+          ...formatRequest,
+          questions: [format, size],
+        }}
+        pending={false}
+        error={null}
+        onAnswer={noop}
+        draft={draft}
+        onDraft={setDraft}
+        waiting={0}
+        onLeave={noop}
+      />
+      <Button onClick={() => setUpdated(true)}>Update answers</Button>
+      <ChatResolvedCard
+        card={{
+          kind: "question",
+          asked: "Questions",
+          answer: "Answered",
+          tone: "ok",
+          lines: updated ? lines.slice(2) : lines,
+          note: null,
+        }}
+        event={{
+          type: "tool",
+          name: "Question",
+          summary: "",
+          detail: { kind: "question", questions: [format, format, size] },
+        }}
+        running={false}
+      />
+    </main>
+  );
+}
+
+function SessionSwitch() {
+  const [sessionId, setSessionId] = useState("gallery:a");
+  return (
+    <main className="flex h-dvh flex-col bg-background text-foreground">
+      <div className="flex justify-center p-4">
+        <Button onClick={() => setSessionId("gallery:b")}>
+          Switch to session B
+        </Button>
+      </div>
+      <SessionChat
+        sessionId={sessionId}
+        events={[]}
+        live
+        load="success"
+        found
+        hasOlder={false}
+        loadingOlder={false}
+        formatNote={null}
+        status={null}
+        composer={{ enabled: true }}
+        sendPending={false}
+        sendFeedback={null}
+        onLoadOlder={noop}
+        onRetry={noop}
+        onSend={() => Promise.resolve(true)}
+        stream={questionStream(sessionId === "gallery:a", noop)}
+      />
+    </main>
+  );
+}
+
 function ChatMotion() {
   const [run, setRun] = useState(0);
   const [events, setEvents] = useState(chatHistory);
@@ -1633,40 +1762,7 @@ function ChatMotion() {
           ]);
           return Promise.resolve(true);
         }}
-        stream={{
-          requests: open
-            ? [
-                {
-                  id: "format",
-                  kind: "question",
-                  agent: "Agent",
-                  toolName: "",
-                  summary: "",
-                  input: "",
-                  canAllowSession: false,
-                  at: "",
-                  questions: [
-                    {
-                      question: "Which file format do you want?",
-                      options: ["Text", "PDF"],
-                      multiSelect: false,
-                    },
-                  ],
-                },
-              ]
-            : [],
-          answering: null,
-          answerError: null,
-          onAnswer: () => setOpen(false),
-          answerInTerminal: null,
-          notice: null,
-          stop: null,
-          hint: null,
-          terminalAction: null,
-          terminalPending: false,
-          terminalError: null,
-          onTerminalAction: noop,
-        }}
+        stream={questionStream(open, () => setOpen(false))}
       />
     </main>
   );
@@ -2268,6 +2364,10 @@ createRoot(rootEl).render(
       <UpdateFlow />
     ) : location.hash === "#chat-copy" ? (
       <ChatCopy />
+    ) : location.hash === "#repeated-questions" ? (
+      <RepeatedQuestions />
+    ) : location.hash === "#session-switch" ? (
+      <SessionSwitch />
     ) : location.hash === "#chat-motion" ? (
       <ChatMotion />
     ) : [
