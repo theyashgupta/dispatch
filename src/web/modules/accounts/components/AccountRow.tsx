@@ -8,7 +8,7 @@ import {
   MAX_ACCOUNT_LABEL_LEN,
   cleanAccountLabel,
 } from "../../../../shared/account-name.js";
-import { Item, ItemContent } from "@/components/ui/item";
+import { AccountRowFrame } from "./AccountRowFrame";
 import { UsageDot } from "./UsageDot";
 import { accountMeta } from "@/modules/accounts/domain/account-meta";
 import { chainStateBadge } from "@/modules/accounts/domain/chain-state";
@@ -67,134 +67,131 @@ export function AccountRow({
     .filter(Boolean)
     .join(" · ");
   return (
-    <Item
-      variant="outline"
-      size="sm"
-      className="gap-2 bg-card p-2 text-foreground"
-      data-account-id={account.id}
-    >
-      <ItemContent className="max-w-full min-w-40 flex-auto gap-1">
-        <span
-          className="truncate text-sm font-semibold"
-          title={account.displayName}
-        >
-          {account.displayName}
-        </span>
-        {email !== undefined && email !== account.displayName && (
-          <span
-            className="truncate text-xs text-muted-foreground"
-            title={email}
-            data-testid="account-email"
-          >
-            {email}
-          </span>
-        )}
-        <span className="text-xs text-muted-foreground">{meta}</span>
-        {!(account.isDefault && account.managedDefault !== true) && (
-          <Input
-            key={account.label ?? ""}
-            className="h-7 max-w-64 text-sm"
-            aria-label={`Label for ${account.displayName}`}
-            placeholder="Add a label"
-            maxLength={MAX_ACCOUNT_LABEL_LEN}
-            defaultValue={account.label ?? ""}
-            onKeyDown={(event) => {
-              if (event.key === "Enter") event.currentTarget.blur();
-            }}
-            onBlur={(event) => {
-              const next = cleanAccountLabel(event.currentTarget.value);
-              if (next === account.label) {
-                event.currentTarget.value = account.label ?? "";
-                return;
-              }
-              onLabel(next ?? null);
-            }}
-          />
-        )}
-        {login ? (
-          <span
-            id={statusId}
-            className={
-              login.tone === "down"
-                ? "text-xs text-(--status-stale)"
-                : "text-xs text-muted-foreground"
-            }
-          >
-            {login.text}
-          </span>
-        ) : (
-          <span className="text-xs text-muted-foreground">
-            <UsageDot
-              tone={tightest ? toneFor(tightest.percent, thresholds) : "muted"}
-              className="mr-1 inline-block"
-            />
-            {usageLine(account.usage)}
-          </span>
-        )}
-        {!login && expiry && (
-          <span
-            className={
-              expiry.tone === "warning"
-                ? "text-xs text-(--status-stale)"
-                : "text-xs text-muted-foreground"
-            }
-            data-testid="account-login-expiry"
-            data-tone={expiry.tone}
-          >
-            {expiry.text}
-          </span>
-        )}
-      </ItemContent>
-      <div className="flex max-w-full flex-wrap items-center gap-2">
-        {(shadowed || lostLogin) && !account.renewal && (
-          <Badge tone={badge.tone}>{badge.label}</Badge>
-        )}
-        <div className="flex items-center gap-1">
-          {(!active || (lostLogin && !account.isDefault)) && !shadowed && (
-            <Button
-              variant="secondary"
-              size="md"
-              aria-label={`Switch to ${account.displayName}`}
-              disabled={lostLogin}
-              aria-describedby={lostLogin ? statusId : undefined}
-              onClick={onSwitch}
-            >
-              Switch
-            </Button>
+    <AccountRowFrame
+      accountId={account.id}
+      actions={
+        <>
+          {(shadowed || lostLogin) && !account.renewal && (
+            <Badge tone={badge.tone}>{badge.label}</Badge>
           )}
-          {shadowed && (
-            <Button
-              variant="secondary"
-              size="md"
-              aria-label={`Remove duplicate ${account.displayName}`}
-              onClick={onRemoveDuplicate}
-            >
-              Remove duplicate
-            </Button>
-          )}
-          {!account.isDefault && !shadowed && (
-            <>
-              {!account.renewal && (
-                <Button
-                  variant={lostLogin ? "primary" : "secondary"}
-                  size="md"
-                  disabled={reloginDisabled}
-                  onClick={onRelogin}
-                >
-                  {lostLogin ? "Log in again" : "Re-login"}
-                </Button>
-              )}
+          <div className="flex items-center gap-1">
+            {(!active || (lostLogin && !account.isDefault)) && !shadowed && (
               <Button
-                variant={lostLogin ? "ghost" : "secondary"}
+                variant="secondary"
                 size="md"
-                onClick={onRemove}
+                aria-label={`Switch to ${account.displayName}`}
+                disabled={lostLogin}
+                aria-describedby={lostLogin ? statusId : undefined}
+                onClick={onSwitch}
               >
-                Remove
+                Switch
               </Button>
-            </>
-          )}
-        </div>
-      </div>
-    </Item>
+            )}
+            {shadowed && (
+              <Button
+                variant="secondary"
+                size="md"
+                aria-label={`Remove duplicate ${account.displayName}`}
+                onClick={onRemoveDuplicate}
+              >
+                Remove duplicate
+              </Button>
+            )}
+            {!account.isDefault && !shadowed && (
+              <>
+                {!account.renewal && (
+                  <Button
+                    variant={lostLogin ? "primary" : "secondary"}
+                    size="md"
+                    disabled={reloginDisabled}
+                    onClick={onRelogin}
+                  >
+                    {lostLogin ? "Log in again" : "Re-login"}
+                  </Button>
+                )}
+                <Button
+                  variant={lostLogin ? "ghost" : "secondary"}
+                  size="md"
+                  onClick={onRemove}
+                >
+                  Remove
+                </Button>
+              </>
+            )}
+          </div>
+        </>
+      }
+    >
+      <span
+        className="truncate text-sm font-semibold"
+        title={account.displayName}
+      >
+        {account.displayName}
+      </span>
+      {email !== undefined && email !== account.displayName && (
+        <span
+          className="truncate text-xs text-muted-foreground"
+          title={email}
+          data-testid="account-email"
+        >
+          {email}
+        </span>
+      )}
+      <span className="text-xs text-muted-foreground">{meta}</span>
+      {!(account.isDefault && account.managedDefault !== true) && (
+        <Input
+          key={account.label ?? ""}
+          className="h-7 max-w-64 text-sm"
+          aria-label={`Label for ${account.displayName}`}
+          placeholder="Add a label"
+          maxLength={MAX_ACCOUNT_LABEL_LEN}
+          defaultValue={account.label ?? ""}
+          onKeyDown={(event) => {
+            if (event.key === "Enter") event.currentTarget.blur();
+          }}
+          onBlur={(event) => {
+            const next = cleanAccountLabel(event.currentTarget.value);
+            if (next === account.label) {
+              event.currentTarget.value = account.label ?? "";
+              return;
+            }
+            onLabel(next ?? null);
+          }}
+        />
+      )}
+      {login ? (
+        <span
+          id={statusId}
+          className={
+            login.tone === "down"
+              ? "text-xs text-(--status-stale)"
+              : "text-xs text-muted-foreground"
+          }
+        >
+          {login.text}
+        </span>
+      ) : (
+        <span className="text-xs text-muted-foreground">
+          <UsageDot
+            tone={tightest ? toneFor(tightest.percent, thresholds) : "muted"}
+            className="mr-1 inline-block"
+          />
+          {usageLine(account.usage)}
+        </span>
+      )}
+      {!login && expiry && (
+        <span
+          className={
+            expiry.tone === "warning"
+              ? "text-xs text-(--status-stale)"
+              : "text-xs text-muted-foreground"
+          }
+          data-testid="account-login-expiry"
+          data-tone={expiry.tone}
+        >
+          {expiry.text}
+        </span>
+      )}
+    </AccountRowFrame>
   );
 }

@@ -180,3 +180,17 @@ test("a stored default resolves to the managed default account once Default move
   const none = [account(WORK, "Work"), account(TEAM, "Team")];
   assert.equal(knownDefaultAccount(stored, none).defaultAccountId, null);
 });
+
+test("the board default picker offers the active choice and Claude accounts only", () => {
+  const accounts = [account(WORK, "Work"), account(TEAM, "Team")];
+  const view = defaultAccountView({
+    accounts,
+    stored: null,
+    value: null,
+    now: NOW,
+  });
+  assert.deepEqual(
+    view?.options.map((o) => o.id),
+    [ACTIVE_ACCOUNT_OPTION, WORK, TEAM],
+  );
+});

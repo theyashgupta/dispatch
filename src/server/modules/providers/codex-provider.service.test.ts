@@ -1,3 +1,5 @@
+import { providersRouter } from "../provider-status/index.js";
+import { codexProbe } from "./providers.service.js";
 import { rpcFailure } from "./utils/index.js";
 import { CodexServer } from "./codex-server.service.js";
 import { CodexClient } from "./codex-client.service.js";
@@ -107,6 +109,7 @@ test("missing binary and unavailable sessions are distinct", async (t) => {
   assert.deepEqual(await p.commands("."), []);
   await assert.rejects(
     p.open({
+      sessionId: "dispatch",
       argv: [],
       cwd: ".",
       env: {},
@@ -400,4 +403,109 @@ test("detect starts and checks the version of a CLI installed outside PATH after
 test("detect reports a missing CLI outside both search locations", async (t) => {
   const { provider } = isolatedProbe(t);
   assert.equal((await provider.detect()).state, "not-installed");
+});
+
+test("a running recheck queues one shared probe for later POSTs and GETs", async (t) => {
+  const { provider, start, stop } = mockProbe(t);
+  const order: string[] = [];
+  start.mock.mockImplementation(() => {
+    order.push("start");
+    return Promise.resolve({ socketPath: "fake", pid: 1234 });
+  });
+  stop.mock.mockImplementation(() => {
+    order.push("stop");
+    return Promise.resolve();
+  });
+  t.mock.method(CodexClient.prototype, "readAccount", () =>
+    Promise.resolve({
+      signedIn: true,
+      account: {
+        type: "chatgpt",
+        maskedEmail: null,
+        plan: "plan-" + start.mock.callCount(),
+      },
+    }),
+  );
+  t.mock.method(codexProbe, "snapshot", provider.snapshot);
+  function call(method: "GET" | "POST") {
+    const url =
+      method === "GET"
+        ? "/providers/codex/account"
+        : "/providers/codex/recheck";
+    return new Promise((resolve, reject) =>
+      providersRouter(
+        { method, url, headers: {} } as never,
+        { json: resolve } as never,
+        reject,
+      ),
+    );
+  }
+  await call("GET");
+  assert.equal(start.mock.callCount(), 1);
+  const [first, second, third, read] = await Promise.all([
+    call("POST"),
+    call("POST"),
+    call("POST"),
+    call("GET"),
+  ]);
+  assert.deepEqual(order, ["start", "stop", "start", "stop", "start", "stop"]);
+  assert.notDeepEqual(first, second);
+  assert.deepEqual(third, second);
+  assert.deepEqual(read, second);
+  assert.deepEqual(await call("GET"), second);
+  assert.equal(start.mock.callCount(), 3);
+});
+
+test("ready without usage expires after five seconds", async (t) => {
+  let now = 0;
+  t.mock.method(Date, "now", () => now);
+  const { provider, start } = mockProbe(t);
+  t.mock.method(CodexClient.prototype, "readRateLimits", () =>
+    Promise.resolve(null),
+  );
+  const snapshot = await provider.snapshot(false);
+  assert.equal(snapshot.status.state, "ready");
+  assert.equal(snapshot.usage, undefined);
+  now = 4999;
+  assert.equal(await provider.snapshot(false), snapshot);
+  now = 5000;
+  await provider.snapshot(false);
+  assert.equal(start.mock.callCount(), 2);
+});
+
+test("a non-ready snapshot expires after five seconds", async (t) => {
+  let now = 0;
+  t.mock.method(Date, "now", () => now);
+  const { provider, start } = mockProbe(t);
+  t.mock.method(CodexClient.prototype, "readAccount", () =>
+    Promise.resolve({ signedIn: false, account: null }),
+  );
+  assert.equal((await provider.detect()).state, "not-logged-in");
+  now = 4999;
+  await provider.detect();
+  assert.equal(start.mock.callCount(), 1);
+  now = 5000;
+  await provider.detect();
+  assert.equal(start.mock.callCount(), 2);
+});
+
+test("rechecks during a pending GET share one fresh probe after cleanup", async (t) => {
+  const { provider, start, stop } = mockProbe(t);
+  const order: string[] = [];
+  start.mock.mockImplementation(() => {
+    order.push("start");
+    return Promise.resolve({ socketPath: "fake", pid: 1234 });
+  });
+  stop.mock.mockImplementation(() => {
+    order.push("stop");
+    return Promise.resolve();
+  });
+  const get = provider.snapshot(false);
+  const first = provider.snapshot(true);
+  const second = provider.snapshot(true);
+  const [before, after, joined] = await Promise.all([get, first, second]);
+  assert.deepEqual(order, ["start", "stop", "start", "stop"]);
+  assert.notEqual(before, after);
+  assert.equal(joined, after);
+  assert.equal(await provider.snapshot(false), after);
 });

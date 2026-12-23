@@ -136,6 +136,7 @@ const claude: ProviderAdapter = {
 };
 
 const codex = createCodexProvider();
+export const codexProbe = { snapshot: codex.snapshot };
 export const stopCodexProbe = codex.shutdown;
 const providers = new Map<
   string,
