@@ -2,11 +2,16 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import path from "node:path";
-import { after, afterEach, test, type TestContext } from "node:test";
+import { afterEach, test, type TestContext } from "node:test";
 import { DEFAULT_BOARD_KEY } from "../../../shared/board-key.js";
 import { isolateEnv, waitFor } from "../../test-support/fixtures.js";
+import { installReviewProcessGuard } from "../../test-support/review-process-guard.js";
 
 const env = isolateEnv();
+const guard = installReviewProcessGuard(env, async () => {
+  await stream.stopAllStreams();
+  env.cleanup();
+});
 const { fakeStreamArgv, writeFakeClaudeStream } =
   await import("../../test-support/fake-claude-stream.js");
 const svc = await import("./pr-review-session.js");
@@ -55,10 +60,6 @@ async function stopCheckedReview(id: string) {
 }
 
 const script = writeFakeClaudeStream(env.binDir);
-after(async () => {
-  await stream.stopAllStreams();
-  env.cleanup();
-});
 
 const SHA = "a".repeat(40);
 const ID = "acme__api__12";
@@ -553,7 +554,7 @@ test("BT-273-05: a child that dies while a question is open fails the waiting ru
   const { pid } = JSON.parse(fs.readFileSync(log, "utf8").split("\n")[0]) as {
     pid: number;
   };
-  process.kill(pid, "SIGKILL");
+  guard.killFakeStream(pid);
   await waitFor(
     async () => (await run()).status === "failed",
     5000,
@@ -2924,21 +2925,14 @@ for (const [number, action] of [
     const session = await idleReviewOnA(number, true);
     const { id, tmuxSession } = session;
     assert.ok(tmuxSession);
-    const tmux = path.join(env.binDir, "tmux");
-    const originalPath = process.env.PATH;
     const attempt = () =>
       action === "Stop"
         ? svc.stopReview(id, "user")
         : svc.runAgain(id, { accountId: ACCOUNT_B });
     try {
-      if (action === "Stop") process.env.PATH = env.binDir;
-      else {
-        fs.writeFileSync(
-          tmux,
-          '#!/bin/sh\necho "error connecting to /tmp/tmux (Permission denied)" >&2\nexit 1\n',
-          { mode: 0o755 },
-        );
-      }
+      if (action === "Stop") guard.missingTmux();
+      else
+        guard.answerTmux("error connecting to /tmp/tmux (Permission denied)");
       assert.equal(await doneStopTools.has(tmuxSession), false);
       await assert.rejects(attempt(), {
         code: "tmux-check-failed",
@@ -2948,14 +2942,11 @@ for (const [number, action] of [
       });
       assert.deepEqual(await readReviewSession(id), session);
       assert.equal(alive(number), false);
-      process.env.PATH = originalPath;
       const absent =
         action === "Stop"
           ? "no server running on /tmp/tmux"
           : `can't find session: =${tmuxSession}`;
-      fs.writeFileSync(tmux, `#!/bin/sh\necho "${absent}" >&2\nexit 1\n`, {
-        mode: 0o755,
-      });
+      guard.answerTmux(absent);
       await attempt();
       if (action === "Stop") {
         assert.equal((await svc.getReview(id)).state, "stopped");
@@ -2963,8 +2954,7 @@ for (const [number, action] of [
         assert.equal(stream.streamAccountId(keyOf(number)), ACCOUNT_B);
       }
     } finally {
-      process.env.PATH = originalPath;
-      fs.rmSync(tmux, { force: true });
+      guard.answerTmux();
       await stopCheckedReview(id);
     }
   });
@@ -3076,3 +3066,8 @@ test("idle skips a busy pinned review without clearing its queued pick", async (
     await stopCheckedReview(id);
   }
 });
+
+test(
+  "the review guard refuses and records signals and tmux stub bypasses",
+  guard.selfCheck,
+);
