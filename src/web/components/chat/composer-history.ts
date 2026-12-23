@@ -5,7 +5,9 @@ export interface Prompt {
   text: string;
 }
 
-/** Keep the latest id so that loading older events does not shift a recall.
+/**
+ * Keep the latest id so that loading older events does not shift a recall.
+ *
  * @remarks Adapted from T3 Code's buildComposerPromptHistoryEntries.
  */
 export function promptHistory(events: readonly ChatEvent[]): Prompt[] {
@@ -28,7 +30,9 @@ type ArrowEvent = Pick<
   "key" | "shiftKey" | "altKey" | "ctrlKey" | "metaKey" | "isComposing"
 >;
 
-/** Leave native movement alone on undefined and return to the untouched draft on null.
+/**
+ * Leave native movement alone on undefined and return to the untouched draft on null.
+ *
  * @remarks Adapted from T3 Code's stepComposerPromptHistory and composerCommandKeyHandler.
  */
 export function stepHistory(
@@ -37,6 +41,7 @@ export function stepHistory(
   event: ArrowEvent,
   box: Pick<HTMLTextAreaElement, "value" | "selectionStart" | "selectionEnd">,
   menuOpen: boolean,
+  atVisualEdge: (edge: "start" | "end") => boolean = () => true,
 ): Prompt | null | undefined {
   if (
     menuOpen ||
@@ -55,13 +60,15 @@ export function stepHistory(
       : entries.findIndex((entry) => entry.id === current.id);
   if (
     event.key === "ArrowUp" &&
-    !box.value.slice(0, box.selectionStart).includes("\n")
+    !box.value.slice(0, box.selectionStart).includes("\n") &&
+    atVisualEdge("start")
   )
     return entries[index + 1];
   if (
     event.key === "ArrowDown" &&
     current !== null &&
-    !box.value.slice(box.selectionEnd).includes("\n")
+    !box.value.slice(box.selectionEnd).includes("\n") &&
+    atVisualEdge("end")
   )
     return entries[index - 1] ?? null;
 }

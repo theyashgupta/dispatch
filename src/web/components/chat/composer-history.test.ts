@@ -97,3 +97,19 @@ test("only unmodified arrows at line boundaries browse history", () => {
   assert.equal(stepHistory(entries, entries[0], down, line(4), false), null);
   assert.deepEqual(stepHistory(entries, null, up, line(1), false), entries[0]);
 });
+
+test("wrapped rows keep native moves until the caret reaches the visual edge", () => {
+  const paragraph = {
+    value: "word ".repeat(50),
+    selectionStart: 100,
+    selectionEnd: 100,
+  };
+  assert.equal(
+    stepHistory(entries, null, up, paragraph, false, () => false),
+    undefined,
+  );
+  assert.equal(
+    stepHistory(entries, entries[0], down, paragraph, false, () => false),
+    undefined,
+  );
+});

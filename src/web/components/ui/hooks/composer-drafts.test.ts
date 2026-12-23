@@ -76,3 +76,18 @@ test("missing or denied storage and quota failures are harmless", () => {
   assert.equal(readDraft("a"), "");
   removeDraft("a");
 });
+
+test("repair only the invalid entries and keep the other sessions", () => {
+  const data = storage();
+  const good = { text: "in progress", at: 3 };
+  data.set(
+    "dsp.composer-drafts",
+    JSON.stringify({ a: good, b: { at: 2 }, c: good }),
+  );
+  assert.equal(readDraft("a"), good.text);
+  assert.equal(readDraft("b"), "");
+  assert.deepEqual(JSON.parse(data.get("dsp.composer-drafts") ?? "null"), {
+    a: good,
+    c: good,
+  });
+});

@@ -12,20 +12,43 @@ export function clearComposerDraft(id: string) {
   else removeDraft(id);
 }
 
+/** The server repeats the same unsent message until a send succeeds. */
+function mergeUnsent(unsent: string, draft: string) {
+  if (!draft) return unsent;
+  if (draft === unsent || draft.startsWith(unsent + "\n")) return draft;
+  return unsent + "\n" + draft;
+}
+
 /** The composer remounts for each session. Keep unsaved changes available to pagehide. */
 export function useComposerDraft(
   id: string | undefined,
   preset: { text: string } | null,
+  unsent: string | null = null,
 ) {
-  const [initial] = useState(() => (id ? readDraft(id) : ""));
-  const [text, setText] = useState(initial || preset?.text || "");
-  const [shown, setShown] = useState(preset);
-  const [restored, setRestored] = useState(Boolean(initial));
-  if (shown !== preset) {
-    setShown(preset);
-    if (!restored && preset && (text.trim() === "" || text === shown?.text))
-      setText(preset.text);
+  const [draft, setDraft] = useState(() => {
+    const stored = id ? readDraft(id) : "";
+    return {
+      text: unsent ? mergeUnsent(unsent, stored) : stored || preset?.text || "",
+      suggestion: !stored && !unsent,
+    };
+  });
+  const [shown, setShown] = useState({ preset, unsent });
+  if (shown.preset !== preset || shown.unsent !== unsent) {
+    setShown({ preset, unsent });
+    if (unsent && unsent !== shown.unsent) {
+      setDraft({
+        text: mergeUnsent(unsent, draft.suggestion ? "" : draft.text),
+        suggestion: false,
+      });
+    } else if (
+      preset &&
+      shown.preset !== preset &&
+      (draft.suggestion || !draft.text)
+    ) {
+      setDraft({ text: preset.text, suggestion: true });
+    }
   }
+  const { text } = draft;
   const latest = useRef(text);
   useLayoutEffect(() => {
     latest.current = text;
@@ -40,11 +63,15 @@ export function useComposerDraft(
     cancel();
     writeDraft(id, latest.current);
   }, [id, cancel]);
+  useLayoutEffect(() => {
+    if (!id || !unsent) return;
+    cancel();
+    writeDraft(id, latest.current);
+  }, [id, unsent, cancel]);
   const edit = useCallback(
     (value: string) => {
       latest.current = value;
-      setText(value);
-      setRestored(false);
+      setDraft({ text: value, suggestion: false });
       if (!id) return;
       cancel();
       timer.current = setTimeout(flush, 250);

@@ -25,17 +25,18 @@ function load(): Drafts {
     if (raw === null) return new Map();
     const parsed: unknown = JSON.parse(raw);
     if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-      let total = 0;
+      let repair = false;
       const drafts: Drafts = new Map();
       for (const [id, value] of Object.entries(parsed)) {
-        if (!id || !valid(value) || value.text.length > maxLength)
-          throw new Error("Invalid composer draft");
-        total += value.text.length;
-        if (total > maxTotal || drafts.size >= maxDrafts)
-          throw new Error("Too many composer drafts");
+        if (!id || !valid(value) || value.text.length > maxLength) {
+          repair = true;
+          continue;
+        }
         drafts.set(id, value);
       }
-      return drafts;
+      const bounded = limited(drafts);
+      if (repair || bounded.size !== drafts.size) persist(bounded);
+      return bounded;
     }
   } catch {}
   try {
@@ -50,7 +51,7 @@ function limited(drafts: Drafts) {
   while (ordered.length > maxDrafts || total > maxTotal) {
     total -= ordered.shift()![1].text.length;
   }
-  return Object.fromEntries(ordered);
+  return new Map(ordered);
 }
 
 export function readDraft(id: string): string {
@@ -61,9 +62,13 @@ export function writeDraft(id: string, text: string): void {
   const drafts = load();
   drafts.delete(id);
   if (text) drafts.set(id, { text: text.slice(0, maxLength), at: Date.now() });
+  persist(limited(drafts));
+}
+
+function persist(drafts: Drafts) {
   try {
     if (!drafts.size) localStorage.removeItem(key);
-    else localStorage.setItem(key, JSON.stringify(limited(drafts)));
+    else localStorage.setItem(key, JSON.stringify(Object.fromEntries(drafts)));
   } catch {}
 }
 

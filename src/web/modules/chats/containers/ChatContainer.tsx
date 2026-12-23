@@ -54,9 +54,6 @@ export function ChatContainer({ chat }: ChatContainerProps) {
       move: (accountId) => moveAccount.mutateAsync({ id: chat.id, accountId }),
     },
   });
-  const unsent = status?.unsent ?? null;
-  const preset = useMemo(() => (unsent ? { text: unsent } : null), [unsent]);
-
   const lastTurn = useRef(status?.turn);
   useEffect(() => {
     if (lastTurn.current !== undefined && lastTurn.current !== status?.turn) {
@@ -100,7 +97,7 @@ export function ChatContainer({ chat }: ChatContainerProps) {
         }
       }
       live
-      preset={preset}
+      unsent={status?.unsent}
       empty={CHAT_EMPTY}
     />
   );

@@ -126,3 +126,110 @@ test("a single long prompt can be recalled and dismissed on a phone", async ({
   await box.press("ArrowDown");
   await expect(box).toHaveValue("");
 });
+
+test("returned text merges once with a draft and takes priority over suggestions", async ({
+  page,
+}) => {
+  await page.goto(gallery + screen);
+  const box = page.locator("[data-composer]");
+  await box.fill("mine");
+  await page.goto(gallery + "?unsent=returned&preset=suggestion" + screen);
+  await expect(box).toHaveValue("returned\nmine");
+  await page.getByText("Session B").click();
+  await page.getByText("Session A").click();
+  await expect(box).toHaveValue("returned\nmine");
+  await page.reload();
+  await expect(box).toHaveValue("returned\nmine");
+  await page.goto(gallery + "?preset=suggestion" + screen);
+  await expect(box).toHaveValue("returned\nmine");
+});
+
+test("a recalled slash command allows navigation and Enter, editing opens the menu", async ({
+  page,
+}) => {
+  await page.goto(gallery + "?slash=1" + screen);
+  const box = page.locator("[data-composer]");
+  await box.fill("mine");
+  await box.press("ArrowUp");
+  await expect(box).toHaveValue("/compact");
+  await expect(page.getByRole("listbox")).toHaveCount(0);
+  await box.press("ArrowDown");
+  await expect(box).toHaveValue("mine");
+  await box.press("ArrowUp");
+  await box.press("Enter");
+  await expect(box).toHaveValue("mine");
+  await expect(page.getByText("/compact", { exact: true })).toHaveCount(2);
+  await box.press("ArrowUp");
+  await box.press("Backspace");
+  await expect(page.getByRole("listbox")).toBeVisible();
+});
+
+for (const mode of ["ok", "failed", "parked", "parked-failed"]) {
+  test(`sending a preview keeps the saved draft for ${mode}`, async ({
+    page,
+  }) => {
+    await page.goto(gallery + "?mode=" + mode + screen);
+    const box = page.locator("[data-composer]");
+    await box.fill("unfinished");
+    await box.press("ArrowUp");
+    await expect(box).toHaveValue("Summarize the changes.");
+    await box.press("Enter");
+    await expect(box).not.toHaveAttribute("data-send-pending", "true");
+    await expect(box).toHaveValue("unfinished");
+    await box.press("ArrowUp");
+    await expect(box).toHaveValue("Summarize the changes.");
+    await page.reload();
+    await expect(box).toHaveValue("unfinished");
+  });
+}
+
+test("wrapped text keeps native arrows on a phone", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(gallery + screen);
+  const box = page.locator("[data-composer]");
+  const paragraph = "another word ".repeat(18) + "end";
+  await box.fill(paragraph);
+  await box.press("ArrowUp");
+  await expect(box).toHaveValue(paragraph);
+  expect(
+    await box.evaluate((el: HTMLTextAreaElement) => el.selectionStart),
+  ).toBeLessThan(paragraph.length);
+  await box.press("Enter");
+  await expect(box).toHaveValue("");
+  await box.press("ArrowUp");
+  await expect(box).toHaveValue(paragraph);
+  await box.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(0, 0));
+  await box.press("ArrowDown");
+  await expect(box).toHaveValue(paragraph);
+  expect(
+    await box.evaluate((el: HTMLTextAreaElement) => el.selectionStart),
+  ).toBeGreaterThan(0);
+});
+
+test("an open question leaves with its session without duplicate keys", async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  page.on("console", (msg) => {
+    if (msg.text().includes("same key")) errors.push(msg.text());
+  });
+  await page.goto(gallery + screen);
+  await page.getByText("Question", { exact: true }).click();
+  const card = page.locator("[data-request-panel]");
+  await expect(card).toBeVisible();
+  await page.getByText("Session B").click();
+  await expect(card).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test("returned text arriving after typing includes the pending edit", async ({
+  page,
+}) => {
+  await page.goto(gallery + "?mode=return" + screen);
+  const box = page.locator("[data-composer]");
+  await box.fill("just typed");
+  await page.getByRole("button", { name: "Return message" }).click();
+  await expect(box).toHaveValue("returned\njust typed");
+  await page.reload();
+  await expect(box).toHaveValue("returned\njust typed");
+});

@@ -1497,10 +1497,13 @@ function ComposerDraftGallery() {
   const params = new URLSearchParams(location.search);
   const mode = params.get("mode") ?? "";
   const [session, setSession] = useState("A");
+  const [unsent, setUnsent] = useState(params.get("unsent"));
   const [stopped, setStopped] = useState(false);
   const [open, setOpen] = useState(false);
   const [sessions, setSessions] = useState<Record<string, ChatEvent[]>>({
-    A: draftEvents,
+    A: params.has("slash")
+      ? [...draftEvents, { type: "user", text: "/compact", seq: 3, id: "3" }]
+      : draftEvents,
     B: [],
   });
   const events = sessions[session];
@@ -1522,9 +1525,16 @@ function ComposerDraftGallery() {
         <Button variant="secondary" onClick={() => setOpen(!open)}>
           Question
         </Button>
+        {mode === "return" && (
+          <Button onClick={() => setUnsent("returned")}>Return message</Button>
+        )}
       </div>
       <SessionChat
         sessionId={"gallery:" + session}
+        unsent={session === "A" ? unsent : null}
+        preset={
+          params.has("preset") ? { text: params.get("preset") ?? "" } : null
+        }
         stop={
           mode === "stop" && session === "A" && !stopped
             ? { pending: false, onStop: () => setStopped(true) }

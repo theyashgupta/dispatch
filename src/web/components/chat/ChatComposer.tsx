@@ -79,6 +79,7 @@ interface ChatComposerProps {
   terminalError?: string | null;
   model?: ComposerModel | null;
   account?: ComposerAccount | null;
+  unsent?: string | null;
   preset?: { text: string } | null;
   restore?: { id: number; text: string } | null;
   controls?: ReactNode;
@@ -105,6 +106,7 @@ export function ChatComposer({
   terminalError = null,
   model = null,
   account = null,
+  unsent = null,
   preset = null,
   restore = null,
   controls = null,
@@ -116,7 +118,11 @@ export function ChatComposer({
   const labels = parkedNotice
     ? { label: "Message session", placeholder: "Write a message" }
     : DEFAULT_COMPOSER_LABELS;
-  const { text: saved, edit, beginSend } = useComposerDraft(draftKey, preset);
+  const {
+    text: saved,
+    edit,
+    beginSend,
+  } = useComposerDraft(draftKey, preset, unsent);
   const [preview, setPreview] = useState<Prompt | null>(null);
   const draft = preview?.text ?? saved;
   const box = useRef<HTMLTextAreaElement>(null);
@@ -127,10 +133,10 @@ export function ChatComposer({
 
   useEffect(() => {
     const el = box.current;
-    if (preset === null || el === null) return;
+    if ((preset === null && !unsent) || el === null) return;
     el.focus();
     el.setSelectionRange(el.value.length, el.value.length);
-  }, [preset]);
+  }, [preset, unsent]);
   const [focusTick, setFocusTick] = useState(0);
   useEffect(() => {
     const el = box.current;
@@ -260,7 +266,8 @@ export function ChatComposer({
   const menuId = useId();
   const [active, setActive] = useState(0);
   const [closedAt, setClosedAt] = useState<string | null>(null);
-  const rows = state.enabled ? commandMenu(draft, commands) : null;
+  const rows =
+    state.enabled && preview === null ? commandMenu(draft, commands) : null;
   const menuOpen = rows !== null && rows.length > 0 && closedAt !== draft;
   const activeRow = menuOpen ? Math.min(active, rows.length - 1) : 0;
   const pickCommand = (item: CommandItem) => {
@@ -289,15 +296,14 @@ export function ChatComposer({
     const sentIds = sent.map((a) => a.id);
     lastSent.current = { text, items: sent };
     const keepDraft = parkedNotice !== undefined;
-    const finish = beginSend(typed, keepDraft);
-    if (!keepDraft) setPreview(null);
+    const finish = preview === null ? beginSend(typed, keepDraft) : null;
+    setPreview(null);
     commit(held.current.filter((a) => !sentIds.includes(a.id)));
     void onSend(text, uploads)
       .catch(() => false)
       .then((ok) => {
-        finish(ok);
+        finish?.(ok);
         if (ok) {
-          if (keepDraft) setPreview(null);
           for (const a of sent) {
             if (a.url === null) continue;
             URL.revokeObjectURL(a.url);
@@ -307,7 +313,6 @@ export function ChatComposer({
           return;
         }
         if (!mounted.current) return;
-        setPreview(null);
         commit([...sent, ...held.current]);
       })
       .finally(() => {
@@ -439,6 +444,7 @@ export function ChatComposer({
                 e.nativeEvent,
                 e.currentTarget,
                 menuOpen,
+                (edge) => atVisualEdge(e.currentTarget, edge),
               );
               if (next !== undefined) {
                 e.preventDefault();
@@ -622,4 +628,52 @@ export function ChatComposer({
       </div>
     </div>
   );
+}
+
+function atVisualEdge(box: HTMLTextAreaElement, edge: "start" | "end") {
+  const end = edge === "start" ? 0 : box.value.length;
+  if (box.selectionStart === end) return true;
+  const style = getComputedStyle(box);
+  const mirror = document.createElement("div");
+  const width =
+    box.clientWidth -
+    parseFloat(style.paddingLeft) -
+    parseFloat(style.paddingRight);
+  Object.assign(mirror.style, {
+    position: "fixed",
+    visibility: "hidden",
+    pointerEvents: "none",
+    top: "0",
+    left: "0",
+    width: width + "px",
+    fontFamily: style.fontFamily,
+    fontSize: style.fontSize,
+    fontWeight: style.fontWeight,
+    fontStyle: style.fontStyle,
+    lineHeight: style.lineHeight,
+    letterSpacing: style.letterSpacing,
+    wordSpacing: style.wordSpacing,
+    whiteSpace: style.whiteSpace,
+    overflowWrap: style.overflowWrap,
+    wordBreak: style.wordBreak,
+    tabSize: style.tabSize,
+    direction: style.direction,
+  });
+  const text = document.createTextNode(box.value + "\u200b");
+  mirror.append(text);
+  document.body.append(mirror);
+  try {
+    const range = document.createRange();
+    const row = (offset: number) => {
+      range.setStart(text, offset);
+      range.collapse(true);
+      return range.getBoundingClientRect().top;
+    };
+    return (
+      Math.abs(row(box.selectionStart) - row(end)) <
+      parseFloat(style.lineHeight) / 2
+    );
+  } finally {
+    mirror.remove();
+  }
 }

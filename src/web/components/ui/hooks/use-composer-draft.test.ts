@@ -5,8 +5,9 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { clearComposerDraft, useComposerDraft } from "./use-composer-draft.js";
 import { writeDraft } from "./composer-drafts.js";
 
-function Editor({ id }: { id?: string }) {
-  return useComposerDraft(id, { text: "preset" }).text;
+const preset = { text: "preset" };
+function Editor({ id, unsent }: { id?: string; unsent?: string }) {
+  return useComposerDraft(id, preset, unsent).text;
 }
 
 test("a saved draft wins over a preset only for its own session", () => {
@@ -28,7 +29,13 @@ test("a saved draft wins over a preset only for its own session", () => {
     assert.equal(render("chat:1"), "mine");
     assert.equal(render(), "preset");
     assert.equal(render("other"), "preset");
+    const returned = (unsent: string) =>
+      renderToStaticMarkup(createElement(Editor, { id: "chat:1", unsent }));
+    assert.equal(returned("returned"), "returned\nmine");
+    writeDraft("chat:1", "returned\nmine");
+    assert.equal(returned("returned"), "returned\nmine");
     clearComposerDraft("chat:1");
+    assert.equal(returned("returned"), "returned");
     assert.equal(render("chat:1"), "preset");
     assert.equal(render("review:1"), "review");
   } finally {

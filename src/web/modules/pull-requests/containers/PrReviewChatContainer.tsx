@@ -74,12 +74,6 @@ export function PrReviewChatContainer({
         moveAccount.mutateAsync({ id: session.id, accountId }),
     },
   });
-  const unsent = status?.unsent ?? null;
-  const unsentPreset = useMemo(
-    () => (unsent ? { text: unsent } : null),
-    [unsent],
-  );
-
   const lastTurn = useRef(status?.turn);
   useEffect(() => {
     if (lastTurn.current === "running" && status?.turn !== "running") {
@@ -98,7 +92,8 @@ export function PrReviewChatContainer({
         ) : null
       }
       live={live}
-      preset={preset ?? unsentPreset}
+      preset={preset}
+      unsent={status?.unsent}
       escapeToLog
     />
   );
