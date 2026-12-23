@@ -164,3 +164,36 @@ test("a lost released session has the finished status", () => {
     tone: "muted",
   });
 });
+
+test("only the active terminal session end mark changes Working to idle", () => {
+  const end = "2026-01-01T00:00:00.000Z";
+  const session = {
+    id: "active",
+    active: true,
+    lost: false,
+    ordinal: 1,
+    createdAt: end,
+    updatedAt: end,
+  };
+  const card = {
+    tmuxSession: "dsp-a",
+    activeSessionId: session.id,
+    state: "working" as const,
+    sessionSummaries: [{ ...session, turnEndedAt: end }],
+  };
+  assert.deepEqual(chatStatus(card), SESSION_STATES.idle);
+  assert.deepEqual(
+    chatStatus({
+      ...card,
+      sessionSummaries: [
+        { ...session, id: "other", active: false, turnEndedAt: end },
+        session,
+      ],
+    }),
+    SESSION_STATES.working,
+  );
+  assert.deepEqual(
+    chatStatus({ ...card, sessionRuntime: "stream" }),
+    SESSION_STATES.working,
+  );
+});

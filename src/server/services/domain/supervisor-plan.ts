@@ -46,12 +46,15 @@ export function initialPlanMemory(): PlanMemory {
   return { prompts: {} };
 }
 
-export function holdsIdle(
+export function holdsQuietState(
   stored: SupervisorState | null,
   detected: Pick<Detection, "state" | "busy">,
+  reason?: SupervisorStateReason,
 ): boolean {
   return (
-    stored === "idle" && detected.state === "working" && detected.busy !== true
+    (stored === "idle" || (stored === "needs_input" && reason === undefined)) &&
+    detected.state === "working" &&
+    detected.busy !== true
   );
 }
 

@@ -1792,3 +1792,41 @@ void test("a clear keeps a quiet pane idle until a busy pane cancels the mark", 
   assert.equal(sessionOf(ids.cardId)?.state, "working");
   assert.equal(sessionCleared(ids.cardId, ids.sessionId), false);
 });
+
+void test("rewrapping a quiet pane keeps a question waiting for input", async () => {
+  const ids = await startedCard(SBX, "question-resize");
+  await store.setSessionStateIfSession(
+    ids.cardId,
+    ids.sessionId,
+    "needs_input",
+  );
+  const wide =
+    "⏺ Which report should I send to the team?\n✻ Worked for 6s · done 4:01 AM\n❯ \n";
+  await supervisePane({ ...ids, pane: wide });
+  assert.equal(sessionOf(ids.cardId)?.state, "needs_input");
+  assert.equal(sessionOf(ids.cardId)?.stateReason, undefined);
+  await supervisePane({ ...ids, pane: wide.replace("the team", "the\nteam") });
+  assert.equal(sessionOf(ids.cardId)?.state, "needs_input");
+});
+
+void test("transcript growth after a terminal answer moves a question to working", async () => {
+  const ids = await startedCard(SBX, "question-answer");
+  const file = path.join(env.root, "projects", "question", "transcript.jsonl");
+  mkdirSync(path.dirname(file), { recursive: true });
+  writeFileSync(file, '{"type":"summary"}\n');
+  await store.setTranscriptPath(ids.cardId, ids.sessionId, file);
+  await store.setSessionStateIfSession(
+    ids.cardId,
+    ids.sessionId,
+    "needs_input",
+  );
+  const quiet = { ...ids, pane: pane("idle.txt") };
+  await supervisePane(quiet);
+  assert.equal(sessionOf(ids.cardId)?.state, "needs_input");
+  appendFileSync(
+    file,
+    '{"type":"user","message":{"role":"user","content":"Yes"}}\n',
+  );
+  await supervisePane(quiet);
+  assert.equal(sessionOf(ids.cardId)?.state, "working");
+});

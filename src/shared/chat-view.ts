@@ -1,5 +1,5 @@
 import { SESSION_STATES, type SessionTone } from "./session-states.js";
-import { hasLiveSession } from "./stream-session.js";
+import { hasLiveSession, isStreamCard } from "./stream-session.js";
 import type { ChatEvent, TranscriptFormat } from "./transcript-events.js";
 import type { Card } from "./types.js";
 
@@ -25,13 +25,26 @@ export function showsSessionTabs(
 export function chatStatus(
   card: Pick<
     Card,
-    "state" | "paused" | "tmuxSession" | "sessionRuntime" | "sessionLost"
+    | "state"
+    | "paused"
+    | "tmuxSession"
+    | "sessionRuntime"
+    | "sessionLost"
+    | "activeSessionId"
+    | "sessions"
+    | "sessionSummaries"
   >,
 ): { label: string; tone: SessionTone } | null {
   if (!hasLiveSession(card)) {
     return { label: "Session finished", tone: "muted" };
   }
   if (card.paused != null) return SESSION_STATES.paused;
+  if (card.state === "working" && !isStreamCard(card)) {
+    const session = (card.sessions ?? card.sessionSummaries)?.find(
+      (s) => s.id === card.activeSessionId,
+    );
+    if (session?.turnEndedAt !== undefined) return SESSION_STATES.idle;
+  }
   return card.state === undefined ? null : SESSION_STATES[card.state];
 }
 
