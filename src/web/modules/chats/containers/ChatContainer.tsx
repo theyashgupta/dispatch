@@ -55,7 +55,10 @@ export function ChatContainer({ chat }: ChatContainerProps) {
     },
   });
   const unsent = status?.unsent ?? null;
-  const preset = useMemo(() => (unsent ? { text: unsent } : null), [unsent]);
+  const preset = useMemo(
+    () => (unsent ? { text: unsent, serverUnsent: true } : null),
+    [unsent],
+  );
 
   const lastTurn = useRef(status?.turn);
   useEffect(() => {
