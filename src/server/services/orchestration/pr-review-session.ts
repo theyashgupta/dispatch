@@ -1196,9 +1196,14 @@ export async function applyReviewAccountChoice(
   for (const review of await listReviews()) {
     const pending = review.pendingClaudeAccountId;
     const eligible = choice !== "none" && canSwitchReview(review, target);
-    const starting = eligible && review.state === "starting";
+    const starting = review.state === "starting";
+    const keepPending = starting
+      ? choice !== "all" || eligible
+      : choice === "none" &&
+        review.state === "live" &&
+        review.claudeAccountId !== undefined;
     if (
-      !starting &&
+      !keepPending &&
       pending !== undefined &&
       canonicalAccountId(pending) !== target
     ) {

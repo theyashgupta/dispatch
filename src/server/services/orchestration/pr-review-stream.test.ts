@@ -2715,3 +2715,58 @@ test("order 2: a refused Stop keeps the running tmux review and its findings wat
   }
   assert.equal(close.mock.callCount(), 1);
 });
+
+for (const [number, choice, target, pinned] of [
+  [112, "none", ACCOUNT_C, true],
+  [113, "idle", ACCOUNT_A, true],
+  [118, "none", ACCOUNT_C, false],
+] as const) {
+  test(`order 5: ${choice} keeps a starting ${pinned ? "pinned" : "unpinned"} review's queued pick`, async () => {
+    MOVE_SCENARIOS[number] = [{}];
+    const id = idOf(number);
+    try {
+      await holdFirstTurnEnd(number, async (finishLaunch) => {
+        try {
+          if (!pinned) {
+            await writeReviewSession({
+              ...(await svc.getReview(id)),
+              claudeAccountId: undefined,
+            });
+          }
+          assert.equal(await svc.moveReviewAccount(id, ACCOUNT_B), "queued");
+          const result = await svc.applyReviewAccountChoice(choice, target);
+          assert.equal(
+            [...result.moved, ...result.queued, ...result.skipped].some(
+              (r) => r.cardId === id,
+            ),
+            false,
+          );
+          assert.equal(
+            (await svc.getReview(id)).pendingClaudeAccountId,
+            ACCOUNT_B,
+          );
+        } finally {
+          await finishLaunch();
+        }
+      });
+      assert.equal((await svc.getReview(id)).claudeAccountId, ACCOUNT_B);
+    } finally {
+      await stopCheckedReview(id);
+    }
+  });
+}
+
+test("order 5: none keeps a live pinned review's queued pick", async () => {
+  const number = 119;
+  MOVE_SCENARIOS[number] = [{}];
+  const session = await idleReviewOnA(number, false);
+  try {
+    await writeReviewSession({ ...session, pendingClaudeAccountId: ACCOUNT_B });
+    await svc.applyReviewAccountChoice("none", ACCOUNT_C);
+    const stored = await svc.getReview(session.id);
+    assert.equal(stored.claudeAccountId, ACCOUNT_A);
+    assert.equal(stored.pendingClaudeAccountId, ACCOUNT_B);
+  } finally {
+    await stopCheckedReview(session.id);
+  }
+});
