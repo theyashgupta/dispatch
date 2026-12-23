@@ -166,6 +166,9 @@ function openSession(
     ) {
       sawModelStart = true;
       if (!counted.length) enqueue("auto");
+      emit({ type: "chat", id: frame.messageId });
+    } else if (frame?.kind === "answer") {
+      emit({ type: "chat", text: frame.text, index: frame.index });
     } else if (frame?.kind === "rate_limit" && frame.status === "rejected") {
       limited = true;
     } else if (frame?.kind === "result") {

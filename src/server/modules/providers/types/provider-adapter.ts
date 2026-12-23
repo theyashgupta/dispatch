@@ -212,7 +212,9 @@ export type TurnDetails =
       description: string;
       toolUseId: string;
     }
-  | { type: "request.resolved"; turnId?: string; requestId: string };
+  | { type: "request.resolved"; turnId?: string; requestId: string }
+  | { type: "chat"; turnId?: string; id: string }
+  | { type: "chat"; turnId?: string; text: string; index: number };
 
 export type TurnEvent = TurnDetails & {
   seq: number;

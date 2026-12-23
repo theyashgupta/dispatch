@@ -526,6 +526,18 @@ function endTurn(
 
 function onEvent(entry: LiveStream, event: TurnEvent): void {
   if (entry.stopping || streams.get(entry.sessionId) !== entry) return;
+  if (event.type === "chat") {
+    if ("id" in event) {
+      const { id } = event;
+      if (id === "" || entry.messageIds.has(id)) return;
+      entry.messageIds.add(id);
+      if (entry.turn === "idle") beginTurn(entry, null, null, null);
+      entry.answerStream.start(id);
+    } else if (entry.turn === "running") {
+      entry.answerStream.append(event.text, event.index);
+    }
+    return;
+  }
   if (event.type === "request.opened") {
     if (event.requestId === "") {
       notices.set(
@@ -586,17 +598,6 @@ function onLine(
   entry.sawLine = true;
   entry.assistantModel = readAssistantModel(line) ?? entry.assistantModel;
   if (frame === null) return;
-  if (
-    frame.kind === "message_start" ||
-    (frame.kind === "usage" && frame.from === "start" && !frame.child)
-  ) {
-    const id = frame.messageId;
-    if (id !== "" && !entry.messageIds.has(id)) {
-      entry.messageIds.add(id);
-      if (entry.turn === "idle") beginTurn(entry, null, null, null);
-      entry.answerStream.start(id);
-    }
-  }
   switch (frame.kind) {
     case "rate_limit":
       if (frame.status === "rejected") {
@@ -612,10 +613,6 @@ function onLine(
           publishLive(entry);
         }
       }
-      break;
-    case "answer":
-      if (entry.turn === "running")
-        entry.answerStream.append(frame.text, frame.index);
       break;
     case "block_start":
     case "block_delta":

@@ -1078,3 +1078,58 @@ void test("request events precede raw delivery and a throwing reader sends no an
     ],
   );
 });
+
+void test("chat starts and indexed text precede raw frames even when the chat reader throws", async (t) => {
+  const warn = t.mock.method(console, "warn", () => {});
+  const events: TurnEvent[] = [];
+  const order: string[] = [];
+  const { session, line } = await fixture(undefined, {
+    onEvent(event) {
+      events.push(event);
+      if (event.type !== "chat") return;
+      order.push(
+        "id" in event
+          ? "chat " + event.id
+          : "text " + String(event.index) + " " + event.text,
+      );
+      throw new Error("private text");
+    },
+    onLine: (_, frame) => order.push(frame!.kind),
+  });
+  line(messageStart(true, true));
+  line(messageStart(true));
+  line(
+    JSON.stringify({
+      type: "stream_event",
+      event: {
+        type: "content_block_delta",
+        index: 3,
+        delta: { type: "text_delta", text: "reply" },
+      },
+    }),
+  );
+  line(success);
+  line(messageStart(false));
+  line(success);
+  await session.close();
+  assertTurnRules(events, []);
+  assert.deepEqual(order, [
+    "usage",
+    "chat auto",
+    "usage",
+    "text 3 reply",
+    "answer",
+    "result",
+    "chat auto",
+    "message_start",
+    "result",
+  ]);
+  assert.deepEqual(
+    warn.mock.calls.map((call) => call.arguments),
+    [
+      ["Provider event reader failed: chat"],
+      ["Provider event reader failed: chat"],
+      ["Provider event reader failed: chat"],
+    ],
+  );
+});
