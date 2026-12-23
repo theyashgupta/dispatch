@@ -664,6 +664,8 @@ const ACTIVE = new Set<string>(ACTIVE_RUN);
 const OPEN_RUN = new Set<string>([...ACTIVE_RUN, "waiting"]);
 
 const inFlight = new Set<string>();
+const REVIEW_BUSY_MESSAGE =
+  "Another review action on this pull request is running. Try again.";
 
 /**
  * Run `fn` while it holds the start and Run again locks of a review, so no run starts during it.
@@ -675,10 +677,8 @@ export function holdReviewLocks<T>(
   id: string,
   fn: () => Promise<T>,
 ): Promise<T> {
-  const message =
-    "Another review action on this pull request is running. Try again.";
-  return once(`start:${id}`, "review-busy", message, () =>
-    once(`run:${id}`, "review-busy", message, fn),
+  return once(`start:${id}`, "review-busy", REVIEW_BUSY_MESSAGE, () =>
+    once(`run:${id}`, "review-busy", REVIEW_BUSY_MESSAGE, fn),
   );
 }
 
@@ -1141,9 +1141,8 @@ export async function moveReviewAccount(
       return "queued";
     }
     const resume = continuesAfterMove(session);
-    const stopped = prReviewTools.stopStream(reviewKey(id));
+    await prReviewTools.stopStream(reviewKey(id));
     await writeAccount(id, target, true);
-    await stopped;
     if (resume) await continueAfterLimit(id);
     return "moved";
   });
@@ -1179,9 +1178,8 @@ async function switchReview(
     return "queued";
   }
   const resume = continuesAfterMove(session);
-  const stopped = prReviewTools.stopStream(reviewKey(id));
+  await prReviewTools.stopStream(reviewKey(id));
   await writeAccount(id, target, true);
-  await stopped;
   if (resume) await continueAfterLimit(id);
   return "moved";
 }
@@ -1362,10 +1360,7 @@ setTranscriptOwner("review", (key) => {
 });
 
 /** Move a review that runs in tmux to the stream. See docs/adr/review-budget.md. */
-async function leaveTmux(
-  session: PrReviewSession,
-  nextRun?: ReviewRun,
-): Promise<ReviewRun> {
+async function leaveTmux(session: PrReviewSession): Promise<ReviewRun> {
   await doneStopTools.kill(session.tmuxSession);
   if (session.tmuxSession) prReviewTools.killTtyd(session.tmuxSession);
   const moved = await updateSession(session.id, (s) => ({
@@ -1374,10 +1369,6 @@ async function leaveTmux(
     runtime: "stream",
     cost: 0,
   }));
-  if (nextRun) {
-    nextRun.costAtStartUsd = 0;
-    return nextRun;
-  }
   const run = lastRun(moved);
   if (!run) throw new NotFoundError("unknown-run");
   await updateRun(session.id, run.id, (r) => {
@@ -2314,7 +2305,10 @@ export async function startReview(
     `start:${id}`,
     "review-running",
     "A review session for this pull request is already starting.",
-    () => start(id, req),
+    () =>
+      once(`run:${id}`, "review-busy", REVIEW_BUSY_MESSAGE, () =>
+        start(id, req),
+      ),
   );
 }
 
@@ -2382,6 +2376,12 @@ async function start(
     throw new ConflictError("review-running", {
       message: "A review session for this pull request is already running.",
     });
+  }
+  if (
+    existing?.state === "stopped" &&
+    prReviewTools.streamAlive(reviewKey(id))
+  ) {
+    await prReviewTools.stopStream(reviewKey(id));
   }
   const reReviewing = req.mode === "re-review";
   const playbook = reReviewing
@@ -2686,10 +2686,22 @@ async function saveNextRun(
   const { id } = session;
   let migratedRun: ReviewRun | undefined;
   if (picks.accountId !== undefined) {
-    await prReviewTools.stopStream(reviewKey(id));
-    if (session.runtime !== "stream")
-      migratedRun = await leaveTmux(session, run);
-    await writeAccount(id, canonicalAccountId(picks.accountId), false);
+    const target = canonicalAccountId(picks.accountId);
+    const key = reviewKey(id);
+    if (prReviewTools.streamAlive(key) && streamAccountId(key) !== target) {
+      await prReviewTools.stopStream(key);
+    }
+    if (
+      session.runtime !== "stream" &&
+      session.tmuxSession &&
+      (session.claudeAccountId === undefined ||
+        canonicalAccountId(session.claudeAccountId) !== target)
+    ) {
+      await leaveTmux(session);
+      run.costAtStartUsd = 0;
+      migratedRun = run;
+    }
+    await writeAccount(id, target, false);
   }
   const reset = hasRunPicks(picks);
   await updateSession(id, (s) => ({
@@ -2776,8 +2788,7 @@ async function nextRun(id: string, picks: RunPicks): Promise<PrReviewSession> {
     await addContextWorktrees(session, run, extrasOf(session));
     const contextPath = await writeContext(session, run, base.base);
     watchRun(id, run.id);
-    if (picks.accountId === undefined)
-      await prReviewTools.stopStream(reviewKey(id));
+    await prReviewTools.stopStream(reviewKey(id));
     await sendToReview(
       session,
       [
@@ -2862,8 +2873,7 @@ async function nextReReview(
   try {
     const kickoff = await prepareReReview(session, run, scope);
     watchRun(id, run.id);
-    if (picks.accountId === undefined)
-      await prReviewTools.stopStream(reviewKey(id));
+    await prReviewTools.stopStream(reviewKey(id));
     await sendToReview(session, kickoff, migratedRun);
   } catch (err: unknown) {
     await failRun(id, run.id, err);
