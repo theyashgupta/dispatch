@@ -59,7 +59,7 @@ export async function run(
     maxBuffer?: number;
     signal?: AbortSignal;
     killEscalationMs?: number;
-    env?: Record<string, string>;
+    env?: NodeJS.ProcessEnv;
     input?: string;
     onStdout?: (chunk: string) => void;
     onStderr?: (chunk: string) => void;
@@ -179,6 +179,27 @@ export function runInherit(cmd: string, args: string[]): Promise<number> {
     const child = spawn(cmd, args, { stdio: "inherit" });
     child.on("error", () => resolve(-1));
     child.on("exit", (code) => resolve(code ?? -1));
+  });
+}
+
+export function runDetached(
+  cmd: string,
+  args: string[],
+  cwd: string,
+  env: NodeJS.ProcessEnv,
+  onStart?: (pid: number) => void,
+): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(cmd, args, {
+      cwd,
+      env,
+      detached: true,
+      stdio: "ignore",
+    });
+    child.once("error", reject);
+    child.once("exit", () => resolve());
+    child.unref();
+    if (child.pid !== undefined) onStart?.(child.pid);
   });
 }
 

@@ -156,14 +156,14 @@ void test("detect resolves the same executable as claudeBinaryPath", async (t) =
   assert.equal(await getProvider("claude").detect(), await claudeBinaryPath());
 });
 
-void test("a missing executable leaves the bare name and a logged-out account", async (t) => {
+void test("a missing executable leaves the bare name and an unknown login", async (t) => {
   const env = isolateEnv();
   t.after(() => env.cleanup());
   process.env.PATH = env.root;
   const adapter = getProvider("claude");
   assert.equal(await adapter.detect(), "claude");
   assert.deepEqual(await adapter.account(env.home), {
-    loggedIn: false,
+    loggedIn: null,
     email: "",
     orgId: "",
     orgName: "",

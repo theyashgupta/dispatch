@@ -1,9 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import http from "node:http";
 import path from "node:path";
-import type { AddressInfo } from "node:net";
 import { isolateEnv } from "../../test-support/fixtures.js";
 
 const env = isolateEnv();
@@ -23,21 +21,20 @@ const { USAGE_REQUEST_LOG_PATH } =
 let status = 200;
 let hits = 0;
 let body = JSON.stringify({ five_hour: { utilization: 40 } });
-const server = http.createServer((_req, res) => {
+const request = test.mock.method(globalThis, "fetch", () => {
   hits += 1;
-  res.writeHead(status, {
-    "content-type": "application/json",
-    ...(status === 429 ? { "retry-after": "60" } : {}),
-  });
-  res.end(body);
+  return Promise.resolve(
+    new Response(body, {
+      status,
+      headers: status === 429 ? { "retry-after": "60" } : {},
+    }),
+  );
 });
-await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
-process.env.DISPATCH_USAGE_URL = `http://127.0.0.1:${(server.address() as AddressInfo).port}/usage`;
 
 const LOG = USAGE_REQUEST_LOG_PATH;
 
 void test.after(() => {
-  server.close();
+  request.mock.restore();
   env.cleanup();
 });
 

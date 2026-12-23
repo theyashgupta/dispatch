@@ -1,3 +1,7 @@
+export const RENEWAL_STUCK_CODE = "account-renewal-stuck";
+export const RENEWAL_STUCK_MESSAGE =
+  "The login renewal does not respond. Try again when it finishes.";
+
 export const SWITCH_NOW_REASON = "switch-now";
 
 export const LOGIN_EXPIRY_WARN_MS = 3 * 24 * 60 * 60 * 1000;

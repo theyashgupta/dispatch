@@ -230,6 +230,25 @@ const CLOCK_FORMAT: Intl.DateTimeFormatOptions = {
   minute: "2-digit",
 };
 
+export function loginStatus(
+  account: ClaudeAccountSummary,
+  now: number,
+): { text: string; tone: "muted" | "down" } | null {
+  if (account.renewal === "running")
+    return { text: "Renewing the login", tone: "muted" };
+  if (account.renewal === "stuck")
+    return { text: "The login renewal does not respond", tone: "down" };
+  const expiry = account.usage.loginExpiresAt;
+  if (
+    account.state === "login-expired" ||
+    account.state === "needs-login" ||
+    (expiry && Date.parse(expiry) <= now)
+  ) {
+    return { text: "Logged out, log in again", tone: "down" };
+  }
+  return null;
+}
+
 /**
  * Pick the one status line under the popover bars. Login, limit, usage status, then worst pace.
  *
@@ -240,14 +259,8 @@ export function accountStateLine(
   now: number = Date.now(),
 ): { text: string; tone: UsageTone | "muted" } | null {
   const { usage } = account;
-  const loginAt = usage.loginExpiresAt ? Date.parse(usage.loginExpiresAt) : NaN;
-  if (
-    account.state === "login-expired" ||
-    account.state === "needs-login" ||
-    loginAt < now
-  ) {
-    return { text: "Login expired, sign in again", tone: "down" };
-  }
+  const login = loginStatus(account, now);
+  if (login) return login;
   if (account.state === "limited") {
     const limited =
       account.limitSource === "threshold"
@@ -308,7 +321,7 @@ export function loginExpiryView(
   const at = Date.parse(loginExpiresAt);
   if (Number.isNaN(at)) return null;
   const date = new Date(at).toLocaleDateString();
-  if (at < now) return { text: `Login expired ${date}`, tone: "warning" };
+  if (at <= now) return { text: "Logged out, log in again", tone: "warning" };
   return {
     text: `Login expires ${date}`,
     tone: at - now <= LOGIN_EXPIRY_WARN_MS ? "warning" : "neutral",

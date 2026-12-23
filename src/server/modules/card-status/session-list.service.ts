@@ -1,6 +1,12 @@
 import { z } from "zod";
 import { NO_SESSION_PROVIDER_ID, getProvider } from "../providers/index.js";
 import { CLAUDE_HOME_DIR } from "../../shared/config/index.js";
+import {
+  accountDir,
+  readRegistry,
+  checkRenewal,
+} from "../../services/orchestration/claude-accounts.js";
+import { DEFAULT_CLAUDE_ACCOUNT_ID } from "../../../shared/types.js";
 import { run } from "../../shared/exec/index.js";
 
 const LIST_TIMEOUT_MS = 5_000;
@@ -28,15 +34,22 @@ export async function readSessionList(
   configDir: string,
 ): Promise<ListedSession[] | null> {
   try {
+    const id =
+      configDir === CLAUDE_HOME_DIR
+        ? DEFAULT_CLAUDE_ACCOUNT_ID
+        : (await readRegistry()).find((a) => accountDir(a.id) === configDir)
+            ?.id;
+    if (id !== undefined && !(await checkRenewal(id))) return null;
     const { stdout } = await run(
       await getProvider(NO_SESSION_PROVIDER_ID).detect(),
       ["agents", "--json"],
       {
         timeout: LIST_TIMEOUT_MS,
         killEscalationMs: KILL_GRACE_MS,
-        ...(configDir === CLAUDE_HOME_DIR
-          ? {}
-          : { env: { CLAUDE_CONFIG_DIR: configDir } }),
+        env: {
+          CLAUDE_CONFIG_DIR:
+            configDir === CLAUDE_HOME_DIR ? undefined : configDir,
+        },
       },
     );
     return sessionListSchema.parse(JSON.parse(stdout));

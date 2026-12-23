@@ -369,6 +369,8 @@ export async function startSandbox(opts: SandboxOptions): Promise<Sandbox> {
   opts.seed?.({ dir, home });
 
   const claude = writeFakeClaudeTui(bin);
+  const security = path.join(bin, "security");
+  fs.writeFileSync(security, "#!/bin/sh\nexit 44\n", { mode: 0o755 });
   const gh = writeFakeGh(bin, root);
   setGhScenario(gh.scenario, { checks: "pass" });
   const env: NodeJS.ProcessEnv = {};
@@ -396,6 +398,8 @@ export async function startSandbox(opts: SandboxOptions): Promise<Sandbox> {
       ? {}
       : { DISPATCH_USAGE_TIME_SCALE: String(opts.usageTimeScale) }),
     ...opts.env,
+    TMPDIR: root,
+    DISPATCH_TEST_SECURITY_BIN: security,
   });
   assertFakeClaude(env, claude);
 

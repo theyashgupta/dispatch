@@ -1,3 +1,7 @@
+import {
+  RENEWAL_STUCK_CODE,
+  RENEWAL_STUCK_MESSAGE,
+} from "../../../shared/account-chain.js";
 import { backgroundTurn } from "../../modules/updates/index.js";
 import {
   recordStart,
@@ -72,10 +76,13 @@ function toStartError(
       ...base,
     };
   }
-  const e = err as Error & { stderr?: string };
+  const e = err as Error & { stderr?: string; code?: string };
   return {
     step: stepName,
-    stderr: e.stderr ?? e.message ?? String(err),
+    stderr:
+      e.code === RENEWAL_STUCK_CODE
+        ? RENEWAL_STUCK_MESSAGE
+        : (e.stderr ?? e.message ?? String(err)),
     variant: "generic",
     ...base,
   };
@@ -377,6 +384,8 @@ export async function startSession(
       }
       await store.setStartError(cardId, startError);
       settleReason = "Start failed: " + startError.stderr;
+    } finally {
+      ctx.releaseLogin?.();
     }
   } finally {
     store.endStart(cardId);

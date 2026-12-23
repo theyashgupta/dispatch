@@ -57,7 +57,7 @@ test("the control names the session account and lists every account with its rea
     [
       ["default", null],
       ["team", null],
-      ["side", "Signed out"],
+      ["side", "Logged out"],
     ],
   );
   assert.equal(out.pendingLine, null);

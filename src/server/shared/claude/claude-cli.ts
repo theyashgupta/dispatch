@@ -1,8 +1,8 @@
-import { run } from "../exec/index.js";
+import { run, runDetached } from "../exec/index.js";
 import { resolveBinaryPath } from "../binary/index.js";
 
 export interface ClaudeIdentity {
-  loggedIn: boolean;
+  loggedIn: boolean | null;
   email: string;
   orgId: string;
   orgName: string;
@@ -10,6 +10,33 @@ export interface ClaudeIdentity {
 }
 
 const CLI_TIMEOUT_MS = 20_000;
+
+export async function renewClaudeLogin(
+  configDir?: string,
+  onStart?: (pid: number) => void,
+): Promise<void> {
+  try {
+    const env = { ...process.env };
+    if (configDir === undefined) delete env.CLAUDE_CONFIG_DIR;
+    else env.CLAUDE_CONFIG_DIR = configDir;
+    await runDetached(
+      await claudeBinaryPath(),
+      [
+        "-p",
+        "/usage",
+        "--output-format",
+        "json",
+        "--strict-mcp-config",
+        "--no-session-persistence",
+        "--settings",
+        '{"disableAllHooks":true}',
+      ],
+      "/",
+      env,
+      onStart,
+    );
+  } catch {}
+}
 
 /**
  * The absolute `claude` path on PATH.
@@ -23,13 +50,13 @@ export async function claudeBinaryPath(): Promise<string> {
 /**
  * Ask the Claude CLI who is signed in for a config dir (the home login when `configDir` is omitted).
  *
- * @remarks Returns a logged-out identity on any failure so a missing CLI never breaks listing.
+ * @remarks Only an explicit false confirms logout. A missing CLI cannot establish login state.
  */
 export async function readClaudeIdentity(
   configDir?: string,
 ): Promise<ClaudeIdentity> {
-  const loggedOut: ClaudeIdentity = {
-    loggedIn: false,
+  const unknownIdentity: ClaudeIdentity = {
+    loggedIn: null,
     email: "",
     orgId: "",
     orgName: "",
@@ -40,8 +67,8 @@ export async function readClaudeIdentity(
       await claudeBinaryPath(),
       ["auth", "status", "--json"],
       {
-        timeout: CLI_TIMEOUT_MS,
-        ...(configDir ? { env: { CLAUDE_CONFIG_DIR: configDir } } : {}),
+        timeout: 90_000,
+        env: { CLAUDE_CONFIG_DIR: configDir },
       },
     );
     const parsed = JSON.parse(stdout) as Record<string, unknown>;
@@ -50,14 +77,22 @@ export async function readClaudeIdentity(
       return typeof value === "string" ? value : "";
     };
     return {
-      loggedIn: parsed.loggedIn === true,
+      loggedIn: typeof parsed.loggedIn === "boolean" ? parsed.loggedIn : null,
       email: str("email"),
       orgId: str("orgId"),
       orgName: str("orgName"),
       subscriptionType: str("subscriptionType"),
     };
-  } catch {
-    return loggedOut;
+  } catch (error) {
+    const failure = error as { stdout?: string; killed?: boolean };
+    if (!failure?.killed && failure?.stdout) {
+      try {
+        const status = JSON.parse(failure.stdout) as { loggedIn?: unknown };
+        if (status.loggedIn === false)
+          return { ...unknownIdentity, loggedIn: false };
+      } catch {}
+    }
+    return unknownIdentity;
   }
 }
 
@@ -66,8 +101,13 @@ export async function readClaudeIdentity(
  *
  * @remarks A missing CLI or an already signed-out dir must never block the caller.
  */
-export async function logoutClaudeConfigDir(configDir: string): Promise<void> {
-  await run(await claudeBinaryPath(), ["auth", "logout"], {
+export async function logoutClaudeConfigDir(
+  configDir: string,
+  current: () => boolean = () => true,
+): Promise<void> {
+  const binary = await claudeBinaryPath();
+  if (!current()) return;
+  await run(binary, ["auth", "logout"], {
     timeout: CLI_TIMEOUT_MS,
     env: { CLAUDE_CONFIG_DIR: configDir },
   }).catch(() => undefined);

@@ -302,3 +302,14 @@ test("a failed resume explains why the message stayed in the composer", () => {
     "Still parked.",
   );
 });
+
+void test("a stalled renewal gives a readable refusal", () => {
+  assert.equal(
+    sendFailureCopy({
+      status: 409,
+      error: "account-renewal-stuck",
+      reason: null,
+    }),
+    "The login renewal does not respond. Try again when it finishes.",
+  );
+});

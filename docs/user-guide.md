@@ -358,25 +358,26 @@ Only you resume a loop that stopped at a usage limit or a budget.
 
 ### Claude accounts
 
-The **Accounts** page shows one state for each Claude account:
+On the **Accounts** page, check the state beside each Claude account.
 
-- **Available**: the account has allowance.
-- **Near limit**: a usage window is at 80 percent or more.
-- **Limited**: a usage window is full. The row shows when the account resets.
-- **Needs login**: Claude rejected the saved login two times in a row. Log in again.
-- **Same login as Default**: the account uses the same login as your home login (**Default**). The chain does not use it.
-- **Login expired**: the saved login ran out. Log in again.
-- **Unknown**: Dispatch has no usable usage read for the account yet.
+- **Available** means the account has allowance.
+- **Near limit** means a usage window is at 80 percent or more.
+- **Limited** means a usage window is full. The row shows when the account resets.
+- **Logged out** means the saved login has expired or Claude confirmed that the account is signed out. Choose **Log in again** on the connected account.
+- **Renewing the login** means Claude is refreshing the saved login. Wait for it to finish. You can keep using other accounts.
+- **The login renewal does not respond** appears after ten minutes. Dispatch leaves Claude running to protect the saved login. Until renewal finishes, you cannot start a session on that account, log in again or remove it.
+- **Same login as Default** means the account uses the same login as your home login (**Default**). The chain skips it.
+- **Unknown** means Dispatch has no usable usage read for the account yet.
 
-A limited account returns by itself. When its usage shows a new period, Dispatch puts the account back in the chain before the old reset time. You do nothing.
+A limited account returns to the chain when its usage shows a new period, even if the old reset time has yet to pass.
 
-When an account needs a login, its row on the **Accounts** page shows **Needs login**, and the account usage chip in the sidebar shows a count. To log in again:
+The account usage chip in the sidebar counts accounts that need attention. To reconnect a logged-out account, follow these steps.
 
-1. Open the **Accounts** page.
-2. Choose **Re-login** on the row of that account. The login dialog of that account opens.
+1. Open the **Accounts** page and find the row marked **Logged out**.
+2. Choose **Log in again** on that row.
 3. Open the sign-in address and paste the code into the dialog.
 
-The account returns to the chain after the login. You do not restart Dispatch. Until you log in again, the chain does not use the account. Dispatch refuses a switch to an account that needs a login. The switch dialog tells you to log in again first.
+**Switch** is disabled while the account is logged out. When you finish signing in, the account returns to its place in the chain with its label and settings. You can keep Dispatch running.
 
 When an account shows **Same login as Default**, choose **Remove duplicate**. The button removes the account and signs out only the folder of that account. Your home login stays signed in. Dispatch refuses a switch to an account that shows **Same login as Default**. The switch dialog tells you to switch to **Default** or remove the duplicate.
 

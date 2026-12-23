@@ -1,5 +1,5 @@
 export interface ProviderAccount {
-  loggedIn: boolean;
+  loggedIn: boolean | null;
   email: string;
   orgId?: string;
   orgName?: string;

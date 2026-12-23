@@ -1,3 +1,7 @@
+import {
+  RENEWAL_STUCK_CODE,
+  RENEWAL_STUCK_MESSAGE,
+} from "../../../shared/account-chain.js";
 import { forgetChat } from "../../shared/session-activity.js";
 import { assertChatWorktreePresent } from "./chat-worktree.service.js";
 import {
@@ -758,6 +762,7 @@ async function sendAdmitted(
 function failReason(err: unknown): string {
   console.warn(`[chats] first send failed: ${String(err)}`);
   if (!(err instanceof HttpError)) return "Claude did not start";
+  if (err.code === RENEWAL_STUCK_CODE) return RENEWAL_STUCK_MESSAGE;
   return typeof err.details?.reason === "string"
     ? err.details.reason
     : err.code;
@@ -775,7 +780,10 @@ function keepFailedFirstSend(
   return writeChat(id, (c) => {
     c.firstSendFailed = {
       text,
-      notice: `Your message was not sent: ${reason}. Send it again to retry.${files}`,
+      notice:
+        reason === RENEWAL_STUCK_MESSAGE
+          ? `Your message was not sent. ${reason}${files}`
+          : `Your message was not sent: ${reason}. Send it again to retry.${files}`,
     };
   });
 }

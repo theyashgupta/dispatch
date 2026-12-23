@@ -16,7 +16,7 @@ import { actionableCard } from "./card-target.js";
 import { assertBoardNotDeleting } from "./boards.js";
 import { cardLockFree, withCardLock } from "./card-lock.js";
 import { killSessionProcesses, streamTools } from "./cleanup.js";
-import { resolveLaunchAccount } from "./claude-accounts.js";
+import { holdClaudeLogin, resolveLaunchAccount } from "./claude-accounts.js";
 import { applyPendingAtLaunch } from "./session-model.js";
 import { launchClaude, StartStepError } from "./steps.js";
 import { ensureTerminal } from "./terminal.js";
@@ -83,12 +83,14 @@ async function openTerminal(cardId: string): Promise<void> {
   store.beginStart(cardId);
   const name = "dsp-" + (session.branch ?? path.basename(card.workspacePath));
   let created = false;
+  let releaseLogin: (() => void) | undefined;
   try {
     await streamTools.stop(session.id);
     await forgetEndedProcess(cardId, session.id);
     const account = await streamTerminalTools.account(
       await applyPendingAtLaunch(cardId, session.id),
     );
+    releaseLogin = holdClaudeLogin(account.id);
     await streamTerminalTools.launch({
       cardId,
       sessionId: session.id,
@@ -113,6 +115,7 @@ async function openTerminal(cardId: string): Promise<void> {
     }
     throw err;
   } finally {
+    releaseLogin?.();
     store.endStart(cardId);
   }
   await settleCard(cardId, "Moved to the terminal, no turn runs", "user");

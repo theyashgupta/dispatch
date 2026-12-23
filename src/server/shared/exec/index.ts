@@ -1,5 +1,6 @@
 export {
   run,
+  runDetached,
   runInherit,
   sleep,
   spawnPiped,

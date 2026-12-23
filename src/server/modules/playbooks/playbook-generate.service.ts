@@ -1,9 +1,8 @@
 import fsp from "node:fs/promises";
 import path from "node:path";
-import { run } from "../../shared/exec/index.js";
 import { resolveBinaryPath } from "../../shared/binary/index.js";
 import { DISPATCH_DIR } from "../../shared/config/index.js";
-import { managedClaudeEnv } from "../../services/orchestration/claude-accounts.js";
+import { runHeadlessClaude } from "../../services/orchestration/claude-accounts.js";
 import { isWithinHome } from "../../services/orchestration/workspaces.js";
 
 const MAX_FILE_BYTES = 100 * 1024;
@@ -115,7 +114,7 @@ export async function generatePlaybookDraft(input: {
   const prompt = buildPrompt(input.direction, sources);
 
   const claudePath = (await resolveBinaryPath("claude")) ?? "claude";
-  const { stdout } = await run(
+  const { stdout } = await runHeadlessClaude(
     claudePath,
     [
       "-p",
@@ -131,7 +130,6 @@ export async function generatePlaybookDraft(input: {
       cwd: DISPATCH_DIR,
       timeout: 150_000,
       maxBuffer: 10 * 1024 * 1024,
-      env: managedClaudeEnv(),
     },
   );
 

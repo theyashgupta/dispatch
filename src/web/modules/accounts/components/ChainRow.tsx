@@ -3,6 +3,7 @@ import { ArrowDownIcon, ArrowUpIcon } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { chainStateBadge } from "@/modules/accounts/domain/chain-state";
+import { loginStatus } from "@/modules/accounts/domain/usage-format";
 import { formatCountdown } from "@/modules/accounts/domain/countdown-format";
 
 interface ChainRowProps {
@@ -24,9 +25,10 @@ export function ChainRow({
   onMoveUp,
   onMoveDown,
 }: ChainRowProps) {
-  const badge = chainStateBadge(account.state);
+  const login = loginStatus(account, now);
+  const badge = chainStateBadge(login ? "login-expired" : account.state);
   const countdown =
-    account.state === "limited"
+    !login && account.state === "limited"
       ? formatCountdown(account.limitedUntil, now)
       : null;
   return (
@@ -40,9 +42,13 @@ export function ChainRow({
           {name}
         </span>
         <span className="flex min-w-0 flex-wrap items-center gap-2 text-xs text-muted-foreground">
-          <Badge tone={badge.tone} data-testid="chain-state">
-            {badge.label}
-          </Badge>
+          {account.renewal ? (
+            <span data-testid="chain-state">{login?.text}</span>
+          ) : (
+            <Badge tone={badge.tone} data-testid="chain-state">
+              {badge.label}
+            </Badge>
+          )}
           {account.inUse && (
             <Badge tone="accent" data-testid="chain-in-use">
               In use

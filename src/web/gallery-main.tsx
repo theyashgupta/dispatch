@@ -1,3 +1,5 @@
+import { AccountRow } from "@/modules/accounts/components/AccountRow";
+import { DEFAULT_USAGE_THRESHOLDS } from "../shared/usage-thresholds.js";
 import { StartDialog } from "@/modules/card-actions/components/StartDialog";
 import {
   reviewLimitNotice,
@@ -2258,9 +2260,52 @@ function ReReviewGallery() {
   );
 }
 
+function AccountLoginGallery() {
+  const label = "Engineering and product development for international teams";
+  return (
+    <main className="flex flex-col gap-3 bg-background p-4">
+      {(["login-expired", "needs-login", "running", "stuck"] as const).map(
+        (id, position) => (
+          <AccountRow
+            key={id}
+            account={{
+              id,
+              ...(id === "running" || id === "stuck"
+                ? { state: "login-expired", renewal: id }
+                : { state: id }),
+              position,
+              label,
+              displayName: label,
+              orgName: "Example",
+              subscriptionType: "pro",
+              isDefault: false,
+              usage: { status: "unavailable", windows: [], fetchedAt: null },
+              limitedUntil: null,
+              buckets: [],
+              inUse: false,
+            }}
+            active={false}
+            now={0}
+            thresholds={DEFAULT_USAGE_THRESHOLDS}
+            email="work@example.com"
+            reloginDisabled={false}
+            onSwitch={noop}
+            onRelogin={noop}
+            onRemove={noop}
+            onRemoveDuplicate={noop}
+            onLabel={noop}
+          />
+        ),
+      )}
+    </main>
+  );
+}
+
 createRoot(rootEl).render(
   <StrictMode>
-    {location.hash === "#review-rerun" ? (
+    {location.hash === "#account-login" ? (
+      <AccountLoginGallery />
+    ) : location.hash === "#review-rerun" ? (
       <RerunGallery />
     ) : location.hash === "#re-review" ? (
       <ReReviewGallery />

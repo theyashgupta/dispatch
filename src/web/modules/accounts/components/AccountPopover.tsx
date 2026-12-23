@@ -8,6 +8,7 @@ import { UsageDot } from "./UsageDot";
 import { UsageWindowRow } from "./UsageWindowRow";
 import {
   accountStateLine,
+  loginStatus,
   pacedAtFor,
 } from "@/modules/accounts/domain/usage-format";
 
@@ -56,7 +57,10 @@ export function AccountPopover({
       )}
       {accounts.map((account) => {
         const isActive = account.id === activeId;
-        const line = accountStateLine(account, now);
+        const login = loginStatus(account, now);
+        const lost = login !== null && !account.renewal;
+        const line = login ?? accountStateLine(account, now);
+        const statusId = `account-popover-status-${account.id}`;
         const pacedAt = pacedAtFor(account.usage);
         const lineText = [line?.text, account.subscriptionType]
           .filter(Boolean)
@@ -91,6 +95,8 @@ export function AccountPopover({
                   variant="secondary"
                   size="md"
                   aria-label={`Switch to ${account.displayName}`}
+                  disabled={lost}
+                  aria-describedby={lost ? statusId : undefined}
                   onClick={() => onSwitch(account)}
                 >
                   Switch
@@ -107,6 +113,7 @@ export function AccountPopover({
             ))}
             {lineText && (
               <div
+                id={statusId}
                 data-testid="account-state-line"
                 className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground"
               >

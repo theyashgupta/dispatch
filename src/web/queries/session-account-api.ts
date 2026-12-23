@@ -1,7 +1,12 @@
+import {
+  RENEWAL_STUCK_CODE,
+  RENEWAL_STUCK_MESSAGE,
+} from "../../shared/account-chain.js";
 import { http } from "@/lib/http";
 import type { MoveSessionAccountResult } from "../../shared/session-account-view.js";
 
 const MESSAGES: Record<string, string> = {
+  [RENEWAL_STUCK_CODE]: RENEWAL_STUCK_MESSAGE,
   "not-found": "That card or account no longer exists.",
   "no-session": "This card has no live session to move.",
   legacy: "This session predates account tracking and cannot move.",
