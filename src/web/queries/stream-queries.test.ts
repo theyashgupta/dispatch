@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
+import { modelFailureCopy } from "../../shared/composer-model.js";
 import { QueryClient } from "@tanstack/react-query";
 import type { StreamStatus } from "../../shared/stream-session.js";
 import {
@@ -363,4 +364,26 @@ test("a chat polls its status, answers and reads its model under /api/chats, key
   serve(200, { result: "applied" });
   await postSessionModel(owner, { effort: "low" });
   assert.equal(calls[3]?.url, "/api/chats/c1/model");
+});
+
+test("a busy review shows the server message for model and effort picks", async () => {
+  const owner = { reviewId: "acme__api__12" };
+  const message = "The review is starting. Try again in a moment.";
+  for (const choice of [{ model: "opus" }, { effort: "low" }] as const) {
+    serve(409, { error: "session-busy", message });
+    const result = await postSessionModel(owner, choice);
+    assert.ok(!result.ok);
+    assert.equal(modelFailureCopy(result), message);
+    assert.equal(
+      modelFailureCopy({ ...result, error: "invalid-model" }),
+      "This model or effort is not available.",
+    );
+    serve(409, { error: "session-busy" });
+    const fallback = await postSessionModel(owner, choice);
+    assert.ok(!fallback.ok);
+    assert.equal(
+      modelFailureCopy(fallback),
+      "Couldn't change the model. Try again.",
+    );
+  }
 });
