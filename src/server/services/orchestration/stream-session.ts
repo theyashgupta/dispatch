@@ -377,6 +377,13 @@ function keepUnsent(sessionId: string, dropped: UserContent[]): void {
   });
 }
 
+/** Transfer dropped messages to a failed first send so a retry cannot return them twice. */
+export function takeUnsent(sessionId: string): string | null {
+  const returned = unsent.get(sessionId);
+  unsent.delete(sessionId);
+  return returned?.text ?? null;
+}
+
 function unsentText(count: number): string {
   return count === 1
     ? "1 queued message was not sent"

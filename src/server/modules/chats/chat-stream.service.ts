@@ -96,6 +96,7 @@ import {
   streamBusy,
   streamLaunching,
   streamStatus,
+  takeUnsent,
   type StreamLaunch,
   type StreamOwnerPort,
 } from "../../services/orchestration/stream-session.js";
@@ -774,9 +775,11 @@ function keepFailedFirstSend(
   const files =
     attachments === 0 ? "" : " Attach the files again before you send.";
   return writeChat(id, (c) => {
+    const held = takeUnsent(chatKey(id));
+    const returned = [text, held].filter(Boolean).join("\n\n");
     c.firstSendFailed = {
-      text,
-      ...(text && { unsentId: randomUUID() }),
+      text: returned,
+      ...(returned && { unsentId: randomUUID() }),
       notice: `Your message was not sent: ${reason}. Send it again to retry.${files}`,
     };
   });
@@ -791,15 +794,8 @@ export function chatStreamStatus(id: string): StreamStatus {
       ...status,
       firstSendFailed: true,
       notice: failed.notice,
-      ...(failed.unsentId && {
-        unsentId: status.unsentId
-          ? failed.unsentId + ":" + status.unsentId
-          : failed.unsentId,
-      }),
-      unsent:
-        [failed.text, status.unsent]
-          .filter((t) => t !== null && t !== "")
-          .join("\n\n") || null,
+      unsent: failed.text || null,
+      unsentId: failed.unsentId,
     };
   }
   return status.notice === null && chat.resumeLost === true

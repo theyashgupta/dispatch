@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test, beforeEach, afterEach } from "node:test";
-import { createElement } from "react";
+import { createElement, useState } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { clearComposerDraft, useComposerDraft } from "./use-composer-draft.js";
 import { writeDraft } from "./composer-drafts.js";
@@ -94,3 +94,46 @@ test("a return already merged between mount and the poll uses the other tab's ed
   t.mock.method(localStorage, "getItem", () => null, { times: 1 });
   assert.equal(render(first), "edited elsewhere");
 });
+
+test("an older cached return cannot overwrite an edit to the next return", () => {
+  writeDraft(id, "returned", first.unsentId);
+  writeDraft(id, "edited", retry.unsentId);
+  assert.equal(render(first), "edited");
+  writeDraft(id, "");
+  assert.equal(render(first), "");
+});
+
+function AfterSend({ local, other }: { local: string; other: string }) {
+  const [poll, setPoll] = useState(false);
+  const draft = useComposerDraft(
+    id,
+    null,
+    poll ? first.unsent : null,
+    poll ? first.unsentId : undefined,
+  );
+  if (!poll) {
+    draft.beginSend(first.unsent, false)(true);
+    if (local) draft.edit(local);
+    writeDraft(id, other, first.unsentId);
+    setPoll(true);
+  }
+  return draft.text;
+}
+
+for (const [local, other, expected] of [
+  ["", "returned", "returned"],
+  ["next", "returned", "returned\nnext"],
+  ["next", "returned\nnext", "returned\nnext"],
+  ["next", "edited", "edited\nnext"],
+  ["returned\nnext", "returned", "returned\nnext"],
+  ["next", "", "next"],
+  ["", "", ""],
+]) {
+  test(`after a send, local "${local}" and the other tab's "${other}" reconcile once`, (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    assert.equal(
+      renderToStaticMarkup(createElement(AfterSend, { local, other })),
+      expected,
+    );
+  });
+}

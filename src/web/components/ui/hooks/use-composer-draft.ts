@@ -1,5 +1,10 @@
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
-import { readDraftEntry, writeDraft, removeDraft } from "./composer-drafts";
+import {
+  readDraftEntry,
+  writeDraft,
+  removeDraft,
+  rememberReturn,
+} from "./composer-drafts";
 
 type Update = (current: string, marker?: string) => string;
 type Apply = (update: Update) => void;
@@ -31,27 +36,32 @@ export function useComposerDraft(
   });
   const [shown, setShown] = useState({
     preset,
-    marker: stored?.marker,
+    history: rememberReturn(stored ?? {}),
     legacy: "",
   });
-  const marker = unsent && unsentId ? unsentId : shown.marker;
+  const history = rememberReturn(shown.history, unsent ? unsentId : undefined);
+  const marker = history.marker;
   const legacy = unsent && !unsentId ? unsent : "";
   if (
     shown.preset !== preset ||
-    shown.marker !== marker ||
+    shown.history.marker !== marker ||
     shown.legacy !== legacy
   ) {
-    setShown({ preset, marker, legacy });
-    if (unsent && marker !== shown.marker) {
+    setShown({ preset, history, legacy });
+    if (unsent && marker && marker !== shown.history.marker) {
       const saved = id ? readDraftEntry(id) : undefined;
       if (saved && saved.marker === marker) {
-        if (draft.suggestion || draft.text === stored?.text) {
-          setDraft({
-            text: saved.text || preset?.text || "",
-            suggestion: !saved.text,
-          });
-        }
-      } else {
+        const local =
+          draft.suggestion || draft.text === stored?.text ? "" : draft.text;
+        const combined =
+          !local || saved.text.endsWith("\n" + local)
+            ? saved.text
+            : mergeReturned(saved.text, local);
+        setDraft({
+          text: combined || preset?.text || "",
+          suggestion: !combined,
+        });
+      } else if (!saved?.previousMarkers?.includes(marker)) {
         setDraft({
           text: mergeReturned(unsent, draft.suggestion ? "" : draft.text),
           suggestion: false,
@@ -86,10 +96,16 @@ export function useComposerDraft(
   useLayoutEffect(() => {
     if (!id || !marker || persisted.current === marker) return;
     persisted.current = marker;
-    if (readDraftEntry(id)?.marker === marker) return;
+    const saved = readDraftEntry(id);
+    if (
+      saved?.previousMarkers?.includes(marker) ||
+      (saved?.marker === marker &&
+        (draft.suggestion || saved.text === latest.current))
+    )
+      return;
     cancel();
     writeDraft(id, latest.current, marker);
-  }, [id, marker, cancel]);
+  }, [id, marker, draft.suggestion, cancel]);
   const edit = useCallback(
     (value: string) => {
       latest.current = value;

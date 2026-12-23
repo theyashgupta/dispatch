@@ -126,3 +126,23 @@ test("empty drafts with a return marker share the session limit", () => {
   assert.ok(readDraftEntry("s1")?.marker);
   assert.ok(readDraftEntry("s50")?.marker);
 });
+
+test("remember ten distinct return ids including the latest across edits", () => {
+  storage();
+  for (let n = 0; n < 12; n++) writeDraft("a", "message", "r" + String(n));
+  writeDraft("a", "", "r5");
+  writeDraft("a", "edited");
+  const saved = readDraftEntry("a");
+  assert.equal(saved?.marker, "r11");
+  assert.deepEqual(saved?.previousMarkers, [
+    "r10",
+    "r9",
+    "r8",
+    "r7",
+    "r6",
+    "r5",
+    "r4",
+    "r3",
+    "r2",
+  ]);
+});

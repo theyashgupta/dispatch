@@ -334,20 +334,49 @@ test("an already restored retry consumes the new id without repeating the text",
   await expect(box).toHaveValue("edited");
 });
 
-test("a tab opened before the return sees the edit already saved by another tab", async ({
+for (const [local, remote, expected] of [
+  ["", "returned", "returned"],
+  ["next", "returned", "returned\nnext"],
+  ["next", "edited elsewhere", "edited elsewhere\nnext"],
+  ["", "", ""],
+  ["", "edited elsewhere", "edited elsewhere"],
+]) {
+  test(`after sending, local "${local}" reconciles with "${remote}" in the other tab`, async ({
+    page,
+    context,
+  }) => {
+    await page.clock.install({ time: 1000 });
+    await page.goto(gallery + "?mode=return" + screen);
+    const box = page.locator("[data-composer]");
+    await box.fill("returned");
+    await box.press("Enter");
+    await expect(box).toHaveValue("");
+    const other = await context.newPage();
+    await other.goto(gallery + "?unsent=returned" + screen);
+    const editor = other.locator("[data-composer]");
+    await expect(editor).toHaveValue("returned");
+    if (remote !== "returned") await editor.fill(remote);
+    await other.getByText("Session B").click();
+    await other.close();
+    await page.clock.pauseAt(60000);
+    if (local) await box.fill(local);
+    await page.getByRole("button", { name: "Return message" }).click();
+    await expect(box).toHaveValue(expected);
+    await page.clock.resume();
+    await page.reload();
+    await expect(box).toHaveValue(expected);
+  });
+}
+test("a stale poll after reload cannot return an earlier message again", async ({
   page,
-  context,
 }) => {
-  await page.goto(gallery + "?mode=return" + screen);
+  const first = gallery + "?unsent=old&returnId=first" + screen;
   const box = page.locator("[data-composer]");
-  await expect(box).toHaveValue("");
-  const other = await context.newPage();
-  await other.goto(gallery + "?unsent=returned" + screen);
-  const editor = other.locator("[data-composer]");
-  await expect(editor).toHaveValue("returned");
-  await editor.fill("edited elsewhere");
-  await other.getByText("Session B").click();
-  await other.close();
-  await page.getByRole("button", { name: "Return message" }).click();
-  await expect(box).toHaveValue("edited elsewhere");
+  await page.goto(first);
+  await expect(box).toHaveValue("old");
+  await page.goto(gallery + "?unsent=new&returnId=second" + screen);
+  await expect(box).toHaveValue("new\nold");
+  await box.fill("edited");
+  await page.goto(first);
+  await expect(box).toHaveValue("edited");
 });

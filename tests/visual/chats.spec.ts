@@ -2137,6 +2137,7 @@ test("a second failed delivery returns the same message with a new id", async ({
   const box = await returnedChat(page, () => ({
     unsent: "Try again",
     unsentId: id,
+    notice: "Delivery failed.",
   }));
   await expect(box).toHaveValue("Try again");
   await page.route(`**/api/chats/${CHAT_ID}/input`, (route) =>
@@ -2145,7 +2146,12 @@ test("a second failed delivery returns the same message with a new id", async ({
   await box.press("Enter");
   await expect(box).toHaveValue("");
   await expect(box).not.toHaveAttribute("data-send-pending", "true");
+  const firstPoll = page.waitForResponse(`**/api/chats/${CHAT_ID}/stream`);
   await page.reload();
+  await firstPoll;
+  await expect(
+    page.getByText("Delivery failed.", { exact: true }),
+  ).toBeVisible();
   await expect(box).toHaveValue("");
   id = "second";
   await page.reload();

@@ -1168,3 +1168,44 @@ test("startup assigns a persistent return id to an older failed first send", asy
   await svc.markLostTurns();
   assert.equal(svc.chatStreamStatus(id).unsentId, returned.unsentId);
 });
+
+async function failedWithQueue() {
+  scenario([], { startupError: "failed before init" });
+  const id = await newChat();
+  await svc.sendChatInput(id, "T", [], true);
+  await svc.sendChatInput(id, "U", []);
+  await waitFor(
+    () => Promise.resolve(svc.chatStreamStatus(id).firstSendFailed === true),
+    5000,
+    "failed first send with queue",
+  );
+  assert.equal(svc.chatStreamStatus(id).unsent, "T\n\nU");
+  return id;
+}
+
+test("a failed first send takes ownership of the held message", async () => {
+  const id = await failedWithQueue();
+  assert.equal(stream.streamStatus(id, svc.chatKey(id)).unsent, null);
+  assert.equal(svc.requireChat(id).firstSendFailed?.text, "T\n\nU");
+});
+
+test("a refused retry keeps both messages once and exposes neither during launch", async (t) => {
+  const id = await failedWithQueue();
+  const failed = svc.chatStreamStatus(id);
+  const during: ReturnType<typeof svc.chatStreamStatus>[] = [];
+  t.mock.method(svc.chatStreamTools, "resolveClaude", () => {
+    during.push(svc.chatStreamStatus(id));
+    return Promise.resolve(null);
+  });
+  await assert.rejects(svc.sendChatInput(id, "T\n\nU", []), {
+    code: "claude-missing",
+  });
+  const retry = svc.chatStreamStatus(id);
+  assert.equal(retry.unsent, "T\n\nU");
+  assert.notEqual(retry.unsentId, failed.unsentId);
+  assert.deepEqual(
+    during.map((s) => s.unsent),
+    [null],
+  );
+  assert.equal(during[0].unsentId, undefined);
+});

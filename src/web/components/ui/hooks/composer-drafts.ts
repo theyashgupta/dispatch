@@ -2,19 +2,28 @@ const key = "dsp.composer-drafts";
 const maxLength = 100000;
 const maxDrafts = 50;
 const maxTotal = 200000;
-type Draft = { text: string; at: number; marker?: string };
+const historyLimit = 10;
+type ReturnHistory = { marker?: string; previousMarkers?: string[] };
+type Draft = ReturnHistory & { text: string; at: number };
 type Drafts = Map<string, Draft>;
+
+function validMarker(value: unknown): value is string {
+  return typeof value === "string" && value.length > 0 && value.length <= 128;
+}
 
 function valid(value: unknown): value is Draft {
   return (
     typeof value === "object" &&
     value !== null &&
-    ("marker" in value
-      ? Object.keys(value).length === 3 &&
-        typeof value.marker === "string" &&
-        value.marker.length > 0 &&
-        value.marker.length <= 128
-      : Object.keys(value).length === 2) &&
+    Object.keys(value).every((key) =>
+      ["text", "at", "marker", "previousMarkers"].includes(key),
+    ) &&
+    (!("marker" in value) || validMarker(value.marker)) &&
+    (!("previousMarkers" in value) ||
+      ("marker" in value &&
+        Array.isArray(value.previousMarkers) &&
+        value.previousMarkers.length < historyLimit &&
+        value.previousMarkers.every(validMarker))) &&
     "text" in value &&
     typeof value.text === "string" &&
     "at" in value &&
@@ -67,6 +76,25 @@ export function readDraft(id: string): string {
   return readDraftEntry(id)?.text ?? "";
 }
 
+/** Cache refreshes can deliver an older return after a newer one was edited. */
+export function rememberReturn(
+  history: ReturnHistory,
+  id?: string | null,
+): ReturnHistory {
+  const { marker, previousMarkers } = history;
+  if (!id || marker === id || previousMarkers?.includes(id))
+    return { marker, previousMarkers };
+  return marker
+    ? {
+        marker: id,
+        previousMarkers: [marker, ...(previousMarkers ?? [])].slice(
+          0,
+          historyLimit - 1,
+        ),
+      }
+    : { marker: id };
+}
+
 /** A stale poll in another tab must not erase the last merged return id. */
 export function writeDraft(
   id: string,
@@ -74,10 +102,14 @@ export function writeDraft(
   unsentId?: string | null,
 ): void {
   const drafts = load();
-  const marker = unsentId ?? drafts.get(id)?.marker;
+  const history = rememberReturn(drafts.get(id) ?? {}, unsentId);
   drafts.delete(id);
-  if (text || marker)
-    drafts.set(id, { text: text.slice(0, maxLength), at: Date.now(), marker });
+  if (text || history.marker)
+    drafts.set(id, {
+      text: text.slice(0, maxLength),
+      at: Date.now(),
+      ...history,
+    });
   persist(limited(drafts));
 }
 
