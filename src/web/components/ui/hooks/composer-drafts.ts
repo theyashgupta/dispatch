@@ -76,14 +76,19 @@ export function readDraft(id: string): string {
   return readDraftEntry(id)?.text ?? "";
 }
 
+export function hasReturn(history: ReturnHistory, id: string) {
+  return (
+    history.marker === id || history.previousMarkers?.includes(id) === true
+  );
+}
+
 /** Cache refreshes can deliver an older return after a newer one was edited. */
 export function rememberReturn(
   history: ReturnHistory,
   id?: string | null,
 ): ReturnHistory {
   const { marker, previousMarkers } = history;
-  if (!id || marker === id || previousMarkers?.includes(id))
-    return { marker, previousMarkers };
+  if (!id || hasReturn(history, id)) return { marker, previousMarkers };
   return marker
     ? {
         marker: id,
@@ -95,14 +100,23 @@ export function rememberReturn(
     : { marker: id };
 }
 
-/** A stale poll in another tab must not erase the last merged return id. */
+export function combineDrafts(returned: string, typed: string) {
+  return returned && typed ? returned + "\n\n" + typed : returned || typed;
+}
+
+/** Another tab can save a return between this composer's last poll and its delayed write. */
 export function writeDraft(
   id: string,
   text: string,
   unsentId?: string | null,
+  handled?: ReturnHistory,
 ): void {
   const drafts = load();
-  const history = rememberReturn(drafts.get(id) ?? {}, unsentId);
+  const saved = drafts.get(id);
+  if (handled && saved?.marker && !hasReturn(handled, saved.marker)) {
+    text = combineDrafts(saved.text, text);
+  }
+  const history = rememberReturn(saved ?? {}, unsentId);
   drafts.delete(id);
   if (text || history.marker)
     drafts.set(id, {

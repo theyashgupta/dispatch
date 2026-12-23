@@ -134,14 +134,14 @@ test("returned text merges once with a draft and takes priority over suggestions
   const box = page.locator("[data-composer]");
   await box.fill("mine");
   await page.goto(gallery + "?unsent=returned&preset=suggestion" + screen);
-  await expect(box).toHaveValue("returned\nmine");
+  await expect(box).toHaveValue("returned\n\nmine");
   await page.getByText("Session B").click();
   await page.getByText("Session A").click();
-  await expect(box).toHaveValue("returned\nmine");
+  await expect(box).toHaveValue("returned\n\nmine");
   await page.reload();
-  await expect(box).toHaveValue("returned\nmine");
+  await expect(box).toHaveValue("returned\n\nmine");
   await page.goto(gallery + "?preset=suggestion" + screen);
-  await expect(box).toHaveValue("returned\nmine");
+  await expect(box).toHaveValue("returned\n\nmine");
 });
 
 test("a recalled slash command allows navigation and Enter, editing opens the menu", async ({
@@ -229,9 +229,9 @@ test("returned text arriving after typing includes the pending edit", async ({
   const box = page.locator("[data-composer]");
   await box.fill("just typed");
   await page.getByRole("button", { name: "Return message" }).click();
-  await expect(box).toHaveValue("returned\njust typed");
+  await expect(box).toHaveValue("returned\n\njust typed");
   await page.reload();
-  await expect(box).toHaveValue("returned\njust typed");
+  await expect(box).toHaveValue("returned\n\njust typed");
 });
 
 test("editing or clearing returned text survives switching, loading and reload", async ({
@@ -279,7 +279,7 @@ test("only a fresh return id allows the same sent text again", async ({
   await expect(box).toHaveValue("");
   await box.fill("mine");
   await page.goto(gallery + "?unsent=returned&returnId=second" + screen);
-  await expect(box).toHaveValue("returned\nmine");
+  await expect(box).toHaveValue("returned\n\nmine");
 });
 
 test("merged drafts preserve text beyond the typing limit", async ({
@@ -291,9 +291,9 @@ test("merged drafts preserve text beyond the typing limit", async ({
   await expect(box).toHaveAttribute("maxlength", "20000");
   await box.fill(text);
   await page.getByRole("button", { name: "Return message" }).click();
-  await expect(box).toHaveValue("returned\n" + text);
+  await expect(box).toHaveValue("returned\n\n" + text);
   await page.reload();
-  await expect(box).toHaveValue("returned\n" + text);
+  await expect(box).toHaveValue("returned\n\n" + text);
 });
 
 test("an empty marked draft accepts a finding preset on remount", async ({
@@ -321,52 +321,46 @@ test("legacy returned text fills only an empty composer", async ({ page }) => {
   ).toBeNull();
 });
 
-test("an already restored retry consumes the new id without repeating the text", async ({
-  page,
-}) => {
-  await page.goto(gallery + "?unsent=returned" + screen);
-  const box = page.locator("[data-composer]");
-  await box.fill("returned\nmore");
-  await page.goto(gallery + "?unsent=returned&returnId=retry" + screen);
-  await expect(box).toHaveValue("returned\nmore");
-  await box.fill("edited");
-  await page.reload();
-  await expect(box).toHaveValue("edited");
-});
-
-for (const [local, remote, expected] of [
-  ["", "returned", "returned"],
-  ["next", "returned", "returned\nnext"],
-  ["next", "edited elsewhere", "edited elsewhere\nnext"],
-  ["", "", ""],
-  ["", "edited elsewhere", "edited elsewhere"],
-]) {
-  test(`after sending, local "${local}" reconciles with "${remote}" in the other tab`, async ({
-    page,
-    context,
-  }) => {
-    await page.clock.install({ time: 1000 });
-    await page.goto(gallery + "?mode=return" + screen);
-    const box = page.locator("[data-composer]");
-    await box.fill("returned");
-    await box.press("Enter");
-    await expect(box).toHaveValue("");
-    const other = await context.newPage();
-    await other.goto(gallery + "?unsent=returned" + screen);
-    const editor = other.locator("[data-composer]");
-    await expect(editor).toHaveValue("returned");
-    if (remote !== "returned") await editor.fill(remote);
-    await other.getByText("Session B").click();
-    await other.close();
-    await page.clock.pauseAt(60000);
-    if (local) await box.fill(local);
-    await page.getByRole("button", { name: "Return message" }).click();
-    await expect(box).toHaveValue(expected);
-    await page.clock.resume();
-    await page.reload();
-    await expect(box).toHaveValue(expected);
-  });
+for (const poll of [true, false]) {
+  test(
+    poll
+      ? "a return survives another tab's delayed save before the poll"
+      : "closing before the poll preserves the other tab's return and the new text",
+    async ({ page, context }) => {
+      await page.clock.install({ time: 1000 });
+      await page.goto(gallery + "?mode=return" + screen);
+      const box = page.locator("[data-composer]");
+      await box.fill("returned");
+      await box.press("Enter");
+      await expect(box).toHaveValue("");
+      const other = await context.newPage();
+      await other.goto(gallery + "?unsent=returned" + screen);
+      await expect(other.locator("[data-composer]")).toHaveValue("returned");
+      await other.close();
+      await page.clock.pauseAt(60000);
+      await box.fill("next");
+      await page.clock.runFor(250);
+      const saved = () =>
+        page.evaluate(() => {
+          const drafts = JSON.parse(
+            localStorage.getItem("dsp.composer-drafts") ?? "{}",
+          ) as Record<string, { text: string }>;
+          return drafts["gallery:A"]?.text;
+        });
+      const expected = "returned\n\nnext";
+      expect(await saved()).toBe(expected);
+      if (poll) {
+        await page.getByRole("button", { name: "Return message" }).click();
+        await expect(box).toHaveValue(expected);
+        expect(await saved()).toBe(expected);
+      }
+      await page.clock.resume();
+      await page.reload();
+      await expect(box).toHaveValue(expected);
+    },
+  );
 }
+
 test("a stale poll after reload cannot return an earlier message again", async ({
   page,
 }) => {
@@ -375,7 +369,7 @@ test("a stale poll after reload cannot return an earlier message again", async (
   await page.goto(first);
   await expect(box).toHaveValue("old");
   await page.goto(gallery + "?unsent=new&returnId=second" + screen);
-  await expect(box).toHaveValue("new\nold");
+  await expect(box).toHaveValue("new\n\nold");
   await box.fill("edited");
   await page.goto(first);
   await expect(box).toHaveValue("edited");

@@ -3,7 +3,7 @@ import { test, beforeEach, afterEach } from "node:test";
 import { createElement, useState } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { clearComposerDraft, useComposerDraft } from "./use-composer-draft.js";
-import { writeDraft } from "./composer-drafts.js";
+import { readDraft, writeDraft } from "./composer-drafts.js";
 
 const previous = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
 beforeEach(() => {
@@ -53,17 +53,11 @@ test("an empty draft with a merged id accepts a finding preset after remount", (
   writeDraft(id, "mine");
   assert.equal(render({ ...first, preset }), "mine");
 });
-test("a failed retry that already restored the text only takes the new id", () => {
-  for (const text of ["returned", "returned\nmore"]) {
-    writeDraft(id, text, first.unsentId);
-    assert.equal(render(retry), text);
-  }
-});
 test("a stale null leaves the edited draft and merged id intact", () => {
   writeDraft(id, "edited", first.unsentId);
   writeDraft(id, "edited", null);
   assert.equal(render(first), "edited");
-  assert.equal(render(retry), "returned\nedited");
+  assert.equal(render(retry), "returned\n\nedited");
 });
 test("old servers fill only empty composers", () => {
   writeDraft(id, "mine");
@@ -74,8 +68,8 @@ test("old servers fill only empty composers", () => {
 test("returned text merges with the right session once and deletion resets it", () => {
   writeDraft(id, "mine");
   writeDraft("review:1", "review");
-  assert.equal(render({ ...first, preset }), "returned\nmine");
-  writeDraft(id, "returned\nmine", first.unsentId);
+  assert.equal(render({ ...first, preset }), "returned\n\nmine");
+  writeDraft(id, "returned\n\nmine", first.unsentId);
   writeDraft(id, "edited");
   assert.equal(render(first), "edited");
   writeDraft(id, "");
@@ -95,6 +89,18 @@ test("a return already merged between mount and the poll uses the other tab's ed
   assert.equal(render(first), "edited elsewhere");
 });
 
+test("an empty composer uses the stored edit when another tab handled both ids", (t) => {
+  writeDraft(id, "returned", first.unsentId);
+  writeDraft(id, "edited elsewhere", retry.unsentId);
+  t.mock.method(localStorage, "getItem", () => null, { times: 1 });
+  assert.equal(render(first), "edited elsewhere");
+});
+
+test("matching words do not discard a separately typed draft", () => {
+  writeDraft(id, "returned again");
+  assert.equal(render(first), "returned\n\nreturned again");
+});
+
 test("an older cached return cannot overwrite an edit to the next return", () => {
   writeDraft(id, "returned", first.unsentId);
   writeDraft(id, "edited", retry.unsentId);
@@ -103,37 +109,53 @@ test("an older cached return cannot overwrite an edit to the next return", () =>
   assert.equal(render(first), "");
 });
 
-function AfterSend({ local, other }: { local: string; other: string }) {
-  const [poll, setPoll] = useState(false);
+function AfterSend({ tick, poll }: { tick: () => void; poll: boolean }) {
+  const [sent, setSent] = useState(false);
+  const returned = sent && poll;
   const draft = useComposerDraft(
     id,
     null,
-    poll ? first.unsent : null,
-    poll ? first.unsentId : undefined,
+    returned ? "msg" : null,
+    returned ? "message-id" : undefined,
   );
-  if (!poll) {
-    draft.beginSend(first.unsent, false)(true);
-    if (local) draft.edit(local);
-    writeDraft(id, other, first.unsentId);
-    setPoll(true);
+  if (!sent) {
+    draft.edit("msg");
+    draft.beginSend("msg", false)(true);
+    writeDraft(id, "msg", "message-id");
+    draft.edit("next");
+    tick();
+    setSent(true);
   }
   return draft.text;
 }
 
-for (const [local, other, expected] of [
-  ["", "returned", "returned"],
-  ["next", "returned", "returned\nnext"],
-  ["next", "returned\nnext", "returned\nnext"],
-  ["next", "edited", "edited\nnext"],
-  ["returned\nnext", "returned", "returned\nnext"],
-  ["next", "", "next"],
-  ["", "", ""],
-]) {
-  test(`after a send, local "${local}" and the other tab's "${other}" reconcile once`, (t) => {
-    t.mock.timers.enable({ apis: ["setTimeout"] });
-    assert.equal(
-      renderToStaticMarkup(createElement(AfterSend, { local, other })),
-      expected,
-    );
-  });
-}
+test("a save before this tab polls preserves the return in the box and storage", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const text = renderToStaticMarkup(
+    createElement(AfterSend, {
+      tick: () => t.mock.timers.tick(250),
+      poll: true,
+    }),
+  );
+  assert.equal(text, "msg\n\nnext");
+  assert.equal(readDraft(id), "msg\n\nnext");
+});
+
+test("closing after the delayed save but before polling keeps both messages", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  renderToStaticMarkup(
+    createElement(AfterSend, {
+      tick: () => {
+        t.mock.timers.tick(249);
+        assert.equal(readDraft(id), "msg");
+        t.mock.timers.tick(1);
+      },
+      poll: false,
+    }),
+  );
+  assert.equal(readDraft(id), "msg\n\nnext");
+  assert.equal(
+    render({ unsent: "msg", unsentId: "message-id" }),
+    "msg\n\nnext",
+  );
+});

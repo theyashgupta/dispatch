@@ -1,5 +1,7 @@
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import {
+  combineDrafts,
+  hasReturn,
   readDraftEntry,
   writeDraft,
   removeDraft,
@@ -7,19 +9,13 @@ import {
 } from "./composer-drafts";
 
 type Update = (current: string, marker?: string) => string;
-type Apply = (update: Update) => void;
+type Apply = (update: Update, failedText?: string) => void;
 const editors = new Map<string, Apply>();
 
 /** A send can settle after its session has been closed or reopened. */
 export function clearComposerDraft(id: string) {
   editors.get(id)?.(() => "");
   removeDraft(id);
-}
-
-/** A failed send can restore the same text before or after its status poll. */
-function mergeReturned(text: string, current: string) {
-  if (!current) return text;
-  return current.startsWith(text) ? current : text + "\n" + current;
 }
 
 /** The composer remounts for each session. Keep unsaved changes available to pagehide. */
@@ -30,7 +26,11 @@ export function useComposerDraft(
   unsentId?: string,
 ) {
   const [stored] = useState(() => (id ? readDraftEntry(id) : undefined));
-  const [draft, setDraft] = useState({
+  const [draft, setDraft] = useState<{
+    text: string;
+    suggestion: boolean;
+    restored?: boolean;
+  }>({
     text: stored?.text || preset?.text || "",
     suggestion: !stored?.text,
   });
@@ -49,24 +49,16 @@ export function useComposerDraft(
   ) {
     setShown({ preset, history, legacy });
     if (unsent && marker && marker !== shown.history.marker) {
-      const saved = id ? readDraftEntry(id) : undefined;
-      if (saved && saved.marker === marker) {
-        const local =
-          draft.suggestion || draft.text === stored?.text ? "" : draft.text;
-        const combined =
-          !local || saved.text.endsWith("\n" + local)
-            ? saved.text
-            : mergeReturned(saved.text, local);
-        setDraft({
-          text: combined || preset?.text || "",
-          suggestion: !combined,
-        });
-      } else if (!saved?.previousMarkers?.includes(marker)) {
-        setDraft({
-          text: mergeReturned(unsent, draft.suggestion ? "" : draft.text),
-          suggestion: false,
-        });
+      const typed = draft.suggestion ? "" : draft.text;
+      const saved = !typed && id ? readDraftEntry(id) : undefined;
+      let text = saved && hasReturn(saved, marker) ? saved.text : unsent;
+      if (typed) {
+        text =
+          draft.restored && typed === unsent
+            ? typed
+            : combineDrafts(unsent, typed);
       }
+      setDraft({ text, suggestion: false });
     } else if (
       preset &&
       shown.preset !== preset &&
@@ -87,29 +79,22 @@ export function useComposerDraft(
     if (timer.current !== null) clearTimeout(timer.current);
     timer.current = null;
   }, []);
+  const handled = useRef(shown.history);
   const flush = useCallback(() => {
     if (!id || timer.current === null) return;
     cancel();
-    writeDraft(id, latest.current);
+    writeDraft(id, latest.current, undefined, handled.current);
   }, [id, cancel]);
-  const persisted = useRef(stored?.marker);
   useLayoutEffect(() => {
-    if (!id || !marker || persisted.current === marker) return;
-    persisted.current = marker;
-    const saved = readDraftEntry(id);
-    if (
-      saved?.previousMarkers?.includes(marker) ||
-      (saved?.marker === marker &&
-        (draft.suggestion || saved.text === latest.current))
-    )
-      return;
+    if (!id || !marker || handled.current.marker === marker) return;
+    handled.current = shown.history;
     cancel();
     writeDraft(id, latest.current, marker);
-  }, [id, marker, draft.suggestion, cancel]);
+  }, [id, shown.history, marker, cancel]);
   const edit = useCallback(
-    (value: string) => {
+    (value: string, restored = false) => {
       latest.current = value;
-      setDraft({ text: value, suggestion: false });
+      setDraft({ text: value, suggestion: false, restored });
       if (!id) return;
       cancel();
       timer.current = setTimeout(flush, 250);
@@ -117,9 +102,9 @@ export function useComposerDraft(
     [id, cancel, flush],
   );
   const apply = useCallback(
-    (update: Update) => {
-      const value = update(latest.current, persisted.current);
-      edit(value);
+    (update: Update, failedText?: string) => {
+      const value = update(latest.current, handled.current.marker);
+      edit(value, value === failedText);
       flush();
     },
     [edit, flush],
@@ -137,17 +122,18 @@ export function useComposerDraft(
 
   function beginSend(typed: string, keep: boolean) {
     const original = latest.current;
-    const sentMarker = persisted.current;
+    const sentMarker = handled.current.marker;
     if (!keep) apply(() => "");
     return (ok: boolean) => {
       if (ok && !keep) return;
       const update: Update = (current, currentMarker) => {
         if (keep) return current === original ? (ok ? "" : typed) : current;
-        if (sentMarker !== currentMarker) return mergeReturned(typed, current);
+        if (sentMarker !== currentMarker && current.startsWith(typed))
+          return current;
         return current === "" ? typed : typed + "\n" + current;
       };
       const active = id ? editors.get(id) : apply;
-      if (active) active(update);
+      if (active) active(update, ok ? undefined : typed);
       else if (id) {
         const saved = readDraftEntry(id);
         writeDraft(id, update(saved?.text ?? "", saved?.marker));

@@ -146,3 +146,12 @@ test("remember ten distinct return ids including the latest across edits", () =>
     "r2",
   ]);
 });
+
+test("only a writer that handled the return can replace it", () => {
+  storage();
+  writeDraft("a", "msg", "returned");
+  writeDraft("a", "next", undefined, {});
+  assert.equal(readDraft("a"), "msg\n\nnext");
+  writeDraft("a", "edited", undefined, { marker: "returned" });
+  assert.equal(readDraft("a"), "edited");
+});
