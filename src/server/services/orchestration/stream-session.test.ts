@@ -2159,6 +2159,7 @@ async function resultStream(
   const { getProvider } = await import("../../modules/providers/index.js");
   const adapter = getProvider("claude");
   const s = await streamCard("result-order", []);
+  let persistedEffort: string | undefined;
   const key = `result:${s.sessionId}`;
   const status = () => stream.streamStatus(s.cardId, key);
   const calls: unknown[] = [];
@@ -2195,7 +2196,10 @@ async function resultStream(
     find: () => ({ provider: "claude", terminal: false, turnLost: false }),
     isStarting: () => false,
     launch: () => Promise.resolve(s.launch()),
-    setModelChoice: () => Promise.resolve(),
+    setModelChoice: (_, __, choice) => {
+      persistedEffort = choice.effort;
+      return Promise.resolve();
+    },
     setState: (_, __, state, interrupted) =>
       record("state", state, interrupted),
     addCost: (_, __, delta, max) => record("cost", delta, max),
@@ -2210,6 +2214,7 @@ async function resultStream(
   const line = (frame: object) => receive(JSON.stringify(frame));
   return {
     key,
+    persistedEffort: () => persistedEffort,
     status,
     calls,
     waits,
@@ -2413,3 +2418,80 @@ for (const when of ["before", "after"]) {
     assert.equal(s.status().turn, "idle", "next result");
   });
 }
+
+for (const outcome of ["success", "error"]) {
+  void test(`an automatic ${outcome} while /effort waits settles the held message before the effort result`, async (t) => {
+    const choice: { effort: "low" | "high" } = { effort: "high" };
+    const s = await resultStream(t, (text) => {
+      if (text === "/effort high") choice.effort = "low";
+    });
+    s.result();
+    await s.choose(choice);
+    assert.equal(await s.send("held"), "queued");
+    assert.deepEqual(s.calls.splice(0), [
+      ["state", "idle", false],
+      ["state", "working", false],
+      ["send", "/effort high", null],
+    ]);
+    s.line({
+      type: "stream_event",
+      parent_tool_use_id: null,
+      event: { type: "message_start", message: { id: "automatic" } },
+    });
+    const failed = outcome === "error";
+    s.result({
+      subtype: outcome,
+      is_error: failed,
+      result: "automatic failure",
+      total_cost_usd: 1,
+      modelUsage: { main: { contextWindow: 200000 } },
+    });
+    assert.deepEqual(s.calls.splice(0), [
+      ["cost", 1, 200000],
+      ["state", failed ? "api_error" : "working", false],
+      ...(failed ? [] : [["send", "held", "low"]]),
+    ]);
+    assert.equal(s.status().turn, failed ? "idle" : "running");
+    assert.equal(s.status().queued, 0);
+    assert.equal(s.status().unsent, failed ? "held" : null);
+    assert.equal(
+      s.status().notice,
+      failed
+        ? "Claude could not answer: automatic failure. 1 queued message was not sent: the turn failed."
+        : null,
+    );
+    assert.equal(stream.streamModelState(s.key)?.effort, "low");
+    s.result({ total_cost_usd: 3 });
+    assert.deepEqual(s.calls, [
+      ["cost", 2, 200000],
+      ["state", "idle", false],
+    ]);
+    assert.equal(s.status().turn, "idle");
+    assert.equal(stream.streamModelState(s.key)?.effort, "high");
+    assert.equal(s.persistedEffort(), "low");
+  });
+}
+
+void test("a held message result cannot confirm a later effort choice", async (t) => {
+  const choice: { effort: "low" | "high" } = { effort: "low" };
+  const s = await resultStream(t, (text) => {
+    if (text === "/effort low") choice.effort = "high";
+  });
+  s.result();
+  await s.choose({ effort: "high" });
+  await s.send("held");
+  s.line({
+    type: "stream_event",
+    parent_tool_use_id: null,
+    event: { type: "message_start", message: { id: "automatic" } },
+  });
+  s.result();
+  s.result();
+  await s.choose(choice);
+  assert.equal(stream.streamModelState(s.key)?.effort, "high");
+  s.result();
+  assert.equal(stream.streamModelState(s.key)?.effort, "high");
+  s.result();
+  assert.equal(stream.streamModelState(s.key)?.effort, "low");
+  assert.equal(s.persistedEffort(), "high");
+});
