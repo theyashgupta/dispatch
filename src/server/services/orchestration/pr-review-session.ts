@@ -836,16 +836,30 @@ async function addReviewCost(
   }
 }
 
-/** Mark the last run `capped` when it is still open. See docs/adr/review-budget.md. */
+/**
+ * Mark the last run `capped` when it is still open. See docs/adr/review-budget.md.
+ *
+ * @remarks A queued message can already run when the cap write fails, so the child stops in each case.
+ */
 async function capReview(id: string): Promise<void> {
   clearLiveTurn(id);
-  const run = lastRun(known.get(id) ?? (await getReview(id)));
-  if (run) {
-    await updateRun(id, run.id, (r) => {
-      if (OPEN_RUN.has(r.status)) r.status = "capped";
-    });
+  let completed = false;
+  try {
+    const run = lastRun(known.get(id) ?? (await getReview(id)));
+    if (run) {
+      await updateRun(id, run.id, (r) => {
+        if (OPEN_RUN.has(r.status)) r.status = "capped";
+      });
+    }
+    completed = true;
+  } finally {
+    const stopped = prReviewTools.stopStream(reviewKey(id), CAP_REASON);
+    if (completed) await stopped;
+    else
+      await stopped.catch((err: unknown) =>
+        console.warn(`[pr-review] failed to stop capped stream ${id}`, err),
+      );
   }
-  await prReviewTools.stopStream(reviewKey(id), CAP_REASON);
 }
 
 const TURN_END = new Set<SupervisorState>([
