@@ -1362,7 +1362,7 @@ setTranscriptOwner("review", (key) => {
 });
 
 async function stopReviewTmux(name: string | undefined): Promise<void> {
-  await doneStopTools.kill(name);
+  await doneStopTools.kill(name, { keepTtyd: true });
   if (!name) return;
   if (await doneStopTools.has(name)) {
     throw new ConflictError("tmux-still-running", {
@@ -3531,14 +3531,15 @@ async function stopHeld(
   reason: StopReason,
 ): Promise<PrReviewSession> {
   const session = await getReview(id);
+  let pids: number[] | undefined;
+  if (session.tmuxSession) {
+    pids = await doneStopTools.find(session.worktreePath, session.tmuxSession);
+    await stopReviewTmux(session.tmuxSession);
+  }
   stopRunWatch(id);
   clearLiveTurn(id);
   await prReviewTools.stopStream(reviewKey(id));
-  const pids = await doneStopTools.find(
-    session.worktreePath,
-    session.tmuxSession ?? "",
-  );
-  await stopReviewTmux(session.tmuxSession);
+  pids ??= await doneStopTools.find(session.worktreePath, "");
   await doneStopTools.terminate(pids);
   if (reason === "merged" || reason === "closed") {
     await resolvePrItem(session.owner, session.repo, session.number, reason);

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import path from "node:path";
 import { after, afterEach, test, type TestContext } from "node:test";
 import { DEFAULT_BOARD_KEY } from "../../../shared/board-key.js";
@@ -2674,3 +2675,43 @@ for (const [number, action, survives] of [
     }
   });
 }
+
+test("order 2: a refused Stop keeps the running tmux review and its findings watch", async (t) => {
+  const number = 117;
+  MOVE_SCENARIOS[number] = [{}];
+  const close = t.mock.fn();
+  const watch = t.mock.method(fs, "watch", () => ({ close }));
+  syncBuiltinESMExports();
+  t.after(() => {
+    watch.mock.restore();
+    syncBuiltinESMExports();
+  });
+  const { id, tmuxSession, runs } = await idleReviewOnA(number, true);
+  const run = runs.at(-1)!;
+  await writeReviewRun(id, { ...run, status: "running" });
+  const before = await readReviewSession(id);
+  const has = t.mock.method(doneStopTools, "has", (name: string) =>
+    Promise.resolve(name === tmuxSession),
+  );
+  const kill = t.mock.method(doneStopTools, "kill", {});
+  const terminal = t.mock.method(svc.prReviewTools, "killTtyd", () => {});
+  const terminate = t.mock.method(doneStopTools, "terminate", async () => {});
+  try {
+    await assert.rejects(svc.stopReview(id, "user"), {
+      code: "tmux-still-running",
+    });
+    assert.deepEqual(await readReviewSession(id), before);
+    assert.equal(watch.mock.callCount(), 1);
+    assert.equal(close.mock.callCount(), 0);
+    assert.deepEqual(kill.mock.calls[0].arguments, [
+      tmuxSession,
+      { keepTtyd: true },
+    ]);
+    assert.equal(terminal.mock.callCount(), 0);
+    assert.equal(terminate.mock.callCount(), 0);
+  } finally {
+    has.mock.restore();
+    await stopCheckedReview(id);
+  }
+  assert.equal(close.mock.callCount(), 1);
+});

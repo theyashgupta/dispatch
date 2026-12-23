@@ -22,10 +22,11 @@ export const streamTools = {
 
 export async function killSessionProcesses(
   tmuxSession: string | undefined,
+  options?: { keepTtyd: boolean },
 ): Promise<void> {
   if (!tmuxSession) return;
   await continueSession(tmuxSession);
-  killTtyd(tmuxSession);
+  if (!options?.keepTtyd) killTtyd(tmuxSession);
   await killSession(`=${tmuxSession}`);
 }
 
