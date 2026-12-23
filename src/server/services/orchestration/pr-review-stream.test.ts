@@ -568,6 +568,18 @@ const LIMIT_END = [
   { type: "result", error: true, text: "usage limit", cost: 0.05 },
 ];
 const MOVE_SCENARIOS: Record<number, object[]> = {
+  74: [{ turns: [[QUESTION, { type: "result", cost: 0.1 }]] }],
+  75: [{}],
+  76: [{}],
+  77: [{}],
+  78: [{}],
+  79: [{}],
+  80: [{}],
+  81: [{ turns: [LIMIT_END] }],
+  82: [{}],
+  83: [{}],
+  84: [{}],
+  85: [{}],
   64: [{ turns: [LIMIT_END] }],
   71: [{ turns: [LIMIT_END] }],
   72: [{}],
@@ -951,6 +963,344 @@ function signal() {
     release = resolve;
   });
   return { promise, release };
+}
+
+test("a pick after the first message while starting waits for the turn to end", async () => {
+  const id = idOf(74);
+  const key = keyOf(74);
+  const sent = signal();
+  const release = signal();
+  const { startStream } = svc.prReviewTools;
+  svc.prReviewTools.startStream = async (...args) => {
+    const result = await startStream(...args);
+    sent.release();
+    await release.promise;
+    return result;
+  };
+  try {
+    await startPr(74, ACCOUNT_A);
+    await sent.promise;
+    assert.equal((await svc.getReview(id)).state, "starting");
+    assert.equal(await svc.moveReviewAccount(id, ACCOUNT_B), "queued");
+    assert.equal(launchesOf(74)[0].accountId, ACCOUNT_A);
+    assert.equal((await svc.getReview(id)).pendingClaudeAccountId, ACCOUNT_B);
+    assert.equal(alive(74), true);
+  } finally {
+    svc.prReviewTools.startStream = startStream;
+    release.release();
+  }
+  await waitFor(
+    async () =>
+      (await svc.getReview(id)).state === "live" &&
+      stream.streamStatus(id, key).requests.length === 1,
+    5000,
+    "first question",
+  );
+  const [request] = stream.streamStatus(id, key).requests;
+  await stream.answerStream(id, key, request.id, {
+    choice: "answer",
+    answers: { "Review the tests too?": "Yes" },
+  });
+  await applied(74, ACCOUNT_B);
+  assert.equal((await svc.getReview(id)).pendingClaudeAccountId, undefined);
+  await svc.stopReview(id, "user");
+});
+
+async function pickDuringSetup(number: number, fail: boolean) {
+  const id = idOf(number);
+  const preparing = signal();
+  const release = signal();
+  const { prepareWorktree } = svc.prReviewTools;
+  svc.prReviewTools.prepareWorktree = async (...args) => {
+    preparing.release();
+    await release.promise;
+    if (fail) throw new Error("Worktree setup failed");
+    return prepareWorktree(...args);
+  };
+  try {
+    await startPr(number, ACCOUNT_A);
+    await preparing.promise;
+    assert.equal(alive(number), false);
+    assert.equal(busy(number), false);
+    assert.equal(await svc.moveReviewAccount(id, ACCOUNT_B), "queued");
+    assert.equal((await svc.getReview(id)).pendingClaudeAccountId, ACCOUNT_B);
+  } finally {
+    svc.prReviewTools.prepareWorktree = prepareWorktree;
+    release.release();
+  }
+}
+
+test("a pick during worktree setup applies to the first launch", async () => {
+  await pickDuringSetup(75, false);
+  await idle(75);
+  assert.equal(launchesOf(75)[0].accountId, ACCOUNT_B);
+  assert.equal(
+    (await svc.getReview(idOf(75))).pendingClaudeAccountId,
+    undefined,
+  );
+  await svc.stopReview(idOf(75), "user");
+});
+
+test("a pick queued before worktree setup fails applies on the next start", async () => {
+  const id = idOf(76);
+  await pickDuringSetup(76, true);
+  await waitFor(
+    async () => (await svc.getReview(id)).state === "stopped",
+    5000,
+    "failed launch",
+  );
+  assert.equal((await svc.getReview(id)).runs.at(-1)?.status, "failed");
+  assert.equal(launchesOf(76).length, 0);
+  await startPr(76);
+  await idle(76);
+  assert.equal(launchesOf(76)[0].accountId, ACCOUNT_B);
+  assert.equal((await svc.getReview(id)).pendingClaudeAccountId, undefined);
+  await svc.stopReview(id, "user");
+});
+
+for (const [number, target, refused, scenario] of [
+  [77, ACCOUNT_C, false, "a replacement pick"],
+  [78, ACCOUNT_A, false, "a cancellation"],
+  [79, ACCOUNT_C, true, "a replacement when the original pick is refused"],
+] as const) {
+  test(`pending validation preserves ${scenario}`, async () => {
+    const id = idOf(number);
+    const checking = signal();
+    const release = signal();
+    const { chosenAccountRefusal } = svc.prReviewTools;
+    svc.prReviewTools.chosenAccountRefusal = async (account) => {
+      if (account === ACCOUNT_B) {
+        checking.release();
+        await release.promise;
+        if (refused) return "account-unknown";
+      }
+      return chosenAccountRefusal(account);
+    };
+    try {
+      await pickDuringSetup(number, false);
+      await checking.promise;
+      assert.equal(
+        await svc.moveReviewAccount(id, target),
+        target === ACCOUNT_A ? "same" : "queued",
+      );
+    } finally {
+      svc.prReviewTools.chosenAccountRefusal = chosenAccountRefusal;
+      release.release();
+    }
+    await idle(number);
+    assert.equal(launchesOf(number)[0].accountId, target);
+    assert.equal((await svc.getReview(id)).pendingClaudeAccountId, undefined);
+    await svc.stopReview(id, "user");
+  });
+}
+
+test("a pick compares against the account written during validation before the child starts", async () => {
+  const id = idOf(85);
+  const checking = signal();
+  const validating = signal();
+  const written = signal();
+  const begin = signal();
+  const { chosenAccountRefusal, assertUsableAccount, launch } =
+    svc.prReviewTools;
+  svc.prReviewTools.chosenAccountRefusal = async (account) => {
+    checking.release();
+    await validating.promise;
+    return chosenAccountRefusal(account);
+  };
+  svc.prReviewTools.launch = async (input) => {
+    written.release();
+    await begin.promise;
+    return launch(input);
+  };
+  try {
+    await pickDuringSetup(85, false);
+    await checking.promise;
+    svc.prReviewTools.assertUsableAccount = async (...args) => {
+      validating.release();
+      await written.promise;
+      return assertUsableAccount(...args);
+    };
+    assert.equal(await svc.moveReviewAccount(id, ACCOUNT_A), "queued");
+    const session = await svc.getReview(id);
+    assert.equal(alive(85), false);
+    assert.equal(session.claudeAccountId, ACCOUNT_B);
+    assert.equal(session.pendingClaudeAccountId, ACCOUNT_A);
+  } finally {
+    svc.prReviewTools.chosenAccountRefusal = chosenAccountRefusal;
+    svc.prReviewTools.assertUsableAccount = assertUsableAccount;
+    svc.prReviewTools.launch = launch;
+    validating.release();
+    begin.release();
+  }
+  await applied(85, ACCOUNT_A);
+  assert.equal(launchesOf(85)[0].accountId, ACCOUNT_B);
+  assert.equal((await svc.getReview(id)).pendingClaudeAccountId, undefined);
+  await svc.stopReview(id, "user");
+});
+
+async function holdFirstTurnEnd(
+  number: number,
+  action: (finishLaunch: () => Promise<void>) => Promise<void>,
+  beforeStart?: () => Promise<void>,
+) {
+  const id = idOf(number);
+  const ready = signal();
+  const begin = signal();
+  const ended = signal();
+  const release = signal();
+  const { startStream, launchReview } = svc.prReviewTools;
+  const finished = signal();
+  svc.prReviewTools.launchReview = (...args) =>
+    launchReview(...args).finally(finished.release);
+  const port = svc.reviewStreamPort;
+  const setState = port.setState.bind(port);
+  port.setState = async (...args) => {
+    const done =
+      args[0] === id &&
+      !busy(number) &&
+      (args[2] === "idle" || args[2] === "usage_limit_wait");
+    try {
+      return await setState(...args);
+    } finally {
+      if (done) ended.release();
+    }
+  };
+  svc.prReviewTools.startStream = async (...args) => {
+    ready.release();
+    await begin.promise;
+    await startStream(...args);
+    await release.promise;
+  };
+  try {
+    await startPr(number, ACCOUNT_A);
+    await ready.promise;
+    await beforeStart?.();
+    begin.release();
+    await ended.promise;
+    assert.equal((await svc.getReview(id)).state, "starting");
+    await action(() => {
+      release.release();
+      return finished.promise;
+    });
+  } finally {
+    begin.release();
+    port.setState = setState;
+    svc.prReviewTools.startStream = startStream;
+    svc.prReviewTools.launchReview = launchReview;
+    release.release();
+  }
+}
+
+test("a pick after the first turn ended applies when startup finishes", async () => {
+  const id = idOf(80);
+  await holdFirstTurnEnd(80, async () => {
+    assert.equal(await svc.moveReviewAccount(id, ACCOUNT_B), "queued");
+    assert.equal(alive(80), true);
+  });
+  await applied(80, ACCOUNT_B);
+  assert.equal((await svc.getReview(id)).pendingClaudeAccountId, undefined);
+  await svc.stopReview(id, "user");
+});
+
+test("a usage limit before live continues on the queued account after startup", async () => {
+  const id = idOf(81);
+  await holdFirstTurnEnd(
+    81,
+    async () => {
+      assert.equal((await svc.getReview(id)).pendingClaudeAccountId, ACCOUNT_B);
+      assert.equal(alive(81), true);
+    },
+    async () => {
+      assert.equal(await svc.moveReviewAccount(id, ACCOUNT_B), "queued");
+    },
+  );
+  await waitFor(
+    () => Promise.resolve(childGot(81, 1, "Continue.")),
+    5000,
+    "continue prompt",
+  );
+  assert.deepEqual(
+    launchesOf(81).map((l) => l.accountId),
+    [ACCOUNT_A, ACCOUNT_B],
+  );
+  assert.equal((await svc.getReview(id)).pendingClaudeAccountId, undefined);
+  await svc.stopReview(id, "user");
+});
+
+test("startup finishing during pick validation applies the pick after unlocking", async () => {
+  const id = idOf(82);
+  await holdFirstTurnEnd(82, async (finishLaunch) => {
+    const { assertUsableAccount } = svc.prReviewTools;
+    svc.prReviewTools.assertUsableAccount = async (...args) => {
+      await finishLaunch();
+      await idle(82);
+      return assertUsableAccount(...args);
+    };
+    try {
+      assert.equal(await svc.moveReviewAccount(id, ACCOUNT_B), "queued");
+    } finally {
+      svc.prReviewTools.assertUsableAccount = assertUsableAccount;
+    }
+  });
+  await applied(82, ACCOUNT_B);
+  assert.equal((await svc.getReview(id)).pendingClaudeAccountId, undefined);
+  await svc.stopReview(id, "user");
+});
+
+for (const [number, phase] of [
+  [83, "after launch"],
+  [84, "after unlocking"],
+] as const) {
+  test(`a failed queued switch ${phase} keeps the review live and the pick queued`, async () => {
+    const id = idOf(number);
+    const handled = signal();
+    const { stopStream, assertUsableAccount } = svc.prReviewTools;
+    const { warn } = console;
+    const failure = "Cannot stop the review child";
+    let logged = false;
+    let attempted = false;
+    try {
+      await holdFirstTurnEnd(number, async (finishLaunch) => {
+        if (phase === "after unlocking") {
+          svc.prReviewTools.assertUsableAccount = async (...args) => {
+            await finishLaunch();
+            await idle(number);
+            return assertUsableAccount(...args);
+          };
+        }
+        console.warn = (...args) => {
+          if (!String(args[0]).includes(failure)) return warn(...args);
+          logged = true;
+          handled.release();
+        };
+        svc.prReviewTools.stopStream = async (...args) => {
+          if (args[0] !== keyOf(number)) return stopStream(...args);
+          if (!attempted) {
+            attempted = true;
+            throw new Error(failure);
+          }
+          await stopStream(...args);
+          handled.release();
+        };
+        assert.equal(await svc.moveReviewAccount(id, ACCOUNT_B), "queued");
+      });
+      await handled.promise;
+      const session = await svc.getReview(id);
+      assert.equal(session.state, "live");
+      assert.notEqual(session.runs.at(-1)?.status, "failed");
+      assert.equal(alive(number), true);
+      assert.equal(session.pendingClaudeAccountId, ACCOUNT_B);
+      assert.equal(logged, true);
+    } finally {
+      console.warn = warn;
+      svc.prReviewTools.stopStream = stopStream;
+      svc.prReviewTools.assertUsableAccount = assertUsableAccount;
+    }
+    await stream.sendStream(id, keyOf(number), "go on");
+    await applied(number, ACCOUNT_B);
+    assert.equal((await svc.getReview(id)).pendingClaudeAccountId, undefined);
+    await svc.stopReview(id, "user");
+  });
 }
 
 async function duringMergedStop(
