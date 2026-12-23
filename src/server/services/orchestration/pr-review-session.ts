@@ -753,7 +753,7 @@ function onReviewUsage(
     liveTurns.set(id, turn);
   }
   addTurnUsage(turn.usage, event);
-  if (turn.capStop || !OPEN_RUN.has(run.status)) return;
+  if (turn.capStop) return;
   if (run.costUsd + turn.committing + turnUsageCost(turn.usage) < run.capUsd)
     return;
   const stopping = turn;
