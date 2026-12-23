@@ -80,7 +80,6 @@ interface ChatComposerProps {
   model?: ComposerModel | null;
   account?: ComposerAccount | null;
   unsent?: string | null;
-  unsentId?: string;
   preset?: { text: string } | null;
   restore?: { id: number; text: string } | null;
   controls?: ReactNode;
@@ -108,7 +107,6 @@ export function ChatComposer({
   model = null,
   account = null,
   unsent,
-  unsentId,
   preset = null,
   restore = null,
   controls = null,
@@ -124,7 +122,7 @@ export function ChatComposer({
     text: saved,
     edit,
     beginSend,
-  } = useComposerDraft(draftKey, preset, unsent, unsentId);
+  } = useComposerDraft(draftKey, preset, unsent);
   const [preview, setPreview] = useState<Prompt | null>(null);
   const draft = preview?.text ?? saved;
   const box = useRef<HTMLTextAreaElement>(null);
@@ -138,7 +136,7 @@ export function ChatComposer({
     if ((preset === null && !unsent) || el === null) return;
     el.focus();
     el.setSelectionRange(el.value.length, el.value.length);
-  }, [preset, unsent, unsentId]);
+  }, [preset, unsent]);
   const [focusTick, setFocusTick] = useState(0);
   useEffect(() => {
     const el = box.current;

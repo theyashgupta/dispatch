@@ -266,7 +266,7 @@ export interface ChatRow {
   state: SupervisorState;
   turnLost: boolean;
   resumeLost?: boolean;
-  firstSendFailed?: { text: string; notice: string; unsentId?: string };
+  firstSendFailed?: { text: string; notice: string };
   pinnedAt?: string;
   fromCardId?: string;
   ticketIds?: string[];

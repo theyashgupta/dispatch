@@ -23,139 +23,122 @@ afterEach(() => {
 });
 const id = "chat:1";
 const preset = { text: "Ask about finding" };
-interface Props {
-  id?: string;
-  unsent?: string | null;
-  unsentId?: string;
-  preset?: { text: string };
-}
-function Editor(props: Props) {
-  return useComposerDraft(
-    props.id,
-    props.preset ?? null,
-    props.unsent,
-    props.unsentId,
-  ).text;
-}
-function render(props: Props) {
-  return renderToStaticMarkup(createElement(Editor, { id, ...props }));
-}
-const first = { unsent: "returned", unsentId: "first" };
-const retry = { ...first, unsentId: "retry" };
-test("another failure returns identical text again after a send and remount", () => {
-  writeDraft(id, "", first.unsentId);
-  assert.equal(render(retry), "returned");
-  assert.equal(render(first), "");
-});
-test("an empty draft with a merged id accepts a finding preset after remount", () => {
-  writeDraft(id, "", first.unsentId);
-  assert.equal(render({ ...first, preset }), preset.text);
-  writeDraft(id, "mine");
-  assert.equal(render({ ...first, preset }), "mine");
-});
-test("a stale null leaves the edited draft and merged id intact", () => {
-  writeDraft(id, "edited", first.unsentId);
-  writeDraft(id, "edited", null);
-  assert.equal(render(first), "edited");
-  assert.equal(render(retry), "returned\n\nedited");
-});
-test("old servers fill only empty composers", () => {
-  writeDraft(id, "mine");
-  assert.equal(render({ unsent: "returned" }), "mine");
-  clearComposerDraft(id);
-  assert.equal(render({ unsent: "returned" }), "returned");
-});
-test("returned text merges with the right session once and deletion resets it", () => {
-  writeDraft(id, "mine");
-  writeDraft("review:1", "review");
-  assert.equal(render({ ...first, preset }), "returned\n\nmine");
-  writeDraft(id, "returned\n\nmine", first.unsentId);
-  writeDraft(id, "edited");
-  assert.equal(render(first), "edited");
-  writeDraft(id, "");
-  assert.equal(render(first), "");
-  writeDraft(id, "new");
-  assert.equal(render(first), "new");
-  clearComposerDraft(id);
-  assert.equal(render(first), "returned");
-  assert.equal(render({ preset }), preset.text);
-  assert.equal(render({ id: undefined, preset }), preset.text);
-  assert.equal(render({ id: "review:1", preset }), "review");
-});
 
-test("a return already merged between mount and the poll uses the other tab's edit", (t) => {
-  writeDraft(id, "edited elsewhere", first.unsentId);
-  t.mock.method(localStorage, "getItem", () => null, { times: 1 });
-  assert.equal(render(first), "edited elsewhere");
-});
-
-test("an empty composer uses the stored edit when another tab handled both ids", (t) => {
-  writeDraft(id, "returned", first.unsentId);
-  writeDraft(id, "edited elsewhere", retry.unsentId);
-  t.mock.method(localStorage, "getItem", () => null, { times: 1 });
-  assert.equal(render(first), "edited elsewhere");
-});
-
-test("matching words do not discard a separately typed draft", () => {
-  writeDraft(id, "returned again");
-  assert.equal(render(first), "returned\n\nreturned again");
-});
-
-test("an older cached return cannot overwrite an edit to the next return", () => {
-  writeDraft(id, "returned", first.unsentId);
-  writeDraft(id, "edited", retry.unsentId);
-  assert.equal(render(first), "edited");
-  writeDraft(id, "");
-  assert.equal(render(first), "");
-});
-
-function AfterSend({ tick, poll }: { tick: () => void; poll: boolean }) {
-  const [sent, setSent] = useState(false);
-  const returned = sent && poll;
-  const draft = useComposerDraft(
-    id,
-    null,
-    returned ? "msg" : null,
-    returned ? "message-id" : undefined,
-  );
-  if (!sent) {
-    draft.edit("msg");
-    draft.beginSend("msg", false)(true);
-    writeDraft(id, "msg", "message-id");
-    draft.edit("next");
-    tick();
-    setSent(true);
+function Editor({
+  late,
+  parked = false,
+  action,
+  tick,
+}: {
+  late?: boolean;
+  parked?: boolean;
+  action?: "edit" | "send" | "fail" | "type";
+  tick?: () => void;
+}) {
+  const [step, setStep] = useState(late ? 0 : 1);
+  const draft = useComposerDraft(id, null, step ? "returned" : null);
+  if (step === 0) {
+    if (action === "type") draft.edit("just typed");
+    else assert.equal(draft.text, "mine");
+    setStep(1);
+  } else if (step === 1) {
+    setStep(2);
+  } else if (step === 2 && action && action !== "type") {
+    assert.equal(draft.text, "returned");
+    draft.edit("revised");
+    tick?.();
+    if (action !== "edit")
+      draft.beginSend("revised", parked)(action === "send");
+    setStep(3);
   }
   return draft.text;
 }
 
-test("a save before this tab polls preserves the return in the box and storage", (t) => {
+for (const late of [false, true]) {
+  test(`returned text ${late ? "after" : "at"} mount leaves the draft available after sending`, (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    writeDraft(id, "mine");
+    const tick = () => t.mock.timers.tick(250);
+    assert.equal(
+      renderToStaticMarkup(
+        createElement(Editor, { late, action: "edit", tick }),
+      ),
+      "revised",
+    );
+    assert.equal(readDraft(id), "mine");
+    assert.equal(
+      renderToStaticMarkup(createElement(Editor, { late })),
+      "returned",
+    );
+    assert.equal(
+      renderToStaticMarkup(
+        createElement(Editor, { late, action: "fail", tick }),
+      ),
+      "revised",
+    );
+    assert.equal(readDraft(id), "mine");
+    assert.equal(
+      renderToStaticMarkup(
+        createElement(Editor, { late, action: "send", tick }),
+      ),
+      "mine",
+    );
+    assert.equal(readDraft(id), "mine");
+  });
+}
+
+for (const parked of [false, true]) {
+  test(`returned text without a draft stays temporary for a ${parked ? "parked" : "normal"} send`, (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const tick = () => t.mock.timers.tick(250);
+    const save = t.mock.method(localStorage, "setItem");
+    const remove = t.mock.method(localStorage, "removeItem");
+    for (const action of ["fail", "send"] as const) {
+      assert.equal(
+        renderToStaticMarkup(createElement(Editor, { parked, action, tick })),
+        action === "fail" ? "revised" : "",
+      );
+    }
+    assert.equal(save.mock.callCount(), 0);
+    assert.equal(remove.mock.callCount(), 0);
+  });
+}
+
+test("typing before status arrives keeps the new draft", (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
-  const text = renderToStaticMarkup(
-    createElement(AfterSend, {
-      tick: () => t.mock.timers.tick(250),
-      poll: true,
-    }),
+  assert.equal(
+    renderToStaticMarkup(createElement(Editor, { late: true, action: "type" })),
+    "just typed",
   );
-  assert.equal(text, "msg\n\nnext");
-  assert.equal(readDraft(id), "msg\n\nnext");
+  t.mock.timers.tick(250);
+  assert.equal(readDraft(id), "just typed");
 });
 
-test("closing after the delayed save but before polling keeps both messages", (t) => {
+test("a finding suggestion fills only an empty draft", () => {
+  function Finding() {
+    return useComposerDraft(id, preset).text;
+  }
+  writeDraft(id, "mine");
+  assert.equal(renderToStaticMarkup(createElement(Finding)), "mine");
+  clearComposerDraft(id);
+  assert.equal(renderToStaticMarkup(createElement(Finding)), preset.text);
+});
+
+test("typing in the cleared box during a retry starts a new draft", (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
-  renderToStaticMarkup(
-    createElement(AfterSend, {
-      tick: () => {
-        t.mock.timers.tick(249);
-        assert.equal(readDraft(id), "msg");
-        t.mock.timers.tick(1);
-      },
-      poll: false,
-    }),
-  );
-  assert.equal(readDraft(id), "msg\n\nnext");
-  assert.equal(
-    render({ unsent: "msg", unsentId: "message-id" }),
-    "msg\n\nnext",
-  );
+  function Retry() {
+    const draft = useComposerDraft(id, null, "returned");
+    const [finish, setFinish] = useState<((ok: boolean) => void) | null>(null);
+    if (!finish) {
+      const done = draft.beginSend("returned", false);
+      setFinish(() => done);
+    } else if (draft.text === "") {
+      draft.edit("next");
+      finish(true);
+    }
+    return draft.text;
+  }
+  assert.equal(renderToStaticMarkup(createElement(Retry)), "next");
+  t.mock.timers.tick(250);
+  assert.equal(readDraft(id), "next");
 });

@@ -94,7 +94,6 @@ export function PrReviewChatContainer({
       live={live}
       preset={preset}
       unsent={status?.unsent}
-      unsentId={status?.unsentId}
       escapeToLog
     />
   );

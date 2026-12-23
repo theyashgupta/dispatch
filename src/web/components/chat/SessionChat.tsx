@@ -91,7 +91,6 @@ interface SessionChatProps {
   notice?: ReactNode;
   notes?: ReactNode;
   unsent?: string | null;
-  unsentId?: string;
   preset?: { text: string } | null;
   restore?: { id: number; text: string } | null;
   stop?: { pending: boolean; onStop: () => void } | null;
@@ -133,7 +132,6 @@ export function SessionChat({
   notice = null,
   notes = null,
   unsent,
-  unsentId,
   preset = null,
   restore = null,
   stop = null,
@@ -438,7 +436,6 @@ export function SessionChat({
               model={model}
               account={account}
               unsent={unsent}
-              unsentId={unsentId}
               preset={preset}
               commands={commands}
               restore={restore}

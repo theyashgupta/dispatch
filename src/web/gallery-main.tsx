@@ -1497,9 +1497,7 @@ function ComposerDraftGallery() {
   const params = new URLSearchParams(location.search);
   const mode = params.get("mode") ?? "";
   const [session, setSession] = useState("A");
-  const [unsent, setUnsent] = useState(
-    mode === "loading" ? undefined : params.get("unsent"),
-  );
+  const [unsent, setUnsent] = useState(params.get("unsent"));
   const [stopped, setStopped] = useState(false);
   const [open, setOpen] = useState(false);
   const [sessions, setSessions] = useState<Record<string, ChatEvent[]>>({
@@ -1534,11 +1532,6 @@ function ComposerDraftGallery() {
       <SessionChat
         sessionId={"gallery:" + session}
         unsent={session === "A" ? unsent : null}
-        unsentId={
-          session === "A" && unsent && mode !== "legacy"
-            ? (params.get("returnId") ?? "first")
-            : undefined
-        }
         preset={
           params.has("preset") ? { text: params.get("preset") ?? "" } : null
         }
@@ -1577,6 +1570,7 @@ function ComposerDraftGallery() {
         stream={galleryQuestion(open, () => setOpen(false))}
         onSend={(text) => {
           if (mode.endsWith("failed")) return Promise.resolve(false);
+          if (session === "A") setUnsent(null);
           setSessions({
             ...sessions,
             [session]: [

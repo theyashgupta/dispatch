@@ -816,22 +816,6 @@ void test("a failed turn shows Claude's reason as a notice", async () => {
   await stream.stopStream(s.sessionId);
 });
 
-void test("queued text gets a stable return id that changes when another message is appended", async () => {
-  const s = await streamCard("append-held", [[{ type: "wait" }]]);
-  for (const value of ["one", "two"]) {
-    const prior = s.status().unsentId;
-    await stream.startStream(s.cardId, s.sessionId, s.launch(), "run");
-    await s.state("working");
-    await stream.sendStream(s.cardId, s.sessionId, value, true);
-    await stream.stopStream(s.sessionId);
-    const returned = s.status();
-    assert.equal(returned.unsent, value === "one" ? "one" : "one\n\ntwo");
-    assert.ok(returned.unsentId);
-    assert.notEqual(returned.unsentId, prior);
-    assert.equal(s.status().unsentId, returned.unsentId);
-  }
-});
-
 void test("a stop drops the held messages with a notice and keeps their text; a stop with a reason drops the running message too", async () => {
   const s = await streamCard("stop-held", [
     [{ type: "wait" }],

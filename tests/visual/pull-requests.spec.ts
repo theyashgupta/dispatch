@@ -1306,12 +1306,13 @@ test.describe("review reruns", () => {
   });
 });
 
-test("an empty review draft accepts Ask after clearing returned text", async ({
+test("sending a returned review message reveals the stored draft", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.clock.install({ time: now });
   await stubPullRequests(page, FINISHED, ITEMS, DETAIL);
+  let unsent: string | null = null;
   await page.route("**/api/pr-reviews/visual__app__12/stream", (route) =>
     route.fulfill({
       json: {
@@ -1321,26 +1322,32 @@ test("an empty review draft accepts Ask after clearing returned text", async ({
         requests: [],
         terminal: false,
         notice: null,
-        unsent: "Check the retry",
-        unsentId: "first",
+        unsent,
       },
     }),
   );
+  const openChat = async () => {
+    const toggle = page
+      .getByRole("button", { name: /^Chat, / })
+      .locator("visible=true");
+    if ((await toggle.getAttribute("aria-expanded")) !== "true")
+      await toggle.click();
+  };
   await page.goto(DETAIL_URL);
-  await page
-    .getByRole("button", { name: /^Chat, / })
-    .locator("visible=true")
-    .click();
+  await openChat();
   const box = page.getByRole("textbox", { name: "Message Claude" });
+  await box.fill("mine");
+  unsent = "Check the retry";
+  await page.reload();
+  await openChat();
   await expect(box).toHaveValue("Check the retry");
-  await box.clear();
-  await page
-    .getByRole("button", { name: "Close the chat" })
-    .locator("visible=true")
-    .click();
-  await page
-    .locator('button[aria-keyshortcuts="a"]')
-    .locator("visible=true")
-    .click();
-  await expect(box).toHaveValue(/^About finding f\d at \S+:\d+: $/);
+  await page.route("**/api/pr-reviews/visual__app__12/input", (route) => {
+    unsent = null;
+    return route.fulfill({ json: { result: "confirmed" } });
+  });
+  await box.press("Enter");
+  await expect(box).toHaveValue("mine");
+  await page.reload();
+  await openChat();
+  await expect(box).toHaveValue("mine");
 });

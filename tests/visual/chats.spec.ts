@@ -2105,7 +2105,10 @@ test("a permission answer leaves the next request without a focused option", asy
   ]);
 });
 
-async function returnedChat(page: Page, status: () => Partial<StreamStatus>) {
+test("sending a returned chat message reveals the stored draft", async ({
+  page,
+}) => {
+  let unsent: string | null = null;
   const chat = { ...CHATS[0], state: "idle" } satisfies ChatSummary;
   await chatRoutes(page, [chat]);
   await mockAccounts(page, now);
@@ -2118,7 +2121,7 @@ async function returnedChat(page: Page, status: () => Partial<StreamStatus>) {
     (url) => url.pathname === base + "/stream",
     (route) =>
       route.fulfill({
-        json: { ...STATUS, turn: "idle", requests: [], ...status() },
+        json: { ...STATUS, turn: "idle", requests: [], unsent },
       }),
   );
   await page.route("**/api/**", (route) =>
@@ -2127,80 +2130,19 @@ async function returnedChat(page: Page, status: () => Partial<StreamStatus>) {
   await page.goto(`${seeded}/#/chat/${CHAT_ID}`);
   const box = page.locator("[data-composer]");
   await expect(box).toBeEnabled();
-  return box;
-}
-
-test("a second failed delivery returns the same message with a new id", async ({
-  page,
-}) => {
-  let id = "first";
-  const box = await returnedChat(page, () => ({
-    unsent: "Try again",
-    unsentId: id,
-    notice: "Delivery failed.",
-  }));
-  await expect(box).toHaveValue("Try again");
-  await page.route(`**/api/chats/${CHAT_ID}/input`, (route) =>
-    route.fulfill({ json: { result: "confirmed" } }),
-  );
-  await box.press("Enter");
-  await expect(box).toHaveValue("");
-  await expect(box).not.toHaveAttribute("data-send-pending", "true");
-  const firstPoll = page.waitForResponse(`**/api/chats/${CHAT_ID}/stream`);
-  await page.reload();
-  await firstPoll;
-  await expect(
-    page.getByText("Delivery failed.", { exact: true }),
-  ).toBeVisible();
-  await expect(box).toHaveValue("");
-  id = "second";
+  await box.fill("mine");
+  unsent = "Try again";
   await page.reload();
   await expect(box).toHaveValue("Try again");
-});
-
-test("a refused retry and the next poll restore only one copy", async ({
-  page,
-}) => {
-  let id = "first";
-  const box = await returnedChat(page, () => ({
-    unsent: "Retry this",
-    unsentId: id,
-    firstSendFailed: true,
-    alive: false,
-  }));
-  await expect(box).toHaveValue("Retry this");
+  await box.fill("temporary");
+  await page.reload();
+  await expect(box).toHaveValue("Try again");
   await page.route(`**/api/chats/${CHAT_ID}/input`, (route) => {
-    id = "second";
-    return route.fulfill({ status: 409, json: { error: "session-busy" } });
+    unsent = null;
+    return route.fulfill({ json: { result: "confirmed" } });
   });
-  const refreshed = page.waitForResponse(
-    (response) =>
-      response.url().endsWith(`/api/chats/${CHAT_ID}/stream`) &&
-      id === "second",
-  );
   await box.press("Enter");
-  await refreshed;
-  await expect(box).not.toHaveAttribute("data-send-pending", "true");
-  await expect(box).toHaveValue("Retry this");
+  await expect(box).toHaveValue("mine");
   await page.reload();
-  await expect(box).toHaveValue("Retry this");
-});
-
-test("a stale empty status in another tab keeps the edited return", async ({
-  page,
-  context,
-}) => {
-  const box = await returnedChat(page, () => ({
-    unsent: "original",
-    unsentId: "first",
-  }));
-  await expect(box).toHaveValue("original");
-  await box.fill("edited");
-  await page.evaluate(() => window.dispatchEvent(new Event("pagehide")));
-  const other = await context.newPage();
-  const second = await returnedChat(other, () => ({ unsent: null }));
-  await expect(second).toHaveValue("edited");
-  await other.close();
-  await page.reload();
-  await expect(box).toHaveValue("edited");
+  await expect(box).toHaveValue("mine");
 });
