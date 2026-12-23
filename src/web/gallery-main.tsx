@@ -1498,6 +1498,10 @@ function ComposerDraftGallery() {
   const mode = params.get("mode") ?? "";
   const [session, setSession] = useState("A");
   const [unsent, setUnsent] = useState(params.get("unsent"));
+  const [finish, setFinish] = useState<((ok: boolean) => void) | null>(null);
+  const [preset] = useState(() =>
+    params.has("preset") ? { text: params.get("preset") ?? "" } : null,
+  );
   const [stopped, setStopped] = useState(false);
   const [open, setOpen] = useState(false);
   const [sessions, setSessions] = useState<Record<string, ChatEvent[]>>({
@@ -1525,18 +1529,22 @@ function ComposerDraftGallery() {
         <Button variant="secondary" onClick={() => setOpen(!open)}>
           Question
         </Button>
-        {mode === "return" && (
+        {(mode === "return" || mode === "deferred") && (
           <Button onClick={() => setUnsent("returned")}>Return message</Button>
+        )}
+        {finish && (
+          <>
+            <Button onClick={() => finish(true)}>Accept message</Button>
+            <Button onClick={() => finish(false)}>Refuse message</Button>
+          </>
         )}
       </div>
       <SessionChat
         sessionId={"gallery:" + session}
         unsent={session === "A" ? unsent : null}
-        preset={
-          params.has("preset") ? { text: params.get("preset") ?? "" } : null
-        }
+        preset={preset}
         stop={
-          mode === "stop" && session === "A" && !stopped
+          (mode === "stop" || finish) && session === "A" && !stopped
             ? { pending: false, onStop: () => setStopped(true) }
             : null
         }
@@ -1569,6 +1577,14 @@ function ComposerDraftGallery() {
         onRetry={noop}
         stream={galleryQuestion(open, () => setOpen(false))}
         onSend={(text) => {
+          if (mode === "deferred") {
+            return new Promise<boolean>((resolve) =>
+              setFinish(() => (ok: boolean) => {
+                setFinish(null);
+                resolve(ok);
+              }),
+            );
+          }
           if (mode.endsWith("failed")) return Promise.resolve(false);
           if (session === "A") setUnsent(null);
           setSessions({

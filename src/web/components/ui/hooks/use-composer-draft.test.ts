@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { test, beforeEach, afterEach } from "node:test";
+import { test, beforeEach, afterEach, type TestContext } from "node:test";
 import { createElement, useState } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { clearComposerDraft, useComposerDraft } from "./use-composer-draft.js";
@@ -104,14 +104,15 @@ for (const parked of [false, true]) {
   });
 }
 
-test("typing before status arrives keeps the new draft", (t) => {
+test("typing before status arrives stays visible without replacing the stored draft", (t) => {
+  writeDraft(id, "mine");
   t.mock.timers.enable({ apis: ["setTimeout"] });
   assert.equal(
     renderToStaticMarkup(createElement(Editor, { late: true, action: "type" })),
     "just typed",
   );
   t.mock.timers.tick(250);
-  assert.equal(readDraft(id), "just typed");
+  assert.equal(readDraft(id), "mine");
 });
 
 test("a finding suggestion fills only an empty draft", () => {
@@ -124,21 +125,132 @@ test("a finding suggestion fills only an empty draft", () => {
   assert.equal(renderToStaticMarkup(createElement(Finding)), preset.text);
 });
 
-test("typing in the cleared box during a retry starts a new draft", (t) => {
-  t.mock.timers.enable({ apis: ["setTimeout"] });
-  function Retry() {
+function watchStorage(t: TestContext) {
+  const read = t.mock.method(localStorage, "getItem");
+  const write = t.mock.method(localStorage, "setItem");
+  const remove = t.mock.method(localStorage, "removeItem");
+  return () => [
+    read.mock.callCount(),
+    write.mock.callCount(),
+    remove.mock.callCount(),
+  ];
+}
+
+type Outcome = "accepted" | "failed" | "retry" | "stop";
+function DuringSend({ outcome, tick }: { outcome: Outcome; tick: () => void }) {
+  const [step, setStep] = useState(0);
+  const [finish, setFinish] = useState<((ok: boolean) => void) | null>(null);
+  const draft = useComposerDraft(id, null, "returned");
+  if (step === 0) {
+    assert.equal(draft.text, "returned");
+    const settle = draft.beginSend(draft.text, false);
+    setFinish(() => settle);
+    setStep(1);
+  } else if (step === 1) {
+    assert.equal(draft.text, "");
+    draft.edit("next");
+    setStep(2);
+  } else if (step === 2) {
+    assert.equal(draft.text, "next");
+    tick();
+    if (outcome === "stop") draft.edit("interrupted\n" + draft.text);
+    finish?.(outcome === "accepted" || outcome === "stop");
+    setStep(3);
+  } else if (step === 3 && outcome === "retry") {
+    assert.equal(draft.text, "returned\nnext");
+    draft.beginSend(draft.text, false)(true);
+    setStep(4);
+  }
+  return draft.text;
+}
+
+for (const [outcome, expected] of [
+  ["accepted", "next"],
+  ["failed", "returned\nnext"],
+  ["retry", "mine"],
+  ["stop", "interrupted\nnext"],
+] as const) {
+  test(`typing while returned text is sending keeps the stored draft on ${outcome}`, (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    writeDraft(id, "mine");
+    const calls = watchStorage(t);
+    const tick = () => t.mock.timers.tick(250);
+    const text = renderToStaticMarkup(
+      createElement(DuringSend, { outcome, tick }),
+    );
+    tick();
+    assert.equal(text, expected);
+    assert.deepEqual(calls(), [outcome === "retry" ? 1 : 0, 0, 0]);
+    assert.equal(readDraft(id), "mine");
+  });
+}
+
+test("unmounted returned sends never access the store when they settle", (t) => {
+  const calls = watchStorage(t);
+  const pending: Array<(ok: boolean) => void> = [];
+  function Send({ keep }: { keep: boolean }) {
     const draft = useComposerDraft(id, null, "returned");
-    const [finish, setFinish] = useState<((ok: boolean) => void) | null>(null);
-    if (!finish) {
-      const done = draft.beginSend("returned", false);
-      setFinish(() => done);
-    } else if (draft.text === "") {
-      draft.edit("next");
-      finish(true);
+    const [sent, setSent] = useState(false);
+    if (!sent) {
+      pending.push(draft.beginSend(draft.text, keep));
+      setSent(true);
     }
     return draft.text;
   }
-  assert.equal(renderToStaticMarkup(createElement(Retry)), "next");
-  t.mock.timers.tick(250);
-  assert.equal(readDraft(id), "next");
+  for (const keep of [true, false])
+    for (const ok of [true, false]) {
+      renderToStaticMarkup(createElement(Send, { keep }));
+      pending.pop()?.(ok);
+    }
+  assert.deepEqual(calls(), [0, 0, 0]);
+});
+
+test("a new finding replaces the untouched suggestion and takes priority over returned text", () => {
+  const next = { text: "another finding" };
+  function Ask() {
+    const [again, setAgain] = useState(false);
+    const draft = useComposerDraft(id, again ? next : preset, "returned");
+    if (!again) {
+      assert.equal(draft.text, preset.text);
+      setAgain(true);
+    }
+    return draft.text;
+  }
+  assert.equal(renderToStaticMarkup(createElement(Ask)), next.text);
+});
+
+test("whitespace leaves room for a late return", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  function Late() {
+    const [ready, setReady] = useState(false);
+    const draft = useComposerDraft(id, null, ready ? "returned" : null);
+    if (!ready) {
+      draft.edit("   ");
+      setReady(true);
+    }
+    return draft.text;
+  }
+  assert.equal(renderToStaticMarkup(createElement(Late)), "returned");
+});
+
+test("an unchanged return stays dismissed after acceptance until another value arrives", (t) => {
+  writeDraft(id, "mine");
+  const calls = watchStorage(t);
+  function Poll() {
+    const [step, setStep] = useState(0);
+    const draft = useComposerDraft(id, null, step < 3 ? "first" : "second");
+    if (step === 0) {
+      draft.beginSend("first", false)(true);
+      setStep(1);
+    } else if (step === 1) {
+      setStep(2);
+    } else if (step === 2) {
+      assert.equal(draft.text, "mine");
+      assert.equal(draft.inPlay, false);
+      setStep(3);
+    }
+    return draft.text;
+  }
+  assert.equal(renderToStaticMarkup(createElement(Poll)), "second");
+  assert.deepEqual(calls(), [1, 0, 0]);
 });

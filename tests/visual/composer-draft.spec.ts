@@ -254,16 +254,77 @@ test("a failed send restores the edited return and preserves the saved draft", a
   await expect(box).toHaveValue("mine");
 });
 
-test("a return leaves text typed since mount in the box and in storage", async ({
+test("a return keeps typing visible and cancels the pending save", async ({
   page,
 }) => {
+  await page.clock.install({ time: 1000 });
   await page.goto(gallery + "?mode=return" + screen);
+  await page.clock.pauseAt(60000);
   const box = page.locator("[data-composer]");
+  await box.fill("mine");
+  await page.clock.runFor(250);
   await box.fill("just typed");
   await page.getByRole("button", { name: "Return message" }).click();
   await expect(box).toHaveValue("just typed");
-  await page.reload();
+  await page.clock.runFor(250);
+  await box.press("ArrowUp");
   await expect(box).toHaveValue("just typed");
+  await page.clock.resume();
+  await page.reload();
+  await expect(box).toHaveValue("mine");
+});
+
+for (const action of ["Accept", "Refuse", "Stop"]) {
+  test(`${action} while sending returned text leaves the previous draft alone`, async ({
+    page,
+  }) => {
+    const box = page.locator("[data-composer]");
+    await page.goto(gallery + screen);
+    await box.fill("mine");
+    await page.goto(gallery + "?mode=deferred&unsent=returned" + screen);
+    await expect(box).toHaveValue("returned");
+    await box.press("Enter");
+    await expect(box).toHaveValue("");
+    await box.fill("next");
+    if (action === "Stop") {
+      await box.press("Escape");
+      await expect(box).toHaveValue("Interrupted message\nnext");
+    }
+    const accept = page.getByRole("button", { name: "Accept message" });
+    if (action === "Refuse")
+      await page.getByRole("button", { name: "Refuse message" }).click();
+    else await accept.click();
+    await expect(box).not.toHaveAttribute("data-send-pending", "true");
+    await expect(box).toHaveValue(
+      action === "Refuse"
+        ? "returned\nnext"
+        : action === "Stop"
+          ? "Interrupted message\nnext"
+          : "next",
+    );
+    await box.press("Enter");
+    await accept.click();
+    await expect(box).toHaveValue("mine");
+    await box.press("ArrowUp");
+    await expect(box).toHaveValue("Summarize the changes.");
+    await page.goto(gallery + screen);
+    await expect(box).toHaveValue("mine");
+  });
+}
+
+test("a return arriving while sending follows the sent text on failure", async ({
+  page,
+}) => {
+  await page.goto(gallery + "?mode=deferred" + screen);
+  const box = page.locator("[data-composer]");
+  await box.fill("first");
+  await box.press("Enter");
+  await page.getByRole("button", { name: "Return message" }).click();
+  await expect(box).toHaveValue("returned");
+  await page.getByRole("button", { name: "Refuse message" }).click();
+  await expect(box).toHaveValue("first\nreturned");
+  await page.goto(gallery + screen);
+  await expect(box).toHaveValue("");
 });
 
 test("a finding suggestion becomes a draft and never replaces one", async ({

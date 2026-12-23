@@ -122,8 +122,11 @@ export function ChatComposer({
     text: saved,
     edit,
     beginSend,
+    inPlay,
+    suggestion,
   } = useComposerDraft(draftKey, preset, unsent);
   const [preview, setPreview] = useState<Prompt | null>(null);
+  if (inPlay && preview) setPreview(null);
   const draft = preview?.text ?? saved;
   const box = useRef<HTMLTextAreaElement>(null);
   const setDraft = (value: string) => {
@@ -133,10 +136,10 @@ export function ChatComposer({
 
   useEffect(() => {
     const el = box.current;
-    if ((preset === null && !unsent) || el === null) return;
+    if (suggestion === null || el === null) return;
     el.focus();
     el.setSelectionRange(el.value.length, el.value.length);
-  }, [preset, unsent]);
+  }, [suggestion]);
   const [focusTick, setFocusTick] = useState(0);
   useEffect(() => {
     const el = box.current;
@@ -177,7 +180,9 @@ export function ChatComposer({
     if (restore === null || restore.id === appliedRestore.current) return;
     appliedRestore.current = restore.id;
     setPreview(null);
-    edit(mergeRestore(restore.text, saved));
+    edit(
+      mergeRestore(restore.text, inPlay ? (box.current?.value ?? "") : saved),
+    );
     const back = attachmentsToRestore(restore.text, lastSent.current).filter(
       (a) => !held.current.some((h) => h.id === a.id),
     );
@@ -195,7 +200,7 @@ export function ChatComposer({
       ]);
     }
     setFocusTick((n) => n + 1);
-  }, [restore, edit, saved]);
+  }, [restore, edit, saved, inPlay]);
 
   const drop = (ids: readonly string[]) => {
     const gone = held.current.filter((a) => ids.includes(a.id));
@@ -437,7 +442,7 @@ export function ChatComposer({
                 return;
               }
             }
-            if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+            if (!inPlay && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
               const next = stepHistory(
                 prompts,
                 preview,
