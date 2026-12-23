@@ -1,6 +1,11 @@
 import { expect, test, type Page } from "@playwright/test";
 import type { ClaudeAccountSummary } from "../../src/shared/types.js";
-import { accountsBody, mockAccounts, okUsage } from "./accounts-fixture.js";
+import {
+  accountsBody,
+  mockAccounts,
+  mockCodex,
+  okUsage,
+} from "./accounts-fixture.js";
 
 const url = `http://127.0.0.1:${process.env.DISPATCH_VISUAL_PORT}/#/boards/LOCAL`;
 const now = Date.parse(process.env.DISPATCH_VISUAL_NOW ?? "");
@@ -74,6 +79,7 @@ test("the popover shows every account, active first", async ({ page }) => {
   await boot(page);
   await openPopover(page);
   const popover = page.locator("#account-popover");
+  await expect(popover).not.toContainText("Codex");
   const blocks = popover.locator("[data-account-id]");
   await expect(blocks).toHaveCount(3);
   expect(
@@ -277,6 +283,7 @@ test("a refused refresh shows one alert line", async ({ page }) => {
 });
 
 test("the footer link opens the Accounts and Usage page", async ({ page }) => {
+  await mockCodex(page);
   await boot(page);
   await openPopover(page);
   await page

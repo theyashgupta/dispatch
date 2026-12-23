@@ -4,7 +4,7 @@ import { expect, test, type Page } from "@playwright/test";
 import type { SessionModelState } from "../../src/shared/session-model.js";
 import { settingsModelOptions } from "../../src/shared/session-model.js";
 import { createTranscriptMapper } from "../../src/server/modules/providers/index.js";
-import { mockAccounts } from "./accounts-fixture.js";
+import { mockAccounts, mockCodex } from "./accounts-fixture.js";
 
 const seededPort = Number(process.env.DISPATCH_VISUAL_PORT);
 const seeded = `http://127.0.0.1:${seededPort}`;
@@ -330,13 +330,16 @@ const screens: {
   {
     name: "settings-accounts",
     url: `${seeded}/#/settings/accounts`,
-    routes: (page) =>
-      page.route("**/api/config/usage-thresholds", (route) =>
+    routes: async (page) => {
+      await mockCodex(page);
+      return page.route("**/api/config/usage-thresholds", (route) =>
         route.request().method() === "GET"
           ? route.fulfill({ json: USAGE_THRESHOLDS })
           : route.fallback(),
-      ),
+      );
+    },
     ready: async (page) => {
+      await expect(page.getByText("Weekly 42%", { exact: true })).toBeVisible();
       await expect(
         page.getByRole("heading", { name: "Accounts and usage", level: 2 }),
       ).toBeVisible();

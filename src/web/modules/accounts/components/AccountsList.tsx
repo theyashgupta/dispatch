@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import type { ClaudeAccountSummary } from "../../../../shared/types.js";
 import type { UsageThresholds } from "../../../../shared/usage-thresholds.js";
 import { ErrorAlert } from "@/components/ErrorAlert";
@@ -6,6 +7,7 @@ import { AccountRow } from "./AccountRow";
 import { ManagedDefaultOffer } from "./ManagedDefaultOffer";
 
 interface AccountsListProps {
+  codexRow: ReactNode;
   accounts: ClaudeAccountSummary[];
   activeId: string;
   now: number;
@@ -27,6 +29,7 @@ interface AccountsListProps {
 }
 
 export function AccountsList({
+  codexRow,
   accounts,
   activeId,
   now,
@@ -75,9 +78,9 @@ export function AccountsList({
       {failed && <ErrorAlert>Couldn't load Claude accounts.</ErrorAlert>}
       {removeError && <ErrorAlert>{removeError}</ErrorAlert>}
 
-      {loaded && (
-        <div className="flex flex-col gap-2">
-          {accounts.map((account) => (
+      <div className="flex flex-col gap-2">
+        {loaded &&
+          accounts.map((account) => (
             <AccountRow
               key={account.id}
               account={account}
@@ -93,8 +96,8 @@ export function AccountsList({
               onLabel={(label) => onLabel(account, label)}
             />
           ))}
-        </div>
-      )}
+        {codexRow}
+      </div>
     </div>
   );
 }

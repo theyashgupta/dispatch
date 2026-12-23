@@ -119,3 +119,24 @@ export function mockAccounts(page: Page, now: number, count = 3) {
       : route.fallback(),
   );
 }
+
+export function mockCodex(page: Page) {
+  return page.route("**/api/providers/codex/*", (route) =>
+    route.fulfill({
+      json: {
+        state: "ready",
+        version: "0.178.0",
+        maskedEmail: "de***@example.org",
+        plan: "Plus",
+        usage: {
+          weekly: {
+            usedPercent: 42,
+            windowDurationMins: 10080,
+            resetsAt: null,
+          },
+          atLimit: false,
+        },
+      },
+    }),
+  );
+}
