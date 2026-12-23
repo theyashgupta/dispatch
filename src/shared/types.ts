@@ -1414,7 +1414,6 @@ export interface BoardDeleteResult {
 export interface BoardCount {
   key: BoardKey;
   running: number;
-  /** Cards that prevent archiving, including parked and starting sessions. */
   archiveBlockers: number;
   openGroups: number;
   attention: number;
