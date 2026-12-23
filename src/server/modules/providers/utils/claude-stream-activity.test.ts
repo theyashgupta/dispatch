@@ -77,13 +77,13 @@ void test("input deltas, block stops and tool results are read, other lines are 
     }),
     { kind: "tool_result", toolUseIds: ["t1"] },
   );
-  assert.equal(
+  assert.deepEqual(
     event({
       type: "content_block_delta",
       index: 0,
       delta: { type: "text_delta", text: "x" },
     }),
-    null,
+    { kind: "answer", index: 0, text: "x" },
   );
   assert.equal(event({ type: "message_delta", usage: {} }), null);
   assert.equal(readStreamActivity({ type: "user", message: {} }), null);
@@ -180,5 +180,25 @@ void test("a command takes priority over its description", () => {
       description: "Run unit tests",
     }),
     "Bash · npm test",
+  );
+});
+
+void test("child answers and thinking stay private", () => {
+  const delta = {
+    type: "content_block_delta",
+    index: 0,
+    delta: { type: "text_delta", text: "child" },
+  };
+  assert.equal(
+    readStreamActivity({
+      type: "stream_event",
+      parent_tool_use_id: "task",
+      event: delta,
+    }),
+    null,
+  );
+  assert.equal(
+    event({ ...delta, delta: { type: "thinking_delta", thinking: "thought" } }),
+    null,
   );
 });

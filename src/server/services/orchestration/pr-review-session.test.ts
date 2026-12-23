@@ -719,7 +719,28 @@ test("run again moves to the new head, opens a new run and names the previous fi
   gitCalls.length = 0;
   pr = { ...pr, base: "release/2" };
   localRefs.add("refs/remotes/origin/release/2");
-  const session = await svc.runAgain(ID);
+  await svc.reviewStreamPort.setModelChoice(ID, "review:" + ID, {
+    model: start.model,
+    effort: "high",
+  });
+  const picks = {
+    model: "claude-sonnet-5-5",
+    effort: "low",
+    accountId: "default",
+  };
+  const beforePick = await store.readReviewSession(ID);
+  for (const rerun of [svc.runAgain, svc.reReview]) {
+    await assert.rejects(
+      rerun(ID, { accountId: "22222222-2222-4222-8222-222222222222" }),
+      { code: "account-unknown", status: 400 },
+    );
+    assert.deepEqual(await store.readReviewSession(ID), beforePick);
+  }
+  const session = await svc.runAgain(ID, picks);
+  await svc.reviewStreamPort.launch(ID, "review:" + ID, undefined);
+  assert.equal(launchInput?.model, picks.model);
+  assert.equal(launchInput?.effort, picks.effort);
+  assert.equal(session.modelChoice, undefined);
   pr = { ...pr, base: "main" };
   assert.deepEqual(gitCalls, [
     "fetch base release/2",
@@ -743,7 +764,11 @@ test("run again moves to the new head, opens a new run and names the previous fi
   );
   assert.ok(text.includes("Base branch: release/2 (ref origin/release/2)"));
   assert.ok(text.includes(`git diff ${BASE_SHA}..HEAD`));
-  await assert.rejects(svc.runAgain(ID), { code: "run-in-progress" });
+  const stored = await store.readReviewSession(ID);
+  await assert.rejects(svc.runAgain(ID, { effort: "low" }), {
+    code: "run-in-progress",
+  });
+  assert.deepEqual(await store.readReviewSession(ID), stored);
 });
 
 test("run again marks the new run failed when the send fails", async () => {
@@ -865,17 +890,18 @@ const liveAgain = async (status: string) => {
   );
 };
 
-test("run again and recheck read the PR state first: a closed PR stops the session, refuses with pr-not-open and resolves its list row", async () => {
+test("a closed PR leaves a refused rerun unchanged and stops a recheck", async () => {
   await liveAgain("done");
   await waitFor(async () => (await lastRun()).status === "done", 3000, "done");
   pr = { ...pr, state: "closed" };
   resolved.length = 0;
-  const runs = (await svc.getReview(ID)).runs.length;
-  await assert.rejects(svc.runAgain(ID), { code: "pr-not-open" });
-  let session = await svc.getReview(ID);
-  assert.equal(session.runs.length, runs, "no new run");
-  assert.equal(session.stoppedReason, "closed");
-  assert.deepEqual(resolved, ["acme/api#12 closed"]);
+  const stored = await store.readReviewSession(ID);
+  await assert.rejects(svc.runAgain(ID, { model: "claude-sonnet-5-5" }), {
+    code: "pr-not-open",
+  });
+  assert.deepEqual(await store.readReviewSession(ID), stored);
+  assert.deepEqual(resolved, []);
+  await svc.stopReview(ID, "user");
   pr = { ...pr, state: "open" };
 
   await liveAgain("running");
@@ -884,7 +910,7 @@ test("run again and recheck read the PR state first: a closed PR stops the sessi
   await assert.rejects(svc.recheckFinding(ID, (await lastRun()).id, "f1"), {
     code: "pr-not-open",
   });
-  session = await svc.getReview(ID);
+  let session = await svc.getReview(ID);
   assert.equal(session.stoppedReason, "merged");
   assert.equal(sent.length, count, "nothing reached the chat");
 
@@ -1379,9 +1405,17 @@ test("a turn end does not make the run waiting when a new turn started during it
   await Promise.all([end, port.setState(id, key, "working")]);
   busy = false;
   assert.equal(await status(), "running");
-  await port.setState(id, key, "idle");
+  await port.setState(id, key, "usage_limit_wait");
+  assert.equal(
+    (await store.readReviewSession(id))?.runs.at(-1)?.limitedAccountId,
+    "default",
+  );
   assert.equal(await status(), "waiting");
   await port.setState(id, key, "working");
+  assert.equal(
+    (await store.readReviewSession(id))?.runs.at(-1)?.limitedAccountId,
+    undefined,
+  );
   assert.equal(await status(), "running");
   await svc.stopReview(id, "user");
 });
@@ -3328,6 +3362,49 @@ test("the tick keeps the run active while the move to chat starts the stream", a
   await assertLiveChat(id);
 });
 
+async function limitFixture(number: number) {
+  const { id } = await seedLiveReview(number);
+  const session = await svc.getReview(id);
+  const run = { ...session.runs[0], status: "running" as const };
+  const account = "11111111-1111-4111-8111-111111111111";
+  await store.writeReviewSession({ ...session, claudeAccountId: account });
+  await store.writeReviewRun(id, run);
+  await svc.getReview(id);
+  const key = "review:" + id;
+  const port = svc.reviewStreamPort;
+  const read = async () => (await store.readReviewSession(id))?.runs[0];
+  return { id, key, run, port, read, account };
+}
+test("review limit records the account and clears on recovery or more work", async () => {
+  const { id, key, port, read, account } = await limitFixture(191);
+  for (const state of ["idle", "working", "api_error"] as const) {
+    await port.setState(id, key, "usage_limit_wait");
+    assert.equal((await read())?.limitedAccountId, account);
+    assert.equal((await read())?.status, "waiting");
+    await port.setState(id, key, state);
+    assert.equal((await read())?.limitedAccountId, undefined);
+  }
+});
+test("review limit survives the idle state of a child exit", async (t) => {
+  const { id, key, port, read, account } = await limitFixture(192);
+  await port.setState(id, key, "usage_limit_wait");
+  t.mock.method(tools, "streamAlive", () => false);
+  await Promise.all([
+    port.exited!(id, key, true, "exit"),
+    port.setState(id, key, "idle"),
+  ]);
+  assert.equal((await read())?.status, "failed");
+  assert.equal((await read())?.limitedAccountId, account);
+});
+test("review limit clears when the findings file completes the run", async () => {
+  const { id, key, port, read, run, account } = await limitFixture(193);
+  await store.writeReviewRun(id, { ...run, limitedAccountId: account });
+  await svc.getReview(id);
+  fs.writeFileSync(run.findingsPath, findings());
+  await port.setState(id, key, "usage_limit_wait");
+  assert.equal((await read())?.status, "done");
+  assert.equal((await read())?.limitedAccountId, undefined);
+});
 test("a review keeps unknown fields after a context change", async () => {
   const id = "team__repo__998";
   const row = {

@@ -288,6 +288,10 @@ function flowItems(
 export function hideNoReplyTurns(events: ChatEvent[]): ChatEvent[] {
   const hidden = new Set<number>();
   events.forEach((event, i) => {
+    if (event.type === "assistant" && event.partial && !event.text.trim()) {
+      hidden.add(i);
+      return;
+    }
     if (
       (event.type !== "assistant" && event.type !== "error") ||
       event.text.trim() !== NO_REPLY

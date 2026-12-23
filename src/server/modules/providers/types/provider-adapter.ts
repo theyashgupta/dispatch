@@ -1,3 +1,4 @@
+import type { ChatEvent } from "../../../../shared/transcript-events.js";
 import type {
   isRecapOverlay,
   stripVolatile,
@@ -15,7 +16,10 @@ import type {
 } from "../../../shared/tmux/index.js";
 import type { CommandItem } from "../../../../shared/chat-commands.js";
 import type { SessionModelOption } from "../../../../shared/session-model.js";
-import type { StreamAnswer } from "../../../../shared/stream-session.js";
+import type {
+  InterruptResult,
+  StreamAnswer,
+} from "../../../../shared/stream-session.js";
 import type {
   promptIsInputRow,
   paneReady,
@@ -35,6 +39,8 @@ import type {
   ClaudeStreamProcess,
   PendingRequest,
   StreamFrame,
+  StreamExit,
+  MapperState,
   UserContent,
   TuiLaunch,
   TuiLaunchInput,
@@ -117,4 +123,69 @@ export interface ProviderAdapter {
   detect(): Promise<string>;
   account(configDir?: string): Promise<ProviderAccount>;
   models(): SessionModelOption[];
+}
+
+type Detected = {
+  state: "available" | "missing";
+  version: string | null;
+  tested: boolean;
+};
+type AccountPort = {
+  identity(configDir?: string): Promise<ProviderAccount>;
+  loginHelp: string;
+};
+type SessionEvent = StreamFrame;
+type HistoryCursor = { offset: number; state: MapperState };
+type HistoryPage = { events: ChatEvent[]; cursor: HistoryCursor | null };
+
+export interface TurnOptions {
+  model: string | null;
+  effort: string | null;
+  permissionPolicy: readonly string[];
+}
+
+export interface OpenInput {
+  argv: string[];
+  env: Record<string, string>;
+  cwd: string;
+  nativeId?: string;
+  turn(): TurnOptions;
+  terminal?: {
+    path: string;
+    args: string[];
+    settingsPath: string;
+    hooks: TuiLaunchInput["hooks"];
+    configDir?: string;
+  };
+  lookup(id: string): PendingRequest | undefined;
+  onOpen?(session: ProviderSession): void;
+  onLine?(line: string, frame: SessionEvent | null): void;
+  onExit?(exit: StreamExit): void;
+  onModel?(model: string, error: string | null): void;
+  onEffort?(message: string): void;
+  onEffortResult?(effort: string, error: string | null): void;
+  onAnswered?(id: string): void;
+}
+
+export interface ProviderSession {
+  readonly nativeId: string;
+  readonly events: AsyncIterable<SessionEvent>;
+  send(input: UserContent, turn: TurnOptions): Promise<{ turnId: string }>;
+  configure(options: TurnOptions): Promise<TurnOptions>;
+  answer(requestId: string, answer: StreamAnswer): Promise<void>;
+  cancel(): Promise<InterruptResult>;
+  history(cursor?: HistoryCursor): Promise<HistoryPage>;
+  terminal(): TuiLaunch | null;
+  close(): Promise<void>;
+}
+
+export interface Provider {
+  readonly id: string;
+  readonly label: string;
+  readonly icon: string;
+  detect(): Promise<Detected>;
+  account: AccountPort;
+  models(account: ProviderAccount): Promise<SessionModelOption[]>;
+  commands(cwd: string, runtime?: Runtime): Promise<CommandItem[]>;
+  open(input: OpenInput): Promise<ProviderSession>;
 }

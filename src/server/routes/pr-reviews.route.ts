@@ -109,6 +109,18 @@ const accountIdSchema = z
   .string(INVALID)
   .refine((id) => id === DEFAULT_CLAUDE_ACCOUNT_ID || isAccountId(id), INVALID);
 
+const runFields = {
+  model: z
+    .string(INVALID)
+    .refine(isOrchestratorModel, INVALID)
+    .transform(normalizeOrchestratorModel),
+  effort: z.enum(["low", "medium", "high", "xhigh", "max"], INVALID),
+};
+const rerunSchema = z
+  .strictObject({ ...runFields, accountId: accountIdSchema }, INVALID)
+  .partial()
+  .optional();
+
 /**
  * The start body.
  *
@@ -123,11 +135,7 @@ const startSchema = z
       playbook: z.string(INVALID).max(200, INVALID).optional(),
       replaceRunId: runIdSchema.optional(),
       mode: z.enum(["review", "re-review"], INVALID).optional(),
-      model: z
-        .string(INVALID)
-        .refine(isOrchestratorModel, INVALID)
-        .transform(normalizeOrchestratorModel),
-      effort: z.enum(["low", "medium", "high", "xhigh", "max"], INVALID),
+      ...runFields,
       capUsd: capSchema,
       clonePath: folderSchema.optional(),
       extraRepos: z
@@ -303,12 +311,14 @@ prReviewsRouter.post("/pr-reviews", async (req, res) => {
 
 prReviewsRouter.post("/pr-reviews/:id/run-again", async (req, res) => {
   const { id } = parseOrThrow(paramsSchema, req.params);
-  res.status(200).json(reviewView(await runAgain(id).catch(typed)));
+  const picks = parseReviewBody(rerunSchema, req.body);
+  res.status(200).json(reviewView(await runAgain(id, picks).catch(typed)));
 });
 
 prReviewsRouter.post("/pr-reviews/:id/re-review", async (req, res) => {
   const { id } = parseOrThrow(paramsSchema, req.params);
-  res.status(200).json(reviewView(await reReview(id).catch(typed)));
+  const picks = parseReviewBody(rerunSchema, req.body);
+  res.status(200).json(reviewView(await reReview(id, picks).catch(typed)));
 });
 
 prReviewsRouter.post("/pr-reviews/:id/re-review/post", async (req, res) => {

@@ -1,5 +1,7 @@
 import type { ReactNode, RefObject } from "react";
 import type { Card } from "../../../../shared/types.js";
+import { Field } from "@/components/ui/field";
+import { ModalFieldLabel } from "./ModalFieldLabel";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { CardActionDialog } from "./CardActionDialog";
@@ -34,6 +36,28 @@ export interface TicketStartFields {
   textareaRef: RefObject<HTMLTextAreaElement | null>;
 }
 
+interface ReviewFieldsProps {
+  fields: ReactNode;
+}
+
+export function ReviewFields({ fields }: ReviewFieldsProps) {
+  if (!fields) return null;
+  return (
+    <Field className="flex-none gap-1">
+      <ModalFieldLabel id="review-settings-label" asChild>
+        <span>Model and effort</span>
+      </ModalFieldLabel>
+      <div
+        role="group"
+        aria-labelledby="review-settings-label"
+        className="flex flex-wrap gap-2"
+      >
+        {fields}
+      </div>
+    </Field>
+  );
+}
+
 interface StartDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -44,6 +68,8 @@ interface StartDialogProps {
   account?: StartAccountSectionProps;
   ticket?: TicketStartFields;
   notice?: ReactNode;
+  fields?: ReactNode;
+  limitNotice?: string;
   startRef?: RefObject<HTMLButtonElement | null>;
   failure: StartFailure | null;
   pending: boolean;
@@ -61,6 +87,8 @@ export function StartDialog({
   account,
   ticket,
   notice,
+  fields,
+  limitNotice,
   startRef,
   failure,
   pending,
@@ -82,7 +110,11 @@ export function StartDialog({
     >
       <ModalBody>
         <WorkspacePickerSection workspace={workspace} />
+        {limitNotice && (
+          <p className="m-0 text-sm text-muted-foreground">{limitNotice}</p>
+        )}
         {account && <StartAccountSection {...account} />}
+        <ReviewFields fields={fields} />
         {notice}
         {ticket?.newSession && (
           <InheritToggleSection

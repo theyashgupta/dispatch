@@ -6,7 +6,12 @@ import type {
   TranscriptDelta,
   TranscriptPage,
 } from "./transcript-events.js";
-import { chatEvents, mergeTranscriptDelta } from "./chat-merge.js";
+import {
+  readChatEvent,
+  mergeChatEvent,
+  chatEvents,
+  mergeTranscriptDelta,
+} from "./chat-merge.js";
 
 const FORMAT = { unknownCount: 0 };
 
@@ -110,4 +115,214 @@ test("usage replaces the head snapshot and survives an event only delta", () => 
   assert.ok(merged);
   assert.deepEqual(merged[0].usage, usage);
   assert.deepEqual(mergeTranscriptDelta(merged, delta([]))?.[0].usage, usage);
+});
+
+test("a partial assistant stays last through tool updates and yields to the saved answer by text", () => {
+  const partial: ChatEvent = {
+    type: "assistant",
+    seq: 0,
+    id: "live",
+    text: "Hello   world",
+    partial: true,
+  };
+  const first = page([], false);
+  first.events = [
+    text(1, "Hello world"),
+    { type: "user", id: "u", text: "Again", seq: 2 },
+    { ...text(3, "Hello world"), parent: "task" },
+  ];
+  const pages = mergeChatEvent([first], partial);
+  assert.equal(pages[0].events.at(-1)?.id, "live");
+  const updated = mergeTranscriptDelta(
+    pages,
+    delta([{ id: "n", seq: 4, type: "notice", text: "note" }]),
+  )!;
+  assert.equal(updated[0].events.at(-1)?.id, "live");
+  const saved = text(5, "Hello\nworld again");
+  const landed = mergeTranscriptDelta(updated, delta([saved]))!;
+  assert.deepEqual(
+    landed[0].events.slice(-2).map((e) => e.id),
+    ["n", saved.id],
+  );
+  assert.deepEqual(mergeChatEvent(landed, partial), landed);
+});
+
+test("a complete chat event replaces the partial item with the same id", () => {
+  const answer: ChatEvent = { type: "assistant", seq: 1, id: "a", text: "abc" };
+  const pages = mergeChatEvent([page([], false)], { ...answer, partial: true });
+  const done = mergeChatEvent(pages, { ...answer, text: "abcd" });
+  assert.deepEqual(done[0].events, [{ ...answer, text: "abcd" }]);
+});
+
+test("updates and clears address one id while other live messages keep their places", () => {
+  const first: ChatEvent = {
+    type: "assistant",
+    seq: 0,
+    id: "one",
+    partial: true,
+    text: "Hello",
+  };
+  const second = { ...first, id: "two", text: "Welcome" };
+  const pages = mergeChatEvent(
+    mergeChatEvent([page([], false)], first),
+    second,
+  );
+  const result = mergeChatEvent(pages, { ...first, text: "Hello again" });
+  assert.deepEqual(
+    result[0].events.map((e) => e.id),
+    ["one", "two"],
+  );
+  assert.deepEqual(
+    mergeChatEvent(result, { ...first, text: "" })[0].events.map((e) => e.id),
+    ["two"],
+  );
+});
+
+test("a completion with no disk sequence keeps the position of its live item", () => {
+  const answer: ChatEvent = {
+    type: "assistant",
+    seq: 0,
+    id: "live",
+    text: "hello",
+  };
+  const initial = mergeChatEvent([page([8], true)], {
+    ...answer,
+    partial: true,
+  });
+  const done = mergeChatEvent(initial, answer);
+  assert.deepEqual(done[0].events, [text(8), { ...answer, seq: 9 }]);
+});
+
+const live = (
+  id: string,
+  body = "Done.",
+): Extract<ChatEvent, { type: "assistant" }> => ({
+  type: "assistant",
+  seq: 0,
+  id,
+  text: body,
+  partial: true,
+});
+
+test("a repeated answer ignores earlier saved text and matches a prefix only", () => {
+  const first = page([], false);
+  first.events = [text(1, "Done.")];
+  const pages = mergeChatEvent([first], live("again"));
+  assert.equal(pages[0].events.at(-1)?.id, "again");
+  const unrelated = mergeTranscriptDelta(
+    pages,
+    delta([text(2, "Almost Done.")]),
+  )!;
+  assert.equal(unrelated[0].events.at(-1)?.id, "again");
+  const landed = mergeTranscriptDelta(
+    unrelated,
+    delta([text(3, "Done. More")]),
+  )!;
+  assert.equal(landed[0].events.at(-1)?.id, "e3");
+});
+
+test("a saved event can hand over only one answer even on replay", () => {
+  const both = mergeChatEvent(
+    mergeChatEvent([page([], false)], live("a")),
+    live("b"),
+  );
+  const saved = delta([text(1, "Done.")]);
+  const one = mergeTranscriptDelta(both, saved)!;
+  assert.deepEqual(
+    one[0].events.map((e) => e.id),
+    ["e1", "b"],
+  );
+  assert.deepEqual(mergeTranscriptDelta(one, saved)![0].events, one[0].events);
+  assert.deepEqual(
+    mergeTranscriptDelta(one, delta([text(2, "Done.")]))![0].events.map(
+      (e) => e.id,
+    ),
+    ["e1", "e2"],
+  );
+});
+
+test("a newer user event retires a live or ended answer", () => {
+  for (const ended of [false, true]) {
+    const before = mergeChatEvent([page([1], false)], { ...live("a"), ended });
+    const user: ChatEvent = { type: "user", id: "new", text: "next", seq: 2 };
+    assert.deepEqual(mergeTranscriptDelta(before, delta([user]))![0].events, [
+      text(1),
+      user,
+    ]);
+  }
+});
+
+test("an ended answer stays until the saved text arrives", () => {
+  const before = mergeChatEvent([page([], false)], live("ending"));
+  const ended = mergeChatEvent(before, { ...live("ending"), ended: true });
+  assert.equal(ended[0].events.at(-1)?.id, "ending");
+  assert.equal(
+    mergeTranscriptDelta(ended, delta([text(1, "Done.")]))![0].events.length,
+    1,
+  );
+  assert.equal(readChatEvent({ ...live("ending"), ended: true })?.ended, true);
+});
+
+test("late replay compares timestamps and ignores the truncation marker", () => {
+  const first = page([], false);
+  first.events = [{ ...text(1, "Done."), at: "2026-01-01T00:00:01Z" }];
+  const after = mergeChatEvent([first], {
+    ...live("a"),
+    at: "2026-01-01T00:00:03.001Z",
+  });
+  assert.equal(after[0].events.length, 2);
+  assert.equal(
+    mergeChatEvent([first], {
+      ...live("b", "Done.\n[truncated]"),
+      at: "2026-01-01T00:00:00Z",
+    })[0].events.length,
+    1,
+  );
+});
+
+test("a saved line 53 ms before its hook replaces only the first of two short answers", () => {
+  const first = page([], false);
+  first.events = [{ ...text(1, "Done."), at: "2026-01-01T21:59:06.943Z" }];
+  const once = mergeChatEvent([first], {
+    ...live("a"),
+    at: "2026-01-01T21:59:06.996Z",
+  });
+  assert.deepEqual(once[0].events, first.events);
+  const twice = mergeChatEvent(once, {
+    ...live("b"),
+    at: "2026-01-01T21:59:07.120Z",
+  });
+  assert.deepEqual(
+    twice[0].events.map((row) => row.id),
+    ["e1", "b"],
+  );
+  const saved = { ...text(2, "Done."), at: "2026-01-01T21:59:07.100Z" };
+  assert.deepEqual(mergeTranscriptDelta(twice, delta([saved]))![0].events, [
+    ...first.events,
+    saved,
+  ]);
+});
+
+test("only saved answers get the inclusive two second allowance", () => {
+  const first = page([], false);
+  first.events = [
+    { ...text(1, "Done."), at: "2026-01-01T00:00:01.200Z" },
+    {
+      type: "user",
+      id: "prompt",
+      seq: 2,
+      text: "again",
+      at: "2026-01-01T00:00:01.200Z",
+    },
+  ];
+  const pending = mergeChatEvent([first], {
+    ...live("a"),
+    at: "2026-01-01T00:00:03.200Z",
+  });
+  assert.equal(pending[0].events.at(-1)?.id, "a");
+  const saved = { ...text(3, "Done."), at: "2026-01-01T00:00:01.200Z" };
+  assert.deepEqual(mergeTranscriptDelta(pending, delta([saved]))![0].events, [
+    ...first.events,
+    saved,
+  ]);
 });

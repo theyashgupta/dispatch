@@ -10,6 +10,7 @@ Adapted in Dispatch:
 
 | Dispatch file                                                                        | T3 Code source                                                                                                                                                  |
 | ------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/shared/markdown-stream-blocks.ts`, `src/web/components/markdown/Markdown.tsx`   | `packages/shared/src/markdownStreamBlocks.ts`, `apps/web/src/components/ChatMarkdown.tsx`                                                                       |
 | `src/shared/chat-groups.ts` (`summarizeWorkGroup`, `groupChatEvents`)                | `packages/client-runtime/src/work-log/presentation.ts` (`summarizeToolGroup`, `toolGroupActionLabel`), `apps/web/src/components/chat/TimelineWorkGroupRows.tsx` |
 | `src/web/components/chat/ChatWorkGroup.tsx`, `ChatDisclosure.tsx`, `ChatToolRow.tsx` | `apps/web/src/components/chat/WorkLog.tsx`, `TimelineWorkGroupRows.tsx`, `TimelineWorkEntryRow.tsx`                                                             |
 | `src/web/components/chat/ChatDiff.tsx` (`ChatDiffStat`)                              | `apps/web/src/components/chat/DiffStatLabel.tsx`                                                                                                                |

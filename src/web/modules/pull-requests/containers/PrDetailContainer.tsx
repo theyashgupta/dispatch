@@ -1,9 +1,12 @@
 import { type ReactNode, useEffect, useState } from "react";
+import { parseBoardKey } from "../../../../shared/board-key.js";
+import type { BoardKey } from "../../../../shared/types.js";
 import type { PrRow } from "../../../../shared/pr-rows.js";
 import {
   lastFullRun,
   prReviewSessionId,
   type ReviewExtraRepo,
+  type ReviewRunKind,
 } from "../../../../shared/pr-review.js";
 import { formatAge, nowMs } from "../../../../shared/format-age.js";
 import { bindShortcuts } from "../../../../shared/shortcuts.js";
@@ -13,6 +16,7 @@ import { useSingleFlight } from "@/queries/single-flight";
 import { prLookupFailure } from "@/modules/pull-requests/domain/pr-lookup";
 import { PrDetail } from "@/modules/pull-requests/components/PrDetail";
 import { PrMergeAction } from "@/modules/pull-requests/components/PrMergeAction";
+import { PrReviewModelFields } from "@/modules/pull-requests/components/PrReviewModelFields";
 import { PrReviewStart } from "@/modules/pull-requests/components/PrReviewStart";
 import { PrStepIcon } from "@/modules/pull-requests/components/PrRow";
 import {
@@ -25,6 +29,11 @@ import { PR_START_SHORTCUTS } from "@/modules/pull-requests/domain/pr-keys";
 import { reviewFailureText } from "@/modules/pull-requests/domain/pr-error-copy";
 import {
   DEFAULT_CAP_TEXT,
+  reviewDefaults,
+  reviewLookupReady,
+  reviewRefusalTarget,
+  restartExtras,
+  formatUsd,
   isMine,
   lastRun,
   parseCapUsd,
@@ -58,13 +67,17 @@ export type StartDialogSlot = (props: {
   repository: string;
   base: string;
   clones: string[] | null;
+  contextBoard?: BoardKey;
   kept: string | null;
   pending: boolean;
   error: string | null;
   refusal: string | null;
   reviewAccount: string | undefined;
+  limitedAccountId?: string;
+  fields?: ReactNode;
+  extraRepos?: ReviewExtraRepo[];
   onFolderChange: () => Promise<unknown>;
-  onStart: (picked: ReviewStartPicked) => void;
+  onStart: (picked: ReviewStartPicked, isOpen: () => boolean) => void;
   onClose: () => void;
 }) => ReactNode;
 
@@ -73,8 +86,9 @@ interface PrDetailContainerProps {
   row: PrRow;
   login: string | null;
   scopeId: string;
-  pickRun: string | null;
-  onPickRun: (id: string | null) => void;
+  requested: { mode: ReviewRunKind } | null;
+  onHandled: () => void;
+
   pinned: boolean;
   onBack: () => void;
   onNotice: (text: string) => void;
@@ -87,14 +101,19 @@ export function PrDetailContainer({
   row,
   login,
   scopeId,
-  pickRun,
-  onPickRun,
+  requested,
+  onHandled,
   pinned,
   onBack,
   onNotice,
   onGone,
   renderStartDialog,
 }: PrDetailContainerProps) {
+  const [pickRun, setPickRun] = useState<string | null>(null);
+  const [pendingMode, rerun] = useState<ReviewRunKind | null>(
+    requested?.mode ?? null,
+  );
+  const [lastRequest, setLastRequest] = useState(requested);
   const [playbookChoice, setPlaybookChoice] = useState<string | null>(null);
   const [model, setModel] = useState<string>(REVIEW_MODELS[0].id);
   const [effort, setEffort] = useState("high");
@@ -110,10 +129,11 @@ export function PrDetailContainer({
     data: result,
     refetch,
     isFetching,
+    isError: detailFailed,
   } = usePullRequestQuery(row.owner, row.name, row.number);
   const detail = result?.ok ? result.detail : null;
   const id = prReviewSessionId(row.owner, row.name, row.number);
-  const { data: session } = usePrReviewQuery(id);
+  const { data: session, isError: sessionFailed } = usePrReviewQuery(id);
   const mine = session?.isMine ?? isMine(detail?.author ?? row.author, login);
   const picker = useReviewPlaybooksQuery(mine ? "own" : "colleague");
   const start = usePrReviewSessionMutation();
@@ -227,20 +247,76 @@ export function PrDetailContainer({
     setDialogOpen(true);
   }
 
-  function startPicked(picked: ReviewStartPicked) {
+  const defaults = session
+    ? reviewDefaults(session, pendingMode ?? mode)
+    : null;
+
+  function fullStart() {
+    if (!run || !defaults) return;
+    setDialogOpen(false);
+    setPlaybookChoice(
+      playbooks?.some((p) => p.name === defaults.playbook)
+        ? defaults.playbook
+        : null,
+    );
+    setCapText(formatUsd(defaults.capUsd));
+    setModel(defaults.model);
+    setEffort(defaults.effort);
+    setPickRun(run.id);
+  }
+
+  if (requested !== lastRequest) {
+    setLastRequest(requested);
+    if (requested) rerun(requested.mode);
+  }
+  const lookupReady = reviewLookupReady({
+    hasDetail: detail !== null,
+    fetching: isFetching,
+    settled: result !== undefined || detailFailed,
+  });
+  useEffect(() => {
+    if (requested) onHandled();
+  }, [requested, onHandled]);
+
+  const ready =
+    lookupReady &&
+    (session !== undefined || sessionFailed) &&
+    (pendingMode === "re-review" || playbooks !== null);
+  if (pendingMode && ready) {
+    rerun(null);
+    if (defaults && detail && gone === null) {
+      setError(null);
+      if (
+        pendingMode === "review" &&
+        (!session ||
+          !lastFullRun(session)?.playbook ||
+          playbookRefusal(
+            pendingMode,
+            defaults.playbook,
+            playbooks,
+            picker.isError,
+          ))
+      ) {
+        fullStart();
+      } else {
+        setPickRun(null);
+        setModel(defaults.model);
+        setEffort(defaults.effort);
+        setMode(pendingMode);
+        setDialogOpen(true);
+      }
+    }
+  }
+
+  function startPicked(picked: ReviewStartPicked, isOpen: () => boolean) {
     setRefusal(null);
     const settings =
-      reviewing && run
-        ? {
-            playbook: (session && lastFullRun(session)?.playbook) || playbook,
-            model: run.model,
-            effort: run.effort,
-            capUsd: run.capUsd,
-          }
+      reviewing && defaults
+        ? { ...defaults, model, effort }
         : capUsd === null
           ? null
           : { playbook, model, effort, capUsd };
-    if (settings === null || start.isPending) return;
+    if (gone !== null || settings === null || start.isPending) return;
     const refused = startRefusal(run);
     if (refused !== null) {
       setError(refused);
@@ -254,32 +330,42 @@ export function PrDetailContainer({
       picker.isError,
     );
     if (problem) {
-      setError(reviewFailureText({ error: problem }));
+      if (reviewing) fullStart();
+      else setError(reviewFailureText({ error: problem }));
       return;
     }
-    const action = prReviewActions.pickedStart(session, {
-      owner: row.owner,
-      repo: row.name,
-      number: row.number,
-      ...settings,
-      ...(mode === "re-review" && { mode }),
-      clonePath: picked.clonePath,
-      ...(picked.extraRepos.length === 0
-        ? {}
-        : { extraRepos: picked.extraRepos }),
-      ...(picked.accountId !== undefined && {
-        accountId: picked.accountId,
-      }),
-    });
+    const action = prReviewActions.pickedStart(
+      session,
+      {
+        owner: row.owner,
+        repo: row.name,
+        number: row.number,
+        ...settings,
+        ...(mode === "re-review" && { mode }),
+        clonePath: picked.clonePath,
+        ...(picked.extraRepos.length === 0
+          ? {}
+          : { extraRepos: picked.extraRepos }),
+        ...(picked.accountId !== undefined && {
+          accountId: picked.accountId,
+        }),
+      },
+      reviewing,
+    );
     submitStart(action, {
       onSuccess: (outcome) => {
         if (outcome.ok) {
-          onPickRun(null);
+          setPickRun(null);
           setDialogOpen(false);
           return;
         }
-        if (outcome.error === "nothing-to-re-review") {
-          setDialogOpen(false);
+        const target = reviewRefusalTarget(outcome.error, reviewing, isOpen);
+        if (target === "start") {
+          fullStart();
+          return;
+        }
+        if (target === "notice") {
+          if (isOpen()) setDialogOpen(false);
           onNotice(reviewFailureText(outcome));
           return;
         }
@@ -290,16 +376,23 @@ export function PrDetailContainer({
   }
 
   const dialog =
-    dialogOpen && detail
+    dialogOpen && detail && gone === null
       ? renderStartDialog({
-          title: `${row.repo}#${row.number}`,
+          title: `${row.repo}#${row.number}${reviewing && mode === "re-review" ? " · Re-review" : ""}`,
           repository: `${row.owner}/${row.name}`,
           base: detail.base,
           clones:
-            clones.data === undefined || clones.isFetching
+            clones.data === undefined || clones.isFetching || clones.isError
               ? null
               : clones.data.clones.map((c) => c.path),
-          kept: clones.data?.selected ?? null,
+          contextBoard: session
+            ? (parseBoardKey(
+                clones.data?.clones.find(
+                  (clone) => clone.path === session.repoPath,
+                )?.boardKey ?? "",
+              ) ?? undefined)
+            : undefined,
+          kept: session?.repoPath ?? clones.data?.selected ?? null,
           pending: start.isPending,
           error:
             error ??
@@ -308,6 +401,16 @@ export function PrDetailContainer({
               : null),
           refusal: error === null ? null : refusal,
           reviewAccount: reviewStartAccount(session),
+          limitedAccountId: run?.limitedAccountId,
+          extraRepos: session ? restartExtras(session).extraRepos : undefined,
+          fields: reviewing ? (
+            <PrReviewModelFields
+              model={model}
+              effort={effort}
+              onModelChange={setModel}
+              onEffortChange={setEffort}
+            />
+          ) : undefined,
           onFolderChange: () => clones.refetch(),
           onStart: startPicked,
           onClose: () => {
@@ -327,12 +430,9 @@ export function PrDetailContainer({
           run={run}
           header={header}
           onNotice={onNotice}
-          onFullStart={() => onPickRun(run.id)}
-          onChangeRepos={() => {
-            setMode(run.kind ?? "review");
-            setError(null);
-            setDialogOpen(true);
-          }}
+          rerun={rerun}
+          runningAgain={start.isPending}
+          onChangeRepos={() => rerun(run.kind ?? "review")}
         />
         {dialog}
       </>
@@ -380,7 +480,7 @@ export function PrDetailContainer({
         onModelChange={setModel}
         onEffortChange={setEffort}
         onCapTextChange={setCapText}
-        onCancel={run ? () => onPickRun(null) : undefined}
+        onCancel={run ? () => setPickRun(null) : undefined}
         onStart={() => handleStart()}
         showReReview={showReReviewStart(detail, session)}
         onReReview={() => handleStart(true)}

@@ -1,3 +1,4 @@
+import { PrReviewModelFields } from "./PrReviewModelFields";
 import type { ReactNode } from "react";
 import {
   BookOpen,
@@ -36,9 +37,7 @@ import {
 } from "@/modules/pull-requests/domain/pr-detail-state";
 import {
   CAP_RANGE_TEXT,
-  REVIEW_EFFORTS,
   REVIEW_GUIDE_URL,
-  REVIEW_MODELS,
   shortSha,
 } from "@/modules/pull-requests/domain/pr-review";
 import { ChatDiffStat } from "@/components/chat/ChatDiff";
@@ -357,30 +356,12 @@ export function PrReviewStart({
                     </SelectContent>
                   </Select>
                 ) : null}
-                <Select value={model} onValueChange={onModelChange}>
-                  <SelectTrigger id="pr-review-model" aria-label="Model">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {REVIEW_MODELS.map((m) => (
-                      <SelectItem key={m.id} value={m.id}>
-                        {m.label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                <Select value={effort} onValueChange={onEffortChange}>
-                  <SelectTrigger id="pr-review-effort" aria-label="Effort">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {REVIEW_EFFORTS.map((e) => (
-                      <SelectItem key={e.id} value={e.id}>
-                        {e.label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                <PrReviewModelFields
+                  model={model}
+                  effort={effort}
+                  onModelChange={onModelChange}
+                  onEffortChange={onEffortChange}
+                />
                 <Input
                   id="pr-review-cap"
                   aria-label="Spend cap"

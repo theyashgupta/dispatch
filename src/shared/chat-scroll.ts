@@ -11,7 +11,12 @@ export function scrollTopAfterResize(
 
 export function newestTopSeq(events: readonly ChatEvent[]): number | null {
   for (let i = events.length - 1; i >= 0; i--) {
-    if (events[i].parent === undefined) return events[i].seq;
+    const event = events[i];
+    if (
+      event.parent === undefined &&
+      !(event.type === "assistant" && event.partial)
+    )
+      return event.seq;
   }
   return null;
 }
@@ -29,7 +34,7 @@ export function newMessageCount(
     (e) =>
       e.parent === undefined &&
       e.seq > sinceSeq &&
-      (e.type === "user" || e.type === "assistant"),
+      (e.type === "user" || (e.type === "assistant" && !e.partial)),
   ).length;
 }
 

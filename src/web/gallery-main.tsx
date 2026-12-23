@@ -1,5 +1,11 @@
 import { AccountRow } from "@/modules/accounts/components/AccountRow";
 import { DEFAULT_USAGE_THRESHOLDS } from "../shared/usage-thresholds.js";
+import { StartDialog } from "@/modules/card-actions/components/StartDialog";
+import {
+  reviewLimitNotice,
+  startAccountChoice,
+} from "@/modules/card-actions/domain/account-choice";
+import { PrReviewModelFields } from "@/modules/pull-requests/components/PrReviewModelFields";
 import type { ReviewRun } from "../shared/pr-review.js";
 import {
   THREAD_VERDICTS,
@@ -47,7 +53,7 @@ import { RestartNotice } from "@/modules/detail/components/RestartNotice";
 import { PROCESS_FEATURES } from "../shared/server-version.js";
 import type { UpdateStatus } from "../shared/types.js";
 import { DEFAULT_BOARD_KEY } from "../shared/board-key.js";
-import { StrictMode, useEffect, useState, type ReactNode } from "react";
+import { StrictMode, useEffect, useRef, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { toast } from "sonner";
 import "./styles/tokens.css";
@@ -1706,16 +1712,34 @@ const thinkingFrames: ActivityItem[][] = [
   [],
 ];
 
+const sampleAnswer =
+  "Here is a **streaming example**.\n\n~~~ts\n" +
+  'const label = "A long line stays inside this code block on a narrow screen.";\n'.repeat(
+    12,
+  ) +
+  "~~~\n\nThe answer is complete.";
 function ChatActivityGallery() {
+  const streaming = location.hash === "#chat-stream";
+  const [count, setCount] = useState(0);
+  useEffect(() => {
+    if (!streaming) return;
+    const timer = setInterval(
+      () => setCount((n) => (n >= sampleAnswer.length + 240 ? 0 : n + 12)),
+      80,
+    );
+    return () => clearInterval(timer);
+  }, [streaming]);
   const scrolling = location.hash === "#chat-scroll";
   const [phase, setPhase] = useState(0);
   const finished =
     location.hash === "#chat-finished" || (scrolling && phase === 2);
   const base = scrolling ? chatHistory.length : 1;
   const single = location.hash === "#chat-tool";
-  const preview = scrolling
-    ? phase === 1
-    : finished || single || location.hash === "#chat-running";
+  const preview = streaming
+    ? count < sampleAnswer.length
+    : scrolling
+      ? phase === 1
+      : finished || single || location.hash === "#chat-running";
   const result = { text: "Passed", isError: false, truncated: false };
   const tools: ChatEvent[] = single
     ? []
@@ -1739,11 +1763,29 @@ function ChatActivityGallery() {
   });
   const [step, setStep] = useState(-1);
   const items = thinkingFrames[step];
-  const events = scrolling
-    ? [...chatHistory, ...(phase === 0 ? [] : tools)]
-    : preview
-      ? tools
-      : thinkingEvents.slice(0, step < 0 ? 0 : Math.max(1, step));
+  const events: ChatEvent[] = streaming
+    ? []
+    : scrolling
+      ? [...chatHistory, ...(phase === 0 ? [] : tools)]
+      : preview
+        ? tools
+        : thinkingEvents.slice(0, step < 0 ? 0 : Math.max(1, step));
+  if (streaming) {
+    events.push({
+      type: "user",
+      id: "prompt",
+      seq: 0,
+      text: "Show me a code example.",
+    });
+    if (count > 0)
+      events.push({
+        type: "assistant",
+        id: "reply",
+        seq: 1,
+        text: sampleAnswer.slice(0, count),
+        partial: count < sampleAnswer.length,
+      });
+  }
   if (scrolling && finished)
     events.push({
       type: "assistant",
@@ -1772,6 +1814,7 @@ function ChatActivityGallery() {
           ))}
         </div>
       ) : (
+        !streaming &&
         !preview && (
           <Button
             className="self-center"
@@ -1790,7 +1833,7 @@ function ChatActivityGallery() {
         }
         events={events}
         load="success"
-        found={scrolling || preview || step >= 0}
+        found={streaming || scrolling || preview || step >= 0}
         hasOlder={false}
         loadingOlder={false}
         formatNote={null}
@@ -1830,6 +1873,91 @@ function ChatCopy() {
         <ChatToolDetail detail={{ kind: "bash", command: "git status" }} />
       </div>
     </main>
+  );
+}
+
+function RerunGallery() {
+  const state = new URLSearchParams(location.search).get("state");
+  const limited = state === "limited";
+  const [open, setOpen] = useState(true);
+  const [picked, setPicked] = useState<string | null>(null);
+  const [model, setModel] = useState("claude-sonnet-5-5");
+  const [effort, setEffort] = useState("high");
+  const ref = useRef<HTMLButtonElement>(null);
+  const options = [
+    { id: "personal", name: "Personal", disabledReason: null },
+    {
+      id: "team",
+      name: "Platform engineering and infrastructure review account",
+      disabledReason: null,
+    },
+  ];
+  const choice = startAccountChoice({
+    options,
+    picked,
+    review: {
+      account: "personal",
+      limitedAccountId: limited ? "personal" : undefined,
+    },
+    activeId: "personal",
+    cardAccount: undefined,
+    boardDefault: null,
+  });
+  const path = "/work/api";
+  return (
+    <StartDialog
+      open={open}
+      onOpenChange={setOpen}
+      onCancel={() => setOpen(false)}
+      title={state === "re-review" ? "acme/api#42 · Re-review" : "acme/api#42"}
+      ariaLabel="Start review"
+      startRef={ref}
+      canStart
+      pending={false}
+      failure={null}
+      onStart={() => setOpen(false)}
+      workspace={{
+        folders: ["/work"],
+        selectedFolder: "/work",
+        repos: [{ path, name: "api", base: "main" }],
+        newChat: state === "missing",
+        missingRepos: state === "missing" ? ["/archive/shared-lib"] : undefined,
+        pinned: { path, base: "main", label: "This pull request" },
+        noRepository: null,
+        defaultChecked: false,
+        toggles: {},
+        bases: {},
+        browser: {
+          open: false,
+          onOpenChange: noop,
+          listing: undefined,
+          loading: false,
+          error: false,
+          onNavigate: noop,
+        },
+        onSelectFolder: noop,
+        onRemoveFolder: noop,
+        onAddFolder: () => Promise.resolve(null),
+        onToggleRepo: noop,
+        onBaseChange: noop,
+      }}
+      account={{
+        options,
+        selectedId: choice.selectedId,
+        sourceText: choice.sourceText,
+        note: null,
+        onPick: setPicked,
+      }}
+      limitNotice={limited ? reviewLimitNotice(options, "personal") : undefined}
+      fields={
+        <PrReviewModelFields
+          model={model}
+          effort={effort}
+          onModelChange={setModel}
+          onEffortChange={setEffort}
+        />
+      }
+    />
   );
 }
 
@@ -2095,6 +2223,8 @@ createRoot(rootEl).render(
   <StrictMode>
     {location.hash === "#account-login" ? (
       <AccountLoginGallery />
+    ) : location.hash === "#review-rerun" ? (
+      <RerunGallery />
     ) : location.hash === "#re-review" ? (
       <ReReviewGallery />
     ) : location.hash === "#update-flow" ? (
@@ -2104,6 +2234,7 @@ createRoot(rootEl).render(
     ) : location.hash === "#chat-motion" ? (
       <ChatMotion />
     ) : [
+        "#chat-stream",
         "#chat-scroll",
         "#chat-thinking",
         "#chat-running",

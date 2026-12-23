@@ -211,6 +211,7 @@ function emptyChat(
   agentLabel?: string,
   working = false,
   load: "pending" | "success" = "success",
+  text = "",
 ) {
   const session = { sessionId: "s", agentLabel };
   return renderToStaticMarkup(
@@ -219,7 +220,9 @@ function emptyChat(
       working,
       load,
       found: false,
-      events: [],
+      events: text
+        ? [{ type: "assistant", id: "answer", seq: 1, text, partial: true }]
+        : [],
       hasOlder: false,
       loadingOlder: false,
       formatNote: null,
@@ -266,3 +269,9 @@ for (const load of ["pending", "success"] as const) {
     assert.doesNotMatch(emptyChat("Helper", false, load), /Working…/);
   });
 }
+
+test("a stopped first answer remains visible without a transcript", () => {
+  const html = emptyChat("Helper", false, "success", "**Partial** answer");
+  assert.match(html, /<strong>Partial<\/strong> answer/);
+  assert.doesNotMatch(html, /Messages show here/);
+});

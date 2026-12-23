@@ -66,3 +66,18 @@ test("each code block has a named button and a polite status outside the pre", (
 test("inline code has no copy button", () => {
   assert.doesNotMatch(html("Run `pwd` here."), /<button/);
 });
+
+test("streamed blocks render like the whole document even with an open fence", () => {
+  for (const source of [
+    "# Title\n\nFirst **part**\n\nLast",
+    "First\n\n~~~ts\nconst x = 1\n\n" + "x".repeat(4000),
+    "Intro\n\n- one\n\n- two\n\nEnd",
+    "[link][ref]\n\n[ref]: https://example.test",
+    "Intro\n\n~~~\nbody\n~~~\n\nAfter",
+  ]) {
+    const split = renderToStaticMarkup(
+      createElement(Markdown, { source, streaming: true }),
+    );
+    assert.equal(split, html(source));
+  }
+});

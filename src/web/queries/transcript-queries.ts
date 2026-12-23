@@ -16,7 +16,13 @@ import type {
   TranscriptDelta,
   TranscriptPage,
 } from "../../shared/transcript-events.js";
-import { mergeTranscriptDelta } from "../../shared/chat-merge.js";
+import {
+  keepLiveChat,
+  readChatEvent,
+  mergeChatEvent,
+  retainPartialAnswers,
+  mergeTranscriptDelta,
+} from "../../shared/chat-merge.js";
 import {
   getTranscriptPage,
   postSessionInput,
@@ -79,7 +85,12 @@ export function useTranscriptActivity(
 export function transcriptQueryOptions(owner: ChatOwner, sessionId: string) {
   return infiniteQueryOptions({
     queryKey: transcriptKeys.pages(owner, sessionId),
-    queryFn: ({ pageParam }) => getTranscriptPage(owner, pageParam),
+    queryFn: async ({ pageParam, client, queryKey }) => {
+      const page = await getTranscriptPage(owner, pageParam);
+      if (pageParam !== undefined) return page;
+      const previous = client.getQueryData<TranscriptData>(queryKey)?.pages[0];
+      return retainPartialAnswers(page, previous);
+    },
     initialPageParam: undefined as number | undefined,
     getNextPageParam: (last: TranscriptPage) =>
       last.hasOlder ? last.events[0]?.seq : undefined,
@@ -161,6 +172,37 @@ export function connectTranscriptStream(
     source = next;
     next.addEventListener("delta", (event) => {
       if (source === next) onDelta(event);
+    });
+    next.addEventListener("chat-live", (event) => {
+      if (source !== next) return;
+      let id: unknown;
+      try {
+        id = JSON.parse(event.data as string);
+      } catch {
+        return;
+      }
+      if (id !== null && typeof id !== "string") return;
+      queryClient.setQueryData<TranscriptData>(
+        key,
+        (data) => data && { ...data, pages: keepLiveChat(data.pages, id) },
+      );
+    });
+    next.addEventListener("chat", (event) => {
+      if (source !== next) return;
+      let raw: unknown;
+      try {
+        raw = JSON.parse(event.data as string);
+      } catch {
+        return;
+      }
+      const chat = readChatEvent(raw);
+      if (!chat) return;
+      if (queryClient.isFetching({ queryKey: key, exact: true }) > 0)
+        missed = true;
+      queryClient.setQueryData<TranscriptData>(
+        key,
+        (data) => data && { ...data, pages: mergeChatEvent(data.pages, chat) },
+      );
     });
     next.addEventListener("activity", (event) => {
       if (source !== next) return;

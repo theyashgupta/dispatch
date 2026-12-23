@@ -744,7 +744,7 @@ void test("content block events become block frames, and a tool_result user mess
       index: 0,
       delta: { type: "text_delta", text: "x" },
     }),
-    { kind: "other" },
+    { kind: "answer", index: 0, text: "x" },
   );
   assert.deepEqual(
     parseStreamLine(

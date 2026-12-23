@@ -1,0 +1,534 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { getProvider } from "./providers.service.js";
+import { createSessionProvider } from "./session.service.js";
+import {
+  controlRequestLine,
+  toPendingRequest,
+  type PendingRequest,
+  type StreamExit,
+} from "./utils/index.js";
+
+const adapter = getProvider("claude");
+const argv = [
+  "fake",
+  ...adapter.streamArgs,
+  "--permission-mode",
+  "manual",
+  ...adapter.resume("abc"),
+];
+const env = { CLAUDE_CONFIG_DIR: "/account" };
+const turn = {
+  model: "old",
+  effort: "low",
+  permissionPolicy: argv,
+};
+
+async function fixture(history = adapter.history) {
+  const current = { ...turn };
+  const requests = new Map<string, PendingRequest>();
+  const writes: string[] = [];
+  let exit!: (value: StreamExit) => void;
+  const exited = new Promise<StreamExit>((resolve) => {
+    exit = resolve;
+  });
+  let line!: (value: string) => void;
+  const provider = createSessionProvider({
+    ...adapter,
+    history,
+    spawnStream(args, options, receive) {
+      assert.deepEqual(args, [
+        "fake",
+        "-p",
+        "--input-format",
+        "stream-json",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--include-partial-messages",
+        "--permission-prompt-tool",
+        "stdio",
+        "--permission-mode",
+        "manual",
+        "--resume",
+        "abc",
+      ]);
+      assert.deepEqual(options, {
+        cwd: "/repo",
+        env: { CLAUDE_CONFIG_DIR: "/account" },
+      });
+      line = receive;
+      return {
+        write(value) {
+          writes.push(value);
+        },
+        exited,
+        stop() {
+          exit({ code: 0, signal: null });
+          return exited;
+        },
+      };
+    },
+  });
+  const session = await provider.open({
+    argv,
+    cwd: "/repo",
+    env,
+    nativeId: "abc",
+    turn: () => ({ ...current }),
+    onModel(model, error) {
+      if (error === null) current.model = model;
+    },
+    onEffortResult(effort, error) {
+      if (error === null) current.effort = effort;
+    },
+    lookup: (id) => requests.get(id),
+    onAnswered(id) {
+      requests.delete(id);
+    },
+    terminal: {
+      path: "fake",
+      args: ["--verbose"],
+      settingsPath: "settings",
+      hooks: null,
+      configDir: "/account",
+    },
+  });
+  const reply = (index: number, error?: string) => {
+    const { request_id } = JSON.parse(writes[index]) as { request_id: string };
+    line(
+      JSON.stringify({
+        type: "control_response",
+        response: { request_id, subtype: error ? "error" : "success", error },
+      }),
+    );
+  };
+  const initial = Number(/dispatch-(\d+)/.exec(writes[0])?.[1]);
+  assert.ok(initial > 0);
+  return { session, writes, exit, line, reply, initial, requests, current };
+}
+
+void test("open preserves the launch and configure cannot override the permission policy", async () => {
+  const { session, writes, initial } = await fixture();
+
+  assert.deepEqual(
+    await session.configure({
+      ...turn,
+      effort: null,
+      permissionPolicy: [...turn.permissionPolicy],
+    }),
+    turn,
+  );
+  assert.deepEqual(
+    await session.configure({
+      ...turn,
+      effort: null,
+      permissionPolicy: ["--dangerously-skip-permissions"],
+    }),
+    turn,
+  );
+  assert.deepEqual(writes, [
+    controlRequestLine(`dispatch-${initial}`, "initialize"),
+  ]);
+  assert.deepEqual(session.terminal(), {
+    argv: ["fake", "--resume", "abc", "--verbose"],
+    env,
+  });
+  await session.close();
+});
+
+void test("exit rejects all pending changes and ends the event reader", async () => {
+  const { session, writes, exit, line } = await fixture();
+  const reader = session.events[Symbol.asyncIterator]();
+  const event = reader.next();
+  const pending = ["new", "other"].map((model) =>
+    assert.rejects(session.configure({ ...turn, model, effort: null }), {
+      name: "ConfigureError",
+    }),
+  );
+  assert.equal(writes.length, 3);
+  exit({ code: 1, signal: null });
+  await Promise.all(pending);
+  assert.equal((await event).done, true);
+  line('{"type":"system","subtype":"init","session_id":"late"}');
+  assert.equal(session.nativeId, "abc");
+});
+
+void test("send writes changed options and content in order and waits for model acceptance", async () => {
+  const { session, writes, reply, initial, line } = await fixture();
+  const next = { ...turn, model: "new", effort: "high" };
+  const sent = session.send("hello", next);
+  reply(1);
+  await Promise.resolve();
+  line(success);
+  const first = await sent;
+  assert.deepEqual(writes.slice(1), [
+    adapter.setModel(`dispatch-${initial + 1}`, "new"),
+    adapter.send("/effort high"),
+    adapter.send("hello"),
+  ]);
+  assert.deepEqual(await session.configure({ ...next, effort: null }), next);
+  const second = await session.send("again", next);
+  assert.notEqual(first.turnId, second.turnId);
+  assert.deepEqual(await session.cancel(), {
+    stopped: true,
+    restoreText: null,
+  });
+  assert.deepEqual(writes.slice(4), [
+    adapter.send("again"),
+    adapter.interrupt(`dispatch-${initial + 2}`),
+  ]);
+  const refused = session.configure({ ...next, model: "bad", effort: null });
+  reply(6, "unknown model");
+  await assert.rejects(refused, {
+    name: "ConfigureError",
+    message: "unknown model",
+  });
+  assert.deepEqual(await session.configure({ ...next, effort: null }), next);
+  assert.equal(writes.length, 7);
+  await session.close();
+});
+
+void test("events start with the reader and track the native id", async () => {
+  const { session, line } = await fixture();
+  line('{"type":"system","subtype":"init","session_id":"early"}');
+  const reader = session.events[Symbol.asyncIterator]();
+  const event = reader.next();
+  line('{"type":"system","subtype":"init","session_id":"latest"}');
+  assert.deepEqual((await event).value, {
+    kind: "init",
+    sessionId: "latest",
+    model: null,
+  });
+  assert.equal(session.nativeId, "latest");
+  await session.close();
+  assert.equal((await reader.next()).done, true);
+});
+
+void test("history reads the native transcript and keeps mapper state across pages", async () => {
+  const { session } = await fixture({
+    ...adapter.history,
+    resolvePath(input) {
+      assert.deepEqual(input, {
+        cwd: "/repo",
+        configDir: "/account",
+        claudeSessionId: "abc",
+        exact: true,
+      });
+      return Promise.resolve("/transcript");
+    },
+    readFrom(file, offset) {
+      assert.equal(file, "/transcript");
+      const line = JSON.stringify({
+        uuid: String(offset),
+        type: "user",
+        message: { role: "user", content: "text" },
+      });
+      return Promise.resolve({
+        lines: [line],
+        starts: [offset],
+        nextOffset: offset + 100,
+        size: 200,
+        ino: 1,
+      });
+    },
+  });
+  const first = await session.history();
+  assert.equal(first.events[0].type, "user");
+  assert.ok(first.cursor);
+  const second = await session.history(first.cursor);
+  assert.equal(second.events[0].seq, first.events[0].seq + 1);
+  assert.equal(second.cursor, null);
+  await session.close();
+});
+
+void test("detection leaves the version unknown without running the child", async () => {
+  const provider = createSessionProvider({
+    ...adapter,
+    detect: () => Promise.resolve("/bin/fake"),
+  });
+  assert.deepEqual(await provider.detect(), {
+    state: "available",
+    version: null,
+    tested: false,
+  });
+});
+
+void test("the caller removes a request before a second answer in the same tick", async () => {
+  const { session, writes, requests } = await fixture();
+  const pending = toPendingRequest(
+    {
+      kind: "request",
+      requestId: "r",
+      toolName: "Bash",
+      input: { command: "ls" },
+      suggestions: [],
+      description: "",
+      toolUseId: "tool",
+    },
+    "2026-01-01T00:00:00Z",
+  );
+  requests.set("r", pending);
+  const answer = { choice: "allow_once" } as const;
+  const first = session.answer("r", answer);
+  const second = session.answer("r", answer);
+  assert.equal(requests.size, 0);
+  assert.deepEqual(writes.slice(1), [adapter.answer(pending, answer)]);
+  await assert.rejects(second, {
+    name: "NotFoundError",
+    message: "unknown-request",
+  });
+  await first;
+  await session.close();
+});
+
+void test("two identical model requests before a reply each get a control id", async () => {
+  const { session, writes, initial, reply } = await fixture();
+  const options = { ...turn, model: "new", effort: null };
+  const first = session.configure(options);
+  const second = session.configure(options);
+  assert.deepEqual(writes.slice(1), [
+    adapter.setModel(`dispatch-${initial + 1}`, "new"),
+    adapter.setModel(`dispatch-${initial + 2}`, "new"),
+  ]);
+  reply(1, "refused");
+  reply(2);
+  await assert.rejects(first, { name: "ConfigureError", message: "refused" });
+  assert.equal((await second).model, "new");
+  await session.close();
+});
+
+const success = '{"type":"result","subtype":"success"}';
+const failure =
+  '{"type":"result","subtype":"error","is_error":true,"result":"invalid effort"}';
+
+void test("only the effort turn's own result can settle configuration", async () => {
+  const { session, line, writes } = await fixture();
+  line(success);
+  const plain = session.send("first", turn);
+  assert.equal(writes[1], adapter.send("first"));
+  await plain;
+  const sent = session.configure({ ...turn, effort: "high" });
+  line(success);
+  await Promise.resolve();
+  assert.deepEqual(writes.slice(2), [adapter.send("/effort high")]);
+  line(failure);
+  await assert.rejects(sent, {
+    name: "ConfigureError",
+    message: "invalid effort",
+  });
+  assert.equal(writes.length, 3);
+  await session.close();
+});
+
+void test("a refused model writes neither effort nor message and a retry sends once", async () => {
+  const { session, line, writes, reply, initial } = await fixture();
+  const next = { ...turn, model: "new", effort: "high" };
+  const first = session.send("hello", next);
+  reply(1, "refused");
+  await assert.rejects(first, { name: "ConfigureError", message: "refused" });
+  assert.deepEqual(writes.slice(1), [
+    adapter.setModel(`dispatch-${initial + 1}`, "new"),
+  ]);
+  const retry = session.send("hello", next);
+  assert.equal(writes.length, 3);
+  reply(2);
+  await Promise.resolve();
+  assert.deepEqual(writes.slice(3), [adapter.send("/effort high")]);
+  line(success);
+  await retry;
+  assert.deepEqual(writes.slice(4), [adapter.send("hello")]);
+  await session.close();
+});
+
+void test("a second send is refused while the first waits", async () => {
+  const { session, line, writes } = await fixture();
+  const first = session.send("one", { ...turn, effort: "high" });
+  await assert.rejects(session.send("two", turn), { name: "ConfigureError" });
+  assert.deepEqual(writes.slice(1), [adapter.send("/effort high")]);
+  line(success);
+  await first;
+  await session.close();
+});
+
+for (const stop of ["cancel", "close", "exit"] as const) {
+  void test(`${stop} prevents a waiting send from writing its message`, async () => {
+    const { session, writes, line, exit } = await fixture();
+    const sent = session.send("held", { ...turn, effort: "high" });
+    if (stop === "exit") exit({ code: 1, signal: null });
+    else await session[stop]();
+    line(success);
+    await assert.rejects(sent, { name: "ConfigureError" });
+    assert.ok(!writes.includes(adapter.send("held")));
+    await session.close();
+  });
+}
+
+void test("send compares with the caller's current options", async () => {
+  const { session, current, writes } = await fixture();
+  current.model = "latest";
+  current.effort = "high";
+  current.permissionPolicy = ["fake", "--permission-mode", "plan"];
+  assert.deepEqual(
+    await session.configure({ ...turn, model: null, effort: null }),
+    current,
+  );
+  const sent = session.send("plain", { ...current });
+  assert.deepEqual(writes.slice(1), [adapter.send("plain")]);
+  await sent;
+  await session.close();
+});
+
+void test("configure writes both options immediately and resolves after both replies", async () => {
+  const { session, reply, line, writes, initial, current } = await fixture();
+  const options = { ...turn, model: "next", effort: "high" };
+  const accepted = session.configure(options);
+  assert.deepEqual(writes.slice(1), [
+    adapter.setModel(`dispatch-${initial + 1}`, "next"),
+    adapter.send("/effort high"),
+  ]);
+  reply(1);
+  assert.equal(current.effort, "low");
+  line(success);
+  assert.deepEqual(await accepted, options);
+  assert.deepEqual(current, options);
+  await session.close();
+});
+
+void test("a late model reply after cancel cannot release the old send", async () => {
+  const { session, reply, writes } = await fixture();
+  const sent = session.send("held", { ...turn, model: "new", effort: "high" });
+  await session.cancel();
+  await assert.rejects(sent, { name: "ConfigureError" });
+  reply(1);
+  await session.send("next", { ...turn, model: null, effort: null });
+  assert.deepEqual(writes.slice(3), [adapter.send("next")]);
+  await session.close();
+});
+
+void test("cancel after a model reply prevents the effort and message writes", async () => {
+  const { session, reply, writes, initial } = await fixture();
+  const sent = session.send("held", { ...turn, model: "new", effort: "high" });
+  reply(1);
+  await session.cancel();
+  await assert.rejects(sent, { name: "ConfigureError" });
+  assert.deepEqual(writes.slice(2), [
+    adapter.interrupt(`dispatch-${initial + 2}`),
+  ]);
+  await session.close();
+});
+
+function messageStart(usage: boolean, child = false) {
+  return JSON.stringify({
+    type: "stream_event",
+    parent_tool_use_id: child ? "tool" : null,
+    event: {
+      type: "message_start",
+      message: { id: "auto", usage: usage ? { input_tokens: 1 } : undefined },
+    },
+  });
+}
+
+for (const automatic of ["success", "error"] as const) {
+  void test(`an automatic turn's ${automatic} result does not settle a waiting effort`, async () => {
+    const { session, line, writes, current } = await fixture();
+    const sent = session.send("held", { ...turn, effort: "high" });
+    line(messageStart(automatic === "error"));
+    line(automatic === "success" ? success : failure);
+    await Promise.resolve();
+    assert.deepEqual(writes.slice(1), [adapter.send("/effort high")]);
+    assert.equal(current.effort, "low");
+    line(success);
+    await sent;
+    assert.equal(current.effort, "high");
+    assert.deepEqual(writes.slice(1), [
+      adapter.send("/effort high"),
+      adapter.send("held"),
+    ]);
+    await session.close();
+  });
+}
+
+void test("a child usage start does not hide the effort result", async () => {
+  const { session, line, writes } = await fixture();
+  const sent = session.send("held", { ...turn, effort: "high" });
+  line(messageStart(true, true));
+  line(failure);
+  await assert.rejects(sent, {
+    name: "ConfigureError",
+    message: "invalid effort",
+  });
+  assert.deepEqual(writes.slice(1), [adapter.send("/effort high")]);
+  await session.close();
+});
+
+void test("a folded pair of messages blocks option changes but allows a plain send", async () => {
+  const { session, line, writes } = await fixture();
+  await session.send("one", turn);
+  await session.send("two", turn);
+  line(messageStart(true));
+  line(success);
+  const changed = session.send("held", { ...turn, effort: "high" });
+  assert.equal(writes.length, 3);
+  await assert.rejects(changed, { name: "ConfigureError" });
+  const plain = session.send("three", turn);
+  assert.equal(writes[3], adapter.send("three"));
+  await plain;
+  await session.close();
+});
+
+void test("an unanswered model request prevents a send from changing effort", async () => {
+  const { session, writes, reply } = await fixture();
+  const configured = session.configure({ ...turn, model: "new", effort: null });
+  const sent = session.send("held", { ...turn, effort: "high" });
+  assert.equal(writes.length, 2);
+  await assert.rejects(sent, { name: "ConfigureError" });
+  reply(1);
+  await configured;
+  await session.close();
+});
+
+void test("an unanswered effort prevents a send from changing model", async () => {
+  const { session, writes, line } = await fixture();
+  const configured = session.configure({ ...turn, effort: "high" });
+  const sent = session.send("held", { ...turn, model: "new" });
+  assert.equal(writes.length, 2);
+  await assert.rejects(sent, { name: "ConfigureError" });
+  line(success);
+  await configured;
+  await session.close();
+});
+
+void test("a cancelled effort must settle before a send can rely on the old effort", async () => {
+  const { session, writes, line } = await fixture();
+  const first = session.send("held", { ...turn, effort: "high" });
+  await session.cancel();
+  await assert.rejects(first, { name: "ConfigureError" });
+  const next = session.send("next", turn);
+  assert.equal(writes.length, 3);
+  await assert.rejects(next, { name: "ConfigureError" });
+  line(success);
+  const retry = session.send("next", turn);
+  assert.equal(writes[3], adapter.send("/effort low"));
+  line(success);
+  await retry;
+  assert.equal(writes[4], adapter.send("next"));
+  await session.close();
+});
+
+void test("a late effort result preserves the newer choice after an automatic turn", async () => {
+  const { session, current, line } = await fixture();
+  const high = session.configure({ ...turn, effort: "high" });
+  current.effort = "high";
+  line(messageStart(false));
+  line(success);
+  const low = session.configure({ ...turn, effort: "low" });
+  current.effort = "low";
+  line(success);
+  await high;
+  assert.equal(current.effort, "low");
+  line(success);
+  await low;
+  assert.equal(current.effort, "low");
+  await session.close();
+});

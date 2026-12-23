@@ -2,6 +2,7 @@ import {
   RENEWAL_STUCK_CODE,
   RENEWAL_STUCK_MESSAGE,
 } from "../../../shared/account-chain.js";
+import { forgetChat } from "../../shared/session-activity.js";
 import { assertChatWorktreePresent } from "./chat-worktree.service.js";
 import {
   agentSessionId,
@@ -241,6 +242,7 @@ export async function removeChat(
     });
     throw err;
   }
+  forgetChat(key);
   records.delete(id);
   shownFiles.delete(id);
   lastActive.delete(id);

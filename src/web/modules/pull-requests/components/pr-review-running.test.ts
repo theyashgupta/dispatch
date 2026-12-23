@@ -5,7 +5,24 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { PrReviewRunning } from "./PrReviewRunning.js";
 import type { ReviewRun } from "../../../../shared/pr-review.js";
 
-function renderStopped(agentLabel?: string) {
+test("Run again is secondary for a capped run", () => {
+  assert.match(
+    renderStopped(undefined, "capped"),
+    /data-variant="secondary"[^>]*>Run again<\/button>/,
+  );
+});
+
+test("Run again is primary for a waiting run", () => {
+  assert.match(
+    renderStopped(undefined, "waiting"),
+    /data-variant="primary"[^>]*>Run again<\/button>/,
+  );
+});
+
+function renderStopped(
+  agentLabel?: string,
+  status: ReviewRun["status"] = "waiting",
+) {
   const session = { agentLabel };
   const run: ReviewRun = {
     id: "r",
@@ -14,7 +31,7 @@ function renderStopped(agentLabel?: string) {
     model: "claude-opus-5-5",
     effort: "high",
     capUsd: 3,
-    status: "waiting",
+    status,
     error: "Exit",
     startedAt: "",
     costAtStartUsd: 0,
