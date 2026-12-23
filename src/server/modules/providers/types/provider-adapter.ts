@@ -185,16 +185,50 @@ export interface ProviderFailure {
   raw?: unknown;
 }
 
-export type TurnDetails =
+type Json = Record<string, unknown>;
+
+type TurnLifecycle =
   | { type: "turn.started"; source: "chat" | "terminal" | "call" | "auto" }
   | { type: "turn.ended"; status: "completed" | "cancelled"; failure?: never }
   | { type: "turn.ended"; status: "failed"; failure: ProviderFailure };
+
+export type TurnDetails =
+  | (TurnLifecycle & { turnId: string })
+  | {
+      type: "session";
+      turnId?: string;
+      nativeId?: string;
+      model?: string | null;
+      models?: SessionModelOption[];
+      refusedRequest?: string;
+    }
+  | {
+      type: "request.opened";
+      turnId?: string;
+      requestId: string;
+      toolName: string;
+      input: Json;
+      suggestions: unknown[];
+      description: string;
+      toolUseId: string;
+    }
+  | { type: "request.resolved"; turnId?: string; requestId: string }
+  | { type: "chat"; turnId?: string; id: string }
+  | { type: "chat"; turnId?: string; text: string; index: number }
+  | {
+      type: "usage";
+      turnId?: string;
+      from: "start" | "delta" | "message";
+      messageId: string;
+      model: string | null;
+      child?: boolean;
+      usage: Record<string, number>;
+    };
 
 export type TurnEvent = TurnDetails & {
   seq: number;
   at: string;
   sessionId: string;
-  turnId: string;
 };
 
 export interface OpenInput {

@@ -5,6 +5,7 @@ import path from "node:path";
 import test from "node:test";
 import {
   assertTurnRules,
+  isTurnEvent,
   turnConformance,
 } from "../../test-support/turn-conformance.js";
 import {
@@ -562,6 +563,7 @@ void test("only the first written message starts until its result", async () => 
   line(success);
   assert.equal(events.length, 3);
   await session.close();
+  assert.ok(events.every(isTurnEvent));
   assert.deepEqual(
     events.map((event) =>
       event.type === "turn.started" ? event.source : event.status,
@@ -646,10 +648,10 @@ void test("an effort ends at its own result and ignores an automatic result", as
   await session.cancel();
   line('{"type":"rate_limit_event","rate_limit_info":{"status":"rejected"}}');
   line(success);
-  assert.equal(events.length, 1);
+  assert.equal(events.filter(isTurnEvent).length, 1);
   line(failure);
   await assert.rejects(configured);
-  assert.partialDeepStrictEqual(events[1], {
+  assert.partialDeepStrictEqual(events.filter(isTurnEvent)[1], {
     status: "failed",
     failure: { kind: "other", retry: "now" },
   });
@@ -663,6 +665,7 @@ void test("close cancels the second chat after one result for two sends", async 
   const second = await session.send("two", turn);
   line(success);
   await session.close();
+  assert.ok(events.every(isTurnEvent));
   assert.deepEqual(
     events.map((event) => [
       event.type === "turn.started" ? event.source : event.status,
@@ -682,15 +685,17 @@ void test("a chat waits behind a standalone usage start", async () => {
   const { session, events, line } = await observed();
   line(messageStart(true));
   const { turnId } = await session.send("next", turn);
-  assert.equal(events.length, 1);
+  assert.equal(events.filter(isTurnEvent).length, 1);
   line(success);
-  assert.equal(events.length, 3);
+  assert.equal(events.filter(isTurnEvent).length, 3);
   line(success);
   await session.close();
   assert.deepEqual(
-    events.map((event) =>
-      event.type === "turn.started" ? event.source : event.status,
-    ),
+    events
+      .filter(isTurnEvent)
+      .map((event) =>
+        event.type === "turn.started" ? event.source : event.status,
+      ),
     ["auto", "completed", "chat", "completed"],
   );
   assertTurnRules(events, [turnId]);
@@ -700,7 +705,7 @@ void test("a child usage start opens no turn", async () => {
   const { session, events, line } = await observed();
   line(messageStart(true, true));
   await session.close();
-  assert.deepEqual(events, []);
+  assert.deepEqual(events.filter(isTurnEvent), []);
   assertTurnRules(events, []);
 });
 
@@ -809,8 +814,8 @@ void test("a fake stream crash ends the written turn once", async (t) => {
   t.after(() => session.close());
   const { turnId } = await session.send("crash", turn);
   assert.equal((await exited).code, 17);
-  assert.equal(events.length, 2);
-  assert.partialDeepStrictEqual(events[1], {
+  assert.equal(events.filter(isTurnEvent).length, 2);
+  assert.partialDeepStrictEqual(events.filter(isTurnEvent)[1], {
     status: "failed",
     failure: { kind: "transport", retry: "now" },
   });
@@ -821,16 +826,18 @@ void test("an automatic head ends before a queued effort", async () => {
   const { session, line, events } = await observed();
   line(messageStart(false));
   const configured = session.configure({ ...turn, effort: "high" });
-  assert.equal(events.length, 1);
+  assert.equal(events.filter(isTurnEvent).length, 1);
   line(success);
-  assert.equal(events.length, 3);
+  assert.equal(events.filter(isTurnEvent).length, 3);
   line(success);
   await configured;
   await session.close();
   assert.deepEqual(
-    events.map((event) =>
-      event.type === "turn.started" ? event.source : event.status,
-    ),
+    events
+      .filter(isTurnEvent)
+      .map((event) =>
+        event.type === "turn.started" ? event.source : event.status,
+      ),
     ["auto", "completed", "auto", "completed"],
   );
   assertTurnRules(events, []);
@@ -886,9 +893,11 @@ void test("three results end a standalone turn, a chat and an effort", async () 
   line(success);
   await session.close();
   assert.deepEqual(
-    events.map((event) =>
-      event.type === "turn.started" ? event.source : event.status,
-    ),
+    events
+      .filter(isTurnEvent)
+      .map((event) =>
+        event.type === "turn.started" ? event.source : event.status,
+      ),
     ["auto", "completed", "chat", "completed", "auto", "completed"],
   );
   assertTurnRules(events, [turnId]);
@@ -910,4 +919,294 @@ void test("cancel from an end reader marks the next queued turn", async () => {
   await session.close();
   assert.partialDeepStrictEqual(events[3], { status: "cancelled" });
   assertTurnRules(events, [first.turnId, second.turnId]);
+});
+
+void test("session events share turn numbering and precede their raw lines", async () => {
+  const events: TurnEvent[] = [];
+  const order: string[] = [];
+  const { session, line } = await fixture(undefined, {
+    onEvent(event) {
+      events.push(event);
+      order.push(event.type);
+    },
+    onLine: (_, frame) => order.push(frame!.kind),
+  });
+  const { turnId } = await session.send("go", turn);
+  line(
+    '{"type":"system","subtype":"init","session_id":"native","model":"chosen"}',
+  );
+  line(
+    '{"type":"control_response","response":{"subtype":"success","response":{"models":[{"value":"claude-sonnet-5-5","displayName":"Sonnet"}]}}}',
+  );
+  line(
+    '{"type":"control_request","request_id":"r","request":{"subtype":"unsupported"}}',
+  );
+  line(success);
+  await session.close();
+  assertTurnRules(events, [turnId]);
+  assert.deepEqual(order, [
+    "turn.started",
+    "session",
+    "init",
+    "session",
+    "models",
+    "session",
+    "unknown_request",
+    "turn.ended",
+    "result",
+  ]);
+  const header = (seq: number) => ({
+    seq,
+    at: events[seq].at,
+    sessionId: "dispatch",
+    type: "session",
+  });
+  assert.deepEqual(events.slice(1, 4), [
+    { ...header(1), nativeId: "native", model: "chosen" },
+    {
+      ...header(2),
+      models: [{ value: "claude-sonnet-5-5", label: "Sonnet", efforts: [] }],
+    },
+    { ...header(3), refusedRequest: "unsupported" },
+  ]);
+});
+
+void test("reader warnings identify the event type without exposing payloads or errors", async (t) => {
+  const warn = t.mock.method(console, "warn", () => {});
+  const lines: string[] = [];
+  const { session, line } = await fixture(undefined, {
+    onEvent(event) {
+      if (event.type === "turn.started")
+        return Promise.reject(new Error("private rejection"));
+      throw new Error("private error");
+    },
+    onLine: (value) => lines.push(value),
+  });
+  await session.send("private message", turn);
+  const init =
+    '{"type":"system","subtype":"init","session_id":"private id","model":"private model"}';
+  const reader = session.events[Symbol.asyncIterator]();
+  const raw = reader.next();
+  line(init);
+  assert.deepEqual((await raw).value, adapter.events(init));
+  line(success);
+  await session.close();
+  assert.deepEqual(lines, [init, success]);
+  assert.deepEqual(
+    warn.mock.calls.map((call) => call.arguments),
+    [
+      ["Provider event reader failed: turn.started"],
+      ["Provider event reader failed: session"],
+      ["Provider event reader failed: turn.ended"],
+    ],
+  );
+});
+
+void test("request events precede raw delivery and a throwing reader sends no answer", async (t) => {
+  const warn = t.mock.method(console, "warn", () => {});
+  const events: TurnEvent[] = [];
+  const order: string[] = [];
+  const { session, writes, line } = await fixture(undefined, {
+    onEvent(event) {
+      events.push(event);
+      order.push(event.type);
+      if (!isTurnEvent(event)) throw new Error("private input");
+    },
+    onLine: (_, frame) => order.push(frame!.kind),
+  });
+  const { turnId } = await session.send("go", turn);
+  const input = { command: "pwd" };
+  const suggestions = [{ type: "setMode", mode: "acceptEdits" }];
+  const opened = JSON.stringify({
+    type: "control_request",
+    request_id: "r",
+    request: {
+      subtype: "can_use_tool",
+      tool_name: "Bash",
+      input,
+      permission_suggestions: suggestions,
+      description: "working directory",
+      tool_use_id: "toolu_1",
+    },
+  });
+  const cancelled = '{"type":"control_cancel_request","request_id":"r"}';
+  const reader = session.events[Symbol.asyncIterator]();
+  const raw = reader.next();
+  line(opened);
+  line(cancelled);
+  assert.deepEqual((await raw).value, adapter.events(opened));
+  assert.deepEqual((await reader.next()).value, adapter.events(cancelled));
+  line(success);
+  await session.close();
+  assertTurnRules(events, [turnId]);
+  assert.deepEqual(order, [
+    "turn.started",
+    "request.opened",
+    "request",
+    "request.resolved",
+    "cancel",
+    "turn.ended",
+    "result",
+  ]);
+  assert.deepEqual(events.slice(1, 3), [
+    {
+      seq: 1,
+      at: events[1].at,
+      sessionId: "dispatch",
+      type: "request.opened",
+      requestId: "r",
+      toolName: "Bash",
+      input,
+      suggestions,
+      description: "working directory",
+      toolUseId: "toolu_1",
+    },
+    {
+      seq: 2,
+      at: events[2].at,
+      sessionId: "dispatch",
+      type: "request.resolved",
+      requestId: "r",
+    },
+  ]);
+  assert.deepEqual(writes.slice(1), [adapter.send("go")]);
+  assert.deepEqual(
+    warn.mock.calls.map((call) => call.arguments),
+    [
+      ["Provider event reader failed: request.opened"],
+      ["Provider event reader failed: request.resolved"],
+    ],
+  );
+});
+
+void test("chat starts and indexed text precede raw frames even when the chat reader throws", async (t) => {
+  const warn = t.mock.method(console, "warn", () => {});
+  const events: TurnEvent[] = [];
+  const order: string[] = [];
+  const { session, line } = await fixture(undefined, {
+    onEvent(event) {
+      events.push(event);
+      if (event.type !== "chat") return;
+      order.push(
+        "id" in event
+          ? "chat " + event.id
+          : "text " + String(event.index) + " " + event.text,
+      );
+      throw new Error("private text");
+    },
+    onLine: (_, frame) => order.push(frame!.kind),
+  });
+  line(messageStart(true, true));
+  line(messageStart(true));
+  line(
+    JSON.stringify({
+      type: "stream_event",
+      event: {
+        type: "content_block_delta",
+        index: 3,
+        delta: { type: "text_delta", text: "reply" },
+      },
+    }),
+  );
+  line(success);
+  line(messageStart(false));
+  line(success);
+  await session.close();
+  assertTurnRules(events, []);
+  assert.deepEqual(order, [
+    "usage",
+    "chat auto",
+    "usage",
+    "text 3 reply",
+    "answer",
+    "result",
+    "chat auto",
+    "message_start",
+    "result",
+  ]);
+  assert.deepEqual(
+    warn.mock.calls.map((call) => call.arguments),
+    [
+      ["Provider event reader failed: chat"],
+      ["Provider event reader failed: chat"],
+      ["Provider event reader failed: chat"],
+    ],
+  );
+});
+
+void test("usage follows chat and precedes raw delivery even when either reader throws", async (t) => {
+  const warn = t.mock.method(console, "warn", () => {});
+  const events: TurnEvent[] = [];
+  const order: string[] = [];
+  const { session, line } = await fixture(undefined, {
+    onEvent(event) {
+      events.push(event);
+      order.push(event.type);
+      if (event.type === "chat" || event.type === "usage")
+        throw new Error("private input");
+    },
+    onLine: (_, frame) => order.push("raw " + frame!.kind),
+  });
+  const reader = session.events[Symbol.asyncIterator]();
+  const raw = reader.next();
+  line(messageStart(true));
+  assert.deepEqual((await raw).value, adapter.events(messageStart(true)));
+  line(messageStart(true, true));
+  line(
+    '{"type":"assistant","message":{"id":"auto","model":"chosen","usage":{"input_tokens":7}}}',
+  );
+  line(
+    '{"type":"stream_event","event":{"type":"message_delta","usage":{"output_tokens":12}}}',
+  );
+  line(success);
+  await session.close();
+  assertTurnRules(events, []);
+  assert.deepEqual(order, [
+    "turn.started",
+    "chat",
+    "usage",
+    "raw usage",
+    "usage",
+    "raw usage",
+    "usage",
+    "raw usage",
+    "usage",
+    "raw usage",
+    "turn.ended",
+    "raw result",
+  ]);
+  const header = (seq: number) => ({
+    seq,
+    type: "usage",
+    sessionId: "dispatch",
+    at: events[seq].at,
+  });
+  const start = {
+    from: "start",
+    messageId: "auto",
+    model: null,
+    usage: { input_tokens: 1 },
+  };
+  assert.deepEqual(events.slice(2, 6), [
+    { ...header(2), ...start },
+    { ...header(3), ...start, child: true },
+    {
+      ...header(4),
+      from: "message",
+      messageId: "auto",
+      model: "chosen",
+      usage: { input_tokens: 7 },
+    },
+    {
+      ...header(5),
+      from: "delta",
+      messageId: "",
+      model: null,
+      usage: { output_tokens: 12 },
+    },
+  ]);
+  assert.equal(warn.mock.callCount(), 5);
+  assert.deepEqual(warn.mock.calls[1].arguments, [
+    "Provider event reader failed: usage",
+  ]);
 });

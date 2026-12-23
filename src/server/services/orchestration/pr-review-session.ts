@@ -738,10 +738,10 @@ export function withTurnCost(session: PrReviewSession): PrReviewSession {
   };
 }
 
-/** Price one usage frame of the running turn. See docs/adr/review-budget.md. */
+/** Price one usage event of the running turn. See docs/adr/review-budget.md. */
 function onReviewUsage(
   id: string,
-  frame: Parameters<NonNullable<StreamOwnerPort["usage"]>>[2],
+  event: Parameters<NonNullable<StreamOwnerPort["usage"]>>[2],
 ): void {
   const session = known.get(id);
   const run = session && lastRun(session);
@@ -752,7 +752,7 @@ function onReviewUsage(
     turn = { runId: run.id, usage: newTurnUsage(), committing: 0 };
     liveTurns.set(id, turn);
   }
-  addTurnUsage(turn.usage, frame);
+  addTurnUsage(turn.usage, event);
   if (turn.capStop || !OPEN_RUN.has(run.status)) return;
   if (run.costUsd + turn.committing + turnUsageCost(turn.usage) < run.capUsd)
     return;
@@ -1333,7 +1333,7 @@ export const reviewStreamPort: StreamOwnerPort = {
   setClaudeSessionId: (id, _key, claudeSessionId) =>
     updateSession(id, (s) => ({ ...s, claudeSessionId })),
   budgetEnded: (id) => capReview(id),
-  usage: (id, _key, frame) => onReviewUsage(id, frame),
+  usage: (id, _key, event) => onReviewUsage(id, event),
   exited: (id, _key, midTurn) => {
     clearLiveTurn(id);
     return failExitedRun(id, midTurn);

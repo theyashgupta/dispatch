@@ -6,6 +6,12 @@ import type {
   TurnOptions,
 } from "../modules/providers/index.js";
 
+export function isTurnEvent(
+  e: TurnEvent,
+): e is Extract<TurnEvent, { type: "turn.started" | "turn.ended" }> {
+  return ["turn.started", "turn.ended"].includes(e.type);
+}
+
 export function assertTurnRules(
   events: readonly TurnEvent[],
   sent: readonly string[],
@@ -18,6 +24,7 @@ export function assertTurnRules(
     assert.equal(event.seq, seq);
     assert.equal(event.sessionId, sessionId);
     assert.equal(new Date(event.at).toISOString(), event.at);
+    if (!isTurnEvent(event)) continue;
     assert.ok(event.turnId);
     if (event.type === "turn.started") {
       assert.equal(open, undefined);
@@ -86,13 +93,18 @@ export function turnConformance(
         assert.equal(events.at(-1)?.turnId, turnId);
         assert.equal(events.at(-1)?.type, "turn.started");
       }
+      function turnEvents() {
+        if (expected.includes("auto")) return events.filter(isTurnEvent);
+        assert.ok(events.every(isTurnEvent));
+        return events;
+      }
       t.after(async () => {
         await session.close();
         assertTurnRules(events, sent, driver.sessionId);
-        assert.equal(events.length, expected.length);
+        assert.equal(turnEvents().length, expected.length);
       });
       await run(Object.assign(driver, { send }));
-      const actual = events.map((event) => {
+      const actual = turnEvents().map((event) => {
         if (event.type === "turn.started") return event.source;
         if (event.status !== "failed") return event.status;
         const failure = event.failure;
