@@ -421,6 +421,7 @@ void test("a live renewal pid survives a restart and a stale pid is cleared", as
   fs.rmSync(file);
   t.mock.timers.tick(1000);
   await waiting;
+  t.mock.timers.reset();
   fs.writeFileSync(file, JSON.stringify({ pid: 2147483647, start: "start" }));
   await runRenewalTick();
   await accounts.waitForRenewal(id);

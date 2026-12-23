@@ -856,7 +856,11 @@ export const renewalTools: {
 function pidFile(id: string): string {
   if (id !== DEFAULT_CLAUDE_ACCOUNT_ID && !isAccountId(id))
     throw new Error("Invalid account");
-  return path.join(CLAUDE_ACCOUNTS_DIR, id + ".renewal.pid");
+  const file = path.resolve(CLAUDE_ACCOUNTS_DIR, id + ".renewal.pid");
+  if (!file.startsWith(CLAUDE_ACCOUNTS_DIR + path.sep)) {
+    throw new Error("Invalid account");
+  }
+  return file;
 }
 
 function clearPid(id: string, record: string): void {

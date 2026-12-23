@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { REAL_AUTH_STATUS_JSON } from "../../test-support/claude-transcripts.js";
 import { isolateEnv } from "../../test-support/fixtures.js";
 
@@ -48,11 +49,16 @@ void test("readClaudeIdentity is logged out for a dir without a login and has un
   assert.equal(missing.loggedIn, null);
 });
 
-void test("renewal omits even an inherited config directory for home", async () => {
+void test("renewal omits even an inherited config directory for home", async (t) => {
   process.env.CLAUDE_CONFIG_DIR = env.root;
   try {
     assert.equal((await cli.readClaudeIdentity()).loggedIn, true);
-    await cli.renewClaudeLogin();
+    await Promise.race([
+      cli.renewClaudeLogin(),
+      delay(10_000, undefined, { signal: t.signal }).then(() =>
+        assert.fail("The detached fake CLI did not exit within ten seconds"),
+      ),
+    ]);
     const lines = fs
       .readFileSync(path.join(env.keychainDir, "renewals"), "utf8")
       .trim()
