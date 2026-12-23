@@ -1,6 +1,8 @@
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
+import { EventEmitter } from "node:events";
 import type { Server } from "node:http";
+import type { Request, Response } from "express";
 import type {
   ActivityEvent,
   BoardKey,
@@ -16,7 +18,7 @@ import { startedGroup } from "../test-support/group-fixtures.js";
 const env = isolateEnv();
 const { store } = await import("../store/board.store.js");
 const express = (await import("express")).default;
-const { sseRouter } = await import("./sse.route.js");
+const { sseHandler, sseRouter } = await import("./sse.route.js");
 const { setOrchestrationConfig } = await import("../shared/config/index.js");
 const { tunnelEmitter } = await import("../services/orchestration/tunnel.js");
 const { unwindGroup } = await import("../modules/archive/index.js");
@@ -467,4 +469,60 @@ test("an account_moved event with no card reaches a client on every board", asyn
     (e.type as string) === "account_moved" && e.cardId === null;
   await local.until(() => activityFrames(local).some(isMove), "LOCAL move");
   await acme.until(() => activityFrames(acme).some(isMove), "ACME move");
+});
+
+test("Stop broadcasts the active session end time in an unnamed board snapshot", async (t) => {
+  const { applyHookEvent } =
+    await import("../services/orchestration/hook-events.js");
+  const { id } = await store.createLocalCard(LOCAL, "stream stop", "");
+  await store.completeStart(id, undefined, {
+    workspacePath: "/tmp/ws-stream-stop",
+    tmuxSession: "dsp-stream-stop",
+    branch: "stream-stop",
+  });
+  const sessionId = store.getCard(id)!.activeSessionId!;
+  await applyHookEvent(id, sessionId, {
+    hook_event_name: "UserPromptSubmit",
+    prompt: "Check",
+  });
+  const snapshots: BoardSnapshot[] = [];
+  const req = Object.assign(new EventEmitter(), { query: {} });
+  const res = Object.assign(new EventEmitter(), {
+    status() {
+      return this;
+    },
+    set() {
+      return this;
+    },
+    flushHeaders: () => {},
+    write(frame: string) {
+      if (frame.startsWith("data: {"))
+        snapshots.push(JSON.parse(frame.slice(6)) as BoardSnapshot);
+      return true;
+    },
+  });
+  t.after(() => {
+    req.emit("close");
+  });
+  sseHandler(req as unknown as Request, res as unknown as Response);
+  const before = snapshots.length;
+  await applyHookEvent(id, sessionId, {
+    hook_event_name: "Stop",
+    last_assistant_message: "Ready",
+  });
+  const end = store
+    .getCard(id)
+    ?.sessions?.find((s) => s.id === sessionId)?.turnEndedAt;
+  assert.ok(end);
+  assert.ok(
+    snapshots
+      .slice(before)
+      .some((snapshot) =>
+        snapshot.cards
+          .find((card) => card.id === id)
+          ?.sessionSummaries?.some(
+            (s) => s.id === sessionId && s.turnEndedAt === end,
+          ),
+      ),
+  );
 });
