@@ -223,7 +223,6 @@ test("a move holds the merge lock after the account write until the child stops"
   const accounts = await import("./claude-accounts.js");
   const { readReviewSession, writeReviewSession } =
     await import("../../store/review.store.js");
-  const { waitFor } = await import("../../test-support/fixtures.js");
   const fs = await import("node:fs");
   const accountId = "55555555-5555-4555-8555-555555555555";
   const id = "acme__api__15";
@@ -257,17 +256,21 @@ test("a move holds the merge lock after the account write until the child stops"
     release = resolve;
   });
   const { stopStream } = review.prReviewTools;
-  review.prReviewTools.stopStream = () => stopped;
+  let signalStop = () => {};
+  const stopStarted = new Promise<void>((resolve) => {
+    signalStop = resolve;
+  });
+  review.prReviewTools.stopStream = () => {
+    signalStop();
+    return stopped;
+  };
   let settled = false;
   const moving = review.moveReviewAccount(id, accountId).finally(() => {
     settled = true;
   });
   try {
-    await waitFor(
-      async () => (await readReviewSession(id))?.claudeAccountId === accountId,
-      5000,
-      "account written while the child stops",
-    );
+    await stopStarted;
+    assert.equal((await readReviewSession(id))?.claudeAccountId, undefined);
     await assert.rejects(squashMerge("acme", "api", 15, SHA), {
       code: "review-busy",
     });
@@ -279,6 +282,7 @@ test("a move holds the merge lock after the account write until the child stops"
     await moving;
   }
   assert.equal(await moving, "moved");
+  assert.equal((await readReviewSession(id))?.claudeAccountId, accountId);
 });
 
 test("a GitHub refusal reaches the caller and nothing is stopped or resolved", async () => {
