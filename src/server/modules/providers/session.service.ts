@@ -53,18 +53,42 @@ export function createSessionProvider(adapter: ProviderAdapter): Provider {
   };
 }
 
+type Finish = (error: string | null) => void;
+
+/** Require all replies before changing options because folded turns can leave the current settings uncertain. */
+function assertCanSend(
+  turn: TurnOptions,
+  current: TurnOptions,
+  turns: readonly (Finish | null)[],
+  pendingModels: number,
+) {
+  if (!turns.length && !pendingModels) return;
+  const needsModel =
+    turn.model !== null && (pendingModels > 0 || turn.model !== current.model);
+  const needsEffort =
+    turn.effort !== null &&
+    (turn.effort !== current.effort || turns.some((finish) => finish !== null));
+  if (needsModel || needsEffort)
+    throw new ConfigureError("Wait for the previous turn or option change.");
+}
+
 function openSession(
   adapter: ProviderAdapter,
   input: OpenInput,
 ): ProviderSession {
   const { cwd, env } = input;
   let nativeId = input.nativeId ?? "";
-  let { model, effort } = input.turn;
-  const permissionPolicy = Object.freeze([...input.turn.permissionPolicy]);
-  const changes = new Map<
-    string,
-    { model: string; finish: (error: string | null) => void }
-  >();
+  const changes = new Map<string, Finish>();
+  const turns: (Finish | null)[] = [];
+  let sawModelStart = false;
+  type PendingSend = { reject?: (error: ConfigureError) => void };
+  let waiting: PendingSend | undefined;
+  function cancelSend() {
+    const pending = waiting;
+    waiting = undefined;
+    pending?.reject?.(new ConfigureError("Send cancelled."));
+  }
+
   const frames = new EventEmitter();
   let ended = false;
   let closing = false;
@@ -73,15 +97,22 @@ function openSession(
     const frame = adapter.events(line, changes);
     if (frame?.kind === "init") {
       if (frame.sessionId) nativeId = frame.sessionId;
-      if (frame.model !== null) model = frame.model;
     } else if (frame?.kind === "control_result") {
-      const change = changes.get(frame.requestId);
-      if (change) {
-        changes.delete(frame.requestId);
-        if (frame.error === null) model = change.model;
-        change.finish(frame.error);
-        input.onModel?.(change.model, frame.error);
-      }
+      const finish = changes.get(frame.requestId);
+      changes.delete(frame.requestId);
+      finish?.(frame.error);
+    } else if (
+      frame?.kind === "message_start" ||
+      (frame?.kind === "usage" && frame.from === "start" && !frame.child)
+    ) {
+      sawModelStart = true;
+    } else if (frame?.kind === "result") {
+      const finish =
+        sawModelStart && turns[0] !== null ? undefined : turns.shift();
+      sawModelStart = false;
+      finish?.(
+        frame.isError ? frame.text || frame.subtype || "Effort refused." : null,
+      );
     } else if (frame?.kind === "unknown_request") {
       proc.write(
         controlErrorLine(frame.requestId, `unsupported: ${frame.subtype}`),
@@ -92,42 +123,60 @@ function openSession(
   });
   void proc.exited.then((exit) => {
     ended = true;
-    for (const change of changes.values()) change.finish("Session closed.");
+    cancelSend();
+    for (const finish of changes.values()) finish("Session closed.");
+    for (const finish of turns) finish?.("Session closed.");
+    turns.length = 0;
     changes.clear();
     frames.emit("end");
     input.onExit?.(exit);
   });
 
-  function configure(turn: TurnOptions): Promise<TurnOptions> {
-    if (ended || closing)
-      return Promise.reject(new ConfigureError("Session closed."));
-    const accepted = {
-      model: turn.model ?? model,
-      effort: turn.effort ?? effort,
-      permissionPolicy,
-    };
-    let result = Promise.resolve(accepted);
-    if (turn.model !== null && turn.model !== model) {
+  function change(
+    write: (finish: Finish) => void,
+    pending?: PendingSend,
+  ): Promise<void> {
+    return new Promise((resolve, reject) => {
+      if (pending) pending.reject = reject;
+      write((error) =>
+        error === null ? resolve() : reject(new ConfigureError(error)),
+      );
+    });
+  }
+
+  function setModel(model: string, pending?: PendingSend) {
+    return change((finish) => {
       const id = requestId();
-      const next = turn.model;
-      result = new Promise((resolve, reject) => {
-        changes.set(id, {
-          model: next,
-          finish: (error) =>
-            error === null
-              ? resolve(accepted)
-              : reject(new ConfigureError(error)),
-        });
+      changes.set(id, (error) => {
+        if (!ended) input.onModel?.(model, error);
+        finish(error);
       });
-      proc.write(adapter.setModel(id, next));
-    }
-    if (turn.effort !== null) {
-      effort = turn.effort;
+      proc.write(adapter.setModel(id, model));
+    }, pending);
+  }
+
+  function setEffort(effort: string, pending?: PendingSend) {
+    return change((finish) => {
       const message = `/effort ${effort}`;
       input.onEffort?.(message);
+      turns.push((error) => {
+        if (!ended && !turns.some((queued) => queued !== null))
+          input.onEffortResult?.(effort, error);
+        finish(error);
+      });
       proc.write(adapter.send(message));
-    }
-    return result;
+    }, pending);
+  }
+
+  async function configure(turn: TurnOptions): Promise<TurnOptions> {
+    if (ended || closing) throw new ConfigureError("Session closed.");
+    const current = input.turn();
+    const replies: Promise<void>[] = [];
+    if (turn.model !== null && turn.model !== current.model)
+      replies.push(setModel(turn.model));
+    if (turn.effort !== null) replies.push(setEffort(turn.effort));
+    await Promise.all(replies);
+    return input.turn();
   }
 
   const session: ProviderSession = {
@@ -142,13 +191,29 @@ function openSession(
       },
     },
     configure,
-    send(content, turn) {
-      const result = configure(
-        turn.effort === effort ? { ...turn, effort: null } : turn,
-      );
-      const turnId = randomUUID();
-      if (!ended && !closing) proc.write(adapter.send(content));
-      return result.then(() => ({ turnId }));
+    async send(content, turn) {
+      if (ended || closing) throw new ConfigureError("Session closed.");
+      if (waiting) throw new ConfigureError("A send is waiting.");
+      const pending: PendingSend = {};
+      waiting = pending;
+      try {
+        let current = input.turn();
+        assertCanSend(turn, current, turns, changes.size);
+        if (turn.model !== null && turn.model !== current.model) {
+          await setModel(turn.model, pending);
+          if (waiting !== pending) throw new ConfigureError("Send cancelled.");
+          current = input.turn();
+        }
+        if (turn.effort !== null && turn.effort !== current.effort) {
+          await setEffort(turn.effort, pending);
+          if (waiting !== pending) throw new ConfigureError("Send cancelled.");
+        }
+        turns.push(null);
+        proc.write(adapter.send(content));
+        return { turnId: randomUUID() };
+      } finally {
+        if (waiting === pending) waiting = undefined;
+      }
     },
     answer(id, answer) {
       return new Promise<void>((resolve) => {
@@ -166,6 +231,7 @@ function openSession(
       });
     },
     cancel() {
+      cancelSend();
       proc.write(adapter.interrupt(requestId()));
       return Promise.resolve({ stopped: true, restoreText: null });
     },
@@ -211,6 +277,7 @@ function openSession(
     },
     async close() {
       closing = true;
+      cancelSend();
       await proc.stop();
     },
   };

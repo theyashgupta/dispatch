@@ -706,13 +706,10 @@ async function spawnLive(
   if (shuttingDown) throw new ConflictError("session-busy");
   if (streams.has(sessionId)) throw new ConflictError("stream-running");
   const providerId = session ? session.provider : NO_SESSION_PROVIDER_ID;
-  const turn = {
+  const state: Omit<LiveStream, "child"> = {
     model: session?.modelChoice?.model ?? null,
     effort: session?.modelChoice?.effort ?? null,
     permissionPolicy: launch.argv,
-  };
-  const state: Omit<LiveStream, "child"> = {
-    ...turn,
     cardId,
     sessionId,
     accountId: launch.accountId,
@@ -738,12 +735,19 @@ async function spawnLive(
   let entry!: LiveStream;
   const opening = createSessionProvider(getProvider(providerId)).open({
     ...launch,
-    turn,
+    turn: () => ({
+      model: entry.model,
+      effort: entry.effort,
+      permissionPolicy: entry.permissionPolicy,
+    }),
     nativeId: session?.claudeSessionId,
     lookup: (id) => entry.requests.get(id),
     onLine: (line, frame) => onLine(entry, line, frame),
     onExit: (exit) => onExit(entry, exit),
     onModel: (model, error) => applyModelResult(entry, model, error),
+    onEffortResult(effort, error) {
+      if (error === null) entry.effort = effort;
+    },
     onEffort: (message) => {
       notices.delete(sessionId);
       beginTurn(entry, null, null, message);

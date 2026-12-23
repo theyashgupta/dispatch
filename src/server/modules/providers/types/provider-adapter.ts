@@ -149,7 +149,7 @@ export interface OpenInput {
   env: Record<string, string>;
   cwd: string;
   nativeId?: string;
-  turn: TurnOptions;
+  turn(): TurnOptions;
   terminal?: {
     path: string;
     args: string[];
@@ -163,6 +163,7 @@ export interface OpenInput {
   onExit?(exit: StreamExit): void;
   onModel?(model: string, error: string | null): void;
   onEffort?(message: string): void;
+  onEffortResult?(effort: string, error: string | null): void;
   onAnswered?(id: string): void;
 }
 

@@ -1731,3 +1731,30 @@ void test("each explicit effort starts a turn and a plain send writes only its m
     await stream.stopStream(s.sessionId);
   }
 });
+
+void test("choosing the model shown by streamModelState writes no model control", async () => {
+  const s = await streamCard("shown-model", [
+    [
+      {
+        type: "raw",
+        frame: { type: "system", subtype: "init", model: "reported" },
+      },
+    ],
+    [],
+  ]);
+  await stream.startStream(s.cardId, s.sessionId, s.launch(), "first");
+  try {
+    await s.state("idle");
+    const model = stream.streamModelState(s.sessionId)?.model;
+    assert.equal(model, "reported");
+    await stream.setStreamModel(s.cardId, s.sessionId, { model });
+    await stream.sendStream(s.cardId, s.sessionId, "next");
+    await s.state("idle");
+    assert.equal(
+      s.stdin().filter((f) => f.request?.subtype === "set_model").length,
+      0,
+    );
+  } finally {
+    await stream.stopStream(s.sessionId);
+  }
+});
