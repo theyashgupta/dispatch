@@ -3565,18 +3565,18 @@ async function stopHeld(
     await resolvePrItem(session.owner, session.repo, session.number, reason);
     await prReviewTools.removeWorktree(session);
   }
+  let stopped = await updateSession(id, (s) => {
+    s.state = "stopped";
+    s.stoppedReason = reason;
+  });
+  launching.delete(id);
   for (const run of session.runs.filter((r) => OPEN_RUN.has(r.status))) {
-    await updateRun(id, run.id, (r) => {
+    stopped = await updateRun(id, run.id, (r) => {
       if (!OPEN_RUN.has(r.status)) return;
       r.status = "stopped";
       r.finishedAt = new Date().toISOString();
     });
   }
-  const stopped = await updateSession(id, (s) => {
-    s.state = "stopped";
-    s.stoppedReason = reason;
-  });
-  launching.delete(id);
   return stopped;
 }
 
