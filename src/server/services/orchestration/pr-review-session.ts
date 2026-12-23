@@ -2789,6 +2789,13 @@ function hasRunPicks(picks: RunPicks) {
   );
 }
 
+/**
+ * Prepare the review session for the next run.
+ *
+ * @remarks This function stops the child while it holds the session lock,
+ * so each review send must hold the run lock or a launch waits for the
+ * session lock and deadlocks.
+ */
 async function saveNextRun(id: string, run: ReviewRun, picks: RunPicks) {
   return serial(id, async () => {
     let session = await getReview(id);

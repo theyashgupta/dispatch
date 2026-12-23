@@ -33,6 +33,7 @@ Skip future entries to prevent repeated counts.
 Record the time before adjusting the base.
 Store the CLI total covered by the session cost in `childTotal` for resume.
 Write both values together so that after a failed session cost write, the charge is counted only when a later result of the same conversation arrives.
+After a server restart it can be counted twice.
 
 ## Consequences
 
