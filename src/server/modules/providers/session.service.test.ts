@@ -1,5 +1,17 @@
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import test from "node:test";
+import {
+  assertTurnRules,
+  turnConformance,
+} from "../../test-support/turn-conformance.js";
+import {
+  fakeStreamArgv,
+  writeFakeClaudeStream,
+} from "../../test-support/fake-claude-stream.js";
+import type { OpenInput, TurnEvent } from "./types/index.js";
 import { getProvider } from "./providers.service.js";
 import { createSessionProvider } from "./session.service.js";
 import {
@@ -24,7 +36,11 @@ const turn = {
   permissionPolicy: argv,
 };
 
-async function fixture(history = adapter.history) {
+async function fixture(
+  history = adapter.history,
+  hooks: Pick<OpenInput, "onEvent" | "onLine" | "onExit"> = {},
+  sessionId = "dispatch",
+) {
   const current = { ...turn };
   const requests = new Map<string, PendingRequest>();
   const writes: string[] = [];
@@ -71,6 +87,8 @@ async function fixture(history = adapter.history) {
     },
   });
   const session = await provider.open({
+    sessionId,
+    ...hooks,
     argv,
     cwd: "/repo",
     env,
@@ -531,4 +549,365 @@ void test("a late effort result preserves the newer choice after an automatic tu
   await low;
   assert.equal(current.effort, "low");
   await session.close();
+});
+
+void test("only the first written message starts until its result", async () => {
+  const events: TurnEvent[] = [];
+  const { session, line } = await fixture(undefined, {
+    onEvent: (event) => events.push(event),
+  });
+  const first = await session.send("one", turn);
+  const second = await session.send("two", turn);
+  assert.equal(events.length, 1);
+  line(success);
+  assert.equal(events.length, 3);
+  await session.close();
+  assert.deepEqual(
+    events.map((event) =>
+      event.type === "turn.started" ? event.source : event.status,
+    ),
+    ["chat", "completed", "chat", "cancelled"],
+  );
+  assertTurnRules(events, [first.turnId, second.turnId]);
+});
+
+turnConformance("Claude", "error_max_budget_usd", async (onEvent) => {
+  const sessionId = "claude-conformance";
+  const lines: string[] = [];
+  let onExit!: () => void;
+  const exited = new Promise<void>((resolve) => {
+    onExit = resolve;
+  });
+  const { session, line, exit } = await fixture(
+    {
+      ...adapter.history,
+      resolvePath: () => Promise.resolve("/transcript"),
+      readFrom: () =>
+        Promise.resolve({
+          lines,
+          starts: [0],
+          nextOffset: 100,
+          size: 100,
+          ino: 1,
+        }),
+    },
+    { onEvent, onExit },
+    sessionId,
+  );
+  return {
+    sessionId,
+    session,
+    turn,
+    partial(text) {
+      const entry = JSON.stringify({
+        uuid: "partial",
+        type: "assistant",
+        message: { role: "assistant", content: [{ type: "text", text }] },
+      });
+      lines.push(entry);
+      line(entry);
+    },
+    ok: () => line(success),
+    error: (subtype = "failure") =>
+      line(JSON.stringify({ type: "result", subtype, is_error: true })),
+    limit: () =>
+      line(
+        '{"type":"rate_limit_event","rate_limit_info":{"status":"rejected"}}',
+      ),
+    start: () => line(messageStart(false)),
+    exit() {
+      exit({ code: 1, signal: null });
+      return exited;
+    },
+    spawnError() {
+      exit({ code: null, signal: null, error: "spawn failed" });
+      return exited;
+    },
+  };
+});
+
+async function observed() {
+  const events: TurnEvent[] = [];
+  const driver = await fixture(undefined, {
+    onEvent: (event) => events.push(event),
+  });
+  return { ...driver, events };
+}
+
+void test("an effort ends at its own result and ignores an automatic result", async () => {
+  const { session, line, events } = await observed();
+  const configured = session.configure({ ...turn, effort: "high" });
+  assert.equal(events.length, 1);
+  assert.partialDeepStrictEqual(events[0], {
+    type: "turn.started",
+    source: "auto",
+  });
+  line(messageStart(true));
+  await session.cancel();
+  line('{"type":"rate_limit_event","rate_limit_info":{"status":"rejected"}}');
+  line(success);
+  assert.equal(events.length, 1);
+  line(failure);
+  await assert.rejects(configured);
+  assert.partialDeepStrictEqual(events[1], {
+    status: "failed",
+    failure: { kind: "other", retry: "now" },
+  });
+  await session.close();
+  assertTurnRules(events, []);
+});
+
+void test("close cancels the second chat after one result for two sends", async () => {
+  const { session, events, line } = await observed();
+  const first = await session.send("one", turn);
+  const second = await session.send("two", turn);
+  line(success);
+  await session.close();
+  assert.deepEqual(
+    events.map((event) => [
+      event.type === "turn.started" ? event.source : event.status,
+      event.turnId,
+    ]),
+    [
+      ["chat", first.turnId],
+      ["completed", first.turnId],
+      ["chat", second.turnId],
+      ["cancelled", second.turnId],
+    ],
+  );
+  assertTurnRules(events, [first.turnId, second.turnId]);
+});
+
+void test("a chat waits behind a standalone usage start", async () => {
+  const { session, events, line } = await observed();
+  line(messageStart(true));
+  const { turnId } = await session.send("next", turn);
+  assert.equal(events.length, 1);
+  line(success);
+  assert.equal(events.length, 3);
+  line(success);
+  await session.close();
+  assert.deepEqual(
+    events.map((event) =>
+      event.type === "turn.started" ? event.source : event.status,
+    ),
+    ["auto", "completed", "chat", "completed"],
+  );
+  assertTurnRules(events, [turnId]);
+});
+
+void test("a child usage start opens no turn", async () => {
+  const { session, events, line } = await observed();
+  line(messageStart(true, true));
+  await session.close();
+  assert.deepEqual(events, []);
+  assertTurnRules(events, []);
+});
+
+for (const action of ["refused", "cancelled"]) {
+  void test(`a ${action} send waiting for a model opens no turn`, async () => {
+    const { session, events, reply } = await observed();
+    const sent = session.send("held", { ...turn, model: "new" });
+    if (action === "refused") reply(1, "refused");
+    else await session.cancel();
+    await assert.rejects(sent);
+    await session.close();
+    assert.deepEqual(events, []);
+    assertTurnRules(events, []);
+  });
+}
+
+void test("exit drops messages behind the cancelled head", async () => {
+  const { session, events, exit } = await observed();
+  const first = await session.send("first", turn);
+  await session.send("second", turn);
+  await session.cancel();
+  exit({ code: 1, signal: null });
+  await Promise.resolve();
+  assert.equal(events.length, 2);
+  assert.partialDeepStrictEqual(events[1], { status: "cancelled" });
+  assertTurnRules(events, [first.turnId]);
+});
+
+void test("a throwing reader preserves writes, lines, raw frames and exit", async (t) => {
+  const warn = t.mock.method(console, "warn", () => {});
+  const events: TurnEvent[] = [];
+  const calls: string[] = [];
+  const { session, writes, line } = await fixture(undefined, {
+    onEvent(event) {
+      events.push(event);
+      throw new Error("reader failed");
+    },
+    onLine: (value) => calls.push(value),
+    onExit: () => calls.push("exit"),
+  });
+  const reader = session.events[Symbol.asyncIterator]();
+  const frame = reader.next();
+  const first = await session.send("first", turn);
+  assert.equal(writes[1], adapter.send("first"));
+  line(success);
+  assert.deepEqual((await frame).value, adapter.events(success));
+  const second = await session.send("second", turn);
+  await session.close();
+  assert.equal((await reader.next()).done, true);
+  assert.deepEqual(calls, [success, "exit"]);
+  assert.equal(warn.mock.callCount(), 4);
+  assertTurnRules(events, [first.turnId, second.turnId]);
+});
+
+void test("a rejected reader promise leaves later events in order", async (t) => {
+  const warn = t.mock.method(console, "warn", () => {});
+  const unhandled: unknown[] = [];
+  function onUnhandled(reason: unknown) {
+    unhandled.push(reason);
+  }
+  process.on("unhandledRejection", onUnhandled);
+  t.after(() => {
+    process.off("unhandledRejection", onUnhandled);
+  });
+  const events: TurnEvent[] = [];
+  const { session, line } = await fixture(undefined, {
+    onEvent(event) {
+      events.push(event);
+      if (event.seq === 0) return Promise.reject(new Error("reader failed"));
+      return Promise.resolve();
+    },
+  });
+  const { turnId } = await session.send("first", turn);
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  line(success);
+  await session.close();
+  assert.deepEqual(unhandled, []);
+  assert.equal(warn.mock.callCount(), 1);
+  assert.partialDeepStrictEqual(events[1], { status: "completed" });
+  assertTurnRules(events, [turnId]);
+});
+
+void test("a fake stream crash ends the written turn once", async (t) => {
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "fake-stream-"));
+  t.after(() => fs.rmSync(cwd, { recursive: true, force: true }));
+  const scenario = path.join(cwd, "scenario.json");
+  fs.writeFileSync(
+    scenario,
+    JSON.stringify({ turns: [[{ type: "crash", code: 17 }]] }),
+  );
+  const events: TurnEvent[] = [];
+  let onExit!: (exit: StreamExit) => void;
+  const exited = new Promise<StreamExit>((resolve) => {
+    onExit = resolve;
+  });
+  const session = await createSessionProvider(adapter).open({
+    sessionId: "dispatch",
+    argv: fakeStreamArgv(writeFakeClaudeStream(cwd)),
+    env: { FAKE_CLAUDE_STREAM_SCENARIO: scenario },
+    cwd,
+    turn: () => turn,
+    lookup: () => undefined,
+    onEvent: (event) => events.push(event),
+    onExit,
+  });
+  t.after(() => session.close());
+  const { turnId } = await session.send("crash", turn);
+  assert.equal((await exited).code, 17);
+  assert.equal(events.length, 2);
+  assert.partialDeepStrictEqual(events[1], {
+    status: "failed",
+    failure: { kind: "transport", retry: "now" },
+  });
+  assertTurnRules(events, [turnId]);
+});
+
+void test("an automatic head ends before a queued effort", async () => {
+  const { session, line, events } = await observed();
+  line(messageStart(false));
+  const configured = session.configure({ ...turn, effort: "high" });
+  assert.equal(events.length, 1);
+  line(success);
+  assert.equal(events.length, 3);
+  line(success);
+  await configured;
+  await session.close();
+  assert.deepEqual(
+    events.map((event) =>
+      event.type === "turn.started" ? event.source : event.status,
+    ),
+    ["auto", "completed", "auto", "completed"],
+  );
+  assertTurnRules(events, []);
+});
+
+void test("cancel takes precedence over a limit for only the head", async () => {
+  const { session, line, events } = await observed();
+  const first = await session.send("first", turn);
+  const second = await session.send("second", turn);
+  line('{"type":"rate_limit_event","rate_limit_info":{"status":"rejected"}}');
+  await session.cancel();
+  line(failure);
+  line(failure);
+  await session.close();
+  assert.partialDeepStrictEqual(events[1], { status: "cancelled" });
+  assert.partialDeepStrictEqual(events[3], {
+    status: "failed",
+    failure: { kind: "other", retry: "now" },
+  });
+  assertTurnRules(events, [first.turnId, second.turnId]);
+});
+
+void test("a send from an end reader starts exactly once after its write", async () => {
+  const events: TurnEvent[] = [];
+  const written: string[] = [];
+  let next: Promise<{ turnId: string }> | undefined;
+  const { session, writes, line } = await fixture(undefined, {
+    onEvent(event) {
+      events.push(event);
+      if (event.type === "turn.started")
+        written.push(writes[writes.length - 1]);
+      else next ??= session.send("second", turn);
+    },
+  });
+  const first = await session.send("first", turn);
+  line(success);
+  assert.ok(next);
+  const second = await next;
+  line(success);
+  await session.close();
+  assert.deepEqual(written, [adapter.send("first"), adapter.send("second")]);
+  assertTurnRules(events, [first.turnId, second.turnId]);
+});
+
+void test("three results end a standalone turn, a chat and an effort", async () => {
+  const { session, line, events } = await observed();
+  line(messageStart(false));
+  const { turnId } = await session.send("next", turn);
+  const configured = session.configure({ ...turn, effort: "high" });
+  line(success);
+  line(success);
+  await configured;
+  line(success);
+  await session.close();
+  assert.deepEqual(
+    events.map((event) =>
+      event.type === "turn.started" ? event.source : event.status,
+    ),
+    ["auto", "completed", "chat", "completed", "auto", "completed"],
+  );
+  assertTurnRules(events, [turnId]);
+});
+
+void test("cancel from an end reader marks the next queued turn", async () => {
+  const events: TurnEvent[] = [];
+  const { session, line } = await fixture(undefined, {
+    onEvent(event) {
+      events.push(event);
+      if (event.type === "turn.ended" && event.status === "completed")
+        void session.cancel();
+    },
+  });
+  const first = await session.send("first", turn);
+  const second = await session.send("second", turn);
+  line(success);
+  line(failure);
+  await session.close();
+  assert.partialDeepStrictEqual(events[3], { status: "cancelled" });
+  assertTurnRules(events, [first.turnId, second.turnId]);
 });
