@@ -117,5 +117,6 @@ export type { ProviderSession, TurnOptions } from "./types/index.js";
 export {
   lookupProvider,
   providerIds,
+  codexProbe,
   stopCodexProbe,
 } from "./providers.service.js";

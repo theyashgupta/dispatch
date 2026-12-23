@@ -169,21 +169,24 @@ async function probe(
       console.warn("Codex orphanGroup", orphanGroup);
   }
 }
-export function createCodexProvider(
-  options: Options = {},
-): Provider & { shutdown: () => Promise<void> } {
+export function createCodexProvider(options: Options = {}): Provider & {
+  shutdown: () => Promise<void>;
+  snapshot: (force: boolean) => Promise<Snapshot>;
+} {
   const shutdown = new AbortController();
   const { timeoutMs = 15000 } = options;
   let pending: Promise<Snapshot> | undefined;
   let cached: Snapshot | undefined;
   let expires = 0;
-  function load() {
-    if (cached && Date.now() < expires) return Promise.resolve(cached);
+  function load(force = false) {
+    if (pending) return pending;
+    if (!force && cached && Date.now() < expires)
+      return Promise.resolve(cached);
     if (shutdown.signal.aborted)
       return Promise.resolve<Snapshot>({
         status: { state: "error", version: null, tested: false },
       });
-    pending ??= probe(options, timeoutMs, shutdown.signal)
+    pending = probe(options, timeoutMs, shutdown.signal)
       .then((result) => {
         cached = result;
         expires = Date.now() + CACHE_MS;
@@ -195,6 +198,7 @@ export function createCodexProvider(
     return pending;
   }
   return {
+    snapshot: load,
     async shutdown() {
       shutdown.abort(failure("transport", "shutdown", "Dispatch is stopping."));
       await pending;

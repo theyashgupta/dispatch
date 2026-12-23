@@ -29,6 +29,7 @@ function account(
 
 function render(
   props: {
+    loaded?: boolean;
     accounts?: ClaudeAccountSummary[];
     activeId?: string;
     managedDefaultOffer?: boolean;
@@ -36,6 +37,7 @@ function render(
 ): string {
   return renderToStaticMarkup(
     createElement(AccountsList, {
+      codexRow: "Codex",
       accounts: [account()],
       activeId: "acct-1",
       now: NOW,
@@ -85,4 +87,12 @@ void test("the managed default offer is absent when the offer flag is false", ()
   const html = render({ managedDefaultOffer: false });
   assert.doesNotMatch(html, /data-testid="managed-default-offer"/);
   assert.doesNotMatch(html, /Move the Default account to a Dispatch login/);
+});
+
+test("Codex follows Claude rows and remains visible during their first read", () => {
+  const loaded = render();
+  assert.ok(loaded.indexOf("Codex") > loaded.lastIndexOf("data-account-id="));
+  const pending = render({ loaded: false });
+  assert.match(pending, /Loading….*Codex/);
+  assert.doesNotMatch(pending, /data-account-id=/);
 });

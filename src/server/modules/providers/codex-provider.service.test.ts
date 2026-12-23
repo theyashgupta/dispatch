@@ -1,3 +1,5 @@
+import { providersRouter } from "../provider-status/index.js";
+import { codexProbe } from "./providers.service.js";
 import { rpcFailure } from "./utils/index.js";
 import { CodexServer } from "./codex-server.service.js";
 import { CodexClient } from "./codex-client.service.js";
@@ -400,4 +402,33 @@ test("detect starts and checks the version of a CLI installed outside PATH after
 test("detect reports a missing CLI outside both search locations", async (t) => {
   const { provider } = isolatedProbe(t);
   assert.equal((await provider.detect()).state, "not-installed");
+});
+
+test("two concurrent recheck POSTs bypass the warm cache with one probe", async (t) => {
+  const { provider, start } = mockProbe(t);
+  t.mock.method(codexProbe, "snapshot", provider.snapshot);
+  function call(method: "GET" | "POST") {
+    const url =
+      method === "GET"
+        ? "/providers/codex/account"
+        : "/providers/codex/recheck";
+    return new Promise((resolve, reject) =>
+      providersRouter(
+        { method, url, headers: {} } as never,
+        { json: resolve } as never,
+        reject,
+      ),
+    );
+  }
+  await call("GET");
+  assert.equal(start.mock.callCount(), 1);
+  const [first, second, read] = await Promise.all([
+    call("POST"),
+    call("POST"),
+    call("GET"),
+  ]);
+  assert.deepEqual(first, second);
+  assert.deepEqual(read, first);
+  assert.deepEqual(await call("GET"), first);
+  assert.equal(start.mock.callCount(), 2);
 });

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { providersRouter } from "./provider-status.controller.js";
-import { lookupProvider } from "../providers/index.js";
+import { codexProbe, lookupProvider } from "../providers/index.js";
 
 test("GET /providers sends only public fields", async (t) => {
   const ids = ["claude", "codex"];
@@ -25,5 +25,87 @@ test("GET /providers sends only public fields", async (t) => {
   assert.deepEqual(
     result,
     ids.map((id) => ({ id, label: lookupProvider(id).label, ...status })),
+  );
+});
+
+function request(method: "GET" | "POST", body?: unknown) {
+  const url = "/providers/codex/" + (method === "GET" ? "account" : "recheck");
+  return new Promise((resolve, reject) =>
+    providersRouter(
+      { method, url, headers: {}, body } as never,
+      {
+        json: (value: unknown) => resolve(JSON.parse(JSON.stringify(value))),
+      } as never,
+      (error) =>
+        reject(error instanceof Error ? error : new Error("Missing route")),
+    ),
+  );
+}
+
+for (const state of [
+  "ready",
+  "not-installed",
+  "too-old",
+  "not-logged-in",
+  "error",
+] as const) {
+  test("Codex account exposes only public fields for " + state, async (t) => {
+    const weekly = {
+      usedPercent: 100,
+      resetsAt: 1800000000,
+      windowDurationMins: 10080,
+    };
+    const privateFields = {
+      userId: "private-id",
+      email: "someone@example.org",
+    };
+    t.mock.method(codexProbe, "snapshot", () =>
+      Promise.resolve({
+        status: {
+          state,
+          version: null,
+          failure: { kind: "auth", message: "private failure" },
+          ...privateFields,
+        },
+        identity: { ...privateFields, subscriptionType: "plus" },
+        usage: {
+          weekly: { ...weekly, ...privateFields },
+          atLimit: null,
+          ...privateFields,
+        },
+      }),
+    );
+    const expected = {
+      state,
+      version: null,
+      failureKind: "auth",
+      ...(state === "ready" && {
+        maskedEmail: "so***@example.org",
+        plan: "plus",
+        usage: { weekly, atLimit: null },
+      }),
+    };
+    assert.deepEqual(await request("GET"), expected);
+    assert.deepEqual(await request("POST"), expected);
+  });
+}
+
+test("POST ignores provider, command and path in the body", async (t) => {
+  const snapshot = t.mock.method(codexProbe, "snapshot", () =>
+    Promise.resolve({
+      status: { state: "not-installed", version: null },
+    }),
+  );
+  assert.deepEqual(
+    await request("POST", {
+      provider: "claude",
+      root: "private",
+      command: ["private"],
+    }),
+    { state: "not-installed", version: null },
+  );
+  assert.deepEqual(
+    snapshot.mock.calls.map((c) => c.arguments),
+    [[true]],
   );
 });

@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import type { ClaudeAccountSummary } from "../../../../shared/types.js";
 import { AccountsList } from "@/modules/accounts/components/AccountsList";
 import { AccountsStack } from "@/modules/accounts/components/AccountsStack";
+import { CodexAccountContainer } from "./CodexAccountContainer";
 import { ChainContainer } from "./ChainContainer";
 import { AccountSwitchContainer } from "./AccountSwitchContainer";
 import { AddAccountContainer } from "./AddAccountContainer";
@@ -81,6 +82,7 @@ export function AccountsContainer() {
   return (
     <AccountsStack>
       <AccountsList
+        codexRow={<CodexAccountContainer now={now} thresholds={thresholds} />}
         accounts={accounts.data?.accounts ?? []}
         activeId={accounts.data?.activeId ?? ""}
         now={now}
