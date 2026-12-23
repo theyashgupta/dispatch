@@ -70,6 +70,16 @@ export async function fakeCodex(options: Options = {}) {
       send(peer, { id, error: { code: -32601, message: "Missing method" } });
       return;
     }
+    if (
+      (method === "account/rateLimits/read" &&
+        options.mode === "limits-error") ||
+      (method === "model/list" &&
+        options.mode === "models-error" &&
+        params.cursor)
+    ) {
+      send(peer, { id, error: { code: -32600, message: "Unavailable" } });
+      return;
+    }
     const threadId =
       typeof params.threadId === "string"
         ? params.threadId
@@ -234,6 +244,13 @@ if (
   process.argv[1] &&
   resolve(process.argv[1]) === fileURLToPath(import.meta.url)
 ) {
+  const mode = process.argv[2];
+  if (process.argv.at(-1) === "--version") {
+    process.stdout.write(
+      "codex-cli " + (mode === "exit-old" ? "0.99.0" : "0.178.0") + "\n",
+    );
+    process.exit(0);
+  }
   const listen = process.argv.find((arg) => arg.startsWith("unix://"));
   if (!listen) throw new Error("Missing socket path");
   if (process.argv[2] === "helper") {
@@ -250,13 +267,14 @@ if (
     });
     writeFileSync(process.argv[3], String(helper.pid));
   }
-  const mode = process.argv[2];
+
   if (
     mode !== "helper" &&
     mode !== "app-server" &&
     process.argv[3] !== "app-server"
   )
     appendFileSync(process.argv[3], String(process.pid) + "\n");
+  if (mode === "exit-old" || mode === "crash") process.exit(1);
   await fakeCodex({
     mode,
     version: mode === "old" ? "0.99.0" : mode === "new" ? "0.179.0" : undefined,

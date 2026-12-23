@@ -5,7 +5,6 @@ interface CodexAccount {
   type: string;
   maskedEmail: string | null;
   plan: string | null;
-  workspace: string | null;
 }
 
 interface CodexModel {
@@ -22,7 +21,6 @@ const accountReplySchema = z.object({
       type: z.string(),
       email: z.string().nullish(),
       planType: z.string().nullish(),
-      workspaceName: z.string().nullish(),
     })
     .nullable(),
   requiresOpenaiAuth: z.boolean(),
@@ -68,7 +66,6 @@ export function parseAccountReply(
       type: account.type,
       maskedEmail: account.email ? maskEmail(account.email) : null,
       plan: account.planType ?? null,
-      workspace: account.workspaceName ?? null,
     },
   };
 }

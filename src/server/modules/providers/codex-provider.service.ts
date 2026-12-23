@@ -11,7 +11,7 @@ import { failure, type CodexFailure } from "./utils/index.js";
 
 const MAX_MODEL_PAGES = 10;
 const CACHE_MS = 60000;
-const key = "provider-status";
+const key = CodexServer.probeKey;
 interface Snapshot {
   status: Detected;
   identity?: ProviderAccount;
@@ -24,28 +24,13 @@ interface Options {
   timeoutMs?: number;
 }
 
-async function read(client: CodexClient): Promise<Snapshot> {
-  await client.connect();
-  const version = client.version;
-  const tested = client.warning === undefined;
-  const status = { version, tested };
-  if (version) {
-    const [major, minor] = version.split(".").map(Number);
-    if (major === 0 && (minor < 178 || version.startsWith("0.178.0-")))
-      return { status: { ...status, state: "too-old" } };
-  }
-  const result = await client.readAccount();
-  if (!result)
-    throw failure("other", "account", "Invalid Codex account reply.");
-  const identity = {
-    loggedIn: result.signedIn,
-    email: result.account?.maskedEmail ?? "",
-    subscriptionType: result.account?.plan ?? "",
-  };
-  if (!result.signedIn)
-    return { status: { ...status, state: "not-logged-in" }, identity };
-  const usage = await client.readRateLimits();
-  if (!usage) throw failure("other", "usage", "Invalid Codex usage reply.");
+function tooOld(version: string | null) {
+  if (!version) return false;
+  const [major, minor] = version.split(".").map(Number);
+  return major === 0 && (minor < 178 || version.startsWith("0.178.0-"));
+}
+
+async function catalog(client: CodexClient) {
   const models: SessionModelOption[] = [];
   let cursor: string | undefined;
   for (let i = 0; i < MAX_MODEL_PAGES; i++) {
@@ -56,33 +41,85 @@ async function read(client: CodexClient): Promise<Snapshot> {
     if (page.nextCursor === null) break;
     cursor = page.nextCursor;
   }
+  return models;
+}
+
+async function optional<T>(
+  request: Promise<T | null>,
+  cancelled: Promise<never>,
+) {
+  try {
+    return (await Promise.race([request, cancelled])) ?? undefined;
+  } catch (error) {
+    if ((error as CodexFailure)?.code === "method-missing") throw error;
+    return undefined;
+  }
+}
+
+async function read(
+  client: CodexClient,
+  cancelled: Promise<never>,
+): Promise<Snapshot> {
+  await Promise.race([client.connect(), cancelled]);
+  const version = client.version;
+  const tested = client.warning === undefined;
+  const status = { version, tested };
+  if (tooOld(version)) return { status: { ...status, state: "too-old" } };
+  const result = await Promise.race([client.readAccount(), cancelled]);
+  if (!result)
+    throw failure("other", "account", "Invalid Codex account reply.");
+  const identity = {
+    loggedIn: result.signedIn,
+    email: result.account?.maskedEmail ?? "",
+    subscriptionType: result.account?.plan ?? "",
+  };
+  if (!result.signedIn)
+    return { status: { ...status, state: "not-logged-in" }, identity };
+  const [usage, models] = await Promise.all([
+    optional(client.readRateLimits(), cancelled),
+    optional(catalog(client), cancelled),
+  ]);
   return { status: { ...status, state: "ready" }, identity, usage, models };
 }
 
 async function probe(
   server: CodexServer,
   timeoutMs: number,
+  shutdown: AbortSignal,
 ): Promise<Snapshot> {
-  const deadline = Date.now() + timeoutMs;
+  const controller = new AbortController();
+  const signal = AbortSignal.any([controller.signal, shutdown]);
+  const timer = setTimeout(
+    () =>
+      controller.abort(
+        failure("transport", "timeout", "Codex read timed out."),
+      ),
+    timeoutMs,
+  );
+  let earlyVersion: string | null = null;
   let client: CodexClient | undefined;
-  let timer: NodeJS.Timeout | undefined;
   let orphanGroup: number | undefined;
   try {
     let snapshot: Snapshot;
     try {
-      const started = await server.start(key);
+      const started = await server
+        .start(key, signal)
+        .catch(async (error: unknown) => {
+          if ((error as CodexFailure)?.code === "early-exit")
+            earlyVersion = await server.version(signal);
+          throw error;
+        });
       orphanGroup = started.orphanGroup;
+      signal.throwIfAborted();
       client = new CodexClient(started.socketPath, {
         onCallbackError: () => console.warn("Codex callback failed."),
       });
-      const timeout = new Promise<never>((_, reject) => {
-        timer = setTimeout(
-          () =>
-            reject(failure("transport", "timeout", "Codex read timed out.")),
-          Math.max(0, deadline - Date.now()),
-        );
+      const cancelled = new Promise<never>((_, reject) => {
+        signal.addEventListener("abort", () => reject(signal.reason as Error), {
+          once: true,
+        });
       });
-      snapshot = await Promise.race([read(client), timeout]);
+      snapshot = await read(client, cancelled);
     } finally {
       clearTimeout(timer);
       client?.close();
@@ -103,7 +140,7 @@ async function probe(
     const state =
       code === "not-installed"
         ? "not-installed"
-        : code === "method-missing"
+        : code === "method-missing" || tooOld(earlyVersion)
           ? "too-old"
           : kind === "auth"
             ? "not-logged-in"
@@ -111,7 +148,7 @@ async function probe(
     return {
       status: {
         state,
-        version: client?.version ?? null,
+        version: client?.version ?? earlyVersion,
         tested: !!client && !client.warning && !!client.version,
         failure: { kind, code, message, retry },
         ...(orphanGroup !== undefined && { orphanGroup }),
@@ -126,14 +163,19 @@ export function createCodexProvider({
   root,
   command,
   timeoutMs = 15000,
-}: Options = {}): Provider {
+}: Options = {}): Provider & { shutdown: () => Promise<void> } {
+  const shutdown = new AbortController();
   const server = new CodexServer(root, command, timeoutMs);
   let pending: Promise<Snapshot> | undefined;
   let cached: Snapshot | undefined;
   let expires = 0;
   function load() {
     if (cached && Date.now() < expires) return Promise.resolve(cached);
-    pending ??= probe(server, timeoutMs)
+    if (shutdown.signal.aborted)
+      return Promise.resolve<Snapshot>({
+        status: { state: "error", version: null, tested: false },
+      });
+    pending ??= probe(server, timeoutMs, shutdown.signal)
       .then((result) => {
         cached = result;
         expires = Date.now() + CACHE_MS;
@@ -145,6 +187,10 @@ export function createCodexProvider({
     return pending;
   }
   return {
+    async shutdown() {
+      shutdown.abort(failure("transport", "shutdown", "Dispatch is stopping."));
+      await pending;
+    },
     id: "codex",
     label: "Codex",
     icon: "codex",
@@ -163,7 +209,7 @@ export function createCodexProvider({
         );
       },
       async usage() {
-        return (await load()).usage ?? null;
+        return (await load()).usage;
       },
     },
     async models() {

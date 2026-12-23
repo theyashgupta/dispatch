@@ -1,6 +1,14 @@
-import { splitLines } from "./utils/index.js";
+import { failure, splitLines } from "./utils/index.js";
 import { createHash } from "node:crypto";
-import { chmod, mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import {
+  chmod,
+  mkdir,
+  readdir,
+  readFile,
+  rm,
+  stat,
+  writeFile,
+} from "node:fs/promises";
 import { resolve } from "node:path";
 import { DISPATCH_DIR } from "../../shared/config/index.js";
 import { run, sleep, spawnDetached } from "../../shared/exec/index.js";
@@ -76,13 +84,25 @@ async function socketReady(path: string) {
     throw error;
   }
 }
-async function waitForSocket(record: RecordFile, timeout: number) {
+async function waitForSocket(
+  record: RecordFile,
+  timeout: number,
+  signal?: AbortSignal,
+) {
   const deadline = Date.now() + timeout;
   do {
+    signal?.throwIfAborted();
     const ready = await socketReady(record.socketPath);
     if (ready || !alive(record.pid)) {
-      if ((await ownership(record)) !== "owned")
-        throw new Error("Codex exited before startup.");
+      if ((await ownership(record)) !== "owned") {
+        if (!alive(record.pid))
+          throw failure(
+            "transport",
+            "early-exit",
+            "Codex exited before startup.",
+          );
+        throw new Error("Cannot verify the Codex server.");
+      }
       if (ready) return record;
     }
     await sleep(20);
@@ -116,6 +136,7 @@ async function terminate(record: RecordFile) {
   return true;
 }
 export class CodexServer {
+  static readonly probeKey = "provider-status-" + process.pid;
   constructor(
     private readonly root = DISPATCH_DIR,
     private readonly command: readonly [string, ...string[]] = ["codex"],
@@ -123,11 +144,13 @@ export class CodexServer {
   ) {}
   #paths(key: string) {
     const dir = resolve(this.root, "codex");
-    const hash = createHash("sha256").update(key).digest("hex").slice(0, 16);
-    const socketPath = resolve(dir, hash + ".sock");
+    const name = /^provider-status-\d+$/.test(key)
+      ? key
+      : createHash("sha256").update(key).digest("hex").slice(0, 16);
+    const socketPath = resolve(dir, name + ".sock");
     if (Buffer.byteLength(socketPath) > 103)
       throw new Error("Socket path exceeds 103 bytes.");
-    return { dir, socketPath, file: resolve(dir, hash + ".json") };
+    return { dir, socketPath, file: resolve(dir, name + ".json") };
   }
   async #record(key: string): Promise<RecordFile | undefined> {
     const { socketPath, file } = this.#paths(key);
@@ -155,23 +178,65 @@ export class CodexServer {
       return record;
     return undefined;
   }
-  async start(key: string): Promise<StartedServer> {
+  async version(signal: AbortSignal) {
+    const [program, ...args] = this.command;
+    try {
+      signal.throwIfAborted();
+      const { stdout } = await run(program, [...args, "--version"], {
+        timeout: 2000,
+        killEscalationMs: 200,
+        signal,
+        maxBuffer: 4096,
+      });
+      return (
+        /^(?:codex(?:-cli)?\s+)?(\d+\.\d+\.\d+(?:-[\w.-]+)?)(?:\s|$)/.exec(
+          stdout.trim(),
+        )?.[1] ?? null
+      );
+    } catch {
+      return null;
+    }
+  }
+
+  /** Check the owner before using the normal socket and process group checks. */
+  async stopAbandonedProbes(signal?: AbortSignal) {
+    const files = await readdir(resolve(this.root, "codex"));
+    for (const file of files) {
+      signal?.throwIfAborted();
+      const match = /^(provider-status-(\d+))\.json$/.exec(file);
+      if (!match || match[1] === CodexServer.probeKey) continue;
+      const owner = Number(match[2]);
+      if (!Number.isSafeInteger(owner) || owner <= 1 || owner > 2147483647)
+        continue;
+      try {
+        if (!alive(owner)) await this.stop(match[1]);
+      } catch {
+        console.warn("Cannot check Codex probe owner", owner);
+      }
+    }
+  }
+
+  async start(key: string, signal?: AbortSignal): Promise<StartedServer> {
     const { dir, file, socketPath } = this.#paths(key);
     let orphanGroup: number | undefined;
     return serialize(file, async () => {
       await mkdir(dir, { recursive: true, mode: 0o700 });
       await chmod(dir, 0o700);
+      if (key === CodexServer.probeKey) await this.stopAbandonedProbes(signal);
+      signal?.throwIfAborted();
       const existing = await this.#record(key);
 
       if (existing) {
         const state = await ownership(existing);
-        if (state === "owned") return waitForSocket(existing, this.timeout);
+        if (state === "owned")
+          return waitForSocket(existing, this.timeout, signal);
         if (state === "orphan") orphanGroup = existing.pid;
       }
       await commandOf(process.pid);
       await rm(socketPath, { force: true });
       await rm(file, { force: true });
       const [program, ...args] = this.command;
+      signal?.throwIfAborted();
       const pid = await spawnDetached(program, [
         ...args,
         "app-server",
@@ -186,7 +251,7 @@ export class CodexServer {
           flag: "wx",
         });
         recorded = true;
-        await waitForSocket(record, this.timeout);
+        await waitForSocket(record, this.timeout, signal);
         return orphanGroup === undefined ? record : { ...record, orphanGroup };
       } catch (error) {
         const stopped = await terminate(record);

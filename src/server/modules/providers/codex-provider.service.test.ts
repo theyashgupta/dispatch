@@ -3,7 +3,13 @@ import { CodexServer } from "./codex-server.service.js";
 import { CodexClient } from "./codex-client.service.js";
 import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
-import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import {
+  writeFileSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+} from "node:fs";
 import { resolve } from "node:path";
 import { createCodexProvider } from "./codex-provider.service.js";
 
@@ -11,6 +17,16 @@ function setup(t: TestContext, mode = "ready") {
   const root = mkdtempSync(resolve(".cx"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const log = resolve(root, "starts");
+  if (mode === "exit-old" || mode === "crash") {
+    const path = process.env.PATH;
+    writeFileSync(resolve(root, "ps"), "#!/bin/sh\necho fake\n", {
+      mode: 0o700,
+    });
+    process.env.PATH = root + ":" + path;
+    t.after(() => {
+      process.env.PATH = path;
+    });
+  }
   const provider = createCodexProvider({
     root,
     command: [
@@ -196,4 +212,152 @@ test("a missing method reports a typed failure and still closes both resources",
   });
   assert.equal(close.mock.callCount(), 1);
   assert.equal(stop.mock.callCount(), 1);
+});
+
+for (const mode of ["limits-error", "models-error"]) {
+  test("a signed in account survives " + mode, async (t) => {
+    const { provider, check } = setup(t, mode);
+    assert.equal((await provider.detect()).state, "ready");
+    const identity = await provider.account.identity();
+    assert.equal(identity.email, "te***@example.org");
+    assert.equal(
+      (await provider.models(identity)).length,
+      mode === "limits-error" ? 2 : 0,
+    );
+    if (mode === "limits-error")
+      assert.equal(await provider.account.usage(), undefined);
+    else assert.ok(await provider.account.usage());
+    check();
+  });
+}
+
+for (const [mode, state, version] of [
+  ["exit-old", "too-old", "0.99.0"],
+  ["crash", "error", "0.178.0"],
+]) {
+  test("detect early exit " + mode, async (t) => {
+    const { provider, check } = setup(t, mode);
+    const status = await provider.detect();
+    assert.equal(status.state, state);
+    assert.equal(status.version, version);
+    assert.equal(status.failure?.code, "early-exit");
+    check();
+  });
+}
+
+function mockProbe(t: TestContext) {
+  const start = t.mock.method(CodexServer.prototype, "start", () =>
+    Promise.resolve({ socketPath: "fake", pid: 1234 }),
+  );
+  const stop = t.mock.method(CodexServer.prototype, "stop", () =>
+    Promise.resolve(),
+  );
+  t.mock.method(CodexClient.prototype, "connect", () => Promise.resolve());
+  t.mock.method(CodexClient.prototype, "readAccount", () =>
+    Promise.resolve({ signedIn: true, account: null }),
+  );
+  return {
+    provider: createCodexProvider({ command: ["unused"], timeoutMs: 500 }),
+    start,
+    stop,
+  };
+}
+
+test("a provider without account limits keeps its catalog", async (t) => {
+  const { provider } = mockProbe(t);
+  t.mock.method(CodexClient.prototype, "readRateLimits", () =>
+    Promise.reject(rpcFailure({ code: -32600, message: "No limits" })),
+  );
+  t.mock.method(CodexClient.prototype, "listModels", () =>
+    Promise.resolve({
+      models: [
+        {
+          id: "m",
+          label: "M",
+          efforts: [],
+          defaultEffort: "low",
+          isDefault: true,
+        },
+      ],
+      nextCursor: null,
+    }),
+  );
+  assert.equal((await provider.detect()).state, "ready");
+  const identity = await provider.account.identity();
+  assert.equal(identity.loggedIn, true);
+  assert.equal(await provider.account.usage(), undefined);
+  assert.equal((await provider.models(identity)).length, 1);
+});
+
+test("a failed catalog keeps identity and limits", async (t) => {
+  const { provider } = mockProbe(t);
+  t.mock.method(CodexClient.prototype, "readRateLimits", () =>
+    Promise.resolve({
+      ordinaryUsageAllowed: true,
+      atLimit: false,
+      rateLimitReachedType: null,
+    }),
+  );
+  t.mock.method(CodexClient.prototype, "listModels", () =>
+    Promise.reject(new Error("Unavailable")),
+  );
+  assert.equal((await provider.detect()).state, "ready");
+  const identity = await provider.account.identity();
+  assert.equal(identity.loggedIn, true);
+  assert.ok(await provider.account.usage());
+  assert.deepEqual(await provider.models(identity), []);
+});
+
+test("the probe belongs to the current process", async (t) => {
+  const { provider, start, stop } = mockProbe(t);
+  await provider.detect();
+  assert.equal(
+    start.mock.calls[0].arguments[0],
+    "provider-status-" + process.pid,
+  );
+  assert.equal(
+    stop.mock.calls[0].arguments[0],
+    "provider-status-" + process.pid,
+  );
+});
+
+test("shutdown interrupts a pending account read and refuses later starts", async (t) => {
+  const { provider, start, stop } = mockProbe(t);
+  let started: () => void;
+  const reading = new Promise<void>((resolve) => {
+    started = resolve;
+  });
+  t.mock.method(CodexClient.prototype, "readAccount", () => {
+    started();
+    return new Promise<never>(() => {});
+  });
+  const close = t.mock.method(CodexClient.prototype, "close");
+  const result = provider.detect();
+  await reading;
+  await provider.shutdown();
+  assert.equal(stop.mock.callCount(), 1);
+  assert.equal(close.mock.callCount(), 1);
+  assert.equal((await result).failure?.code, "shutdown");
+  await provider.detect();
+  assert.equal(start.mock.callCount(), 1);
+});
+
+test("a failed account read does not run the version command", async (t) => {
+  const { provider } = mockProbe(t);
+  const version = t.mock.method(CodexServer.prototype, "version", () =>
+    Promise.resolve("0.99.0"),
+  );
+  t.mock.method(CodexClient.prototype, "readAccount", () =>
+    Promise.reject(new Error("Unexpected reply")),
+  );
+  assert.equal((await provider.detect()).state, "error");
+  assert.equal(version.mock.callCount(), 0);
+});
+
+test("a missing rate limit method still marks Codex as too old", async (t) => {
+  const { provider } = mockProbe(t);
+  t.mock.method(CodexClient.prototype, "readRateLimits", () =>
+    Promise.reject(rpcFailure({ code: -32601, message: "Missing method" })),
+  );
+  assert.equal((await provider.detect()).state, "too-old");
 });

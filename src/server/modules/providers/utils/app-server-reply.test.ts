@@ -37,7 +37,7 @@ test("parseAccountReply masks the email and drops the ids", () => {
       type: "chatgpt",
       email: "stubuser@example.com",
       planType: "prolite",
-      workspaceName: "Team A",
+      workspaceName: "private@example.org",
     },
     userId: "user-1",
     requiresOpenaiAuth: true,
@@ -49,7 +49,6 @@ test("parseAccountReply masks the email and drops the ids", () => {
       type: "chatgpt",
       maskedEmail: "st***@example.com",
       plan: "prolite",
-      workspace: "Team A",
     },
   });
   assert.equal(JSON.stringify(parsed).includes("acct-1"), false);
@@ -68,7 +67,6 @@ test("parseAccountReply reads an API key account with no email", () => {
         type: "apiKey",
         maskedEmail: null,
         plan: null,
-        workspace: null,
       },
     },
   );
@@ -167,7 +165,6 @@ test("unknown fields and credentials do not leave the account parser", () => {
         type: "chatgpt",
         maskedEmail: "te***@example.org",
         plan: "plus",
-        workspace: null,
       },
     },
   );

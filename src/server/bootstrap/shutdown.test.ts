@@ -92,3 +92,32 @@ void test("on SIGTERM the server stops each claude child of each owner under the
     "a stub child outlived the server",
   );
 });
+
+test("shutdown waits for the active Codex probe", async (t) => {
+  const { CodexServer, CodexClient, lookupProvider } =
+    await import("../modules/providers/index.js");
+  const { stopChildren } = await import("./shutdown.js");
+  const start = t.mock.method(CodexServer.prototype, "start", () =>
+    Promise.resolve({ pid: 1234, socketPath: "fake" }),
+  );
+  const stop = t.mock.method(CodexServer.prototype, "stop", () =>
+    Promise.resolve(),
+  );
+  t.mock.method(CodexClient.prototype, "connect", () => Promise.resolve());
+  let started: () => void;
+  const reading = new Promise<void>((resolve) => {
+    started = resolve;
+  });
+  t.mock.method(CodexClient.prototype, "readAccount", () => {
+    started();
+    return new Promise<never>(() => {});
+  });
+  const provider = lookupProvider("codex");
+  const result = provider.detect();
+  await reading;
+  await stopChildren();
+  assert.equal(stop.mock.callCount(), 1);
+  assert.equal((await result).failure?.code, "shutdown");
+  await provider.detect();
+  assert.equal(start.mock.callCount(), 1);
+});

@@ -147,7 +147,7 @@ export type Detected = {
 };
 type AccountPort = {
   identity(configDir?: string): Promise<ProviderAccount>;
-  usage(): Promise<ProviderUsage | null>;
+  usage(): Promise<ProviderUsage | null | undefined>;
   loginHelp: string;
 };
 type SessionEvent = StreamFrame;

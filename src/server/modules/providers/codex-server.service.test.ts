@@ -302,3 +302,52 @@ test("a failed replacement reports the old group", async (t) => {
     { code: "ENOENT", orphanGroup: pid },
   );
 });
+
+test("only a dead probe owner permits cleanup of a verified server", async (t) => {
+  const { server, root, ps, pid } = processRecord(t);
+  const file = (owner: number) =>
+    resolve(root, "codex", "provider-status-" + owner + ".json");
+  for (const owner of [123, 124])
+    writeFileSync(
+      file(owner),
+      JSON.stringify({
+        pid,
+        socketPath: file(owner).replace(".json", ".sock"),
+      }),
+    );
+  ps("node " + file(123).replace(".json", ".sock"));
+  const signals: number[] = [];
+  t.mock.method(process, "kill", (target: number, signal: string | number) => {
+    if (target === 123 || (signals.length && Math.abs(target) === pid))
+      throw Object.assign(new Error("gone"), { code: "ESRCH" });
+    if (signal !== 0) signals.push(target);
+    return true;
+  });
+  await server.stopAbandonedProbes();
+  assert.deepEqual(signals, [-pid]);
+  assert.equal(existsSync(file(123)), false);
+  assert.equal(existsSync(file(124)), true);
+});
+
+test("startup cancellation stops a child before its socket is ready", async (t) => {
+  const { root, file, ps, key, socketPath } = processRecord(t);
+  rmSync(file);
+  ps("node " + socketPath);
+  const server = new CodexServer(
+    root,
+    [process.execPath, "-e", "setTimeout(()=>{},2000)", "-".repeat(2)],
+    300,
+  );
+  const controller = new AbortController();
+  const kill = process.kill.bind(process);
+  t.mock.method(
+    process,
+    "kill",
+    (pid: number, signal: NodeJS.Signals | number) => {
+      if (pid > 0 && signal === 0) controller.abort(new Error("cancelled"));
+      return kill(pid, signal);
+    },
+  );
+  await assert.rejects(server.start(key, controller.signal), /cancelled/);
+  assert.equal(existsSync(file), false);
+});

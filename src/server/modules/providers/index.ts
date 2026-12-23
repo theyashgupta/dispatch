@@ -114,4 +114,8 @@ export { CodexClient } from "./codex-client.service.js";
 export { CodexServer } from "./codex-server.service.js";
 export { createSessionProvider } from "./session.service.js";
 export type { ProviderSession, TurnOptions } from "./types/index.js";
-export { lookupProvider, providerIds } from "./providers.service.js";
+export {
+  lookupProvider,
+  providerIds,
+  stopCodexProbe,
+} from "./providers.service.js";
