@@ -9,29 +9,26 @@ const serviceDirection = (name, from, to) => ({
   to: { path: to },
 });
 
-/** Routes still need login challenges until part b moves usage and login behind the neutral service and removes this exception. */
-const loginPath = "^src/server/services/orchestration/claude-login\\.ts$";
-
-/** Routes still need manual usage refresh until part b moves usage and login behind the neutral service and removes this exception. */
-const usagePath = "^src/server/services/orchestration/claude-usage\\.ts$";
-
-/** Routes still need session views and logout until part b moves usage and login behind the neutral service and removes this exception. */
-const opsPath = "^src/server/services/orchestration/claude-account-ops\\.ts$";
-
-/** Routes still need launch argument validation until part b moves usage and login behind the neutral service and removes this exception. */
-const launchPath = "^src/server/services/domain/claude-launch\\.ts$";
-
 module.exports = {
   forbidden: [
     {
       name: "routes-no-claude-services",
       severity: "error",
       comment:
-        "Call the accounts module from routes (docs/standards/backend-modules.md).",
+        "Call the accounts module from routes (docs/standards/backend-modules.md). " +
+        "Routes use claude-login for login challenges until part b moves login into the accounts service. " +
+        "Routes use claude-usage for manual refresh until part b moves usage into the accounts service. " +
+        "Routes use claude-account-ops for session views and logout until part b removes this exception. " +
+        "Routes use claude-launch to validate launch arguments until part b removes this exception.",
       from: { path: "^src/server/routes/", pathNot: "\\.test\\.ts$" },
       to: {
         path: "^src/server/services/.*claude-",
-        pathNot: [loginPath, usagePath, opsPath, launchPath],
+        pathNot: [
+          "^src/server/services/orchestration/claude-login\\.ts$",
+          "^src/server/services/orchestration/claude-usage\\.ts$",
+          "^src/server/services/orchestration/claude-account-ops\\.ts$",
+          "^src/server/services/domain/claude-launch\\.ts$",
+        ],
       },
     },
     {
