@@ -17,9 +17,9 @@ for (const colorScheme of ["light", "dark"] as const) {
         );
         const rows = page.locator("main");
         await expect(rows.getByRole("button", { name: "Recheck" })).toHaveCount(
-          12,
+          13,
         );
-        await expect(rows.getByText("At limit")).toHaveCount(1);
+        await expect(rows.getByText("At limit")).toHaveCount(2);
         await expect(rows.locator("#pending button")).toBeDisabled();
         await page.evaluate(() => document.fonts.ready);
         if (width === 320) {

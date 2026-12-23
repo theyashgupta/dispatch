@@ -56,6 +56,11 @@ export function CodexAccountRow({
   const ready = account?.state === "ready" ? account : undefined;
   const usage = ready?.usage;
   const status = statusText(account);
+  const muteDots =
+    usage?.atLimit === true &&
+    ![usage.weekly, usage.session].some(
+      (window) => window && toneFor(window.usedPercent, thresholds) === "down",
+    );
   function meter(label: string, window?: CodexUsageWindow) {
     if (!window) return null;
     const date =
@@ -67,10 +72,7 @@ export function CodexAccountRow({
     return (
       <span className="text-xs text-muted-foreground">
         <UsageDot
-          tone={toneFor(
-            usage?.atLimit === true ? 100 : window.usedPercent,
-            thresholds,
-          )}
+          tone={muteDots ? "muted" : toneFor(window.usedPercent, thresholds)}
           className="mr-1 inline-block"
         />
         {`${label} ${window.usedPercent}%${reset ? ` (resets ${reset})` : ""}`}

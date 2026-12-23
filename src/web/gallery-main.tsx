@@ -2393,8 +2393,17 @@ function CodexGallery() {
     "no-window": { ...ready, usage: { atLimit: null } },
     limit: {
       ...ready,
-      usage: { weekly: { ...weekly, usedPercent: 100 }, atLimit: true },
+      usage: {
+        weekly: { ...weekly, usedPercent: 100 },
+        session: {
+          usedPercent: 2,
+          resetsAt: 1700003600,
+          windowDurationMins: 300,
+        },
+        atLimit: true,
+      },
     },
+    "limit-muted": { ...ready, usage: { weekly, atLimit: true } },
     "no-usage": ready,
     "long-email": {
       ...ready,

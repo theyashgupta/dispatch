@@ -91,19 +91,41 @@ test("missing method copy applies only at or above the minimum release", () => {
   }
 });
 
-test("a reported limit gives both usage dots the critical tone without changing the percentages", () => {
-  for (const atLimit of [false, null, true]) {
-    const html = render({
-      state: "ready",
-      version: null,
-      usage: {
-        atLimit,
-        weekly: { usedPercent: 42, resetsAt: null },
-        session: { usedPercent: 2, resetsAt: null },
-      },
-    });
-    const tone = atLimit === true ? "down" : "ok";
-    assert.equal(html.split(`data-tone="${tone}"`).length - 1, 2);
-    assert.match(html, /Weekly 42%.*Session 2%/);
+function usageDots(atLimit: boolean | null, weekly: number, session: number) {
+  const html = render({
+    state: "ready",
+    version: null,
+    usage: {
+      atLimit,
+      weekly: { usedPercent: weekly, resetsAt: null },
+      session: { usedPercent: session, resetsAt: null },
+    },
+  });
+  return Array.from(
+    html.matchAll(/data-tone="([^"]+)"[^>]*><\/span>(Weekly|Session) (\d+)%/g),
+    (match) => match.slice(1),
+  );
+}
+
+test("false and unknown limits keep each window's own tone", () => {
+  for (const atLimit of [false, null]) {
+    assert.deepEqual(usageDots(atLimit, 75, 2), [
+      ["stale", "Weekly", "75"],
+      ["ok", "Session", "2"],
+    ]);
   }
+});
+
+test("a weekly limit leaves the session dot at its own tone", () => {
+  assert.deepEqual(usageDots(true, 100, 2), [
+    ["down", "Weekly", "100"],
+    ["ok", "Session", "2"],
+  ]);
+});
+
+test("a reported limit with no critical window mutes every usage dot", () => {
+  assert.deepEqual(usageDots(true, 42, 75), [
+    ["muted", "Weekly", "42"],
+    ["muted", "Session", "75"],
+  ]);
 });
