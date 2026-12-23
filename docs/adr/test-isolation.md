@@ -29,7 +29,8 @@ The zsh first-run wizard cannot consume the launch line on Linux CI.
 
 No usage request leaves the machine.
 Screenshots omit the memory line on all platforms.
-On macOS, the server still reads the Claude Code credential from the keychain at boot.
+Test processes must set `DISPATCH_TEST_SECURITY_BIN` to an absolute stub path and keep credential files and their config directories under the resolved temporary directory.
+Visual and end-to-end servers also put a stub first on `PATH` so production builds use it instead of the macOS keychain.
 
 Code: `src/server/test-support/fixtures.ts` (`isolateEnv`, `isolateTmuxEnv`).
 Code: `tests/visual/seed.mjs` (`boot`).

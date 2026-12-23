@@ -181,7 +181,8 @@ export function isolateEnv(): IsolatedEnv {
   );
   fs.mkdirSync(binDir, { recursive: true });
   fs.writeFileSync(path.join(binDir, "claude"), FAKE_CLAUDE, { mode: 0o755 });
-  fs.writeFileSync(path.join(binDir, "security"), FAKE_SECURITY, {
+  const security = path.resolve(binDir, "security");
+  fs.writeFileSync(security, FAKE_SECURITY, {
     mode: 0o755,
   });
   const previous: Record<string, string | undefined> = {
@@ -189,11 +190,13 @@ export function isolateEnv(): IsolatedEnv {
     DISPATCH_DIR: process.env.DISPATCH_DIR,
     PATH: process.env.PATH,
     FAKE_KEYCHAIN_DIR: process.env.FAKE_KEYCHAIN_DIR,
+    DISPATCH_TEST_SECURITY_BIN: process.env.DISPATCH_TEST_SECURITY_BIN,
   };
   for (const key of CLEARED_SHELL_VARS) {
     previous[key] = process.env[key];
     delete process.env[key];
   }
+  process.env.DISPATCH_TEST_SECURITY_BIN = security;
   process.env.FAKE_KEYCHAIN_DIR = keychainDir;
   process.env.HOME = home;
   process.env.DISPATCH_DIR = dispatchDir;

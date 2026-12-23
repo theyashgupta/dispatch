@@ -61,6 +61,8 @@ function boot(dir, stdio) {
       DISPATCH_MEMORY_SAMPLE_FILE: join(dir, "no-memory-sample.json"),
       DISPATCH_USAGE_URL: "http://127.0.0.1:1",
       HOME: join(dir, "home"),
+      PATH: join(dir, "bin") + ":" + (env.PATH ?? ""),
+      DISPATCH_TEST_SECURITY_BIN: join(dir, "bin", "security"),
       NODE_ENV: "production",
     },
     stdio,
@@ -548,6 +550,10 @@ await assertNoLiveService();
 await assertPortFree();
 const dir = mkdtempSync(join(tmpdir(), `dispatch-visual-${kind}-`));
 mkdirSync(join(dir, "home"), { recursive: true });
+mkdirSync(join(dir, "bin"));
+writeFileSync(join(dir, "bin", "security"), "#!/bin/sh\nexit 44\n", {
+  mode: 0o755,
+});
 const config =
   kind === "fresh"
     ? { port, updateCheck: false }

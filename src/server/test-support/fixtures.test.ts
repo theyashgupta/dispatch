@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import path from "node:path";
 import { isolateEnv } from "./fixtures.js";
 
 const LOOP_SHELL_VARS = {
@@ -44,4 +45,27 @@ void test("isolateEnv clears the loop shell variables a fake claude inherits and
     if (value === undefined) delete process.env[key];
     else process.env[key] = value;
   }
+});
+
+void test("isolateEnv supplies an absolute credential reader and restores nested readers", () => {
+  const before = process.env.DISPATCH_TEST_SECURITY_BIN;
+  const outer = isolateEnv();
+  try {
+    const reader = path.join(outer.binDir, "security");
+    assert.equal(process.env.DISPATCH_TEST_SECURITY_BIN, reader);
+    assert.ok(path.isAbsolute(reader));
+    const inner = isolateEnv();
+    try {
+      assert.equal(
+        process.env.DISPATCH_TEST_SECURITY_BIN,
+        path.join(inner.binDir, "security"),
+      );
+    } finally {
+      inner.cleanup();
+    }
+    assert.equal(process.env.DISPATCH_TEST_SECURITY_BIN, reader);
+  } finally {
+    outer.cleanup();
+  }
+  assert.equal(process.env.DISPATCH_TEST_SECURITY_BIN, before);
 });
