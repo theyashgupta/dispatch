@@ -18,15 +18,19 @@ test("railLabel ignores empty parts", () => {
   assert.equal(railLabel("Inbox", [""]), "Inbox");
 });
 
-test("boardsRailLabel names the board key and its live loops", () => {
+test("boardsRailLabel names the board key and its live cards", () => {
   assert.equal(
-    boardsRailLabel({ key: "LOCAL", loops: 3 }),
+    boardsRailLabel({ key: "LOCAL", liveCards: 3 }),
     "Boards, LOCAL, 3 live",
+  );
+  assert.equal(
+    boardsRailLabel({ key: "LOCAL", liveCards: 1500 }),
+    "Boards, LOCAL, 1,500 live",
   );
 });
 
-test("boardsRailLabel stays plain without live loops or a selected board", () => {
-  assert.equal(boardsRailLabel({ key: "LOCAL", loops: 0 }), "Boards");
+test("boardsRailLabel stays plain without live cards or a selected board", () => {
+  assert.equal(boardsRailLabel({ key: "LOCAL", liveCards: 0 }), "Boards");
   assert.equal(boardsRailLabel(null), "Boards");
 });
 
@@ -36,7 +40,7 @@ test("navRailLabel adds a formatted count only when positive", () => {
   assert.equal(navRailLabel("Inbox", 1500), "Inbox, 1,500");
 });
 
-test("boardsRailDot is live with loops, else none", () => {
+test("boardsRailDot appears only for live cards", () => {
   assert.equal(boardsRailDot(3), "live");
   assert.equal(boardsRailDot(0), null);
 });

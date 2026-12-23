@@ -1414,6 +1414,7 @@ export interface BoardDeleteResult {
 export interface BoardCount {
   key: BoardKey;
   running: number;
+  archiveBlockers: number;
   openGroups: number;
   attention: number;
   loops: { groupId: string; percent: number | null }[];

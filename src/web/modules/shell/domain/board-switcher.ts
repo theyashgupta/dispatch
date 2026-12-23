@@ -5,11 +5,15 @@ export interface SwitcherItem {
   key: BoardKey;
   name: string;
   attention: number;
-  loops: number;
+  liveCards: number;
   selected: boolean;
 }
 
-/** The active boards in list order with their attention and running loop counts and the selected mark. */
+/**
+ * The active boards in list order with their attention count, live card count and selected mark.
+ *
+ * @remarks liveCards reads running, not loops, because a card can have a live session outside a loop group.
+ */
 export function switcherItems(
   boards: readonly Pick<Board, "key" | "name" | "archived">[],
   counts: readonly BoardCount[] | undefined,
@@ -23,7 +27,7 @@ export function switcherItems(
         key: board.key,
         name: board.name,
         attention: count?.attention ?? 0,
-        loops: count?.loops.length ?? 0,
+        liveCards: count?.running ?? 0,
         selected: board.key === selected,
       };
     });
@@ -35,6 +39,6 @@ export function attentionLabel(n: number): string {
     : `${formatCount(n)} items need attention`;
 }
 
-export function liveText(loops: number): string | null {
-  return loops > 0 ? `${formatCount(loops)} live` : null;
+export function liveText(liveCards: number): string | null {
+  return liveCards > 0 ? `${formatCount(liveCards)} live` : null;
 }
