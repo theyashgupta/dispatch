@@ -36,6 +36,7 @@ import {
   type StreamFrame,
   type UserContent,
   type ProviderSession,
+  type TurnEvent,
   type TurnOptions,
   type LiveTurn,
   type StreamExit,
@@ -523,6 +524,34 @@ function endTurn(
   entry.limited = false;
 }
 
+function onEvent(entry: LiveStream, event: TurnEvent): void {
+  if (entry.stopping || streams.get(entry.sessionId) !== entry) return;
+  if (event.type !== "session") return;
+  if (event.model != null) entry.model = event.model;
+  if (event.nativeId && entry.port.setClaudeSessionId) {
+    logWrite(
+      "session id",
+      entry.port.setClaudeSessionId(
+        entry.cardId,
+        entry.sessionId,
+        event.nativeId,
+      ),
+    );
+  }
+  if (event.models !== undefined) {
+    entry.models = event.models.length > 0 ? event.models : null;
+    if (entry.models !== null && entry.accountId !== undefined) {
+      accountModels.set(entry.accountId, entry.models);
+    }
+  }
+  if (event.refusedRequest !== undefined) {
+    notices.set(
+      entry.sessionId,
+      `Claude sent a request Dispatch does not handle (${event.refusedRequest.slice(0, 40)}). Dispatch refused it.`,
+    );
+  }
+}
+
 /**
  * Apply one stdout line of the child to the registry and the session state.
  *
@@ -550,25 +579,6 @@ function onLine(
     }
   }
   switch (frame.kind) {
-    case "init":
-      if (frame.model !== null) entry.model = frame.model;
-      if (frame.sessionId !== "" && entry.port.setClaudeSessionId) {
-        logWrite(
-          "session id",
-          entry.port.setClaudeSessionId(
-            entry.cardId,
-            entry.sessionId,
-            frame.sessionId,
-          ),
-        );
-      }
-      break;
-    case "models":
-      entry.models = frame.models.length > 0 ? frame.models : null;
-      if (entry.models !== null && entry.accountId !== undefined) {
-        accountModels.set(entry.accountId, entry.models);
-      }
-      break;
     case "request": {
       if (frame.requestId === "") {
         notices.set(
@@ -584,12 +594,6 @@ function onLine(
         permissionWait(entry, pending.view.toolName);
       break;
     }
-    case "unknown_request":
-      notices.set(
-        entry.sessionId,
-        `Claude sent a request Dispatch does not handle (${frame.subtype.slice(0, 40)}). Dispatch refused it.`,
-      );
-      break;
     case "cancel":
       if (entry.requests.delete(frame.requestId)) syncRequestState(entry);
       break;
@@ -773,6 +777,7 @@ async function spawnLive(
       }),
       nativeId: session?.claudeSessionId,
       lookup: (id) => entry.requests.get(id),
+      onEvent: (event) => onEvent(entry, event),
       onLine: (line, frame) => onLine(entry, line, frame),
       onExit: (exit) => onExit(entry, exit),
       onModel: (model, error) => applyModelResult(entry, model, error),

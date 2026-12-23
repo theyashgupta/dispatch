@@ -91,18 +91,15 @@ function openSession(
   let seq = 0;
   let limited = false;
 
-  function warnReaderFailure() {
-    console.warn("Provider turn event reader failed.");
-  }
-
-  function emit(turnId: string, details: TurnDetails) {
+  function emit(details: TurnDetails) {
     if (!input.onEvent) return;
+    const warnReaderFailure = () =>
+      console.warn(`Provider event reader failed: ${details.type}`);
     try {
       const result = input.onEvent({
         seq: seq++,
         at: new Date().toISOString(),
         sessionId: input.sessionId,
-        turnId,
         ...details,
       });
       void Promise.resolve(result).catch(warnReaderFailure);
@@ -113,7 +110,8 @@ function openSession(
 
   function startHead(head: CountedTurn | undefined) {
     if (head)
-      emit(head.turnId, {
+      emit({
+        turnId: head.turnId,
         type: "turn.started",
         source: head.source === "effort" ? "auto" : head.source,
       });
@@ -143,6 +141,9 @@ function openSession(
     const frame = adapter.events(line, changes);
     if (frame?.kind === "init") {
       if (frame.sessionId) nativeId = frame.sessionId;
+      emit({ type: "session", nativeId: frame.sessionId, model: frame.model });
+    } else if (frame?.kind === "models") {
+      emit({ type: "session", models: frame.models });
     } else if (frame?.kind === "control_result") {
       const finish = changes.get(frame.requestId);
       changes.delete(frame.requestId);
@@ -168,12 +169,14 @@ function openSession(
         counted.shift();
         const next = counted[0];
         if (!frame.isError || cancelled) {
-          emit(head.turnId, {
+          emit({
+            turnId: head.turnId,
             type: "turn.ended",
             status: frame.isError ? "cancelled" : "completed",
           });
         } else {
-          emit(head.turnId, {
+          emit({
+            turnId: head.turnId,
             type: "turn.ended",
             status: "failed",
             failure: {
@@ -197,6 +200,7 @@ function openSession(
       proc.write(
         controlErrorLine(frame.requestId, `unsupported: ${frame.subtype}`),
       );
+      emit({ type: "session", refusedRequest: frame.subtype });
     }
     input.onLine?.(line, frame);
     if (frame) frames.emit("frame", frame);
@@ -212,9 +216,10 @@ function openSession(
     counted.length = 0;
     if (head) {
       if (closing || head.cancelled) {
-        emit(head.turnId, { type: "turn.ended", status: "cancelled" });
+        emit({ turnId: head.turnId, type: "turn.ended", status: "cancelled" });
       } else {
-        emit(head.turnId, {
+        emit({
+          turnId: head.turnId,
           type: "turn.ended",
           status: "failed",
           failure: {

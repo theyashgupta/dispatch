@@ -920,3 +920,84 @@ void test("cancel from an end reader marks the next queued turn", async () => {
   assert.partialDeepStrictEqual(events[3], { status: "cancelled" });
   assertTurnRules(events, [first.turnId, second.turnId]);
 });
+
+void test("session events share turn numbering and precede their raw lines", async () => {
+  const events: TurnEvent[] = [];
+  const order: string[] = [];
+  const { session, line } = await fixture(undefined, {
+    onEvent(event) {
+      events.push(event);
+      order.push(event.type);
+    },
+    onLine: (_, frame) => order.push(frame!.kind),
+  });
+  const { turnId } = await session.send("go", turn);
+  line(
+    '{"type":"system","subtype":"init","session_id":"native","model":"chosen"}',
+  );
+  line(
+    '{"type":"control_response","response":{"subtype":"success","response":{"models":[{"value":"claude-sonnet-5-5","displayName":"Sonnet"}]}}}',
+  );
+  line(
+    '{"type":"control_request","request_id":"r","request":{"subtype":"unsupported"}}',
+  );
+  line(success);
+  await session.close();
+  assertTurnRules(events, [turnId]);
+  assert.deepEqual(order, [
+    "turn.started",
+    "session",
+    "init",
+    "session",
+    "models",
+    "session",
+    "unknown_request",
+    "turn.ended",
+    "result",
+  ]);
+  const header = (seq: number) => ({
+    seq,
+    at: events[seq].at,
+    sessionId: "dispatch",
+    type: "session",
+  });
+  assert.deepEqual(events.slice(1, 4), [
+    { ...header(1), nativeId: "native", model: "chosen" },
+    {
+      ...header(2),
+      models: [{ value: "claude-sonnet-5-5", label: "Sonnet", efforts: [] }],
+    },
+    { ...header(3), refusedRequest: "unsupported" },
+  ]);
+});
+
+void test("reader warnings identify the event type without exposing payloads or errors", async (t) => {
+  const warn = t.mock.method(console, "warn", () => {});
+  const lines: string[] = [];
+  const { session, line } = await fixture(undefined, {
+    onEvent(event) {
+      if (event.type === "turn.started")
+        return Promise.reject(new Error("private rejection"));
+      throw new Error("private error");
+    },
+    onLine: (value) => lines.push(value),
+  });
+  await session.send("private message", turn);
+  const init =
+    '{"type":"system","subtype":"init","session_id":"private id","model":"private model"}';
+  const reader = session.events[Symbol.asyncIterator]();
+  const raw = reader.next();
+  line(init);
+  assert.deepEqual((await raw).value, adapter.events(init));
+  line(success);
+  await session.close();
+  assert.deepEqual(lines, [init, success]);
+  assert.deepEqual(
+    warn.mock.calls.map((call) => call.arguments),
+    [
+      ["Provider event reader failed: turn.started"],
+      ["Provider event reader failed: session"],
+      ["Provider event reader failed: turn.ended"],
+    ],
+  );
+});

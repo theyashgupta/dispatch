@@ -185,16 +185,26 @@ export interface ProviderFailure {
   raw?: unknown;
 }
 
-export type TurnDetails =
+type TurnLifecycle =
   | { type: "turn.started"; source: "chat" | "terminal" | "call" | "auto" }
   | { type: "turn.ended"; status: "completed" | "cancelled"; failure?: never }
   | { type: "turn.ended"; status: "failed"; failure: ProviderFailure };
+
+export type TurnDetails =
+  | (TurnLifecycle & { turnId: string })
+  | {
+      type: "session";
+      turnId?: string;
+      nativeId?: string;
+      model?: string | null;
+      models?: SessionModelOption[];
+      refusedRequest?: string;
+    };
 
 export type TurnEvent = TurnDetails & {
   seq: number;
   at: string;
   sessionId: string;
-  turnId: string;
 };
 
 export interface OpenInput {
