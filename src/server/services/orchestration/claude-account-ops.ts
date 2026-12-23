@@ -1,3 +1,4 @@
+import type { ClaudeIdentity } from "../../shared/claude/index.js";
 import fs from "node:fs";
 import { maskStoredEmails } from "../../../shared/account-name.js";
 import {
@@ -14,7 +15,6 @@ import {
 import {
   DEFAULT_PROVIDER_ID,
   getProvider,
-  type ProviderAccount,
 } from "../../modules/providers/index.js";
 import { logoutClaudeConfigDir } from "../../shared/claude/index.js";
 import { getClaudeAccountsSettings } from "../../shared/config/index.js";
@@ -50,14 +50,14 @@ import { ALL_BOARDS } from "../../../shared/board-key.js";
 
 const IDENTITY_TTL_MS = 5 * 60 * 1000;
 
-let homeIdentityCache: { at: number; identity: ProviderAccount } | null = null;
+let homeIdentityCache: { at: number; identity: ClaudeIdentity } | null = null;
 
 /**
  * The home login's identity, cached for five minutes.
  *
  * @remarks Every read spawns the CLI.
  */
-export async function homeIdentity(): Promise<ProviderAccount> {
+export async function homeIdentity(): Promise<ClaudeIdentity> {
   if (
     homeIdentityCache &&
     Date.now() - homeIdentityCache.at < IDENTITY_TTL_MS
@@ -69,7 +69,7 @@ export async function homeIdentity(): Promise<ProviderAccount> {
   return identity;
 }
 
-export function cacheHomeIdentity(identity: ProviderAccount): void {
+export function cacheHomeIdentity(identity: ClaudeIdentity): void {
   homeIdentityCache = { at: Date.now(), identity };
 }
 

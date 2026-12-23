@@ -21,6 +21,7 @@ import type {
   StreamAnswer,
 } from "../../../../shared/stream-session.js";
 import type {
+  CodexFailure,
   promptIsInputRow,
   paneReady,
   inputBoxText,
@@ -121,17 +122,32 @@ export interface ProviderAdapter {
   ): Promise<CommandItem[]>;
 
   detect(): Promise<string>;
-  account(configDir?: string): Promise<ProviderAccount>;
+  account(configDir?: string): Promise<Required<ProviderAccount>>;
   models(): SessionModelOption[];
 }
 
-type Detected = {
-  state: "available" | "missing";
+export interface UsageWindow {
+  usedPercent: number;
+  windowDurationMins: number | null;
+  resetsAt: number | null;
+}
+export interface ProviderUsage {
+  session?: UsageWindow;
+  weekly?: UsageWindow;
+  ordinaryUsageAllowed: boolean | null;
+  rateLimitReachedType: string | null;
+  atLimit: boolean | null;
+}
+export type Detected = {
+  state: "ready" | "not-installed" | "too-old" | "not-logged-in" | "error";
+  failure?: Pick<CodexFailure, "kind" | "code" | "message" | "retry">;
+  orphanGroup?: number;
   version: string | null;
   tested: boolean;
 };
 type AccountPort = {
   identity(configDir?: string): Promise<ProviderAccount>;
+  usage(): Promise<ProviderUsage | null | undefined>;
   loginHelp: string;
 };
 type SessionEvent = StreamFrame;
