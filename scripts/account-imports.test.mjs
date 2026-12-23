@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 
-test("only the four remaining Claude operations may be imported by routes", (t) => {
+test("routes and controllers may import Claude services only through the allowed pairs", async (t) => {
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "account-imports-"));
   t.after(() => fs.rmSync(cwd, { recursive: true, force: true }));
   const write = (file, content) => {
@@ -14,22 +14,32 @@ test("only the four remaining Claude operations may be imported by routes", (t) 
     fs.writeFileSync(target, content);
   };
   write("tsconfig.json", "{}");
-  const route = "src/server/routes/accounts.route.ts";
-  const blocked = "orchestration/claude-accounts";
-  const imports = [
-    blocked,
+  const accounts = "orchestration/claude-accounts";
+  const operations = [
     "orchestration/claude-login",
     "orchestration/claude-usage",
     "orchestration/claude-account-ops",
-    "domain/claude-launch",
   ];
-  for (const name of imports)
+  const launch = "domain/claude-launch";
+  const services = [accounts, ...operations, launch];
+  const fixtures = [
+    ["routes/accounts.route.ts", operations],
+    ["routes/board-schemas.ts", [launch]],
+    ["routes/boards-schemas.ts", [launch]],
+    ["routes/other.route.ts", []],
+    ["modules/example/example.controller.ts", []],
+    ["modules/example/controllers/nested.controller.ts", []],
+    ["routes/accounts.route.test.ts", services],
+  ];
+  for (const name of services)
     write(`src/server/services/${name}.ts`, "export {};");
-  const source = imports
-    .map((name) => `import "../services/${name}.js";`)
-    .join("\n");
-  write(route, source);
-  write("src/server/routes/accounts.route.test.ts", source);
+  for (const [file] of fixtures) {
+    const relative = path.posix.relative(path.posix.dirname(file), "services");
+    write(
+      `src/server/${file}`,
+      services.map((name) => `import "${relative}/${name}.js";`).join("\n"),
+    );
+  }
   const root = path.resolve(import.meta.dirname, "..");
   const result = execFileSync(
     path.join(root, "node_modules/.bin/depcruise"),
@@ -43,12 +53,30 @@ test("only the four remaining Claude operations may be imported by routes", (t) 
     { cwd, encoding: "utf8" },
   );
   const { summary, modules } = JSON.parse(result);
-  assert.equal(
-    modules.find((m) => m.source === route).dependencies.length,
-    imports.length,
-  );
-  assert.deepEqual(
-    summary.violations.map(({ from, to, rule }) => [from, to, rule.name]),
-    [[route, `src/server/services/${blocked}.ts`, "routes-no-claude-services"]],
-  );
+  for (const [file, allowed] of fixtures) {
+    await t.test(file, () => {
+      const source = `src/server/${file}`;
+      const targets = services.map((name) => `src/server/services/${name}.ts`);
+      assert.deepEqual(
+        modules
+          .find((m) => m.source === source)
+          .dependencies.map((d) => d.resolved)
+          .sort(),
+        targets.toSorted(),
+        source,
+      );
+      assert.deepEqual(
+        summary.violations
+          .filter(
+            (v) =>
+              v.from === source &&
+              v.rule.name.startsWith("routes-no-claude-services"),
+          )
+          .map((v) => v.to)
+          .sort(),
+        targets.filter((_, i) => !allowed.includes(services[i])).sort(),
+        source,
+      );
+    });
+  }
 });
