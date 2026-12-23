@@ -2,11 +2,16 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import path from "node:path";
-import { after, afterEach, test, type TestContext } from "node:test";
+import { afterEach, test, type TestContext } from "node:test";
 import { DEFAULT_BOARD_KEY } from "../../../shared/board-key.js";
 import { isolateEnv, waitFor } from "../../test-support/fixtures.js";
+import { installReviewProcessGuard } from "../../test-support/review-process-guard.js";
 
 const env = isolateEnv();
+const guard = installReviewProcessGuard(env, async () => {
+  await stream.stopAllStreams();
+  env.cleanup();
+});
 const { fakeStreamArgv, writeFakeClaudeStream } =
   await import("../../test-support/fake-claude-stream.js");
 const svc = await import("./pr-review-session.js");
@@ -55,10 +60,6 @@ async function stopCheckedReview(id: string) {
 }
 
 const script = writeFakeClaudeStream(env.binDir);
-after(async () => {
-  await stream.stopAllStreams();
-  env.cleanup();
-});
 
 const SHA = "a".repeat(40);
 const ID = "acme__api__12";
@@ -553,7 +554,7 @@ test("BT-273-05: a child that dies while a question is open fails the waiting ru
   const { pid } = JSON.parse(fs.readFileSync(log, "utf8").split("\n")[0]) as {
     pid: number;
   };
-  process.kill(pid, "SIGKILL");
+  guard.killFakeStream(pid);
   await waitFor(
     async () => (await run()).status === "failed",
     5000,
@@ -2924,21 +2925,14 @@ for (const [number, action] of [
     const session = await idleReviewOnA(number, true);
     const { id, tmuxSession } = session;
     assert.ok(tmuxSession);
-    const tmux = path.join(env.binDir, "tmux");
-    const originalPath = process.env.PATH;
     const attempt = () =>
       action === "Stop"
         ? svc.stopReview(id, "user")
         : svc.runAgain(id, { accountId: ACCOUNT_B });
     try {
-      if (action === "Stop") process.env.PATH = env.binDir;
-      else {
-        fs.writeFileSync(
-          tmux,
-          '#!/bin/sh\necho "error connecting to /tmp/tmux (Permission denied)" >&2\nexit 1\n',
-          { mode: 0o755 },
-        );
-      }
+      if (action === "Stop") guard.missingTmux();
+      else
+        guard.answerTmux("error connecting to /tmp/tmux (Permission denied)");
       assert.equal(await doneStopTools.has(tmuxSession), false);
       await assert.rejects(attempt(), {
         code: "tmux-check-failed",
@@ -2948,14 +2942,11 @@ for (const [number, action] of [
       });
       assert.deepEqual(await readReviewSession(id), session);
       assert.equal(alive(number), false);
-      process.env.PATH = originalPath;
       const absent =
         action === "Stop"
           ? "no server running on /tmp/tmux"
           : `can't find session: =${tmuxSession}`;
-      fs.writeFileSync(tmux, `#!/bin/sh\necho "${absent}" >&2\nexit 1\n`, {
-        mode: 0o755,
-      });
+      guard.answerTmux(absent);
       await attempt();
       if (action === "Stop") {
         assert.equal((await svc.getReview(id)).state, "stopped");
@@ -2963,8 +2954,7 @@ for (const [number, action] of [
         assert.equal(stream.streamAccountId(keyOf(number)), ACCOUNT_B);
       }
     } finally {
-      process.env.PATH = originalPath;
-      fs.rmSync(tmux, { force: true });
+      guard.answerTmux();
       await stopCheckedReview(id);
     }
   });
@@ -3076,3 +3066,237 @@ test("idle skips a busy pinned review without clearing its queued pick", async (
     await stopCheckedReview(id);
   }
 });
+
+test(
+  "the review guard refuses and records signals and tmux stub bypasses",
+  guard.selfCheck,
+);
+
+for (const [number, failedWrite, title] of [
+  [
+    411,
+    "run",
+    "a failed Stop run write keeps the spend cap on a pending launch",
+  ],
+  [
+    412,
+    "session",
+    "a failed Stop session write keeps the spend cap on a pending launch",
+  ],
+  [
+    413,
+    undefined,
+    "a successful Stop prevents a pending launch from starting a child",
+  ],
+] as const) {
+  test(title, async (t) => {
+    const id = idOf(number);
+    const key = keyOf(number);
+    const preparing = signal();
+    const release = signal();
+    const { launch } = svc.prReviewTools;
+    const reviews = t.mock.method(svc.prReviewTools, "launchReview", {});
+    const interrupts = t.mock.method(svc.prReviewTools, "interruptStream", () =>
+      Promise.resolve(true),
+    );
+    MOVE_SCENARIOS[number] = [{ turns: [[{ type: "wait" }]] }];
+    const prepared = t.mock.method(
+      svc.prReviewTools,
+      "launch",
+      async (input: Parameters<typeof launch>[0]) => {
+        preparing.release();
+        await release.promise;
+        return launch(input);
+      },
+    );
+    const session = await startPr(number, ACCOUNT_A);
+    const pending = reviews.mock.calls[0].result;
+    try {
+      await preparing.promise;
+      assert.equal(prepared.mock.calls[0].arguments[0].budgetUsd, 5);
+      const run = session.runs.at(-1)!;
+      const directory =
+        failedWrite === "run"
+          ? insideReviews(id, "runs", run.id)
+          : insideReviews(id);
+      const failure = new Error("Cannot save Stop");
+      const { mkdir } = fs.promises;
+      const dirs = t.mock.method(
+        fs.promises,
+        "mkdir",
+        (...args: Parameters<typeof mkdir>) => {
+          if (failedWrite && args[0] === directory)
+            return Promise.reject(failure);
+          return mkdir(...args);
+        },
+      );
+      try {
+        const stop = svc.stopReview(id, "user");
+        if (failedWrite) await assert.rejects(stop, failure);
+        else await stop;
+      } finally {
+        dirs.mock.restore();
+        release.release();
+      }
+      await pending;
+      const stored = await readReviewSession(id);
+      assert.ok(stored);
+      if (!failedWrite || stored.state === "stopped") {
+        assert.equal(stored.state, "stopped");
+        assert.equal(alive(number), false);
+        if (failedWrite !== "run")
+          assert.equal(stored.runs.at(-1)?.status, "stopped");
+        return;
+      }
+      assert.equal(stored.state, "live");
+      assert.equal(alive(number), true);
+      svc.reviewStreamPort.usage!(id, key, {
+        type: "usage",
+        seq: 1,
+        at: "2026-12-01T00:00:00.000Z",
+        sessionId: CLAUDE_SID,
+        from: "message",
+        messageId: "over-cap",
+        model: run.model,
+        usage: { output_tokens: 1_000_000 },
+      });
+      assert.deepEqual(
+        {
+          status: stored.runs.at(-1)?.status,
+          interrupts: interrupts.mock.callCount(),
+        },
+        { status: "running", interrupts: 1 },
+        "A live review must stay running and interrupt its child over the spend cap",
+      );
+    } finally {
+      release.release();
+      await pending;
+      await stopCheckedReview(id);
+      delete MOVE_SCENARIOS[number];
+    }
+  });
+}
+
+for (const [number, childAlive, title] of [
+  [
+    416,
+    false,
+    "a tick retries the run write after Stop saves only the session",
+  ],
+  [
+    417,
+    true,
+    "a tick leaves a stopped review's run open while its child lives",
+  ],
+] as const) {
+  test(title, async (t) => {
+    t.mock.method(svc.prReviewTools, "launchReview", () => Promise.resolve());
+    const { id, runs } = await startPr(number, ACCOUNT_A);
+    const run = runs.at(-1)!;
+    const directory = insideReviews(id, "runs", run.id);
+    const failure = new Error("Cannot save stopped run");
+    const { mkdir } = fs.promises;
+    const dirs = t.mock.method(
+      fs.promises,
+      "mkdir",
+      (...args: Parameters<typeof mkdir>) =>
+        args[0] === directory ? Promise.reject(failure) : mkdir(...args),
+    );
+    try {
+      await assert.rejects(svc.stopReview(id, "user"), failure);
+    } finally {
+      dirs.mock.restore();
+    }
+    try {
+      const before = await svc.getReview(id);
+      assert.equal(before.state, "stopped");
+      assert.equal(before.runs.at(-1)?.status, "starting");
+      const { streamAlive } = svc.prReviewTools;
+      const child = t.mock.method(
+        svc.prReviewTools,
+        "streamAlive",
+        (key: string) =>
+          key === keyOf(number) ? childAlive : streamAlive(key),
+      );
+      try {
+        await svc.prReviewTick(false);
+      } finally {
+        child.mock.restore();
+      }
+      const after = await svc.getReview(id);
+      assert.equal(
+        after.runs.at(-1)?.status,
+        childAlive ? "starting" : "stopped",
+      );
+    } finally {
+      await stopCheckedReview(id);
+    }
+  });
+}
+
+for (const [number, fail] of [
+  [414, true],
+  [415, false],
+] as const) {
+  test(`chat after a ${fail ? "failed" : "successful"} Stop session write cannot start a child without the live cap`, async (t) => {
+    MOVE_SCENARIOS[number] = [
+      { turns: [[{ type: "result", cost: 1 }]] },
+      { startCost: 1, turns: [[{ type: "wait" }]] },
+    ];
+    const { id } = await idleReviewOnA(number, false);
+    const key = keyOf(number);
+    const failure = new Error("Cannot save stopped session");
+    const { mkdir } = fs.promises;
+    const dirs = t.mock.method(
+      fs.promises,
+      "mkdir",
+      (...args: Parameters<typeof mkdir>) => {
+        if (fail && args[0] === insideReviews(id))
+          return Promise.reject(failure);
+        return mkdir(...args);
+      },
+    );
+    try {
+      const stop = svc.stopReview(id, "user");
+      if (fail) await assert.rejects(stop, failure);
+      else await stop;
+      dirs.mock.restore();
+      assert.equal(alive(number), false);
+      const prepared = t.mock.method(svc.prReviewTools, "launch", {});
+      const interrupts = t.mock.method(
+        svc.prReviewTools,
+        "interruptStream",
+        () => Promise.resolve(true),
+      );
+      const stopped = (await readReviewSession(id))?.state === "stopped";
+      const send = svc.sendReviewInput(id, "Check the tests again", []);
+      if (!fail || stopped) {
+        await assert.rejects(send, { code: "unknown-session" });
+        assert.equal(alive(number), false);
+        return;
+      }
+      await send;
+      assert.equal(alive(number), true);
+      assert.equal(prepared.mock.calls[0].arguments[0].budgetUsd, 4);
+      svc.reviewStreamPort.usage!(id, key, {
+        type: "usage",
+        seq: 1,
+        at: "2026-12-01T00:00:00.000Z",
+        sessionId: CLAUDE_SID,
+        from: "message",
+        messageId: "over-cap",
+        model: "claude-opus-5-5",
+        usage: { output_tokens: 1_000_000 },
+      });
+      assert.equal(
+        interrupts.mock.callCount(),
+        1,
+        "A chat child must receive the live spend-cap interrupt",
+      );
+    } finally {
+      dirs.mock.restore();
+      await stopCheckedReview(id);
+      delete MOVE_SCENARIOS[number];
+    }
+  });
+}
