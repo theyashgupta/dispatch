@@ -69,6 +69,10 @@ test("card draft survives a session change and reload until accepted", async ({
     .click();
   await expect(box).toHaveValue(draft);
   await page.reload();
+  await page
+    .getByText("In progress ticket with a session", { exact: true })
+    .first()
+    .click();
   await expect(box).toHaveValue(draft);
   expect(sends).toBe(0);
   await box.press("Enter");
@@ -76,6 +80,10 @@ test("card draft survives a session change and reload until accepted", async ({
   await expect(box).not.toHaveAttribute("data-send-pending", "true");
   await expect(box).toHaveValue("");
   await page.reload();
+  await page
+    .getByText("In progress ticket with a session", { exact: true })
+    .first()
+    .click();
   await expect(box).toHaveValue("");
   expect(sends).toBe(1);
 });
