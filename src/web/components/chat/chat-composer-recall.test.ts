@@ -1,0 +1,201 @@
+import assert from "node:assert/strict";
+import { test, type TestContext } from "node:test";
+import {
+  act,
+  Children,
+  createElement,
+  isValidElement,
+  useLayoutEffect,
+  type ReactNode,
+  type ComponentProps,
+  type RefObject,
+} from "react";
+import { createRoot } from "react-dom/client";
+import { ChatComposer } from "./ChatComposer.js";
+
+type Input = {
+  value: string;
+  ref: RefObject<HTMLTextAreaElement | null>;
+  onChange: (event: { target: { value: string } }) => void;
+  onKeyDown: (event: {
+    key: string;
+    nativeEvent: { key: string };
+    currentTarget: HTMLTextAreaElement;
+    preventDefault: () => void;
+  }) => void;
+};
+
+function inputOf(node: ReactNode): Input | undefined {
+  if (!isValidElement<{ children?: ReactNode; "data-composer"?: string }>(node))
+    return;
+  if (node.props["data-composer"] !== undefined) return node.props as Input;
+  let input: Input | undefined;
+  Children.forEach(node.props.children, (child) => {
+    input ??= inputOf(child);
+  });
+  return input;
+}
+
+/** Mount the composer logic and attach its textarea ref before the focus and Stop effects run. */
+function composer(t: TestContext, ok = true, parked = false) {
+  const document = new EventTarget();
+  const window = Object.assign(new EventTarget(), {
+    document,
+    HTMLIFrameElement: class {},
+  });
+  Object.assign(globalThis, {
+    window,
+    document,
+    IS_REACT_ACT_ENVIRONMENT: true,
+  });
+  const container = Object.assign(new EventTarget(), {
+    nodeType: 1,
+    tagName: "DIV",
+    ownerDocument: document,
+  });
+  const root = createRoot(container as unknown as Element);
+  t.after(() => {
+    act(() => root.unmount());
+    for (const name of ["window", "document", "IS_REACT_ACT_ENVIRONMENT"])
+      Reflect.deleteProperty(globalThis, name);
+  });
+  const sent: string[] = [];
+  const props: ComponentProps<typeof ChatComposer> = {
+    state: { enabled: true, parkedNotice: parked ? "parked" : undefined },
+    pending: false,
+    feedback: null,
+    prompts: [{ text: "earlier", id: "1" }],
+    onSend: (text) => {
+      sent.push(text);
+      return Promise.resolve(ok);
+    },
+  };
+  const box = {
+    value: "",
+    selectionStart: 0,
+    selectionEnd: 0,
+    focus() {},
+    setSelectionRange(start: number, end: number) {
+      this.selectionStart = start;
+      this.selectionEnd = end;
+    },
+  };
+  let input!: Input;
+  function Probe() {
+    const field = inputOf(ChatComposer(props));
+    assert.ok(field);
+    useLayoutEffect(() => {
+      input = field;
+      box.value = field.value;
+      field.ref.current = box as HTMLTextAreaElement;
+    });
+    return null;
+  }
+  function render(change: Partial<typeof props> = {}) {
+    Object.assign(props, change);
+    act(() => root.render(createElement(Probe)));
+  }
+  render();
+  return {
+    box,
+    sent,
+    render,
+    type(value: string) {
+      act(() => input.onChange({ target: { value } }));
+    },
+    async key(key: string) {
+      const at = key === "ArrowUp" ? 0 : box.value.length;
+      box.setSelectionRange(at, at);
+      await act(() => {
+        input.onKeyDown({
+          key,
+          nativeEvent: { key },
+          currentTarget: box as HTMLTextAreaElement,
+          preventDefault() {},
+        });
+        return Promise.resolve();
+      });
+    },
+  };
+}
+
+for (const parked of [false, true])
+  for (const ok of [true, false]) {
+    test(`sending a recall with parked=${parked} and accepted=${ok} preserves held text`, async (t) => {
+      const c = composer(t, ok, parked);
+      c.type("held");
+      await c.key("ArrowUp");
+      assert.equal(c.box.value, "earlier");
+      assert.equal(c.box.selectionStart, "earlier".length);
+      await c.key("Enter");
+      assert.deepEqual(c.sent, ["earlier"]);
+      assert.equal(c.box.value, ok ? "held" : "earlier\nheld");
+    });
+  }
+
+test("a returned preset ends recall and keeps what the user typed", async (t) => {
+  const c = composer(t);
+  c.type("held");
+  await c.key("ArrowUp");
+  c.render({ preset: { text: "returned" } });
+  assert.equal(c.box.value, "held");
+});
+
+test("Stop ends recall before restoring interrupted text", async (t) => {
+  const c = composer(t);
+  c.type("held");
+  await c.key("ArrowUp");
+  c.render({ restore: { id: 1, text: "interrupted" } });
+  assert.equal(c.box.value, "interrupted\nheld");
+});
+
+test("a stable finding survives rerenders and a new finding replaces it during recall", async (t) => {
+  const c = composer(t);
+  c.render({ preset: { text: "finding A" } });
+  await c.key("ArrowUp");
+  c.render();
+  assert.equal(c.box.value, "earlier");
+  c.render({ preset: { text: "finding B" } });
+  assert.equal(c.box.value, "finding B");
+});
+
+test("Down restores held text until the user edits a recall, without using storage", async (t) => {
+  const c = composer(t);
+  const reads: string[] = [];
+  for (const key of ["localStorage", "sessionStorage"]) {
+    const old = Object.getOwnPropertyDescriptor(globalThis, key);
+    Object.defineProperty(globalThis, key, {
+      configurable: true,
+      get() {
+        reads.push(key);
+        return undefined;
+      },
+    });
+    t.after(() => {
+      if (old) Object.defineProperty(globalThis, key, old);
+      else Reflect.deleteProperty(globalThis, key);
+    });
+  }
+  c.type("held");
+  await c.key("ArrowUp");
+  await c.key("ArrowDown");
+  assert.equal(c.box.value, "held");
+  await c.key("ArrowUp");
+  c.type("edited");
+  await c.key("ArrowDown");
+  assert.equal(c.box.value, "edited");
+  await c.key("Enter");
+  assert.deepEqual(c.sent, ["edited"]);
+  assert.equal(c.box.value, "");
+  assert.deepEqual(reads, []);
+});
+
+test("a return fills the empty box behind a recalled prompt", async (t) => {
+  const c = composer(t);
+  await c.key("ArrowUp");
+  assert.equal(c.box.value, "earlier");
+  c.render({ preset: { text: "returned" } });
+  assert.equal(c.box.value, "returned");
+  await c.key("ArrowDown");
+  assert.equal(c.box.value, "returned");
+});

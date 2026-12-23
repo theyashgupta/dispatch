@@ -1,4 +1,3 @@
-import type { SessionChatStream } from "../shared/stream-chat.js";
 import { StartDialog } from "@/modules/card-actions/components/StartDialog";
 import {
   reviewLimitNotice,
@@ -1450,110 +1449,58 @@ const chatHistory = Array.from({ length: 200 }, (_, i): ChatEvent => ({
       : "The totals agree.",
 }));
 
-function galleryQuestion(open: boolean, close: () => void): SessionChatStream {
-  return {
-    requests: open
-      ? [
-          {
-            id: "format",
-            kind: "question",
-            agent: "Agent",
-            toolName: "",
-            summary: "",
-            input: "",
-            canAllowSession: false,
-            at: "",
-            questions: [
-              {
-                question: "Which file format do you want?",
-                options: ["Text", "PDF"],
-                multiSelect: false,
-              },
-            ],
-          },
-        ]
-      : [],
-    answering: null,
-    answerError: null,
-    onAnswer: close,
-    answerInTerminal: null,
-    notice: null,
-    stop: null,
-    hint: null,
-    terminalAction: null,
-    terminalPending: false,
-    terminalError: null,
-    onTerminalAction: noop,
-  };
-}
-
-const draftEvents: ChatEvent[] = [
-  "Review the patch.",
-  "Check the tests.\nList failures.",
-  "Summarize the changes.",
-].map((text, seq) => ({ id: String(seq), seq, type: "user", text }));
-
-function ComposerDraftGallery() {
+function ComposerRecall() {
   const params = new URLSearchParams(location.search);
   const mode = params.get("mode") ?? "";
-  const [session, setSession] = useState("A");
-  const [unsent, setUnsent] = useState(params.get("unsent"));
-  const [finish, setFinish] = useState<((ok: boolean) => void) | null>(null);
-  const [preset] = useState(() =>
-    params.has("preset") ? { text: params.get("preset") ?? "" } : null,
+  const [preset, setPreset] = useState<{ text: string } | null>(null);
+  const [restore, setRestore] = useState<{ id: number; text: string } | null>(
+    null,
   );
-  const [stopped, setStopped] = useState(false);
-  const [open, setOpen] = useState(false);
-  const [sessions, setSessions] = useState<Record<string, ChatEvent[]>>({
-    A: params.has("slash")
-      ? [...draftEvents, { type: "user", text: "/compact", seq: 3, id: "3" }]
-      : draftEvents,
-    B: [],
+  const [events, setEvents] = useState<ChatEvent[]>(() => {
+    const prompts = params.has("empty")
+      ? []
+      : [
+          "Review the patch.",
+          "Check the tests.\nList failures.",
+          "Summarize the changes.",
+        ];
+    if (params.has("slash")) prompts.push("/compact");
+    return prompts.map((text, seq) => ({
+      id: String(seq),
+      seq,
+      type: "user",
+      text,
+    }));
   });
-  const events = sessions[session];
   return (
     <main className="flex h-dvh flex-col bg-background text-foreground">
       <div className="flex flex-wrap justify-center gap-2 p-4">
-        {["A", "B"].map((id) => (
-          <Button
-            key={id}
-            variant={session === id ? "primary" : "secondary"}
-            onClick={() => {
-              setOpen(false);
-              setSession(id);
-            }}
-          >
-            Session {id}
-          </Button>
-        ))}
-        <Button variant="secondary" onClick={() => setOpen(!open)}>
-          Question
+        <Button onClick={() => setPreset({ text: "Returned message" })}>
+          Return message
         </Button>
-        {(mode === "return" || mode === "deferred") && (
-          <Button onClick={() => setUnsent("returned")}>Return message</Button>
-        )}
-        {finish && (
-          <>
-            <Button onClick={() => finish(true)}>Accept message</Button>
-            <Button onClick={() => finish(false)}>Refuse message</Button>
-          </>
-        )}
+        <Button
+          variant="secondary"
+          onClick={() => setPreset({ text: "Ask about this finding" })}
+        >
+          Suggest finding
+        </Button>
+        <Button
+          variant="secondary"
+          onClick={() =>
+            setRestore({
+              id: (restore?.id ?? 0) + 1,
+              text: "Interrupted message",
+            })
+          }
+        >
+          Restore interrupted message
+        </Button>
       </div>
       <SessionChat
-        sessionId={"gallery:" + session}
-        unsent={session === "A" ? unsent : null}
-        preset={preset}
-        stop={
-          (mode === "stop" || finish) && session === "A" && !stopped
-            ? { pending: false, onStop: () => setStopped(true) }
-            : null
-        }
-        restore={
-          stopped && session === "A"
-            ? { id: 1, text: "Interrupted message" }
-            : null
-        }
+        sessionId="gallery:recall"
         events={events}
+        preset={preset}
+        restore={restore}
         live
         load="success"
         found
@@ -1561,44 +1508,22 @@ function ComposerDraftGallery() {
         loadingOlder={false}
         formatNote={null}
         status={null}
-        composer={
-          params.has("disabled")
-            ? { enabled: false, permission: false, reason: "Session paused" }
-            : {
-                enabled: true,
-                parkedNotice: mode.startsWith("parked")
-                  ? "Session parked"
-                  : undefined,
-              }
-        }
+        composer={{
+          enabled: true,
+          parkedNotice: mode.startsWith("parked")
+            ? "Session parked"
+            : undefined,
+        }}
         sendPending={false}
         sendFeedback={null}
         onLoadOlder={noop}
         onRetry={noop}
-        stream={galleryQuestion(open, () => setOpen(false))}
         onSend={(text) => {
-          if (mode === "deferred") {
-            return new Promise<boolean>((resolve) =>
-              setFinish(() => (ok: boolean) => {
-                setFinish(null);
-                resolve(ok);
-              }),
-            );
-          }
           if (mode.endsWith("failed")) return Promise.resolve(false);
-          if (session === "A") setUnsent(null);
-          setSessions({
-            ...sessions,
-            [session]: [
-              ...events,
-              {
-                id: String(events.length),
-                seq: events.length,
-                type: "user",
-                text,
-              },
-            ],
-          });
+          setEvents((old) => [
+            ...old,
+            { id: String(old.length), seq: old.length, type: "user", text },
+          ]);
           return Promise.resolve(true);
         }}
       />
@@ -1708,7 +1633,40 @@ function ChatMotion() {
           ]);
           return Promise.resolve(true);
         }}
-        stream={galleryQuestion(open, () => setOpen(false))}
+        stream={{
+          requests: open
+            ? [
+                {
+                  id: "format",
+                  kind: "question",
+                  agent: "Agent",
+                  toolName: "",
+                  summary: "",
+                  input: "",
+                  canAllowSession: false,
+                  at: "",
+                  questions: [
+                    {
+                      question: "Which file format do you want?",
+                      options: ["Text", "PDF"],
+                      multiSelect: false,
+                    },
+                  ],
+                },
+              ]
+            : [],
+          answering: null,
+          answerError: null,
+          onAnswer: () => setOpen(false),
+          answerInTerminal: null,
+          notice: null,
+          stop: null,
+          hint: null,
+          terminalAction: null,
+          terminalPending: false,
+          terminalError: null,
+          onTerminalAction: noop,
+        }}
       />
     </main>
   );
@@ -2321,8 +2279,8 @@ createRoot(rootEl).render(
         "#chat-tool",
       ].includes(location.hash) ? (
       <ChatActivityGallery />
-    ) : location.hash === "#composer-draft" ? (
-      <ComposerDraftGallery />
+    ) : location.hash === "#composer-recall" ? (
+      <ComposerRecall />
     ) : location.hash === "#composer-row" ? (
       <ComposerRow />
     ) : (

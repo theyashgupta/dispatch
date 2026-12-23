@@ -90,7 +90,6 @@ interface SessionChatProps {
   move?: MoveToChatBarProps | null;
   notice?: ReactNode;
   notes?: ReactNode;
-  unsent?: string | null;
   preset?: { text: string } | null;
   restore?: { id: number; text: string } | null;
   stop?: { pending: boolean; onStop: () => void } | null;
@@ -131,7 +130,6 @@ export function SessionChat({
   move = null,
   notice = null,
   notes = null,
-  unsent,
   preset = null,
   restore = null,
   stop = null,
@@ -361,7 +359,7 @@ export function SessionChat({
         className="mx-auto flex min-h-0 w-full max-w-184 flex-col gap-(--space-sm) px-(--space-lg) pt-(--space-sm) pb-(--space-md) @5xl/chat:max-w-6xl"
       >
         <StreamRequests
-          key={`requests:${sessionId ?? ""}`}
+          key={sessionId}
           held={held}
           stream={shown}
           draft={draft}
@@ -395,16 +393,11 @@ export function SessionChat({
             ))}
           </div>
         )}
-        <ChatSubagentStrip
-          key={`agents:${sessionId ?? ""}`}
-          events={events}
-          live={live}
-        />
+        <ChatSubagentStrip key={sessionId} events={events} live={live} />
         {notice == null && (
           <div ref={inputBox} className="contents">
             <ChatComposer
               key={sessionId}
-              draftKey={sessionId}
               prompts={prompts}
               state={asking === null ? composer : { enabled: true }}
               pending={
@@ -435,7 +428,6 @@ export function SessionChat({
               terminalError={stream?.terminalError}
               model={model}
               account={account}
-              unsent={unsent}
               preset={preset}
               commands={commands}
               restore={restore}
