@@ -3177,6 +3177,63 @@ for (const [number, failedWrite, title] of [
   });
 }
 
+for (const [number, childAlive, title] of [
+  [
+    416,
+    false,
+    "a tick retries the run write after Stop saves only the session",
+  ],
+  [
+    417,
+    true,
+    "a tick leaves a stopped review's run open while its child lives",
+  ],
+] as const) {
+  test(title, async (t) => {
+    t.mock.method(svc.prReviewTools, "launchReview", () => Promise.resolve());
+    const { id, runs } = await startPr(number, ACCOUNT_A);
+    const run = runs.at(-1)!;
+    const directory = insideReviews(id, "runs", run.id);
+    const failure = new Error("Cannot save stopped run");
+    const { mkdir } = fs.promises;
+    const dirs = t.mock.method(
+      fs.promises,
+      "mkdir",
+      (...args: Parameters<typeof mkdir>) =>
+        args[0] === directory ? Promise.reject(failure) : mkdir(...args),
+    );
+    try {
+      await assert.rejects(svc.stopReview(id, "user"), failure);
+    } finally {
+      dirs.mock.restore();
+    }
+    try {
+      const before = await svc.getReview(id);
+      assert.equal(before.state, "stopped");
+      assert.equal(before.runs.at(-1)?.status, "starting");
+      const { streamAlive } = svc.prReviewTools;
+      const child = t.mock.method(
+        svc.prReviewTools,
+        "streamAlive",
+        (key: string) =>
+          key === keyOf(number) ? childAlive : streamAlive(key),
+      );
+      try {
+        await svc.prReviewTick(false);
+      } finally {
+        child.mock.restore();
+      }
+      const after = await svc.getReview(id);
+      assert.equal(
+        after.runs.at(-1)?.status,
+        childAlive ? "starting" : "stopped",
+      );
+    } finally {
+      await stopCheckedReview(id);
+    }
+  });
+}
+
 for (const [number, fail] of [
   [414, true],
   [415, false],

@@ -634,12 +634,12 @@ function updateSession(
 function updateRun(
   id: string,
   runId: string,
-  change: (run: ReviewRun) => void,
+  change: (run: ReviewRun, session: PrReviewSession) => void | false,
 ): Promise<PrReviewSession> {
   return serial(id, async () => {
     const session = await getReview(id);
     const run = findRun(session, runId);
-    change(run);
+    if (change(run, session) === false) return session;
     await writeReviewRun(id, run);
     return session;
   });
@@ -3565,14 +3565,24 @@ async function stopHeld(
     await resolvePrItem(session.owner, session.repo, session.number, reason);
     await prReviewTools.removeWorktree(session);
   }
-  let stopped = await updateSession(id, (s) => {
+  const stopped = await updateSession(id, (s) => {
     s.state = "stopped";
     s.stoppedReason = reason;
   });
   launching.delete(id);
+  return closeOpenRuns(stopped);
+}
+
+/** Mark the open runs of a stopped session `stopped`. */
+async function closeOpenRuns(
+  session: PrReviewSession,
+  canWrite?: (current: PrReviewSession) => boolean,
+): Promise<PrReviewSession> {
+  let stopped = session;
   for (const run of session.runs.filter((r) => OPEN_RUN.has(r.status))) {
-    stopped = await updateRun(id, run.id, (r) => {
-      if (!OPEN_RUN.has(r.status)) return;
+    stopped = await updateRun(session.id, run.id, (r, current) => {
+      if (!OPEN_RUN.has(r.status)) return false;
+      if (canWrite && !canWrite(current)) return false;
       r.status = "stopped";
       r.finishedAt = new Date().toISOString();
     });
@@ -3928,6 +3938,17 @@ export async function settleReviewOnPrState(
 export async function prReviewTick(checkPr: boolean): Promise<void> {
   for (const session of await listReviews()) {
     if (session.state === "stopped") {
+      await closeOpenRuns(
+        session,
+        (current) =>
+          current.state === "stopped" &&
+          !stopping.has(current.id) &&
+          !prReviewTools.streamAlive(reviewKey(current.id)),
+      ).catch((err: unknown) => {
+        console.warn(
+          `[pr-review] run cleanup failed for ${session.id}: ${(err as Error).message}`,
+        );
+      });
       if (checkPr) {
         await sweepStoppedWorktree(session).catch((err: unknown) => {
           console.warn(
