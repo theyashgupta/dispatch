@@ -48,3 +48,45 @@ test("runningLoopKey is empty when no card runs", () => {
   assert.equal(runningLoopKey([card({ id: "a" })]), "");
   assert.equal(runningLoopKey([]), "");
 });
+
+test("runningLoopKey changes when a terminal parks and wakes with the same name", () => {
+  const live = card({ id: "a", tmuxSession: "dsp-a", state: "idle" });
+  const parked = card({ ...live, state: "released" });
+  const awake = card({ ...parked, state: "idle" });
+  assert.notEqual(runningLoopKey([live]), runningLoopKey([parked]));
+  assert.equal(runningLoopKey([awake]), runningLoopKey([live]));
+});
+
+test("runningLoopKey counts a parked ticket only with another live session", () => {
+  const summary = { createdAt: "", updatedAt: "", lost: false };
+  const active = {
+    ...summary,
+    id: "a",
+    ordinal: 1,
+    active: true,
+    state: "released" as const,
+  };
+  const other = {
+    ...summary,
+    id: "b",
+    ordinal: 2,
+    active: false,
+    state: "idle" as const,
+  };
+  const ticket = card({
+    id: "ticket",
+    source: "linear",
+    state: "released",
+    tmuxSession: "dsp-a",
+    sessionSummaries: [active, other],
+  });
+  assert.notEqual(runningLoopKey([ticket]), "");
+  assert.equal(
+    runningLoopKey([{ ...ticket, provisioningStep: "worktree" }]),
+    "",
+  );
+  ticket.sessionSummaries = [active, { ...other, lost: true }];
+  assert.equal(runningLoopKey([ticket]), "");
+  ticket.sessionSummaries = [active, { ...other, state: "released" }];
+  assert.equal(runningLoopKey([ticket]), "");
+});

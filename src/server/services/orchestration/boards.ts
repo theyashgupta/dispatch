@@ -16,6 +16,7 @@ import { buildAttentionQueue } from "../../../shared/attention-queue.js";
 import { loopView } from "../../../shared/loop-view.js";
 import {
   hasAnyRunningSession,
+  hasBoardLiveSession,
   hasRunningSession,
   hasLoopProgress,
   isActiveCard,
@@ -248,7 +249,7 @@ export function boardCounts(): BoardCounts {
     const list = cardsByKey.get(key);
     if (list === undefined) cardsByKey.set(key, [card]);
     else list.push(card);
-    if (isLiveSessionCard(card)) count.running += 1;
+    if (hasBoardLiveSession(card)) count.running += 1;
     if (card.source === "group" && card.column !== "done") {
       count.openGroups += 1;
     }

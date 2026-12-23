@@ -832,3 +832,40 @@ test("boardCounts counts the Pushover item on an empty board and drops it when c
   }
   assert.equal(find(), 0);
 });
+
+test("boardCounts counts two live cards and excludes a parked terminal", async () => {
+  const board = key("PARK");
+  await createBoard(input({ key: board, name: board }), countingReader([]));
+  await startedOn(board, "first");
+  await startedOn(board, "second");
+  const parked = await startedOn(board, "parked");
+  assert.ok(parked.activeSessionId);
+  await store.setSessionStateIfSession(
+    parked.id,
+    parked.activeSessionId,
+    "released",
+  );
+  assert.equal(boardCounts().counts.find((c) => c.key === board)?.running, 2);
+});
+
+test("boardCounts counts a card with a parked active session only while another session is live", async () => {
+  const board = key("MULTI");
+  await createBoard(input({ key: board, name: board }), countingReader([]));
+  const card = await startedOn(board, "two sessions");
+  const first = card.activeSessionId;
+  assert.ok(first);
+  const second = await store.reserveNewSession(card.id, card.identifier);
+  assert.ok(second);
+  await store.completeStart(card.id, second.sessionId, {
+    workspacePath: path.join(env.root, "ws", second.sessionName),
+    branch: second.sessionName,
+    tmuxSession: second.sessionName,
+  });
+  assert.equal(store.getCard(card.id)?.activeSessionId, second.sessionId);
+  await store.setSessionStateIfSession(card.id, second.sessionId, "released");
+  const running = () =>
+    boardCounts().counts.find((c) => c.key === board)?.running;
+  assert.equal(running(), 1);
+  await store.setSessionStateIfSession(card.id, first, "released");
+  assert.equal(running(), 0);
+});

@@ -1,5 +1,5 @@
 import {
-  hasRunningSession,
+  hasBoardLiveSession,
   isActiveCard,
 } from "../../../../shared/running-group.js";
 import type { Card } from "../../../../shared/types.js";
@@ -14,7 +14,7 @@ export function runningLoopKey(cards: readonly Card[]): string {
   const liveCards: string[] = [];
   for (const card of cards) {
     if (card.source === "group" && isActiveCard(card)) groups.push(card.id);
-    if (hasRunningSession(card)) liveCards.push(card.id);
+    if (hasBoardLiveSession(card)) liveCards.push(card.id);
   }
   if (groups.length === 0 && liveCards.length === 0) return "";
   return JSON.stringify([groups.sort(), liveCards.sort()]);
