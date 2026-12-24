@@ -141,8 +141,11 @@ export function useStreamReleaseMutation() {
 export function useStreamInterruptMutation() {
   const invalidate = useRefreshStreamStatus();
   return useMutation({
-    mutationFn: (vars: { cardId: ChatOwner; sessionId: string | undefined }) =>
-      postStreamInterrupt(vars.cardId, vars.sessionId),
+    mutationFn: (vars: {
+      cardId: ChatOwner;
+      sessionId: string | undefined;
+      holdId?: string;
+    }) => postStreamInterrupt(vars.cardId, vars.sessionId, vars.holdId),
     onSettled: (_data, _error, vars) => invalidate(vars.cardId),
   });
 }

@@ -282,6 +282,7 @@ export function SessionChat({
     attachments: SessionAttachmentUpload[],
   ): Promise<boolean> => {
     if (questionListed) return false;
+    if (composer.enabled && composer.onStored) return onSend(text, attachments);
     const mine = {
       text,
       after:

@@ -7,6 +7,7 @@ import { focusAfterRemove, queuePreview } from "./queued-messages";
 
 interface QueuedMessagesProps {
   rows: readonly QueueRow[];
+  running?: boolean;
   defaultExpanded?: boolean;
   onSend: (row: QueueRow) => void;
   onSendQueue: (held: QueueRow) => void;
@@ -17,6 +18,7 @@ interface QueuedMessagesProps {
 
 export function QueuedMessages({
   rows,
+  running = false,
   defaultExpanded = false,
   onSend,
   onSendQueue,
@@ -28,7 +30,11 @@ export function QueuedMessages({
   const listId = useId();
   const list = useRef<HTMLOListElement>(null);
   const removing = useRef<{ id: string; index: number } | null>(null);
-  const { count, held, collapsible, visible } = queuePreview(rows, expanded);
+  const { count, held, collapsible, visible } = queuePreview(
+    rows,
+    expanded,
+    running,
+  );
 
   useLayoutEffect(() => {
     const pending = removing.current;
