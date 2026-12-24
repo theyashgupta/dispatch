@@ -61,6 +61,7 @@ export async function postSessionInput(
   owner: ChatOwner,
   text: string,
   attachments: readonly SessionAttachmentUpload[] = [],
+  sessionId?: string,
 ): Promise<SendInputResult> {
   try {
     const result = await http<{
@@ -68,9 +69,13 @@ export async function postSessionInput(
     }>(`${sessionPath(owner)}/input`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(
-        attachments.length === 0 ? { text } : { text, attachments },
-      ),
+      body: JSON.stringify({
+        text,
+        ...(attachments.length === 0 ? {} : { attachments }),
+        ...(typeof owner === "string" && sessionId !== undefined
+          ? { sessionId }
+          : {}),
+      }),
     });
     if (result.ok) return { ok: true, result: result.data.result };
     const body = result.body as {

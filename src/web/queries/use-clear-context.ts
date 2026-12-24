@@ -38,10 +38,12 @@ export function clearNeedsConfirm(
  */
 export function useClearContext({
   owner,
+  sessionId,
   cardOf,
   shown,
 }: {
   owner: ChatOwner;
+  sessionId?: string;
   cardOf: (turn: "running" | "idle" | undefined) => ClearCard | null;
   shown: boolean;
 }): ClearContext {
@@ -55,15 +57,16 @@ export function useClearContext({
   const card = cardOf(status?.turn);
   const send = useSendInputMutation();
   const refreshStream = useRefreshStreamStatus();
-  const [asking, setAsking] = useState(false);
+  const [confirm, setConfirm] = useState<ClearContext["confirm"]>(null);
   const stream = card !== null && isStreamCard(card);
   const running =
     card !== null && clearNeedsConfirm(stream, status?.turn, card.state);
   const composer = card === null ? null : composerState(card, status);
+  const target = sessionId ?? card?.activeSessionId;
   const run = () => {
-    setAsking(false);
+    setConfirm(null);
     void send
-      .mutateAsync({ cardId: owner, text: "/clear" })
+      .mutateAsync({ cardId: owner, sessionId: target, text: "/clear" })
       .then((result) => {
         if (!result.ok) toast.error(sendFailureCopy(result));
         if (stream) void refreshStream(owner);
@@ -80,9 +83,10 @@ export function useClearContext({
           ? null
           : composer.reason,
     pending: send.isPending,
-    onRequest: () => (running ? setAsking(true) : run()),
-    confirm: asking
-      ? { onConfirm: run, onClose: () => setAsking(false) }
-      : null,
+    onRequest: () =>
+      running
+        ? setConfirm({ onConfirm: run, onClose: () => setConfirm(null) })
+        : run(),
+    confirm,
   };
 }

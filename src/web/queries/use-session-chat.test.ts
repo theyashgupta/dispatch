@@ -30,6 +30,7 @@ import {
 } from "./stream-queries.js";
 import type { ChatOwner } from "./transcript-api.js";
 import { transcriptActivityKey, transcriptKeys } from "./transcript-queries.js";
+import { toast } from "sonner";
 import { useSessionChat } from "./use-session-chat.js";
 
 type Input = Parameters<typeof useSessionChat>[0];
@@ -1207,9 +1208,10 @@ function mountChat(
   t: TestContext,
   cardOf: Input["cardOf"],
   {
+    autoSend = true,
     permission = false,
     ...over
-  }: Partial<Input> & { permission?: boolean } = {},
+  }: Partial<Input> & { permission?: boolean; autoSend?: boolean } = {},
 ) {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const document = Object.assign(new EventTarget(), {
@@ -1277,13 +1279,14 @@ function mountChat(
       : Promise.resolve(Response.json({}));
   render();
   let sent: Promise<boolean>;
-  if (!permission)
+  if (autoSend && !permission)
     act(() => {
       sent = chat.onSend("Check", []);
     });
   return {
     chat: () => chat,
     client,
+    input,
     render,
     reply: (
       status = 200,
@@ -2087,4 +2090,132 @@ test("card acceptance clears the return while its chat is closed", async (t) => 
   assert.equal(await sent, true);
   const reopened = new QueryObserver(client, options);
   assert.equal(reopened.getCurrentResult().data?.unsent, null);
+});
+
+test("an enabled card composer lets the server decide when the session id is missing", async () => {
+  const bodies: unknown[] = [];
+  globalThis.fetch = (_, init) => {
+    bodies.push(JSON.parse(init?.body as string));
+    return Promise.resolve(Response.json({ result: "confirmed" }));
+  };
+  const { chat } = read({ sessionId: undefined, cardOf: () => idleCard });
+  assert.equal(await chat.onSend("hello", []), true);
+  assert.deepEqual(bodies, [{ text: "hello" }]);
+});
+
+for (const card of [streamCard, idleCard]) {
+  test(
+    "only card sends and clears name the displayed session for " +
+      ("tmuxSession" in card ? "tmux" : "stream"),
+    async () => {
+      for (const owner of [{ chatId: "c" }, { reviewId: "r" }, "card-1"]) {
+        const bodies: unknown[] = [];
+        globalThis.fetch = (url, init) => {
+          if (
+            (url instanceof Request ? url.url : url.toString()).endsWith(
+              "/input",
+            )
+          )
+            bodies.push(JSON.parse(init?.body as string));
+          return Promise.resolve(Response.json({ result: "confirmed" }));
+        };
+        const { chat } = read({ owner, cardOf: () => card }, undefined, PAGE, {
+          ...NO_REQUEST,
+          turn: "idle",
+        });
+        assert.equal(await chat.onSend("hello", []), true);
+        assert.equal(await chat.onSend("/clear", []), true);
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        const target = typeof owner === "string" ? { sessionId: SESSION } : {};
+        assert.deepEqual(bodies, [
+          { text: "hello", ...target },
+          { text: "/clear", ...target },
+        ]);
+      }
+    },
+  );
+}
+
+test("confirming clear keeps the session shown when the dialog opened", async (t) => {
+  const view = mountChat(t, () => ({ ...idleCard, state: "working" }), {
+    autoSend: false,
+  });
+  const bodies: unknown[] = [];
+  globalThis.fetch = (url, init) => {
+    if ((url instanceof Request ? url.url : url.toString()).endsWith("/input"))
+      bodies.push(JSON.parse(init?.body as string));
+    return Promise.resolve(Response.json({ result: "confirmed" }));
+  };
+  await act(async () => {
+    await view.chat().onSend("/clear", []);
+  });
+  view.client.setQueryData(transcriptKeys.pages("card-1", "b"), {
+    pages: [{ ...PAGE, sessionId: "b" }],
+    pageParams: [undefined],
+  });
+  view.input.sessionId = "b";
+  view.input.cardOf = () => ({ ...idleCard, activeSessionId: "b" });
+  view.render();
+  await act(() => {
+    view.chat().clearConfirm?.onConfirm();
+    return Promise.resolve();
+  });
+  assert.deepEqual(bodies, [{ text: "/clear", sessionId: SESSION }]);
+});
+
+test("a late refusal keeps returned text with the first session and reports the error", async (t) => {
+  const view = mountChat(t, () => streamCard, { autoSend: false });
+  assert.equal(view.chat().draftKey, SESSION);
+  const key = streamKeys.status("card-1", SESSION);
+  view.client.setQueryData(key, {
+    ...NO_REQUEST,
+    sessionId: SESSION,
+    unsent: "returned",
+  });
+  const response = deferred<Response>();
+  globalThis.fetch = (url) =>
+    (url instanceof Request ? url.url : url.toString()).endsWith("/input")
+      ? response.promise
+      : Promise.resolve(Response.json({}));
+  let sent!: Promise<boolean>;
+  act(() => {
+    sent = view.chat().onSend("Check", []);
+  });
+  view.client.setQueryData(transcriptKeys.pages("card-1", "b"), {
+    pages: [{ ...PAGE, sessionId: "b" }],
+    pageParams: [undefined],
+  });
+  view.input.sessionId = "b";
+  view.input.cardOf = () => ({ ...streamCard, activeSessionId: "b" });
+  view.render();
+  await act(async () => {
+    response.resolve(
+      Response.json({ error: "session-changed" }, { status: 409 }),
+    );
+    assert.equal(await sent, false);
+  });
+  assert.equal(view.chat().draftKey, "b");
+  assert.equal(view.client.getQueryData<StreamStatus>(key)?.unsent, "returned");
+  assert.equal(
+    view.chat().sendFeedback?.text,
+    "This card changed session. Your text was not sent.",
+  );
+});
+
+test("card Stop names the session and explains a switch", async (t) => {
+  const note = t.mock.method(toast, "error", () => 1);
+  let body: unknown;
+  globalThis.fetch = (_, init) => {
+    body = init?.body;
+    return Promise.resolve(
+      Response.json({ error: "session-changed" }, { status: 409 }),
+    );
+  };
+  const { chat } = read();
+  await chat.stop?.onStop();
+  assert.equal(body, JSON.stringify({ sessionId: SESSION }));
+  assert.equal(
+    note.mock.calls[0].arguments[0],
+    "This card changed session. Nothing was stopped.",
+  );
 });

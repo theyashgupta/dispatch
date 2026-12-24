@@ -40,6 +40,7 @@ import {
   type SendReason,
   type SendResult,
 } from "./supervisor-send.js";
+import { boardRepository } from "../../store/board-repository.js";
 import { currentTranscriptPath } from "./session-transcript.js";
 import { rootOf } from "./supervisor-record.js";
 import { sendStream, streamStatus } from "./stream-session.js";
@@ -451,6 +452,7 @@ export async function userSendInput(
   card: Card,
   text: string,
   uploads: SessionAttachmentUpload[] = [],
+  sessionId?: string,
 ): Promise<InputResult> {
   return withTurnAdmission(async () => {
     const active = card.sessions?.find((s) => s.id === card.activeSessionId);
@@ -462,6 +464,12 @@ export async function userSendInput(
       active ? sessionProvider(active) : NO_SESSION_PROVIDER_ID,
     );
     return withCardBusy(card.id, async () => {
+      if (
+        sessionId !== undefined &&
+        (sessionId !== card.activeSessionId ||
+          sessionId !== boardRepository.getCard(card.id)?.activeSessionId)
+      )
+        throw new ConflictError("session-changed");
       const session = liveSession(card);
       if (session.runtime === "stream") {
         assertStreamAccepts(card, session);

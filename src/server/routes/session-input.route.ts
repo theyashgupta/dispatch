@@ -6,7 +6,7 @@ import {
   SESSION_INPUT_MAX,
 } from "../../shared/orchestrator-limits.js";
 import { SESSION_ATTACHMENTS_MAX } from "../../shared/session-attachments.js";
-import { NotFoundError } from "../shared/errors/index.js";
+import { ConflictError, NotFoundError } from "../shared/errors/index.js";
 import { settleCardMove } from "../services/orchestration/session-account-apply.js";
 import {
   cardCommands,
@@ -18,6 +18,7 @@ import {
   parseOrThrow,
   unknownFieldError,
 } from "../shared/http/index.js";
+import { sessionBodySchema } from "./cards-schemas.js";
 import { canonicalCardParam } from "./parse-input.js";
 
 const ATTACHMENT_NAME_INPUT_MAX = 255;
@@ -58,20 +59,28 @@ export const inputBodySchema = z
     message: "invalid-text",
   });
 
+const cardInputBodySchema = inputBodySchema.safeExtend({
+  sessionId: sessionBodySchema.shape.sessionId.optional(),
+});
+
 sessionInputRouter.post("/sessions/:cardId/input", async (req, res) => {
   const { cardId } = parseOrThrow(sessionCardParamsSchema, req.params);
   const card = boardRepository.getCard(cardId);
   if (!card) throw new NotFoundError("unknown-card");
-  const { text, attachments } = parseOrThrow(inputBodySchema, req.body);
+  const { text, attachments, sessionId } = parseOrThrow(
+    cardInputBodySchema,
+    req.body,
+  );
+  if (sessionId !== undefined && sessionId !== card.activeSessionId)
+    throw new ConflictError("session-changed");
   if (card.activeSessionId !== undefined) {
     await resumeBeforeInput(card);
     await settleCardMove(cardId, card.activeSessionId);
   }
   const settled = boardRepository.getCard(cardId);
   if (!settled) throw new NotFoundError("unknown-card");
-  res
-    .status(200)
-    .json({ result: await userSendInput(settled, text, attachments) });
+  const result = await userSendInput(settled, text, attachments, sessionId);
+  res.status(200).json({ result });
 });
 
 sessionInputRouter.get("/sessions/:cardId/commands", async (req, res) => {

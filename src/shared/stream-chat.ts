@@ -253,6 +253,8 @@ export function streamActionFailureCopy(failure: {
   if (failure.status === 404)
     return "This request was answered in another tab or in the terminal.";
   if (failure.status === 409) {
+    if (failure.error === "session-changed")
+      return "This card changed session. Nothing was stopped.";
     if (failure.error === "invalid-answer")
       return "That option is unavailable. Choose another option.";
     return "The session is busy. Wait for the turn to end and try again.";
