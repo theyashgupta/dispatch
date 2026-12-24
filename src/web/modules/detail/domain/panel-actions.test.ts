@@ -224,10 +224,24 @@ test("only an idle live terminal with a handler offers Park session", () => {
   }
 });
 
+test("a parked card without a saved conversation id hides Resume session", () => {
+  const parked = card({
+    state: "released",
+    activeSessionId: "s",
+    tmuxSession: "t",
+    claudeSessionId: undefined,
+  });
+  assert.equal(
+    moreMenuItems(parked, { ...both, resume: true }).includes("resume"),
+    false,
+  );
+});
+
 test("a parked terminal offers Resume session even when lost", () => {
   const parked = card({
     state: "released",
     tmuxSession: "t",
+    claudeSessionId: "saved",
     activeSessionId: "s",
   });
   const handlers = { ...both, park: true, resume: true };

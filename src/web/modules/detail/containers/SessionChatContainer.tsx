@@ -1,14 +1,13 @@
 import { useSessionRestart } from "./use-session-restart.js";
 import { RestartNotice } from "@/modules/detail/components/RestartNotice";
 import { useState, type ReactNode } from "react";
-import { parkedSessionNotice } from "../domain/session-flow";
+import { parkedSessionNotice, showMoveToChat } from "../domain/session-flow";
 import { cardAgentLabel } from "../domain/pause-copy.js";
 import { activeSessionView } from "../../../../shared/active-session.js";
 import { hasLiveSession } from "../../../../shared/stream-session.js";
 import type { Card as CardModel } from "../../../../shared/types.js";
 import {
   moveRefusalCopy,
-  moveToChatAvailable,
   streamActionFailureCopy,
   terminalAction,
 } from "../../../../shared/stream-chat.js";
@@ -93,10 +92,7 @@ export function SessionChatContainer({
   const [moveError, setMoveError] = useState<string | null>(null);
   const [offerWhenIdle, setOfferWhenIdle] = useState(false);
   const [moveQueued, setMoveQueued] = useState(false);
-  const move: MoveToChatBarProps | null = !moveToChatAvailable(
-    card,
-    questionOpen,
-  )
+  const move: MoveToChatBarProps | null = !showMoveToChat(card, questionOpen)
     ? null
     : {
         pending: moveToChat.isPending,

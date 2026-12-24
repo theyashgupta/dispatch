@@ -6,8 +6,10 @@ import {
   useRouterState,
 } from "@tanstack/react-router";
 import { toast } from "sonner";
-import { Bot, Pause, Play, Snowflake } from "lucide-react";
+import { Bot, Pause, Play, Snowflake, Unplug } from "lucide-react";
 import {
+  canStartAnotherSession,
+  parkedWithoutConversation,
   isParked,
   PARK_REFUSALS,
   RESUMING_TEXT,
@@ -128,6 +130,7 @@ import { heldPrItems } from "../../../../shared/pr-rows.js";
 import { groupCostLine } from "@/modules/detail/domain/group-cost-line";
 import {
   hasSessionFlow,
+  noConversationBody,
   isActiveSessionLost,
   sessionFlowLamp,
   showsParkedLamp,
@@ -466,7 +469,10 @@ export function DetailPanelContainer() {
       });
   };
 
+  const missingConversation = c != null && parkedWithoutConversation(c);
+  const canStart = missingConversation && canStartAnotherSession(c);
   const showStartAnother =
+    !missingConversation &&
     c != null &&
     c.column !== "done" &&
     c.groupId == null &&
@@ -711,7 +717,28 @@ export function DetailPanelContainer() {
     ) : null;
 
   const lostNotice = (extra?: ReactNode) =>
-    activeSessionLost && c != null ? (
+    missingConversation ? (
+      <SessionNotice
+        key="no-conversation"
+        icon={Unplug}
+        className="[&>svg]:text-(--status-waiting)"
+        title="No saved conversation"
+        action={
+          <>
+            {canStart && (
+              <StartAnotherSessionButton
+                card={c}
+                onStartRequest={onStartRequest}
+                narrowPanel={false}
+              />
+            )}
+            {extra}
+          </>
+        }
+      >
+        <p>{noConversationBody(c, canStart)}</p>
+      </SessionNotice>
+    ) : activeSessionLost && c != null ? (
       <SessionLostSection
         canResume={Boolean(c.workspacePath)}
         resumeLine={resumeLine}
@@ -898,7 +925,8 @@ export function DetailPanelContainer() {
                 costLine={groupCostLine(c, summary.data?.groups ?? [])}
               />
 
-              {compactChrome ? null : activeSessionLost &&
+              {compactChrome ? null : (activeSessionLost ||
+                  missingConversation) &&
                 !hydrating &&
                 pinFetchError == null ? (
                 <div className="border-b border-border px-(--space-lg) py-(--space-sm)">
@@ -1026,9 +1054,12 @@ export function DetailPanelContainer() {
                                 }}
                               />
                               {sessionTab === "terminal" &&
-                                (pausedNotice || stateNotes.length > 0) && (
+                                (pausedNotice ||
+                                  missingConversation ||
+                                  stateNotes.length > 0) && (
                                   <div className="flex flex-col gap-(--space-sm) px-(--space-lg) pb-(--space-md)">
                                     {pausedNotice}
+                                    {missingConversation && lostNotice()}
                                     {stateNotes}
                                   </div>
                                 )}

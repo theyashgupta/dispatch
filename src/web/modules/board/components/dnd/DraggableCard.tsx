@@ -32,6 +32,7 @@ interface DraggableCardProps {
   onToggleSelect: (id: string) => void;
   onMoveTo: (cardId: string, column: ColumnId) => void;
   onRetryStart: (card: CardModel) => void;
+  onStartAnother: (cardId: string) => void;
   onRestart: (card: CardModel) => void;
   resume: (id: string) => Promise<ResumeOutcome>;
   blocker?: { label: string; title: string } | null;
@@ -49,6 +50,7 @@ export function DraggableCard({
   onToggleSelect,
   onMoveTo,
   onRetryStart,
+  onStartAnother,
   onRestart,
   resume,
   blocker,
@@ -104,6 +106,7 @@ export function DraggableCard({
       blocker={blocker}
       onMoveTo={onMoveTo}
       onRetryStart={onRetryStart}
+      onStartAnother={onStartAnother}
       onRestart={onRestart}
       resuming={resumeFeedback.resuming}
       resumeFailed={resumeFeedback.resumeFailed}

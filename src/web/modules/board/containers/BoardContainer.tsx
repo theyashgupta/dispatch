@@ -535,6 +535,7 @@ export function BoardContainer({
       onToggleSelect={toggleSelect}
       onMoveTo={performMove}
       onRetryStart={retryStart}
+      onStartAnother={(cardId) => onStartRequest({ cardId, newSession: true })}
       onRestart={restart}
       resume={resume}
       blocker={blockerChip(card, cardsById)}

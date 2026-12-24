@@ -1,3 +1,4 @@
+import { parkedWithoutConversation } from "../../../../shared/session-park.js";
 import type { Card } from "../../../../shared/types.js";
 import { isDemoteEligible } from "../../../../shared/demote-eligibility.js";
 import { isResetEligible } from "../../../../shared/reset-eligibility.js";
@@ -53,7 +54,8 @@ export function moreMenuItems(
     if (
       handlers.resume &&
       card.state === "released" &&
-      card.activeSessionId != null
+      card.activeSessionId != null &&
+      !parkedWithoutConversation(card)
     )
       items.push("resume");
   }
