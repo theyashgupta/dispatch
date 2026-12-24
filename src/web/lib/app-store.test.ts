@@ -576,3 +576,50 @@ test("the toast shows, undoes, fails, dismisses and ignores a stale id", () => {
   assert.equal(calls, 0);
   assert.equal(store.getState(), before);
 });
+
+test("requestStart starts another session for an unsaved parked card by id or request", () => {
+  const store = createAppStore();
+  const parked = card("c", {
+    state: "released",
+    activeSessionId: "s",
+    workspacePath: "/workspace",
+  });
+  store.requestStart("c", parked);
+  assert.deepEqual(store.getState().start, { cardId: "c", newSession: true });
+  store.closeStart();
+  const drag = { cardId: "c" };
+  store.requestStart(drag, parked);
+  assert.deepEqual(store.getState().start, { cardId: "c", newSession: true });
+  store.closeStart();
+  const request = {
+    cardId: "c",
+    newSession: false,
+    extraDirection: "Check tests",
+    playbookTag: "review",
+  };
+  store.requestStart(request, {
+    ...parked,
+    column: "in_progress",
+    sessionLost: true,
+  });
+  assert.deepEqual(store.getState().start, { ...request, newSession: true });
+  store.closeStart();
+  store.requestStart(drag, { ...parked, claudeSessionId: "saved" });
+  assert.equal(store.getState().start, drag);
+});
+
+test("requestStart keeps Inbox and Done eligibility and lost-session requests unchanged", () => {
+  for (const column of ["inbox", "done"] as const) {
+    const store = createAppStore();
+    const parked = card("c", {
+      column,
+      state: "released",
+      activeSessionId: "s",
+      workspacePath: "/workspace",
+    });
+    store.requestStart("c", parked);
+    assert.equal(store.getState().start, null);
+    store.requestStart("c", { ...parked, sessionLost: true });
+    assert.deepEqual(store.getState().start, { cardId: "c" });
+  }
+});

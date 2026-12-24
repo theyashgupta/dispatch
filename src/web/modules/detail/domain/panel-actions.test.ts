@@ -265,3 +265,16 @@ test("a parked terminal offers Resume session even when lost", () => {
     );
   }
 });
+
+test("a parked To Do card without a conversation hides the header Start button", () => {
+  const parked = card({
+    column: "todo",
+    state: "released",
+    activeSessionId: "s",
+  });
+  assert.equal(showStartButton(parked, true), false);
+  assert.equal(
+    showStartButton({ ...parked, claudeSessionId: "saved" }, true),
+    true,
+  );
+});

@@ -190,6 +190,15 @@ export function hasSessionFlow(
   );
 }
 
+export function showTerminalReconnect(
+  card: Pick<
+    Card,
+    "state" | "activeSessionId" | "sessionRuntime" | "claudeSessionId"
+  >,
+): boolean {
+  return !parkedWithoutConversation(card);
+}
+
 export function terminalReady(
   card: Pick<Card, "terminalError" | "ttydPort" | "activeSessionId">,
 ): boolean {

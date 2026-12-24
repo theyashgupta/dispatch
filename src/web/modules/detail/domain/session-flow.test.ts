@@ -4,6 +4,7 @@ import {
   hasSessionFlow,
   noConversationBody,
   showMoveToChat,
+  showTerminalReconnect,
   canRunInTerminal,
   parkedSessionNotice,
   isActiveSessionLost,
@@ -301,4 +302,14 @@ void test("the notice names the active session only when its ordinal is known an
     noConversationBody(current, false),
     "This session can't be resumed.",
   );
+});
+
+void test("Reconnect requires a saved conversation only for parked terminals", () => {
+  const parked = { state: "released", activeSessionId: "s" } as const;
+  assert.equal(showTerminalReconnect(parked), false);
+  assert.equal(
+    showTerminalReconnect({ ...parked, claudeSessionId: "saved" }),
+    true,
+  );
+  assert.equal(showTerminalReconnect({ ...parked, state: "idle" }), true);
 });
