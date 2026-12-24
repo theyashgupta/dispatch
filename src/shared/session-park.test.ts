@@ -4,6 +4,7 @@ import {
   parkedSessionNotice,
   isParked,
   parkedWithoutConversation,
+  retryStartAction,
   canStartAnotherSession,
   PARK_REFUSALS,
 } from "./session-park.js";
@@ -50,6 +51,16 @@ void test("only an active parked terminal without a conversation needs a fresh s
     parkedWithoutConversation({ ...parked, claudeSessionId: "saved" }),
     false,
   );
+});
+
+void test("Retry opens the dialog only when parked without a conversation", () => {
+  const parked = { state: "released", activeSessionId: "s" } as const;
+  assert.equal(retryStartAction(parked), "dialog");
+  assert.equal(
+    retryStartAction({ ...parked, claudeSessionId: "saved" }),
+    "repeat",
+  );
+  assert.equal(retryStartAction({ ...parked, state: "idle" }), "repeat");
 });
 
 void test("another session requires an eligible column, standalone workspace and no pause", () => {
