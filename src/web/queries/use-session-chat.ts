@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { clientCommandAction } from "../../shared/chat-command-actions.js";
 import { resolveCommand } from "../../shared/chat-commands.js";
 import {
@@ -112,6 +112,7 @@ interface SessionChatInput {
   closed?: ComposerState | null;
   showStoredModelNote?: boolean;
   sendFailureText?: (failure: SendFailure) => string;
+  onRestore: (sessionId: string, text: string) => void;
   onAnswered?: () => void;
   onSent?: (result: SendInputResult) => void;
   onOpenTerminal?: () => void;
@@ -130,6 +131,7 @@ interface SessionChatInput {
  * @remarks `owner` must keep its identity across renders, or the transcript stream reopens.
  */
 export function useSessionChat({
+  onRestore,
   owner,
   sessionId,
   cardOf,
@@ -195,16 +197,6 @@ export function useSessionChat({
 
   const answer = useStreamAnswerMutation();
   const interrupt = useStreamInterruptMutation();
-  const restoreSeq = useRef(0);
-  const [restoreState, setRestoreState] = useState<{
-    sessionId: string | undefined;
-    id: number;
-    text: string;
-  } | null>(null);
-  const restore =
-    restoreState?.sessionId === sessionId && restoreState !== null
-      ? { id: restoreState.id, text: restoreState.text }
-      : null;
   const release = useStreamReleaseMutation();
   const [failure, setFailure] = useState<{
     sessionId: string | undefined;
@@ -320,8 +312,7 @@ export function useSessionChat({
             .then((result) => {
               const text = result.ok ? result.restoreText : null;
               if (text === null) return;
-              restoreSeq.current += 1;
-              setRestoreState({ sessionId, id: restoreSeq.current, text });
+              if (sessionId !== undefined) onRestore(sessionId, text);
             })
             .catch(() => undefined);
         },
@@ -691,7 +682,6 @@ export function useSessionChat({
       commands,
       stream,
       stop: stopControl,
-      restore,
       model,
       account,
       localAnswers:

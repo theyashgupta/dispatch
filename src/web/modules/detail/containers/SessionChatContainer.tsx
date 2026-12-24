@@ -12,6 +12,7 @@ import {
   streamActionFailureCopy,
   terminalAction,
 } from "../../../../shared/stream-chat.js";
+import { restoreDraft } from "@/components/chat/composer-draft";
 import { SessionChat } from "@/components/chat/SessionChat";
 import type { MoveToChatBarProps } from "@/components/chat/MoveToChatBar";
 import { useMoveSessionAccountMutation } from "@/queries/session-account-queries";
@@ -53,6 +54,7 @@ export function SessionChatContainer({
   );
   const group = summary.data?.groups.find((g) => g.cardId === card.id);
   const { chat, status, questionOpen } = useSessionChat({
+    onRestore: restoreDraft,
     composerHidden: notice != null,
     meters: {
       costUsd: session?.cost ?? null,
