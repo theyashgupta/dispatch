@@ -925,6 +925,12 @@ async function reviewTurnState(
     });
     return;
   }
+  if (ASKING.has(state)) {
+    await updateRun(id, run.id, (r) => {
+      if (ACTIVE.has(r.status)) r.status = "waiting";
+    });
+    return;
+  }
   if (state === "usage_limit_wait" && OPEN_RUN.has(run.status)) {
     const accountId = effectiveAccount(session);
     await updateRun(id, run.id, (r) => {
@@ -938,11 +944,8 @@ async function reviewTurnState(
       delete r.limitedAccountId;
     });
   }
-  if (!ACTIVE.has(run.status)) return;
-  if (ASKING.has(state)) {
-    await updateRun(id, run.id, (r) => {
-      if (ACTIVE.has(r.status)) r.status = "waiting";
-    });
+  const current = await updateRun(id, run.id, () => false);
+  if (!ACTIVE.has(run.status) && !ACTIVE.has(findRun(current, run.id).status)) {
     return;
   }
   if (!TURN_END.has(state)) return;
