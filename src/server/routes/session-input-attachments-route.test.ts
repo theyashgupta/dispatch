@@ -1,10 +1,12 @@
-import test, { after } from "node:test";
+import test, { after, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
+import { Readable } from "node:stream";
+import type { Request, Response } from "express";
 import { installFakeTmux } from "../test-support/fake-tmux.js";
 import { isolateEnv } from "../test-support/fixtures.js";
-import type { Card } from "../../shared/types.js";
+import type { Card, Session } from "../../shared/types.js";
 
 const env = isolateEnv();
 installFakeTmux(env);
@@ -12,13 +14,19 @@ const express = (await import("express")).default;
 const { setBoardRepository } = await import("../store/board-repository.js");
 const { fakeBoardRepository } =
   await import("../test-support/fake-board-repository.js");
-const { sessionInputRouter } = await import("./session-input.route.js");
-const { sessionTools } =
+const { getProvider } = await import("../modules/providers/index.js");
+const { resumeTools } =
+  await import("../services/orchestration/resume-session.js");
+const { sessionStreamRouter } = await import("./session-stream.route.js");
+const { sessionInputRouter, inputBodySchema } =
+  await import("./session-input.route.js");
+const { sessionTools, cardInputBusy } =
   await import("../services/orchestration/session-input.js");
 
 const root = fs.realpathSync(env.root);
 const cards = new Map<string, Card>();
-setBoardRepository(fakeBoardRepository({ getCard: (id) => cards.get(id) }));
+const repository = fakeBoardRepository({ getCard: (id) => cards.get(id) });
+setBoardRepository(repository);
 const typed: string[] = [];
 sessionTools.send = (_card, _session, text) => {
   typed.push(text);
@@ -32,27 +40,54 @@ sessionTools.sendStream = (_cardId, _sessionId, content) => {
 sessionTools.streamStatus = () =>
   ({ requests: [] }) as unknown as ReturnType<typeof sessionTools.streamStatus>;
 
-const app = express();
-app.use("/api", express.json({ limit: "20mb" }), sessionInputRouter);
-const server = await new Promise<import("node:http").Server>((resolve) => {
-  const s = app.listen(0, "127.0.0.1", () => resolve(s));
-});
-const base = `http://127.0.0.1:${(server.address() as { port: number }).port}/api`;
-after(() => {
-  server.close();
-  env.cleanup();
-});
+const app = express.Router();
+app.use(
+  "/api",
+  express.json({ limit: "20mb" }),
+  sessionInputRouter,
+  sessionStreamRouter,
+);
+after(() => env.cleanup());
 
-async function post(cardId: string, body: unknown) {
-  const res = await fetch(`${base}/sessions/${cardId}/input`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify(body),
-  });
-  return {
-    status: res.status,
-    body: (await res.json()) as Record<string, unknown>,
-  };
+function post(cardId: string, body: unknown) {
+  return postSession(cardId, "input", body);
+}
+
+function postSession(cardId: string, action: string, body?: unknown) {
+  const data = body === undefined ? null : Buffer.from(JSON.stringify(body));
+  const req = Object.assign(
+    Readable.from(data ? [data] : [], { objectMode: false }),
+    {
+      method: "POST",
+      url: `/api/sessions/${cardId}/${action}`,
+      headers: {
+        ...(action === "stream/interrupt"
+          ? { "sec-fetch-site": "same-origin" }
+          : {}),
+        ...(data
+          ? {
+              "content-type": "application/json",
+              "content-length": String(data.length),
+            }
+          : {}),
+      },
+    },
+  );
+  return new Promise<{ status: number; body: Record<string, unknown> }>(
+    (resolve, reject) => {
+      let status = 0;
+      const res = {
+        status(code: number) {
+          status = code;
+          return this;
+        },
+        json(value: Record<string, unknown>) {
+          resolve({ status, body: value });
+        },
+      } as Response;
+      app(req as Request, res, reject);
+    },
+  );
 }
 
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2]);
@@ -143,4 +178,95 @@ void test("bad attachment bodies are 400 invalid-attachment, with the rule and r
     assert.deepEqual([reply.status, reply.body.error], [400, "invalid-text"]);
   }
   assert.deepEqual(typed, []);
+});
+
+function setup(t: TestContext, stream: boolean, switchAtLock = false) {
+  const session = {
+    id: "a",
+    state: stream ? "idle" : "released",
+    claudeSessionId: "saved",
+    ...(stream ? { runtime: "stream" } : { tmuxSession: "pane" }),
+  } as Session;
+  const card = {
+    id: "c",
+    activeSessionId: "a",
+    sessions: [session],
+    ...(stream ? { sessionRuntime: "stream" } : { tmuxSession: "pane" }),
+  } as Card;
+  t.after(() => setBoardRepository(repository));
+  setBoardRepository(
+    fakeBoardRepository({
+      getCard: () =>
+        switchAtLock && cardInputBusy()
+          ? { ...card, activeSessionId: "b" }
+          : card,
+      isStarting: () => false,
+      isCleaningUp: () => false,
+      getBoard: () => undefined,
+      setStatusReason: () => Promise.resolve(),
+      setSessionStateIfSession: (_, id, state) => {
+        assert.equal(id, "a");
+        session.state = state;
+        return Promise.resolve(true);
+      },
+      appendOrchestrationEvent: (event) => ({ ...event, id: 1 }),
+    }),
+  );
+  t.mock.method(resumeTools, "memoryCheck", () => ({ ok: true }));
+  const resume = t.mock.method(
+    resumeTools,
+    "runClaude",
+    async () => "launched",
+  );
+  const capture = t.mock.method(
+    getProvider("claude").pane,
+    "captureForInput",
+    async () => ({ pane: "ready" }),
+  );
+  const keys = t.mock.method(sessionTools, "send", async () => "confirmed");
+  const write = t.mock.method(sessionTools, "sendStream", async () => "sent");
+  return () =>
+    [resume, capture, keys, write].map((call) => call.mock.callCount());
+}
+
+const refused = { status: 409, body: { error: "session-changed" } };
+const accepted = { status: 200, body: { result: "confirmed" } };
+const send = (sessionId?: string) =>
+  post("c", {
+    text: "hello",
+    ...(sessionId ? { sessionId } : {}),
+  });
+
+for (const stream of [true, false]) {
+  test(
+    (stream ? "stream" : "parked terminal") +
+      " input checks the session before resume and delivery",
+    async (t) => {
+      const calls = setup(t, stream);
+      assert.deepEqual(await send("b"), refused);
+      assert.deepEqual(calls(), [0, 0, 0, 0]);
+      assert.deepEqual(await send("a"), accepted);
+      assert.deepEqual(await send(), accepted);
+      assert.deepEqual(calls(), stream ? [0, 0, 0, 2] : [1, 2, 2, 0]);
+      assert.equal(
+        inputBodySchema.safeParse({ text: "hello", sessionId: "a" }).success,
+        false,
+      );
+    },
+  );
+}
+
+test("input checks the current card again while busy", async (t) => {
+  const calls = setup(t, true, true);
+  assert.deepEqual(await send("a"), refused);
+  assert.deepEqual(calls(), [0, 0, 0, 0]);
+});
+
+test("Stop checks the session and accepts a bodyless request", async (t) => {
+  setup(t, true);
+  const stop = (body?: unknown) => postSession("c", "stream/interrupt", body);
+  assert.deepEqual(await stop({ sessionId: "b" }), refused);
+  const idle = { status: 200, body: { stopped: false, restoreText: null } };
+  assert.deepEqual(await stop({ sessionId: "a" }), idle);
+  assert.deepEqual(await stop(), idle);
 });

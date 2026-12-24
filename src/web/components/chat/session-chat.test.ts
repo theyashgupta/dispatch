@@ -12,6 +12,7 @@ function renderChat(
   stream?: SessionChatStream,
   events: ChatEvent[] = [],
   showMove = false,
+  overrides: Partial<Parameters<typeof SessionChat>[0]> = {},
 ) {
   return renderToStaticMarkup(
     createElement(SessionChat, {
@@ -41,6 +42,7 @@ function renderChat(
         : null,
       notes: showMove ? "Session note" : null,
       stream,
+      ...overrides,
     }),
   );
 }
@@ -274,4 +276,16 @@ test("a stopped first answer remains visible without a transcript", () => {
   const html = emptyChat("Helper", false, "success", "**Partial** answer");
   assert.match(html, /<strong>Partial<\/strong> answer/);
   assert.doesNotMatch(html, /Messages show here/);
+});
+
+test("a late send refusal remains visible when the next session blocks input", () => {
+  const text = "This card changed session. Your text was not sent.";
+  for (const notice of [null, "Session paused"]) {
+    const html = renderChat(undefined, [], false, {
+      notice,
+      composer: { enabled: false, reason: "Paused", permission: false },
+      sendFeedback: { text, error: true },
+    });
+    assert.ok(html.includes(text));
+  }
 });

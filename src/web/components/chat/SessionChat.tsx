@@ -374,6 +374,10 @@ export function SessionChat({
         {move !== null && <MoveToChatBar {...move} />}
         {notes}
         {notice}
+        {sendFeedback?.error &&
+          (notice != null || (!composer.enabled && asking === null)) && (
+            <PanelAlert>{sendFeedback.text}</PanelAlert>
+          )}
         {notice != null && (account !== null || model?.note != null) && (
           <div className="flex flex-col items-start gap-(--space-xs)">
             {account !== null && <ComposerAccountControl account={account} />}

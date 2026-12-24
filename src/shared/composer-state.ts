@@ -155,6 +155,8 @@ export function sendFailureCopy(failure: SendFailure): string {
       );
     case "session-state-refused":
       return `Claude can't take input right now${why}.`;
+    case "session-changed":
+      return "This card changed session. Your text was not sent.";
     case "session-busy":
       if (failure.message?.trim()) return failure.message;
       return "Another message is still being typed. Try again in a moment.";

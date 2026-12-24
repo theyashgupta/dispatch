@@ -770,6 +770,22 @@ test("the same Stop text can return after acceptance", async (t) => {
   check(c, "R/R", "second Stop");
 });
 
+test("a late refusal keeps the typed draft in the original session", async (t) => {
+  const a = crypto.randomUUID();
+  const c = composer(t, false, a);
+  c.type("Check");
+  await c.key("Enter");
+  assert.deepEqual(c.sent, ["Check"]);
+  c.leave();
+  c.render({ draftKey: crypto.randomUUID() });
+  await c.finish(false);
+  check(c, "/", "other session");
+  c.leave();
+  c.render({ draftKey: a });
+  assert.equal(c.box.value, "Check");
+  assert.equal(c.stored(), "Check");
+});
+
 test("switching sessions on a card routes Stop to A while B shows", (t) => {
   const a = crypto.randomUUID();
   const c = composer(t, false, a);
