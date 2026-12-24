@@ -58,9 +58,13 @@ export function unsentText(sessionId: string) {
 }
 
 export function sweepQueue() {
-  messageQueue().sweepQueue();
-  pending.clear();
-  pendingReadHolds.clear();
+  try {
+    messageQueue().sweepQueue();
+    pending.clear();
+    pendingReadHolds.clear();
+  } catch {
+    console.warn("[stream] message queue sweep failed");
+  }
 }
 
 export function endMessage(

@@ -114,6 +114,23 @@ void test("an insert error reaches the caller and leaves held text intact", () =
   }
 });
 
+void test("boot continues when the queue delete fails", (t: TestContext) => {
+  queue.addMessage(message("sweep", "stale"));
+  const warn = t.mock.method(console, "warn", () => {});
+  db.exec(
+    "CREATE TRIGGER reject_sweep BEFORE DELETE ON queued_messages BEGIN SELECT RAISE(ABORT,'delete failed'); END",
+  );
+  try {
+    assert.doesNotThrow(() => queue.sweepQueue());
+    assert.equal(warn.mock.callCount(), 1);
+    assert.deepEqual(warn.mock.calls[0].arguments, [
+      "[stream] message queue sweep failed",
+    ]);
+  } finally {
+    db.exec("DROP TRIGGER reject_sweep");
+  }
+});
+
 void test("boot deletes open rows and preserves receipts", () => {
   queue.addMessage({ ...message("boot", "sent"), state: "sending" });
   queue.endMessage("boot", "sent");

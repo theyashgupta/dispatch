@@ -440,19 +440,20 @@ void test("Add acknowledges the row before launch and records a cap refusal", as
   assert.equal(await s.add(id), "failed");
   assert.deepEqual(s.sent, []);
 });
-void test("system entries stay out of commands and counts", async (t) => {
+void test("waiting system messages count in status but stay out of queue commands", async (t) => {
   const key = "review:system",
     s = await fakeStream(t, key);
   await s.system();
   const current = queue.sessionRows(key).find((r) => r.state === "waiting");
   assert.ok(current);
-  assert.equal(s.status().queued, 0);
+  assert.equal(s.status().queued, 1);
   assert.ok(!queue.listQueue("owner").some((r) => r.id === current.id));
   assert.throws(() => queue.removeMessage(current.id), /row-gone/);
   await assert.rejects(queue.editMessage(current.id, "change", 1), /row-gone/);
   await assert.rejects(queue.sendNow(current.id, 1), /row-gone/);
   const h = randomUUID();
   s.hold(h);
+  assert.equal(s.status().queued, 0);
   await queue.release(key, h);
   assert.equal(s.status().unsent, "Continue");
 });

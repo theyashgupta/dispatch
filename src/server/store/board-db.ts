@@ -419,7 +419,7 @@ function messageQueue(db: DatabaseSync): QueueStore {
     `SELECT ${columns} FROM queued_messages WHERE session_id=? AND state='waiting' ORDER BY position`,
   );
   const queued = db.prepare(
-    "SELECT count(*) AS n FROM queued_messages WHERE session_id=? AND state='waiting' AND system=0",
+    "SELECT count(*) AS n FROM queued_messages WHERE session_id=? AND state='waiting'",
   );
   const records: QueueRecords = {
     waiting: (key) => waiting.all(key).map(decode),
