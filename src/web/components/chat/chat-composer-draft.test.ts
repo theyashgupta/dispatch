@@ -3,6 +3,7 @@ import { test, type TestContext } from "node:test";
 import {
   act,
   Children,
+  Fragment,
   createElement,
   isValidElement,
   useLayoutEffect,
@@ -11,10 +12,40 @@ import {
   type RefObject,
 } from "react";
 import { createRoot } from "react-dom/client";
+import { ChatRequestCard } from "./ChatRequestCard.js";
+import {
+  EMPTY_DRAFT,
+  OTHER_FILES_REFUSAL,
+  pickOption,
+  type QuestionDraft,
+} from "../../../shared/question-steps.js";
+import type { StreamRequest } from "../../../shared/stream-session.js";
 import { restoreDraft, unsentPreset } from "./composer-draft.js";
+import { SessionChat } from "./SessionChat.js";
+import { ComposerAttachmentStrip } from "./ComposerAttachments.js";
 import { ChatComposer } from "./ChatComposer.js";
 
+type SessionOptions = {
+  requests?: StreamRequest[];
+  panel?: boolean;
+  id?: string;
+  questions?: StreamRequest["questions"];
+  terminal?: "held" | "readOnly";
+  disabled?: boolean;
+  failed?: string;
+  pending?: string;
+  kind?: StreamRequest["kind"];
+};
+
 type Input = {
+  "data-hidden-prompt"?: string;
+  "data-has-attachments"?: boolean;
+  "aria-expanded"?: boolean;
+  disabled: boolean;
+  onPaste: (event: {
+    clipboardData: { files: File[]; types: string[]; getData: () => string };
+    preventDefault: () => void;
+  }) => void;
   value: string;
   ref: RefObject<HTMLTextAreaElement | null>;
   onChange: (event: { target: { value: string } }) => void;
@@ -120,23 +151,40 @@ function composer(
       Reflect.deleteProperty(globalThis, name);
   });
   const sent: string[] = [];
+  const uploaded: string[][] = [];
   const props: ComponentProps<typeof ChatComposer> = {
     state: { enabled: true, parkedNotice: parked ? "parked" : undefined },
     draftKey: sessionId,
     pending: false,
     feedback: null,
     prompts: [{ text: "P", id: "1" }],
-    onSend: (text) => {
+    onSend: (text, files) => {
+      uploaded.push(files.map((file) => file.name));
       sent.push(text);
       return response;
     },
   };
+  let feedback: typeof props.feedback = null;
+  let focusCalls = 0;
+  let visibleFiles = 0;
+  let dropFiles!: (event: {
+    dataTransfer: { types: string[]; files: File[] };
+    preventDefault: () => void;
+  }) => void;
+  let pick!: (option: string) => void;
   const box = {
     ...fakeElement("textarea"),
+    hasAttribute(name: string) {
+      return (
+        name === "data-hidden-prompt" &&
+        input["data-hidden-prompt"] !== undefined
+      );
+    },
     value: "",
     selectionStart: 0,
     selectionEnd: 0,
     focus() {
+      focusCalls++;
       document.activeElement = this;
     },
     setSelectionRange(start: number, end: number) {
@@ -146,12 +194,29 @@ function composer(
   };
   let input!: Input;
   let busy = false;
-  function Probe() {
-    const tree = ChatComposer(props);
+  function Probe(inputProps: typeof props) {
+    const tree = ChatComposer(inputProps);
+    function inspect(node: ReactNode) {
+      if (
+        !isValidElement<
+          ComponentProps<typeof ComposerAttachmentStrip> & {
+            children?: ReactNode;
+            onDrop?: typeof dropFiles;
+          }
+        >(node)
+      )
+        return;
+      if (node.type === ComposerAttachmentStrip)
+        visibleFiles = node.props.attachments.length;
+      if (node.props.onDrop) dropFiles = node.props.onDrop;
+      Children.forEach(node.props.children, inspect);
+    }
+    inspect(tree);
     const field = inputOf(tree);
     busy = sendBusy(tree);
     assert.ok(field);
     useLayoutEffect(() => {
+      feedback = inputProps.feedback;
       input = field;
       box.value = field.value;
       field.ref.current = box as HTMLTextAreaElement;
@@ -160,10 +225,181 @@ function composer(
   }
   function render(change: Partial<typeof props> = {}) {
     Object.assign(props, change);
-    act(() => root.render(createElement(Probe)));
+    act(() => root.render(createElement(Probe, props)));
   }
+  const panel = {
+    ...fakeElement("section"),
+    focus() {
+      document.activeElement = this;
+    },
+  };
+  function Panel({ request }: { request: StreamRequest }) {
+    const tree = ChatRequestCard({
+      request,
+      pending: false,
+      error: null,
+      draft: EMPTY_DRAFT,
+      waiting: 0,
+      onDraft: () => undefined,
+      onAnswer: () => undefined,
+      onLeave: () => undefined,
+    });
+    useLayoutEffect(() => {
+      const { ref }: { ref: RefObject<typeof panel | null> } = tree.props;
+      ref.current = panel;
+    });
+    return null;
+  }
+  function Session({
+    asking,
+    options,
+  }: {
+    asking: boolean;
+    options: SessionOptions;
+  }) {
+    const tree = SessionChat({
+      sessionId,
+      draftKey: sessionId,
+      preset: props.preset,
+      load: "success",
+      found: true,
+      events: [{ type: "user", id: "one", seq: 1, text: "previous" }],
+      hasOlder: false,
+      loadingOlder: false,
+      formatNote: null,
+      status: null,
+      activityStatus: null,
+      composer: options.disabled
+        ? { enabled: false, reason: "Disabled", permission: false }
+        : props.state,
+      sendPending: false,
+      sendFeedback: null,
+      onLoadOlder: () => undefined,
+      onRetry: () => undefined,
+      onSend: props.onSend,
+      live: true,
+      stream: {
+        requests:
+          options.requests ??
+          (asking
+            ? [
+                {
+                  id: options.id ?? "request",
+                  kind: options.kind ?? "question",
+                  toolName: "Tool",
+                  summary: "Choose",
+                  input: "",
+                  canAllowSession: false,
+                  at: "t",
+                  questions: options.questions ?? [
+                    {
+                      question: "Which files?",
+                      options: ["All"],
+                      multiSelect: false,
+                    },
+                  ],
+                },
+              ]
+            : []),
+        answering: options.pending ?? null,
+        answerError: options.failed
+          ? { requestId: options.failed, text: "Refused" }
+          : null,
+        answerInTerminal: options.terminal
+          ? {
+              readOnly: options.terminal === "readOnly",
+              onOpen: () => undefined,
+            }
+          : null,
+        onAnswer: (_, answer) => {
+          answers.push(answer);
+        },
+        notice: null,
+        stop: null,
+        hint: null,
+        terminalAction: null,
+        terminalPending: false,
+        terminalError: null,
+        onTerminalAction: () => undefined,
+      },
+    });
+    function find(node: ReactNode): ReactNode {
+      if (!isValidElement<typeof props & { children?: ReactNode }>(node))
+        return null;
+      if (
+        isValidElement<{
+          draft: QuestionDraft;
+          onDraft?: (draft: QuestionDraft) => void;
+        }>(node) &&
+        node.props.onDraft
+      ) {
+        const draft = node.props.draft;
+        const onDraft = node.props.onDraft;
+        pick = (option) => {
+          const q = (options.requests?.[0]?.questions ?? options.questions)?.at(
+            draft.step,
+          );
+          assert.ok(q);
+          onDraft(pickOption(draft, q, option));
+        };
+      }
+      if (node.type === ChatComposer)
+        return createElement(Probe, { ...node.props, key: node.key });
+      return Children.toArray(node.props.children).map(find).find(Boolean);
+    }
+    const first = options.requests?.at(0);
+    return createElement(
+      Fragment,
+      null,
+      find(tree),
+      options.panel && first ? createElement(Panel, { request: first }) : null,
+    );
+  }
+  const answers: unknown[] = [];
   render();
   return {
+    answers,
+    panel,
+    uploaded,
+    pick(option: string) {
+      act(() => pick(option));
+    },
+    visibleFiles: () => visibleFiles,
+    dropFile() {
+      act(() =>
+        dropFiles({
+          dataTransfer: {
+            types: ["Files"],
+            files: [new File(["data"], "note.txt")],
+          },
+          preventDefault() {},
+        }),
+      );
+    },
+    field: () => input,
+    focusCalls: () => focusCalls,
+    feedback: () => feedback,
+    async paste() {
+      await act(async () => {
+        input.onPaste({
+          clipboardData: {
+            files: [new File(["data"], "note.txt")],
+            types: ["Files"],
+            getData: () => "",
+          },
+          preventDefault() {},
+        });
+        await Promise.resolve();
+      });
+    },
+    session(
+      asking: boolean,
+      preset: typeof props.preset = null,
+      options: SessionOptions = {},
+    ) {
+      props.preset = preset;
+      act(() => root.render(createElement(Session, { asking, options })));
+    },
     box,
     document,
     sent,
@@ -929,4 +1165,287 @@ test("Ask moves focus from another element to the textarea", (t) => {
   c.document.activeElement = fakeElement("input");
   c.render({ preset: { text: "Review suggestion" } });
   assert.equal(c.document.activeElement, c.box);
+});
+
+test("Enter cannot answer a new question with returned chat text", async (t) => {
+  const c = composer(t);
+  const preset = unsentPreset("Q");
+  c.session(false, preset);
+  assert.equal(c.box.value, "Q");
+  c.session(true, preset);
+  await c.key("Enter");
+  assert.deepEqual(c.answers, [], "Enter sent returned chat text as an answer");
+});
+
+test("a question starts empty over a returned prompt and keeps the same textarea ref", (t) => {
+  const c = composer(t);
+  const preset = unsentPreset("Q");
+  c.session(false, preset);
+  const ref = c.field().ref;
+  c.session(true, preset);
+  assert.equal(c.box.value, "");
+  assert.equal(c.field().ref, ref);
+  c.type("two ");
+  assert.equal(c.box.value, "two ");
+  assert.equal(c.stored(), "");
+  c.session(false, preset);
+  assert.equal(c.box.value, "Q");
+  assert.equal(c.field().ref, ref);
+});
+
+test("typed Enter leaves the ordinary draft and its attachments intact", async (t) => {
+  const c = composer(t);
+  c.session(false);
+  c.type("ordinary");
+  await c.paste();
+  assert.ok(c.field()["data-has-attachments"]);
+  c.session(true);
+  c.type("only this");
+  assert.equal(c.stored(), "ordinary");
+  await c.key("Enter");
+  assert.deepEqual(c.answers, [
+    { choice: "answer", answers: { "Which files?": "only this" } },
+  ]);
+  assert.equal(c.stored(), "ordinary");
+  c.session(false);
+  assert.equal(c.box.value, "ordinary");
+  assert.ok(c.field()["data-has-attachments"]);
+  assert.equal(c.visibleFiles(), 1);
+  await c.key("Enter");
+  assert.deepEqual(c.sent, ["ordinary"]);
+  assert.deepEqual(c.uploaded, [["note.txt"]]);
+  await c.finish(true);
+});
+
+test("a new step and a replacement request each start empty", async (t) => {
+  const c = composer(t);
+  const questions = [
+    { question: "First", options: ["All"], multiSelect: true },
+    { question: "Second", options: ["None"], multiSelect: false },
+  ];
+  c.session(true, null, { questions });
+  c.type("one");
+  await c.key("Enter");
+  assert.equal(c.box.value, "");
+  assert.deepEqual(c.answers, []);
+  c.type("two");
+  await c.key("Enter");
+  assert.deepEqual(c.answers, [
+    { choice: "answer", answers: { First: "one", Second: "two" } },
+  ]);
+  c.session(true, null, { questions, id: "next" });
+  assert.equal(c.box.value, "");
+});
+
+test("answer text has no prompt recall or command menu", async (t) => {
+  const c = composer(t);
+  c.session(true);
+  await c.key("ArrowUp");
+  assert.equal(c.box.value, "");
+  c.type("/model");
+  assert.equal(c.field()["aria-expanded"], undefined);
+  await c.key("Enter");
+  assert.deepEqual(c.answers, [
+    { choice: "answer", answers: { "Which files?": "/model" } },
+  ]);
+  assert.deepEqual(c.sent, []);
+});
+
+test("closing a question leaves the focused button alone", (t) => {
+  const c = composer(t);
+  c.session(true);
+  const button = fakeElement("button");
+  c.document.activeElement = button;
+  c.session(false);
+  assert.equal(c.document.activeElement, button);
+  assert.equal(c.focusCalls(), 0);
+});
+
+for (const outcome of ["refusal", "Stop"]) {
+  test(`an ordinary send followed by ${outcome} restores only the prompt during a question`, async (t) => {
+    const c = composer(t);
+    c.session(false);
+    c.type("prompt");
+    await c.key("Enter");
+    c.session(true);
+    c.type("answer");
+    if (outcome === "Stop") c.stop("prompt")();
+    await c.finish(outcome === "Stop");
+    assert.equal(c.box.value, "answer");
+    c.session(false);
+    assert.equal(c.box.value, "prompt");
+    assert.equal(c.stored(), "prompt");
+  });
+}
+
+test("a late answer failure after close leaves ordinary edits intact", async (t) => {
+  const c = composer(t);
+  c.session(false);
+  c.type("prompt");
+  c.session(true);
+  c.type("answer");
+  await c.key("Enter");
+  assert.equal(c.answers.length, 1);
+  c.session(false, null, { pending: "request" });
+  assert.equal(c.box.value, "prompt");
+  c.type("new prompt");
+  c.session(false, null, { failed: "request" });
+  assert.equal(c.box.value, "new prompt");
+  assert.equal(c.stored(), "new prompt");
+});
+
+test("a preset arriving during a question updates only the prompt without focusing", (t) => {
+  const c = composer(t);
+  c.session(true);
+  c.type("answer");
+  const preset = unsentPreset("Q");
+  c.session(true, preset);
+  assert.equal(c.box.value, "answer");
+  assert.equal(c.focusCalls(), 0);
+  c.session(false, preset);
+  assert.equal(c.box.value, "Q");
+  assert.equal(c.focusCalls(), 0);
+});
+
+test("hidden prompt files never enter a held question over a disabled composer", async (t) => {
+  const c = composer(t);
+  c.session(false);
+  await c.paste();
+  c.session(true, null, { terminal: "held", disabled: true });
+  assert.equal(c.field().disabled, false);
+  assert.equal(c.visibleFiles(), 0);
+  assert.ok(c.field()["data-has-attachments"]);
+  c.type("answer");
+  await c.key("Enter");
+  assert.equal(c.answers.length, 1);
+  assert.deepEqual(c.uploaded, []);
+  c.session(false, null, { disabled: true });
+  assert.equal(c.field().disabled, true);
+  assert.ok(c.field()["data-has-attachments"]);
+});
+
+test("a file pasted into an answer is refused and never added to the prompt", async (t) => {
+  const c = composer(t);
+  c.session(true);
+  c.type("answer");
+  await c.paste();
+  assert.equal(c.feedback()?.text, OTHER_FILES_REFUSAL);
+  assert.equal(c.box.value, "answer");
+  assert.deepEqual(c.answers, []);
+  c.session(false);
+  assert.equal(c.field()["data-has-attachments"], undefined);
+});
+
+const heldQuestion: StreamRequest = {
+  id: "held",
+  kind: "question",
+  toolName: "Tool",
+  summary: "Choose",
+  input: "",
+  canAllowSession: false,
+  at: "t",
+  questions: [{ question: "Checks", options: ["Lint"], multiSelect: true }],
+};
+
+test("panel autofocus preserves a focused nonempty prompt and takes focus from an empty one", (t) => {
+  const c = composer(t);
+  const previous = Object.getOwnPropertyDescriptor(
+    globalThis,
+    "HTMLTextAreaElement",
+  );
+  Object.assign(globalThis, {
+    HTMLTextAreaElement: class {
+      static [Symbol.hasInstance](value: unknown) {
+        return value === c.box;
+      }
+    },
+  });
+  t.after(() => {
+    if (previous)
+      Object.defineProperty(globalThis, "HTMLTextAreaElement", previous);
+    else Reflect.deleteProperty(globalThis, "HTMLTextAreaElement");
+  });
+  for (const prompt of ["prompt", ""]) {
+    c.session(false);
+    c.type(prompt);
+    c.box.focus();
+    c.session(true, null, { requests: [heldQuestion], panel: true });
+    assert.equal(c.box.value, "");
+    assert.equal(c.document.activeElement, prompt ? c.box : c.panel);
+  }
+});
+
+test("a held question keeps its picks when a permission briefly comes first", async (t) => {
+  const c = composer(t);
+  const permission: StreamRequest = {
+    ...heldQuestion,
+    id: "permission",
+    kind: "permission",
+    questions: [],
+  };
+  const options: SessionOptions = {
+    terminal: "held",
+    requests: [heldQuestion],
+  };
+  c.session(true, null, options);
+  c.pick("Lint");
+  c.session(true, null, { ...options, requests: [permission, heldQuestion] });
+  c.session(true, null, options);
+  c.type("Build");
+  await c.key("Enter");
+  assert.deepEqual(c.answers, [
+    { choice: "answer", answers: { Checks: "Lint, Build" } },
+  ]);
+});
+
+test("terminal read-only questions, permissions and plans keep the ordinary text", (t) => {
+  const c = composer(t);
+  const preset = unsentPreset("Q");
+  c.session(false, preset);
+  for (const kind of ["question", "permission", "plan"] as const) {
+    c.session(true, preset, {
+      kind,
+      terminal: kind === "question" ? "readOnly" : undefined,
+    });
+    assert.equal(c.box.value, "Q");
+  }
+});
+
+test("a multi-select answer includes a panel pick and only the typed addition", async (t) => {
+  const c = composer(t);
+  c.session(true, unsentPreset("Q"), {
+    questions: [{ question: "Checks", options: ["Lint"], multiSelect: true }],
+  });
+  c.pick("Lint");
+  c.type("Build");
+  await c.key("Enter");
+  assert.deepEqual(c.answers, [
+    { choice: "answer", answers: { Checks: "Lint, Build" } },
+  ]);
+});
+
+test("a dropped answer file is refused without disturbing the prompt", (t) => {
+  const c = composer(t);
+  const preset = unsentPreset("Q");
+  c.session(true, preset);
+  c.dropFile();
+  assert.equal(c.feedback()?.text, OTHER_FILES_REFUSAL);
+  c.session(false, preset);
+  assert.equal(c.box.value, "Q");
+  assert.equal(c.visibleFiles(), 0);
+});
+
+test("a pending ordinary send does not block an answer or settle its draft", async (t) => {
+  const c = composer(t);
+  c.session(false);
+  c.type("ordinary");
+  await c.key("Enter");
+  c.session(true);
+  c.type("answer");
+  await c.key("Enter");
+  assert.equal(c.answers.length, 1);
+  assert.equal(c.stored(), "ordinary");
+  c.session(false);
+  await c.finish(false);
+  assert.equal(c.box.value, "ordinary");
 });
