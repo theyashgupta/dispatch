@@ -166,7 +166,7 @@ Write each file in `src/server/modules/<module>/`.
 
 ## Checks
 
-Format the new files with `env -u NODE_ENV npx oxfmt <each new file>`. Then run these commands. Each command must pass.
+Format the new files with `env -u NODE_ENV npx oxfmt <each new file>`. Outside a card session, run these commands. Each command must pass. In a card session, do not run them. Follow `docs/standards/card-checks.md`.
 
 ```
 env -u NODE_ENV npm run format:check

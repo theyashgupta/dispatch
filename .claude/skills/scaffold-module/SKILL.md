@@ -113,7 +113,7 @@ The rules are in `docs/standards/frontend-architecture.md`, in the sections "Lay
 ## Checks
 
 1. Format the new files with `env -u NODE_ENV npx oxfmt <each new file>`. A long name can make a line too long for the template layout.
-2. Run these commands. Each command must pass.
+2. Outside a card session, run these commands. Each command must pass. In a card session, do not run them or step 3. Follow `docs/standards/card-checks.md`.
 
    ```
    env -u NODE_ENV npm run format:check
