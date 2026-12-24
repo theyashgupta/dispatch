@@ -141,7 +141,8 @@ export function ChatComposer({
     (inherited !== null &&
       initialReturn !== null &&
       (submitting || preset !== null));
-  const draft = followServer ? (preset?.text ?? "") : localDraft;
+  const serverDraft = preset?.serverUnsent ? preset.text : "";
+  const draft = followServer ? serverDraft : localDraft;
   const [preview, setPreview] = useState<Prompt | null>(null);
   const value = preview?.text ?? draft;
   const writeDraft = useCallback((next: SetStateAction<string>) => {
@@ -157,7 +158,11 @@ export function ChatComposer({
     !submitting &&
     (inherited !== "accepted" || !preset || preset !== initialReturn)
   )
-    writeDraft(draft);
+    writeDraft(
+      inherited === "refused" && !`\n${draft}\n`.includes(`\n${localDraft}\n`)
+        ? mergeRestore(draft, localDraft)
+        : draft,
+    );
   const canRestore = !followServer && restored && draft !== "" && !submitting;
   if (canRestore && preset?.serverUnsent) {
     const alreadyPresent = `\n${draft}\n`.includes(`\n${preset.text}\n`);

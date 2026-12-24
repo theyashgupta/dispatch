@@ -605,3 +605,49 @@ test("a fresh return after acceptance survives a missing preset", async (t) => {
   c.render({ preset: null });
   assert.equal(c.box.value, "W");
 });
+
+for (const ok of [true, false]) {
+  for (const text of ["P", "W"]) {
+    for (const before of [true, false]) {
+      test(`recall keeps V with ${text} arriving ${before ? "before" : "after"} ${ok ? "acceptance" : "refusal"}`, async (t) => {
+        const c = composer(t);
+        const preset = { text: "V", serverUnsent: true };
+        c.render({ preset });
+        await c.key("ArrowUp");
+        await c.key("Enter");
+        assert.deepEqual(c.sent, ["P"]);
+        c.remount(preset);
+        c.render({ preset: null });
+        const fresh = { text, serverUnsent: true };
+        if (before) c.render({ preset: fresh });
+        await c.finish(ok);
+        if (!before) {
+          assert.equal(c.box.value, "V");
+          c.render({ preset: fresh });
+        }
+        assert.equal(c.box.value, text + "\nV");
+      });
+    }
+  }
+}
+
+test("acceptance leaves ticket text out of a remounted composer", async (t) => {
+  const c = composer(t);
+  const ticket = { text: "Ticket text" };
+  c.render({ preset: ticket });
+  await c.key("Enter");
+  c.remount(ticket);
+  await c.finish(true);
+  assert.equal(c.box.value, "");
+});
+
+test("a review suggestion arriving after acceptance fills the empty box", async (t) => {
+  const c = composer(t);
+  c.type("D");
+  await c.key("Enter");
+  c.remount();
+  await c.finish(true);
+  assert.equal(c.box.value, "");
+  c.render({ preset: { text: "Review suggestion" } });
+  assert.equal(c.box.value, "Review suggestion");
+});
