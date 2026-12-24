@@ -8,6 +8,7 @@ interface TicketCounts {
   doneTotal: number | undefined;
   loadedDone: number;
   doneLimit: number;
+  loadFailed: boolean;
 }
 
 export interface TicketLoading {
@@ -23,14 +24,15 @@ export function ticketLoading({
   doneTotal,
   loadedDone,
   doneLimit,
+  loadFailed,
 }: TicketCounts): TicketLoading {
   const moreDone = doneTotal != null && doneTotal > loadedDone;
   if (ticketCount == null ? !moreDone : ticketCount <= loaded) {
     return { hint: null, button: null };
   }
 
-  const loading = moreDone && doneLimit > loadedDone;
-  if (!loading && doneLimit >= DONE_LIMIT_MAX) {
+  const loading = !loadFailed && moreDone && doneLimit > loadedDone;
+  if (!loadFailed && !loading && doneLimit >= DONE_LIMIT_MAX) {
     return {
       hint: ticketCount == null ? null : "Done card limit reached",
       button: null,

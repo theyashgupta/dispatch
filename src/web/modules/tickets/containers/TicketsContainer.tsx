@@ -29,6 +29,7 @@ import { useTicketsBoard } from "./use-tickets-board.js";
 interface TicketsPageProps {
   board: BoardSnapshot;
   doneLimit: number;
+  loadFailed: boolean;
   onLoadMore: () => void;
   selectedCardId: string | null;
   onSelectCard: (id: string) => void;
@@ -42,9 +43,10 @@ const SCOPE_ID = "tickets-view";
 export function TicketsContainer() {
   const { appStore } = useRouteContext({ from: "__root__" });
   const doneLimit = useAppStore(appStore, (s) => s.doneLimit);
-  const board = useTicketsBoard(
+  const { board, loadFailed, onLoadMore } = useTicketsBoard(
     useAppStore(appStore, (s) => s.board),
     doneLimit,
+    appStore.loadMoreDone,
   );
   const selectedId = useAppStore(appStore, (s) => s.selectedCardId);
   const pinned = useAppStore(appStore, (s) => s.pinned);
@@ -53,7 +55,8 @@ export function TicketsContainer() {
     <TicketsPage
       board={board}
       doneLimit={doneLimit}
-      onLoadMore={appStore.loadMoreDone}
+      loadFailed={loadFailed}
+      onLoadMore={onLoadMore}
       selectedCardId={
         selectedCardOf(board.cards, selectedId, pinned) != null
           ? selectedId
@@ -74,6 +77,7 @@ export function TicketsContainer() {
 export function TicketsPage({
   board,
   doneLimit,
+  loadFailed,
   onLoadMore,
   selectedCardId,
   onSelectCard,
@@ -105,6 +109,7 @@ export function TicketsPage({
     doneTotal: board.doneCounts?.total,
     loadedDone,
     doneLimit,
+    loadFailed,
   });
   const groups = groupTicketRows(visibleRows, groupBy);
   const chipScope = ticketChipScope(visibleRows);

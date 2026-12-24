@@ -8,6 +8,7 @@ const base = {
   loaded: 50,
   visible: 50,
   searching: false,
+  loadFailed: false,
   doneTotal: 60,
   loadedDone: 50,
   doneLimit: 50,
@@ -20,6 +21,19 @@ const capped = {
 const gap = "50 of 60 tickets loaded";
 
 for (const [name, changes, hint, button] of [
+  ["failed fetch", { doneLimit: 100, loadFailed: true }, gap, "Load more"],
+  [
+    "failed final fetch during search",
+    {
+      ...capped,
+      loadedDone: 4950,
+      loadFailed: true,
+      searching: true,
+      visible: 0,
+    },
+    "No loaded tickets match",
+    "Load more",
+  ],
   ["gap", {}, gap, "Load more"],
   ["loading", { doneLimit: 100 }, gap, "Loading…"],
   [
