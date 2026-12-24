@@ -1,4 +1,4 @@
-import { knownMessage } from "../modules/chat-queue/index.js";
+import { stopCount, knownMessage } from "../modules/chat-queue/index.js";
 import { resumeBeforeInput } from "../modules/sessions/index.js";
 import { Router } from "express";
 import { z } from "zod";
@@ -66,6 +66,7 @@ const cardInputBodySchema = inputBodySchema.safeExtend({
 });
 
 sessionInputRouter.post("/sessions/:cardId/input", async (req, res) => {
+  const arrival = stopCount();
   const { cardId } = parseOrThrow(sessionCardParamsSchema, req.params);
   const card = boardRepository.getCard(cardId);
   if (!card) throw new NotFoundError("unknown-card");
@@ -109,6 +110,7 @@ sessionInputRouter.post("/sessions/:cardId/input", async (req, res) => {
       attachments,
       messageId,
       sessionId,
+      arrival,
     ),
   });
 });

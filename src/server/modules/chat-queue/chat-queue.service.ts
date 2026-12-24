@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { ConflictError } from "../../shared/errors/index.js";
+import { showsQueue } from "../../../shared/chat-queue.js";
+import { ConflictError, NotFoundError } from "../../shared/errors/index.js";
 import { withTurnAdmission } from "../updates/index.js";
 import {
   messageQueue as openQueue,
@@ -14,7 +15,24 @@ interface PendingChanges {
 const pending = new Map<string, PendingChanges>();
 const pendingReadHolds = new Map<string, Set<string>>();
 
+let stops = 0;
+const lastStop = new Map<string, { count: number; holdId: string }>();
+
+export function stopCount() {
+  return stops;
+}
+
+function stopSince(key: string, arrival: number) {
+  const stop = lastStop.get(key);
+  return stop && stop.count > arrival ? stop.holdId : null;
+}
+
+function recordStop(sessionId: string, holdId: string) {
+  lastStop.set(sessionId, { count: ++stops, holdId });
+}
+
 function clearPending(key: string) {
+  lastStop.delete(key);
   pending.delete(key);
   pendingReadHolds.delete(key);
 }
@@ -50,7 +68,8 @@ export function unsentText(sessionId: string) {
     console.warn("[stream] message queue retry failed");
   }
   try {
-    return messageQueue().unsentText(sessionId);
+    const text = messageQueue().unsentText(sessionId);
+    return showsQueue(sessionId) ? null : text;
   } catch {
     console.warn("[stream] message queue read failed");
     return null;
@@ -141,8 +160,15 @@ function records() {
   return db;
 }
 export function deleteQueue(sessionId: string) {
-  messageQueue().records?.delete(sessionId);
-  clearPending(sessionId);
+  try {
+    records().delete(sessionId);
+    return true;
+  } catch {
+    console.warn("[stream] message queue delete failed");
+    return false;
+  } finally {
+    clearPending(sessionId);
+  }
 }
 
 /** Cached sends keep their original delivery path even if a stored queue cannot be read. */
@@ -217,6 +243,11 @@ export function listQueue(owner: string) {
       files: r.files.map(({ name, kind }) => ({ name, kind })),
     }));
 }
+export function messageState(id: string) {
+  const row = records().find(id);
+  if (!row || row.system) throw new NotFoundError("row-gone");
+  return row.state;
+}
 export function knownMessage(id: string, key: string) {
   const row = records().find(id);
   if (row && (row.sessionId !== key || row.system))
@@ -278,29 +309,37 @@ function last(rows: QueueRow[]) {
   return (rows.at(-1)?.position ?? 0) + 1;
 }
 
-export function enqueueMessage(input: QueueMessage) {
+export function enqueueMessage(input: QueueMessage, arrival = stopCount()) {
   const { sessionId: key, id, ownerId } = input;
   const known = knownMessage(id, key);
   if (known) return known;
   port.check(ownerId, key, false);
   const db = records();
   flush(key);
+  const holdId = stopSince(key, arrival);
   db.transaction(() => {
     const rows = db.list(key);
     capacity(rows, input);
     const releasing =
+      holdId === null &&
       input.text.trim() !== "/clear" &&
       rows.some((r) => !r.system && r.state === "held");
     db.save({
       ...input,
       rev: 1,
-      holdId: null,
-      reason: null,
+      state: holdId ? "held" : input.state,
+      holdId,
+      reason: holdId ? "stopped" : null,
       position: port.running(key) || !releasing ? last(rows) : first(rows),
     });
     if (releasing) releaseHeld(rows);
+    if (holdId && showsQueue(key))
+      for (const row of rows)
+        if (row.state === "held" && row.holdId !== holdId)
+          change(row, { holdId });
   });
   pendingReadHolds.get(key)?.add(input.id);
+  if (holdId) return "held" as const;
   port.pump(ownerId, key);
   return input.state;
 }
@@ -311,7 +350,24 @@ export function holdMessages(
   id: string,
   stopped: boolean,
 ) {
+  try {
+    const receipt = writeStopReceipt(ownerId, sessionId, id, stopped);
+    if (!receipt.repeat) recordStop(sessionId, id);
+    return receipt;
+  } catch (error) {
+    if (!(error instanceof ConflictError)) recordStop(sessionId, id);
+    throw error;
+  }
+}
+
+function writeStopReceipt(
+  ownerId: string,
+  sessionId: string,
+  id: string,
+  stopped: boolean,
+) {
   const db = records();
+  db.onDelete = clearPending;
   const old = db.find(id);
   if (old) {
     if (
@@ -377,6 +433,7 @@ export function removeMessage(id: string) {
 }
 
 export async function sendNow(id: string, rev: number) {
+  const arrival = stopCount();
   let original = target(id);
   if (pendingReadHolds.has(original.sessionId)) {
     retryReadHold(original.sessionId);
@@ -394,6 +451,8 @@ export async function sendNow(id: string, rev: number) {
     if (latest.state === "sending" || latest.state === "delivered")
       return latest.state;
     if (latest.state === "removed") gone(latest);
+    if (stopSince(key, arrival) !== null)
+      throw new ConflictError("hold-changed");
     checkRev(latest, rev);
     port.check(ownerId, key, true);
     const db = records();
@@ -421,6 +480,7 @@ export async function sendNow(id: string, rev: number) {
 }
 
 export async function release(key: string, holdId: string) {
+  const arrival = stopCount();
   retryReadHold(key);
   const rows = records().list(key);
   const held = rows.filter((r) => !r.system && r.state === "held");
@@ -430,6 +490,8 @@ export async function release(key: string, holdId: string) {
     throw new ConflictError("hold-changed");
   await withTurnAdmission(async () => {
     await port.prepare(head.ownerId, key);
+    if (stopSince(key, arrival) !== null)
+      throw new ConflictError("hold-changed");
     retryReadHold(key);
     const current = records()
       .list(key)

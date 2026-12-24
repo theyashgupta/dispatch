@@ -1,4 +1,5 @@
 export {
+  stopCount,
   addMessage,
   endMessage,
   settleMessages,

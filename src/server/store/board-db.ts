@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+import { showsQueue } from "../../shared/chat-queue.js";
 import fs from "node:fs";
 import path from "node:path";
 import { DISPATCH_DATA_DIR } from "./data-dir.js";
@@ -372,6 +374,7 @@ function withTxn<T>(db: DatabaseSync, fn: () => T): T {
 }
 
 function messageQueue(db: DatabaseSync): QueueStore {
+  let bootRows: { id: string; sessionId: string }[] | undefined;
   const lookup = db.prepare(
     "SELECT session_id,state FROM queued_messages WHERE id=?",
   );
@@ -388,8 +391,8 @@ function messageQueue(db: DatabaseSync): QueueStore {
     db.prepare(`UPDATE queued_messages SET state='sending', rev=rev+1, updated_at=?
     WHERE session_id=? AND id=? AND state='waiting'`);
   const hold =
-    db.prepare(`UPDATE queued_messages SET state='held', rev=rev+1, updated_at=?
-    WHERE session_id=? AND id IN (SELECT value FROM json_each(?)) AND state IN ('waiting','sending')`);
+    db.prepare(`UPDATE queued_messages SET state='held', rev=rev+1, updated_at=?, hold_id=coalesce(?,hold_id)
+    WHERE session_id=? AND ((id IN (SELECT value FROM json_each(?)) AND state IN ('waiting','sending')) OR (? IS NOT NULL AND state='held'))`);
   const remove =
     db.prepare(`UPDATE queued_messages SET state='removed', text='', files='[]', rev=rev+1, updated_at=?
     WHERE session_id=? AND id IN (SELECT value FROM json_each(?)) AND state IN ('waiting','held')`);
@@ -518,8 +521,14 @@ function messageQueue(db: DatabaseSync): QueueStore {
     },
     dropMessages(sessionId, ids, keep) {
       withTxn(db, () => {
-        (keep ? hold : remove).run(Date.now(), sessionId, JSON.stringify(ids));
-        if (!keep) trim.run(sessionId);
+        const now = Date.now();
+        if (keep) {
+          const holdId = showsQueue(sessionId) ? randomUUID() : null;
+          hold.run(now, holdId, sessionId, JSON.stringify(ids), holdId);
+        } else {
+          remove.run(now, sessionId, JSON.stringify(ids));
+          trim.run(sessionId);
+        }
       });
     },
     unsentText(sessionId) {
@@ -531,9 +540,41 @@ function messageQueue(db: DatabaseSync): QueueStore {
       );
     },
     sweepQueue() {
-      db.exec(
-        "DELETE FROM queued_messages WHERE state IN ('waiting','held','sending','failed')",
-      );
+      const snapshot = (bootRows ??= db
+        .prepare("SELECT id,session_id AS sessionId FROM queued_messages")
+        .all() as { id: string; sessionId: string }[]);
+      withTxn(db, () => {
+        const exists = db.prepare("SELECT 1 FROM chats WHERE id=?");
+        const discard = db.prepare(
+          "DELETE FROM queued_messages WHERE id=? AND (? OR state IN ('waiting','held','sending','failed'))",
+        );
+        const recover = db.prepare(`UPDATE queued_messages SET
+          state=CASE WHEN state='sending' THEN 'failed' ELSE 'held' END,
+          reason=CASE WHEN state='sending' THEN 'unknown' ELSE 'restart' END,
+          hold_id=CASE WHEN state='sending' THEN NULL ELSE ? END,
+          updated_at=?,rev=rev+1
+          WHERE id=? AND state IN ('waiting','held','sending') AND system=0`);
+        const discardSystem = db.prepare(
+          "DELETE FROM queued_messages WHERE id=? AND system=1 AND state IN ('waiting','held','sending','failed')",
+        );
+        const holds = new Map<string, string>();
+        const now = Date.now();
+        for (const { id, sessionId } of snapshot) {
+          if (!sessionId.startsWith("chat:") || !showsQueue(sessionId)) {
+            discard.run(id, 0);
+            continue;
+          }
+          if (!exists.get(sessionId.slice(5))) {
+            discard.run(id, 1);
+            continue;
+          }
+          const holdId = holds.get(sessionId) ?? randomUUID();
+          holds.set(sessionId, holdId);
+          discardSystem.run(id);
+          recover.run(holdId, now, id);
+        }
+      });
+      bootRows = undefined;
     },
   };
 }

@@ -41,6 +41,9 @@ void test("queue routes require a user and repeat edits and removals safely", as
       };
       queueRouter(req as never, res as never, reject);
     });
+  assert.equal((await request("GET", "/" + id, undefined, false)).status, 403);
+  assert.equal((await request("GET", "/" + randomUUID())).status, 404);
+  assert.deepEqual((await request("GET", "/" + id)).body, { state: "waiting" });
   const list = "?owner=" + ownerId;
   assert.equal((await request("GET", list, undefined, false)).status, 403);
   assert.equal((await request("GET", list)).status, 200);
@@ -73,6 +76,7 @@ void test("queue routes require a user and repeat edits and removals safely", as
     { error: "row-gone", state: "removed" },
   );
   assert.deepEqual((await request("GET", list)).body, { rows: [] });
+  assert.deepEqual((await request("GET", "/" + id)).body, { state: "removed" });
   const sent = randomUUID();
   store.messageQueue().addMessage({
     id: sent,
@@ -104,4 +108,8 @@ void test("queue routes require a user and repeat edits and removals safely", as
       .status,
     400,
   );
+  store.messageQueue().finishTurn(ownerId);
+  assert.deepEqual((await request("GET", "/" + sent)).body, {
+    state: "delivered",
+  });
 });

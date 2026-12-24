@@ -1,4 +1,8 @@
-import { deleteQueue, knownMessage } from "../../modules/chat-queue/index.js";
+import {
+  deleteQueue,
+  knownMessage,
+  stopCount,
+} from "../../modules/chat-queue/index.js";
 import {
   agentSessionId,
   sessionProvider,
@@ -618,8 +622,7 @@ function forgetMissingReview(id: string) {
     statSync(insideReviews(id, "session.json"), { throwIfNoEntry: false })
   )
     return;
-  deleteQueue(reviewKey(id));
-  known.delete(id);
+  if (deleteQueue(reviewKey(id))) known.delete(id);
 }
 
 export async function getReview(id: string): Promise<PrReviewSession> {
@@ -1560,6 +1563,7 @@ export async function sendReviewInput(
   text: string,
   uploads: SessionAttachmentUpload[],
   messageId?: string,
+  arrival = stopCount(),
 ): Promise<InputResult> {
   if (messageId) {
     const known = knownMessage(messageId, reviewKey(id));
@@ -1586,7 +1590,7 @@ export async function sendReviewInput(
           });
         }
       },
-      { id: messageId },
+      { id: messageId, arrival },
     );
   };
   return messageId
