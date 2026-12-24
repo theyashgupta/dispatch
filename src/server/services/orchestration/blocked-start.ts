@@ -130,6 +130,7 @@ async function startOne(boardKey: BoardKey, id: string): Promise<Outcome> {
           step: "starting",
           stderr: err.message,
           variant: "generic",
+          newSession: true,
         });
       }
       console.warn(

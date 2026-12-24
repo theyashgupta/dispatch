@@ -200,6 +200,7 @@ void test("an unblocked parked shell records one start error", async (t) => {
   const writes = t.mock.method(store, "setStartError");
   await startUnblockedCards(DEFAULT_BOARD_KEY);
   assert.equal(store.getCard(id)?.startError?.stderr, noConversation);
+  assert.equal(store.getCard(id)?.startError?.newSession, true);
   await startUnblockedCards(DEFAULT_BOARD_KEY);
   assert.equal(writes.mock.callCount(), 1);
 });
