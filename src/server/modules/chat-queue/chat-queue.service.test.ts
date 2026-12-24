@@ -277,3 +277,50 @@ void test("an overlapping stop with a reason restores the running text", async (
   assert.equal(s.status().unsent, "running");
   assert.deepEqual(s.sent, ["running"]);
 });
+
+function failBootSweep(key: string) {
+  queue.addMessage(message(key, `${key}-held`));
+  queue.addMessage({ ...message(key, `${key}-waiting`), files: [] });
+  queue.settleMessages(key, [`${key}-held`], true);
+  db.exec(
+    "CREATE TRIGGER reject_sweep BEFORE DELETE ON queued_messages BEGIN SELECT RAISE(ABORT,'delete failed'); END",
+  );
+  queue.sweepQueue();
+}
+
+void test("the first turn after storage recovers never sends a pre-restart message", async (t) => {
+  const key = "review:restart";
+  failBootSweep(key);
+  db.exec("DROP TRIGGER reject_sweep");
+  const s = await fakeStream(t, key);
+  s.result();
+  assert.deepEqual(s.sent, ["running"]);
+  assert.equal(row(`${key}-waiting`), undefined);
+});
+
+void test("a pending boot sweep hides old rows and blocks writes until recovery", async (t) => {
+  const key = "review:recovery";
+  const s = await fakeStream(t, key);
+  failBootSweep(key);
+  const checkEmpty = () => {
+    assert.equal(s.status().queued, 0);
+    assert.equal(s.status().unsent, null);
+    assert.deepEqual(queue.listQueue("owner"), []);
+  };
+  try {
+    checkEmpty();
+    assert.deepEqual(queue.sessionRows(key), []);
+    assert.equal(queue.queuedCount(key, 1), 0);
+    assert.throws(() => queue.addMessage(message(key, "new")), /delete failed/);
+    assert.throws(
+      () => queue.enqueueMessage(message(key, `${key}-waiting`)),
+      /delete failed/,
+    );
+    assert.equal(row("new"), undefined);
+  } finally {
+    db.exec("DROP TRIGGER reject_sweep");
+  }
+  assert.deepEqual(queue.listQueue("owner"), []);
+  checkEmpty();
+  assert.equal(queue.knownMessage(`${key}-waiting`, key), undefined);
+});

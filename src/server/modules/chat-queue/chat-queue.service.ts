@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { ConflictError } from "../../shared/errors/index.js";
 import { withTurnAdmission } from "../updates/index.js";
 import {
-  messageQueue,
+  messageQueue as openQueue,
   type QueueMessage,
   type QueueRow,
 } from "./data/index.js";
@@ -57,11 +57,23 @@ export function unsentText(sessionId: string) {
   }
 }
 
-export function sweepQueue() {
-  try {
-    messageQueue().sweepQueue();
+let sweepDue = false;
+
+function messageQueue() {
+  const queue = openQueue();
+  if (sweepDue) {
+    queue.sweepQueue();
+    sweepDue = false;
     pending.clear();
     pendingReadHolds.clear();
+  }
+  return queue;
+}
+
+export function sweepQueue() {
+  sweepDue = true;
+  try {
+    messageQueue();
   } catch {
     console.warn("[stream] message queue sweep failed");
   }
@@ -179,15 +191,23 @@ export function queuedCount(key: string, fallback: number) {
     return messageQueue().records?.queued(key) ?? fallback;
   } catch {
     console.warn("[stream] queue count failed");
-    return fallback;
+    return sweepDue ? 0 : fallback;
+  }
+}
+function readRows(key: string, byOwner = false) {
+  try {
+    if (byOwner) return records().list(key, true);
+    return messageQueue().records?.list(key) ?? [];
+  } catch (error) {
+    if (sweepDue) return [];
+    throw error;
   }
 }
 export function sessionRows(key: string) {
-  return messageQueue().records?.list(key) ?? [];
+  return readRows(key);
 }
 export function listQueue(owner: string) {
-  return records()
-    .list(owner, true)
+  return readRows(owner, true)
     .filter(
       (r) => !r.system && r.state !== "removed" && r.state !== "delivered",
     )
@@ -402,7 +422,7 @@ export async function sendNow(id: string, rev: number) {
 
 export async function release(key: string, holdId: string) {
   retryReadHold(key);
-  const rows = sessionRows(key);
+  const rows = records().list(key);
   const held = rows.filter((r) => !r.system && r.state === "held");
   const head = held[0];
   if (!head) return;
@@ -411,9 +431,9 @@ export async function release(key: string, holdId: string) {
   await withTurnAdmission(async () => {
     await port.prepare(head.ownerId, key);
     retryReadHold(key);
-    const current = sessionRows(key).filter(
-      (r) => !r.system && r.state === "held",
-    );
+    const current = records()
+      .list(key)
+      .filter((r) => !r.system && r.state === "held");
     if (!current.length) return;
     if (current.some((r) => r.holdId !== holdId))
       throw new ConflictError("hold-changed");
