@@ -4258,3 +4258,115 @@ test("a launch without a resume id requires a saved reset and counts the first t
   assert.equal(next.cost, 3);
   assert.equal(next.runs.at(-1)?.costUsd, 3);
 });
+
+test("a short turn leaves the run waiting and allows Run again", async () => {
+  const number = 518;
+  MOVE_SCENARIOS[number] = [{}];
+  const { id, runs } = await idleReviewOnA(number, false);
+  const key = keyOf(number);
+  try {
+    await writeReviewRun(id, { ...runs.at(-1)!, status: "waiting" });
+    await svc.getReview(id);
+
+    const working = svc.reviewStreamPort.setState(id, key, "working");
+    const idle = svc.reviewStreamPort.setState(id, key, "idle");
+    await Promise.all([working, idle]);
+
+    const saved = await readReviewSession(id);
+    assert.equal(saved?.runs.at(-1)?.status, "waiting");
+    await assert.doesNotReject(svc.runAgain(id));
+  } finally {
+    await svc.stopReview(id, "user");
+  }
+});
+
+test("a quick permission prompt leaves the run waiting", async () => {
+  const number = 519;
+  MOVE_SCENARIOS[number] = [{}];
+  const { id, runs } = await idleReviewOnA(number, false);
+  const key = keyOf(number);
+  try {
+    await writeReviewRun(id, { ...runs.at(-1)!, status: "waiting" });
+    await svc.getReview(id);
+
+    const working = svc.reviewStreamPort.setState(id, key, "working");
+    const prompt = svc.reviewStreamPort.setState(id, key, "permission_prompt");
+    await Promise.all([working, prompt]);
+
+    const saved = await readReviewSession(id);
+    assert.equal(saved?.runs.at(-1)?.status, "waiting");
+  } finally {
+    await svc.stopReview(id, "user");
+  }
+});
+
+test("a short turn without a live child leaves the run waiting", async () => {
+  const number = 520;
+  MOVE_SCENARIOS[number] = [{}];
+  const { id, runs } = await idleReviewOnA(number, false);
+  const key = keyOf(number);
+  try {
+    await stream.stopStream(key);
+    await writeReviewRun(id, { ...runs.at(-1)!, status: "waiting" });
+    await svc.getReview(id);
+    assert.equal(alive(number), false);
+
+    const working = svc.reviewStreamPort.setState(id, key, "working");
+    const idle = svc.reviewStreamPort.setState(id, key, "idle");
+    await Promise.all([working, idle]);
+
+    const saved = await readReviewSession(id);
+    assert.equal(saved?.runs.at(-1)?.status, "waiting");
+  } finally {
+    await svc.stopReview(id, "user");
+  }
+});
+
+test("resuming after a permission prompt keeps the run running", async () => {
+  const number = 521;
+  MOVE_SCENARIOS[number] = [{}];
+  const { id, runs } = await idleReviewOnA(number, false);
+  const key = keyOf(number);
+  try {
+    await writeReviewRun(id, { ...runs.at(-1)!, status: "running" });
+    await svc.getReview(id);
+
+    const prompt = svc.reviewStreamPort.setState(id, key, "permission_prompt");
+    const working = svc.reviewStreamPort.setState(id, key, "working");
+    await Promise.all([prompt, working]);
+
+    const saved = await readReviewSession(id);
+    assert.equal(saved?.runs.at(-1)?.status, "running");
+  } finally {
+    await svc.stopReview(id, "user");
+  }
+});
+
+test("finished findings mark an over-cap run done", async (t) => {
+  const number = 522;
+  MOVE_SCENARIOS[number] = [{}];
+  const close = t.mock.fn();
+  const watch = t.mock.method(fs, "watch", () => ({ close }));
+  syncBuiltinESMExports();
+  t.after(() => {
+    watch.mock.restore();
+    syncBuiltinESMExports();
+  });
+  const { id, runs } = await idleReviewOnA(number, false);
+  const key = keyOf(number);
+  const run = runs.at(-1)!;
+  try {
+    await writeReviewRun(id, { ...run, status: "running", capUsd: 1 });
+    await svc.getReview(id);
+    writeFindings(run.findingsPath, "done");
+
+    const cost = svc.reviewStreamPort.addCost(id, key, 2);
+    const idle = svc.reviewStreamPort.setState(id, key, "idle");
+    await Promise.all([cost, idle]);
+
+    const saved = await readReviewSession(id);
+    assert.equal(saved?.runs.at(-1)?.status, "done");
+  } finally {
+    await svc.stopReview(id, "user");
+  }
+});
