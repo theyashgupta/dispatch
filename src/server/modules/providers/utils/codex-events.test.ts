@@ -442,7 +442,7 @@ void test("hand written from schema maps concurrent activities, approval and rer
     usage: [{ model: "m2" }],
   });
 });
-void test("rate limit windows apply to one failed turn", () => {
+void test("hand written from schema rate limit windows apply to one failed turn", () => {
   const { push, check } = run("thread");
   const [start, error, end] = fixture("hand-from-schema-failures").slice(
     21,
@@ -845,7 +845,7 @@ void test("each turn starts counting from its first changed call", () => {
     [5, 5, 10],
   );
 });
-void test("known errors take precedence over a remembered rate limit", () => {
+void test("hand written from schema known errors beat a remembered rate limit", () => {
   const { check, push } = run(threadId);
   const [begin, error, end] = fixture("hand-from-schema-failures").slice(3, 6);
   push(begin);
