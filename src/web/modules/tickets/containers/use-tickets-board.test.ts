@@ -41,6 +41,39 @@ test("a failed Load more keeps the last Tickets snapshot mounted", async () => {
   assert.equal(html, "loaded");
 });
 
+function readBoard(client: QueryClient, limit: number, advance: () => void) {
+  let result!: ReturnType<typeof useTicketsBoard>;
+  function Probe() {
+    result = useTicketsBoard(DEFAULT_BOARD_KEY, limit, advance);
+    return null;
+  }
+  renderToStaticMarkup(
+    createElement(QueryClientProvider, { client }, createElement(Probe)),
+  );
+  return result;
+}
+
+test("a failed background refetch still lets Load more advance", async (t) => {
+  const client = new QueryClient({
+    defaultOptions: { queries: { enabled: false, retry: false } },
+  });
+  const queryKey = boardSnapshotKeys.detail(DEFAULT_BOARD_KEY, 50);
+  const snapshot = { boardKey: DEFAULT_BOARD_KEY, syncedAt: null, cards: [] };
+  client.setQueryData(queryKey, snapshot);
+  await client.prefetchQuery({
+    queryKey,
+    queryFn: () => Promise.reject(new Error("Background refetch failed")),
+  });
+  assert.equal(client.getQueryState(queryKey)?.status, "error");
+
+  const advance = t.mock.fn();
+  const result = readBoard(client, 50, advance);
+  assert.equal(result.board, snapshot);
+  assert.equal(result.loadFailed, false);
+  result.onLoadMore();
+  assert.equal(advance.mock.callCount(), 1);
+});
+
 for (const limit of [100, DONE_LIMIT_MAX]) {
   test(`Load more retries the same limit of ${limit}`, async (t) => {
     const client = new QueryClient({
@@ -59,25 +92,14 @@ for (const limit of [100, DONE_LIMIT_MAX]) {
     });
     await client.prefetchQuery(options);
     const advance = t.mock.fn();
-    function readBoard() {
-      let result!: ReturnType<typeof useTicketsBoard>;
-      function Probe() {
-        result = useTicketsBoard(DEFAULT_BOARD_KEY, limit, advance);
-        return null;
-      }
-      renderToStaticMarkup(
-        createElement(QueryClientProvider, { client }, createElement(Probe)),
-      );
-      return result;
-    }
-    const failed = readBoard();
+    const failed = readBoard(client, limit, advance);
     assert.equal(failed.loadFailed, true);
     failed.onLoadMore();
     assert.equal(advance.mock.callCount(), 0);
     const url = `/api/board?doneLimit=${limit}`;
     assert.deepEqual(urls, [url, url]);
     await client.getQueryCache().find({ queryKey: options.queryKey })?.promise;
-    const recovered = readBoard();
+    const recovered = readBoard(client, limit, advance);
     assert.equal(recovered.loadFailed, false);
     assert.deepEqual(recovered.board, snapshot);
     if (limit < DONE_LIMIT_MAX) {

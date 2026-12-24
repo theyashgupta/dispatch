@@ -10,7 +10,7 @@ export function useTicketsBoard(
   doneLimit: number,
   loadMoreDone: () => void,
 ) {
-  const { data, isError, refetch } = usePageBoardSnapshotQuery(
+  const { data, isLoadingError, refetch } = usePageBoardSnapshotQuery(
     boardKey,
     doneLimit,
   );
@@ -19,7 +19,7 @@ export function useTicketsBoard(
   if (board !== lastBoard) setLastBoard(board);
   return {
     board,
-    loadFailed: isError,
-    onLoadMore: isError ? () => void refetch() : loadMoreDone,
+    loadFailed: isLoadingError,
+    onLoadMore: isLoadingError ? () => void refetch() : loadMoreDone,
   };
 }
