@@ -3543,20 +3543,29 @@ for (const [number, record, fail] of [
   [460, "cap", false],
   [461, "cap", true],
   [462, "session cost", false],
+  [463, "session cost", true],
   [464, "run cost", false],
+  [465, "run cost", true],
+  [466, "with usage", false],
+  [467, "without usage", false],
 ] as const) {
-  const condition = `with a ${fail ? "failed" : "successful"} ${record} write`;
+  const pending = record === "with usage" || record === "without usage";
+  const condition = pending
+    ? record
+    : `with a ${fail ? "failed" : "successful"} ${record} write`;
   test(`a queued turn stays under the cap ${condition}`, async (t) => {
     const child = capChild(t, number, [
       [
         { type: "ask", tool: "Bash", input: { command: "ls" } },
         { type: "result", cost: record === "cap" ? 5 : 2 },
       ],
+      [{ type: "wait", interruptCost: 1 }],
     ]);
     const { id, runs } = await child.start();
     const port = svc.reviewStreamPort;
     const { key } = child;
     const request = signal();
+    const queuedIdle = signal();
     const state = port.setState.bind(port);
     t.mock.method(
       port,
@@ -3565,11 +3574,12 @@ for (const [number, record, fail] of [
         await state(...args);
         if (args[0] === id && args[2] === "permission_prompt")
           request.release();
+        if (args[0] === id && args[2] === "idle") queuedIdle.release();
       },
     );
     await child.chat();
     await request.promise;
-    child.usage(1);
+    if (record !== "without usage") child.usage(1);
     assert.equal(
       await stream.sendStream(id, key, "also check the docs"),
       "queued",
@@ -3595,10 +3605,37 @@ for (const [number, record, fail] of [
       record === "session cost"
         ? insideReviews(id)
         : insideReviews(id, "runs", runs.at(-1)!.id);
-    const write = failCapWrite(t, directory, fail ? 2 : 0);
+    const write = failCapWrite(
+      t,
+      directory,
+      fail ? (record === "cap" ? 2 : 1) : 0,
+    );
     const result = charges.mock.calls[0].result!;
+    const { mkdir } = fs.promises;
+    const saving = signal();
+    const proceed = signal();
+    const hold =
+      pending &&
+      t.mock.method(
+        fs.promises,
+        "mkdir",
+        async (...args: Parameters<typeof mkdir>) => {
+          if (args[0] === insideReviews(id)) {
+            saving.release();
+            await proceed.promise;
+          }
+          return mkdir(...args);
+        },
+      );
     try {
       release.release();
+      if (pending) {
+        await saving.promise;
+        child.check(120_000);
+        proceed.release();
+        await result;
+        return;
+      }
       if (fail) await assert.rejects(result, write.failure);
       else await result;
       if (record === "cap") {
@@ -3612,12 +3649,25 @@ for (const [number, record, fail] of [
           { alive: false, turn: "idle", charges: [5], cost: 5 },
         );
       } else {
-        await svc.getReview(id);
+        const saved = await svc.getReview(id);
+        assert.equal(saved.cost, fail && record === "session cost" ? 0 : 2);
+        assert.equal(saved.runs.at(-1)?.costUsd, fail ? 0 : 2);
         child.check(120_000);
       }
     } finally {
+      proceed.release();
       await result.catch(() => {});
+      if (hold) hold.mock.restore();
       write.restore();
+    }
+    if (fail && (record === "session cost" || record === "run cost")) {
+      assert.equal(await stream.interruptStream(id, key), true);
+      await queuedIdle.promise;
+      assert.equal(charges.mock.callCount(), 2);
+      await charges.mock.calls[1].result;
+      const saved = await svc.getReview(id);
+      assert.equal(saved.cost, 3);
+      assert.equal(saved.runs.at(-1)?.costUsd, 3);
     }
   });
 }
@@ -3673,6 +3723,59 @@ for (const fail of [false, true]) {
   });
 }
 
+for (const fail of [false, true]) {
+  test(`chat counts tmux spend after a ${fail ? "failed" : "successful"} cost base write`, async (t) => {
+    const number = fail ? 481 : 480;
+    const child = capChild(t, number, [], { tmux: true });
+    const { id, runs } = await child.start();
+    MOVE_SCENARIOS[number][1] = {
+      turns: [costTurn(1), [{ type: "wait" }]],
+    };
+    const run = runs.at(-1)!;
+    await writeReviewRun(id, {
+      ...run,
+      status: "waiting",
+      costUsd: 2,
+      findings: [capFinding],
+    });
+    t.mock.method(doneStopTools, "has", () => Promise.resolve(false));
+    t.mock.method(svc.prReviewTools, "killTtyd", () => {});
+    const write = failCapWrite(
+      t,
+      insideReviews(id, "runs", run.id),
+      fail ? 1 : 0,
+    );
+    const port = svc.reviewStreamPort;
+    const charge = port.addCost.bind(port);
+    const charged = signal();
+    const turn = watchChatTurn(t, id);
+    t.mock.method(
+      port,
+      "addCost",
+      async (...args: Parameters<typeof charge>) => {
+        await charge(...args);
+        charged.release();
+      },
+    );
+    try {
+      const recheck = svc.recheckFinding(id, run.id, capFinding.id);
+      if (fail) await assert.rejects(recheck, write.failure);
+      else await recheck;
+    } finally {
+      write.restore();
+    }
+    if (fail) {
+      assert.equal((await svc.getReview(id)).runtime, "tmux");
+      await svc.recheckFinding(id, run.id, capFinding.id);
+    }
+    await answerCostTurn(child, turn);
+    await charged.promise;
+    assert.equal((await svc.getReview(id)).cost, 1);
+    await child.chat();
+    child.check(80_000);
+  });
+}
+
 for (const [number, interrupted, title] of [
   [492, false, "chat counts completed work when the result reports cost"],
   [490, true, "chat counts interrupted work when the result reports cost"],
@@ -3715,25 +3818,58 @@ for (const [number, interrupted, title] of [
   });
 }
 
-function watchChatTurn(t: TestContext, id: string) {
+function watchChatTurn(
+  t: TestContext,
+  id: string,
+  { waitForWorkingBeforeIdle = false } = {},
+) {
   const port = svc.reviewStreamPort;
   const state = port.setState.bind(port);
+  const working = signal();
+  let workingWrite: ReturnType<typeof state> | undefined;
   const request = signal();
   const idle = signal();
   const states = t.mock.method(
     port,
     "setState",
     async (...args: Parameters<typeof state>) => {
-      await state(...args);
+      if (waitForWorkingBeforeIdle && args[0] === id && args[2] === "idle")
+        await workingWrite;
+      const write = state(...args);
+      if (args[0] === id && args[2] === "working") workingWrite = write;
+      await write;
       if (args[0] !== id) return;
+      if (args[2] === "working") working.release();
       if (args[2] === "permission_prompt") request.release();
       if (args[2] === "idle") idle.release();
     },
   );
   return {
+    working: working.promise,
     request: request.promise,
     idle: idle.promise.finally(() => states.mock.restore()),
   };
+}
+
+function costTurn(cost: number) {
+  return [
+    { type: "ask", tool: "Bash", input: { command: "ls" } },
+    { type: "result", cost },
+  ];
+}
+
+/** Hold the result until the working write lands so idle can close the running turn. */
+async function answerCostTurn(
+  child: ReturnType<typeof capChild>,
+  turn: ReturnType<typeof watchChatTurn>,
+) {
+  await turn.request;
+  await turn.working;
+  const [question] = stream.streamStatus(child.id, child.key).requests;
+  await stream.answerStream(child.id, child.key, question.id, {
+    choice: "allow_once",
+  });
+  await turn.idle;
 }
 
 function interruptibleChat(interruptCost?: number) {
@@ -3787,6 +3923,70 @@ for (const status of ["waiting", "done"] as const) {
     );
   });
 }
+
+test("a cumulative result counts the first turn once when it reports cost", async (t) => {
+  const number = 502;
+  const child = capChild(
+    t,
+    number,
+    [interruptibleChat(2), interruptibleChat(1)],
+    { forwardInterrupt: true },
+  );
+  const { id } = await child.start();
+  const charges = t.mock.method(svc.reviewStreamPort, "addCost", {});
+  const first = watchChatTurn(t, id);
+  await child.chat();
+  await first.request;
+  child.usage(80_000);
+  assert.equal(await stream.interruptStream(id, child.key), true);
+  await first.idle;
+  assert.equal(charges.mock.callCount(), 1);
+  await charges.mock.calls[0].result;
+
+  const second = watchChatTurn(t, id);
+  await child.chat();
+  await second.request;
+  child.usage(119_999);
+  child.check(120_000);
+  await second.idle;
+  assert.deepEqual(
+    charges.mock.calls.map((call) => call.arguments[2]),
+    [2, 1],
+  );
+  await charges.mock.calls.at(-1)!.result;
+  assert.equal((await svc.getReview(id)).runs.at(-1)?.costUsd, 3);
+  const launches = t.mock.method(svc.prReviewTools, "launch", {});
+  await svc.setCap(id, 6);
+  assert.equal(launches.mock.calls[0].arguments[0].budgetUsd, 3);
+});
+
+test("usage above the launch budget counts only that budget when the result reports cost", async (t) => {
+  const number = 504;
+  const child = capChild(t, number, [], { forwardInterrupt: true });
+  const { id, runs } = await child.start();
+  await stream.stopStream(child.key);
+  await writeReviewRun(id, {
+    ...runs.at(-1)!,
+    status: "waiting",
+    costUsd: 2,
+    costAtStartUsd: -2,
+  });
+  MOVE_SCENARIOS[number][1] = { turns: [interruptibleChat(3)] };
+  MOVE_SCENARIOS[number][2] = { turns: [[{ type: "wait" }]] };
+  const launches = t.mock.method(svc.prReviewTools, "launch", {});
+  const charges = t.mock.method(svc.reviewStreamPort, "addCost", {});
+  const turn = watchChatTurn(t, id);
+  await child.chat();
+  await turn.request;
+  assert.equal(launches.mock.calls[0].arguments[0].budgetUsd, 3);
+  child.check(160_000);
+  await turn.idle;
+  assert.equal(charges.mock.callCount(), 1);
+  await charges.mock.calls[0].result;
+  await svc.setCap(id, 8);
+  if (launches.mock.callCount() === 1) await child.chat();
+  assert.equal(launches.mock.calls[1].arguments[0].budgetUsd, 3);
+});
 
 test("a done run interrupted just under the cap lets the next chat spend the last cent", async (t) => {
   const number = 506;
@@ -3879,3 +4079,182 @@ for (const [number, again, name] of [
     );
   });
 }
+
+async function reviewWithUnwrittenRunCost(t: TestContext, number: number) {
+  const child = capChild(t, number);
+  const { id, runs } = await child.start();
+  const directory = insideReviews(id, "runs", runs.at(-1)!.id);
+  const write = failCapWrite(t, directory, 1);
+  try {
+    await assert.rejects(
+      svc.reviewStreamPort.addCost(id, child.key, 2),
+      write.failure,
+    );
+  } finally {
+    write.restore();
+  }
+  const saved = await svc.getReview(id);
+  assert.equal(saved.cost, 2);
+  assert.equal(saved.runs.at(-1)?.costUsd, 0);
+  return { id, directory, saved };
+}
+
+async function retryRunAgain(t: TestContext, id: string) {
+  const turn = watchChatTurn(t, id);
+  await svc.runAgain(id);
+  await turn.working;
+  const saved = await svc.getReview(id);
+  assert.equal(saved.runs.length, 2);
+  assert.equal(saved.runs[0].costUsd, 2);
+  assert.equal(saved.runs[1].costAtStartUsd, 2);
+  assert.equal(saved.runs[1].costUsd, 0);
+}
+
+test("Run again refuses a failed previous run write and still allows Stop or retry", async (t) => {
+  for (const number of [510, 511]) {
+    const { id, directory, saved } = await reviewWithUnwrittenRunCost(
+      t,
+      number,
+    );
+    const write = failCapWrite(t, directory, 1);
+    try {
+      await assert.rejects(svc.runAgain(id), write.failure);
+    } finally {
+      write.restore();
+    }
+    assert.deepEqual(await svc.getReview(id), saved);
+    assert.equal(alive(number), true);
+    assert.equal(launchesOf(number).length, 1);
+    if (number === 510) {
+      assert.equal((await svc.stopReview(id, "user")).state, "stopped");
+      assert.equal(alive(number), false);
+    } else await retryRunAgain(t, id);
+  }
+});
+
+test("a failed run creation leaves the previous run last with its cost saved", async (t) => {
+  const { id, saved } = await reviewWithUnwrittenRunCost(t, 512);
+  const write = failCapWrite(t, insideReviews(id, "runs"), 1);
+  try {
+    await assert.rejects(svc.runAgain(id), write.failure);
+  } finally {
+    write.restore();
+  }
+  const previous = await svc.getReview(id);
+  assert.equal(previous.runs.length, 1);
+  assert.equal(previous.runs[0].id, saved.runs[0].id);
+  assert.equal(previous.runs[0].costUsd, 2);
+  await retryRunAgain(t, id);
+});
+
+test("Run again counts an old child result during setup only in the previous run", async (t) => {
+  const number = 513;
+  const child = capChild(t, number, [costTurn(2)]);
+  const { id } = await child.start();
+  const port = svc.reviewStreamPort;
+  const charge = port.addCost.bind(port);
+  const release = signal();
+  const charges = t.mock.method(
+    port,
+    "addCost",
+    async (...args: Parameters<typeof charge>) => {
+      await release.promise;
+      return charge(...args);
+    },
+  );
+  const first = watchChatTurn(t, id, { waitForWorkingBeforeIdle: true });
+  await child.chat();
+  await answerCostTurn(child, first);
+  t.mock.method(svc.prReviewTools, "updateWorktree", async () => {
+    release.release();
+    await charges.mock.calls[0].result;
+    return SHA;
+  });
+  MOVE_SCENARIOS[number][1] = { turns: [costTurn(3)] };
+  const next = watchChatTurn(t, id);
+  await svc.runAgain(id);
+  await answerCostTurn(child, next);
+  await charges.mock.calls[1].result;
+  const saved = await svc.getReview(id);
+  assert.equal(saved.cost, 3);
+  assert.equal(saved.runs[0].costUsd, 2);
+  assert.equal(saved.runs[1].costAtStartUsd, 2);
+  assert.equal(saved.runs[1].costUsd, 1);
+});
+
+async function finishCostChat(
+  t: TestContext,
+  child: ReturnType<typeof capChild>,
+) {
+  const turn = watchChatTurn(t, child.id);
+  const charges = t.mock.method(svc.reviewStreamPort, "addCost", {});
+  try {
+    await child.chat();
+    await answerCostTurn(child, turn);
+    assert.equal(charges.mock.callCount(), 1);
+    await charges.mock.calls[0].result;
+    return await svc.getReview(child.id);
+  } finally {
+    charges.mock.restore();
+  }
+}
+
+test("a resumed chat counts a failed session write once after the child stops", async (t) => {
+  const number = 514;
+  const child = capChild(t, number, [costTurn(1), costTurn(2)]);
+  const { id } = await child.start();
+  assert.equal((await finishCostChat(t, child)).cost, 1);
+  const write = failCapWrite(t, insideReviews(id), 1);
+  try {
+    await assert.rejects(finishCostChat(t, child), write.failure);
+  } finally {
+    write.restore();
+  }
+  const before = await svc.getReview(id);
+  assert.equal(before.cost, 1);
+  assert.equal(before.runs.at(-1)?.costUsd, 1);
+  await stream.stopStream(child.key);
+  MOVE_SCENARIOS[number][1] = { turns: [costTurn(4)] };
+  const saved = await finishCostChat(t, child);
+  assert.equal(launchesOf(number)[1].resumeId, CLAUDE_SID);
+  assert.equal(saved.cost, 4);
+  assert.equal(saved.runs.at(-1)?.costUsd, 4);
+});
+
+test("a resumed review without childTotal counts only the new turn", async (t) => {
+  const number = 515;
+  const child = capChild(t, number, [costTurn(1)]);
+  await child.start();
+  const saved = await finishCostChat(t, child);
+  await stream.stopStream(child.key);
+  const legacy = { ...saved, childTotal: undefined };
+  await writeReviewSession(legacy);
+  MOVE_SCENARIOS[number][1] = { turns: [costTurn(2)] };
+  const resumed = await finishCostChat(t, child);
+  assert.equal(launchesOf(number)[1].resumeId, CLAUDE_SID);
+  assert.equal(resumed.cost, 2);
+  assert.equal(resumed.runs.at(-1)?.costUsd, 2);
+});
+
+test("a launch without a resume id requires a saved reset and counts the first total in full", async (t) => {
+  const number = 516;
+  const child = capChild(t, number, [costTurn(1)]);
+  const { id } = await child.start();
+  const saved = await finishCostChat(t, child);
+  await stream.stopStream(child.key);
+  const fresh = { ...saved, claudeSessionId: undefined, childTotal: 1 };
+  await writeReviewSession(fresh);
+  const write = failCapWrite(t, insideReviews(id), 1);
+  try {
+    await assert.rejects(child.chat(), write.failure);
+  } finally {
+    write.restore();
+  }
+  assert.equal(launchesOf(number).length, 1);
+  assert.equal((await svc.getReview(id)).cost, 1);
+  MOVE_SCENARIOS[number][1] = { turns: [costTurn(2)] };
+  const next = await finishCostChat(t, child);
+  assert.equal(launchesOf(number)[1].resumeId, undefined);
+  assert.equal(next.cost, 3);
+  assert.equal(next.runs.at(-1)?.costUsd, 3);
+});
