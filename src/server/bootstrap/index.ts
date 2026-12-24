@@ -10,7 +10,10 @@ import {
   hasLiveClaudeSession,
   listAccountSessions,
 } from "../services/orchestration/claude-account-ops.js";
-import { streamsBusy } from "../services/orchestration/stream-session.js";
+import {
+  setCardQueuePreparation,
+  streamsBusy,
+} from "../services/orchestration/stream-session.js";
 import { cardInputBusy } from "../services/orchestration/session-input.js";
 import { cardLocked } from "../services/orchestration/card-lock.js";
 import { readPaneActivity } from "../modules/providers/index.js";
@@ -115,7 +118,10 @@ import {
   startUpdateCheckLoop,
 } from "../services/orchestration/update.js";
 import { startCleanupScheduler } from "../services/orchestration/cleanup-scheduler.js";
-import { startPendingMoveSweep } from "../services/orchestration/session-account-apply.js";
+import {
+  settleCardMove,
+  startPendingMoveSweep,
+} from "../services/orchestration/session-account-apply.js";
 import { startLoopProgressReader } from "../services/orchestration/loop-progress-reader.js";
 import {
   dispatchWorks,
@@ -471,6 +477,7 @@ export async function main(opts: MainOptions = {}): Promise<{ port: number }> {
   await ensureNoAltScreenOverride();
   store.on("activity", onPausedPidsReleased);
   await removeOrchestratorCardsOnUpgrade();
+  setCardQueuePreparation(settleCardMove);
   sweepQueue();
   await reconcileSessions();
   void stopDoneCardsOnUpgrade().catch((err: unknown) => {

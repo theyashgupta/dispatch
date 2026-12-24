@@ -1,3 +1,5 @@
+import { deleteQueue, knownMessage } from "../chat-queue/index.js";
+import { holdStream } from "../../services/orchestration/stream-session.js";
 import {
   RENEWAL_STUCK_CODE,
   RENEWAL_STUCK_MESSAGE,
@@ -244,6 +246,7 @@ export async function removeChat(
     throw err;
   }
   forgetChat(key);
+  deleteQueue(key);
   records.delete(id);
   shownFiles.delete(id);
   lastActive.delete(id);
@@ -416,7 +419,9 @@ async function moveNow(id: string, accountId: string, name: string) {
     throw new InternalError("chat-move-stop-failed");
   }
   if (resume) {
-    await sendChatInput(id, CONTINUE_PROMPT, []).catch((err: unknown) => {
+    await sendChatInput(id, CONTINUE_PROMPT, [], false, {
+      continuation: true,
+    }).catch((err: unknown) => {
       console.warn(`[chats] continue after a move failed: ${String(err)}`);
     });
   }
@@ -604,6 +609,13 @@ async function chatLaunch(
 }
 
 const chatStreamPort: StreamOwnerPort = {
+  async prepareQueue(id) {
+    const chat = requireChat(id);
+    if (chat.worktree) await assertChatWorktreePresent(chat);
+    if (!streamStatus(id, chatKey(id)).alive && !streamLaunching(chatKey(id)))
+      await checkResume(chat);
+  },
+  commandRoot: (id) => requireChat(id).folder,
   find(id, key) {
     const chat = key === chatKey(id) ? chatRecord(id) : undefined;
     return (
@@ -692,8 +704,15 @@ export function sendChatInput(
   text: string,
   uploads: SessionAttachmentUpload[],
   first = false,
+  options: { id?: string; continuation?: boolean } = {},
 ): Promise<InputResult> {
-  return withTurnAdmission(() => sendAdmitted(id, text, uploads, first));
+  if (options.id) {
+    const known = knownMessage(options.id, chatKey(id));
+    if (known) return Promise.resolve(known);
+  }
+  return withTurnAdmission(() =>
+    sendAdmitted(id, text, uploads, first, options),
+  );
 }
 
 async function sendAdmitted(
@@ -701,6 +720,7 @@ async function sendAdmitted(
   text: string,
   uploads: SessionAttachmentUpload[],
   first: boolean,
+  options: { id?: string; continuation?: boolean },
 ): Promise<InputResult> {
   for (let p = stopping.get(id); p; p = stopping.get(id)) await p;
   sending.set(id, (sending.get(id) ?? 0) + 1);
@@ -737,6 +757,7 @@ async function sendAdmitted(
           });
         }
       },
+      options,
     );
     void writeChat(id, (c) => {
       c.lastMessageAt = new Date(chatStreamTools.now()).toISOString();
@@ -819,8 +840,12 @@ export function answerChat(
   return answerStream(id, chatKey(id), requestId, answer);
 }
 
-export function interruptChat(id: string): Promise<InterruptResult> {
+export function interruptChat(
+  id: string,
+  holdId?: string,
+): Promise<InterruptResult> {
   requireChat(id);
+  if (holdId) return Promise.resolve(holdStream(id, chatKey(id), holdId));
   return interruptStreamOwner({
     ownerId: id,
     sessionId: chatKey(id),

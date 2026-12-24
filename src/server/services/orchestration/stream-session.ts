@@ -12,7 +12,22 @@ import {
   endMessage,
   settleMessages,
   heldText,
+  setQueuePort,
+  holdMessages,
+  waitingRows,
+  queuedCount,
+  finishTracked,
+  claimMessage,
+  failQueue,
+  HELD_MAX,
+  HELD_BYTES_MAX,
+  type QueueRow,
 } from "../../modules/chat-queue/index.js";
+import { readFileSync, lstatSync } from "node:fs";
+import {
+  sniffAttachment,
+  SESSION_ATTACHMENT_MAX_BYTES,
+} from "../../../shared/session-attachments.js";
 import { hash, randomUUID } from "node:crypto";
 import {
   TURN_LOST_NOTICE,
@@ -60,6 +75,7 @@ import {
 import { boardRepository as store } from "../../store/board-repository.js";
 import {
   ConflictError,
+  HttpError,
   InternalError,
   NotFoundError,
 } from "../../shared/errors/index.js";
@@ -98,6 +114,9 @@ export interface StreamRecord {
 }
 
 export interface StreamOwnerPort {
+  prepareQueue?(id: string, key: string): Promise<void>;
+  commandRoot?(id: string): string;
+  checkQueue?(owner: string, key: string, retry: boolean): void;
   find(ownerId: string, sessionId: string): StreamRecord | undefined;
   isStarting(ownerId: string): boolean;
   startingMessage?(ownerId: string): string | undefined;
@@ -185,6 +204,8 @@ interface LiveStream {
   messageIds: Set<string>;
   held: HeldMessage[];
   currentId: string | null;
+  tracked?: { id: string; turnId?: string; sign: boolean };
+  heldStop?: boolean;
   turnText: string | null;
   files: StreamInterrupt["files"];
   requests: Map<string, PendingRequest>;
@@ -209,8 +230,6 @@ export interface StreamModelState {
   effort: string | null;
 }
 
-const HELD_MAX = 10;
-const HELD_BYTES_MAX = 20 * 1024 * 1024;
 const STOP_DENY = "Dispatch stopped this session.";
 const BUDGET_END = "error_max_budget_usd";
 export const CAP_REASON = "the spend cap was reached";
@@ -291,6 +310,13 @@ const cardPort: StreamOwnerPort = {
     return launcher(cardId, sessionId, resumeId);
   },
 };
+
+/** Bootstrap supplies the move check because the move service also listens for turn ends. */
+export function setCardQueuePreparation(
+  prepare: NonNullable<StreamOwnerPort["prepareQueue"]>,
+) {
+  cardPort.prepareQueue = prepare;
+}
 
 const ports = new Map<string, StreamOwnerPort>();
 
@@ -375,6 +401,7 @@ function syncRequestState(entry: LiveStream): void {
     permissionWait(entry, null);
   if (first) setState(entry, requestState(first.view.kind));
   else if (entry.turn === "running") setState(entry, "working");
+  else if (!entry.stopping) pump(entry.cardId, entry.sessionId);
 }
 
 function settleRequests(entry: LiveStream): void {
@@ -464,9 +491,11 @@ function endTurn(
   entry: LiveStream,
   frame: Omit<Extract<StreamFrame, { kind: "result" }>, "kind">,
   contextMax: number | null,
+  completed?: string,
 ): void {
-  entry.requests.clear();
-  permissionWait(entry, null);
+  const stored = hasStoredWaiting(entry);
+  if (!stored) entry.requests.clear();
+  if (!entry.requests.size) permissionWait(entry, null);
   entry.contextMax = contextMax ?? entry.contextMax;
   let costWrite: Promise<unknown> | undefined;
   if (frame.totalCostUsd !== null) {
@@ -487,19 +516,36 @@ function endTurn(
     );
   }
   const state = resultState(frame, entry);
+  const budget = frame.subtype === BUDGET_END;
+  const advance =
+    state === "idle" &&
+    (stored
+      ? (!entry.interrupted || entry.heldStop) && !budget && !entry.limited
+      : !entry.interrupted);
+  const handoff = stored && advance && !entry.requests.size;
+  if (!handoff && completed) finishTracked(completed, true);
   const candidate =
-    state === "idle" && !entry.interrupted ? entry.held.at(0) : undefined;
-  const claimed = endMessage(entry.sessionId, entry.currentId, candidate?.id);
+    advance && !stored && !entry.requests.size ? entry.held.at(0) : undefined;
+  const previous = completed ?? entry.currentId ?? undefined;
+  const claimed =
+    handoff || endMessage(entry.sessionId, entry.currentId, candidate?.id);
   entry.currentId = null;
   const next = candidate && claimed ? entry.held.shift() : undefined;
   if (candidate && !claimed)
     dropHeld(entry, "Dispatch could not save the queue");
-  const budget = frame.subtype === BUDGET_END;
-  if (candidate === undefined) {
-    dropHeld(
-      entry,
-      entry.interrupted ? STOP_REASON : budget ? CAP_REASON : "the turn failed",
-    );
+  if (!advance) {
+    const why = entry.interrupted
+      ? STOP_REASON
+      : budget
+        ? CAP_REASON
+        : "the turn failed";
+    dropHeld(entry, why);
+    if (stored)
+      failQueue(
+        entry.sessionId,
+        undefined,
+        entry.limited ? "usage-limit" : budget ? "cap-reached" : why,
+      );
   }
   if (frame.isError && !entry.interrupted && !entry.limited) {
     const earlier = notices.get(entry.sessionId);
@@ -523,15 +569,27 @@ function endTurn(
   entry.live = newLiveTurn();
   publishStreamActivity(entry, null);
   entry.current = null;
-  if (next === undefined) setState(entry, state);
-  else sendMessage(entry, next);
+  entry.heldStop = false;
+  if (next) sendMessage(entry, next);
+  else if (handoff) pump(entry.cardId, entry.sessionId, previous);
+  if (entry.turn === "idle" && !entry.requests.size) setState(entry, state);
   entry.interrupted = false;
   entry.limited = false;
 }
 
 function onEvent(entry: LiveStream, event: TurnEvent): void {
   if (entry.stopping || streams.get(entry.sessionId) !== entry) return;
+  const tracked = entry.tracked;
+  if (event.type === "turn.started" && event.source === "chat" && tracked)
+    tracked.turnId = event.turnId;
   if (event.type === "turn.ended" && event.code !== undefined) {
+    if (tracked) {
+      if (tracked.turnId !== event.turnId) return;
+      if (!entry.interrupted && event.status !== "cancelled")
+        tracked.sign = true;
+      if (!tracked.sign) finishTracked(tracked.id, false);
+      entry.tracked = undefined;
+    }
     entry.endedOnLine = true;
     const isError = event.status !== "completed";
     if (event.settlesEffort && entry.pendingEffort !== undefined) {
@@ -547,6 +605,7 @@ function onEvent(entry: LiveStream, event: TurnEvent): void {
         text: event.failure?.message ?? "",
       },
       event.contextMax ?? null,
+      tracked?.sign ? tracked.id : undefined,
     );
   }
   if (event.type === "chat") {
@@ -558,6 +617,16 @@ function onEvent(entry: LiveStream, event: TurnEvent): void {
       entry.answerStream.start(id);
     } else if (entry.turn === "running") {
       entry.answerStream.append(event.text, event.index);
+    }
+    if (
+      tracked &&
+      !tracked.sign &&
+      event.turnId !== undefined &&
+      tracked.turnId === event.turnId &&
+      !entry.interrupted
+    ) {
+      tracked.sign = true;
+      finishTracked(tracked.id, true);
     }
     return;
   }
@@ -650,7 +719,7 @@ function onLine(
       }
       break;
     case "result":
-      if (!ended)
+      if (!ended && !entry.tracked)
         endTurn(entry, frame, readContextWindow(line, entry.assistantModel));
       break;
   }
@@ -695,6 +764,7 @@ function onExit(entry: LiveStream, exit: StreamExit): void {
   permissionWait(entry, null);
   publishStreamActivity(entry, null);
   if (entry.stopping) return;
+  abandon(entry, "exit");
   const tail = exit.stderr ?? "";
   const diagnostic =
     entry.current && entry.current.length <= tail.length
@@ -891,6 +961,7 @@ function storeMessage(
   content: UserContent,
   system: boolean,
   attachments: { name: string; kind: string }[],
+  continuation = false,
 ): string {
   const id = randomUUID();
   addMessage({
@@ -899,7 +970,8 @@ function storeMessage(
     ownerId: entry.cardId,
     text: textParts(content).join("\n\n"),
     files: attachments,
-    system,
+    system: system || continuation,
+    clearHeld: !system,
     state: entry.turn === "running" ? "waiting" : "sending",
   });
   return id;
@@ -930,6 +1002,7 @@ function writeMessage(
   files: StreamInterrupt["files"] = null,
   system = true,
   attachments: { name: string; kind: string }[] = [],
+  continuation = false,
 ): "sent" | "queued" {
   if (entry.turn === "running") {
     if (
@@ -941,7 +1014,7 @@ function writeMessage(
     )
       throw new ConflictError("queue-full");
   }
-  const id = storeMessage(entry, content, system, attachments);
+  const id = storeMessage(entry, content, system, attachments, continuation);
   const message = { id, content, typed, files };
   if (entry.turn === "running") {
     entry.held.push(message);
@@ -1046,6 +1119,7 @@ export async function sendStream(
   fromSystem = false,
   typed: string | null = null,
   attachments: { name: string; kind: string }[] = [],
+  continuation = false,
 ): Promise<"sent" | "queued"> {
   return withTurnAdmission(async () => {
     const session = findSession(cardId, sessionId);
@@ -1075,6 +1149,7 @@ export async function sendStream(
       files,
       fromSystem,
       attachments,
+      continuation,
     );
   }, fromSystem);
 }
@@ -1167,7 +1242,20 @@ function interruptNow(
   if (entry?.cardId !== cardId || entry.turn !== "running") return null;
   if (!keep && entry.interrupted) return null;
   entry.interrupted = true;
+  if (entry.tracked) finishTracked(entry.tracked.id, entry.tracked.sign);
+  entry.heldStop = !keep;
+  const extra = waiting(sessionId).filter(
+    (r) => !entry.held.some((h) => h.id === r.id),
+  );
+  if (keep && extra.length) failQueue(sessionId, undefined, STOP_REASON);
+  else
+    settleMessages(
+      sessionId,
+      extra.map((r) => r.id),
+      keep,
+    );
   const queue = dropHeld(entry, STOP_REASON, keep);
+  if (!keep) for (const r of extra) if (r.text) queue.dropped.push(r.text);
   void entry.child.cancel();
   settleRequests(entry);
   return { turnText: entry.turnText, files: entry.files, ...queue };
@@ -1207,7 +1295,7 @@ export function streamStatus(cardId: string, sessionId: string): StreamStatus {
     alive: entry !== undefined,
     ...(contextMax === undefined ? {} : { contextMax }),
     turn: entry?.turn ?? "idle",
-    queued: entry?.held.length ?? 0,
+    queued: queuedCount(sessionId, entry?.held.length ?? 0),
     requests: entry
       ? [...entry.requests.values()].map(({ view }) =>
           view.kind === "permission"
@@ -1267,6 +1355,7 @@ export async function stopStream(
       (await launching.get(sessionId)?.catch(() => undefined));
     if (!entry) return;
     entry.stopping = true;
+    abandon(entry, why ?? "stopped");
     entry.answerStream.stop();
     if (
       why !== undefined &&
@@ -1305,3 +1394,219 @@ export async function stopAllStreams(): Promise<void> {
 export function streamsBusy(): boolean {
   return launching.size > 0 || [...streams.keys()].some(streamBusy);
 }
+
+function waiting(key: string) {
+  return waitingRows(key) ?? [];
+}
+
+/** A command can remove or reorder a legacy entry while its content is still in memory. */
+function hasStoredWaiting(entry: LiveStream) {
+  const rows = waitingRows(entry.sessionId);
+  if (!rows) return false;
+  const memory = new Map(entry.held.map((h) => [h.id, h]));
+  entry.held = [];
+  for (const row of rows) {
+    const cached = memory.get(row.id);
+    if (!cached) continue;
+    if (row.rev > 1 && !row.files.length) {
+      cached.content = row.text;
+      cached.typed = row.text.trim();
+    }
+    entry.held.push(cached);
+  }
+  return rows.length > entry.held.length;
+}
+function abandon(entry: LiveStream, reason: string) {
+  if (entry.tracked) finishTracked(entry.tracked.id, entry.tracked.sign);
+  if (hasStoredWaiting(entry)) failQueue(entry.sessionId, undefined, reason);
+}
+
+export function holdStream(owner: string, key: string, id: string) {
+  const entry = streams.get(key);
+  const stopped =
+    entry?.cardId === owner && entry.turn === "running" && !entry.interrupted;
+  const receipt = holdMessages(owner, key, id, stopped);
+  if (!receipt.repeat && entry) {
+    entry.held = [];
+    if (stopped) {
+      entry.heldStop = true;
+      entry.interrupted = true;
+      if (entry.tracked) finishTracked(entry.tracked.id, entry.tracked.sign);
+      void entry.child.cancel();
+      settleRequests(entry);
+    }
+  }
+  return { stopped: receipt.stopped, restoreText: null };
+}
+
+function checkedContent(row: QueueRow): UserContent {
+  const paths: string[] = [];
+  const images: Exclude<UserContent, string> = [];
+  for (const file of row.files) {
+    if (!file.path || !file.sha256) throw new Error("Missing upload");
+    const stat = lstatSync(file.path);
+    if (!stat.isFile() || stat.size > SESSION_ATTACHMENT_MAX_BYTES)
+      throw new Error("Invalid upload");
+    const bytes = readFileSync(file.path);
+    if (hash("sha256", bytes) !== file.sha256)
+      throw new Error("Changed upload");
+    const type = sniffAttachment(bytes);
+    if (type?.kind === "image")
+      images.push({
+        type: "image",
+        source: {
+          type: "base64",
+          media_type: type.mime,
+          data: bytes.toString("base64"),
+        },
+      });
+    else paths.push(file.path);
+  }
+  const body = paths.length
+    ? [row.text.trim(), "Attached files: " + paths.join(", ")]
+        .filter(Boolean)
+        .join("\n\n")
+    : row.text;
+  return images.length
+    ? body
+      ? [{ type: "text", text: body }, ...images]
+      : images
+    : body;
+}
+
+function checkQueue(owner: string, key: string, retry: boolean) {
+  const record = findSession(owner, key);
+  if (!record) throw new ConflictError("session-changed");
+  if (record.terminal) throw new ConflictError("terminal-open");
+  assertSettled(owner, key);
+  const port = portOf(key);
+  if (port === cardPort) {
+    const card = store.getCard(owner);
+    if (
+      !card ||
+      card.activeSessionId !== key ||
+      !card.sessions?.some((s) => s.id === key && s.runtime === "stream") ||
+      card.paused ||
+      card.sessionLost
+    )
+      throw new ConflictError("session-state-refused");
+    const state = card.sessions?.find((s) => s.id === key)?.state;
+    if (
+      (state === "permission_prompt" || state === "needs_input") &&
+      streams.get(key)?.requests.size
+    )
+      throw new ConflictError("session-state-refused");
+  } else if (retry && streams.get(key)?.requests.size)
+    throw new ConflictError("session-state-refused");
+  port.checkQueue?.(owner, key, retry);
+  return record;
+}
+
+function writeStored(entry: LiveStream, row: QueueRow, completed?: string) {
+  const key = row.sessionId;
+  let content: UserContent;
+  try {
+    content = checkedContent(row);
+  } catch {
+    if (completed) finishTracked(completed, true);
+    failQueue(key, row.id, "file-missing");
+    entry.held = [];
+    return;
+  }
+  if (!claimMessage(row.id, completed)) return;
+  const tracked: NonNullable<LiveStream["tracked"]> = {
+    id: row.id,
+    sign: false,
+  };
+  entry.tracked = tracked;
+  notices.delete(key);
+  beginTurn(entry, row.text, null, textParts(content).join(" "));
+  void entry.child.send(content, turnOptions(entry)).then(
+    ({ turnId }) => {
+      tracked.turnId = turnId;
+    },
+    () => {
+      if (entry.tracked !== tracked) return;
+      failQueue(key, row.id, "not-sent");
+      entry.tracked = undefined;
+      entry.held = [];
+      entry.turn = "idle";
+      entry.current = null;
+      entry.live = newLiveTurn();
+      publishStreamActivity(entry, null);
+      setState(entry, "idle");
+    },
+  );
+}
+
+function blocked(entry: LiveStream) {
+  return entry.turn === "running" || entry.requests.size > 0 || entry.stopping;
+}
+
+function pump(owner: string, key: string, completed?: string) {
+  if (!waiting(key).length) return;
+  void withTurnAdmission(async () => {
+    let entry = streams.get(key);
+    if (entry && blocked(entry)) return;
+    if (!entry) {
+      const record = checkQueue(owner, key, false);
+      try {
+        entry = await ensureStream(owner, key, agentSessionId(record));
+      } catch (error) {
+        const head = waiting(key)[0];
+        if (!head) return;
+        failQueue(
+          key,
+          head.id,
+          error instanceof HttpError ? error.code : "launch-failed",
+        );
+        return;
+      }
+    }
+    if (blocked(entry) || streams.get(key) !== entry) return;
+    const row = waiting(key)[0];
+    if (!row) return;
+    checkQueue(owner, key, false);
+    const legacy = entry.held.find((h) => h.id === row.id);
+    if (legacy) {
+      if (claimMessage(row.id, completed, false)) {
+        entry.held = entry.held.filter((h) => h !== legacy);
+        sendMessage(entry, legacy);
+      } else dropHeld(entry, "Dispatch could not save the queue");
+    } else writeStored(entry, row, completed);
+  }).catch((error: unknown) => {
+    console.warn("[stream] queue claim failed");
+    if (completed) finishTracked(completed, true);
+    failQueue(
+      key,
+      undefined,
+      error instanceof HttpError ? error.code : "claim-failed",
+    );
+  });
+}
+
+export function queueTextTarget(owner: string, key: string) {
+  const port = portOf(key);
+  const session = findSession(owner, key);
+  const card = port === cardPort ? store.getCard(owner) : undefined;
+  return {
+    provider: session?.provider ?? NO_SESSION_PROVIDER_ID,
+    root:
+      port.commandRoot?.(owner) ??
+      card?.sessions?.find((s) => s.id === key)?.workspacePath ??
+      card?.workspacePath ??
+      "",
+  };
+}
+
+setQueuePort({
+  prepare(owner, key) {
+    return portOf(key).prepareQueue?.(owner, key) ?? Promise.resolve();
+  },
+  check: checkQueue,
+  pump,
+  running(key) {
+    const entry = streams.get(key);
+    return entry?.turn === "running" && !entry.interrupted;
+  },
+});

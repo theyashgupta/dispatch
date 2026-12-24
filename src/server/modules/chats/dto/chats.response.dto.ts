@@ -14,7 +14,16 @@ export type {
 } from "../../../../shared/chats.js";
 
 export interface ChatInputResponse {
-  result: "confirmed" | "unconfirmed" | "queued";
+  result:
+    | "confirmed"
+    | "unconfirmed"
+    | "queued"
+    | "waiting"
+    | "sending"
+    | "held"
+    | "delivered"
+    | "removed"
+    | "failed";
 }
 
 export type ChatInterruptResponse = InterruptResult;

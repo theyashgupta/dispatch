@@ -1,3 +1,4 @@
+import { deleteQueue, knownMessage } from "../../modules/chat-queue/index.js";
 import {
   agentSessionId,
   sessionProvider,
@@ -15,7 +16,12 @@ import {
   chatCommands,
   turnCost,
 } from "../../modules/providers/index.js";
-import { constants as fsConstants, watch, type FSWatcher } from "node:fs";
+import {
+  statSync,
+  constants as fsConstants,
+  watch,
+  type FSWatcher,
+} from "node:fs";
 import fsp from "node:fs/promises";
 import path from "node:path";
 import { randomBytes } from "node:crypto";
@@ -32,6 +38,7 @@ import {
   isBaseBranch,
   isPrNumber,
   isRepoPart,
+  isSessionId,
   prReviewSessionId,
   prReviewWorktreeName,
   type DecideFindingsRequest,
@@ -604,14 +611,31 @@ function remember(session: PrReviewSession): PrReviewSession {
   return session;
 }
 
+/** A read failure can also mean invalid JSON, so discard queue data only for a missing record. */
+function forgetMissingReview(id: string) {
+  if (
+    !isSessionId(id) ||
+    statSync(insideReviews(id, "session.json"), { throwIfNoEntry: false })
+  )
+    return;
+  deleteQueue(reviewKey(id));
+  known.delete(id);
+}
+
 export async function getReview(id: string): Promise<PrReviewSession> {
   const session = await readReviewSession(id);
-  if (!session) throw new NotFoundError("not-found");
+  if (!session) {
+    forgetMissingReview(id);
+    throw new NotFoundError("not-found");
+  }
   return remember(session);
 }
 
 export async function listReviews(): Promise<PrReviewSession[]> {
-  return (await readReviewSessions()).map(remember);
+  const sessions = (await readReviewSessions()).map(remember);
+  const ids = new Set(sessions.map((s) => s.id));
+  for (const id of known.keys()) if (!ids.has(id)) forgetMissingReview(id);
+  return sessions;
 }
 
 /**
@@ -1344,6 +1368,20 @@ function isStarting(id: string): boolean {
 }
 
 export const reviewStreamPort: StreamOwnerPort = {
+  async prepareQueue(id) {
+    await streamReview(id);
+  },
+  checkQueue(id, key, retry) {
+    const session = known.get(id);
+    const run = session && lastRun(session);
+    if (
+      retry &&
+      session &&
+      run &&
+      (run.status === "capped" || run.capUsd <= runCost(session, run))
+    )
+      throw new ConflictError("cap-reached");
+  },
   find(id) {
     const s = known.get(id);
     if (s?.runtime !== "stream" || s.state === "stopped") return undefined;
@@ -1518,7 +1556,12 @@ export async function sendReviewInput(
   id: string,
   text: string,
   uploads: SessionAttachmentUpload[],
+  messageId?: string,
 ): Promise<InputResult> {
+  if (messageId) {
+    const known = knownMessage(messageId, reviewKey(id));
+    if (known) return known;
+  }
   return once(
     `run:${id}`,
     "run-in-progress",
@@ -1543,6 +1586,7 @@ export async function sendReviewInput(
             });
           }
         },
+        { id: messageId },
       );
     },
   );

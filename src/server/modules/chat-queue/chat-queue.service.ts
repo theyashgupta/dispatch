@@ -1,4 +1,11 @@
-import { messageQueue, type QueueMessage } from "./data/index.js";
+import { randomUUID } from "node:crypto";
+import { ConflictError } from "../../shared/errors/index.js";
+import { withTurnAdmission } from "../updates/index.js";
+import {
+  messageQueue,
+  type QueueMessage,
+  type QueueRow,
+} from "./data/index.js";
 
 const pending = new Map<string, string[]>();
 
@@ -66,7 +73,321 @@ export function settleMessages(
     dropMessages(sessionId, ids, keep);
   } catch {
     console.warn("[stream] message queue write failed");
-    if (keep)
+    if (keep) {
+      const db = messageQueue().records;
+      if (db) db.onDelete = (key) => pending.delete(key);
       pending.set(sessionId, [...(pending.get(sessionId) ?? []), ...ids]);
+    }
   }
+}
+
+export const HELD_MAX = 10;
+export const HELD_BYTES_MAX = 20 * 1024 * 1024;
+
+interface QueuePort {
+  running(sessionId: string): boolean;
+  check(owner: string, session: string, retry: boolean): void;
+  pump(owner: string, session: string): void;
+  prepare(owner: string, key: string): Promise<void>;
+}
+let port: QueuePort;
+let validateEdit: ((row: QueueRow, text: string) => Promise<void>) | undefined;
+export function setQueueValidator(validate: NonNullable<typeof validateEdit>) {
+  validateEdit = validate;
+}
+export function setQueuePort(value: QueuePort) {
+  port = value;
+}
+
+function records() {
+  const db = messageQueue().records;
+  if (!db) throw new Error("Queue storage unavailable");
+  return db;
+}
+export function deleteQueue(sessionId: string) {
+  messageQueue().records?.delete(sessionId);
+  pending.delete(sessionId);
+}
+export function waitingRows(key: string) {
+  return messageQueue().records?.waiting(key);
+}
+export function queuedCount(key: string, fallback: number) {
+  try {
+    return messageQueue().records?.queued(key) ?? fallback;
+  } catch {
+    console.warn("[stream] queue count failed");
+    return fallback;
+  }
+}
+export function sessionRows(key: string) {
+  return messageQueue().records?.list(key) ?? [];
+}
+export function listQueue(owner: string) {
+  return records()
+    .list(owner, true)
+    .filter(
+      (r) => !r.system && r.state !== "removed" && r.state !== "delivered",
+    )
+    .map((r) => ({
+      ...r,
+      reason: r.state === "sending" ? null : r.reason,
+      files: r.files.map(({ name, kind }) => ({ name, kind })),
+    }));
+}
+export function knownMessage(id: string, key: string) {
+  const row = records().find(id);
+  if (row && (row.sessionId !== key || row.system))
+    throw new ConflictError("id-conflict");
+  return row?.state;
+}
+function change(row: QueueRow, patch: Partial<QueueRow>) {
+  const next = { ...row, ...patch };
+  if (
+    next.state !== row.state ||
+    next.text !== row.text ||
+    next.holdId !== row.holdId
+  )
+    next.rev++;
+  if (next.state === "removed" || next.state === "delivered") {
+    next.text = "";
+    next.files = [];
+  }
+  records().save(next);
+  return next.state;
+}
+function target(id: string) {
+  const row = records().find(id);
+  if (!row || row.system)
+    throw new ConflictError("row-gone", { state: "removed" });
+  return row;
+}
+function gone(row: QueueRow): never {
+  throw new ConflictError("row-gone", { state: row.state });
+}
+function checkRev(row: QueueRow, rev: number) {
+  if (row.rev !== rev) throw new ConflictError("row-changed");
+}
+function size(row: QueueMessage | QueueRow) {
+  return row.text.length + row.files.reduce((n, f) => n + (f.size ?? 0), 0);
+}
+function capacity(rows: QueueRow[], input: QueueRow | QueueMessage) {
+  const other = rows.filter(
+    (r) =>
+      r.id !== input.id &&
+      !r.system &&
+      (r.state === "waiting" || r.state === "held"),
+  );
+  if (
+    other.length >= HELD_MAX ||
+    other.reduce((n, r) => n + size(r), size(input)) > HELD_BYTES_MAX
+  )
+    throw new ConflictError("queue-full");
+}
+function releaseHeld(rows: QueueRow[], except?: string) {
+  for (const r of rows)
+    if (r.state === "held" && !r.system && r.id !== except)
+      change(r, { state: "waiting", reason: null, holdId: null });
+}
+function first(rows: QueueRow[]) {
+  return (rows[0]?.position ?? 1) - 1;
+}
+function last(rows: QueueRow[]) {
+  return (rows.at(-1)?.position ?? 0) + 1;
+}
+
+export function enqueueMessage(input: QueueMessage) {
+  const { sessionId: key, id, ownerId } = input;
+  const known = knownMessage(id, key);
+  if (known) return known;
+  port.check(ownerId, key, false);
+  const db = records();
+  db.transaction(() => {
+    capacity(db.list(key), input);
+    flush(key);
+    const rows = db.list(key);
+    const releasing =
+      input.text.trim() !== "/clear" &&
+      rows.some((r) => !r.system && r.state === "held");
+    db.save({
+      ...input,
+      rev: 1,
+      holdId: null,
+      reason: null,
+      position: port.running(key) || !releasing ? last(rows) : first(rows),
+    });
+    if (releasing) releaseHeld(rows);
+  });
+  port.pump(ownerId, key);
+  return input.state;
+}
+
+export function holdMessages(
+  ownerId: string,
+  sessionId: string,
+  id: string,
+  stopped: boolean,
+) {
+  const db = records();
+  const old = db.find(id);
+  if (old) {
+    if (
+      old.sessionId !== sessionId ||
+      !old.system ||
+      old.state !== "removed" ||
+      !["true", "false"].includes(old.reason ?? "")
+    )
+      throw new ConflictError("id-conflict");
+    return { repeat: true, stopped: old.reason === "true" };
+  }
+  db.transaction(() => {
+    const rows = db.list(sessionId);
+    for (const r of rows)
+      if (r.state === "waiting" || (!r.system && r.state === "held"))
+        change(r, { state: "held", holdId: id, reason: "stopped" });
+    db.save({
+      ownerId,
+      sessionId,
+      id,
+      position: last(rows),
+      system: true,
+      text: "",
+      files: [],
+      rev: 1,
+      state: "removed",
+      reason: String(stopped),
+      holdId: null,
+    });
+  });
+  return { repeat: false, stopped };
+}
+
+export async function editMessage(id: string, text: string, rev: number) {
+  const original = target(id);
+  if (
+    original.state === "delivered" ||
+    original.state === "removed" ||
+    original.state === "sending"
+  )
+    gone(original);
+  if (original.text === text) return original.state;
+  checkRev(original, rev);
+  await validateEdit?.(original, text);
+  const row = target(id);
+  if (row.state !== "waiting" && row.state !== "held" && row.state !== "failed")
+    gone(row);
+  if (row.text === text) return row.state;
+  checkRev(row, rev);
+  if (row.state !== "failed")
+    capacity(sessionRows(row.sessionId), { ...row, text });
+  return change(row, { text });
+}
+export function removeMessage(id: string) {
+  const row = target(id);
+  if (row.state === "sending" || row.state === "delivered")
+    throw new ConflictError("row-sent");
+  return row.state === "removed"
+    ? row.state
+    : change(row, { state: "removed" });
+}
+
+export async function sendNow(id: string, rev: number) {
+  const original = target(id);
+  if (original.state === "sending" || original.state === "delivered")
+    return original.state;
+  if (original.state === "removed") gone(original);
+  checkRev(original, rev);
+  return withTurnAdmission(async () => {
+    const { ownerId, sessionId: key } = original;
+    await port.prepare(ownerId, key);
+    const latest = target(id);
+    if (latest.state === "sending" || latest.state === "delivered")
+      return latest.state;
+    if (latest.state === "removed") gone(latest);
+    checkRev(latest, rev);
+    port.check(ownerId, key, true);
+    const db = records();
+    db.transaction(() => {
+      const rows = db.list(key);
+      if (latest.state === "failed") capacity(rows, latest);
+      const running = port.running(key);
+      if (!running) releaseHeld(rows, id);
+      if (
+        latest.state !== "waiting" ||
+        rows.find(
+          (r) => r.state === "waiting" || (!running && r.state === "held"),
+        )?.id !== id
+      )
+        change(latest, {
+          position: first(rows),
+          state: "waiting",
+          reason: null,
+          holdId: null,
+        });
+    });
+    port.pump(ownerId, key);
+    return "waiting" as const;
+  });
+}
+
+export async function release(key: string, holdId: string) {
+  const rows = sessionRows(key);
+  const held = rows.filter((r) => !r.system && r.state === "held");
+  const head = held[0];
+  if (!head) return;
+  if (held.some((r) => r.holdId !== holdId))
+    throw new ConflictError("hold-changed");
+  await withTurnAdmission(async () => {
+    await port.prepare(head.ownerId, key);
+    const current = sessionRows(key).filter(
+      (r) => !r.system && r.state === "held",
+    );
+    if (!current.length) return;
+    if (current.some((r) => r.holdId !== holdId))
+      throw new ConflictError("hold-changed");
+    port.check(head.ownerId, key, true);
+    records().transaction(() => releaseHeld(current));
+    port.pump(head.ownerId, key);
+  });
+}
+
+export function failQueue(key: string, id: string | undefined, reason: string) {
+  const db = records();
+  db.transaction(() => {
+    const holdId = randomUUID();
+    const rows = db.list(key);
+    const holding = rows.some((r) => r.state === "waiting" && r.id !== id);
+    for (const r of rows) {
+      if (r.id === id && (r.state === "waiting" || r.state === "sending"))
+        change(r, { state: "failed", reason });
+      else if (
+        holding &&
+        (r.state === "waiting" || (!r.system && r.state === "held"))
+      )
+        change(r, { state: "held", reason, holdId });
+    }
+  });
+}
+export function finishTracked(id: string, delivered: boolean) {
+  const row = records().find(id);
+  if (row?.state === "sending")
+    change(
+      row,
+      delivered
+        ? { state: "delivered", reason: null }
+        : { state: "failed", reason: "unknown" },
+    );
+}
+/** The marker prevents a later legacy add from treating a lost result as delivery. */
+export function claimMessage(id: string, completed?: string, tracked = true) {
+  const db = records();
+  return db.transaction(() => {
+    const row = db.find(id);
+    if (row?.state !== "waiting") return false;
+    const rows = db.list(row.sessionId);
+    if (rows.find((r) => r.state === "waiting")?.id !== id) return false;
+    const stale = rows.find((r) => r.state === "sending");
+    if (stale) finishTracked(stale.id, stale.id === completed);
+    change(row, { state: "sending", reason: tracked ? "tracked" : null });
+    return true;
+  });
 }
