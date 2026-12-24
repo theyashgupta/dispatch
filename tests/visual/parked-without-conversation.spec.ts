@@ -44,6 +44,7 @@ async function openBoard(page: Page, lost: boolean) {
   const accounts = page.waitForResponse("**/api/accounts");
   await page.goto(`${base}/#/boards/LOCAL`);
   await accounts;
+  await expect(page.locator("div.z-9999")).toHaveCount(0);
   const card = page.locator(`#board-card-${cardId}`);
   await expect(card).toBeVisible();
   await card.scrollIntoViewIfNeeded();
