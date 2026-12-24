@@ -81,6 +81,31 @@ export type HistoryWrite =
   | { kind: "move-card"; cardId: string; boardKey: BoardKey }
   | { kind: "delete-board"; boardKey: BoardKey };
 
+export interface QueueMessage {
+  id: string;
+  sessionId: string;
+  ownerId: string;
+  text: string;
+  files: readonly { name: string; kind: string }[];
+  system: boolean;
+  state: "waiting" | "sending";
+}
+
+export type QueueState =
+  | QueueMessage["state"]
+  | "held"
+  | "failed"
+  | "delivered"
+  | "removed";
+
+export interface QueueStore {
+  addMessage(input: QueueMessage): QueueState;
+  finishTurn(sessionId: string, next?: string): boolean;
+  dropMessages(sessionId: string, ids: readonly string[], keep: boolean): void;
+  unsentText(sessionId: string): string | null;
+  sweepQueue(): void;
+}
+
 /**
  * The store-facing surface of the SQLite persistence layer — the only place
  * node:sqlite is touched. `persist` writes the FULL card set (including each
@@ -89,6 +114,7 @@ export type HistoryWrite =
  * @see docs/ARCHITECTURE.md#single-writer-store
  */
 export interface BoardDb {
+  queue: QueueStore;
   cardCount(): number;
   readAll(): { cards: Card[]; meta: Partial<BoardMeta> };
   readAllItems(): Item[];
@@ -316,6 +342,98 @@ function withTxn<T>(db: DatabaseSync, fn: () => T): T {
     } catch {}
     throw err;
   }
+}
+
+function messageQueue(db: DatabaseSync): QueueStore {
+  const lookup = db.prepare(
+    "SELECT session_id,state FROM queued_messages WHERE id=?",
+  );
+  const insert = db.prepare(`INSERT INTO queued_messages
+    (id,session_id,owner_id,text,files,position,state,system,created_at,updated_at)
+    SELECT ?,?,?,?,?,coalesce(max(position),0)+1,?,?,?,? FROM queued_messages WHERE session_id=?`);
+  const clearHeld =
+    db.prepare(`UPDATE queued_messages SET state='removed', text='', files='[]', rev=rev+1, updated_at=?
+    WHERE session_id=? AND state='held'`);
+  const deliver =
+    db.prepare(`UPDATE queued_messages SET state='delivered', text='', files='[]', rev=rev+1, updated_at=?
+    WHERE session_id=? AND state='sending'`);
+  const claim =
+    db.prepare(`UPDATE queued_messages SET state='sending', rev=rev+1, updated_at=?
+    WHERE session_id=? AND id=? AND state='waiting'`);
+  const hold =
+    db.prepare(`UPDATE queued_messages SET state='held', rev=rev+1, updated_at=?
+    WHERE session_id=? AND id IN (SELECT value FROM json_each(?)) AND state IN ('waiting','sending')`);
+  const remove =
+    db.prepare(`UPDATE queued_messages SET state='removed', text='', files='[]', rev=rev+1, updated_at=?
+    WHERE session_id=? AND id IN (SELECT value FROM json_each(?)) AND state IN ('waiting','held')`);
+  const trim = db.prepare(`DELETE FROM queued_messages WHERE id IN (
+    SELECT id FROM queued_messages WHERE session_id=? AND state IN ('delivered','removed')
+    ORDER BY updated_at DESC, position DESC LIMIT -1 OFFSET 50)`);
+  function finishSending(sessionId: string, now: number) {
+    if (deliver.run(now, sessionId).changes) trim.run(sessionId);
+  }
+
+  const unsent = db.prepare(
+    `SELECT text FROM queued_messages WHERE session_id=? AND state='held' AND text<>'' ORDER BY position`,
+  );
+  return {
+    addMessage(input) {
+      return withTxn(db, () => {
+        const { sessionId, id, state, ownerId, text, files, system } = input;
+        const existing = lookup.get(id);
+        if (existing) {
+          if (existing.session_id !== sessionId)
+            throw new Error("Message belongs to another session.");
+          return existing.state as QueueState;
+        }
+        const now = Date.now();
+        if (state === "sending") finishSending(sessionId, now);
+        insert.run(
+          id,
+          sessionId,
+          ownerId,
+          text,
+          JSON.stringify(files.map(({ name, kind }) => ({ name, kind }))),
+          state,
+          Number(system),
+          now,
+          now,
+          sessionId,
+        );
+        if (!system && clearHeld.run(now, sessionId).changes)
+          trim.run(sessionId);
+        return state;
+      });
+    },
+    finishTurn(sessionId, next) {
+      return withTxn(db, () => {
+        const now = Date.now();
+        finishSending(sessionId, now);
+        return (
+          next === undefined || claim.run(now, sessionId, next).changes === 1
+        );
+      });
+    },
+    dropMessages(sessionId, ids, keep) {
+      withTxn(db, () => {
+        (keep ? hold : remove).run(Date.now(), sessionId, JSON.stringify(ids));
+        if (!keep) trim.run(sessionId);
+      });
+    },
+    unsentText(sessionId) {
+      return (
+        unsent
+          .all(sessionId)
+          .map((row) => row.text)
+          .join("\n\n") || null
+      );
+    },
+    sweepQueue() {
+      db.exec(
+        "DELETE FROM queued_messages WHERE state IN ('waiting','held','sending','failed')",
+      );
+    },
+  };
 }
 
 /** Does a backup candidate open as a structurally-sound SQLite database? See docs/adr/board-recovery.md. */
@@ -748,6 +866,23 @@ export function openBoardDb(): BoardDb {
       data        TEXT NOT NULL,
       archived_at TEXT NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS queued_messages (
+      id TEXT PRIMARY KEY NOT NULL,
+      session_id TEXT NOT NULL,
+      owner_id TEXT NOT NULL,
+      text TEXT NOT NULL,
+      files TEXT NOT NULL,
+      position INTEGER NOT NULL,
+      state TEXT NOT NULL CHECK(state IN ('waiting','held','sending','failed','delivered','removed')),
+      system INTEGER NOT NULL CHECK(system IN (0,1)),
+      hold_id TEXT,
+      reason TEXT,
+      rev INTEGER NOT NULL DEFAULT 1,
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL,
+      UNIQUE(session_id, position)
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS queued_sending ON queued_messages(session_id) WHERE state='sending';
     CREATE TABLE IF NOT EXISTS chats (
       id   TEXT PRIMARY KEY,
       data TEXT NOT NULL
@@ -1038,6 +1173,7 @@ export function openBoardDb(): BoardDb {
         .all(board, cardId, cardId, sinceId, limit)
         .map((r) => toActivityEvent(r as unknown as EventRow));
     },
+    queue: messageQueue(db),
     appendOrchestrationEvent(e) {
       const info = insertOrchestrationEvent.run({
         boardKey: e.boardKey,

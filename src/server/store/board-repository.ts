@@ -42,7 +42,7 @@ import type {
   WorkflowState,
   SessionRuntime,
 } from "../../shared/types.js";
-import type { ChatRow, PushSubscriptionRow } from "./board-db.js";
+import type { ChatRow, PushSubscriptionRow, QueueStore } from "./board-db.js";
 import {
   store,
   type DeleteBoardResult,
@@ -64,6 +64,7 @@ export {
 } from "./board.store.js";
 
 export interface BoardRepository {
+  messageQueue(): QueueStore;
   on: EventEmitter["on"];
   off: EventEmitter["off"];
   setHookTokenReleaser(

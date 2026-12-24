@@ -1,3 +1,4 @@
+import { sweepQueue } from "../modules/chat-queue/index.js";
 import { ALL_BOARDS } from "../../shared/board-key.js";
 import {
   serverVersionHeader,
@@ -470,6 +471,7 @@ export async function main(opts: MainOptions = {}): Promise<{ port: number }> {
   await ensureNoAltScreenOverride();
   store.on("activity", onPausedPidsReleased);
   await removeOrchestratorCardsOnUpgrade();
+  sweepQueue();
   await reconcileSessions();
   void stopDoneCardsOnUpgrade().catch((err: unknown) => {
     console.warn(
