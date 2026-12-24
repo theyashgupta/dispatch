@@ -105,6 +105,21 @@ export function parkedWithoutConversation(
   );
 }
 
+export function retryNeedsStartDialog(
+  card: Pick<
+    Card,
+    | "state"
+    | "activeSessionId"
+    | "sessionRuntime"
+    | "claudeSessionId"
+    | "startError"
+  >,
+): boolean {
+  return (
+    card.startError?.newSession === true && parkedWithoutConversation(card)
+  );
+}
+
 export function canStartAnotherSession(
   card: Pick<Card, "column" | "groupId" | "workspacePath" | "paused">,
 ): boolean {

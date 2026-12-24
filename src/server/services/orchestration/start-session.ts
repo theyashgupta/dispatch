@@ -56,6 +56,7 @@ import {
 } from "./steps.js";
 import { DEFAULT_BOARD_KEY } from "../../../shared/board-key.js";
 import { waitForMemory } from "./memory-wait.js";
+import { floorExiting } from "./floor-release.js";
 
 const MEMORY_STEP = "checking memory";
 
@@ -498,7 +499,8 @@ export async function prepareCardStart(
     const target = `=dsp-${name}`;
     if (
       (await hasSession(target)) &&
-      (await paneAtPrompt(`${target}:`).catch(() => false))
+      (floorExiting(activeRecord.id) ||
+        (await paneAtPrompt(`${target}:`).catch(() => false)))
     ) {
       throw new ParkedStartError(activeRecord);
     }

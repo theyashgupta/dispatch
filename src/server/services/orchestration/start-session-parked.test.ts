@@ -67,6 +67,7 @@ const { setOrchestrationConfig } = await import("../../shared/config/index.js");
 const { prepareCardStart, startCardFromDialog, startSession } =
   await import("./start-session.js");
 const { startUnblockedCards } = await import("./blocked-start.js");
+const { withSessionExit } = await import("./floor-release.js");
 
 setOrchestrationConfig({ linearApiKey: "", workspaceRoot: env.root });
 await store.load();
@@ -134,6 +135,18 @@ for (const [conversation, message] of [
     ]);
   });
 }
+
+void test("Start refuses a parked session while its agent exits", async () => {
+  const { id, sessionId } = await parkedCard(saved);
+  pane = "agent";
+  await withSessionExit(sessionId, async () => {
+    await assert.rejects(startCardFromDialog(id, input), {
+      status: 409,
+      message: "This session is parked. Resume it or start another session.",
+    });
+  });
+  assert.deepEqual(probes, [["has-session", "-t", target]]);
+});
 
 for (const mode of ["agent", "failed"] as const) {
   void test(`Start attaches when the pane probe reports ${mode}`, async () => {
