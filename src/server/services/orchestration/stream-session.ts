@@ -181,6 +181,7 @@ interface LiveStream {
   requests: Map<string, PendingRequest>;
   interrupted: boolean;
   limited: boolean;
+  firstRejectionAt?: number;
   endedOnLine: boolean;
   pendingEffort?: string;
   stopping: boolean;
@@ -199,6 +200,9 @@ export interface StreamModelState {
   model: string | null;
   effort: string | null;
 }
+
+/** No data is behind 60 seconds. A result that never comes must not hold the move. */
+const LIMIT_RESULT_WAIT_MS = 60_000;
 
 const HELD_MAX = 10;
 const HELD_BYTES_MAX = 20 * 1024 * 1024;
@@ -525,6 +529,7 @@ function endTurn(
   else writeMessage(entry, next.content, next.typed, next.files);
   entry.interrupted = false;
   entry.limited = false;
+  entry.firstRejectionAt = undefined;
 }
 
 function onEvent(entry: LiveStream, event: TurnEvent): void {
@@ -635,6 +640,7 @@ function onLine(
     case "rate_limit":
       if (frame.status === "rejected") {
         entry.limited = true;
+        if (entry.turn === "running") entry.firstRejectionAt ??= Date.now();
         setState(entry, "usage_limit_wait");
       }
       break;
@@ -1183,6 +1189,19 @@ export function streamStatus(cardId: string, sessionId: string): StreamStatus {
 
 export function streamAccountId(sessionId: string): string | undefined {
   return streams.get(sessionId)?.accountId;
+}
+
+export function waitingForLimitResult(sessionId: string): boolean {
+  const entry = streams.get(sessionId);
+  return (
+    entry?.turn === "running" &&
+    entry.firstRejectionAt !== undefined &&
+    Date.now() - entry.firstRejectionAt < LIMIT_RESULT_WAIT_MS
+  );
+}
+
+export function streamInterrupted(sessionId: string): boolean {
+  return streams.get(sessionId)?.interrupted === true;
 }
 
 export function streamLaunching(sessionId: string): boolean {

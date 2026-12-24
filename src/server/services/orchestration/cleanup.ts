@@ -10,7 +10,13 @@ import {
 } from "../../shared/git/index.js";
 import { worktreePath as buildWorktreePath } from "../domain/workspace-paths.js";
 import { continueSession } from "./pause-card.js";
-import { sendStream, stopStream, streamBusy } from "./stream-session.js";
+import {
+  sendStream,
+  stopStream,
+  streamBusy,
+  waitingForLimitResult,
+  streamInterrupted,
+} from "./stream-session.js";
 
 const perfCleanup = process.env.DISPATCH_PERF_CLEANUP === "1";
 
@@ -18,6 +24,8 @@ export const streamTools = {
   stop: stopStream,
   send: sendStream,
   busy: streamBusy,
+  waitingForLimitResult,
+  interrupted: streamInterrupted,
 };
 
 export async function killSessionProcesses(

@@ -104,6 +104,7 @@ export type SessionMoveOutcome =
   | "not-started";
 
 export interface MoveSeen {
+  waitingForLimitResult?: boolean;
   leftLimit?: boolean;
   ready?: boolean;
   backgroundMenu?: boolean;
