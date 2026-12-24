@@ -1,3 +1,4 @@
+import { launchGuard as guard } from "../../modules/launch-guard/index.js";
 import {
   RENEWAL_STUCK_CODE,
   RENEWAL_STUCK_MESSAGE,
@@ -25,6 +26,7 @@ import {
 import {
   hasSession,
   paneAtPrompt,
+  paneCommands,
   panePidsBySession,
   sessionEnvHas,
   SHELL_SESSION_ENV,
@@ -574,6 +576,8 @@ export async function prepareCardStart(
       activeRecord.agentLabel,
       DEFAULT_AGENT_LABEL,
     );
+    if (guard.agentPresent(await paneCommands(`${target}:`)))
+      throw new ConflictError(guard.launchRefusalText("agent-present", label));
     throw new ConflictError(
       `No agent runs in this terminal. Use Run ${label}, or start another session.`,
     );

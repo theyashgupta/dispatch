@@ -10,6 +10,7 @@ export {
   loadBuffer,
   newSession,
   paneAtPrompt,
+  paneCommands,
   panePidsBySession,
   paneSize,
   paneTerminal,

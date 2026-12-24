@@ -11,6 +11,8 @@ export {
 } from "./exec.js";
 export {
   parseProcessTable,
+  parseTreeCommands,
+  readTreeCommands,
   readElapsed,
   readProcessTable,
   readProcessSnapshot,

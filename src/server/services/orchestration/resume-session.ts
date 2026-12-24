@@ -1,3 +1,4 @@
+import { launchGuard as guard } from "../../modules/launch-guard/index.js";
 import {
   RENEWAL_STUCK_CODE,
   RENEWAL_STUCK_MESSAGE,
@@ -26,6 +27,7 @@ import { boardRepository as store } from "../../store/board-repository.js";
 import {
   capturePane,
   paneAtPrompt,
+  paneCommands,
   sessionEnvHas,
   hasSession,
   killSession,
@@ -80,6 +82,8 @@ import {
   sessionOf,
 } from "./supervisor-record.js";
 
+/** The card lock can end before the shell starts a visible agent process. */
+const pendingLaunches = new Set<string>();
 const ACCOUNT_STEP = "resolving Claude account";
 const MEMORY_STEP = "checking memory";
 
@@ -464,6 +468,7 @@ export async function resumeSession(
 }
 
 export type RunClaudeOutcome =
+  | guard.LaunchRefusal
   | "launched"
   | "resume-failed"
   | "resume-not-ready"
@@ -480,7 +485,12 @@ export async function runInShell(
 ): Promise<RunClaudeOutcome | "parked"> {
   const name = card.tmuxSession;
   if (!name) return "no-session";
-  return withCardLock(card.id, () => relaunch(card, name, wait));
+  return withCardLock(card.id, () =>
+    relaunch(card, name, wait).catch((error: unknown) => {
+      pendingLaunches.delete(name);
+      throw error;
+    }),
+  );
 }
 
 async function relaunch(
@@ -493,7 +503,14 @@ async function relaunch(
   if (!(await hasSession(`=${tmuxSession}`))) return "no-session";
   if (!(await sessionEnvHas(`=${tmuxSession}`, SHELL_SESSION_ENV)))
     return "legacy";
-  if (!(await paneAtPrompt(`=${tmuxSession}:`))) return "busy";
+  const target = `=${tmuxSession}:`;
+  const pending = pendingLaunches.has(tmuxSession);
+  const refusal = guard.launchDecision(
+    pending,
+    pending ? null : await paneCommands(target),
+    pending || (await paneAtPrompt(target)),
+  );
+  if (refusal) return refusal;
 
   if (card.activeSessionId !== sessionId) return "busy";
   const recorded = store
@@ -545,6 +562,7 @@ async function relaunch(
   const release = holdClaudeLogin(account.id);
   try {
     await waitForRenewal(account.id);
+    if (guard.agentPresent(await paneCommands(target))) return "agent-present";
     await typeLaunchLine(tmuxSession, argv, () => {
       if (wait) return assertParkedLaunch(card.id, sessionId, attempted);
       const current = store.getCard(card.id);
@@ -554,6 +572,7 @@ async function relaunch(
       )
         throw new Error("Session changed before launch");
     });
+    pendingLaunches.add(tmuxSession);
     await recordLaunchModel(card.id, sessionId, argv);
   } finally {
     release();
@@ -590,7 +609,8 @@ async function relaunch(
         `[run-claude] claude did not reach READY for card ${card.id}`,
       );
       return "resume-not-ready" as const;
-    });
+    })
+    .finally(() => pendingLaunches.delete(tmuxSession));
   if (wait) return ready;
   void ready;
   return "launched";
@@ -608,10 +628,12 @@ export const resumeTools = {
   capturePane,
   paneAtPrompt,
 };
-function refuse(reason: ParkRefusal): never {
+function refuse(reason: ParkRefusal, label?: string): never {
   throw new ConflictError("resume-refused", {
     reason,
-    text: PARK_REFUSALS[reason],
+    text: guard.isRefusal(reason)
+      ? guard.launchRefusalText(reason, label)
+      : PARK_REFUSALS[reason],
   });
 }
 
@@ -673,6 +695,7 @@ async function resume(cardId: string, message: boolean): Promise<void> {
           outcome === "workspace-missing"
           ? "resume-failed"
           : outcome,
+        session.agentLabel,
       );
     }
     const live = store.getCard(cardId);
