@@ -216,7 +216,7 @@ function parseRecord(line: string): TranscriptRecord | null {
   try {
     const entry: unknown = JSON.parse(line);
     return entry !== null && typeof entry === "object" && !Array.isArray(entry)
-      ? (entry as TranscriptRecord)
+      ? entry
       : null;
   } catch {
     return null;
