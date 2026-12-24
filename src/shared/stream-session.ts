@@ -75,6 +75,14 @@ export function isStreamCard(
   );
 }
 
+export function chatSessionRuns({
+  runtime,
+  state,
+  sessionLost,
+}: Pick<Session, "runtime" | "state"> & Pick<Card, "sessionLost">): boolean {
+  return runtime === "stream" && sessionLost !== true && state !== "stopped";
+}
+
 export function sessionAlive(
   s: Pick<Session, "tmuxSession" | "runtime" | "state">,
 ): boolean {

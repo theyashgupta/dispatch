@@ -30,7 +30,10 @@ import {
   SHELL_SESSION_ENV,
 } from "../../shared/tmux/index.js";
 import { sessionAgentLabel } from "../../../shared/server-version.js";
-import { DEFAULT_AGENT_LABEL } from "../../../shared/stream-session.js";
+import {
+  chatSessionRuns,
+  DEFAULT_AGENT_LABEL,
+} from "../../../shared/stream-session.js";
 import { cardLocked } from "./card-lock.js";
 import {
   isParked,
@@ -93,14 +96,6 @@ function startTarget(card: Card) {
     activeRecord?.branch ??
     (storedPath ? path.basename(storedPath) : card.identifier);
   return { activeRecord, name };
-}
-
-function streamSessionRuns(card: Card, record: Session | undefined): boolean {
-  return (
-    record?.runtime === "stream" &&
-    card.sessionLost !== true &&
-    record.state !== "stopped"
-  );
 }
 
 function shellAtPrompt(target: string): Promise<boolean> {
@@ -276,7 +271,14 @@ export async function startSession(
       sessionName,
     );
 
-    if (reserved == null && streamSessionRuns(card, activeRecord)) {
+    if (
+      reserved == null &&
+      chatSessionRuns({
+        runtime: activeRecord?.runtime,
+        state: activeRecord?.state,
+        sessionLost: card.sessionLost,
+      })
+    ) {
       return;
     }
 
@@ -477,7 +479,11 @@ function inheritFromError(
 async function activeSessionRuns(card: Card): Promise<boolean> {
   const record = card.sessions?.find((s) => s.id === card.activeSessionId);
   if (record?.runtime === "stream") {
-    return streamSessionRuns(card, record);
+    return chatSessionRuns({
+      runtime: record.runtime,
+      state: record.state,
+      sessionLost: card.sessionLost,
+    });
   }
   return (
     record?.tmuxSession != null && (await hasSession(`=${record.tmuxSession}`))
@@ -581,7 +587,14 @@ export async function prepareCardStart(
     if (refusal !== null) throw new ConflictError(refusal);
   }
 
-  if (!newSession && streamSessionRuns(card, activeRecord)) {
+  if (
+    !newSession &&
+    chatSessionRuns({
+      runtime: activeRecord?.runtime,
+      state: activeRecord?.state,
+      sessionLost: card.sessionLost,
+    })
+  ) {
     throw new ConflictError(
       "This card already has a chat session. Send a message in the Chat tab to continue it.",
     );

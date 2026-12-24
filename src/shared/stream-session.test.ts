@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { isLiveAgentSession } from "./stream-session.js";
+import { chatSessionRuns, isLiveAgentSession } from "./stream-session.js";
 
 void test("lost and stopped sessions cannot supply evidence of work", () => {
   const session = {
@@ -17,4 +17,13 @@ void test("lost and stopped sessions cannot supply evidence of work", () => {
       isLiveAgentSession(card, { ...session, id: "b", state }),
       false,
     );
+});
+
+void test("a chat session with no state counts as running", () => {
+  const chat = { runtime: "stream" } as const;
+  assert.equal(chatSessionRuns(chat), true);
+  assert.equal(chatSessionRuns({ ...chat, state: "lost" }), true);
+  assert.equal(chatSessionRuns({ ...chat, state: "stopped" }), false);
+  assert.equal(chatSessionRuns({ ...chat, sessionLost: true }), false);
+  assert.equal(chatSessionRuns({}), false);
 });

@@ -146,7 +146,10 @@ import {
   parseExpandedPreference,
 } from "@/modules/detail/domain/panel-layout";
 import { terminalTabDisabledReason } from "../../../../shared/stream-chat.js";
-import { moveBoardTargets } from "@/modules/detail/domain/panel-actions";
+import {
+  moveBoardTargets,
+  showStartAnother,
+} from "@/modules/detail/domain/panel-actions";
 import { chatFromCardLocation } from "@/modules/detail/domain/card-chats";
 import { useFocusReturn } from "@/modules/detail/hooks/use-focus-return";
 import { usePanelHistory } from "@/modules/detail/hooks/use-panel-history";
@@ -472,12 +475,7 @@ export function DetailPanelContainer() {
 
   const missingConversation = c != null && parkedWithoutConversation(c);
   const canStart = missingConversation && canStartAnotherSession(c);
-  const showStartAnother =
-    !missingConversation &&
-    c != null &&
-    c.column !== "done" &&
-    c.groupId == null &&
-    c.workspacePath != null;
+  const showAnother = c != null && showStartAnother(c);
 
   const items = useItems(board);
   const reviewHeader =
@@ -664,10 +662,10 @@ export function DetailPanelContainer() {
       resumeLoopButton
     );
   const sessionControls =
-    loopControl != null || showStartAnother || showRunClaude || showStop ? (
+    loopControl != null || showAnother || showRunClaude || showStop ? (
       <>
         {loopControl}
-        {showStartAnother && (
+        {showAnother && (
           <StartAnotherSessionButton
             card={c}
             onStartRequest={onStartRequest}
@@ -679,7 +677,11 @@ export function DetailPanelContainer() {
             card={c}
             iconOnly={narrowPanel}
             onRunClaude={(id) => {
-              void runClaude(id).catch(console.error);
+              void runClaude(id).catch((err: unknown) => {
+                toast.error(
+                  err instanceof Error ? err.message : "Could not run agent.",
+                );
+              });
             }}
           />
         )}
@@ -802,7 +804,7 @@ export function DetailPanelContainer() {
     switcher,
     accountGroup,
     loopControl,
-    showStartAnother,
+    showAnother,
     showRunClaude,
     showStop,
   ].filter(Boolean).length;

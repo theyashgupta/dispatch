@@ -635,3 +635,20 @@ test("requestStart keeps Inbox and Done eligibility and lost-session requests un
     assert.deepEqual(store.getState().start, { cardId: "c" });
   }
 });
+
+test("requestStart selects a running chat but allows a new session", () => {
+  const store = createAppStore();
+  const chat = card("c", { sessionRuntime: "stream" });
+  store.requestStart("c", chat);
+  assert.equal(store.getState().selectedCardId, "c");
+  assert.deepEqual(store.getState().pinned, {
+    card: chat,
+    kind: "hydrated",
+    members: [],
+  });
+  assert.equal(store.getState().start, null);
+
+  const fresh = { cardId: "c", newSession: true } as const;
+  store.requestStart(fresh, chat);
+  assert.deepEqual(store.getState().start, fresh);
+});

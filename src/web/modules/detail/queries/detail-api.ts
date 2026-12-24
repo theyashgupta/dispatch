@@ -49,6 +49,7 @@ export async function runClaude(id: string): Promise<void> {
     headers: { "Content-Type": "application/json" },
   });
   if (!result.ok) {
+    if (result.error) throw new Error(result.error);
     throw httpError("runClaude", result);
   }
 }

@@ -340,3 +340,9 @@ test("restart targets the encoded active card and returns busy as data", async (
   reply(200, { ok: true });
   assert.ok((await mutation.mutationFn("a/b")).ok);
 });
+
+test("runClaude preserves the server refusal", async () => {
+  const error = "The terminal is not at a shell prompt.";
+  reply(409, { error }, "Conflict");
+  await assert.rejects(runClaude("c1"), new Error(error));
+});

@@ -7,6 +7,7 @@ import {
   moveBoardBlock,
   moveBoardTargets,
   movedFromText,
+  showStartAnother,
   showStartButton,
   showStartRetry,
 } from "./panel-actions.js";
@@ -282,4 +283,16 @@ test("a local To Do member offers Unwind and hides Inbox and Sync", () => {
   const todo = card({ source: "local", column: "todo" });
   assert.deepEqual(moreMenuItems(todo, both), ["inbox", "sync"]);
   assert.deepEqual(moreMenuItems({ ...todo, groupId: "g" }, both), ["unwind"]);
+});
+
+test("Start is hidden for a running chat on To Do", () => {
+  const chat = card({ column: "todo", sessionRuntime: "stream" });
+  assert.equal(showStartButton(chat, true), false);
+  assert.equal(showStartButton({ ...chat, sessionLost: true }, true), true);
+});
+
+test("Inbox hides Start another session even with a workspace", () => {
+  const ready = card({ workspacePath: "/work" });
+  assert.equal(showStartAnother(ready), true);
+  assert.equal(showStartAnother({ ...ready, column: "inbox" }), false);
 });

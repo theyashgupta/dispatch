@@ -1,7 +1,10 @@
 import { COLUMN_LABELS } from "../../../../shared/column-labels.js";
 import { isManualMoveAllowed } from "../../../../shared/column-transitions.js";
 import type { Page } from "../../../../shared/route.js";
-import { hasLiveSession } from "../../../../shared/stream-session.js";
+import {
+  chatSessionRuns,
+  hasLiveSession,
+} from "../../../../shared/stream-session.js";
 import {
   COLUMNS,
   type BoardKey,
@@ -113,7 +116,14 @@ export function buildCommands(
   ];
   if (card == null || card.groupId != null) return [...general, ...boards];
   const commands: Command[] = [];
-  if (card.column === "todo") {
+  if (
+    card.column === "todo" &&
+    !chatSessionRuns({
+      runtime: card.sessionRuntime,
+      state: card.state,
+      sessionLost: card.sessionLost,
+    })
+  ) {
     commands.push({
       id: "start",
       label: "Start",
