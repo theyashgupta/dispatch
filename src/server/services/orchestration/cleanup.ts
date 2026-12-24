@@ -14,7 +14,7 @@ import {
   sendStream,
   stopStream,
   streamBusy,
-  waitingForLimitResult,
+  streamLimitTurn,
   streamInterrupted,
 } from "./stream-session.js";
 
@@ -24,7 +24,7 @@ export const streamTools = {
   stop: stopStream,
   send: sendStream,
   busy: streamBusy,
-  waitingForLimitResult,
+  limitTurn: streamLimitTurn,
   interrupted: streamInterrupted,
 };
 

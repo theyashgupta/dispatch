@@ -72,7 +72,7 @@ const PENDING_SWEEP_MS = 30_000;
 const settles = (outcome: SessionMoveOutcome): boolean =>
   outcome !== "busy" && outcome !== "limit-unknown" && outcome !== "draft";
 
-const automaticQueued = new Map<string, SessionRef>();
+const automaticQueued = new Map<string, SessionRef & { fromId: string }>();
 
 const waitsForTurnEnd = new Set<string>();
 
@@ -90,7 +90,9 @@ async function planSessions(): Promise<PlanSession[]> {
       accountId: canonicalAccountId(session.claudeAccountId),
       lost: false,
       legacy: false,
-      turn: chatTurnState(session.state, streamTools.busy(session.id)),
+      turn: streamTools.limitTurn(session.id)
+        ? ("limit" as const)
+        : chatTurnState(session.state, streamTools.busy(session.id)),
     }));
   const terminals = await Promise.all(
     store
@@ -139,29 +141,46 @@ async function moveStreamSession(
     const session = sessionOf(cardId, sessionId);
     if (!session || !isChatStream(session)) return "no-session";
     const restart = onAccount(session, accountId);
-    if (restart && session.claudeAccountStale !== true) return "same";
+    const same = restart && session.claudeAccountStale !== true;
+    const key = refKey(cardId, sessionId);
+    if (
+      same &&
+      (cause !== "automatic move" ||
+        automaticQueued.get(key)?.fromId !== accountId)
+    )
+      return "same";
     const busy = () => {
-      seen.waitingForLimitResult = streamTools.waitingForLimitResult(sessionId);
+      const limit = streamTools.limitTurn(sessionId);
+      seen.waitingForLimitResult = limit === "waiting";
       return (
-        streamTools.busy(sessionId) &&
-        (sessionOf(cardId, sessionId)?.state !== "usage_limit_wait" ||
-          seen.waitingForLimitResult)
+        limit === "waiting" ||
+        (limit === undefined && streamTools.busy(sessionId))
       );
     };
     if (busy()) return "busy";
-    const account = await movableAccount(accountId, restart);
-    if (busy()) return "busy";
-    if (account === null) return "account";
-    let pinned = false;
-    const free = () => {
-      pinned =
-        cause === "automatic move" &&
-        sessionOf(cardId, sessionId)?.accountPinned === true;
-      return !pinned && !busy();
-    };
-    if (!(await setMovedAccount(cardId, session, account.id, cause, free)))
-      return pinned ? "pinned" : "busy";
-    const limited = sessionOf(cardId, sessionId)?.state === "usage_limit_wait";
+    if (same) {
+      automaticQueued.delete(key);
+      if (streamTools.limitTurn(sessionId) !== "expired") {
+        shouldContinue = session.state === "usage_limit_wait";
+        return "same";
+      }
+    } else {
+      const account = await movableAccount(accountId, restart);
+      if (busy()) return "busy";
+      if (account === null) return "account";
+      let pinned = false;
+      const free = () => {
+        pinned =
+          cause === "automatic move" &&
+          sessionOf(cardId, sessionId)?.accountPinned === true;
+        return !pinned && !busy();
+      };
+      if (!(await setMovedAccount(cardId, session, account.id, cause, free)))
+        return pinned ? "pinned" : "busy";
+    }
+    const limited =
+      streamTools.limitTurn(sessionId) === "expired" ||
+      sessionOf(cardId, sessionId)?.state === "usage_limit_wait";
     const interrupted = limited && streamTools.interrupted(sessionId);
     await streamTools.stop(sessionId);
     if (interrupted) {
@@ -169,9 +188,11 @@ async function moveStreamSession(
       await settleCard(cardId, "Turn interrupted", "user");
     }
     shouldContinue = limited && !interrupted;
-    return "moved";
+    return same ? "same" : "moved";
   });
-  if (outcome === "moved" && shouldContinue) {
+  if (outcome === "busy" && seen.waitingForLimitResult === undefined)
+    seen.waitingForLimitResult = streamTools.limitTurn(sessionId) === "waiting";
+  if (shouldContinue) {
     await streamTools.send(cardId, sessionId, CONTINUE_PROMPT, true);
   }
   return outcome;
@@ -318,7 +339,7 @@ export async function applyAccountChoice(
     result.queued.push(ref);
   }
   for (const ref of retryAfterQueue) {
-    if (!streamTools.waitingForLimitResult(ref.sessionId))
+    if (streamTools.limitTurn(ref.sessionId) !== "waiting")
       void tryPendingMove(ref.cardId, ref.sessionId);
   }
   return result;
@@ -430,11 +451,14 @@ export async function applyAutomaticMove(
         continue;
       }
       await store.setPendingAccount(ref.cardId, ref.sessionId, targetId);
-      automaticQueued.set(refKey(ref.cardId, ref.sessionId), ref);
+      automaticQueued.set(refKey(ref.cardId, ref.sessionId), {
+        ...ref,
+        fromId,
+      });
       result.queued.push(ref);
       if (
         waitingForResult.has(ref.sessionId) &&
-        !streamTools.waitingForLimitResult(ref.sessionId)
+        streamTools.limitTurn(ref.sessionId) !== "waiting"
       )
         void tryPendingMove(ref.cardId, ref.sessionId);
     } catch (err) {
@@ -617,7 +641,8 @@ export async function moveOrQueue(
     waitsForTurnEnd.add(refKey(cardId, targetId));
   else if (
     held ||
-    (seen.waitingForLimitResult && !streamTools.waitingForLimitResult(targetId))
+    (seen.waitingForLimitResult &&
+      streamTools.limitTurn(targetId) !== "waiting")
   )
     void tryPendingMove(cardId, targetId);
   return "queued";

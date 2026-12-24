@@ -1191,13 +1191,15 @@ export function streamAccountId(sessionId: string): string | undefined {
   return streams.get(sessionId)?.accountId;
 }
 
-export function waitingForLimitResult(sessionId: string): boolean {
+export function streamLimitTurn(
+  sessionId: string,
+): "waiting" | "expired" | undefined {
   const entry = streams.get(sessionId);
-  return (
-    entry?.turn === "running" &&
-    entry.firstRejectionAt !== undefined &&
-    Date.now() - entry.firstRejectionAt < LIMIT_RESULT_WAIT_MS
-  );
+  if (entry?.turn !== "running" || entry.firstRejectionAt === undefined)
+    return undefined;
+  return Date.now() - entry.firstRejectionAt < LIMIT_RESULT_WAIT_MS
+    ? "waiting"
+    : "expired";
 }
 
 export function streamInterrupted(sessionId: string): boolean {

@@ -20,6 +20,7 @@ const source = "11111111-1111-4111-8111-111111111111";
 const target = "22222222-2222-4222-8222-222222222222";
 const { upsertAccount, accountDir } =
   await import("../services/orchestration/claude-accounts.js");
+const { withCardLock } = await import("../services/orchestration/card-lock.js");
 const { streamTools } = await import("../services/orchestration/cleanup.js");
 await store.load();
 for (const id of [source, target]) {
@@ -54,8 +55,7 @@ async function limitedTurn(t: TestContext, race = false) {
   const prompts: string[] = [];
   let receive!: (line: string) => void;
   const adapter = getProvider("claude");
-  const original = adapter.spawnStream;
-  adapter.spawnStream = (_args, _options, line) => {
+  const spawn: typeof adapter.spawnStream = (_args, _options, line) => {
     receive = line;
     let exit!: (value: StreamExit) => void;
     const exited = new Promise<StreamExit>((resolve) => {
@@ -81,9 +81,9 @@ async function limitedTurn(t: TestContext, race = false) {
       },
     };
   };
+  t.mock.method(adapter, "spawnStream", spawn);
   t.after(async () => {
     await stream.stopStream(sid);
-    adapter.spawnStream = original;
     setBoardRepository(store);
   });
   const result = async (subtype = "error_during_execution", cost = 0.25) => {
@@ -102,6 +102,9 @@ async function limitedTurn(t: TestContext, race = false) {
       isStarting: store.isStarting.bind(store),
       setSessionStateIfSession: store.setSessionStateIfSession.bind(store),
       addSessionCost: store.addSessionCost.bind(store),
+      flipBack: store.flipBack.bind(store),
+      clearLastMarker: store.clearLastMarker.bind(store),
+      setStatusReason: store.setStatusReason.bind(store),
       applyMarker: store.applyMarker.bind(store),
       getBoard: store.getBoard.bind(store),
       async setSessionAccount(cardId, sessionId, account) {
@@ -142,17 +145,17 @@ async function limitedTurn(t: TestContext, race = false) {
     assert.deepEqual(stops, []);
     assert.deepEqual(prompts, ["start"]);
   }
-  async function moved(resume: boolean, hasResult = true) {
+  async function moved(
+    resume: boolean,
+    hasResult = true,
+    stateAtStop = resume || !hasResult ? "usage_limit_wait" : "idle",
+  ) {
     assert.equal(session().claudeAccountId, target);
     assert.equal(session().pendingClaudeAccountId, undefined);
     await moves.sweepPendingMoves();
     assert.deepEqual(accounts, [target]);
     assert.deepEqual(stops, [
-      [
-        target,
-        resume || !hasResult ? "usage_limit_wait" : "idle",
-        hasResult ? 0.25 : undefined,
-      ],
+      [target, stateAtStop, hasResult ? 0.25 : undefined],
     ]);
     assert.deepEqual(prompts, resume ? ["start", "Continue."] : ["start"]);
     assert.equal(session().state, resume ? "working" : "idle");
@@ -187,6 +190,19 @@ async function limitedTurn(t: TestContext, race = false) {
     moved,
     cleared,
     rejectDuringMove,
+    session,
+    prompts,
+    accounts,
+    async request(tool: string) {
+      receive(
+        JSON.stringify({
+          type: "control_request",
+          request_id: "ask",
+          request: { subtype: "can_use_tool", tool_name: tool, input: {} },
+        }),
+      );
+      await setImmediate();
+    },
   };
 }
 
@@ -271,3 +287,92 @@ for (const end of ["result", "sweep"]) {
     assert.equal(c.card().statusReason, "Turn interrupted");
   });
 }
+
+void test("idle switch queues a rejected turn behind another card action", async (t) => {
+  const c = await limitedTurn(t);
+  await withCardLock(c.id, async () => {
+    const result = await moves.applyAccountChoice("idle", target);
+    assert.equal(result.queued.length, 1);
+    c.queued();
+  });
+  await c.result();
+  await c.cleared;
+  await c.moved(true);
+});
+
+for (const action of ["question", "permission", "answer", "stop"]) {
+  void test(`a rejected turn keeps its deadline after a request and ${action}`, async (t) => {
+    const c = await limitedTurn(t);
+    await c.request(action === "question" ? "AskUserQuestion" : "Bash");
+    assert.equal(
+      c.session().state,
+      action === "question" ? "needs_input" : "permission_prompt",
+    );
+    if (action === "question") await moves.applyAccountChoice("idle", target);
+    else await c.pick();
+    c.queued();
+    if (action === "answer")
+      await stream.answerStream(c.id, c.sid, "ask", { choice: "deny" });
+    if (action === "stop")
+      assert.ok(await stream.interruptStreamTurn(c.id, c.sid));
+    await setImmediate();
+    const state = c.session().state;
+    if (action === "answer" || action === "stop")
+      assert.equal(state, "working");
+    t.mock.timers.tick(60_000);
+    await moves.sweepPendingMoves();
+    await c.moved(action !== "stop", false, state);
+    if (action === "stop")
+      assert.equal(c.card().statusReason, "Turn interrupted");
+  });
+}
+
+for (const end of ["result", "deadline"]) {
+  void test(`failover back to the original account continues once at the ${end}`, async (t) => {
+    const c = await limitedTurn(t);
+    await moves.applyAutomaticMove(source, target);
+    c.queued();
+    await moves.applyAutomaticMove(target, source);
+    await moves.sweepPendingMoves();
+    assert.equal(c.session().pendingClaudeAccountId, source);
+    assert.deepEqual(c.prompts, ["start"]);
+    if (end === "result") {
+      await c.result();
+      await c.cleared;
+    } else {
+      t.mock.timers.tick(60_000);
+      await moves.sweepPendingMoves();
+    }
+    await moves.sweepPendingMoves();
+    assert.equal(c.session().pendingClaudeAccountId, undefined);
+    assert.equal(c.session().claudeAccountId, source);
+    assert.deepEqual(c.accounts, []);
+    assert.deepEqual(c.prompts, ["start", "Continue."]);
+  });
+}
+
+void test("a second pending run between the move and Continue sends nothing", async (t) => {
+  const c = await limitedTurn(t);
+  await moves.applyAutomaticMove(source, target);
+  const send: typeof stream.sendStream = async (...args) => {
+    await moves.runPendingMove(c.id, c.sid);
+    return stream.sendStream(...args);
+  };
+  t.mock.method(streamTools, "send", send, { times: 1 });
+  t.mock.timers.tick(60_000);
+  await moves.sweepPendingMoves();
+  await c.moved(true, false);
+  assert.equal(stream.streamStatus(c.id, c.sid).queued, 0);
+});
+
+void test("a manual pick of the current account cancels failover without Continue", async (t) => {
+  const c = await limitedTurn(t);
+  await moves.applyAutomaticMove(source, target);
+  c.queued();
+  assert.equal(await moves.moveOrQueue(c.id, source, c.sid), "same");
+  await c.result();
+  await moves.sweepPendingMoves();
+  assert.equal(c.session().pendingClaudeAccountId, undefined);
+  assert.deepEqual(c.accounts, []);
+  assert.deepEqual(c.prompts, ["start"]);
+});
