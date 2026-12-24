@@ -25,7 +25,7 @@ import type {
 import { blocksAgentDoneManualEntry } from "../../../../shared/column-transitions.js";
 import { COLUMN_LABELS } from "../../../../shared/column-labels.js";
 import { startRefusalText } from "../../../../shared/memory-refusal.js";
-import { parkedWithoutConversation } from "../../../../shared/session-park.js";
+import { retryStartAction } from "../../../../shared/session-park.js";
 import { columnCount } from "../../../../shared/snapshot-counts.js";
 import { inboxWaitingCount } from "../../../../shared/inbox-count.js";
 import { blockerChip } from "../../../../shared/blocked-by.js";
@@ -417,7 +417,7 @@ export function BoardContainer({
   });
 
   function retryStart(card: Card) {
-    if (parkedWithoutConversation(card)) {
+    if (retryStartAction(card) === "dialog") {
       onStartRequest({ cardId: card.id, newSession: true });
       return;
     }

@@ -10,6 +10,7 @@ import { Bot, Pause, Play, Snowflake, Unplug } from "lucide-react";
 import {
   canStartAnotherSession,
   parkedWithoutConversation,
+  retryStartAction,
   isParked,
   PARK_REFUSALS,
   RESUMING_TEXT,
@@ -836,7 +837,7 @@ export function DetailPanelContainer() {
           cleanupCard(id).catch(console.error);
         }}
         onRetryStart={(card) => {
-          if (parkedWithoutConversation(card)) {
+          if (retryStartAction(card) === "dialog") {
             onStartRequest({ cardId: card.id, newSession: true });
             return;
           }
