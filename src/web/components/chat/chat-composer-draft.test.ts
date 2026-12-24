@@ -52,10 +52,17 @@ function sendBusy(node: ReactNode): boolean {
   return Children.toArray(node.props.children).some(sendBusy);
 }
 
-function fakeElement(tag: string) {
+function fakeElement(tag: string, role?: string, child?: object) {
   return {
     closest(selector: string): object | null {
-      return selector.split(/,\s*/).includes(tag) ? this : null;
+      const selectors = selector.split(/,\s*/);
+      return selectors.includes(tag) ||
+        (role && selectors.includes(`[role="${role}"]`))
+        ? this
+        : null;
+    },
+    contains(element: object) {
+      return element === this || element === child;
     },
   };
 }
@@ -873,6 +880,23 @@ test("returned text leaves focus on another input", (t) => {
   c.render({ preset: unsentPreset("returned") });
   assert.equal(c.document.activeElement, other);
   assert.equal(c.box.value, "returned");
+});
+
+test("returned text leaves focus in a dialog, menu, or listbox outside the composer", (t) => {
+  const c = composer(t);
+  for (const role of ["dialog", "menu", "listbox"]) {
+    const overlay = fakeElement("div", role);
+    c.document.activeElement = overlay;
+    c.render({ preset: unsentPreset(role) });
+    assert.equal(c.document.activeElement, overlay, role);
+  }
+});
+
+test("returned text focuses the composer when the focused dialog contains it", (t) => {
+  const c = composer(t);
+  c.document.activeElement = fakeElement("div", "dialog", c.box);
+  c.render({ preset: unsentPreset("returned") });
+  assert.equal(c.document.activeElement, c.box);
 });
 
 test("returned text moves focus from a button to the textarea", (t) => {

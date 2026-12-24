@@ -199,8 +199,10 @@ export function ChatComposer({
         )
       )
         return;
-      const dialog = active?.closest('[role="dialog"], [role="alertdialog"]');
-      if (dialog && !dialog.contains(el)) return;
+      const overlay = active?.closest(
+        '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]',
+      );
+      if (overlay && !overlay.contains(el)) return;
     }
     el.focus();
     el.setSelectionRange(el.value.length, el.value.length);
