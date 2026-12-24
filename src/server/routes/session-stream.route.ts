@@ -1,4 +1,3 @@
-import { withCardBusy } from "../services/orchestration/session-input.js";
 import { holdBody } from "../modules/chat-queue/index.js";
 import { Router } from "express";
 import { z } from "zod";
@@ -172,10 +171,7 @@ sessionStreamRouter.post(
         throw new ConflictError("session-changed");
     };
     const body: InterruptResult = holdId
-      ? await withCardBusy(card.id, () => {
-          checkSession();
-          return Promise.resolve(holdStream(card.id, session.id, holdId));
-        })
+      ? holdStream(card.id, session.id, holdId)
       : await interruptCard(card, session, checkSession);
     res.status(200).json(body);
   },
