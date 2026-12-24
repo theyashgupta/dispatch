@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef } from "react";
 import type { ChatDetail } from "../../../../shared/chats.js";
 import { withPendingSend } from "../../../../shared/chat-groups.js";
+import { restoreDraft } from "@/components/chat/composer-draft";
 import { SessionChat } from "@/components/chat/SessionChat";
 import {
   CHAT_EMPTY,
@@ -29,6 +30,7 @@ export function ChatContainer({ chat }: ChatContainerProps) {
   };
   const moveAccount = useMoveChatAccountMutation();
   const { chat: session, status } = useSessionChat({
+    onRestore: restoreDraft,
     owner,
     sessionId: chatSessionId(chat.id),
     meters: {
