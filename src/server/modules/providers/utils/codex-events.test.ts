@@ -15,10 +15,10 @@ type Message = {
   method: string;
   id?: number;
   params: Record<string, unknown> & {
-    item?: { id: string; content?: { text: string }[] };
+    item?: { [key: string]: unknown; id: string; content?: { text: string }[] };
     delta?: string;
     itemId?: string;
-    turn?: { id: string; status?: string };
+    turn?: { id: string; status?: string; error?: unknown };
   };
   result?: { thread?: { id: string }; turn?: { id: string } };
 };
@@ -89,6 +89,7 @@ function tokens(input: number, cacheRead: number, output: number) {
 
 for (const [name, durationMs] of [
   ["a-chat", 8496],
+  ["a-late", 8496],
   ["b-deny", 6236],
   ["c-cancel", 3069],
   ["d-resume", 3517],
@@ -98,13 +99,22 @@ for (const [name, durationMs] of [
   void test(name + " maps the recorded events and records", () => {
     const messages = fixture(name);
     const nativeId = messages[0].result?.thread?.id;
-    const turnId = messages.find((m) => m.method === "turn/started")?.params
+    const turnId = messages.find((m) => m.method === "turn/completed")?.params
       .turn?.id;
     assert.ok(nativeId && turnId);
-    const { push, check } = run(
+    const { push, check, mapper } = run(
       nativeId,
-      ["a-chat", "c-cancel", "d-resume"].includes(name),
+      ["a-chat", "a-late", "c-cancel", "d-resume"].includes(name),
     );
+    if (name === "c-cancel") {
+      const prior = fixture("a-chat")
+        .filter((m) => m.method === "thread/tokenUsage/updated")
+        .at(-1);
+      const usage = prior?.params.tokenUsage as {
+        total: NonNullable<Parameters<typeof mapper.restore>[0]["total"]>;
+      };
+      mapper.restore({ at, n: 1, total: usage.total });
+    }
     messages.forEach(push);
     const events: object[] = [];
     const chat: object[] = [];
@@ -114,11 +124,11 @@ for (const [name, durationMs] of [
     usage.push({ model });
     if (name === "d-resume")
       usage.push({ model, contextMax, tokens: tokens(85, 12170, 13) });
-    if (name !== "a-chat") {
+    if (name !== "a-chat" && name !== "a-late") {
       events.push(session);
       usage.push({ model });
     }
-    const terminal = name === "c-cancel";
+    const terminal = name === "c-cancel" || name === "a-late";
     events.push({
       type: "turn.started",
       turnId,
@@ -128,12 +138,13 @@ for (const [name, durationMs] of [
       .filter((m) => m.method === "item/started")
       .map((m) => m.params.item);
     const user = items[0];
-    chat.push({
-      op: "new",
-      id: user?.id,
-      type: "user",
-      text: user?.content?.[0].text,
-    });
+    if (name !== "a-late")
+      chat.push({
+        op: "new",
+        id: user?.id,
+        type: "user",
+        text: user?.content?.[0].text,
+      });
     function assistant(index: number, final?: string) {
       const key = items[index]?.id;
       const id = key + ":0";
@@ -226,21 +237,27 @@ for (const [name, durationMs] of [
       }
     }
     switch (name) {
+      case "a-late":
+        tool(0, "Bash", "", "1");
+        meter(56, 12117, 37);
+        assistant(1, "The command was rejected and did not run.");
+        meter(141, 24287, 50, tokens(85, 12170, 13));
+        break;
       case "a-chat":
       case "b-deny": {
         const a = name === "a-chat";
         assistant(1, a ? "I’ll run it once." : "I’ll run the command once.");
         tool(2, "Bash", "", a ? "1" : "0");
-        if (a) meter(2323, 34007, 88, tokens(56, 12117, 37));
+        if (a) meter(56, 12117, 37);
         else meter(2181, 9856, 38);
         assistant(3, "The command was rejected and did not run.");
-        if (a) meter(2408, 46177, 101, tokens(85, 12170, 13));
+        if (a) meter(141, 24287, 50, tokens(85, 12170, 13));
         else meter(2267, 21890, 51, tokens(86, 12034, 13));
         break;
       }
       case "c-cancel":
         assistant(1);
-        meter(2408, 46177, 101, tokens(85, 12170, 13));
+
         break;
       case "d-resume":
         assistant(1, "denied-file.txt\nsecond-file.txt");
@@ -471,4 +488,203 @@ void test("rate limit windows apply to one failed turn", () => {
       ],
     },
   ]);
+});
+
+const threadId = "thread";
+const turnId = "t";
+const complete = {
+  method: "turn/completed",
+  params: { threadId, turn: { id: turnId, status: "completed" } },
+};
+const start = {
+  method: "turn/started",
+  params: { threadId, turn: { id: turnId } },
+};
+const delta = {
+  method: "item/agentMessage/delta",
+  params: { threadId, turnId, itemId: "m", delta: "hi" },
+};
+const terminal = { type: "turn.started", turnId, source: "terminal" };
+const success = {
+  type: "turn.ended",
+  turnId,
+  status: "completed",
+  code: "success",
+};
+void test("a late client adopts a turn on its first live message", () => {
+  for (const first of [
+    {
+      method: "item/started",
+      params: {
+        threadId,
+        turnId,
+        item: { type: "agentMessage", id: "m", text: "" },
+      },
+    },
+    {
+      method: "item/commandExecution/requestApproval",
+      id: 0,
+      params: { threadId, turnId, itemId: "b", command: "example" },
+    },
+    delta,
+    complete,
+  ]) {
+    const { push, check } = run(threadId);
+    push(first);
+    push(complete);
+    const { events } = check([]);
+    assert.deepEqual([events[0], events.at(-1)], [terminal, success]);
+    if (first !== complete) assert.equal(events.length, 3);
+  }
+});
+void test("a delta without a start creates an assistant record", () => {
+  const { push, check } = run(threadId);
+  [start, delta, delta, complete].forEach(push);
+  assert.deepEqual(check([]).chat.slice(0, 2), [
+    { type: "assistant", op: "new", id: "m:0", text: "hi" },
+    { op: "append", id: "m:0", text: "hi" },
+  ]);
+});
+void test("a socket end still permits later transcript updates", () => {
+  const { push, check, consume, mapper } = run(threadId);
+  push(start);
+  consume(mapper.onFailure(failure("transport", "closed", "Lost")));
+  push(delta);
+  push({
+    method: "item/completed",
+    params: {
+      threadId,
+      turnId,
+      item: { type: "agentMessage", id: "m", text: "hi!" },
+    },
+  });
+  push(complete);
+  const { events, chat } = check([]);
+  assert.equal(events.length, 2);
+  assert.deepEqual(chat.slice(1), [
+    { type: "assistant", id: "m:0", text: "hi", op: "new" },
+    { type: "assistant", id: "m:0", text: "hi!", op: "set" },
+  ]);
+});
+void test("a new start retires the stale turn once even after a cancel", () => {
+  const { push, check, mapper } = run(threadId);
+  push({ method: "turn/started", params: { threadId, turn: { id: "old" } } });
+  mapper.cancel();
+  [start, start, complete].forEach(push);
+  const { events } = check([]);
+  assert.deepEqual(events, [
+    { ...terminal, turnId: "old" },
+    {
+      type: "turn.ended",
+      turnId: "old",
+      status: "failed",
+      code: "lost",
+      failure: {
+        kind: "transport",
+        code: "lost",
+        retry: "now",
+        message: "The Codex turn was lost.",
+      },
+    },
+    terminal,
+    success,
+  ]);
+});
+void test("a gap adds final results and longer reasoning only once", () => {
+  const { consume, mapper, check } = run(threadId);
+  function gap(output: string | null, summary: string) {
+    consume(
+      mapper.gap({
+        id: turnId,
+        status: output === null ? "inProgress" : "completed",
+        items: [
+          {
+            id: "b",
+            type: "commandExecution",
+            command: "example",
+            status: output === null ? "inProgress" : "completed",
+            aggregatedOutput: output,
+          },
+          { id: "r", type: "reasoning", summary: [summary] },
+        ],
+      }),
+    );
+  }
+  gap(null, "a");
+  gap("answer", "abc");
+  gap("answer", "abc");
+  gap("no", "ab");
+  const { chat, events } = check([]);
+  assert.deepEqual(
+    chat.map((c) => [c.id, c.op]),
+    [
+      ["b", "new"],
+      ["r", "new"],
+      ["b", "set"],
+      ["r", "set"],
+      ["t:turn", "new"],
+    ],
+  );
+  assert.deepEqual(events, [terminal, success]);
+});
+void test("null limit fields preserve the window and failure kind", () => {
+  const { push, check } = run(threadId);
+  push(start);
+  for (const rateLimits of [
+    {
+      rateLimitReachedType: "rate_limit_reached",
+      secondary: { usedPercent: 99, windowDurationMins: 10080, resetsAt: null },
+    },
+    { rateLimitReachedType: null, secondary: null },
+  ]) {
+    push({ method: "account/rateLimits/updated", params: { rateLimits } });
+  }
+  push({
+    method: "turn/completed",
+    params: {
+      threadId,
+      turn: {
+        id: turnId,
+        status: "failed",
+        error: { message: "Error", codexErrorInfo: "other" },
+      },
+    },
+  });
+  const { events, usage } = check([]);
+  assert.deepEqual(usage.at(-1), {
+    windows: [{ label: "Week", percent: 99, resetsAt: null }],
+  });
+  assert.deepEqual(events[1], {
+    type: "turn.ended",
+    turnId,
+    status: "failed",
+    code: "other",
+    failure: { kind: "limit", code: "other", message: "Error", retry: "at" },
+  });
+});
+void test("raw file additions and deletions count all lines", () => {
+  const { push, check } = run(threadId);
+  push(start);
+  push({
+    method: "item/completed",
+    params: {
+      threadId,
+      turnId,
+      item: {
+        id: "f",
+        type: "fileChange",
+        changes: [
+          { kind: { type: "add" }, diff: "a\n\nb\n" },
+          { kind: { type: "delete" }, diff: "c\nd" },
+          { kind: { type: "update" }, diff: "+new\n-old" },
+        ],
+      },
+    },
+  });
+  push(complete);
+  const [file] = check([]).chat;
+  assert.ok(
+    file.op === "new" && file.type === "tool" && file.detail.kind === "edit",
+  );
+  assert.deepEqual([file.detail.added, file.detail.removed], [4, 3]);
 });

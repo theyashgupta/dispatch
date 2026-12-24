@@ -265,7 +265,7 @@ export class CodexClient {
     this.#open.clear();
     for (const call of this.#pending.values()) call.reject(error);
     this.#pending.clear();
-    if (notify) this.callbacks.onFailure?.(error);
+    if (notify) void this.#dispatch(() => this.callbacks.onFailure?.(error));
   }
   close() {
     this.#finish(

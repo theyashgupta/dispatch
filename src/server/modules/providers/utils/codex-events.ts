@@ -7,12 +7,14 @@ import {
 import { parseRateLimits } from "./app-server-reply.js";
 import type { CodexLogLine } from "./codex-log.js";
 import {
+  failure,
   turnFailure,
   type CodexFailure,
   type CodexId,
 } from "./codex-protocol.js";
 
 type Fields = Record<string, unknown>;
+type Replay = { turnId: string; covered: Map<string, number> };
 type Chat = NonNullable<CodexLogLine["chat"]>;
 type Tokens = {
   inputTokens: number;
@@ -115,6 +117,22 @@ function bodyOf(item: Fields, done: boolean): ChatEventBody {
         : [];
       const path = changes.map((change) => text(change.path)).join(", ");
       const diff = changes.map((change) => text(change.diff)).join("\n");
+      let added = 0;
+      let removed = 0;
+      for (const change of changes) {
+        const raw = text(change.diff);
+        const kind = fields(change.kind).type;
+        if (kind === "add" || kind === "delete") {
+          const count = raw
+            ? raw.split("\n").length - Number(raw.endsWith("\n"))
+            : 0;
+          if (kind === "add") added += count;
+          else removed += count;
+        } else {
+          added += raw.match(/^\+(?!\+\+)/gm)?.length ?? 0;
+          removed += raw.match(/^-(?!-\x2d)/gm)?.length ?? 0;
+        }
+      }
       return tool(
         item,
         done,
@@ -123,8 +141,8 @@ function bodyOf(item: Fields, done: boolean): ChatEventBody {
         {
           kind: "edit",
           path,
-          added: diff.match(/^\+(?!\+\+)/gm)?.length ?? 0,
-          removed: diff.match(/^-(?!-\x2d)/gm)?.length ?? 0,
+          added,
+          removed,
           hunks: [],
           truncated: !!diff,
         },
@@ -170,16 +188,24 @@ function counts(t: Tokens) {
     output: t.outputTokens,
   };
 }
-const zero = {
-  inputTokens: 0,
-  cachedInputTokens: 0,
-  cacheWriteInputTokens: 0,
-  outputTokens: 0,
-};
+function difference(a: Tokens, b: Tokens): Tokens {
+  return {
+    inputTokens: a.inputTokens - b.inputTokens,
+    cachedInputTokens: a.cachedInputTokens - b.cachedInputTokens,
+    cacheWriteInputTokens: a.cacheWriteInputTokens - b.cacheWriteInputTokens,
+    outputTokens: a.outputTokens - b.outputTokens,
+  };
+}
+
+function lengthOf(body: ChatEventBody) {
+  if (body.type === "tool") return body.result?.text.length ?? -1;
+  return "text" in body ? body.text.length : 0;
+}
 
 export function createCodexEvents(threadId: string) {
   const lengths = new Map<string, number>();
   const ended = new Set<string>();
+  const disconnected = new Set<string>();
   const sent = new Set<string>();
   const active = new Map<string, ActivityItem>();
   let current: string | undefined;
@@ -187,8 +213,10 @@ export function createCodexEvents(threadId: string) {
   let limited = false;
   let model: string | null = null;
   let contextMax: number | undefined;
-  let total = zero;
-  let base = zero;
+  let total: Tokens | undefined;
+  let base: Tokens | undefined;
+  let previousWindows: NonNullable<NonNullable<Stored["usage"]>["windows"]> =
+    [];
 
   function restore(line: Stored) {
     const { chat, turnId, event, usage } = line;
@@ -197,20 +225,31 @@ export function createCodexEvents(threadId: string) {
         chat.id,
         chat.op === "append"
           ? (lengths.get(chat.id) ?? 0) + chat.text.length
-          : "text" in chat
-            ? chat.text.length
-            : 0,
+          : lengthOf(chat),
       );
     if (usage?.model !== undefined) model = usage.model;
     if (usage?.contextMax !== undefined)
       contextMax = usage.contextMax ?? undefined;
-    if (line.total) total = line.total;
+    if (usage?.windows) previousWindows = usage.windows;
+    if (line.total) {
+      if (current && !base && usage?.tokens) {
+        const { input, output, cacheRead, cacheWrite } = usage.tokens;
+        base = difference(line.total, {
+          inputTokens: input + cacheRead,
+          cachedInputTokens: cacheRead,
+          cacheWriteInputTokens: cacheWrite,
+          outputTokens: output,
+        });
+      }
+      total = line.total;
+    }
     if (line.limited !== undefined) limited = line.limited;
     if (turnId && event?.type === "turn.started") {
       current = turnId;
       base = total;
     } else if (turnId && event?.type === "turn.ended") {
       ended.add(turnId);
+      if (chat?.op === "new" && chat.type === "error") disconnected.add(turnId);
       if (current === turnId) {
         current = undefined;
         limited = false;
@@ -232,17 +271,16 @@ export function createCodexEvents(threadId: string) {
     const id = item.type === "agentMessage" ? key + ":0" : key;
     const length = lengths.get(id);
     const start = stage === "start";
+    if (start && length !== undefined) return;
+    const body = bodyOf(item, !start);
     if (
       length !== undefined &&
-      (start ||
-        (stage === "gap" &&
-          (item.type !== "agentMessage" || text(item.text).length <= length)))
+      (lengthOf(body) < length ||
+        (stage === "gap" && lengthOf(body) === length))
     )
       return;
-    const body = bodyOf(item, !start);
-    if (body.type === "assistant" && body.text.length < (length ?? 0)) return;
     const data = { turnId, chat: chat(id, body) };
-    if (stage === "gap") yield row(undefined, data);
+    if (stage === "gap" || turnId !== current) yield row(undefined, data);
     else if (body.type === "assistant" && start)
       yield row({ type: "chat", turnId, id: key }, data);
     else if (body.type === "tool" || body.type === "thinking") {
@@ -315,12 +353,25 @@ export function createCodexEvents(threadId: string) {
       );
     }
   }
-  function* gap(turn: Fields) {
+  function* adopt(turnId: string) {
+    if (turnId && !current && !ended.has(turnId))
+      yield row({ type: "turn.started", turnId, source: "terminal" });
+  }
+  function* gap(turn: Fields, replay?: Replay) {
     const turnId = text(turn.id);
     if (!turnId) return;
-    if (Array.isArray(turn.items))
-      for (const item of turn.items)
-        yield* itemRows(turnId, fields(item), "gap");
+    if (turn.status === "inProgress") yield* adopt(turnId);
+    if (Array.isArray(turn.items)) {
+      for (const value of turn.items) {
+        const item = fields(value);
+        if (replay && item.type === "agentMessage") {
+          const key = text(item.id) + ":0";
+          const added = text(item.text).length - (lengths.get(key) ?? 0);
+          if (added > 0) replay.covered.set(key, added);
+        }
+        yield* itemRows(turnId, item, "gap");
+      }
+    }
     yield* finish(turn);
   }
   function* session(value: unknown) {
@@ -340,20 +391,23 @@ export function createCodexEvents(threadId: string) {
     )
       yield* session(result.model);
   }
-  function* push({
-    method,
-    params: p,
-    id,
-  }: {
-    method: string;
-    params: Fields;
-    id?: CodexId;
-  }) {
+  function* push(
+    {
+      method,
+      params: p,
+      id,
+    }: {
+      method: string;
+      params: Fields;
+      id?: CodexId;
+    },
+    replay?: Replay,
+  ) {
     if (p.threadId !== undefined && p.threadId !== threadId) return;
     if (method === "account/rateLimits/updated") {
       const limits = parseRateLimits({ ordinaryUsageAllowed: null, ...p });
       if (!limits) return;
-      const windows = [limits.session, limits.weekly].flatMap((w) =>
+      const windows = [limits.session, limits.weekly].flatMap((w, index) =>
         w
           ? [
               {
@@ -365,12 +419,14 @@ export function createCodexEvents(threadId: string) {
                     : new Date(w.resetsAt * 1000).toISOString(),
               },
             ]
-          : [],
+          : previousWindows.filter(
+              (window) => window.label === (index === 0 ? "5h" : "Week"),
+            ),
       );
       yield row(undefined, {
         turnId: current,
         usage: { windows },
-        limited: limits.rateLimitReachedType !== null,
+        limited: limited || limits.rateLimitReachedType !== null,
       });
       return;
     }
@@ -383,7 +439,14 @@ export function createCodexEvents(threadId: string) {
       case "model/rerouted":
         return yield* session(p.toModel);
       case "turn/started": {
-        if (!turnId || current || ended.has(turnId)) return;
+        if (!turnId || current === turnId || ended.has(turnId)) return;
+        if (current) {
+          cancelled = false;
+          yield* finish(
+            { id: current },
+            failure("transport", "lost", "The Codex turn was lost."),
+          );
+        }
         yield row({
           type: "turn.started",
           turnId,
@@ -392,14 +455,20 @@ export function createCodexEvents(threadId: string) {
         return;
       }
       case "turn/completed":
+        if (["completed", "failed", "interrupted"].includes(text(turn.status)))
+          yield* adopt(text(turn.id));
         return yield* finish(turn);
       case "thread/tokenUsage/updated": {
         const u = fields(p.tokenUsage);
         const next = breakdown(u.total);
         const last = breakdown(u.last);
         if (!next || !last || !turnId) return;
-        const now = counts(next);
-        const before = counts(base);
+        if (
+          total &&
+          Object.values(difference(next, total)).every((value) => value === 0)
+        )
+          return;
+        const now = counts(base ? difference(next, base) : last);
         const usage = {
           tokens: counts(last),
           model,
@@ -421,10 +490,10 @@ export function createCodexEvents(threadId: string) {
             messageId: turnId,
             model,
             usage: {
-              input_tokens: now.input - before.input,
-              cache_read_input_tokens: now.cacheRead - before.cacheRead,
-              cache_creation_input_tokens: now.cacheWrite - before.cacheWrite,
-              output_tokens: now.output - before.output,
+              input_tokens: now.input,
+              cache_read_input_tokens: now.cacheRead,
+              cache_creation_input_tokens: now.cacheWrite,
+              output_tokens: now.output,
             },
           },
           data,
@@ -440,28 +509,52 @@ export function createCodexEvents(threadId: string) {
           });
         return;
     }
-    if (!turnId || turnId !== current) return;
+    if (!turnId) return;
+    const late = disconnected.has(turnId) || replay?.turnId === turnId;
     switch (method) {
       case "item/started":
-      case "item/completed":
-        yield* itemRows(
-          turnId,
-          fields(p.item),
-          method === "item/started" ? "start" : "done",
-        );
+      case "item/completed": {
+        const item = fields(p.item);
+        if (!text(item.id) || !text(item.type)) return;
+        yield* adopt(turnId);
+        if (turnId === current || late)
+          yield* itemRows(
+            turnId,
+            item,
+            method === "item/started" ? "start" : "done",
+          );
         return;
+      }
       case "item/agentMessage/delta": {
+        if (!text(p.itemId) || typeof p.delta !== "string") return;
+        yield* adopt(turnId);
+        if (turnId !== current && !late) return;
         const key = text(p.itemId) + ":0";
-        if (!lengths.has(key) || typeof p.delta !== "string") return;
+        let delta = p.delta;
+        if (replay?.turnId === turnId) {
+          const skip = replay.covered.get(key) ?? 0;
+          replay.covered.set(key, Math.max(0, skip - delta.length));
+          delta = delta.slice(skip);
+          if (!delta) return;
+        }
         yield row(
-          { type: "chat", turnId, text: p.delta, index: 0 },
-          { chat: { op: "append", id: key, text: p.delta } },
+          turnId === current
+            ? { type: "chat", turnId, text: delta, index: 0 }
+            : undefined,
+          {
+            turnId,
+            chat: lengths.has(key)
+              ? { op: "append", id: key, text: delta }
+              : chat(key, { type: "assistant", text: delta }),
+          },
         );
         return;
       }
       case "item/commandExecution/requestApproval":
       case "item/fileChange/requestApproval": {
-        if (id === undefined || !p.itemId) return;
+        if (id === undefined || !text(p.itemId)) return;
+        yield* adopt(turnId);
+        if (turnId !== current) return;
         const bash = method === "item/commandExecution/requestApproval";
         const input: Fields = bash
           ? { command: p.command }
@@ -483,6 +576,7 @@ export function createCodexEvents(threadId: string) {
     }
   }
   return {
+    current: () => current,
     restore,
     push,
     reply,

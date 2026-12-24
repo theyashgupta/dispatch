@@ -1,5 +1,9 @@
+import fs from "node:fs";
+import http from "node:http";
+import { EventEmitter } from "node:events";
+import { syncBuiltinESMExports } from "node:module";
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import {
   appendFileSync,
   existsSync,
@@ -20,7 +24,9 @@ const dir = mkdtempSync(join(tmpdir(), "dispatch-record-"));
 process.env.DISPATCH_DIR = dir;
 after(() => rmSync(dir, { recursive: true, force: true }));
 const { createCodexProvider } = await import("./codex-provider.service.js");
-const { codexLogPath, createCodexLogMapper } = await import("./utils/index.js");
+const { CodexClient } = await import("./codex-client.service.js");
+const { failure, codexLogPath, createCodexLogMapper } =
+  await import("./utils/index.js");
 const { record } = createCodexProvider();
 function log(threadId: string) {
   const path = codexLogPath(threadId);
@@ -282,4 +288,168 @@ void test("a restart uses the previous turn total and the last call for context"
       .at(-1),
     { input: 85, cacheRead: 12170, cacheWrite: 0, output: 13 },
   );
+});
+
+function recording() {
+  const threadId = randomUUID();
+  const events: TurnDetails[] = [];
+  const writer = record.open(threadId, (e) => events.push(e));
+  const notify = (method: string, params: Record<string, unknown>) =>
+    writer.onNotification?.({ method, params: { threadId, ...params } });
+  const begin = (id: string) => notify("turn/started", { turn: { id } });
+  const end = (id: string) =>
+    notify("turn/completed", { turn: { id, status: "completed" } });
+  const delta = (text: string) =>
+    notify("item/agentMessage/delta", {
+      turnId: "old",
+      itemId: "m",
+      delta: text,
+    });
+  return { writer, events, begin, end, delta, notify, path: log(threadId) };
+}
+void test("a final listed turn ends before live messages and earlier history follows them", async () => {
+  const { writer, events, begin, end, path } = recording();
+  begin("old");
+  const filling = writer.fill({
+    listTurns: () =>
+      Promise.resolve({
+        data: [
+          {
+            id: "past",
+            status: "completed",
+            items: [{ type: "userMessage", id: "u", content: [] }],
+          },
+          {
+            id: "old",
+            status: "completed",
+            items: [{ type: "agentMessage", id: "a", text: "reply" }],
+          },
+        ],
+        nextCursor: null,
+      }),
+  });
+  begin("new");
+  end("new");
+  assert.equal(events.length, 1);
+  await filling;
+  writer.close();
+  assert.deepEqual(
+    rows(path).map((r) => r.chat?.id ?? r.turnId),
+    ["old", "a:0", "old:turn", "new", "new:turn", "u"],
+  );
+  assert.deepEqual(
+    events.map((e) => (e.type === "turn.ended" ? e.status : e.turnId)),
+    ["old", "completed", "new", "completed"],
+  );
+});
+for (const status of [
+  "completed",
+  "interrupted",
+  "inProgress",
+  "failed request",
+]) {
+  void test("held deltas survive a fill with " + status, async () => {
+    const { writer, events, begin, end, delta, notify, path } = recording();
+    begin("old");
+    notify("item/started", {
+      turnId: "old",
+      item: { type: "agentMessage", id: "m", text: "hel" },
+    });
+    const filling = writer.fill({
+      listTurns: () =>
+        status === "failed request"
+          ? Promise.reject(new Error("Unavailable"))
+          : Promise.resolve({
+              data: [
+                {
+                  id: "old",
+                  status,
+                  items:
+                    status === "interrupted"
+                      ? []
+                      : [{ type: "agentMessage", id: "m", text: "hello" }],
+                },
+              ],
+              nextCursor: null,
+            }),
+    });
+    delta("lo");
+    end("old");
+    const heldCount = events.length;
+    if (status === "failed request")
+      await assert.rejects(filling, /Unavailable/);
+    else await filling;
+    assert.equal(heldCount, 2);
+    writer.close();
+    const reader = createCodexLogMapper({ cwd: "" });
+    const last = lines(path)
+      .flatMap((line) => reader.push(line))
+      .find((e) => e.type === "assistant");
+    assert.ok(last?.type === "assistant");
+    assert.equal(last.text, "hello");
+    assert.equal(events.filter((e) => e.type === "turn.ended").length, 1);
+  });
+}
+void test("a failed append preserves delivery through cancellation and socket end", (t) => {
+  const { writer, events, begin, delta } = recording();
+  t.mock.method(fs, "appendFileSync", () => {
+    throw new Error("Full");
+  });
+  syncBuiltinESMExports();
+  try {
+    begin("old");
+    delta("hi");
+    writer.cancel();
+    writer.onFailure?.(failure("transport", "closed", "Lost"));
+    assert.deepEqual(
+      events.map((e) => (e.type === "turn.ended" ? e.status : e.type)),
+      ["turn.started", "chat", "cancelled"],
+    );
+  } finally {
+    t.mock.restoreAll();
+    syncBuiltinESMExports();
+    writer.close();
+  }
+});
+void test("the client reports a throwing recorder failure callback", async (t) => {
+  const stream = Object.assign(new EventEmitter(), { destroy() {} });
+  const req = Object.assign(new EventEmitter(), { setTimeout() {}, end() {} });
+  let key = "";
+  t.mock.method(
+    http,
+    "request",
+    (options: { headers: Record<string, string> }) => {
+      key = options.headers["Sec-WebSocket-Key"];
+      return req;
+    },
+  );
+  syncBuiltinESMExports();
+  const error = new Error("Failure");
+  const errors: unknown[] = [];
+  const client = new CodexClient("unused", {
+    onFailure: () => {
+      throw error;
+    },
+    onCallbackError: (e) => errors.push(e),
+  });
+  try {
+    const pending = client.connect();
+    const accept = createHash("sha1")
+      .update(key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11")
+      .digest("base64");
+    req.emit(
+      "upgrade",
+      { statusCode: 101, headers: { "sec-websocket-accept": accept } },
+      stream,
+      Buffer.alloc(0),
+    );
+    const rejected = assert.rejects(pending, { code: "closed" });
+    assert.doesNotThrow(() => stream.emit("end"));
+    await rejected;
+    assert.deepEqual(errors, [error]);
+  } finally {
+    t.mock.restoreAll();
+    syncBuiltinESMExports();
+    client.close();
+  }
 });

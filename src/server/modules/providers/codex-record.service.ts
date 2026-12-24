@@ -56,6 +56,15 @@ export const codexRecord: NonNullable<Provider["record"]> = {
     let size = 0;
     let closed = false;
     let warned = false;
+    let failed = false;
+    type Replay = Parameters<typeof mapper.push>[1];
+    type Apply = (replay?: Replay) => void;
+    let held: Apply[] | undefined;
+    function live(apply: Apply) {
+      if (closed) return;
+      if (held) held.push(apply);
+      else apply();
+    }
     try {
       const stat = fstatSync(fd);
       if (!stat.isFile() || stat.nlink !== 1)
@@ -88,15 +97,17 @@ export const codexRecord: NonNullable<Provider["record"]> = {
     }
     function write(data: Omit<CodexLogLine, "n" | "at">) {
       const line = { ...data, n: n + 1, at: new Date().toISOString() };
-      const raw = JSON.stringify(line) + "\n";
-      try {
-        appendFileSync(fd, raw);
-      } catch (error) {
-        close();
-        throw error;
+      if (!failed) {
+        try {
+          const raw = JSON.stringify(line) + "\n";
+          appendFileSync(fd, raw);
+          size += Buffer.byteLength(raw);
+          n = line.n;
+        } catch {
+          failed = true;
+          console.warn("Codex log write failed.");
+        }
       }
-      size += Buffer.byteLength(raw);
-      n = line.n;
       mapper.restore(line);
     }
     function consume(
@@ -125,23 +136,47 @@ export const codexRecord: NonNullable<Provider["record"]> = {
     }
     return {
       close,
-      cancel: mapper.cancel,
-      onReply: (...args) => consume(mapper.reply(...args)),
-      onNotification: (message) => consume(mapper.push(message)),
-      onRequest: (message) => consume(mapper.push(message)),
-      onFailure: (error) => consume(mapper.onFailure(error)),
+      cancel: () => mapper.cancel(),
+      onReply: (...args) => live(() => consume(mapper.reply(...args))),
+      onNotification: (message) =>
+        live((replay) => consume(mapper.push(message, replay))),
+      onRequest: (message) =>
+        live((replay) => consume(mapper.push(message, replay))),
+      onFailure: (error) => live(() => consume(mapper.onFailure(error))),
       async fill(client) {
+        if (closed || held)
+          throw new Error("The Codex recorder is unavailable.");
+        const queue: Apply[] = [];
+        let replay: Replay;
+        held = queue;
+        const turns: Record<string, unknown>[] = [];
         let cursor: string | undefined;
         const seen = new Set<string>();
-        do {
-          const page = await client.listTurns(threadId, cursor);
-          if (closed) return;
-          for (const turn of page.data) consume(mapper.gap(turn));
-          cursor = page.nextCursor ?? undefined;
-          if (cursor && seen.has(cursor))
-            throw new Error("Repeated Codex turn cursor.");
-          if (cursor) seen.add(cursor);
-        } while (cursor);
+        try {
+          do {
+            const page = await client.listTurns(threadId, cursor);
+            if (closed) return;
+            for (const turn of page.data) turns.push(turn);
+            cursor = page.nextCursor ?? undefined;
+            if (cursor && seen.has(cursor))
+              throw new Error("Repeated Codex turn cursor.");
+            if (cursor) seen.add(cursor);
+          } while (cursor);
+          const current = mapper.current();
+          if (current) {
+            const index = turns.findIndex(
+              (turn) => turn.id === current && turn.status !== "inProgress",
+            );
+            if (index >= 0) {
+              replay = { turnId: current, covered: new Map() };
+              consume(mapper.gap(turns.splice(index, 1)[0], replay));
+            }
+          }
+        } finally {
+          held = undefined;
+          if (!closed) for (const apply of queue) apply(replay);
+        }
+        for (const turn of turns) consume(mapper.gap(turn));
       },
     };
   },
