@@ -117,7 +117,7 @@ sessionStreamRouter.get("/sessions/:cardId/stream", (req, res) => {
   const session = chatSession(params.cardId);
   const status =
     session.runtime === "stream"
-      ? streamStatus(params.cardId, session.id)
+      ? { ...streamStatus(params.cardId, session.id), sessionId: session.id }
       : TERMINAL_STATUS;
   res.status(200).json(withHeldQuestions(session.id, status));
 });

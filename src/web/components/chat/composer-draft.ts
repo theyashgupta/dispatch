@@ -1,5 +1,9 @@
 import { mergeRestore } from "./composer-stop";
 
+export function unsentPreset(text: string | null) {
+  return text ? { text, serverUnsent: true } : null;
+}
+
 type Receiver = (text: string) => void;
 type Flight = {
   done: Promise<string | null>;

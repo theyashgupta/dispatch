@@ -190,6 +190,20 @@ export function ChatComposer({
   useEffect(() => {
     const el = box.current;
     if (preset === null || el === null) return;
+    if (preset.serverUnsent) {
+      const active = document.activeElement;
+      if (active === el) return;
+      if (
+        active?.closest(
+          'input, textarea, select, iframe, [contenteditable]:not([contenteditable="false"]), [data-request-panel]',
+        )
+      )
+        return;
+      const overlay = active?.closest(
+        '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]',
+      );
+      if (overlay && !overlay.contains(el)) return;
+    }
     el.focus();
     el.setSelectionRange(el.value.length, el.value.length);
   }, [preset]);

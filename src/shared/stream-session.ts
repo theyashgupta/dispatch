@@ -31,6 +31,7 @@ export interface StreamRequest {
 }
 
 export interface StreamStatus {
+  sessionId?: string;
   contextMax?: number;
   alive: boolean;
   turn: "idle" | "running";
