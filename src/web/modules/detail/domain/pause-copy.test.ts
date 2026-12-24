@@ -126,6 +126,24 @@ test("Pause shows for a loop card with a live session, Resume for a paused card,
   );
 });
 
+test("Pause is hidden for a parked group card", () => {
+  const parked = card({
+    source: "group",
+    tmuxSession: "dispatch-1",
+    state: "released",
+  });
+  assert.equal(pauseAction(parked), null);
+});
+
+test("Pause is hidden for a parked card with a launch", () => {
+  const parked = card({
+    launch: { direction: "go" },
+    tmuxSession: "dispatch-1",
+    state: "released",
+  });
+  assert.equal(pauseAction(parked), null);
+});
+
 test("Run Claude is blocked with its title only on a paused card", () => {
   assert.equal(
     runClaudeBlockedTitle(card({ paused: mark("memory") })),
