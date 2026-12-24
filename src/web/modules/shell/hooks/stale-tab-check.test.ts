@@ -95,3 +95,19 @@ for (const [name, type] of [
     stop();
   });
 }
+
+test("a hidden prompt blocks reload while the answer is empty", () => {
+  let reloads = 0;
+  const field = {
+    value: "",
+    hasAttribute: (key: string) =>
+      key === "data-composer" || key === "data-hidden-prompt",
+  };
+  const page = {
+    document: { querySelectorAll: () => [field], querySelector: () => null },
+    sessionStorage: { getItem: () => null, setItem: () => {} },
+    location: { reload: () => reloads++ },
+  } as unknown as Window;
+  assert.equal(checkTab(page, "2", false)?.draft, true);
+  assert.equal(reloads, 0);
+});

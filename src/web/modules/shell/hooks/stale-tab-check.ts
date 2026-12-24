@@ -34,7 +34,8 @@ function firstDraft(document: Document) {
         textTypes.has(field.type) &&
         field.value.length > 0) ||
       (field.hasAttribute("data-composer") &&
-        (field.hasAttribute("data-has-attachments") ||
+        (field.hasAttribute("data-hidden-prompt") ||
+          field.hasAttribute("data-has-attachments") ||
           field.hasAttribute("data-send-pending") ||
           field.value.length > 0)),
   );
