@@ -479,6 +479,7 @@ function composer(
       });
     },
     async key(key: string, handler = input.onKeyDown, repeat = false) {
+      let prevented = false;
       const at = key === "ArrowUp" ? 0 : box.value.length;
       box.setSelectionRange(at, at);
       await act(() => {
@@ -487,10 +488,13 @@ function composer(
           repeat,
           nativeEvent: { key },
           currentTarget: box as HTMLTextAreaElement,
-          preventDefault() {},
+          preventDefault() {
+            prevented = true;
+          },
         });
         return Promise.resolve();
       });
+      return prevented;
     },
   };
 }
@@ -1680,4 +1684,60 @@ test("answer text and hidden prompts each block Park", (t) => {
   assert.equal(c.draftPresent(), false);
   c.session(true, unsentPreset("Q"));
   assert.ok(c.draftPresent());
+});
+
+test("held Enter leaves the old command prefix untouched after answering", async (t) => {
+  const c = composer(t);
+  c.session(false);
+  c.type("/comp");
+  c.session(true);
+  c.type("yes");
+  await c.key("Enter");
+  assert.ok(await c.key("Enter", undefined, true));
+  c.session(false);
+  assert.ok(await c.key("Enter", undefined, true));
+  assert.deepEqual(c.answers, [
+    { choice: "answer", answers: { "Which files?": "yes" } },
+  ]);
+  assert.deepEqual(c.sent, []);
+  assert.equal(c.box.value, "/comp");
+  assert.equal(c.stored(), "/comp");
+});
+
+for (const [initial, returned] of [
+  [null, "Q"],
+  ["Q", "Q\n\nR"],
+] as const) {
+  test(`held Enter ignores returned text that ${initial ? "changes" : "arrives"} before close`, async (t) => {
+    const c = composer(t);
+    c.session(true, unsentPreset(initial));
+    c.type("yes");
+    await c.key("Enter");
+    const preset = unsentPreset(returned);
+    c.session(true, preset);
+    assert.equal(c.box.value, returned);
+    assert.ok(await c.key("Enter", undefined, true));
+    c.session(false, preset);
+    assert.ok(await c.key("Enter", undefined, true));
+    assert.deepEqual(c.sent, []);
+    assert.equal(c.answers.length, 1);
+    assert.equal(c.box.value, returned);
+  });
+}
+
+test("held Enter cannot submit a typed answer", async (t) => {
+  const c = composer(t);
+  c.session(true);
+  c.type("yes");
+  assert.ok(await c.key("Enter", undefined, true));
+  assert.deepEqual(c.answers, []);
+  assert.equal(c.box.value, "yes");
+});
+
+test("a direct composer still accepts held Enter", async (t) => {
+  const c = composer(t);
+  c.type("ordinary");
+  await c.key("Enter", undefined, true);
+  assert.deepEqual(c.sent, ["ordinary"]);
+  await c.finish(true);
 });

@@ -106,7 +106,7 @@ interface ChatComposerProps {
 type Note = { text: string; error: boolean };
 
 export function ChatComposer({
-  answer = null,
+  answer,
   prompts = [],
   state,
   pending: sendPending,
@@ -159,7 +159,7 @@ export function ChatComposer({
   const [preview, setPreview] = useState<Prompt | null>(null);
   const prompt = preview?.text ?? draft;
   const value = answer?.value ?? prompt;
-  const inAnswer = answer !== null;
+  const inAnswer = answer != null;
   const answering = useEffectEvent(() => inAnswer);
   const writeDraft = useCallback((next: SetStateAction<string>) => {
     setInherited(null);
@@ -365,13 +365,13 @@ export function ChatComposer({
   };
 
   const wasAnswer = useRef(false);
-  const enterGuard = useRef<{ prompt: string; consumed: boolean } | null>(null);
+  const enterGuard = useRef<string | null>(null);
   useLayoutEffect(() => {
     if (inAnswer || (prompt === "" && attachments.length === 0)) {
       enterGuard.current = null;
     } else if (wasAnswer.current) {
-      enterGuard.current = { prompt, consumed: false };
-    } else if (enterGuard.current?.prompt !== prompt) {
+      enterGuard.current = prompt;
+    } else if (enterGuard.current !== prompt) {
       enterGuard.current = null;
     }
     wasAnswer.current = inAnswer;
@@ -555,6 +555,16 @@ export function ChatComposer({
             setActive(0);
           }}
           onKeyDown={(e) => {
+            if (
+              answer !== undefined &&
+              e.key === "Enter" &&
+              e.repeat &&
+              !e.shiftKey &&
+              !e.nativeEvent.isComposing
+            ) {
+              e.preventDefault();
+              return;
+            }
             if (menuOpen && !e.nativeEvent.isComposing) {
               const last = rows.length - 1;
               if (e.key === "ArrowDown" || e.key === "ArrowUp") {
@@ -601,13 +611,9 @@ export function ChatComposer({
               return;
             }
             e.preventDefault();
-            if (enterGuard.current && canSend && !sending.current) {
-              if (e.repeat) return;
-              if (!enterGuard.current.consumed) {
-                enterGuard.current.consumed = true;
-                return;
-              }
+            if (enterGuard.current !== null && canSend && !sending.current) {
               enterGuard.current = null;
+              return;
             }
             send();
           }}
