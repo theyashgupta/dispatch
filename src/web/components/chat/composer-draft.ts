@@ -31,6 +31,40 @@ function write(key: string, text: string) {
   }
 }
 
+/** Track insertions even when typing splits the submitted text in two. */
+function draftEdits(previous: string) {
+  let added = new Uint8Array(previous.length);
+  return {
+    edit(next: string) {
+      let start = 0;
+      while (start < previous.length && previous[start] === next[start])
+        start++;
+      let end = previous.length,
+        right = next.length;
+      while (
+        end > start &&
+        right > start &&
+        previous[end - 1] === next[right - 1]
+      ) {
+        end--;
+        right--;
+      }
+      const changed = new Uint8Array(next.length);
+      changed.set(added.subarray(0, start));
+      changed.fill(1, start, right);
+      changed.set(added.subarray(end), right);
+      added = changed;
+      previous = next;
+    },
+    remaining() {
+      return previous
+        .split("")
+        .filter((_, index) => added[index])
+        .join("");
+    },
+  };
+}
+
 export function mergeReturn(text: string, draft: string) {
   return `\n${draft}\n`.includes(`\n${text}\n`)
     ? draft
@@ -73,6 +107,8 @@ export function openDraft(id?: string) {
   let prefix = "";
   let unsent = "";
   let edited = false;
+  let edits: ReturnType<typeof draftEdits> | undefined;
+  let remainder: string | undefined;
   let notify: Receiver | undefined;
   function restore(text: string) {
     if (key && text) {
@@ -96,7 +132,9 @@ export function openDraft(id?: string) {
       if (!edited && text !== null) stored = text;
       return edited ? null : text;
     }),
+    remaining: () => remainder,
     edit(text: string) {
+      edits?.edit(text);
       if (inherited) inherited.changed = true;
       edited = true;
       if (!key) return;
@@ -104,7 +142,9 @@ export function openDraft(id?: string) {
       stored = mergeRestore(prefix, text);
       write(key, stored);
     },
-    begin(parked: boolean, recall: boolean) {
+    begin(parked: boolean, recall: boolean, submitted?: string) {
+      const queued = submitted !== undefined;
+      edits = queued ? draftEdits(submitted) : undefined;
       const sent = stored;
       prefix = parked || recall ? "" : sent;
       unsent = parked || recall ? sent : "";
@@ -129,14 +169,26 @@ export function openDraft(id?: string) {
       };
       if (key) pending.set(key, flight);
       return (ok: boolean) => {
+        remainder = recall && !edited ? undefined : edits?.remaining();
+        edits = undefined;
         prefix = "";
         if (!key) return true;
         pending.delete(key);
-        const untouched = !flight.changed && !(parked && edited);
+        const untouched = !flight.changed && (queued || !(parked && edited));
         let remaining: string | null =
           ok && !recall && !sent && !read(key) ? "" : null;
-        if (ok && !recall && untouched && read(key) === stored) {
-          remaining = parked && stored === sent ? "" : unsent;
+        if (
+          ok &&
+          (!recall || remainder !== undefined) &&
+          untouched &&
+          read(key) === stored
+        ) {
+          remaining =
+            remainder !== undefined
+              ? remainder
+              : parked && stored === sent
+                ? ""
+                : unsent;
           stored = remaining;
           write(key, remaining);
         }

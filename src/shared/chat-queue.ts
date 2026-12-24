@@ -5,6 +5,7 @@ export interface QueueRow {
   text: string;
   files: { name: string; kind: string }[];
   position: number;
+  updatedAt?: number;
   rev: number;
   reason: string | null;
   holdId: string | null;

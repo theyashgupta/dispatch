@@ -108,6 +108,7 @@ export type QueueState =
   | "removed";
 
 export interface QueueRow extends Omit<QueueMessage, "state"> {
+  updatedAt?: number;
   state: QueueState;
   rev: number;
   position: number;
@@ -437,7 +438,7 @@ function messageQueue(db: DatabaseSync): QueueStore {
     list(key, byOwner = false) {
       return db
         .prepare(
-          `SELECT ${columns} FROM queued_messages WHERE ${byOwner ? "owner_id" : "session_id"}=? ORDER BY position`,
+          `SELECT ${columns}${byOwner ? ", updated_at AS updatedAt" : ""} FROM queued_messages WHERE ${byOwner ? "owner_id" : "session_id"}=? ORDER BY position`,
         )
         .all(key)
         .map(decode);

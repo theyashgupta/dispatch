@@ -61,6 +61,7 @@ import {
 } from "../../shared/stream-session.js";
 import type { Card } from "../../shared/types.js";
 import { useAccountsQuery } from "./accounts-queries.js";
+import type { useChatQueue } from "./chat-queue-queries.js";
 import { useChatCommands } from "./chat-commands-queries.js";
 import { useClearContext } from "./use-clear-context.js";
 import {
@@ -102,6 +103,7 @@ const TERMINAL_START_GRACE_MS = 3_000;
 const ATTACHED_COMMAND_NOTE = "Send the command without attachments";
 
 interface SessionChatInput {
+  queue?: ReturnType<typeof useChatQueue>;
   meters: SessionMetersInput;
   composerHidden?: boolean;
   owner: ChatOwner;
@@ -132,6 +134,7 @@ interface SessionChatInput {
  * @remarks `owner` must keep its identity across renders, or the transcript stream reopens.
  */
 export function useSessionChat({
+  queue,
   onRestore,
   owner,
   sessionId,
@@ -314,8 +317,16 @@ export function useSessionChat({
         pending: interrupt.isPending,
         onStop: () => {
           return interrupt
-            .mutateAsync({ cardId: owner, sessionId })
+            .mutateAsync({
+              cardId: owner,
+              sessionId,
+              ...(queue ? { holdId: crypto.randomUUID() } : {}),
+            })
             .then((result) => {
+              if (queue) {
+                void queue.refresh(result);
+                return;
+              }
               if (!result.ok && result.error === "session-changed")
                 toast.error(streamActionFailureCopy(result));
               const text = result.ok ? result.restoreText : null;
@@ -380,7 +391,7 @@ export function useSessionChat({
           },
           notice: streamNotice(card, status),
           stop: stopControl,
-          hint: queuedHint(status?.queued ?? 0),
+          hint: queue ? null : queuedHint(status?.queued ?? 0),
           terminalAction: null,
           terminalPending: false,
           terminalError: null,
@@ -536,15 +547,20 @@ export function useSessionChat({
       endedAt: terminal.endedAt,
       accepted: false,
     };
-    if (!turnRunning) setSubmission(attempt);
+    if (!queue && !turnRunning) setSubmission(attempt);
     const result = await send.mutateAsync({
       cardId: owner,
       sessionId,
       text,
       attachments,
+      ...(queue ? { id: queue.begin(text, attachments) } : {}),
     });
+    if (queue && (result.ok || result.status === 409)) {
+      const loaded = await queue.refresh(result);
+      if (!loaded || !result.ok) return false;
+    }
     let read: Promise<void> | null = null;
-    if (result.ok && isStream && sessionId !== undefined) {
+    if (!queue && result.ok && isStream && sessionId !== undefined) {
       const cleared = clearUnsent(owner, sessionId);
       if (typeof owner === "string") await cleared;
       else read = cleared;
@@ -677,7 +693,10 @@ export function useSessionChat({
         (!cardPrompt && requestOpen && sessionStatus?.tone === "attention")
           ? null
           : sessionStatus,
-      composer,
+      composer:
+        queue && composer.enabled
+          ? { ...composer, onStored: queue.stored }
+          : composer,
       sendPending: send.isPending,
       sendFeedback: feedback,
       clearConfirm: clear.confirm,

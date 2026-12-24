@@ -130,6 +130,7 @@ export function ChatComposer({
   commands = BUILTIN_COMMANDS,
 }: ChatComposerProps) {
   const paired = model !== null && status !== null;
+  const onStored = state.enabled ? state.onStored : undefined;
   const parkedNotice = state.enabled ? state.parkedNotice : undefined;
   const labels = parkedNotice
     ? { label: "Message session", placeholder: "Write a message" }
@@ -394,7 +395,9 @@ export function ChatComposer({
   const activeRow = menuOpen ? Math.min(active, rows.length - 1) : 0;
   const edit = (text: string) => {
     enterGuard.current = null;
-    saved.edit(!text.trim() || text === preset?.text ? "" : text);
+    saved.edit(
+      onStored ? text : !text.trim() || text === preset?.text ? "" : text,
+    );
     writeDraft(text);
   };
   const pickCommand = (item: CommandItem) => {
@@ -427,15 +430,30 @@ export function ChatComposer({
     }));
     const sentIds = sent.map((a) => a.id);
     lastSent.current = { text, items: sent };
-    const keepDraft = parkedNotice !== undefined && !preview;
+    const keepDraft = !!onStored || (parkedNotice !== undefined && !preview);
     if (preview && draft && preset?.serverUnsent) saved.edit(draft);
-    const settle = saved.begin(keepDraft, !!preview);
+    const settle = saved.begin(
+      keepDraft,
+      !!preview,
+      onStored ? typed : undefined,
+    );
     if (!keepDraft) writeDraft(preview ? (current) => current : "");
-    commit(held.current.filter((a) => !sentIds.includes(a.id)));
+    if (!onStored) commit(held.current.filter((a) => !sentIds.includes(a.id)));
     void onSend(text, uploads)
       .catch(() => false)
       .then((ok) => {
         const untouched = settle(ok);
+        if (onStored) {
+          if (ok) {
+            const remaining = saved.remaining();
+            if (remaining !== undefined) writeDraft(remaining);
+            else setPreview(null);
+            drop(sentIds);
+            setRefusals([]);
+            onStored();
+          }
+          return;
+        }
         setPreview(null);
         if (ok) {
           if (keepDraft && untouched && mounted.current)
@@ -537,7 +555,9 @@ export function ChatComposer({
       >
         <ComposerAttachmentStrip
           attachments={answer ? [] : attachments}
-          onRemove={(id) => drop([id])}
+          onRemove={(id) => {
+            if (!onStored || !submitting) drop([id]);
+          }}
         />
         <Textarea
           ref={box}
@@ -591,7 +611,7 @@ export function ChatComposer({
               }
             }
             if (e.key === "ArrowUp" || e.key === "ArrowDown") {
-              if (answer) return;
+              if (answer || (onStored && submitting)) return;
               const next = stepHistory(
                 prompts,
                 preview,

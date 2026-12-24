@@ -1,7 +1,10 @@
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import type { QueueRow } from "../../../../shared/chat-queue.js";
 import type { ChatDetail } from "../../../../shared/chats.js";
 import { withPendingSend } from "../../../../shared/chat-groups.js";
 import { restoreDraft, unsentPreset } from "@/components/chat/composer-draft";
+import { queueTimeline } from "@/components/chat/queued-messages";
+import { useChatQueue } from "@/queries/chat-queue-queries";
 import { QueuedMessages } from "@/components/chat/QueuedMessages";
 import { SessionChat } from "@/components/chat/SessionChat";
 import {
@@ -19,9 +22,6 @@ import {
 } from "@/modules/chats/queries/chats-queries";
 import { useSessionChat } from "@/queries/use-session-chat";
 
-const EMPTY_QUEUE = [] as const;
-const noop = () => undefined;
-
 interface ChatContainerProps {
   chat: ChatDetail;
 }
@@ -33,10 +33,13 @@ export function ChatContainer({ chat }: ChatContainerProps) {
     void refreshChat(chat.id);
   };
   const moveAccount = useMoveChatAccountMutation();
+  const sessionId = chatSessionId(chat.id);
+  const queue = useChatQueue(chat.id, sessionId);
   const { chat: session, status } = useSessionChat({
     onRestore: restoreDraft,
     owner,
-    sessionId: chatSessionId(chat.id),
+    sessionId,
+    queue,
     meters: {
       costUsd: chat.cost,
       budget: null,
@@ -60,7 +63,7 @@ export function ChatContainer({ chat }: ChatContainerProps) {
       move: (accountId) => moveAccount.mutateAsync({ id: chat.id, accountId }),
     },
   });
-  const unsent = status?.unsent ?? null;
+  const unsent = queue ? null : (status?.unsent ?? null);
   const preset = useMemo(() => unsentPreset(unsent), [unsent]);
 
   const lastTurn = useRef(status?.turn);
@@ -74,7 +77,30 @@ export function ChatContainer({ chat }: ChatContainerProps) {
   const firstSend = useChatFirstSend(chat.id);
   const firstText = firstSend.text;
   const { events: transcriptEvents, hasOlder } = session;
-  const ended = status?.alive === false && status.notice !== null;
+  const running = status?.turn === "running";
+  const [claim, setClaim] = useState<QueueRow>();
+  const timeline = useMemo(
+    () =>
+      queueTimeline(
+        queue?.rows,
+        transcriptEvents,
+        queue?.hidden,
+        running || session.requestOpen,
+        claim,
+      ),
+    [
+      queue?.rows,
+      transcriptEvents,
+      queue?.hidden,
+      running,
+      session.requestOpen,
+      claim,
+    ],
+  );
+  if (claim !== timeline.claim) setClaim(timeline.claim);
+  const ended = queue
+    ? !!queue.rows?.some((row) => row.id === chat.id)
+    : status?.alive === false && status.notice !== null;
   const first = useMemo(() => {
     const pending = firstSendPending(
       firstText,
@@ -98,17 +124,25 @@ export function ChatContainer({ chat }: ChatContainerProps) {
     <SessionChat
       {...session}
       notes={
-        <QueuedMessages
-          rows={EMPTY_QUEUE}
-          onSend={noop}
-          onSendQueue={noop}
-          onRemove={noop}
-          onCopy={noop}
-          onFocusComposer={noop}
-        />
+        queue && (
+          <QueuedMessages
+            rows={timeline.rows}
+            running={running}
+            onSend={(row) => queue.mutate({ action: "send", row })}
+            onSendQueue={(row) => queue.mutate({ action: "release", row })}
+            onRemove={(row) => queue.mutate({ action: "remove", row })}
+            onCopy={(text) => void navigator.clipboard.writeText(text)}
+            onFocusComposer={() =>
+              document
+                .querySelector<HTMLTextAreaElement>("[data-composer]")
+                ?.focus()
+            }
+          />
+        )
       }
-      found={session.found || first.pending}
-      events={first.events}
+      found={session.found || first.pending || timeline.pending}
+      working={session.working || timeline.starting}
+      events={timeline.pending ? timeline.events : first.events}
       stream={
         session.stream && {
           ...session.stream,

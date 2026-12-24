@@ -88,6 +88,7 @@ export async function postStreamRelease(
 export async function postStreamInterrupt(
   owner: ChatOwner,
   sessionId?: string,
+  holdId?: string,
 ): Promise<
   ({ ok: true } & InterruptResult) | Extract<StreamActionResult, { ok: false }>
 > {
@@ -96,7 +97,9 @@ export async function postStreamInterrupt(
     "POST",
     typeof owner === "string" && sessionId !== undefined
       ? { sessionId }
-      : undefined,
+      : holdId
+        ? { holdId }
+        : undefined,
   );
   return result.ok
     ? {

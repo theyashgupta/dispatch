@@ -1,4 +1,5 @@
 import type { QueueRow } from "../../../shared/chat-queue.js";
+import type { ChatEvent } from "../../../shared/transcript-events.js";
 
 function reasonText(state: "held" | "failed", reason: string | null) {
   if (state === "held" && (reason === "not-sent" || reason === "file-missing"))
@@ -22,6 +23,26 @@ function reasonText(state: "held" | "failed", reason: string | null) {
       return "Dispatch could not read the queue";
     case "file-missing":
       return "an attached file is missing";
+    case "memory-pressure":
+      return "there is not enough free memory to start Claude";
+    case "chat-cap-reached":
+      return "the chat limit was reached";
+    case "claude-missing":
+      return "Dispatch could not find Claude";
+    case "account-renewal-stuck":
+      return "account renewal stalled";
+    case "account-unknown":
+      return "the selected account was removed";
+    case "account-folder-missing":
+      return "the account folder is missing";
+    case "account-signed-out":
+      return "the account is signed out";
+    case "unknown-chat":
+      return "the chat no longer exists";
+    case "session-busy":
+      return "the session is busy";
+    case "stream-running":
+      return "the session is already running";
     case "launch-failed":
       return "the session could not start";
     case "claim-failed":
@@ -33,10 +54,10 @@ function reasonText(state: "held" | "failed", reason: string | null) {
   }
 }
 
-function queuePresentation({
-  state,
-  reason,
-}: Pick<QueueRow, "state" | "reason">) {
+function queuePresentation(
+  { state, reason }: Pick<QueueRow, "state" | "reason">,
+  running: boolean,
+) {
   switch (state) {
     case "waiting":
       return {
@@ -49,7 +70,7 @@ function queuePresentation({
       return {
         label: "Held",
         detail: reasonText(state, reason),
-        send: "Send now",
+        send: running ? "Send next" : "Send now",
         copy: false,
       };
     case "failed":
@@ -72,9 +93,13 @@ function queuePresentation({
  *
  * @remarks Adapted from T3 Code's QueuedRunsControl.
  */
-export function queuePreview(rows: readonly QueueRow[], expanded: boolean) {
+export function queuePreview(
+  rows: readonly QueueRow[],
+  expanded: boolean,
+  running = false,
+) {
   const items = rows.flatMap((row) => {
-    const presentation = queuePresentation(row);
+    const presentation = queuePresentation(row, running);
     return presentation ? [{ row, presentation }] : [];
   });
   const collapsible = items.length > 3;
@@ -93,4 +118,57 @@ export function focusAfterRemove(
 ) {
   if (state !== undefined && state !== "removed") return undefined;
   return remaining ? Math.min(index, remaining - 1) : null;
+}
+
+export function queueTimeline(
+  source: QueueRow[] | undefined,
+  events: ChatEvent[],
+  hidden: string | undefined,
+  blocked: boolean,
+  previous?: QueueRow,
+) {
+  const rows = source?.filter((row) => row.id !== hidden) ?? [];
+  const sending =
+    rows.find((row) => row.state === "sending") ??
+    (previous && !source?.some((item) => item.id === previous.id)
+      ? previous
+      : undefined);
+  const starting = blocked
+    ? undefined
+    : rows.find((row) => row.state === "waiting");
+  const claim = sending?.updatedAt;
+  const pending =
+    !!sending &&
+    !(
+      claim !== undefined &&
+      events.some(
+        (e) =>
+          e.type === "user" &&
+          e.parent === undefined &&
+          e.at &&
+          Date.parse(e.at) >= claim,
+      )
+    );
+  const copies = [pending ? sending : undefined, starting].filter(
+    (row): row is QueueRow => row !== undefined,
+  );
+  const seq = events.at(-1)?.seq ?? 0;
+  return {
+    rows: rows.filter((item) => item !== starting),
+    starting: !!starting,
+    claim: pending ? sending : undefined,
+    pending: copies.length > 0,
+    events: copies.length
+      ? events.concat(
+          copies.map((row, index) => ({
+            id: "queue-" + row.id,
+            seq: seq + index + 1,
+            type: "user" as const,
+            text: [row.text, ...row.files.map((file) => file.name)]
+              .filter(Boolean)
+              .join("\n"),
+          })),
+        )
+      : events,
+  };
 }
