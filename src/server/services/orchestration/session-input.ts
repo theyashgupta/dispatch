@@ -1,3 +1,11 @@
+import { hash } from "node:crypto";
+import {
+  enqueueMessage,
+  stopCount,
+  setQueueValidator,
+  knownMessage,
+  type QueueState,
+} from "../../modules/chat-queue/index.js";
 import { sessionProvider } from "../../../shared/active-session.js";
 import {
   backgroundTurn,
@@ -43,9 +51,9 @@ import {
 import { boardRepository } from "../../store/board-repository.js";
 import { currentTranscriptPath } from "./session-transcript.js";
 import { rootOf } from "./supervisor-record.js";
-import { sendStream, streamStatus } from "./stream-session.js";
+import { queueTextTarget, sendStream, streamStatus } from "./stream-session.js";
 
-export type InputResult = SendResult | "queued";
+export type InputResult = SendResult | "queued" | QueueState;
 
 export type AttachmentRule = "count" | "encoding" | "size" | "total" | "type";
 
@@ -400,6 +408,7 @@ async function sendStreamInput(
   target: StreamInputTarget,
   text: string,
   files: Attachment[],
+  continuation = false,
 ): Promise<InputResult> {
   const content =
     files.length === 0 ? text : await streamContent(target.root, text, files);
@@ -409,6 +418,8 @@ async function sendStreamInput(
     content,
     false,
     text.trim(),
+    files.map(({ name, type }) => ({ name, kind: type.kind })),
+    ...(continuation ? ([true] as const) : ([] as const)),
   );
   return sent === "sent" ? "confirmed" : "queued";
 }
@@ -424,7 +435,52 @@ export async function streamSendInput(
   text: string,
   uploads: SessionAttachmentUpload[],
   accepts: () => void,
+  options: { id?: string; continuation?: boolean; arrival?: number } = {},
 ): Promise<InputResult> {
+  if (options.id) {
+    const arrival = options.arrival ?? stopCount();
+    const id = options.id;
+    const known = knownMessage(id, target.sessionId);
+    if (known) return known;
+    return withTurnAdmission(async () => {
+      const files = await checkedInput(
+        text,
+        uploads,
+        target.commandRoot ?? target.root,
+        "stream",
+        target.provider,
+      );
+      const paths = await saveAll(target.root, files);
+      return withCardBusy(target.ownerId, () => {
+        const duplicate = knownMessage(id, target.sessionId);
+        if (duplicate) return Promise.resolve(duplicate);
+        accepts();
+        return Promise.resolve(
+          enqueueMessage(
+            {
+              ownerId: target.ownerId,
+              sessionId: target.sessionId,
+              id,
+              text,
+              state: "waiting",
+              system: false,
+              files: files.map(({ name, bytes, type }, i) => ({
+                name,
+                kind: type.kind,
+                path: paths[i],
+                sha256: hash("sha256", bytes),
+                size:
+                  type.kind === "image"
+                    ? Math.ceil(bytes.length / 3) * 4
+                    : paths[i].length,
+              })),
+            },
+            arrival,
+          ),
+        );
+      });
+    });
+  }
   return withTurnAdmission(async () => {
     const files = await checkedInput(
       text,
@@ -435,7 +491,7 @@ export async function streamSendInput(
     );
     return withCardBusy(target.ownerId, async () => {
       accepts();
-      return sendStreamInput(target, text, files);
+      return sendStreamInput(target, text, files, options.continuation);
     });
   });
 }
@@ -452,8 +508,31 @@ export async function userSendInput(
   card: Card,
   text: string,
   uploads: SessionAttachmentUpload[] = [],
+  id?: string,
   sessionId?: string,
+  arrival = stopCount(),
 ): Promise<InputResult> {
+  if (sessionId !== undefined && sessionId !== card.activeSessionId)
+    throw new ConflictError("session-changed");
+  if (id && isStreamCard(card)) {
+    const session = liveSession(card);
+    return streamSendInput(
+      {
+        provider: sessionProvider(session),
+        ownerId: card.id,
+        sessionId: session.id,
+        root: rootOf(card, session),
+      },
+      text,
+      uploads,
+      () => {
+        if (boardRepository.getCard(card.id)?.activeSessionId !== session.id)
+          throw new ConflictError("session-changed");
+        assertStreamAccepts(card, session);
+      },
+      { id, arrival },
+    );
+  }
   return withTurnAdmission(async () => {
     const active = card.sessions?.find((s) => s.id === card.activeSessionId);
     const files = await checkedInput(
@@ -518,3 +597,8 @@ export async function userSendInput(
 export function cardInputBusy(): boolean {
   return busyCards.size > 0;
 }
+
+setQueueValidator((row, text) => {
+  const { root, provider } = queueTextTarget(row.ownerId, row.sessionId);
+  return assertTypable(text, root, "stream", provider);
+});

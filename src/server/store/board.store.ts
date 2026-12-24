@@ -548,6 +548,7 @@ class BoardStore extends EventEmitter {
   private schemaVersion = 0;
   private queue: Promise<void> = Promise.resolve();
   private db!: BoardDb;
+  private queueDb?: BoardDb;
   private readonly inFlightStarts = new Set<string>();
   private readonly pushesInFlight = new Set<string>();
   private readonly inFlightSyncs = new Set<string>();
@@ -574,6 +575,7 @@ class BoardStore extends EventEmitter {
   private removeCardRecord(id: string): void {
     for (const session of this.cards.get(id)?.sessions ?? [])
       this.emit("session-removed", session.id);
+    this.messageQueue().records?.delete(id, true);
     this.cards.delete(id);
   }
 
@@ -986,7 +988,8 @@ class BoardStore extends EventEmitter {
    * @see docs/ARCHITECTURE.md#single-writer-store
    */
   async load(): Promise<void> {
-    this.db = openBoardDb();
+    this.queueDb ??= openBoardDb();
+    this.db = this.queueDb;
     if (this.db.cardCount() === 0 && fs.existsSync(BOARD_PATH)) {
       try {
         const parsed = JSON.parse(
@@ -1474,6 +1477,12 @@ class BoardStore extends EventEmitter {
       if (current) current.loopProgress = progress;
       return [];
     });
+  }
+
+  /** A standalone stream owner can start before the board snapshot loads. */
+  messageQueue(): BoardDb["queue"] {
+    this.queueDb ??= openBoardDb();
+    return this.queueDb.queue;
   }
 
   /** Append one orchestration event. See docs/adr/board-writes.md. */
@@ -4044,6 +4053,7 @@ class BoardStore extends EventEmitter {
     const resolvedId = sessionId ?? card.activeSessionId;
     const target = card.sessions?.find((s) => s.id === resolvedId);
     if (!target) return;
+    this.messageQueue().records?.delete(target.id);
     this.emit("session-removed", target.id);
     const wasActive = resolvedId === card.activeSessionId;
     card.sessions = (card.sessions ?? []).filter((s) => s.id !== resolvedId);
