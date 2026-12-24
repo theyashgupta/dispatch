@@ -58,10 +58,17 @@ export function showMoveToChat(
 }
 
 export function noConversationBody(
-  card: Pick<Card, "activeSessionId" | "sessionSummaries">,
+  card: Pick<
+    Card,
+    "column" | "groupId" | "activeSessionId" | "sessionSummaries"
+  >,
   canStart: boolean,
 ): string {
   const message = "This session can't be resumed.";
+  if (card.groupId != null)
+    return `${message} Unwind ${card.groupId} to To Do, then start another session.`;
+  if (card.column === "done")
+    return `${message} Move the card to To Do to start another session.`;
   if (!canStart) return message;
   const ordinal = card.sessionSummaries?.find(
     (session) => session.id === card.activeSessionId,

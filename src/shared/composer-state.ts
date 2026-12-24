@@ -65,6 +65,7 @@ export function composerState(
   card: Pick<
     Card,
     | "claudeSessionId"
+    | "groupId"
     | "state"
     | "paused"
     | "tmuxSession"
@@ -109,6 +110,13 @@ export function composerState(
           : stream?.requests[0]?.kind === "permission"
             ? TERMINAL_PERMISSION_REASON
             : TERMINAL_QUESTION_REASON,
+      permission: false,
+    };
+  }
+  if (parked && card.groupId != null) {
+    return {
+      enabled: false,
+      reason: "Unwind the group first.",
       permission: false,
     };
   }

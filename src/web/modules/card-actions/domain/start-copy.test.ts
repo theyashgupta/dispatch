@@ -1,6 +1,24 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { groupStartFailure, startFailure } from "./start-copy.js";
+import {
+  groupStartFailure,
+  parkedStartNotice,
+  startFailure,
+} from "./start-copy.js";
+
+test("only starting another session on a parked card explains the choice", () => {
+  const card = { state: "released", activeSessionId: "s" } as const;
+  assert.equal(
+    parkedStartNotice({ ...card, claudeSessionId: "saved" }, true),
+    "This starts another session. To continue the parked one, close this and choose Resume session.",
+  );
+  assert.equal(
+    parkedStartNotice(card, true),
+    "This starts another session. The parked one has no saved conversation.",
+  );
+  assert.equal(parkedStartNotice({ ...card, state: "idle" }, true), undefined);
+  assert.equal(parkedStartNotice(card, false), undefined);
+});
 
 const members = [
   { id: "a", identifier: "G-4" },

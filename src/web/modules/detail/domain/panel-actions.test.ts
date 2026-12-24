@@ -266,15 +266,14 @@ test("a parked terminal offers Resume session even when lost", () => {
   }
 });
 
-test("a parked To Do card without a conversation hides the header Start button", () => {
+test("a parked To Do card shows Start only for a lost terminal with a saved conversation", () => {
   const parked = card({
     column: "todo",
     state: "released",
     activeSessionId: "s",
   });
   assert.equal(showStartButton(parked, true), false);
-  assert.equal(
-    showStartButton({ ...parked, claudeSessionId: "saved" }, true),
-    true,
-  );
+  const saved = { ...parked, claudeSessionId: "saved" };
+  assert.equal(showStartButton(saved, true), false);
+  assert.equal(showStartButton({ ...saved, sessionLost: true }, true), true);
 });

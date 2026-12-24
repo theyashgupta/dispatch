@@ -280,6 +280,11 @@ test("a parked session with history can send even after terminal loss", () => {
       },
     );
   }
+  assert.deepEqual(composerState({ ...parked, groupId: "G-4" }), {
+    enabled: false,
+    reason: "Unwind the group first.",
+    permission: false,
+  });
   assert.deepEqual(composerState({ ...parked, paused: PAUSE }), {
     enabled: false,
     reason: PAUSED_REASON,
