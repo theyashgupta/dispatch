@@ -79,9 +79,6 @@ for (const width of [1440, 390]) {
       await page.evaluate(() => document.fonts.ready);
       await expect(panel).toHaveScreenshot(
         `parked-no-conversation-dark-${width}.png`,
-        {
-          mask: [panel.getByRole("button", { name: /^Claude account/ })],
-        },
       );
     });
   });

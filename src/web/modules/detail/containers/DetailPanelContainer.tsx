@@ -736,7 +736,7 @@ export function DetailPanelContainer() {
           </>
         }
       >
-        <p>{noConversationBody(c, canStart)}</p>
+        <span>{noConversationBody(c, canStart)}</span>
       </SessionNotice>
     ) : activeSessionLost && c != null ? (
       <SessionLostSection
