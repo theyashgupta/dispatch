@@ -15,6 +15,7 @@ import {
   DONE_MARKER,
   isPromiseLine,
 } from "../../../services/domain/loop-completion.js";
+import type { TranscriptTail } from "./claude-transcript.js";
 
 export type PromptKind = "dangerous_delete" | "peer_message" | "other";
 
@@ -41,7 +42,7 @@ export interface DetectInput {
   completion: LoopProgress["completion"] | null;
   engineOpen: boolean;
   slug: string | null;
-  transcript: { size: number; lastAssistantText: string | null } | null;
+  transcript: Omit<TranscriptTail, "userTexts"> | null;
   memory: DetectMemory;
   stopped?: boolean;
 }
@@ -432,10 +433,14 @@ export function initialMemory(
 /** Name the supervisor state of one session. See docs/adr/supervisor-evidence.md. */
 export function detectState(input: DetectInput): Detection {
   const { now, memory, transcript } = input;
+  const previousSize = memory.transcriptSize;
   const grew =
     transcript !== null &&
-    memory.transcriptSize !== null &&
-    transcript.size > memory.transcriptSize;
+    previousSize !== null &&
+    transcript.size > previousSize;
+  const turnGrew =
+    grew &&
+    (transcript.turnEnd > previousSize || transcript.tailStart > previousSize);
   const base: DetectMemory = {
     state: memory.state,
     dialogKey: null,
@@ -480,7 +485,7 @@ export function detectState(input: DetectInput): Detection {
     footer.find((l) => FOOTER_BUSY.test(l));
   const activeTurn = activeLine !== undefined;
   const busyLine = activeLine ?? lines.find((l) => BACKGROUND_WAIT.test(l));
-  const busy = busyLine !== undefined || (grew && input.stopped !== true);
+  const busy = busyLine !== undefined || (turnGrew && input.stopped !== true);
   const frozen =
     grew || transcript === null || busyLine !== undefined
       ? null
@@ -611,7 +616,7 @@ export function detectState(input: DetectInput): Detection {
         dialogMem,
       );
     }
-    const sign = grew
+    const sign = turnGrew
       ? "transcript: grew since the last sample"
       : evidence("pane", busyLine ?? "");
     return done("working", sign, { busy: true }, dialogMem);

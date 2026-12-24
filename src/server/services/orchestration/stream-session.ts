@@ -106,6 +106,7 @@ export interface StreamOwnerPort {
     sessionId: string,
     delta: number,
     contextMax?: number,
+    total?: number,
   ): Promise<unknown>;
   setContextMax(
     ownerId: string,
@@ -481,6 +482,7 @@ function endTurn(
       entry.sessionId,
       delta,
       entry.contextMax,
+      frame.totalCostUsd,
     );
     logWrite("cost", costWrite);
   } else if (contextMax !== null) {

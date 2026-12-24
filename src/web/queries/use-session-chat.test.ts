@@ -6,7 +6,11 @@ import { afterEach, test, type TestContext } from "node:test";
 import { act, createElement, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { renderToString } from "react-dom/server";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  QueryClient,
+  QueryClientProvider,
+  QueryObserver,
+} from "@tanstack/react-query";
 import { mergeTranscriptDelta } from "../../shared/chat-merge.js";
 import { emptySessionUsage } from "../../shared/session-usage.js";
 import { activityView, stoppedLabel } from "../../shared/chat-activity.js";
@@ -19,7 +23,11 @@ import type {
   TranscriptPage,
 } from "../../shared/transcript-events.js";
 import { accountsKeys } from "./accounts-queries.js";
-import { modelKeys, streamKeys } from "./stream-queries.js";
+import {
+  modelKeys,
+  streamKeys,
+  streamStatusQueryOptions,
+} from "./stream-queries.js";
 import type { ChatOwner } from "./transcript-api.js";
 import { transcriptActivityKey, transcriptKeys } from "./transcript-queries.js";
 import { useSessionChat } from "./use-session-chat.js";
@@ -281,6 +289,41 @@ test("a send refreshes the stream and the model and tells the container the resu
     results: [true],
     refreshed: [streamKeys.card("card-1"), modelKeys.card("card-1")],
   });
+});
+
+test("a chat reopened after acceptance while away has no unsent text", async (t) => {
+  const client = new QueryClient();
+  t.after(() => client.clear());
+  const owner = { chatId: "c1" };
+  const options = streamStatusQueryOptions(owner, SESSION);
+  const { chat, status } = read({ owner }, client, PAGE, {
+    ...NO_REQUEST,
+    unsent: "V",
+  });
+  const response = deferred<Response>();
+  const started = deferred<void>();
+  globalThis.fetch = (url) => {
+    const path = url instanceof Request ? url.url : url.toString();
+    if (path.endsWith("/stream"))
+      return Promise.resolve(Response.json(NO_REQUEST));
+    assert.ok(path.endsWith("/input"));
+    started.resolve();
+    return response.promise;
+  };
+  const observer = new QueryObserver(client, {
+    ...options,
+    refetchOnMount: false,
+  });
+  const leave = observer.subscribe(() => {});
+  assert.equal(status?.unsent, "V");
+  const sent = chat.onSend(status.unsent, []);
+  await started.promise;
+  leave();
+  assert.equal(observer.getCurrentQuery().getObserversCount(), 0);
+  response.resolve(Response.json({ result: "confirmed" }));
+  assert.equal(await sent, true);
+  const reopened = new QueryObserver(client, options);
+  assert.equal(reopened.getCurrentResult().data?.unsent, null);
 });
 
 test("a send to a terminal card does not refresh the stream", async () => {
@@ -1803,3 +1846,198 @@ for (const owner of ["card-1", { chatId: "a" }, { reviewId: "b" }]) {
     },
   );
 }
+
+function returnedChat(
+  t: TestContext,
+  status: () => Promise<Response>,
+  over: Partial<Input> = {},
+  accepted = true,
+) {
+  const client = new QueryClient();
+  t.after(() => client.clear());
+  const owner = over.owner ?? { chatId: "c1" };
+  const options = streamStatusQueryOptions(owner, SESSION);
+  const { chat } = read({ ...over, owner }, client, PAGE, {
+    ...NO_REQUEST,
+    unsent: "V",
+    firstSendFailed: true,
+  });
+  globalThis.fetch = (url) => {
+    const path = url instanceof Request ? url.url : url.toString();
+    if (path.endsWith("/stream")) return status();
+    assert.ok(path.endsWith("/input"));
+    return Promise.resolve(
+      accepted
+        ? Response.json({ result: "confirmed" })
+        : Response.json({ error: "cap-reached" }, { status: 409 }),
+    );
+  };
+  return {
+    client,
+    options,
+    send: () => chat.onSend("V", []),
+    unsent: () => client.getQueryData(options.queryKey)?.unsent,
+  };
+}
+
+test("a late poll cannot restore accepted text", async (t) => {
+  const poll = deferred<Response>();
+  let reads = 0;
+  const view = returnedChat(t, () =>
+    ++reads === 1
+      ? poll.promise
+      : Promise.resolve(Response.json({ ...NO_REQUEST, unsent: "W" })),
+  );
+  const pending = view.client.fetchQuery(view.options).catch(() => undefined);
+  const sent = view.send();
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  poll.resolve(Response.json({ ...NO_REQUEST, unsent: "V" }));
+  await pending;
+  assert.equal(await sent, true);
+  assert.equal(view.unsent(), "W");
+});
+
+test("a failed read leaves the next mount able to recover returned text", async (t) => {
+  let reads = 0;
+  const view = returnedChat(t, () =>
+    Promise.resolve(
+      ++reads === 1
+        ? Response.json({}, { status: 500 })
+        : Response.json({ ...NO_REQUEST, unsent: "W" }),
+    ),
+  );
+  assert.equal(await view.send(), true);
+  assert.equal(view.unsent(), null);
+  assert.equal(
+    view.client.getQueryState(view.options.queryKey)?.isInvalidated,
+    true,
+  );
+  const observer = new QueryObserver(view.client, view.options);
+  const leave = observer.subscribe(() => {});
+  t.after(leave);
+  await observer.getCurrentQuery().promise;
+  assert.equal(observer.getCurrentResult().data?.unsent, "W");
+});
+
+test("a hung status read releases the send at five seconds and frees the next poll", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let reads = 0;
+  const view = returnedChat(t, () =>
+    ++reads === 1
+      ? deferred<Response>().promise
+      : Promise.resolve(Response.json({ ...NO_REQUEST, unsent: "W" })),
+  );
+  let done = false;
+  const sent = view.send().then((ok) => {
+    done = ok;
+  });
+  const flush = () => new Promise<void>((resolve) => setImmediate(resolve));
+  await flush();
+  t.mock.timers.tick(4999);
+  await flush();
+  assert.equal(done, false);
+  assert.equal(view.unsent(), null);
+  t.mock.timers.tick(1);
+  await flush();
+  assert.equal(done, true);
+  await sent;
+  const state = view.client.getQueryState(view.options.queryKey);
+  assert.equal(state?.fetchStatus, "idle");
+  assert.equal(state?.isInvalidated, true);
+  assert.equal((await view.client.fetchQuery(view.options)).unsent, "W");
+});
+
+test("a card send clears the inactive session and refreshes only the active one", async (t) => {
+  let reads = 0;
+  const view = returnedChat(
+    t,
+    () => {
+      reads++;
+      return Promise.resolve(Response.json({ ...NO_REQUEST, unsent: "W" }));
+    },
+    { owner: "card-1" },
+  );
+  const active = streamStatusQueryOptions("card-1", "s2");
+  view.client.setQueryData(active.queryKey, NO_REQUEST);
+  const observer = new QueryObserver(view.client, {
+    ...active,
+    refetchOnMount: false,
+  });
+  t.after(observer.subscribe(() => {}));
+  assert.equal(await view.send(), true);
+  await observer.getCurrentQuery().promise;
+  assert.equal(reads, 1);
+  assert.equal(observer.getCurrentResult().data?.unsent, "W");
+  const old = view.client.getQueryState(view.options.queryKey);
+  assert.equal(old?.data?.unsent, null);
+  assert.equal(old?.data?.firstSendFailed, undefined);
+  assert.equal(old?.isInvalidated, true);
+  assert.equal(old?.fetchStatus, "idle");
+});
+
+test("a refusal immediately refreshes an active chat", async (t) => {
+  const view = returnedChat(
+    t,
+    () => Promise.resolve(Response.json({ ...NO_REQUEST, unsent: "W" })),
+    {},
+    false,
+  );
+  const observer = new QueryObserver(view.client, {
+    ...view.options,
+    refetchOnMount: false,
+  });
+  t.after(observer.subscribe(() => {}));
+  assert.equal(await view.send(), false);
+  await observer.getCurrentQuery().promise;
+  assert.equal(view.unsent(), "W");
+});
+
+for (const terminal of [true, false]) {
+  test(`a ${terminal ? "terminal send" : "refusal in an inactive chat"} does no status read`, async (t) => {
+    let reads = 0;
+    const view = returnedChat(
+      t,
+      () => {
+        reads++;
+        return Promise.resolve(Response.json(NO_REQUEST));
+      },
+      terminal
+        ? {
+            owner: "card-1",
+            cardOf: () => ({
+              id: "card-1",
+              activeSessionId: SESSION,
+              tmuxSession: "dsp-1",
+            }),
+          }
+        : {},
+      terminal,
+    );
+    assert.equal(await view.send(), terminal);
+    assert.equal(reads, 0);
+    assert.equal(view.unsent(), "V");
+  });
+}
+
+test("a disabled review reads after acceptance but does not retry a failure on mount", async (t) => {
+  let reads = 0;
+  const view = returnedChat(
+    t,
+    () => {
+      reads++;
+      return Promise.resolve(Response.json({}, { status: 500 }));
+    },
+    { owner: { reviewId: "r1" } },
+  );
+  const options = { ...view.options, enabled: false };
+  const observer = new QueryObserver(view.client, options);
+  const leave = observer.subscribe(() => {});
+  assert.equal(await view.send(), true);
+  leave();
+  assert.equal(reads, 1);
+  const reopened = new QueryObserver(view.client, options);
+  t.after(reopened.subscribe(() => {}));
+  assert.equal(reopened.getCurrentResult().data?.unsent, null);
+  assert.equal(reopened.getCurrentResult().fetchStatus, "idle");
+  assert.equal(reads, 1);
+});

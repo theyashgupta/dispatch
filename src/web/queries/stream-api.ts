@@ -19,8 +19,11 @@ function streamPath(owner: ChatOwner): string {
   return `${sessionPath(owner)}/stream`;
 }
 
-export async function getStreamStatus(owner: ChatOwner): Promise<StreamStatus> {
-  const result = await http<StreamStatus>(streamPath(owner));
+export async function getStreamStatus(
+  owner: ChatOwner,
+  init?: Pick<RequestInit, "signal">,
+): Promise<StreamStatus> {
+  const result = await http<StreamStatus>(streamPath(owner), init);
   if (!result.ok) throw httpError("getStreamStatus", result);
   return result.data;
 }
