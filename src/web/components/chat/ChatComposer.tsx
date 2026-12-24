@@ -192,7 +192,15 @@ export function ChatComposer({
     if (preset === null || el === null) return;
     if (preset.serverUnsent) {
       const active = document.activeElement;
-      if (active !== null && active !== document.body && active !== el) return;
+      if (active === el) return;
+      if (
+        active?.closest(
+          'input, textarea, select, iframe, [contenteditable]:not([contenteditable="false"]), [data-request-panel]',
+        )
+      )
+        return;
+      const dialog = active?.closest('[role="dialog"], [role="alertdialog"]');
+      if (dialog && !dialog.contains(el)) return;
     }
     el.focus();
     el.setSelectionRange(el.value.length, el.value.length);
