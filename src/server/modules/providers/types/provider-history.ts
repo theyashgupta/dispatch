@@ -1,3 +1,4 @@
+import type { SessionUsage } from "../../../../shared/session-usage.js";
 import type {
   isTranscriptPath,
   isInsideRoot,
@@ -7,8 +8,22 @@ import type {
   readTranscriptTail,
   listSubagents,
   createTranscriptMapper,
+  TranscriptMapper,
   transcriptTurnEnded,
 } from "../utils/index.js";
+
+type UsagePatch = Partial<
+  Pick<
+    SessionUsage,
+    | "tokens"
+    | "model"
+    | "branch"
+    | "folder"
+    | "permissionMode"
+    | "contextMax"
+    | "windows"
+  >
+> & { at?: string };
 
 export interface ProviderHistory {
   readonly isPath: typeof isTranscriptPath;
@@ -18,6 +33,12 @@ export interface ProviderHistory {
   readonly readLines: typeof readTranscriptLines;
   readonly readTail: typeof readTranscriptTail;
   readonly subagents: typeof listSubagents;
-  readonly mapper: typeof createTranscriptMapper;
+  readonly mapper: (
+    opts: Parameters<typeof createTranscriptMapper>[0],
+  ) => TranscriptMapper;
+  readonly usage: (
+    line: string,
+    known?: Pick<SessionUsage, "startedAt" | "folder" | "branch">,
+  ) => UsagePatch | null;
   readonly turnEnded: typeof transcriptTurnEnded;
 }

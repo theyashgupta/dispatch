@@ -38,7 +38,6 @@ export {
   permissionHookReply,
   readPermissionHook,
   type PermissionAsk,
-  readTranscriptUsage,
   readContextWindow,
   readAssistantModel,
   claudeTurnWork,
@@ -64,7 +63,7 @@ export type {
   ProviderHookPayload,
 } from "./types/index.js";
 export { DEFAULT_PROVIDER_ID } from "../../../shared/active-session.js";
-export { UnknownProviderError } from "./providers.service.js";
+export { getHistory, UnknownProviderError } from "./providers.service.js";
 export { NO_SESSION_PROVIDER_ID, getProvider };
 export {
   accountDefaultModelArgs,

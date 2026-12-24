@@ -100,7 +100,7 @@ const str = (value: unknown): string =>
 const num = (value: unknown): number | undefined =>
   typeof value === "number" && Number.isFinite(value) ? value : undefined;
 
-function cap(text: string, max = TRANSCRIPT_TEXT_MAX): string {
+export function cap(text: string, max = TRANSCRIPT_TEXT_MAX): string {
   return text.length > max ? text.slice(0, max) + TRUNCATED : text;
 }
 
