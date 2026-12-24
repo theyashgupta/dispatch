@@ -11,8 +11,9 @@ fs.writeFileSync(path.join(env.binDir, "tmux"), "#!/bin/sh\nexit 1\n", {
   mode: 0o755,
 });
 const { store } = await import("../../store/board.store.js");
-const { prepareCardStart, startCardFromDialog, startSession } =
+const { prepareCardStart, sessionStarter, startCardFromDialog, startSession } =
   await import("./start-session.js");
+const { withCardLock } = await import("./card-lock.js");
 const { startUnblockedCards } = await import("./blocked-start.js");
 const { withSessionExit } = await import("./floor-release.js");
 const { TMUX_SERVER_ARGS } = await import("../../shared/tmux/index.js");
@@ -128,10 +129,10 @@ const saved = "12345678-1234-4234-8234-123456789abc";
 const noConversation = "This session is parked. Start another session.";
 const input = { extraDirection: "" };
 
-async function parkedCard(conversation?: string) {
+async function terminalCard() {
   const { id, identifier } = await store.createLocalCard(
     DEFAULT_BOARD_KEY,
-    "Parked terminal",
+    "Terminal",
     "",
   );
   const branch = identifier + "-2";
@@ -147,12 +148,17 @@ async function parkedCard(conversation?: string) {
   await store.completeStart(id, undefined, fields);
   const sessionId = store.getCard(id)?.activeSessionId;
   assert.ok(sessionId);
+  const active = () =>
+    store.getCard(id)?.sessions?.find((s) => s.id === sessionId);
+  return { id, sessionId, fields, active };
+}
+
+async function parkedCard(conversation?: string) {
+  const { id, sessionId, fields, active } = await terminalCard();
   if (conversation) await store.setClaudeSessionId(id, sessionId, conversation);
   await store.moveCardManual(id, "todo");
   assert.ok(await store.setSessionStateIfSession(id, sessionId, "released"));
   await store.markSessionLost(id, sessionId);
-  const active = () =>
-    store.getCard(id)?.sessions?.find((s) => s.id === sessionId);
   assert.equal(active()?.state, "released");
   assert.equal(active()?.claudeSessionId, conversation);
   assert.equal(store.getCard(id)?.claudeSessionId, conversation);
@@ -160,14 +166,39 @@ async function parkedCard(conversation?: string) {
   return { id, sessionId, fields, active };
 }
 
-type Pane = "shell" | "agent" | "failed" | "gone";
-type Probe = "has-session" | "display-message" | "ps";
+async function liveCard() {
+  const card = await terminalCard();
+  await store.mintHookChannel(card.id, "test-token", card.sessionId);
+  await store.moveCardManual(card.id, "todo");
+  assert.equal(columnOf(card.id), "todo");
+  assert.equal(card.active()?.tmuxSession, card.fields.tmuxSession);
+  assert.notEqual(card.active()?.state, "released");
+  return card;
+}
+
+type Pane = "shell" | "split" | "agent" | "failed" | "gone" | "unmarked";
+type Probe =
+  | "has-session"
+  | "show-environment"
+  | "display-message"
+  | "list-panes"
+  | "ps";
+type TerminalCard = Awaited<ReturnType<typeof terminalCard>>;
 
 async function withParkedCard(
   conversation: string | undefined,
   pane: Pane,
   expected: Probe[],
-  check: (card: Awaited<ReturnType<typeof parkedCard>>) => Promise<void>,
+  check: (card: TerminalCard) => Promise<void>,
+) {
+  await withTerminal(() => parkedCard(conversation), pane, expected, check);
+}
+
+async function withTerminal(
+  setup: () => Promise<TerminalCard>,
+  pane: Pane,
+  expected: Probe[],
+  check: (card: TerminalCard) => Promise<void>,
 ) {
   const board = store.getBoard(DEFAULT_BOARD_KEY);
   assert.ok(board);
@@ -180,10 +211,18 @@ async function withParkedCard(
     sessionRuntime: "tmux",
   });
   try {
-    const card = await parkedCard(conversation);
+    const card = await setup();
     const target = "=" + card.fields.tmuxSession;
     const calls = {
       "has-session": ["tmux", ...TMUX_SERVER_ARGS, "has-session", "-t", target],
+      "show-environment": [
+        "tmux",
+        ...TMUX_SERVER_ARGS,
+        "show-environment",
+        "-t",
+        target,
+        "DISPATCH_SHELL_SESSION",
+      ],
       "display-message": [
         "tmux",
         ...TMUX_SERVER_ARGS,
@@ -193,13 +232,28 @@ async function withParkedCard(
         target + ":",
         "#{pane_pid}",
       ],
+      "list-panes": [
+        "tmux",
+        ...TMUX_SERVER_ARGS,
+        "list-panes",
+        "-a",
+        "-F",
+        "#{session_name} #{pane_pid}",
+      ],
       ps: ["ps", "-o", "pgid=,tpgid=", "-p", "42"],
     };
     fs.writeFileSync(log, "");
     function script(command: "tmux" | "ps", probes: Probe[]) {
+      const session = card.fields.tmuxSession;
       const responses = {
         "has-session": pane === "gone" ? "exit 1" : "exit 0",
+        "show-environment":
+          pane === "unmarked" ? "exit 1" : "echo DISPATCH_SHELL_SESSION=1",
         "display-message": pane === "failed" ? "exit 1" : "echo 42",
+        "list-panes":
+          pane === "split"
+            ? `echo '${session} 42'; echo '${session} 43'`
+            : `echo '${session} 42'`,
         ps: pane === "agent" ? "echo '42 43'" : "echo '42 42'",
       };
       const cases = probes.map((probe) => {
@@ -214,7 +268,15 @@ ${cases.join("\n")}
 esac
 `;
     }
-    fs.writeFileSync(tmux, script("tmux", ["has-session", "display-message"]));
+    fs.writeFileSync(
+      tmux,
+      script("tmux", [
+        "has-session",
+        "show-environment",
+        "display-message",
+        "list-panes",
+      ]),
+    );
     fs.writeFileSync(ps, script("ps", ["ps"]), { mode: 0o755 });
     await check(card);
     assert.deepEqual(
@@ -359,4 +421,113 @@ void test("an unblocked parked shell records one start error", async (t) => {
       assert.equal(writes.mock.callCount(), 1);
     },
   );
+});
+
+async function chatCard() {
+  const card = await liveCard();
+  await store.setSessionRuntime(card.id, card.sessionId, "stream");
+  await store.detachSessionTerminal(card.id, card.sessionId);
+  return card;
+}
+
+const shellProbes: Probe[] = ["show-environment", "display-message", "ps"];
+const promptProbes: Probe[] = [...shellProbes, "list-panes"];
+const shellMessage =
+  "No agent runs in this terminal. Use Run Claude, or start another session.";
+const chatMessage =
+  "This card already has a chat session. Send a message in the Chat tab to continue it.";
+const accountInput = { ...input, accountId: "chosen" };
+
+for (const [name, setup, request, label, message] of [
+  ["a shell", liveCard, input, undefined, shellMessage],
+  ["a shell with an account", liveCard, accountInput, undefined, shellMessage],
+  [
+    "a Codex shell",
+    liveCard,
+    input,
+    "Codex",
+    "No agent runs in this terminal. Use Run Codex, or start another session.",
+  ],
+  ["a chat", chatCard, input, undefined, chatMessage],
+  [
+    "a chat with an account",
+    chatCard,
+    accountInput,
+    undefined,
+    "session-running",
+  ],
+] as const) {
+  void test(`Start refuses ${name} without changing the card`, async (t) => {
+    const start = t.mock.method(sessionStarter, "start", () =>
+      Promise.resolve(),
+    );
+    const probes = setup === liveCard ? promptProbes : [];
+    await withTerminal(setup, "shell", probes, async ({ id, sessionId }) => {
+      if (label) await store.setSessionLaunchVersion(id, sessionId, "1", label);
+      const events = () => store.listEvents(DEFAULT_BOARD_KEY, id, -1);
+      const before = structuredClone(store.getCard(id));
+      const history = structuredClone(events());
+      await assert.rejects(startCardFromDialog(id, request), {
+        status: 409,
+        message,
+      });
+      assert.deepEqual(store.getCard(id), before);
+      assert.deepEqual(events(), history);
+      assert.equal(start.mock.callCount(), 0);
+    });
+  });
+}
+
+for (const [pane, probes] of [
+  ["agent", shellProbes],
+  ["split", promptProbes],
+  ["unmarked", ["show-environment"]],
+  ["failed", ["show-environment", "display-message"]],
+] as const) {
+  void test(`Start allows a terminal when the pane is ${pane}`, async () => {
+    await withTerminal(liveCard, pane, [...probes], async ({ id }) => {
+      await prepareCardStart(id, input);
+    });
+  });
+}
+
+for (const [name, setup] of [
+  ["shell", liveCard],
+  ["chat", chatCard],
+] as const) {
+  void test(`another session skips the active ${name}`, async () => {
+    await withTerminal(setup, "shell", [], async ({ id }) => {
+      await prepareCardStart(id, { ...input, newSession: true });
+    });
+  });
+}
+
+for (const state of ["lost", "stopped"] as const) {
+  void test(`Start allows a ${state} chat`, async () => {
+    await withTerminal(chatCard, "shell", [], async ({ id, sessionId }) => {
+      if (state === "lost") {
+        await store.markSessionLost(id, sessionId);
+        assert.equal(store.getCard(id)?.sessionLost, true);
+      } else {
+        assert.ok(await store.setSessionStateIfSession(id, sessionId, state));
+        assert.equal(store.getCard(id)?.sessionLost, false);
+      }
+      await prepareCardStart(id, input);
+    });
+  });
+}
+
+void test("Start skips the shell probe under the card lock", async () => {
+  await withTerminal(liveCard, "shell", [], async ({ id }) => {
+    const result = await withCardLock(id, () => prepareCardStart(id, input));
+    assert.notEqual(result, "busy");
+  });
+});
+
+void test("Start allows a shell locked during the probes", async () => {
+  await withTerminal(liveCard, "shell", promptProbes, async ({ id }) => {
+    const pending = prepareCardStart(id, input);
+    const result = await withCardLock(id, () => pending);
+    assert.notEqual(result, "busy");
+  });
 });
