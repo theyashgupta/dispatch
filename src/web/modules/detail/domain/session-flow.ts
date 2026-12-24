@@ -58,10 +58,17 @@ export function showMoveToChat(
 }
 
 export function noConversationBody(
-  card: Pick<Card, "activeSessionId" | "sessionSummaries">,
+  card: Pick<
+    Card,
+    "column" | "groupId" | "activeSessionId" | "sessionSummaries"
+  >,
   canStart: boolean,
 ): string {
   const message = "This session can't be resumed.";
+  if (card.groupId != null)
+    return `${message} Unwind ${card.groupId} to To Do, then start another session.`;
+  if (card.column === "done")
+    return `${message} Move the card to To Do to start another session.`;
   if (!canStart) return message;
   const ordinal = card.sessionSummaries?.find(
     (session) => session.id === card.activeSessionId,
@@ -74,6 +81,7 @@ export function noConversationBody(
 export function canRunInTerminal(
   card: Pick<
     Card,
+    | "groupId"
     | "state"
     | "sessionRuntime"
     | "terminalError"
@@ -81,6 +89,7 @@ export function canRunInTerminal(
     | "activeSessionId"
   >,
 ): boolean {
+  if (card.groupId != null) return false;
   return !isParked(card) && !isStreamCard(card) && terminalReady(card);
 }
 
@@ -193,9 +202,14 @@ export function hasSessionFlow(
 export function showTerminalReconnect(
   card: Pick<
     Card,
-    "state" | "activeSessionId" | "sessionRuntime" | "claudeSessionId"
+    | "state"
+    | "activeSessionId"
+    | "sessionRuntime"
+    | "claudeSessionId"
+    | "groupId"
   >,
 ): boolean {
+  if (card.groupId != null) return false;
   return !parkedWithoutConversation(card);
 }
 

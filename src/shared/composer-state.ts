@@ -44,6 +44,7 @@ export const TERMINAL_FORK_REASON = "Continuing in terminal";
 export const TERMINAL_PERMISSION_REASON = "Answer in the terminal";
 export const TERMINAL_QUESTION_REASON = "Answer the question in the terminal";
 
+const GROUP_REASON = "Unwind the group first.";
 const FALLBACK_REASON = "Claude can't take input in its current state.";
 
 export const KEYLESS_REASONS: Partial<Record<SupervisorState, string>> = {
@@ -65,6 +66,7 @@ export function composerState(
   card: Pick<
     Card,
     | "claudeSessionId"
+    | "groupId"
     | "state"
     | "paused"
     | "tmuxSession"
@@ -77,7 +79,11 @@ export function composerState(
 ): ComposerState {
   const parked = card.state === "released" && !isStreamCard(card);
   if (card.activeSessionId == null || (!parked && !hasLiveSession(card))) {
-    return { enabled: false, reason: FINISHED_REASON, permission: false };
+    return {
+      enabled: false,
+      reason: card.groupId != null ? GROUP_REASON : FINISHED_REASON,
+      permission: false,
+    };
   }
   if (card.paused != null) {
     return { enabled: false, reason: PAUSED_REASON, permission: false };
@@ -109,6 +115,13 @@ export function composerState(
           : stream?.requests[0]?.kind === "permission"
             ? TERMINAL_PERMISSION_REASON
             : TERMINAL_QUESTION_REASON,
+      permission: false,
+    };
+  }
+  if (parked && card.groupId != null) {
+    return {
+      enabled: false,
+      reason: GROUP_REASON,
       permission: false,
     };
   }

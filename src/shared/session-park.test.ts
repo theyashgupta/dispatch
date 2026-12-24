@@ -53,13 +53,18 @@ void test("only an active parked terminal without a conversation needs a fresh s
   );
 });
 
-void test("Retry opens the dialog only when parked without a conversation", () => {
+void test("Retry opens the dialog for a live parked terminal or missing conversation", () => {
   const parked = { state: "released", activeSessionId: "s" } as const;
   assert.equal(retryStartAction(parked), "dialog");
+  const saved = { ...parked, claudeSessionId: "saved" };
+  assert.equal(retryStartAction(saved), "dialog");
+  assert.equal(retryStartAction({ ...saved, sessionLost: true }), "repeat");
+  assert.equal(retryStartAction({ ...parked, sessionLost: true }), "dialog");
   assert.equal(
-    retryStartAction({ ...parked, claudeSessionId: "saved" }),
+    retryStartAction({ ...parked, sessionRuntime: "stream" }),
     "repeat",
   );
+  assert.equal(retryStartAction({ state: "released" }), "repeat");
   assert.equal(retryStartAction({ ...parked, state: "idle" }), "repeat");
 });
 

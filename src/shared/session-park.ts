@@ -91,24 +91,36 @@ export function activeSessionParked(
   );
 }
 
-export function parkedWithoutConversation(
-  card: Pick<
-    Card,
-    "state" | "activeSessionId" | "sessionRuntime" | "claudeSessionId"
-  >,
-): boolean {
+type ParkedCard = Pick<
+  Card,
+  "state" | "activeSessionId" | "sessionRuntime" | "claudeSessionId"
+>;
+
+function hasParkedTerminal(card: ParkedCard): boolean {
   return (
     isParked(card) &&
     Boolean(card.activeSessionId) &&
-    card.sessionRuntime !== "stream" &&
-    !agentSessionId(card)
+    card.sessionRuntime !== "stream"
+  );
+}
+
+export function parkedWithoutConversation(card: ParkedCard): boolean {
+  return hasParkedTerminal(card) && !agentSessionId(card);
+}
+
+export function requiresNewSession(
+  card: ParkedCard & Pick<Card, "sessionLost">,
+): boolean {
+  return (
+    hasParkedTerminal(card) &&
+    (!agentSessionId(card) || card.sessionLost !== true)
   );
 }
 
 export function retryStartAction(
-  card: Parameters<typeof parkedWithoutConversation>[0],
+  card: Parameters<typeof requiresNewSession>[0],
 ): "dialog" | "repeat" {
-  return parkedWithoutConversation(card) ? "dialog" : "repeat";
+  return requiresNewSession(card) ? "dialog" : "repeat";
 }
 
 export function canStartAnotherSession(

@@ -255,6 +255,7 @@ void test("terminal loss takes priority over a parked state", () => {
 void test("a released terminal hides Run and cannot promise a resume without history", () => {
   const ready = { ttydPort: 7681, activeSessionId: "s", tmuxSession: "t" };
   assert.equal(canRunInTerminal(ready), true);
+  assert.equal(canRunInTerminal({ ...ready, groupId: "g" }), false);
   const released = { ...ready, state: "released" } as const;
   assert.equal(canRunInTerminal(released), false);
   assert.equal(parkedSessionNotice(released), undefined);
@@ -274,6 +275,17 @@ void test("Move to chat excludes an unsaved parked terminal", () => {
   assert.equal(showMoveToChat({ ...parked, state: "idle" }, true), false);
 });
 
+void test("the notice explains how to start again for a group member or Done card", () => {
+  assert.equal(
+    noConversationBody({ column: "done", groupId: "G-4" }, false),
+    "This session can't be resumed. Unwind G-4 to To Do, then start another session.",
+  );
+  assert.equal(
+    noConversationBody({ column: "done" }, false),
+    "This session can't be resumed. Move the card to To Do to start another session.",
+  );
+});
+
 void test("the notice names the active session only when its ordinal is known and another session is allowed", () => {
   const session = {
     id: "second",
@@ -284,6 +296,7 @@ void test("the notice names the active session only when its ordinal is known an
     updatedAt: "",
   };
   const current = {
+    column: "todo" as const,
     activeSessionId: "second",
     sessionSummaries: [
       { ...session, id: "first", ordinal: 1, active: false },
@@ -312,4 +325,7 @@ void test("Reconnect requires a saved conversation only for parked terminals", (
     true,
   );
   assert.equal(showTerminalReconnect({ ...parked, state: "idle" }), true);
+  const member = { ...parked, claudeSessionId: "saved", groupId: "g" };
+  assert.equal(showTerminalReconnect(member), false);
+  assert.equal(showTerminalReconnect({ ...member, state: "idle" }), false);
 });

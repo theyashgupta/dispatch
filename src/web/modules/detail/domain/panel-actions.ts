@@ -1,4 +1,7 @@
-import { parkedWithoutConversation } from "../../../../shared/session-park.js";
+import {
+  parkedWithoutConversation,
+  requiresNewSession,
+} from "../../../../shared/session-park.js";
 import type { Card } from "../../../../shared/types.js";
 import { isDemoteEligible } from "../../../../shared/demote-eligibility.js";
 import { isResetEligible } from "../../../../shared/reset-eligibility.js";
@@ -141,9 +144,11 @@ export function showStartButton(
   card: Pick<
     Card,
     | "column"
+    | "groupId"
     | "startError"
     | "state"
     | "activeSessionId"
+    | "sessionLost"
     | "sessionRuntime"
     | "claudeSessionId"
   >,
@@ -151,14 +156,19 @@ export function showStartButton(
 ): boolean {
   return (
     card.column === "todo" &&
+    card.groupId == null &&
     card.startError == null &&
     hasHandler &&
-    !parkedWithoutConversation(card)
+    !requiresNewSession(card)
   );
 }
 
 export function showStartRetry(
-  card: Pick<Card, "startError" | "provisioningStep">,
+  card: Pick<Card, "groupId" | "startError" | "provisioningStep">,
 ): boolean {
-  return card.startError != null && card.provisioningStep == null;
+  return (
+    card.groupId == null &&
+    card.startError != null &&
+    card.provisioningStep == null
+  );
 }
