@@ -90,3 +90,29 @@ export function activeSessionParked(
     ) === true
   );
 }
+
+export function parkedWithoutConversation(
+  card: Pick<
+    Card,
+    "state" | "activeSessionId" | "sessionRuntime" | "claudeSessionId"
+  >,
+): boolean {
+  return (
+    isParked(card) &&
+    Boolean(card.activeSessionId) &&
+    card.sessionRuntime !== "stream" &&
+    !agentSessionId(card)
+  );
+}
+
+export function canStartAnotherSession(
+  card: Pick<Card, "column" | "groupId" | "workspacePath" | "paused">,
+): boolean {
+  return (
+    card.column !== "done" &&
+    card.column !== "inbox" &&
+    card.groupId == null &&
+    Boolean(card.workspacePath) &&
+    card.paused == null
+  );
+}

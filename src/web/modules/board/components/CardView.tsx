@@ -4,6 +4,7 @@ import {
   ChevronRight,
   Layers,
   Play,
+  Plus,
   RotateCw,
   TriangleAlert,
 } from "lucide-react";
@@ -11,6 +12,10 @@ import type {
   Card as CardModel,
   Column as ColumnId,
 } from "../../../../shared/types.js";
+import {
+  canStartAnotherSession,
+  parkedWithoutConversation,
+} from "../../../../shared/session-park.js";
 import { formatAge, nowMs } from "../../../../shared/format-age.js";
 import { formatCleanupCountdown } from "../../../../shared/format-cleanup-countdown.js";
 import {
@@ -69,6 +74,7 @@ interface CardViewProps {
   onMoveTo?: (cardId: string, column: ColumnId) => void;
   onRetryStart?: (card: CardModel) => void;
   onRestart?: (card: CardModel) => void;
+  onStartAnother?: (cardId: string) => void;
   onResume?: () => void;
 }
 
@@ -127,6 +133,7 @@ export function CardView({
   onMoveTo,
   onRetryStart,
   onRestart,
+  onStartAnother,
   onResume,
 }: CardViewProps) {
   const compact = card.column === "done";
@@ -350,7 +357,23 @@ export function CardView({
             {lostText}
           </CardNotice>
 
-          {card.workspacePath ? (
+          {card.workspacePath && parkedWithoutConversation(card) ? (
+            canStartAnotherSession(card) && (
+              <Button
+                variant="secondary"
+                size="md"
+                className="h-auto min-h-8 max-w-full self-start whitespace-normal"
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onStartAnother?.(card.id);
+                }}
+              >
+                <Plus aria-hidden="true" />
+                Start another session
+              </Button>
+            )
+          ) : card.workspacePath ? (
             <div className="flex flex-col gap-(--space-xs)">
               {watchdogFired && (
                 <CardNotice>

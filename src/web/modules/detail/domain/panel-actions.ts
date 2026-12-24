@@ -1,3 +1,4 @@
+import { parkedWithoutConversation } from "../../../../shared/session-park.js";
 import type { Card } from "../../../../shared/types.js";
 import { isDemoteEligible } from "../../../../shared/demote-eligibility.js";
 import { isResetEligible } from "../../../../shared/reset-eligibility.js";
@@ -53,7 +54,8 @@ export function moreMenuItems(
     if (
       handlers.resume &&
       card.state === "released" &&
-      card.activeSessionId != null
+      card.activeSessionId != null &&
+      !parkedWithoutConversation(card)
     )
       items.push("resume");
   }
@@ -136,10 +138,23 @@ export function awaitsCleanup(
  * @remarks A card with a start error offers Retry in its error block, so the view keeps one start action.
  */
 export function showStartButton(
-  card: Pick<Card, "column" | "startError">,
+  card: Pick<
+    Card,
+    | "column"
+    | "startError"
+    | "state"
+    | "activeSessionId"
+    | "sessionRuntime"
+    | "claudeSessionId"
+  >,
   hasHandler: boolean,
 ): boolean {
-  return card.column === "todo" && card.startError == null && hasHandler;
+  return (
+    card.column === "todo" &&
+    card.startError == null &&
+    hasHandler &&
+    !parkedWithoutConversation(card)
+  );
 }
 
 export function showStartRetry(

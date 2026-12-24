@@ -2,6 +2,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   hasSessionFlow,
+  noConversationBody,
+  showMoveToChat,
+  showTerminalReconnect,
   canRunInTerminal,
   parkedSessionNotice,
   isActiveSessionLost,
@@ -255,4 +258,58 @@ void test("a released terminal hides Run and cannot promise a resume without his
   const released = { ...ready, state: "released" } as const;
   assert.equal(canRunInTerminal(released), false);
   assert.equal(parkedSessionNotice(released), undefined);
+});
+
+void test("Move to chat excludes an unsaved parked terminal", () => {
+  const parked = {
+    state: "released",
+    activeSessionId: "s",
+    tmuxSession: "term",
+  } as const;
+  assert.equal(showMoveToChat(parked, false), false);
+  assert.equal(
+    showMoveToChat({ ...parked, claudeSessionId: "saved" }, false),
+    true,
+  );
+  assert.equal(showMoveToChat({ ...parked, state: "idle" }, true), false);
+});
+
+void test("the notice names the active session only when its ordinal is known and another session is allowed", () => {
+  const session = {
+    id: "second",
+    ordinal: 2,
+    lost: true,
+    active: true,
+    createdAt: "",
+    updatedAt: "",
+  };
+  const current = {
+    activeSessionId: "second",
+    sessionSummaries: [
+      { ...session, id: "first", ordinal: 1, active: false },
+      session,
+    ],
+  };
+  assert.equal(
+    noConversationBody(current, true),
+    "This session can't be resumed. Start another session and select Build on Session 2 to keep its commits. Uncommitted changes stay in this session's folder.",
+  );
+  assert.equal(
+    noConversationBody({ ...current, activeSessionId: "missing" }, true),
+    "This session can't be resumed. Start another session and select the Build on option to keep its commits. Uncommitted changes stay in this session's folder.",
+  );
+  assert.equal(
+    noConversationBody(current, false),
+    "This session can't be resumed.",
+  );
+});
+
+void test("Reconnect requires a saved conversation only for parked terminals", () => {
+  const parked = { state: "released", activeSessionId: "s" } as const;
+  assert.equal(showTerminalReconnect(parked), false);
+  assert.equal(
+    showTerminalReconnect({ ...parked, claudeSessionId: "saved" }),
+    true,
+  );
+  assert.equal(showTerminalReconnect({ ...parked, state: "idle" }), true);
 });
