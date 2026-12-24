@@ -38,8 +38,12 @@ export function unsentText(sessionId: string) {
 }
 
 export function sweepQueue() {
-  messageQueue().sweepQueue();
-  pending.clear();
+  try {
+    messageQueue().sweepQueue();
+    pending.clear();
+  } catch {
+    console.warn("[stream] message queue sweep failed");
+  }
 }
 
 export function endMessage(
