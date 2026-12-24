@@ -446,13 +446,13 @@ export async function sendNow(id: string, rev: number) {
   return withTurnAdmission(async () => {
     const { ownerId, sessionId: key } = original;
     await port.prepare(ownerId, key);
-    if (stopSince(key, arrival) !== null)
-      throw new ConflictError("hold-changed");
     retryReadHold(key);
     const latest = target(id);
     if (latest.state === "sending" || latest.state === "delivered")
       return latest.state;
     if (latest.state === "removed") gone(latest);
+    if (stopSince(key, arrival) !== null)
+      throw new ConflictError("hold-changed");
     checkRev(latest, rev);
     port.check(ownerId, key, true);
     const db = records();

@@ -1216,6 +1216,35 @@ for (const command of ["sendNow", "release"]) {
   });
 }
 
+void test("sendNow returns delivered when a waiting row is answered before Stop during preparation", async (t) => {
+  enableChats(t);
+  let enter!: () => void, resume!: () => void;
+  const entered = new Promise<void>((resolve) => {
+    enter = resolve;
+  });
+  const ready = new Promise<void>((resolve) => {
+    resume = resolve;
+  });
+  const s = await fakeStream(t, "chat:sent-before-stop", false, () => {
+    enter();
+    return ready;
+  });
+  const id = randomUUID();
+  assert.equal(await s.add(id), "waiting");
+  const pending = queue.sendNow(id, 1);
+  await entered;
+  s.result();
+  s.frame({
+    type: "stream_event",
+    event: { type: "message_start", message: { id: "answer" } },
+  });
+  assert.equal(row(id)?.state, "delivered");
+  assert.equal(s.hold(randomUUID()).stopped, true);
+  resume();
+  assert.equal(await pending, "delivered");
+  assert.deepEqual(s.sent, ["running", id]);
+});
+
 void test("a failed Stop receipt still holds a late send", async (t) => {
   enableChats(t);
   const key = "chat:receipt-late",
