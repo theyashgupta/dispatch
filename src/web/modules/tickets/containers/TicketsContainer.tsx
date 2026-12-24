@@ -5,20 +5,11 @@ import {
   selectedCardOf,
 } from "../../../../shared/pinned-card.js";
 import { startTarget } from "../../../../shared/start-request.js";
-import type {
-  BoardKey,
-  BoardSnapshot,
-  Card,
-  Column,
-} from "../../../../shared/types.js";
+import type { BoardSnapshot, Card, Column } from "../../../../shared/types.js";
 import { pageLocation } from "../../../../shared/route.js";
 import { CAROUSEL_QUERY } from "../../../../shared/media-queries.js";
 import { useMediaQuery } from "@/components/ui/hooks/use-media-query";
 import { useAppStore } from "@/components/ui/hooks/use-app-store";
-import {
-  latestBoard,
-  useBoardSnapshot,
-} from "@/queries/board-snapshot-queries";
 import { moveCard } from "@/queries/cards-api";
 import { ticketLoading } from "@/modules/tickets/domain/ticket-loading";
 import { TicketRow } from "@/modules/tickets/components/TicketRow";
@@ -33,6 +24,7 @@ import {
 } from "@/modules/tickets/domain/ticket-rows";
 import { useTicketShortcuts } from "@/modules/tickets/hooks/use-ticket-shortcuts";
 import { useTicketsGroupBy } from "@/modules/tickets/hooks/use-tickets-group-by";
+import { useTicketsBoard } from "./use-tickets-board.js";
 
 interface TicketsPageProps {
   board: BoardSnapshot;
@@ -46,14 +38,6 @@ interface TicketsPageProps {
 }
 
 const SCOPE_ID = "tickets-view";
-
-export function useTicketsBoard(boardKey: BoardKey, doneLimit: number) {
-  const current = useBoardSnapshot(boardKey, doneLimit);
-  const [lastBoard, setLastBoard] = useState<BoardSnapshot | null>(null);
-  const board = latestBoard(current ?? undefined, lastBoard, boardKey);
-  if (board !== lastBoard) setLastBoard(board);
-  return board;
-}
 
 export function TicketsContainer() {
   const { appStore } = useRouteContext({ from: "__root__" });
