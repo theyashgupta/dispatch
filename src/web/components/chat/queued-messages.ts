@@ -1,10 +1,14 @@
 import type { QueueRow } from "../../../shared/chat-queue.js";
 
-function reasonText(reason: string | null) {
+function reasonText(state: "held" | "failed", reason: string | null) {
+  if (state === "held" && (reason === "not-sent" || reason === "file-missing"))
+    return "An earlier message was not sent.";
   switch (reason) {
     case "stopped":
     case "the turn was stopped":
-      return "The turn was stopped.";
+      return state === "held"
+        ? "you stopped the turn"
+        : "The turn was stopped.";
     case "the turn failed":
       return "The turn failed.";
     case "usage-limit":
@@ -26,8 +30,6 @@ function reasonText(reason: string | null) {
       return "Dispatch could not start the next message.";
     case "not-sent":
       return "The session did not accept the message.";
-    case "unknown":
-      return "The message may have been sent. Sending again could send it twice.";
     default:
       return "";
   }
@@ -48,14 +50,17 @@ function queuePresentation({
     case "held":
       return {
         label: "Held",
-        detail: reasonText(reason),
+        detail: reasonText(state, reason),
         send: "Send now",
         copy: false,
       };
     case "failed":
       return {
-        label: reason === "unknown" ? "Delivery unknown" : "Not sent",
-        detail: reasonText(reason),
+        label:
+          reason === "unknown"
+            ? "Claude possibly has this message"
+            : "Not sent",
+        detail: reasonText(state, reason),
         send: "Send again",
         copy: reason === "unknown",
       };
@@ -66,6 +71,7 @@ function queuePresentation({
 
 /**
  * Reserve the third slot for the disclosure when the queue overflows.
+ *
  * @remarks Adapted from T3 Code's QueuedRunsControl.
  */
 export function queuePreview(rows: readonly QueueRow[], expanded: boolean) {
@@ -82,6 +88,11 @@ export function queuePreview(rows: readonly QueueRow[], expanded: boolean) {
   };
 }
 
-export function focusAfterRemove(index: number, remaining: number) {
+export function focusAfterRemove(
+  index: number,
+  remaining: number,
+  state: QueueRow["state"] | undefined,
+) {
+  if (state !== undefined && state !== "removed") return undefined;
   return remaining ? Math.min(index, remaining - 1) : null;
 }

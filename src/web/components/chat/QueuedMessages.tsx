@@ -32,17 +32,15 @@ export function QueuedMessages({
 
   useLayoutEffect(() => {
     const pending = removing.current;
-    if (
-      !pending ||
-      rows.some((row) => row.id === pending.id && row.state !== "removed")
-    )
-      return;
+    if (!pending || visible.some(({ row }) => row.id === pending.id)) return;
     removing.current = null;
     if (document.activeElement !== document.body) return;
-    const index = focusAfterRemove(pending.index, visible.length);
+    const state = rows.find((row) => row.id === pending.id)?.state;
+    const index = focusAfterRemove(pending.index, visible.length, state);
+    if (index === undefined) return;
     if (index === null) onFocusComposer();
-    else list.current?.children[index]?.querySelector("button")?.focus();
-  }, [rows, visible.length, onFocusComposer]);
+    else list.current?.querySelectorAll("li")[index]?.focus();
+  }, [rows, visible, onFocusComposer]);
 
   if (!count) return null;
   const label = count === 1 ? "1 queued message" : `${count} queued messages`;
@@ -67,9 +65,10 @@ export function QueuedMessages({
         {visible.map(({ row, presentation }, index) => (
           <li
             key={row.id}
+            tabIndex={-1}
             aria-posinset={index + 1}
             aria-setsize={count}
-            className="flex min-w-0 flex-col items-end gap-1"
+            className="flex min-w-0 flex-col items-end gap-1 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
           >
             <div
               className={cn(

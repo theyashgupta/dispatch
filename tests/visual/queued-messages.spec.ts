@@ -4,7 +4,7 @@ const port = Number(process.env.DISPATCH_VISUAL_PORT ?? 48471) + 2;
 
 for (const colorScheme of ["dark", "light"] as const) {
   for (const width of [1440, 390]) {
-    const name = `queued-messages-${width}-${colorScheme}`;
+    const name = `queued-messages-${colorScheme}-${width}`;
     test.describe(name, () => {
       test.use({
         colorScheme,

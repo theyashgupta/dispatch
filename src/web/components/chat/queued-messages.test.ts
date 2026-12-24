@@ -36,7 +36,7 @@ test("waiting and held rows offer different send actions", () => {
   assert.deepEqual(presentation("held", "stopped"), {
     label: "Held",
     send: "Send now",
-    detail: "The turn was stopped.",
+    detail: "you stopped the turn",
     copy: false,
   });
   assert.deepEqual(
@@ -54,7 +54,7 @@ test("waiting and held rows offer different send actions", () => {
   assert.equal(presentation("held", "restart")?.detail, "Dispatch restarted.");
 });
 
-test("only uncertain delivery warns about duplicates and offers Copy", () => {
+test("only uncertain delivery warns that Claude may have the message and offers Copy", () => {
   assert.deepEqual(presentation("failed", "not-sent"), {
     label: "Not sent",
     send: "Send again",
@@ -64,7 +64,21 @@ test("only uncertain delivery warns about duplicates and offers Copy", () => {
   const uncertain = presentation("failed", "unknown");
   assert.equal(uncertain?.send, "Send again");
   assert.equal(uncertain?.copy, true);
-  assert.match(uncertain?.detail ?? "", /twice/);
+  assert.equal(uncertain?.label, "Claude possibly has this message");
+  assert.equal(uncertain?.detail, "");
+});
+
+test("held rows explain when an earlier message failed", () => {
+  for (const reason of ["not-sent", "file-missing"]) {
+    assert.equal(
+      presentation("held", reason)?.detail,
+      "An earlier message was not sent.",
+    );
+  }
+  assert.equal(
+    presentation("failed", "file-missing")?.detail,
+    "An attached file is missing.",
+  );
 });
 
 test("unrecognized reasons never appear in the row", () => {
@@ -106,7 +120,13 @@ test("only queued rows count toward the disclosure and hidden holds still allow 
 });
 
 test("focus follows the next row, the last remaining row, or the composer", () => {
-  assert.equal(focusAfterRemove(1, 3), 1);
-  assert.equal(focusAfterRemove(2, 2), 1);
-  assert.equal(focusAfterRemove(0, 0), null);
+  assert.equal(focusAfterRemove(1, 3, undefined), 1);
+  assert.equal(focusAfterRemove(2, 2, "removed"), 1);
+  assert.equal(focusAfterRemove(0, 0, undefined), null);
+});
+
+test("leaving the preview without removal does not move focus", () => {
+  assert.equal(focusAfterRemove(0, 1, "sending"), undefined);
+  assert.equal(focusAfterRemove(0, 0, "delivered"), undefined);
+  assert.equal(focusAfterRemove(1, 2, "waiting"), undefined);
 });
