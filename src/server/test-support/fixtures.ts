@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { registerCleanup } from "./process-cleanup.js";
 
 export interface IsolatedEnv {
   root: string;
@@ -153,6 +154,7 @@ export function isolateEnv(): IsolatedEnv {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "dispatch-test-"));
   const home = path.join(root, "home");
   const dispatchDir = path.join(root, "dispatch");
+  const release = registerCleanup(root, dispatchDir, process.env);
   const binDir = path.join(root, "bin");
   const keychainDir = path.join(root, "keychain");
   fs.mkdirSync(keychainDir, { recursive: true });
@@ -206,7 +208,8 @@ export function isolateEnv(): IsolatedEnv {
       if (value === undefined) delete process.env[key];
       else process.env[key] = value;
     }
-    fs.rmSync(root, { recursive: true, force: true, maxRetries: 5 });
+    if (release) release();
+    else fs.rmSync(root, { recursive: true, force: true, maxRetries: 5 });
   };
   return { root, home, dispatchDir, binDir, keychainDir, cleanup };
 }
