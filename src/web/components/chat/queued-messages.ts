@@ -2,34 +2,32 @@ import type { QueueRow } from "../../../shared/chat-queue.js";
 
 function reasonText(state: "held" | "failed", reason: string | null) {
   if (state === "held" && (reason === "not-sent" || reason === "file-missing"))
-    return "An earlier message was not sent.";
+    return "an earlier message was not sent";
   switch (reason) {
     case "stopped":
     case "the turn was stopped":
-      return state === "held"
-        ? "you stopped the turn"
-        : "The turn was stopped.";
+      return state === "held" ? "you stopped the turn" : "the turn was stopped";
     case "the turn failed":
-      return "The turn failed.";
+      return "the turn failed";
     case "usage-limit":
-      return "The usage limit was reached.";
+      return "the usage limit was reached";
     case "cap-reached":
     case "the spend cap was reached":
-      return "The spend cap was reached.";
+      return "the spend cap was reached";
     case "restart":
-      return "Dispatch restarted.";
+      return "Dispatch restarted";
     case "exit":
-      return "The session ended.";
+      return "the session ended";
     case "queue-read-failed":
-      return "Dispatch could not read the queue.";
+      return "Dispatch could not read the queue";
     case "file-missing":
-      return "An attached file is missing.";
+      return "an attached file is missing";
     case "launch-failed":
-      return "The session could not start.";
+      return "the session could not start";
     case "claim-failed":
-      return "Dispatch could not start the next message.";
+      return "Dispatch could not start the next message";
     case "not-sent":
-      return "The session did not accept the message.";
+      return "the session did not accept the message";
     default:
       return "";
   }

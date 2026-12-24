@@ -89,7 +89,8 @@ export function QueuedMessages({
                       : "text-destructive-text"),
                 )}
               >
-                <strong>{presentation.label}</strong> {presentation.detail}
+                <strong>{presentation.label}</strong>
+                {presentation.detail && `: ${presentation.detail}`}
               </div>
               {row.text && <p className="whitespace-pre-wrap">{row.text}</p>}
               {row.files.map((file, i) => (

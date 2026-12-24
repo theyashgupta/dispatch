@@ -45,20 +45,20 @@ test("waiting and held rows offer different send actions", () => {
   );
   assert.equal(
     presentation("held", "the turn failed")?.detail,
-    "The turn failed.",
+    "the turn failed",
   );
   assert.equal(
     presentation("held", "usage-limit")?.detail,
-    "The usage limit was reached.",
+    "the usage limit was reached",
   );
-  assert.equal(presentation("held", "restart")?.detail, "Dispatch restarted.");
+  assert.equal(presentation("held", "restart")?.detail, "Dispatch restarted");
 });
 
 test("only uncertain delivery warns that Claude may have the message and offers Copy", () => {
   assert.deepEqual(presentation("failed", "not-sent"), {
     label: "Not sent",
     send: "Send again",
-    detail: "The session did not accept the message.",
+    detail: "the session did not accept the message",
     copy: false,
   });
   const uncertain = presentation("failed", "unknown");
@@ -72,12 +72,12 @@ test("held rows explain when an earlier message failed", () => {
   for (const reason of ["not-sent", "file-missing"]) {
     assert.equal(
       presentation("held", reason)?.detail,
-      "An earlier message was not sent.",
+      "an earlier message was not sent",
     );
   }
   assert.equal(
     presentation("failed", "file-missing")?.detail,
-    "An attached file is missing.",
+    "an attached file is missing",
   );
 });
 
