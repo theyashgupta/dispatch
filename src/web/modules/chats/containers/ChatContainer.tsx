@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef } from "react";
 import type { ChatDetail } from "../../../../shared/chats.js";
 import { withPendingSend } from "../../../../shared/chat-groups.js";
 import { restoreDraft, unsentPreset } from "@/components/chat/composer-draft";
+import { QueuedMessages } from "@/components/chat/QueuedMessages";
 import { SessionChat } from "@/components/chat/SessionChat";
 import {
   CHAT_EMPTY,
@@ -17,6 +18,9 @@ import {
   useRefreshChat,
 } from "@/modules/chats/queries/chats-queries";
 import { useSessionChat } from "@/queries/use-session-chat";
+
+const EMPTY_QUEUE = [] as const;
+const noop = () => undefined;
 
 interface ChatContainerProps {
   chat: ChatDetail;
@@ -93,6 +97,16 @@ export function ChatContainer({ chat }: ChatContainerProps) {
   return (
     <SessionChat
       {...session}
+      notes={
+        <QueuedMessages
+          rows={EMPTY_QUEUE}
+          onSend={noop}
+          onSendQueue={noop}
+          onRemove={noop}
+          onCopy={noop}
+          onFocusComposer={noop}
+        />
+      }
       found={session.found || first.pending}
       events={first.events}
       stream={
