@@ -22,7 +22,16 @@ import {
   type ReservedSession,
   type StartedSessionFields,
 } from "../../store/board-repository.js";
-import { hasSession, paneAtPrompt } from "../../shared/tmux/index.js";
+import {
+  hasSession,
+  paneAtPrompt,
+  panePidsBySession,
+  sessionEnvHas,
+  SHELL_SESSION_ENV,
+} from "../../shared/tmux/index.js";
+import { sessionAgentLabel } from "../../../shared/server-version.js";
+import { DEFAULT_AGENT_LABEL } from "../../../shared/stream-session.js";
+import { cardLocked } from "./card-lock.js";
 import {
   isParked,
   parkedWithoutConversation,
@@ -84,6 +93,18 @@ function startTarget(card: Card) {
     activeRecord?.branch ??
     (storedPath ? path.basename(storedPath) : card.identifier);
   return { activeRecord, name };
+}
+
+function streamSessionRuns(card: Card, record: Session | undefined): boolean {
+  return (
+    record?.runtime === "stream" &&
+    card.sessionLost !== true &&
+    record.state !== "stopped"
+  );
+}
+
+function shellAtPrompt(target: string): Promise<boolean> {
+  return paneAtPrompt(`${target}:`).catch(() => false);
 }
 
 export const REATTACH_STATUS_CLEAR_MS = 5000;
@@ -255,12 +276,7 @@ export async function startSession(
       sessionName,
     );
 
-    if (
-      reserved == null &&
-      activeRecord?.runtime === "stream" &&
-      card.sessionLost !== true &&
-      activeRecord.state !== "stopped"
-    ) {
+    if (reserved == null && streamSessionRuns(card, activeRecord)) {
       return;
     }
 
@@ -461,7 +477,7 @@ function inheritFromError(
 async function activeSessionRuns(card: Card): Promise<boolean> {
   const record = card.sessions?.find((s) => s.id === card.activeSessionId);
   if (record?.runtime === "stream") {
-    return card.sessionLost !== true && record.state !== "stopped";
+    return streamSessionRuns(card, record);
   }
   return (
     record?.tmuxSession != null && (await hasSession(`=${record.tmuxSession}`))
@@ -490,17 +506,16 @@ export async function prepareCardStart(
   }
 
   const { activeRecord, name } = startTarget(card);
+  const target = `=dsp-${name}`;
   if (
     !newSession &&
     activeRecord &&
     isParked(activeRecord) &&
     activeRecord.runtime !== "stream"
   ) {
-    const target = `=dsp-${name}`;
     if (
       (await hasSession(target)) &&
-      (floorExiting(activeRecord.id) ||
-        (await paneAtPrompt(`${target}:`).catch(() => false)))
+      (floorExiting(activeRecord.id) || (await shellAtPrompt(target)))
     ) {
       throw new ParkedStartError(activeRecord);
     }
@@ -537,12 +552,39 @@ export async function prepareCardStart(
     throw new ValidationError("unknown playbook", { variant: "playbook" });
   }
 
+  if (
+    !newSession &&
+    activeRecord &&
+    activeRecord.runtime !== "stream" &&
+    !isParked(activeRecord) &&
+    activeRecord.tmuxSession === `dsp-${name}` &&
+    !cardLocked(card.id) &&
+    (await sessionEnvHas(target, SHELL_SESSION_ENV)) &&
+    (await shellAtPrompt(target)) &&
+    (await panePidsBySession())?.get(`dsp-${name}`)?.length === 1 &&
+    !cardLocked(card.id)
+  ) {
+    const label = sessionAgentLabel(
+      activeRecord.agentLabel,
+      DEFAULT_AGENT_LABEL,
+    );
+    throw new ConflictError(
+      `No agent runs in this terminal. Use Run ${label}, or start another session.`,
+    );
+  }
+
   if (input.accountId !== undefined) {
     if (!newSession && (await activeSessionRuns(card))) {
       throw new ConflictError("session-running");
     }
     const refusal = await chosenAccountRefusal(input.accountId);
     if (refusal !== null) throw new ConflictError(refusal);
+  }
+
+  if (!newSession && streamSessionRuns(card, activeRecord)) {
+    throw new ConflictError(
+      "This card already has a chat session. Send a message in the Chat tab to continue it.",
+    );
   }
 
   if (workspace) {
