@@ -823,3 +823,17 @@ test("a refused recall shows the server preset once", async (t) => {
   c.remount(preset);
   check(c, "V/V", "reopened after refusal");
 });
+
+test("an expanded server preset includes the saved draft once after a refused recall", async (t) => {
+  const c = composer(t);
+  c.render({ preset: { text: "V", serverUnsent: true } });
+  await c.key("ArrowUp");
+  await c.key("Enter");
+  assert.deepEqual(c.sent, ["P"]);
+  await c.finish(false);
+  assert.equal(c.stored(), "V");
+  const preset = { text: "V\n\nW", serverUnsent: true };
+  c.render({ preset });
+  c.remount(preset);
+  assert.equal(c.box.value, preset.text);
+});

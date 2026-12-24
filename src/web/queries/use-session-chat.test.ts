@@ -906,7 +906,7 @@ test("a typed clear is refused while the composer takes no input", async () => {
   assert.equal(await chat.onSend("/clear", []), false);
 });
 
-test("a stop posts the interrupt, refreshes the stream status and survives a result with no text", async () => {
+test("a stop posts the interrupt and refreshes the stream status", async () => {
   const posts: string[] = [];
   globalThis.fetch = (input, init) => {
     posts.push(

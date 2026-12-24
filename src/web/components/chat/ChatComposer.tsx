@@ -170,8 +170,10 @@ export function ChatComposer({
   const canRestore = !followServer && restored && draft !== "" && !submitting;
   if (canRestore && preset?.serverUnsent) {
     const alreadyPresent = `\n${draft}\n`.includes(`\n${preset.text}\n`);
-    if (preset.text && !alreadyPresent)
-      writeDraft(mergeRestore(preset.text, draft));
+    if (preset.text && !alreadyPresent) {
+      const covers = `\n${preset.text}\n`.includes(`\n${draft}\n`);
+      writeDraft(covers ? preset.text : mergeRestore(preset.text, draft));
+    }
   }
   if (preset !== shownPreset) {
     setShownPreset(preset);
