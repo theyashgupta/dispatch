@@ -1,17 +1,20 @@
 import { useSessionRestart } from "./use-session-restart.js";
 import { RestartNotice } from "@/modules/detail/components/RestartNotice";
-import { useState, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { parkedSessionNotice, showMoveToChat } from "../domain/session-flow";
 import { cardAgentLabel } from "../domain/pause-copy.js";
 import { activeSessionView } from "../../../../shared/active-session.js";
-import { hasLiveSession } from "../../../../shared/stream-session.js";
+import {
+  hasLiveSession,
+  isStreamCard,
+} from "../../../../shared/stream-session.js";
 import type { Card as CardModel } from "../../../../shared/types.js";
 import {
   moveRefusalCopy,
   streamActionFailureCopy,
   terminalAction,
 } from "../../../../shared/stream-chat.js";
-import { restoreDraft } from "@/components/chat/composer-draft";
+import { restoreDraft, unsentPreset } from "@/components/chat/composer-draft";
 import { SessionChat } from "@/components/chat/SessionChat";
 import type { MoveToChatBarProps } from "@/components/chat/MoveToChatBar";
 import { useMoveSessionAccountMutation } from "@/queries/session-account-queries";
@@ -85,6 +88,11 @@ export function SessionChatContainer({
     },
   });
 
+  const unsent =
+    isStreamCard(card) && sessionId && status?.sessionId === sessionId
+      ? status.unsent
+      : null;
+  const preset = useMemo(() => unsentPreset(unsent), [unsent]);
   const restart = useSessionRestart(card, live);
   const fork = useStreamTerminalMutation();
   const [forkError, setForkError] = useState<string | null>(null);
@@ -123,6 +131,7 @@ export function SessionChatContainer({
   return (
     <SessionChat
       {...chat}
+      preset={preset}
       agentLabel={cardAgentLabel(card)}
       composer={
         chat.composer.enabled

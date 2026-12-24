@@ -11,7 +11,7 @@ import {
   type RefObject,
 } from "react";
 import { createRoot } from "react-dom/client";
-import { restoreDraft } from "./composer-draft.js";
+import { restoreDraft, unsentPreset } from "./composer-draft.js";
 import { ChatComposer } from "./ChatComposer.js";
 
 type Input = {
@@ -836,4 +836,17 @@ test("an expanded server preset includes the saved draft once after a refused re
   c.render({ preset });
   c.remount(preset);
   assert.equal(c.box.value, preset.text);
+});
+
+test("reopening a card during a send cannot submit the return twice", async (t) => {
+  const c = composer(t);
+  c.remount(unsentPreset("returned"));
+  await c.key("Enter");
+  c.remount(unsentPreset("returned"));
+  assert.ok(c.busy());
+  await c.key("Enter");
+  c.render({ preset: null });
+  await c.finish(true);
+  assert.equal(c.box.value, "");
+  assert.deepEqual(c.sent, ["returned"]);
 });

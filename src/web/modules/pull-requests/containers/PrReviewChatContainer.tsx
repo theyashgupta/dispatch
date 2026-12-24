@@ -3,7 +3,7 @@ import type {
   PrReviewSession,
   ReviewRun,
 } from "../../../../shared/pr-review.js";
-import { restoreDraft } from "@/components/chat/composer-draft";
+import { restoreDraft, unsentPreset } from "@/components/chat/composer-draft";
 import { SessionChat } from "@/components/chat/SessionChat";
 import {
   reviewChatCard,
@@ -77,10 +77,7 @@ export function PrReviewChatContainer({
     },
   });
   const unsent = status?.unsent ?? null;
-  const unsentPreset = useMemo(
-    () => (unsent ? { text: unsent, serverUnsent: true } : null),
-    [unsent],
-  );
+  const returned = useMemo(() => unsentPreset(unsent), [unsent]);
 
   const lastTurn = useRef(status?.turn);
   useEffect(() => {
@@ -100,7 +97,7 @@ export function PrReviewChatContainer({
         ) : null
       }
       live={live}
-      preset={preset ?? unsentPreset}
+      preset={preset ?? returned}
       escapeToLog
     />
   );
