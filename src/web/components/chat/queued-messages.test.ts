@@ -91,6 +91,13 @@ test("unrecognized reasons never appear in the row", () => {
   }
 });
 
+test("an empty queue has no visible or held messages", () => {
+  const preview = queuePreview([], false);
+  assert.equal(preview.count, 0);
+  assert.deepEqual(preview.visible, []);
+  assert.equal(preview.held, undefined);
+});
+
 test("only queued rows count toward the disclosure and hidden holds still allow release", () => {
   const rows = [
     row(1, "sending"),
