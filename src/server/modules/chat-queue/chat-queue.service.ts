@@ -22,6 +22,15 @@ export function stopCount() {
   return stops;
 }
 
+function stopSince(key: string, arrival: number) {
+  const stop = lastStop.get(key);
+  return stop && stop.count > arrival ? stop.holdId : null;
+}
+
+function recordStop(sessionId: string, holdId: string) {
+  lastStop.set(sessionId, { count: ++stops, holdId });
+}
+
 function clearPending(key: string) {
   lastStop.delete(key);
   pending.delete(key);
@@ -152,9 +161,11 @@ function records() {
 }
 export function deleteQueue(sessionId: string) {
   try {
-    messageQueue().records?.delete(sessionId);
+    records().delete(sessionId);
+    return true;
   } catch {
     console.warn("[stream] message queue delete failed");
+    return false;
   } finally {
     clearPending(sessionId);
   }
@@ -305,8 +316,7 @@ export function enqueueMessage(input: QueueMessage, arrival = stopCount()) {
   port.check(ownerId, key, false);
   const db = records();
   flush(key);
-  const stop = lastStop.get(key);
-  const holdId = stop && stop.count > arrival ? stop.holdId : null;
+  const holdId = stopSince(key, arrival);
   db.transaction(() => {
     const rows = db.list(key);
     capacity(rows, input);
@@ -340,7 +350,24 @@ export function holdMessages(
   id: string,
   stopped: boolean,
 ) {
+  try {
+    const receipt = writeStopReceipt(ownerId, sessionId, id, stopped);
+    if (!receipt.repeat) recordStop(sessionId, id);
+    return receipt;
+  } catch (error) {
+    if (!(error instanceof ConflictError)) recordStop(sessionId, id);
+    throw error;
+  }
+}
+
+function writeStopReceipt(
+  ownerId: string,
+  sessionId: string,
+  id: string,
+  stopped: boolean,
+) {
   const db = records();
+  db.onDelete = clearPending;
   const old = db.find(id);
   if (old) {
     if (
@@ -371,8 +398,6 @@ export function holdMessages(
       holdId: null,
     });
   });
-  db.onDelete = clearPending;
-  lastStop.set(sessionId, { count: ++stops, holdId: id });
   return { repeat: false, stopped };
 }
 
@@ -408,6 +433,7 @@ export function removeMessage(id: string) {
 }
 
 export async function sendNow(id: string, rev: number) {
+  const arrival = stopCount();
   let original = target(id);
   if (pendingReadHolds.has(original.sessionId)) {
     retryReadHold(original.sessionId);
@@ -420,6 +446,8 @@ export async function sendNow(id: string, rev: number) {
   return withTurnAdmission(async () => {
     const { ownerId, sessionId: key } = original;
     await port.prepare(ownerId, key);
+    if (stopSince(key, arrival) !== null)
+      throw new ConflictError("hold-changed");
     retryReadHold(key);
     const latest = target(id);
     if (latest.state === "sending" || latest.state === "delivered")
@@ -452,6 +480,7 @@ export async function sendNow(id: string, rev: number) {
 }
 
 export async function release(key: string, holdId: string) {
+  const arrival = stopCount();
   retryReadHold(key);
   const rows = records().list(key);
   const held = rows.filter((r) => !r.system && r.state === "held");
@@ -461,6 +490,8 @@ export async function release(key: string, holdId: string) {
     throw new ConflictError("hold-changed");
   await withTurnAdmission(async () => {
     await port.prepare(head.ownerId, key);
+    if (stopSince(key, arrival) !== null)
+      throw new ConflictError("hold-changed");
     retryReadHold(key);
     const current = records()
       .list(key)

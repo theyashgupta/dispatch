@@ -22,7 +22,12 @@ function row(id: string) {
   return db.prepare("SELECT * FROM queued_messages WHERE id=?").get(id);
 }
 
-async function fakeStream(t: TestContext, key: string, cold = false) {
+async function fakeStream(
+  t: TestContext,
+  key: string,
+  cold = false,
+  prepareQueue?: () => Promise<void>,
+) {
   const { getProvider } = await import("../providers/index.js");
   const adapter = getProvider("claude");
   let reject = false;
@@ -66,6 +71,7 @@ async function fakeStream(t: TestContext, key: string, cold = false) {
   const { reviewStreamPort } =
     await import("../../services/orchestration/pr-review-session.js");
   stream.setStreamOwner(key.startsWith("chat:") ? "chat" : "review", {
+    prepareQueue,
     checkQueue: (...args) => reviewStreamPort.checkQueue?.(...args),
     find: () => ({ provider: "claude", terminal: false, turnLost: false }),
     isStarting: () => false,
@@ -1132,5 +1138,172 @@ void test("Stop cancels an effort turn even while the boot sweep fails", async (
   } finally {
     db.exec("DROP TRIGGER reject_sweep");
     queue.sessionRows(key);
+  }
+});
+
+function lateMessage(key: string, arrival: number) {
+  const id = randomUUID();
+  queue.enqueueMessage(
+    {
+      ownerId: "owner",
+      sessionId: key,
+      id,
+      text: "late",
+      files: [],
+      system: false,
+      state: "waiting",
+    },
+    arrival,
+  );
+  return id;
+}
+
+function rejectReceipt() {
+  db.exec(
+    "CREATE TRIGGER reject_receipt BEFORE INSERT ON queued_messages WHEN NEW.system=1 BEGIN SELECT RAISE(ABORT,'receipt failed'); END",
+  );
+  return () => db.exec("DROP TRIGGER reject_receipt");
+}
+
+for (const command of ["sendNow", "release"]) {
+  void test(command + " cannot pass a Stop during preparation", async (t) => {
+    enableChats(t);
+    let enter!: () => void, resume!: () => void;
+    const entered = new Promise<void>((resolve) => {
+      enter = resolve;
+    });
+    const ready = new Promise<void>((resolve) => {
+      resume = resolve;
+    });
+    const key = "chat:prepare-" + command;
+    const s = await fakeStream(t, key, false, () => {
+      enter();
+      return ready;
+    });
+    const f = randomUUID(),
+      a = randomUUID(),
+      b = randomUUID(),
+      h = randomUUID(),
+      prior = randomUUID();
+    await s.add(f);
+    queue.failQueue(key, f, "not-sent");
+    const failed = row(f);
+    await s.add(a);
+    await s.add(b);
+    if (command === "release") queue.holdMessages("owner", key, prior, false);
+    const pending =
+      command === "sendNow" ? queue.sendNow(f, 2) : queue.release(key, prior);
+    await entered;
+    if (command === "release") {
+      const restore = rejectReceipt();
+      try {
+        assert.throws(
+          () => queue.holdMessages("owner", key, h, false),
+          /receipt failed/,
+        );
+      } finally {
+        restore();
+      }
+    } else s.hold(h);
+    resume();
+    await assert.rejects(pending, /hold-changed/);
+    for (const id of [a, b]) {
+      assert.equal(row(id)?.state, "held");
+      assert.equal(row(id)?.hold_id, command === "release" ? prior : h);
+    }
+    assert.deepEqual(row(f), failed);
+    assert.deepEqual(s.sent, ["running"]);
+  });
+}
+
+void test("a failed Stop receipt still holds a late send", async (t) => {
+  enableChats(t);
+  const key = "chat:receipt-late",
+    s = await fakeStream(t, key),
+    a = randomUUID(),
+    h = randomUUID();
+  await s.add(a);
+  const arrival = queue.stopCount();
+  const restore = rejectReceipt();
+  try {
+    assert.throws(() => s.hold(h), /receipt failed/);
+  } finally {
+    restore();
+  }
+  const c = lateMessage(key, arrival);
+  for (const id of [a, c]) {
+    assert.equal(row(id)?.state, "held");
+    assert.equal(row(id)?.hold_id, h);
+  }
+  s.result();
+  assert.deepEqual(s.sent, ["running"]);
+});
+
+void test("a conflicting Stop id leaves the running turn alone", async (t) => {
+  enableChats(t);
+  const key = "chat:conflict",
+    s = await fakeStream(t, key),
+    id = randomUUID();
+  await s.add(id);
+  const before = queue.stopCount();
+  assert.throws(() => s.hold(id), /id-conflict/);
+  assert.equal(s.interrupts.length, 0);
+  assert.equal(queue.stopCount(), before);
+  s.result();
+  assert.deepEqual(s.sent, ["running", id]);
+});
+
+void test("listing reviews retries a failed missing review delete", async (t) => {
+  enableChats(t);
+  const { getReview, listReviews } =
+    await import("../../services/orchestration/pr-review-session.js");
+  const id = "one__retry__2",
+    receipt = randomUUID();
+  const dir = env.dispatchDir + "/reviews/" + id;
+  await fsp.mkdir(dir, { recursive: true });
+  await fsp.writeFile(dir + "/session.json", JSON.stringify({ id }));
+  await getReview(id);
+  queue.holdMessages(id, "review:" + id, receipt, false);
+  await fsp.unlink(dir + "/session.json");
+  db.exec(
+    "CREATE TRIGGER reject_delete BEFORE DELETE ON queued_messages BEGIN SELECT RAISE(ABORT,'delete failed'); END",
+  );
+  try {
+    await assert.rejects(getReview(id), /not-found/);
+    assert.ok(row(receipt));
+  } finally {
+    db.exec("DROP TRIGGER reject_delete");
+  }
+  await listReviews();
+  assert.equal(row(receipt), undefined);
+});
+
+void test("a late send reunites rows held under another id", async (t) => {
+  enableChats(t);
+  const key = "chat:reunite",
+    s = await fakeStream(t, key),
+    a = randomUUID(),
+    b = randomUUID(),
+    h = randomUUID();
+  await s.add(a);
+  const arrival = queue.stopCount();
+  s.hold(h);
+  queue.addMessage({
+    id: b,
+    ownerId: "owner",
+    sessionId: key,
+    text: "second",
+    files: [],
+    state: "waiting",
+    system: false,
+    clearHeld: false,
+  });
+  queue.settleMessages(key, [b], true);
+  assert.ok(row(b)?.hold_id);
+  assert.notEqual(row(b)?.hold_id, h);
+  const c = lateMessage(key, arrival);
+  for (const id of [a, b, c]) {
+    assert.equal(row(id)?.state, "held");
+    assert.equal(row(id)?.hold_id, h);
   }
 });

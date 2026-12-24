@@ -622,8 +622,7 @@ function forgetMissingReview(id: string) {
     statSync(insideReviews(id, "session.json"), { throwIfNoEntry: false })
   )
     return;
-  deleteQueue(reviewKey(id));
-  known.delete(id);
+  if (deleteQueue(reviewKey(id))) known.delete(id);
 }
 
 export async function getReview(id: string): Promise<PrReviewSession> {

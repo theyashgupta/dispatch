@@ -1499,7 +1499,8 @@ export function holdStream(owner: string, key: string, id: string) {
   try {
     receipt = holdMessages(owner, key, id, stopped);
   } catch (error) {
-    if (stopped && entry) interruptNow(owner, key, true);
+    if (stopped && !(error instanceof ConflictError))
+      interruptNow(owner, key, true);
     throw error;
   }
   if (!receipt.repeat && entry) {
