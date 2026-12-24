@@ -346,3 +346,9 @@ test("runClaude preserves the server refusal", async () => {
   reply(409, { error }, "Conflict");
   await assert.rejects(runClaude("c1"), new Error(error));
 });
+
+test("runClaude prefers refusal text over the error code", async () => {
+  const text = "The session could not resume.";
+  reply(409, { error: "resume-refused", text }, "Conflict");
+  await assert.rejects(runClaude("c1"), new Error(text));
+});
