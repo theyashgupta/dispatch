@@ -1,3 +1,4 @@
+import { failedFirstText, storeFailedFirst } from "../chat-queue/index.js";
 import { DEFAULT_PROVIDER_ID } from "../../../shared/active-session.js";
 import { pickedFolder } from "./chat-folder.service.js";
 import {
@@ -38,6 +39,7 @@ import {
   insertChat,
   removeChat,
   requireChat,
+  chatKey,
   sendChatInput,
 } from "./chat-stream.service.js";
 import {
@@ -113,7 +115,6 @@ function toDetail(chat: ChatRow): ChatDetail {
     ...(chat.modelChoice ? { modelChoice: chat.modelChoice } : {}),
     ...chatAccountView(chat),
     turnLost: chat.turnLost,
-    ...(chat.firstSendFailed ? { firstSendFailed: true } : {}),
     cost: chat.cost,
     createdAt: chat.createdAt,
     updatedAt: chat.updatedAt,
@@ -246,9 +247,7 @@ export async function chatTicketDraft(id: string): Promise<TicketDraft> {
     {
       title: chat.title,
       folder: chat.folder,
-      ...(chat.firstSendFailed
-        ? { failedText: chat.firstSendFailed.text }
-        : {}),
+      failedText: failedFirstText(id),
     },
     [...head.events, ...tail.events],
   );
@@ -379,8 +378,11 @@ async function createAndSend(input: CreateChatInput): Promise<ChatDetail> {
   } else {
     await insertChat({ ...row, folder: picked ?? (await scratchFolder(id)) });
   }
-  await sendChatInput(id, input.text, input.attachments ?? [], true).catch(
-    () => undefined,
-  );
+  try {
+    await sendChatInput(id, input.text, input.attachments ?? [], true);
+  } catch (error) {
+    if (input.attachments?.length) throw error;
+    storeFailedFirst(id, chatKey(id), input.text);
+  }
   return getChat(id);
 }

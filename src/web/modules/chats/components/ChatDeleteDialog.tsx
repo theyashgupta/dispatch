@@ -19,6 +19,7 @@ interface ChatDeleteDialogProps {
     folder: string;
     scratch: boolean;
     mark: ChatMark | null;
+    unsent?: number;
     files: number | null;
     worktree?: ChatWorktree;
   };
@@ -52,7 +53,11 @@ export function ChatDeleteDialog({
     <ConfirmDialog
       label="Delete chat"
       title={copy.title}
-      description={copy.description}
+      description={
+        chat.unsent
+          ? `${copy.description} Messages that were not sent are deleted too: ${chat.unsent}.`
+          : copy.description
+      }
       descriptionClassName="wrap-anywhere"
       scrollBody={!!chat.worktree}
       error={error}

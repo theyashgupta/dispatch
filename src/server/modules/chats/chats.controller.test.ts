@@ -30,9 +30,22 @@ const boards = new Map<string, Board>([
   ["LOCAL", { key: "LOCAL", archived: false } as Board],
   ["OLD", { key: "OLD", archived: true } as Board],
 ]);
+const { store } = await import("../../store/board.store.js");
+await store.load();
+const messageQueue = () => store.messageQueue();
+async function failedRow(id: string) {
+  const row = () => messageQueue().records?.find(id);
+  await waitFor(
+    () => Promise.resolve(row()?.state === "failed"),
+    5000,
+    "failed first send",
+  );
+  return row();
+}
 setBoardRepository(
   fakeBoardRepository(
     Object.assign(table, {
+      messageQueue,
       getCard: (cardId: string) => cards.get(cardId),
       getBoard: (key: string) => boards.get(key),
       createLocalCard: (
@@ -420,7 +433,7 @@ test("GET /transcript reads the conversation file of the chat and /transcript/st
   assert.equal((await call("GET", `/chats/${UNKNOWN}/transcript`)).status, 404);
 });
 
-test("POST /chats keeps the chat when the launch fails with a plain error, with a fixed notice", async (t) => {
+test("POST /chats keeps the chat when the launch fails with a plain error, with a failed row", async (t) => {
   t.mock.method(console, "warn", () => undefined);
   const saved = streamSvc.chatStreamTools.resolveAccount;
   streamSvc.chatStreamTools.resolveAccount = () =>
@@ -431,17 +444,12 @@ test("POST /chats keeps the chat when the launch fails with a plain error, with 
       text: "x",
     });
     assert.equal(created.status, 200);
-    const chat = created.json as { id: string; firstSendFailed?: boolean };
-    assert.equal(chat.firstSendFailed, true);
-    assert.equal(
-      streamSvc.chatStreamStatus(chat.id).notice,
-      "Your message was not sent: Claude did not start. Send it again to retry.",
-    );
+    const chat = created.json as { id: string };
+    const row = await failedRow(chat.id);
+    assert.equal(row?.reason, "launch-failed");
+    assert.equal(row?.text, "x");
     const stream = await call("GET", `/chats/${chat.id}/stream`);
-    assert.equal(
-      (stream.json as { firstSendFailed?: boolean }).firstSendFailed,
-      true,
-    );
+    assert.equal(stream.json?.unsent, null);
   } finally {
     streamSvc.chatStreamTools.resolveAccount = saved;
   }
@@ -457,7 +465,10 @@ test("a second send while Claude is missing answers the typed 409, not a 500", a
       text: "x",
     });
     assert.equal(created.status, 200);
-    assert.equal(created.json?.firstSendFailed, true);
+    assert.equal(
+      (await failedRow(String(created.json?.id)))?.reason,
+      "claude-missing",
+    );
     const missing = "Claude Code is not installed or not on PATH";
     assert.deepEqual(
       await call("POST", `/chats/${String(created.json?.id)}/input`, {

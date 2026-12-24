@@ -17,7 +17,12 @@ import type { TerminalQuestion } from "./stream-chat.js";
 import type { Card, SupervisorState } from "./types.js";
 
 export type ComposerState =
-  | { enabled: true; parkedNotice?: string; onStored?: () => void }
+  | {
+      enabled: true;
+      parkedNotice?: string;
+      onStored?: () => void;
+      acceptedText?: string;
+    }
   | { enabled: false; reason: string; permission: boolean };
 
 export const DEFAULT_COMPOSER_LABELS = {

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouteContext, useRouter } from "@tanstack/react-router";
+import { useUnsentCount } from "@/queries/chat-queue-queries";
 import { toast } from "sonner";
 import type { ChatSummary } from "../../../../shared/chats.js";
 import { pageLocation } from "../../../../shared/route.js";
@@ -47,6 +48,7 @@ export function useChatActions(activeId: string | null) {
   const [pinningIds, setPinningIds] = useState<ReadonlySet<string>>(new Set());
   const [deleteTarget, setDeleteTarget] = useState<ChatRef | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  const unsent = useUnsentCount(deleteTarget?.id);
   const scratch = useChatScratchQuery(
     deleteTarget?.scratch === true ? deleteTarget.id : null,
   );
@@ -131,6 +133,7 @@ export function useChatActions(activeId: string | null) {
         : {
             chat: {
               ...deleteTarget,
+              unsent,
               mark: chatMark(deleteTarget.state),
               files: scratch.data === undefined ? 0 : scratch.data.files,
             },

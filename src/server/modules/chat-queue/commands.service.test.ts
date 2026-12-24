@@ -1,5 +1,4 @@
 import fsp from "node:fs/promises";
-import { queueKinds } from "../../../shared/chat-queue.js";
 import type { UserContent } from "../providers/index.js";
 import { randomUUID } from "node:crypto";
 import test, { after, type TestContext } from "node:test";
@@ -997,15 +996,7 @@ for (const action of ["sendNow", "release"]) {
   );
 }
 
-function enableChats(t: TestContext) {
-  queueKinds.add("chat");
-  t.after(() => {
-    queueKinds.delete("chat");
-  });
-}
-
 void test("Stop holds an upload that arrived before the receipt", async (t) => {
-  enableChats(t);
   const key = "chat:upload",
     s = await fakeStream(t, key);
   const a = randomUUID(),
@@ -1055,7 +1046,6 @@ void test("Stop holds an upload that arrived before the receipt", async (t) => {
 });
 
 void test("visible held rows survive a legacy send and share a release id after retry", async (t) => {
-  enableChats(t);
   const key = "chat:legacy",
     s = await fakeStream(t, key),
     a = randomUUID();
@@ -1082,7 +1072,6 @@ for (const automatic of [false, true]) {
       (automatic ? "automatic" : "running") +
       " turn",
     async (t) => {
-      enableChats(t);
       const key = "chat:cancel-" + String(automatic),
         s = await fakeStream(t, key);
       if (automatic) {
@@ -1113,7 +1102,6 @@ for (const automatic of [false, true]) {
 }
 
 void test("Stop cancels an effort turn even while the boot sweep fails", async (t) => {
-  enableChats(t);
   const key = "chat:effort",
     s = await fakeStream(t, key);
   s.result();
@@ -1167,7 +1155,6 @@ function rejectReceipt() {
 
 for (const command of ["sendNow", "release"]) {
   void test(command + " cannot pass a Stop during preparation", async (t) => {
-    enableChats(t);
     let enter!: () => void, resume!: () => void;
     const entered = new Promise<void>((resolve) => {
       enter = resolve;
@@ -1217,7 +1204,6 @@ for (const command of ["sendNow", "release"]) {
 }
 
 void test("sendNow returns delivered when a waiting row is answered before Stop during preparation", async (t) => {
-  enableChats(t);
   let enter!: () => void, resume!: () => void;
   const entered = new Promise<void>((resolve) => {
     enter = resolve;
@@ -1246,7 +1232,6 @@ void test("sendNow returns delivered when a waiting row is answered before Stop 
 });
 
 void test("a failed Stop receipt still holds a late send", async (t) => {
-  enableChats(t);
   const key = "chat:receipt-late",
     s = await fakeStream(t, key),
     a = randomUUID(),
@@ -1269,7 +1254,6 @@ void test("a failed Stop receipt still holds a late send", async (t) => {
 });
 
 void test("a conflicting Stop id leaves the running turn alone", async (t) => {
-  enableChats(t);
   const key = "chat:conflict",
     s = await fakeStream(t, key),
     id = randomUUID();
@@ -1282,8 +1266,7 @@ void test("a conflicting Stop id leaves the running turn alone", async (t) => {
   assert.deepEqual(s.sent, ["running", id]);
 });
 
-void test("listing reviews retries a failed missing review delete", async (t) => {
-  enableChats(t);
+void test("listing reviews retries a failed missing review delete", async () => {
   const { getReview, listReviews } =
     await import("../../services/orchestration/pr-review-session.js");
   const id = "one__retry__2",
@@ -1308,7 +1291,6 @@ void test("listing reviews retries a failed missing review delete", async (t) =>
 });
 
 void test("a late send reunites rows held under another id", async (t) => {
-  enableChats(t);
   const key = "chat:reunite",
     s = await fakeStream(t, key),
     a = randomUUID(),

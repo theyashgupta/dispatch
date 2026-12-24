@@ -31,9 +31,22 @@ const table = fakeChatTable();
 const boardRepos: string[] = [];
 const cards = new Map<string, Card>();
 let failChatWrites = false;
+const { store } = await import("../../store/board.store.js");
+await store.load();
+const messageQueue = () => store.messageQueue();
+async function failedRow(id: string) {
+  const row = () => messageQueue().records?.find(id);
+  await waitFor(
+    () => Promise.resolve(row()?.state === "failed"),
+    5000,
+    "failed first send",
+  );
+  return row();
+}
 setBoardRepository(
   fakeBoardRepository({
     ...table,
+    messageQueue,
     putChat: (row) =>
       failChatWrites
         ? Promise.reject(new Error("disk full"))
@@ -286,23 +299,16 @@ test("a create refused at the cap leaves no record and no scratch folder", async
 test("a failed first launch keeps the chat with the error and the text, and the next send launches again", async () => {
   const resolveClaude = streamSvc.chatStreamTools.resolveClaude;
   streamSvc.chatStreamTools.resolveClaude = () => Promise.resolve(null);
-  const chat = await svc
-    .createChat({ permissionMode: "ask", text: "Fix the bug" })
-    .finally(() => {
-      streamSvc.chatStreamTools.resolveClaude = resolveClaude;
-    });
-  assert.equal(chat.firstSendFailed, true);
+  const chat = await svc.createChat({
+    permissionMode: "ask",
+    text: "Fix the bug",
+  });
+  const first = await failedRow(chat.id);
+  assert.equal(first?.text, "Fix the bug");
+  assert.equal(first?.reason, "claude-missing");
   assert.ok(svc.listChats().some((c) => c.id === chat.id));
-  const failed = streamSvc.chatStreamStatus(chat.id);
-  assert.equal(failed.alive, false);
-  assert.equal(failed.firstSendFailed, true);
-  assert.equal(failed.unsent, "Fix the bug");
-  assert.equal(
-    failed.notice,
-    "Your message was not sent: Claude Code is not installed or not on PATH. Send it again to retry.",
-  );
+  assert.equal(streamSvc.chatStreamStatus(chat.id).unsent, null);
 
-  streamSvc.chatStreamTools.resolveClaude = () => Promise.resolve(null);
   await assert
     .rejects(streamSvc.sendChatInput(chat.id, "Fix the bug now", []), {
       name: "ConflictError",
@@ -315,7 +321,7 @@ test("a failed first launch keeps the chat with the error and the text, and the 
     .finally(() => {
       streamSvc.chatStreamTools.resolveClaude = resolveClaude;
     });
-  assert.equal(streamSvc.chatStreamStatus(chat.id).unsent, "Fix the bug now");
+  assert.equal((await failedRow(chat.id))?.text, "Fix the bug");
 
   await streamSvc.sendChatInput(chat.id, "Fix the bug", []);
   await waitFor(
@@ -325,10 +331,8 @@ test("a failed first launch keeps the chat with the error and the text, and the 
     "retried turn",
   );
   const status = streamSvc.chatStreamStatus(chat.id);
-  assert.equal(status.firstSendFailed, undefined);
   assert.equal(status.unsent, null);
   assert.equal(status.notice, null);
-  assert.equal(svc.getChat(chat.id).firstSendFailed, undefined);
 });
 
 const exitAtOnce = path.join(env.binDir, "claude-exit-1");
@@ -348,22 +352,14 @@ for (const [cause, bin, reason] of [
     let id = "";
     try {
       id = (await svc.createChat({ permissionMode: "ask", text: "Fix it" })).id;
-      await waitFor(
-        () => Promise.resolve(svc.getChat(id).firstSendFailed === true),
-        5_000,
-        "failed first send",
-      );
+      assert.equal((await failedRow(id))?.text, "Fix it");
     } finally {
       streamSvc.chatStreamTools.resolveClaude = resolveClaude;
     }
     const failed = streamSvc.chatStreamStatus(id);
     assert.equal(failed.alive, false);
-    assert.equal(failed.firstSendFailed, true);
-    assert.equal(failed.unsent, "Fix it");
-    assert.equal(
-      failed.notice,
-      `Your message was not sent: ${reason}. Send it again to retry.`,
-    );
+    assert.equal(failed.unsent, null);
+    assert.ok(failed.notice?.includes(reason));
 
     await streamSvc.sendChatInput(id, "Fix it", []);
     await waitFor(
@@ -374,7 +370,6 @@ for (const [cause, bin, reason] of [
     const status = streamSvc.chatStreamStatus(id);
     assert.equal(status.unsent, null);
     assert.equal(status.notice, null);
-    assert.equal(svc.getChat(id).firstSendFailed, undefined);
   });
 }
 
@@ -953,7 +948,7 @@ test("trust and admission precede the cut, and a failed insert undoes it", async
   );
   assert.equal(await gitOutput(repo, "branch", "--list", "chat/*"), "");
   const chat = await svc.createChat(trusted);
-  assert.equal(chat.firstSendFailed, true);
+  await failedRow(chat.id);
   assert.deepEqual(chat.worktree, {
     repo: fs.realpathSync(repo),
     branch: "chat/" + chat.id.slice(0, 8),

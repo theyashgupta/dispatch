@@ -12,7 +12,7 @@ export interface QueueRow {
   state: "waiting" | "sending" | "held" | "failed" | "removed" | "delivered";
 }
 
-export const queueKinds = new Set<string>();
+export const queueKinds = new Set<string>(["chat"]);
 
 export function showsQueue(sessionId: string): boolean {
   const colon = sessionId.indexOf(":");

@@ -706,7 +706,11 @@ export function useSessionChat({
           : sessionStatus,
       composer:
         queue && composer.enabled
-          ? { ...composer, onStored: queue.stored }
+          ? {
+              ...composer,
+              onStored: queue.stored,
+              acceptedText: queue.accepted,
+            }
           : composer,
       sendPending: send.isPending,
       sendFeedback: feedback,

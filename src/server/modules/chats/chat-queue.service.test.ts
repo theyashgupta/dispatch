@@ -1,4 +1,3 @@
-import { queueKinds } from "../../../shared/chat-queue.js";
 import fsp from "node:fs/promises";
 import { DatabaseSync } from "node:sqlite";
 import { randomUUID } from "node:crypto";
@@ -57,10 +56,33 @@ void test("a rejected id retry leaves the original failed first send alone", asy
     lastMessageAt: now,
     firstSendFailed,
   });
+  const empty = randomUUID();
+  await chats.insertChat({
+    ...chats.requireChat(id),
+    id: empty,
+    firstSendFailed: { text: "", notice: "files" },
+  });
+  (await chats.startChats())();
+  assert.equal(row(empty), undefined);
+  assert.equal(store.getChat(empty)?.firstSendFailed, undefined);
+  await chats.removeChat(empty);
+  assert.equal(row(id)?.state, "failed");
+  assert.equal(row(id)?.text, "original");
+  (await chats.startChats())();
+  assert.deepEqual(store.getChat(id)?.firstSendFailed, firstSendFailed);
+  queue.storeFailedFirst(id, chats.chatKey(id), "other");
   await assert.rejects(
     chats.sendChatInput(id, "!invalid", [], false, { id: randomUUID() }),
   );
-  assert.deepEqual(chats.requireChat(id).firstSendFailed, firstSendFailed);
+  assert.equal(queue.failedFirstText(id), "original");
+  const saved = row(id);
+  assert.ok(saved);
+  records.save({ ...saved, state: "removed", text: "" });
+  assert.equal(store.getChat(id)?.firstSendFailed, undefined);
+  await chats.changeChat(id, (chat) => {
+    chat.title = "changed";
+  });
+  assert.equal(store.getChat(id)?.firstSendFailed, undefined);
   await chats.removeChat(id);
 });
 
@@ -84,11 +106,7 @@ async function createChat() {
   return id;
 }
 
-void test("failed boot cleanup does not mask chat removal or a missing review", async (t) => {
-  queueKinds.add("chat");
-  t.after(() => {
-    queueKinds.delete("chat");
-  });
+void test("failed boot cleanup does not mask chat removal or a missing review", async () => {
   const { BOARD_DB_PATH } = await import("../../store/board-db.js");
   const { getReview } =
     await import("../../services/orchestration/pr-review-session.js");
@@ -122,10 +140,6 @@ void test("failed boot cleanup does not mask chat removal or a missing review", 
 });
 
 void test("Stop during chat worktree validation holds the incoming send", async (t) => {
-  queueKinds.add("chat");
-  t.after(() => {
-    queueKinds.delete("chat");
-  });
   const id = await createChat(),
     key = chats.chatKey(id);
   const a = randomUUID(),

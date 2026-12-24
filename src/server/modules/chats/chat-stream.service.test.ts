@@ -1088,37 +1088,48 @@ import("./fake-claude-stream.mjs");
   },
 );
 
+const { store } = await import("../../store/board.store.js");
+await store.load();
+const messageQueue = () => store.messageQueue();
+async function failedRow(id: string) {
+  const row = () => messageQueue().records?.find(id);
+  await waitFor(
+    () => Promise.resolve(row()?.state === "failed"),
+    5000,
+    "failed first send",
+  );
+  return row();
+}
+function useStoredQueue(t: import("node:test").TestContext) {
+  Object.assign(table, { messageQueue });
+  t.after(() => {
+    Reflect.deleteProperty(table, "messageQueue");
+  });
+}
 test("a stalled renewal explains a failed first chat send", async (t) => {
   const { ConflictError } = await import("../../shared/errors/index.js");
-  const { RENEWAL_STUCK_CODE, RENEWAL_STUCK_MESSAGE } =
+  useStoredQueue(t);
+  const { RENEWAL_STUCK_CODE } =
     await import("../../../shared/account-chain.js");
   const id = await newChat();
   t.mock.method(svc.chatStreamTools, "prepareAccountDir", () =>
     Promise.reject(new ConflictError(RENEWAL_STUCK_CODE)),
   );
-  await assert.rejects(svc.sendChatInput(id, "hello", [], true), {
-    code: RENEWAL_STUCK_CODE,
-  });
-  assert.equal(
-    svc.chatRecord(id)?.firstSendFailed?.notice,
-    `Your message was not sent. ${RENEWAL_STUCK_MESSAGE}`,
-  );
+  await svc.sendChatInput(id, "hello", [], true);
+  assert.equal((await failedRow(id))?.reason, RENEWAL_STUCK_CODE);
 });
 
-test("a failed first send shows only the last redacted stderr line", async () => {
+test("a failed first send shows only the last redacted stderr line", async (t) => {
+  useStoredQueue(t);
   scenario([], {
     startupError: "details\nAccess denied for person@example.org\n",
   });
   const id = await newChat();
   await svc.sendChatInput(id, "hello", [], true);
-  await waitFor(
-    () => Promise.resolve(svc.chatStreamStatus(id).firstSendFailed === true),
-    5000,
-    "failed first send",
-  );
-  assert.equal(
-    svc.chatStreamStatus(id).notice,
-    "Your message was not sent: Claude exited (code 1): Access denied for <email>. Send it again to retry.",
+  assert.equal((await failedRow(id))?.reason, "unknown");
+  assert.match(
+    svc.chatStreamStatus(id).notice ?? "",
+    /Claude exited .*: Access denied for <email>/,
   );
 });
 

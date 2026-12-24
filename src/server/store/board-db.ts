@@ -1031,6 +1031,11 @@ export function openBoardDb(): BoardDb {
       id   TEXT PRIMARY KEY,
       data TEXT NOT NULL
     );
+    CREATE TEMP TRIGGER IF NOT EXISTS clear_failed_first AFTER UPDATE OF state ON queued_messages
+    WHEN NEW.id = NEW.owner_id AND NEW.state IN ('delivered','removed')
+    BEGIN
+      UPDATE chats SET data=json_remove(data,'$.firstSendFailed') WHERE id=NEW.id;
+    END;
     CREATE TABLE IF NOT EXISTS push_subscriptions (
       endpoint   TEXT PRIMARY KEY,
       p256dh     TEXT NOT NULL,
@@ -1140,7 +1145,9 @@ export function openBoardDb(): BoardDb {
   );
   const upsertChat = db.prepare(
     `INSERT INTO chats (id, data) VALUES (@id, @data)
-     ON CONFLICT(id) DO UPDATE SET data = excluded.data`,
+     ON CONFLICT(id) DO UPDATE SET data = CASE
+       WHEN json_type(chats.data,'$.firstSendFailed') IS NULL AND json_type(excluded.data,'$.firstSendFailed') IS NOT NULL
+       THEN json_remove(excluded.data,'$.firstSendFailed') ELSE excluded.data END`,
   );
   const selectChatById = db.prepare(`SELECT data FROM chats WHERE id = ?`);
   const selectChats = db.prepare(`SELECT data FROM chats`);

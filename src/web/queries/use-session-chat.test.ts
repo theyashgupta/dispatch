@@ -1885,7 +1885,6 @@ function returnedChat(
   const { chat } = read({ ...over, owner }, client, PAGE, {
     ...NO_REQUEST,
     unsent: "V",
-    firstSendFailed: true,
   });
   globalThis.fetch = (url) => {
     const path = url instanceof Request ? url.url : url.toString();
@@ -1995,7 +1994,6 @@ test("a card send clears the inactive session and refreshes only the active one"
   assert.equal(observer.getCurrentResult().data?.unsent, "W");
   const old = view.client.getQueryState(view.options.queryKey);
   assert.equal(old?.data?.unsent, null);
-  assert.equal(old?.data?.firstSendFailed, undefined);
   assert.equal(old?.isInvalidated, true);
   assert.equal(old?.fetchStatus, "idle");
 });

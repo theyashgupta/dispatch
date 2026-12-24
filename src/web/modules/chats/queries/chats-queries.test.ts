@@ -311,16 +311,16 @@ test("an accepted chat goes into the detail cache and the list reads again", asy
   assert.equal(client.getQueryState(chatsKeys.list)?.isInvalidated, true);
 });
 
-test("a chat whose first send failed gets no pending first message", async () => {
+test("a created chat keeps its first message until the queue loads", async () => {
   const client = new QueryClient();
   const options = createChatMutationOptions(client);
-  const chat = { ...DETAIL, firstSendFailed: true };
+  const chat = DETAIL;
   await options.onSuccess(
     { ok: true, chat },
     { text: "Fix it", permissionMode: "ask" },
   );
   assert.deepEqual(client.getQueryData(chatsKeys.detail("c1")), chat);
-  assert.equal(client.getQueryData(chatsKeys.firstSend("c1")), undefined);
+  assert.equal(client.getQueryData(chatsKeys.firstSend("c1")), "Fix it");
 });
 
 test("a refused chat writes nothing to the cache", async () => {

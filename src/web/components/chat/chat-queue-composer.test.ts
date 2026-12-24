@@ -8,7 +8,7 @@ import {
   type ReactNode,
 } from "react";
 import { createRoot } from "react-dom/client";
-import { queueKinds, showsQueue } from "../../../shared/chat-queue.js";
+import { showsQueue } from "../../../shared/chat-queue.js";
 import { openDraft } from "./composer-draft.js";
 import { ChatComposer } from "./ChatComposer.js";
 
@@ -33,9 +33,8 @@ for (const enabled of [false, true]) {
   test(
     enabled
       ? "the stored composer keeps files and text through acceptance and preserves new typing"
-      : "the empty kind list keeps immediate composer clearing and refusal restoration",
+      : "the review session keeps immediate composer clearing and refusal restoration",
     async (t) => {
-      if (enabled) queueKinds.add("chat");
       const document = Object.assign(new EventTarget(), { body: {} });
       const window = Object.assign(new EventTarget(), {
         document,
@@ -55,7 +54,6 @@ for (const enabled of [false, true]) {
       );
       t.after(() => {
         act(() => root.unmount());
-        queueKinds.delete("chat");
         for (const key of ["window", "document", "IS_REACT_ACT_ENVIRONMENT"])
           Reflect.deleteProperty(globalThis, key);
       });
@@ -78,7 +76,7 @@ for (const enabled of [false, true]) {
           ChatComposer({
             state: {
               enabled: true,
-              onStored: showsQueue("chat:one")
+              onStored: showsQueue(enabled ? "chat:one" : "review:one")
                 ? () => {
                     stored = true;
                   }

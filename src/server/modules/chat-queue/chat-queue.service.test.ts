@@ -1,4 +1,3 @@
-import { queueKinds } from "../../../shared/chat-queue.js";
 import test, { after, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
@@ -326,11 +325,7 @@ void test("a pending boot sweep hides old rows and blocks writes until recovery"
   assert.equal(queue.knownMessage(`${key}-waiting`, key), undefined);
 });
 
-void test("boot retries recover only pre-boot user rows of existing listed chats", (t) => {
-  queueKinds.add("chat");
-  t.after(() => {
-    queueKinds.delete("chat");
-  });
+void test("boot retries recover only pre-boot user rows of existing listed chats", () => {
   const key = "chat:owner";
   db.exec("INSERT INTO chats VALUES ('owner','{}')");
   const raw = store.messageQueue();

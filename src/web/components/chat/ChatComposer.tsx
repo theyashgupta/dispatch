@@ -168,6 +168,15 @@ export function ChatComposer({
     setPreview(null);
     setDraft(next);
   }, []);
+  const acceptedText = state.enabled ? state.acceptedText : undefined;
+  useLayoutEffect(() => {
+    if (acceptedText === undefined || submitting) return;
+    if (localDraft === acceptedText) {
+      saved.edit("");
+      writeDraft("");
+    }
+    onStored?.();
+  }, [acceptedText, submitting, localDraft, saved, writeDraft, onStored]);
   const [shownPreset, setShownPreset] = useState(preset);
   const box = useRef<HTMLTextAreaElement>(null);
   if (
