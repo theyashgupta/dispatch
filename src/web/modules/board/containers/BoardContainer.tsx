@@ -25,6 +25,7 @@ import type {
 import { blocksAgentDoneManualEntry } from "../../../../shared/column-transitions.js";
 import { COLUMN_LABELS } from "../../../../shared/column-labels.js";
 import { startRefusalText } from "../../../../shared/memory-refusal.js";
+import { columnCount } from "../../../../shared/snapshot-counts.js";
 import { inboxWaitingCount } from "../../../../shared/inbox-count.js";
 import { blockerChip } from "../../../../shared/blocked-by.js";
 import { membersOf } from "../../../../shared/group-members.js";
@@ -567,6 +568,7 @@ export function BoardContainer({
             isCarousel ? (
               <StatusPillSwitcher
                 cards={cards}
+                doneTotal={doneTotal}
                 active={activeColumn}
                 onSelect={selectColumn}
               />
@@ -585,11 +587,7 @@ export function BoardContainer({
               <DroppableColumn
                 key={column}
                 column={column}
-                count={
-                  column === "done" && doneTotal != null
-                    ? doneTotal
-                    : columnCards.length
-                }
+                count={columnCount(column, columnCards.length, doneTotal)}
                 manualEntryBlocked={blocksAgentDoneManualEntry(column)}
                 refusedDrop={refusedColumn === column}
                 resizeDisabled={activeCardId != null}

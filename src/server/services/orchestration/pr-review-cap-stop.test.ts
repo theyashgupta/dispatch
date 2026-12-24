@@ -1,11 +1,16 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { after, test } from "node:test";
+import { test } from "node:test";
 import { DEFAULT_BOARD_KEY } from "../../../shared/board-key.js";
 import { isolateEnv, waitFor } from "../../test-support/fixtures.js";
+import { installReviewProcessGuard } from "../../test-support/review-process-guard.js";
 
 const env = isolateEnv();
+installReviewProcessGuard(env, async () => {
+  await stream.stopAllStreams();
+  env.cleanup();
+});
 const { fakeStreamArgv, writeFakeClaudeStream } =
   await import("../../test-support/fake-claude-stream.js");
 const svc = await import("./pr-review-session.js");
@@ -27,10 +32,6 @@ await accounts.upsertAccount({
 fs.mkdirSync(accounts.accountDir(ACCOUNT_B), { recursive: true });
 
 const script = writeFakeClaudeStream(env.binDir);
-after(async () => {
-  await stream.stopAllStreams();
-  env.cleanup();
-});
 
 const SHA = "a".repeat(40);
 const CLAUDE_SID = "22222222-2222-4222-8222-222222222222";
