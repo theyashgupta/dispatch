@@ -2,7 +2,11 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createElement } from "react";
 import { renderToString } from "react-dom/server";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  onlineManager,
+  QueryClient,
+  QueryClientProvider,
+} from "@tanstack/react-query";
 import { toast } from "sonner";
 import { type QueueRow, queueKinds } from "../../shared/chat-queue.js";
 import { queueMutation, useChatQueue } from "./chat-queue-queries.js";
@@ -168,6 +172,62 @@ test("an enabled chat retries the same files and text with one id and Stop gets 
   assert.notEqual(bodies[1].id, bodies[2].id);
   assert.ok(bodies[3].holdId);
   client.clear();
+});
+
+test("an offline browser can finish a stored localhost send and read the queue", async (t) => {
+  const online = onlineManager.isOnline();
+  const client = new QueryClient({
+    defaultOptions: { mutations: { networkMode: "always" } },
+  });
+  t.after(() => {
+    onlineManager.setOnline(online);
+    queueKinds.delete("chat");
+    client.clear();
+  });
+  queueKinds.add("chat");
+  onlineManager.setOnline(false);
+  const calls: string[] = [];
+  t.mock.method(globalThis, "fetch", (url: string) => {
+    calls.push(url);
+    return Promise.resolve(
+      Response.json(
+        url.endsWith("/input") ? { result: "waiting" } : { rows: [] },
+      ),
+    );
+  });
+  const chat = plain(client);
+  const key = ["chat-queue", "one"];
+  assert.equal(
+    client.getQueryCache().find({ queryKey: key })?.options.networkMode,
+    "always",
+  );
+  assert.equal(await chat.onSend("offline", []), true);
+  assert.deepEqual(calls, ["/api/chats/one/input", "/api/queue?owner=one"]);
+  assert.equal(client.getQueryData<QueueRow[]>(key)?.[0].text, "offline");
+});
+
+test("a delivered retry completes without putting a second copy in the queue", async (t) => {
+  const client = new QueryClient();
+  queueKinds.add("chat");
+  t.after(() => {
+    queueKinds.delete("chat");
+    client.clear();
+  });
+  const ids: string[] = [];
+  t.mock.method(globalThis, "fetch", (url: string, init: RequestInit) => {
+    if (!url.endsWith("/input"))
+      return Promise.resolve(Response.json({ rows: [row] }));
+    ids.push((JSON.parse(init.body as string) as { id: string }).id);
+    return ids.length === 1
+      ? Promise.reject(new Error("lost reply"))
+      : Promise.resolve(Response.json({ result: "delivered" }));
+  });
+  const chat = plain(client);
+  assert.equal(await chat.onSend("retry", []), false);
+  assert.equal(await chat.onSend("retry", []), true);
+  assert.ok(ids[0]);
+  assert.equal(ids[0], ids[1]);
+  assert.deepEqual(client.getQueryData(["chat-queue", "one"]), [row]);
 });
 
 for (const missing of ["failed", "empty", "cancelled"]) {

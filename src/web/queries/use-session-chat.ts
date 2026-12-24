@@ -568,7 +568,7 @@ export function useSessionChat({
         result.ok ? undefined : sendFailureText(result),
       );
       if (!result.ok) return false;
-      queue.remember(id, text, attachments);
+      if (result.result !== "delivered") queue.remember(id, text, attachments);
     }
     let read: Promise<void> | null = null;
     if (!queue && result.ok && isStream && sessionId !== undefined) {

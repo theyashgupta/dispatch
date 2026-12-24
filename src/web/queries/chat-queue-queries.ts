@@ -27,6 +27,7 @@ const conflicts: Record<string, string> = {
 function queueOptions(owner: string) {
   return queryOptions({
     queryKey: ["chat-queue", owner],
+    networkMode: "always",
     queryFn: ({ signal }) => listQueue(owner, signal),
     staleTime: 0,
     retry: false,
