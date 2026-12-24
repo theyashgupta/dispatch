@@ -182,7 +182,8 @@ type Probe =
   | "show-environment"
   | "display-message"
   | "list-panes"
-  | "ps";
+  | "ps"
+  | "ps-tree";
 type TerminalCard = Awaited<ReturnType<typeof terminalCard>>;
 
 async function withParkedCard(
@@ -241,6 +242,7 @@ async function withTerminal(
         "#{session_name} #{pane_pid}",
       ],
       ps: ["ps", "-o", "pgid=,tpgid=", "-p", "42"],
+      "ps-tree": ["ps", "-axo", "pid=,ppid=,command="],
     };
     fs.writeFileSync(log, "");
     function script(command: "tmux" | "ps", probes: Probe[]) {
@@ -461,7 +463,8 @@ for (const [name, setup, request, label, message] of [
     const start = t.mock.method(sessionStarter, "start", () =>
       Promise.resolve(),
     );
-    const probes = setup === liveCard ? promptProbes : [];
+    const probes: Probe[] =
+      setup === liveCard ? [...promptProbes, "display-message", "ps-tree"] : [];
     await withTerminal(setup, "shell", probes, async ({ id, sessionId }) => {
       if (label) await store.setSessionLaunchVersion(id, sessionId, "1", label);
       const events = () => store.listEvents(DEFAULT_BOARD_KEY, id, -1);

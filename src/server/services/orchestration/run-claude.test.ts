@@ -69,7 +69,11 @@ void test(
       assert.equal(typeof tokenBefore, "string");
       const firstArgv = readArgv(argvFile);
 
-      assert.equal(await runClaude(card.id), "busy", "claude is running");
+      assert.equal(
+        await runClaude(card.id),
+        "program-running",
+        "claude is running",
+      );
       await new Promise((r) => setTimeout(r, 700));
       assert.deepEqual(readArgv(argvFile), firstArgv, "nothing typed");
 
@@ -319,7 +323,7 @@ void test(
 
       assert.equal(
         await runClaude(card.id, { wait: true }),
-        "busy",
+        "program-running",
         "claude is running",
       );
       assert.equal(stored(), "released");
