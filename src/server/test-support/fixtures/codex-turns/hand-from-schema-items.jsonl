@@ -1,0 +1,13 @@
+{"method":"turn/started","params":{"threadId":"thread","turn":{"id":"t","items":[],"status":"inProgress","error":null,"itemsView":"full","clientTurnId":null,"rootTurnId":null,"startedAt":null,"completedAt":null,"durationMs":null}}}
+{"method":"model/rerouted","params":{"threadId":"thread","turnId":"t","fromModel":"m1","toModel":"m2","reason":"highRiskCyberActivity"}}
+{"method":"item/started","params":{"threadId":"thread","turnId":"t","item":{"type":"reasoning","id":"r","summary":[],"content":[]}}}
+{"method":"item/started","params":{"threadId":"thread","turnId":"t","item":{"type":"webSearch","id":"s","query":"example","action":null,"results":null}}}
+{"method":"item/completed","params":{"threadId":"thread","turnId":"t","item":{"type":"reasoning","id":"r","summary":["summary"],"content":[]}}}
+{"method":"item/completed","params":{"threadId":"thread","turnId":"t","item":{"type":"webSearch","id":"s","query":"example","action":null,"results":[]}}}
+{"method":"item/started","params":{"threadId":"thread","turnId":"t","item":{"type":"fileChange","id":"f","changes":[{"path":"/repo","kind":{"type":"add"},"diff":"+text"}],"status":"inProgress"}}}
+{"method":"item/fileChange/requestApproval","id":3,"params":{"threadId":"thread","turnId":"t","itemId":"f","startedAtMs":1,"reason":"edit","grantRoot":"/repo"}}
+{"method":"serverRequest/resolved","params":{"threadId":"thread","requestId":3}}
+{"method":"item/completed","params":{"threadId":"thread","turnId":"t","item":{"type":"fileChange","id":"f","changes":[{"path":"/repo","kind":{"type":"add"},"diff":"+text"}],"status":"completed"}}}
+{"method":"item/completed","params":{"threadId":"thread","turnId":"t","item":{"type":"contextCompaction","id":"c"}}}
+{"method":"item/completed","params":{"threadId":"thread","turnId":"t","item":{"type":"plan","id":"p","text":"example"}}}
+{"method":"turn/completed","params":{"threadId":"thread","turn":{"id":"t","items":[],"status":"completed","error":null,"itemsView":"full","clientTurnId":null,"rootTurnId":null,"startedAt":null,"completedAt":null,"durationMs":null}}}
