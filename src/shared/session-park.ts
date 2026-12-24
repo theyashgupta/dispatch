@@ -3,13 +3,20 @@ import type { Card } from "./types.js";
 
 export const RESUMING_TEXT = "Resuming the session";
 
+type LaunchReason = "agent-present" | "launch-pending" | "program-running";
+/** Parked sessions and Run share the same guidance even when the agent label changes. */
+export function launchText(reason: LaunchReason, label: string) {
+  if (reason === "agent-present")
+    return `${label} is still in this terminal. Continue there, or exit it and press Run ${label} again. If it is suspended at a shell prompt, type fg.`;
+  if (reason === "launch-pending")
+    return `${label} is still starting in this terminal. Wait, then look at the terminal.`;
+  return `A program runs in this terminal. Exit it, then press Run ${label}.`;
+}
+
 export const PARK_REFUSALS = {
-  "agent-present":
-    "Claude is still in this terminal. Continue there, or exit it and press Run Claude again. If it is suspended at a shell prompt, type fg.",
-  "launch-pending":
-    "Claude is still starting in this terminal. Wait, then look at the terminal.",
-  "program-running":
-    "A program runs in this terminal. Exit it, then press Run Claude.",
+  "agent-present": launchText("agent-present", "Claude"),
+  "launch-pending": launchText("launch-pending", "Claude"),
+  "program-running": launchText("program-running", "Claude"),
   "split-terminal":
     "This terminal has multiple panes. Close the extra panes before parking.",
   "memory-pressure":

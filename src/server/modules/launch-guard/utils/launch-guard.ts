@@ -1,4 +1,5 @@
 import { basename } from "node:path";
+import { launchText } from "../../../../shared/session-park.js";
 
 const reasons = ["agent-present", "launch-pending", "program-running"] as const;
 export type LaunchRefusal = (typeof reasons)[number];
@@ -35,11 +36,9 @@ export function launchRefusalText(
   const label = agentLabel?.trim() || "Claude";
   switch (reason) {
     case "agent-present":
-      return `${label} is still in this terminal. Continue there, or exit it and press Run ${label} again. If it is suspended at a shell prompt, type fg.`;
     case "launch-pending":
-      return `${label} is still starting in this terminal. Wait, then look at the terminal.`;
     case "program-running":
-      return `A program runs in this terminal. Exit it, then press Run ${label}.`;
+      return launchText(reason, label);
     case "busy":
       return paused
         ? `This card is paused. Press Resume loop, then press Run ${label}.`
