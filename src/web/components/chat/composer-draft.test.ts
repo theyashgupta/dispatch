@@ -80,7 +80,7 @@ test("settlement after another write", (t) => {
   assert.ok(openDraft("chat").initial === "B");
 });
 
-test("plain chat makes a preset only for returned text", () => {
+test("unsentPreset creates a preset only for returned text", () => {
   assert.equal(unsentPreset(null), null);
   assert.deepEqual(unsentPreset("plain"), {
     text: "plain",
@@ -88,7 +88,7 @@ test("plain chat makes a preset only for returned text", () => {
   });
 });
 
-test("card presets preserve the returned lines", () => {
+test("unsentPreset preserves the returned lines", () => {
   const text = "first\n\nsecond";
   assert.deepEqual(unsentPreset(text), { text, serverUnsent: true });
 });

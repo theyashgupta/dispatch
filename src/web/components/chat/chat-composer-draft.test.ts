@@ -71,7 +71,10 @@ function composer(
     resolve = done;
     reject = fail;
   });
-  const document = new EventTarget();
+  const document = Object.assign(new EventTarget(), {
+    body: {},
+    activeElement: null as object | null,
+  });
   const makeWindow = () =>
     Object.assign(new EventTarget(), {
       document,
@@ -117,7 +120,9 @@ function composer(
     value: "",
     selectionStart: 0,
     selectionEnd: 0,
-    focus() {},
+    focus() {
+      document.activeElement = this;
+    },
     setSelectionRange(start: number, end: number) {
       this.selectionStart = start;
       this.selectionEnd = end;
@@ -144,6 +149,7 @@ function composer(
   render();
   return {
     box,
+    document,
     sent,
     render,
     type(value: string) {
@@ -849,4 +855,27 @@ test("reopening a card during a send cannot submit the return twice", async (t) 
   await c.finish(true);
   assert.equal(c.box.value, "");
   assert.deepEqual(c.sent, ["returned"]);
+});
+
+test("returned text leaves focus on another element", (t) => {
+  const c = composer(t);
+  const other = {};
+  c.document.activeElement = other;
+  c.render({ preset: unsentPreset("returned") });
+  assert.equal(c.document.activeElement, other);
+  assert.equal(c.box.value, "returned");
+});
+
+test("returned text focuses the textarea when nothing has focus", (t) => {
+  const c = composer(t);
+  c.document.activeElement = c.document.body;
+  c.render({ preset: unsentPreset("returned") });
+  assert.equal(c.document.activeElement, c.box);
+});
+
+test("Ask moves focus from another element to the textarea", (t) => {
+  const c = composer(t);
+  c.document.activeElement = {};
+  c.render({ preset: { text: "Review suggestion" } });
+  assert.equal(c.document.activeElement, c.box);
 });

@@ -190,6 +190,10 @@ export function ChatComposer({
   useEffect(() => {
     const el = box.current;
     if (preset === null || el === null) return;
+    if (preset.serverUnsent) {
+      const active = document.activeElement;
+      if (active !== null && active !== document.body && active !== el) return;
+    }
     el.focus();
     el.setSelectionRange(el.value.length, el.value.length);
   }, [preset]);
