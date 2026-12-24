@@ -63,7 +63,7 @@ export function queueMutation(client: QueryClient, owner: string) {
     }
     await client.cancelQueries({ queryKey: options.queryKey });
     try {
-      await client.fetchQuery(options);
+      return await client.fetchQuery(options);
     } catch {
       toast.error("Dispatch could not read the queue.");
     }
@@ -141,12 +141,22 @@ export function useChatQueue(owner: string, sessionId: string) {
     enabled: !!saved,
     retry: false,
     networkMode: "always",
-    queryFn: () => queueState(saved?.id ?? ""),
+    queryFn: async () => {
+      const id = saved?.id ?? "";
+      const state = await queueState(id);
+      if (state === "missing" || state === "removed") return state;
+      const rows = await options.refresh(undefined);
+      return state === "delivered" || rows?.some((row) => row.id === id)
+        ? state
+        : "missing";
+    },
     refetchInterval: ({ state }) =>
       !state.data || state.data === "missing" ? 2000 : false,
   });
   const accepted =
     saved &&
+    !receipt.isPending &&
+    receipt.data !== "removed" &&
     ((receipt.data && receipt.data !== "missing") ||
       data?.some((row) => row.id === saved.id));
   const [hidden, hide] = useState<string>();
