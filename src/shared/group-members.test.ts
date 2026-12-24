@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { hasSessionHistory } from "./demote-eligibility.js";
-import { isGroupMember, membersOf } from "./group-members.js";
+import { blocksGrouping, isGroupMember, membersOf } from "./group-members.js";
 import type { Card } from "./types.js";
 
 const c = (id: string, groupId?: string) =>
@@ -35,4 +35,47 @@ test("session history uses stored sessions before redacted summaries", () => {
   assert.equal(hasSessionHistory({ ...card, sessions: [session] }), true);
   assert.equal(hasSessionHistory(wire), true);
   assert.equal(hasSessionHistory({ ...wire, sessions: [] }), false);
+});
+
+const emptySession = {
+  id: "s",
+  createdAt: "2026-01-01",
+  updatedAt: "2026-01-01",
+  workspace: { folder: "/repo", repos: [] },
+};
+
+for (const field of [
+  "tmuxSession",
+  "claudeSessionId",
+  "workspacePath",
+  "branch",
+] as const) {
+  test(`grouping refuses ${field} on the card`, () => {
+    assert.equal(blocksGrouping({ ...c("a"), [field]: "work" }), true);
+  });
+
+  test(`grouping refuses ${field} on a sibling session`, () => {
+    const sibling = { ...emptySession, id: "other", [field]: "work" };
+    assert.equal(
+      blocksGrouping({
+        ...c("a"),
+        activeSessionId: emptySession.id,
+        sessions: [emptySession, sibling],
+      }),
+      true,
+    );
+  });
+}
+
+test("a failed first start blocks Restore but allows grouping once provisioning ends", () => {
+  const card = {
+    ...c("a"),
+    workspace: emptySession.workspace,
+    activeSessionId: emptySession.id,
+    sessions: [emptySession],
+    startError: { step: "setup", stderr: "failed" },
+  };
+  assert.equal(hasSessionHistory(card), true);
+  assert.equal(blocksGrouping(card), false);
+  assert.equal(blocksGrouping({ ...card, provisioningStep: "setup" }), true);
 });

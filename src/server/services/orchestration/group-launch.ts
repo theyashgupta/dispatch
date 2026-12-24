@@ -1,8 +1,8 @@
 import {
   groupRefusalText,
-  hasSessionHistory,
   SESSION_HISTORY_REASON,
 } from "../../../shared/demote-eligibility.js";
+import { blocksGrouping } from "../../../shared/group-members.js";
 import { DEFAULT_BOARD_KEY } from "../../../shared/board-key.js";
 import type { BoardKey, Card, Config } from "../../../shared/types.js";
 import { boardRepository as store } from "../../store/board-repository.js";
@@ -44,7 +44,7 @@ function memberIneligibleReason(
   if (card.column !== "todo") return "is not in To Do";
   if (card.groupId != null) return "is already grouped";
   if (card.source === "group") return "is itself a group";
-  return hasSessionHistory(card) ? SESSION_HISTORY_REASON : null;
+  return blocksGrouping(card) ? SESSION_HISTORY_REASON : null;
 }
 
 function checkMembers(board: BoardKey, memberIds: string[]): void {

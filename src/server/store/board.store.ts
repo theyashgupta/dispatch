@@ -87,6 +87,7 @@ import {
 } from "../../shared/column-transitions.js";
 import { NEEDS_INPUT_MARKER_PREFIX } from "../../shared/marker-key.js";
 import { hasSessionHistory } from "../../shared/demote-eligibility.js";
+import { blocksGrouping } from "../../shared/group-members.js";
 import {
   isLiveAgentSession,
   sessionAlive,
@@ -4641,7 +4642,7 @@ class BoardStore extends EventEmitter {
           member.column !== "todo" ||
           member.groupId != null ||
           member.source === "group" ||
-          hasSessionHistory(member)
+          blocksGrouping(member)
         );
       });
       if (ineligibleIds.length > 0) {

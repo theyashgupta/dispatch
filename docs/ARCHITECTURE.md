@@ -228,7 +228,7 @@ Mount prefix: `/api`.
 | POST   | `/api/cards/:id/cleanup`             | User | Clean up all sessions of a Done card.                                                     |
 | POST   | `/api/cards/:id/unwind`              | User | Take a group apart from the group card or any member.                                     |
 | POST   | `/api/cards/:id/reset`               | User | Undo a start: return the card to the Inbox with no session, workspace or local branch.    |
-| POST   | `/api/cards/group`                   | User | Create and start a group from ungrouped To Do tickets with no session history.            |
+| POST   | `/api/cards/group`                   | User | Create and start a group from To Do tickets with no terminal, conversation or folder.     |
 | POST   | `/api/cards/draft`                   | User | Generate a ticket draft from a direction and optional images. One request runs at a time. |
 | POST   | `/api/cards/group-title`             | User | Generate a title phrase for a set of group members.                                       |
 | POST   | `/api/cards`                         | User | Create a local ticket on a board.                                                         |

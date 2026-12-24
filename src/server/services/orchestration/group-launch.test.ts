@@ -262,7 +262,14 @@ void test("createGroup names cards with history without sending ineligible ids o
   const b = store.getCard(await local("fresh"))!;
   Object.assign(a, {
     activeSessionId: "s",
-    sessions: [{ id: "s", createdAt: "2026-01-01", updatedAt: "2026-01-01" }],
+    sessions: [
+      {
+        id: "s",
+        tmuxSession: "dsp-used",
+        createdAt: "2026-01-01",
+        updatedAt: "2026-01-01",
+      },
+    ],
   });
   const before = groupCount();
   const refuse = async (memberIds: string[], message: string) => {
@@ -346,7 +353,14 @@ void test("createGroup reports history acquired during workspace validation", as
   });
   Object.assign(a, {
     activeSessionId: "s",
-    sessions: [{ id: "s", createdAt: "2026-01-01", updatedAt: "2026-01-01" }],
+    sessions: [
+      {
+        id: "s",
+        tmuxSession: "dsp-used",
+        createdAt: "2026-01-01",
+        updatedAt: "2026-01-01",
+      },
+    ],
   });
   await assert.rejects(pending, {
     status: 409,
@@ -356,4 +370,28 @@ void test("createGroup reports history acquired during workspace validation", as
   assert.equal(groupCount(), before);
   assert.equal(store.getCard(a.id)?.groupId, undefined);
   assert.equal(store.getCard(b)?.groupId, undefined);
+});
+
+void test("createGroup accepts a failed first start", async () => {
+  const a = await local("failed");
+  const b = await local("fresh");
+  Object.assign(store.getCard(a)!, {
+    workspace,
+    startError: { step: "setup", stderr: "failed" },
+    activeSessionId: "s",
+    sessions: [
+      {
+        id: "s",
+        workspace,
+        createdAt: "2026-01-01",
+        updatedAt: "2026-01-01",
+      },
+    ],
+  });
+  const group = await createGroup(DEFAULT_BOARD_KEY, {
+    title: "group",
+    memberIds: [a, b],
+    workspace,
+  });
+  assert.equal(store.getCard(a)?.groupId, group.id);
 });
