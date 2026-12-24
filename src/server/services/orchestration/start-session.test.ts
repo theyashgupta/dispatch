@@ -176,8 +176,13 @@ async function liveCard() {
   return card;
 }
 
-type Pane = "shell" | "agent" | "failed" | "gone" | "unmarked";
-type Probe = "has-session" | "show-environment" | "display-message" | "ps";
+type Pane = "shell" | "split" | "agent" | "failed" | "gone" | "unmarked";
+type Probe =
+  | "has-session"
+  | "show-environment"
+  | "display-message"
+  | "list-panes"
+  | "ps";
 type TerminalCard = Awaited<ReturnType<typeof terminalCard>>;
 
 async function withParkedCard(
@@ -227,15 +232,28 @@ async function withTerminal(
         target + ":",
         "#{pane_pid}",
       ],
+      "list-panes": [
+        "tmux",
+        ...TMUX_SERVER_ARGS,
+        "list-panes",
+        "-a",
+        "-F",
+        "#{session_name} #{pane_pid}",
+      ],
       ps: ["ps", "-o", "pgid=,tpgid=", "-p", "42"],
     };
     fs.writeFileSync(log, "");
     function script(command: "tmux" | "ps", probes: Probe[]) {
+      const session = card.fields.tmuxSession;
       const responses = {
         "has-session": pane === "gone" ? "exit 1" : "exit 0",
         "show-environment":
           pane === "unmarked" ? "exit 1" : "echo DISPATCH_SHELL_SESSION=1",
         "display-message": pane === "failed" ? "exit 1" : "echo 42",
+        "list-panes":
+          pane === "split"
+            ? `echo '${session} 42'; echo '${session} 43'`
+            : `echo '${session} 42'`,
         ps: pane === "agent" ? "echo '42 43'" : "echo '42 42'",
       };
       const cases = probes.map((probe) => {
@@ -252,7 +270,12 @@ esac
     }
     fs.writeFileSync(
       tmux,
-      script("tmux", ["has-session", "show-environment", "display-message"]),
+      script("tmux", [
+        "has-session",
+        "show-environment",
+        "display-message",
+        "list-panes",
+      ]),
     );
     fs.writeFileSync(ps, script("ps", ["ps"]), { mode: 0o755 });
     await check(card);
@@ -408,6 +431,7 @@ async function chatCard() {
 }
 
 const shellProbes: Probe[] = ["show-environment", "display-message", "ps"];
+const promptProbes: Probe[] = [...shellProbes, "list-panes"];
 const shellMessage =
   "No agent runs in this terminal. Use Run Claude, or start another session.";
 const chatMessage =
@@ -437,7 +461,7 @@ for (const [name, setup, request, label, message] of [
     const start = t.mock.method(sessionStarter, "start", () =>
       Promise.resolve(),
     );
-    const probes = setup === liveCard ? shellProbes : [];
+    const probes = setup === liveCard ? promptProbes : [];
     await withTerminal(setup, "shell", probes, async ({ id, sessionId }) => {
       if (label) await store.setSessionLaunchVersion(id, sessionId, "1", label);
       const events = () => store.listEvents(DEFAULT_BOARD_KEY, id, -1);
@@ -456,6 +480,7 @@ for (const [name, setup, request, label, message] of [
 
 for (const [pane, probes] of [
   ["agent", shellProbes],
+  ["split", promptProbes],
   ["unmarked", ["show-environment"]],
   ["failed", ["show-environment", "display-message"]],
 ] as const) {
@@ -495,6 +520,14 @@ for (const state of ["lost", "stopped"] as const) {
 void test("Start skips the shell probe under the card lock", async () => {
   await withTerminal(liveCard, "shell", [], async ({ id }) => {
     const result = await withCardLock(id, () => prepareCardStart(id, input));
+    assert.notEqual(result, "busy");
+  });
+});
+
+void test("Start allows a shell locked during the probes", async () => {
+  await withTerminal(liveCard, "shell", promptProbes, async ({ id }) => {
+    const pending = prepareCardStart(id, input);
+    const result = await withCardLock(id, () => pending);
     assert.notEqual(result, "busy");
   });
 });

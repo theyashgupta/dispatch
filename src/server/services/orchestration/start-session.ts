@@ -25,6 +25,7 @@ import {
 import {
   hasSession,
   paneAtPrompt,
+  panePidsBySession,
   sessionEnvHas,
   SHELL_SESSION_ENV,
 } from "../../shared/tmux/index.js";
@@ -559,7 +560,9 @@ export async function prepareCardStart(
     activeRecord.tmuxSession === `dsp-${name}` &&
     !cardLocked(card.id) &&
     (await sessionEnvHas(target, SHELL_SESSION_ENV)) &&
-    (await shellAtPrompt(target))
+    (await shellAtPrompt(target)) &&
+    (await panePidsBySession())?.get(`dsp-${name}`)?.length === 1 &&
+    !cardLocked(card.id)
   ) {
     const label = sessionAgentLabel(
       activeRecord.agentLabel,
