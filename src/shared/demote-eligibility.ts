@@ -12,3 +12,20 @@ export function isDemoteEligible(card: Card): boolean {
     card.startError == null
   );
 }
+
+export function hasSessionHistory(card: Card): boolean {
+  return (
+    !isDemoteEligible(card) ||
+    (card.sessions?.length ?? card.sessionSummaries?.length ?? 0) > 0
+  );
+}
+
+export const SESSION_HISTORY_REASON = "has session history";
+
+export function groupRefusalText(
+  refused: readonly { name: string; reason: string }[],
+): string {
+  return refused
+    .map(({ name, reason }) => `${name} ${reason} and cannot join a group`)
+    .join(". ");
+}

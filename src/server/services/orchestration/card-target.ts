@@ -1,3 +1,4 @@
+import { isGroupMember } from "../../../shared/group-members.js";
 import type { Card } from "../../../shared/types.js";
 import { boardRepository as store } from "../../store/board-repository.js";
 import { ConflictError, ValidationError } from "../../shared/errors/index.js";
@@ -5,10 +6,10 @@ import { ConflictError, ValidationError } from "../../shared/errors/index.js";
 /**
  * The 409 copy for a grouped member.
  *
- * @remarks A grouped member is never progressed on its own, also before its group starts, because the session and workspace fields live only on the group card.
+ * @remarks Actions target the group even if an older member still has a session.
  */
 export function groupedMemberError(card: Card): string | null {
-  if (card.groupId == null) return null;
+  if (!isGroupMember(card)) return null;
   return `card is grouped under ${card.groupId}, act on the group card`;
 }
 

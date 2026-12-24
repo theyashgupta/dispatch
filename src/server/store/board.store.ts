@@ -86,7 +86,8 @@ import {
   isManualMoveAllowed,
 } from "../../shared/column-transitions.js";
 import { NEEDS_INPUT_MARKER_PREFIX } from "../../shared/marker-key.js";
-import { isDemoteEligible } from "../../shared/demote-eligibility.js";
+import { hasSessionHistory } from "../../shared/demote-eligibility.js";
+import { blocksGrouping } from "../../shared/group-members.js";
 import {
   isLiveAgentSession,
   sessionAlive,
@@ -160,8 +161,7 @@ export function restoreBlocker(
     const card = live.get(m.id);
     if (!card) return `${m.identifier} no longer exists`;
     if (card.groupId != null) return `${m.identifier} is in another group`;
-    if (!isDemoteEligible(card) || (card.sessions?.length ?? 0) > 0)
-      return `${m.identifier} has session history`;
+    if (hasSessionHistory(card)) return `${m.identifier} has session history`;
     if (card.column !== row.destination)
       return `${m.identifier} moved to ${card.column}`;
   }
@@ -4651,7 +4651,8 @@ class BoardStore extends EventEmitter {
           boardOf(member) !== board ||
           member.column !== "todo" ||
           member.groupId != null ||
-          member.source === "group"
+          member.source === "group" ||
+          blocksGrouping(member)
         );
       });
       if (ineligibleIds.length > 0) {

@@ -311,3 +311,43 @@ void test("a group that never started unwinds with no session records and restor
   assert.equal(store.getCard(minted.card.id)?.column, "todo");
   assert.equal(store.getCard(b.id)?.groupId, minted.card.id);
 });
+
+void test("createGroupCard refuses a previous session inside the write", async () => {
+  await store.load();
+  const a = await store.createLocalCard(DEFAULT_BOARD_KEY, "used", "");
+  const b = await store.createLocalCard(DEFAULT_BOARD_KEY, "fresh", "");
+  await store.setCardWorkspace(a.id, { folder: "/repo", repos: [] });
+  const sibling = await store.reserveNewSession(a.id, a.identifier);
+  assert.ok(sibling);
+  await store.resumeSession(a.id, { session: "dsp-used" }, sibling.sessionId);
+  const used = store.getCard(a.id);
+  assert.equal(used?.tmuxSession, undefined);
+  assert.equal(
+    used?.sessions?.find((s) => s.id === sibling.sessionId)?.tmuxSession,
+    "dsp-used",
+  );
+  const before = store.listCards(DEFAULT_BOARD_KEY).length;
+  const result = await store.createGroupCard(DEFAULT_BOARD_KEY, "group", [
+    a.id,
+    b.id,
+  ]);
+  assert.deepEqual(result, { ok: false, ineligibleIds: [a.id] });
+  assert.equal(store.listCards(DEFAULT_BOARD_KEY).length, before);
+  assert.equal(store.getCard(a.id)?.groupId, undefined);
+  assert.equal(store.getCard(b.id)?.groupId, undefined);
+});
+
+void test("createGroupCard accepts a failed first start", async () => {
+  await store.load();
+  const a = await store.createLocalCard(DEFAULT_BOARD_KEY, "failed", "");
+  const b = await store.createLocalCard(DEFAULT_BOARD_KEY, "fresh", "");
+  const workspace = { folder: "/repo", repos: [] };
+  await store.setCardWorkspace(a.id, workspace);
+  await store.setStartError(a.id, { step: "setup", stderr: "failed" });
+  const result = await store.createGroupCard(DEFAULT_BOARD_KEY, "group", [
+    a.id,
+    b.id,
+  ]);
+  assert.ok(result.ok);
+  assert.equal(store.getCard(a.id)?.groupId, result.card.id);
+});

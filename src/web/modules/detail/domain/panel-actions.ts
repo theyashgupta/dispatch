@@ -1,3 +1,4 @@
+import { isGroupMember } from "../../../../shared/group-members.js";
 import {
   parkedWithoutConversation,
   requiresNewSession,
@@ -39,13 +40,14 @@ export function moreMenuItems(
   },
 ): MoreMenuItemId[] {
   const items: MoreMenuItemId[] = [];
+  const member = isGroupMember(card);
   if (handlers.openChat === true && !hasLiveSession(card)) items.push("chat");
   if (
     !isStreamCard(card) &&
     !card.paused &&
     !card.provisioningStep &&
     !card.cleaningUp &&
-    card.groupId == null
+    !member
   ) {
     if (
       handlers.park &&
@@ -62,15 +64,17 @@ export function moreMenuItems(
     )
       items.push("resume");
   }
-  if (card.column === "todo" && isDemoteEligible(card)) items.push("inbox");
-  if (card.source === "local") items.push("sync");
+  if (!member) {
+    if (card.column === "todo" && isDemoteEligible(card)) items.push("inbox");
+    if (card.source === "local") items.push("sync");
+  }
   const unwindIdentifier =
     card.source === "group" ? card.identifier : card.groupId;
   if (unwindIdentifier != null && handlers.unwind) items.push("unwind");
   if (handlers.moveBoard === true && (card.source ?? "linear") !== "linear") {
     items.push("board");
   }
-  if (awaitsCleanup(card) && handlers.cleanup) items.push("cleanup");
+  if (!member && awaitsCleanup(card) && handlers.cleanup) items.push("cleanup");
   if (isResetEligible(card) && handlers.reset) items.push("reset");
   return items;
 }

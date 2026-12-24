@@ -1,3 +1,8 @@
+import {
+  groupRefusalText,
+  SESSION_HISTORY_REASON,
+} from "../../../shared/demote-eligibility.js";
+import { blocksGrouping } from "../../../shared/group-members.js";
 import { DEFAULT_BOARD_KEY } from "../../../shared/board-key.js";
 import type { BoardKey, Card, Config } from "../../../shared/types.js";
 import { boardRepository as store } from "../../store/board-repository.js";
@@ -33,12 +38,29 @@ function memberIneligibleReason(
   card: Card | undefined,
   board: BoardKey,
 ): string | null {
-  if (!card) return "unknown card id";
-  if ((card.boardKey ?? DEFAULT_BOARD_KEY) !== board) return "on another board";
-  if (card.column !== "todo") return "not in To Do";
-  if (card.groupId != null) return "already grouped";
+  if (!card) return "is unknown";
+  if ((card.boardKey ?? DEFAULT_BOARD_KEY) !== board)
+    return "is on another board";
+  if (card.column !== "todo") return "is not in To Do";
+  if (card.groupId != null) return "is already grouped";
   if (card.source === "group") return "is itself a group";
-  return null;
+  return blocksGrouping(card) ? SESSION_HISTORY_REASON : null;
+}
+
+function checkMembers(board: BoardKey, memberIds: string[]): void {
+  const refused = memberIds.flatMap((id) => {
+    const card = store.getCard(id);
+    const reason = memberIneligibleReason(card, board);
+    return reason ? [{ id, name: card?.identifier ?? id, reason }] : [];
+  });
+  if (refused.some(({ reason }) => reason === SESSION_HISTORY_REASON)) {
+    throw new ConflictError(groupRefusalText(refused));
+  }
+  if (refused.length > 0) {
+    throw new ConflictError(INELIGIBLE, {
+      ineligibleIds: refused.map(({ id }) => id),
+    });
+  }
 }
 
 export function requireOrchestrationConfig(): Config {
@@ -57,12 +79,7 @@ export async function createGroup(
   input: GroupInput,
 ): Promise<Card> {
   const { title, memberIds, playbook, workspace } = input;
-  const ineligibleIds = memberIds.filter(
-    (id) => memberIneligibleReason(store.getCard(id), board) != null,
-  );
-  if (ineligibleIds.length > 0) {
-    throw new ConflictError(INELIGIBLE, { ineligibleIds });
-  }
+  checkMembers(board, memberIds);
 
   requireOrchestrationConfig();
 
@@ -96,6 +113,7 @@ export async function createGroup(
       throw mapBoardUnavailable(err);
     });
   if (!groupResult.ok) {
+    checkMembers(board, groupResult.ineligibleIds);
     throw new ConflictError(INELIGIBLE, {
       ineligibleIds: groupResult.ineligibleIds,
     });
