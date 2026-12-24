@@ -1,11 +1,17 @@
 import { idleAfterClear } from "../../../test-support/idle-after-clear.js";
 import {
   declineKeys,
+  holdsNeedsInput,
+  holdsQuietState,
   readMenu,
 } from "../../../services/domain/supervisor-plan.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { appendFile, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { readTranscriptTail } from "./claude-transcript.js";
 import {
   backgroundExitMenu,
   detectState,
@@ -55,6 +61,10 @@ function input(over: Partial<DetectInput>): DetectInput {
   };
 }
 
+function transcriptAt(size: number, lastAssistantText: string | null = null) {
+  return { size, tailStart: 0, turnEnd: size, lastAssistantText };
+}
+
 function feed(
   text: string,
   count: number,
@@ -71,7 +81,7 @@ function feed(
         pane: text,
         memory,
         transcript: transcriptSize
-          ? { size: transcriptSize(i), lastAssistantText: null }
+          ? transcriptAt(transcriptSize(i))
           : (over.transcript ?? null),
       }),
     );
@@ -87,7 +97,7 @@ function last(ds: Detection[]): SupervisorState {
 
 const FROZEN_OVER = {
   contextPercent: 0,
-  transcript: { size: 100, lastAssistantText: null },
+  transcript: transcriptAt(100),
 };
 
 const FIXTURE_STATES: [
@@ -367,8 +377,7 @@ void test("a completion signal in the pane or the transcript tail gives roadmap_
   const promiseText = promisePane("demo");
   const jobPane = pane("after-pause-job-lines.txt");
   const tail = (text: string) => ({
-    size: 100,
-    lastAssistantText: text,
+    ...transcriptAt(100, text),
     userTexts: [],
   });
   const sources: [string, string, DetectInput["transcript"], string | null][] =
@@ -416,7 +425,7 @@ void test("with the engine closed a transcript tail signal is not roadmap_comple
         completion: "complete",
         engineOpen: false,
         slug: "demo",
-        transcript: { size: 100, lastAssistantText },
+        transcript: transcriptAt(100, lastAssistantText),
       }),
     );
     assert.notEqual(d.state, "roadmap_complete", lastAssistantText);
@@ -450,7 +459,7 @@ void test("a DONE line counts only in the marker parser's shape", () => {
       input({
         pane: jobPane,
         completion: "complete",
-        transcript: { size: 100, lastAssistantText: text },
+        transcript: transcriptAt(100, text),
       }),
     ).state;
   assert.equal(stateOf("DISPATCH_STATUS: DONE - built"), "roadmap_complete");
@@ -597,7 +606,7 @@ void test("the first sample after a pause is not stale", () => {
         sessionId: "session-1",
         pids: [101],
       },
-      transcript: { size: 4096, lastAssistantText: null },
+      transcript: transcriptAt(4096),
       memory: { ...initialMemory("working"), lastGrowthAt: 0 },
     }),
   );
@@ -605,7 +614,7 @@ void test("the first sample after a pause is not stale", () => {
     input({
       now: 30 * MINUTE + 1000,
       pane: pane("working.txt"),
-      transcript: { size: 4096, lastAssistantText: null },
+      transcript: transcriptAt(4096),
       memory: paused.memory,
     }),
   );
@@ -614,7 +623,7 @@ void test("the first sample after a pause is not stale", () => {
 
 void test("an idle session whose last assistant message asks a question needs input", () => {
   const ds = feed(pane("idle.txt"), 3, {
-    transcript: { size: 10, lastAssistantText: "Which branch should I use?" },
+    transcript: transcriptAt(10, "Which branch should I use?"),
   });
   assert.equal(last(ds), "needs_input");
 });
@@ -930,7 +939,7 @@ function tailStates(
         now: i * MINUTE,
         pane: text,
         memory,
-        transcript: { size, lastAssistantText },
+        transcript: transcriptAt(size, lastAssistantText),
       }),
     );
     out.push(d);
@@ -1014,7 +1023,7 @@ void test("a changed limit message restarts the two sample rule", () => {
       input({
         pane: pane("idle.txt"),
         memory,
-        transcript: { size: 100, lastAssistantText: text },
+        transcript: transcriptAt(100, text),
       }),
     );
     memory = d.memory;
@@ -1061,7 +1070,7 @@ void test("a transcript tail promise counts only on its own line", () => {
         pane: pane("after-pause-job-lines.txt"),
         completion: "complete",
         slug,
-        transcript: { size: 100, lastAssistantText },
+        transcript: transcriptAt(100, lastAssistantText),
       }),
     ).state;
   const own = "All green.\n<promise>RALPH COMPLETE local-159</promise>";
@@ -1097,19 +1106,16 @@ void test("roadmap_complete carries doneLine only when a DISPATCH_STATUS DONE li
   const jobPane = pane("after-pause-job-lines.txt");
   const tailPromise = detect({
     pane: jobPane,
-    transcript: {
-      size: 100,
-      lastAssistantText: `All green.\n<promise>RALPH COMPLETE ${slug}</promise>`,
-    },
+    transcript: transcriptAt(
+      100,
+      `All green.\n<promise>RALPH COMPLETE ${slug}</promise>`,
+    ),
   });
   assert.equal(tailPromise.state, "roadmap_complete");
   assert.equal(tailPromise.doneLine, undefined);
   const tailDone = detect({
     pane: jobPane,
-    transcript: {
-      size: 100,
-      lastAssistantText: "Built.\nDISPATCH_STATUS: DONE - built",
-    },
+    transcript: transcriptAt(100, "Built.\nDISPATCH_STATUS: DONE - built"),
   });
   assert.equal(tailDone.state, "roadmap_complete");
   assert.equal(tailDone.doneLine, true);
@@ -1128,10 +1134,7 @@ void test("doneLine stays unset for a DONE line in an older agent block or in th
   const closedTail = detect({
     engineOpen: false,
     pane: promisePane(slug),
-    transcript: {
-      size: 100,
-      lastAssistantText: "Built.\nDISPATCH_STATUS: DONE - built",
-    },
+    transcript: transcriptAt(100, "Built.\nDISPATCH_STATUS: DONE - built"),
   });
   assert.equal(closedTail.state, "roadmap_complete");
   assert.equal(closedTail.doneLine, undefined);
@@ -1180,10 +1183,7 @@ void test("doneLine is set when the promise is in the pane and the DONE line onl
       input({ completion: "complete", slug, pane: promisePane(slug), ...over }),
     );
   const split = detect({
-    transcript: {
-      size: 100,
-      lastAssistantText: "Built.\nDISPATCH_STATUS: DONE - built",
-    },
+    transcript: transcriptAt(100, "Built.\nDISPATCH_STATUS: DONE - built"),
   });
   assert.equal(split.state, "roadmap_complete");
   assert.ok(split.evidence.startsWith("pane:"), split.evidence);
@@ -1191,10 +1191,7 @@ void test("doneLine is set when the promise is in the pane and the DONE line onl
 
   const closedEngine = detect({
     engineOpen: false,
-    transcript: {
-      size: 100,
-      lastAssistantText: "Built.\nDISPATCH_STATUS: DONE - built",
-    },
+    transcript: transcriptAt(100, "Built.\nDISPATCH_STATUS: DONE - built"),
   });
   assert.equal(closedEngine.doneLine, undefined);
 });
@@ -1414,7 +1411,7 @@ function grownTranscript(): DetectInput {
     now: MINUTE,
     pane: idleAfterClear,
     memory: { ...initialMemory(), transcriptSize: 100, lastGrowthAt: 0 },
-    transcript: { size: 120, lastAssistantText: null },
+    transcript: transcriptAt(120),
   });
 }
 
@@ -1494,3 +1491,182 @@ void test("paneReady matches a paste across blank lines", () => {
   assert.equal(paneReady(boxed("❯ " + text), text), true);
   assert.equal(paneReady(boxed("❯ first\n\nother"), text), false);
 });
+
+function transcriptLine(fixture: string, marker: string): string {
+  const source = new URL(`../transcripts/${fixture}.jsonl`, PANES);
+  const line = readFileSync(source, "utf8")
+    .split("\n")
+    .find((entry) => entry.includes(marker));
+  assert.ok(line, `${fixture} lacks ${marker}`);
+  return line + "\n";
+}
+
+async function detectAfterAppend(
+  chunks: string[],
+  stored: "idle" | "needs_input" = "idle",
+): Promise<Detection[]> {
+  const dir = await mkdtemp(join(tmpdir(), "claude-supervisor-"));
+  try {
+    const file = join(dir, "session.jsonl");
+    const assistant = {
+      type: "assistant",
+      message: {
+        role: "assistant",
+        content: [{ type: "text", text: "Tests passed." }],
+        stop_reason: "end_turn",
+      },
+    };
+    await writeFile(file, JSON.stringify(assistant) + "\n");
+    const idlePane = pane("idle.txt");
+    const transcript = await readTranscriptTail(file);
+    assert.equal(transcript?.lastAssistantText, "Tests passed.");
+    const first = detectState(
+      input({
+        now: 1000,
+        pane: idlePane,
+        transcript,
+        memory: initialMemory(stored),
+      }),
+    );
+    assert.equal(first.state, stored);
+    let memory = { ...first.memory, restored: false };
+    const samples: Detection[] = [];
+    for (const chunk of chunks) {
+      await appendFile(file, chunk);
+      const detection = detectState(
+        input({
+          now: 2000 + samples.length * 1000,
+          pane: idlePane,
+          transcript: await readTranscriptTail(file),
+          memory,
+        }),
+      );
+      samples.push(detection);
+      memory = detection.memory;
+    }
+    return samples;
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
+function assertIdle(detection: Detection): void {
+  assert.notEqual(detection.busy, true);
+  assert.ok(detection.state === "idle" || holdsQuietState("idle", detection));
+}
+
+function assertWorking(detection: Detection): void {
+  assert.equal(detection.busy, true);
+  assert.equal(detection.state, "working");
+  assert.equal(holdsQuietState("idle", detection), false);
+}
+
+const systemLine = (subtype: string) =>
+  transcriptLine("system", `"subtype":"${subtype}"`);
+const recap = systemLine("away_summary");
+const metaUser = transcriptLine("user", '"isMeta":true');
+const typedUser = transcriptLine("user", "Please fix the failing test");
+const assistantText = transcriptLine("assistant-text", '"type":"text"');
+
+const quietLines = {
+  away_summary: recap,
+  turn_duration: systemLine("turn_duration"),
+  stop_hook_summary: systemLine("stop_hook_summary"),
+  informational: systemLine("informational"),
+  local_command: systemLine("local_command"),
+  compact_boundary: transcriptLine(
+    "compaction",
+    '"subtype":"compact_boundary"',
+  ),
+  api_error: systemLine("api_error"),
+  "cost-state": transcriptLine("system", '"type":"cost-state"'),
+  ...Object.fromEntries(
+    [
+      "file-history-snapshot",
+      "file-history-delta",
+      "queue-operation",
+      "attachment",
+      "last-prompt",
+      "summary",
+      "ai-title",
+      "mode",
+    ].map((type) => [type, transcriptLine("metadata", `"type":"${type}"`)]),
+  ),
+  "isMeta user": metaUser,
+  "isCompactSummary user": transcriptLine(
+    "compaction",
+    '"isCompactSummary":true',
+  ),
+  "command-name user": transcriptLine("user", "<command-name>"),
+  "local-command-stdout user": transcriptLine("user", "<local-command-stdout>"),
+  "interrupt marker":
+    '{"type":"user","message":{"role":"user","content":[{"type":"text","text":"[Request interrupted by user]"}]}}\n',
+  "synthetic assistant": transcriptLine("api-error", '"model":"<synthetic>"'),
+};
+
+for (const [name, line] of Object.entries(quietLines)) {
+  void test(`${name} keeps an idle card idle`, async () => {
+    const [sample] = await detectAfterAppend([line]);
+    assertIdle(sample);
+  });
+}
+
+const workLines = {
+  "task notification": transcriptLine(
+    "task-notification",
+    '"origin":{"kind":"task-notification"',
+  ),
+  "peer message": transcriptLine(
+    "task-notification",
+    '"origin":{"kind":"peer"',
+  ),
+  "typed user": typedUser,
+  "assistant text": assistantText,
+  "thinking only": transcriptLine("thinking", '"type":"thinking"'),
+  "tool_use only": transcriptLine("tool-bash", '"type":"tool_use"'),
+  "tool_result only": transcriptLine("tool-bash", '"type":"tool_result"'),
+  "sidechain assistant": transcriptLine("subagent-steps", '"type":"assistant"'),
+  scheduled_task_fire: systemLine("scheduled_task_fire"),
+  "turn lines followed by an isMeta user": typedUser + assistantText + metaUser,
+  "bad JSON": '{"type":\n',
+  "one turn longer than 256 KiB":
+    JSON.stringify({
+      type: "user",
+      message: { role: "user", content: "x".repeat(256 * 1024) },
+    }) + "\n",
+};
+
+for (const [name, line] of Object.entries(workLines)) {
+  void test(`${name} starts work on an idle card`, async () => {
+    const [sample] = await detectAfterAppend([line]);
+    assertWorking(sample);
+  });
+}
+
+void test("a partial turn starts work only when the line is completed", async () => {
+  const split = Math.floor(typedUser.length / 2);
+  const [partial, complete] = await detectAfterAppend([
+    typedUser.slice(0, split),
+    typedUser.slice(split),
+  ]);
+  assertIdle(partial);
+  assertWorking(complete);
+});
+
+for (const reason of [undefined, "supervisor_gave_up"] as const) {
+  void test(`a recap preserves needs_input (${reason ?? "no reason"}) until a user answers`, async () => {
+    const [quiet, answered] = await detectAfterAppend(
+      [recap, typedUser],
+      "needs_input",
+    );
+    assert.notEqual(quiet.busy, true);
+    assert.ok(
+      reason === undefined
+        ? holdsQuietState("needs_input", quiet)
+        : holdsNeedsInput("needs_input", reason, quiet),
+    );
+    assertWorking(answered);
+    assert.equal(holdsQuietState("needs_input", answered, reason), false);
+    assert.equal(holdsNeedsInput("needs_input", reason, answered), false);
+  });
+}
