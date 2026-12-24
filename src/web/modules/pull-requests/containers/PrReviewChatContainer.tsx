@@ -1,9 +1,10 @@
+import { useReviewChatPreset } from "./use-review-chat-preset.js";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import type {
   PrReviewSession,
   ReviewRun,
 } from "../../../../shared/pr-review.js";
-import { restoreDraft, unsentPreset } from "@/components/chat/composer-draft";
+import { restoreDraft } from "@/components/chat/composer-draft";
 import { SessionChat } from "@/components/chat/SessionChat";
 import {
   reviewChatCard,
@@ -76,8 +77,7 @@ export function PrReviewChatContainer({
         moveAccount.mutateAsync({ id: session.id, accountId }),
     },
   });
-  const unsent = status?.unsent ?? null;
-  const returned = useMemo(() => unsentPreset(unsent), [unsent]);
+  const chatPreset = useReviewChatPreset(status, preset);
 
   const lastTurn = useRef(status?.turn);
   useEffect(() => {
@@ -97,7 +97,7 @@ export function PrReviewChatContainer({
         ) : null
       }
       live={live}
-      preset={preset ?? returned}
+      preset={chatPreset}
       escapeToLog
     />
   );
