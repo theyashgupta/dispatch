@@ -8,7 +8,7 @@ import {
   rmSync,
 } from "node:fs";
 import { constants, tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import {
@@ -72,16 +72,39 @@ const UNIT_PASSES = [
   { patterns: ["scripts/**/*.test.mjs"] },
 ];
 
+const inCard = Boolean(process.env.DISPATCH_CARD_ID);
+const guard = new URL(
+  "../src/server/test-support/spawn-guard.ts",
+  import.meta.url,
+);
+const orchestration = "src/server/services/orchestration";
+
+function allowed(file) {
+  if (!inCard) return true;
+  const path = existsSync(file) ? realpathSync(file) : resolve(file);
+  if (
+    path !== resolve(orchestration, "stream-session.test.ts") &&
+    path !== resolve(orchestration, "stream-session-owner.test.ts")
+  )
+    return true;
+  console.error(
+    `Refused in a card session: ${file} can kill real processes. Rule: docs/standards/card-checks.md, Test safety.`,
+  );
+  return false;
+}
+
 /**
  * Run the files and return the exit code.
  *
  * @remarks Only TypeScript files load tsx, so the `.mjs` script tests run under plain Node.
  */
 function nodeTest(run, files, env = {}) {
-  const tsx = files.some((file) => file.endsWith(".ts"))
-    ? ["--import", "tsx"]
-    : [];
-  return run([...tsx, "--test", ...files], {
+  const imports =
+    inCard || files.some((file) => file.endsWith(".ts"))
+      ? ["--import", "tsx"]
+      : [];
+  if (inCard) imports.push("--import", guard.href);
+  return run([...imports, "--test", ...files], {
     stdio: "inherit",
     env: { ...process.env, ...env },
   });
@@ -93,7 +116,9 @@ async function unit(run) {
     const files = patterns
       .flatMap((pattern) => globSync(pattern))
       .filter((file) => !timing.has(file))
+      .filter(allowed)
       .sort();
+    if (inCard && !files.length) continue;
     const code = await nodeTest(run, files, env);
     if (code !== 0) return code;
   }
@@ -128,10 +153,13 @@ async function timing(run, files) {
 function tests(run) {
   const [mode, ...files] = process.argv.slice(2);
   if (mode === "unit") return unit(run);
-  if (mode === "timing") {
-    return timing(run, files.length ? files : TIMING_FILES);
+  if (mode === "timing" && !files.length) {
+    return timing(run, TIMING_FILES.filter(allowed));
   }
-  if (mode === "file" && files.length) return timing(run, files);
+  if ((mode === "file" || mode === "timing") && files.length) {
+    if (!files.every(allowed)) return 2;
+    return timing(run, files);
+  }
   console.error(
     "usage: run-tests.mjs unit | timing [files...] | file <files...>",
   );
