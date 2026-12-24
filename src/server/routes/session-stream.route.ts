@@ -26,6 +26,7 @@ import {
   requireUserFetch,
   unknownFieldError,
 } from "../shared/http/index.js";
+import { sessionBodySchema } from "./cards-schemas.js";
 import { canonicalCardParam } from "./parse-input.js";
 
 export const sessionStreamRouter = Router({ caseSensitive: true });
@@ -94,9 +95,11 @@ const TERMINAL_STATUS: StreamStatus = {
   unsent: null,
 };
 
-function chatSession(id: string): Session {
+function chatSession(id: string, sessionId?: string): Session {
   const card = boardRepository.getCard(id);
   if (!card) throw new NotFoundError("unknown-card");
+  if (sessionId !== undefined && sessionId !== card.activeSessionId)
+    throw new ConflictError("session-changed");
   const session = card.sessions?.find((s) => s.id === card.activeSessionId);
   if (!session || (session.runtime !== "stream" && !session.tmuxSession)) {
     throw new ConflictError("no-stream-session");
@@ -146,12 +149,15 @@ sessionStreamRouter.post(
   },
 );
 
+const interruptSchema = sessionBodySchema.partial().optional();
+
 sessionStreamRouter.post(
   "/sessions/:cardId/stream/interrupt",
   requireUserFetch,
   async (req, res) => {
     const params = parseOrThrow(cardParamsSchema, req.params);
-    const session = chatSession(params.cardId);
+    const target = parseOrThrow(interruptSchema, req.body);
+    const session = chatSession(params.cardId, target?.sessionId);
     const card = boardRepository.getCard(params.cardId);
     if (!card) throw new NotFoundError("unknown-card");
     const body: InterruptResult = await interruptCard(card, session);

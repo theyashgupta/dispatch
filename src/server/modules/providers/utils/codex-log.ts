@@ -11,11 +11,11 @@ import {
   type TranscriptMapper,
 } from "./claude-transcript-events.js";
 
-interface CodexLogLine {
+export interface CodexLogLine {
   n: number;
   at: string;
   turnId?: string;
-  event: { type: string };
+  event?: { type: string };
   chat?:
     | ({ op: "new" | "set"; id: string } & ChatEventBody)
     | { op: "append"; id: string; text: string };
