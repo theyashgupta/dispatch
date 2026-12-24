@@ -109,10 +109,10 @@ audit will if an ID is homeless.
 Maintainer-only. Dispatch ships to npm as the public scoped package `@theyashgupta/dispatch`; a version
 tag triggers the publish.
 
-**One-time setup.** Create an npm **Automation** token (bypasses 2FA for CI, publish-only, revocable) and
-add it as the repo secret `NPM_TOKEN`. The scope publishes public via `publishConfig.access:public` in
-`package.json` plus `--access public` on the command — both are set, so nothing lands as restricted. The
-first publish claims the public scope for the name.
+**One-time setup.** The publish uses npm trusted publishing with the OIDC identity of the workflow. It needs
+no token and no repository secret. On npm, the package must have a trusted publisher entry for GitHub
+Actions, with the repository `theyashgupta/dispatch` and the workflow file `publish.yml`. The package
+publishes as public through `publishConfig.access` in `package.json` and `--access public` on the command.
 
 **Per release.**
 
@@ -123,14 +123,15 @@ first publish claims the public scope for the name.
 2. Bump `version` in `package.json`, commit.
 3. Publish the release through the release-notes skill (see below). Publishing the draft release creates
    the `vX.Y.Z` tag. Do not tag by hand.
-4. The [`publish.yml`](.github/workflows/publish.yml) workflow fires on the `v*` tag, runs `npm ci`,
-   `npm run build`, and `npm publish --access public` with `NODE_AUTH_TOKEN` from `NPM_TOKEN`. Pushing to
-   `main` or creating the tag file alone does not publish — only a pushed tag does.
+4. The [`publish.yml`](.github/workflows/publish.yml) workflow fires on the `v*` tag. It runs
+   `npm ci --ignore-scripts` and `npm run build`, checks that the calendar helper is in the build, and runs
+   `npm publish --access public`. Pushing to `main` or creating the tag file alone does not publish. Only a
+   pushed tag does.
 
 The milestone number equals the public release tag.
 
-npm provenance (`--provenance` with `id-token: write`) is available as an opt-in for extra supply-chain
-trust; it's kept off by default to stay on the locked publish steps.
+npm makes the build provenance of each release from the workflow identity. The workflow needs no
+`--provenance` flag.
 
 ### Release notes and the changelog
 
