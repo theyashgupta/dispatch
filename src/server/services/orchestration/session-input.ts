@@ -408,6 +408,7 @@ async function sendStreamInput(
     content,
     false,
     text.trim(),
+    files.map(({ name, type }) => ({ name, kind: type.kind })),
   );
   return sent === "sent" ? "confirmed" : "queued";
 }

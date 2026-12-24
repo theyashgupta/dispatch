@@ -7,7 +7,13 @@ import {
   withTurnAdmission,
 } from "../../modules/updates/index.js";
 import { redactStderr } from "../../shared/utils/index.js";
-import { hash } from "node:crypto";
+import {
+  addMessage,
+  endMessage,
+  settleMessages,
+  heldText,
+} from "../../modules/chat-queue/index.js";
+import { hash, randomUUID } from "node:crypto";
 import {
   TURN_LOST_NOTICE,
   type StreamAnswer,
@@ -144,6 +150,7 @@ export interface StreamOwnerPort {
 }
 
 interface HeldMessage {
+  id: string;
   content: UserContent;
   typed: string | null;
   files: StreamInterrupt["files"];
@@ -177,6 +184,7 @@ interface LiveStream {
   answerStream: ReturnType<typeof streamAnswer>;
   messageIds: Set<string>;
   held: HeldMessage[];
+  currentId: string | null;
   turnText: string | null;
   files: StreamInterrupt["files"];
   requests: Map<string, PendingRequest>;
@@ -222,7 +230,6 @@ export function streamOwnsLogin(id: string): boolean {
 const launching = new Map<string, Promise<LiveStream>>();
 const notices = new Map<string, string>();
 const exitNotices = new Map<string, string>();
-const unsent = new Map<string, string>();
 const accountModels = new Map<string, SessionModelOption[]>();
 const stoppingIds = new Set<string>();
 let shuttingDown = false;
@@ -382,19 +389,6 @@ function textParts(content: UserContent): string[] {
     : content.flatMap((b) => (b.type === "text" ? [b.text] : []));
 }
 
-/**
- * Keep the text of dropped messages, so the chat can put it back in the composer.
- *
- * @remarks The text stays until the person sends a message, so a relaunch or a system message
- * such as Continue does not clear it before the chat reads it.
- */
-function keepUnsent(sessionId: string, dropped: UserContent[]): void {
-  const text = dropped.flatMap(textParts).join("\n\n");
-  if (text === "") return;
-  const earlier = unsent.get(sessionId);
-  unsent.set(sessionId, earlier ? `${earlier}\n\n${text}` : text);
-}
-
 function unsentText(count: number): string {
   return count === 1
     ? "1 queued message was not sent"
@@ -415,14 +409,15 @@ function dropHeld(
   keep = true,
 ): Pick<StreamInterrupt, "dropped" | "skippedUploads"> {
   const held = entry.held;
+  settleMessages(
+    entry.sessionId,
+    held.map((h) => h.id),
+    keep,
+  );
   entry.held = [];
   if (keep) {
     if (held.length) {
       notices.set(entry.sessionId, `${unsentText(held.length)}: ${why}.`);
-      keepUnsent(
-        entry.sessionId,
-        held.map((h) => h.content),
-      );
     }
     return { dropped: [], skippedUploads: 0 };
   }
@@ -492,10 +487,18 @@ function endTurn(
     );
   }
   const state = resultState(frame, entry);
-  const next =
-    state === "idle" && !entry.interrupted ? entry.held.shift() : undefined;
+  const candidate =
+    state === "idle" && !entry.interrupted ? entry.held.at(0) : undefined;
+  const claimed = endMessage(entry.sessionId, entry.currentId, candidate?.id);
+  entry.currentId = null;
+  const next = candidate && claimed ? entry.held.shift() : undefined;
+  if (candidate && !claimed)
+    notices.set(
+      entry.sessionId,
+      "Dispatch could not send the next queued message.",
+    );
   const budget = frame.subtype === BUDGET_END;
-  if (next === undefined) {
+  if (candidate === undefined) {
     dropHeld(
       entry,
       entry.interrupted ? STOP_REASON : budget ? CAP_REASON : "the turn failed",
@@ -524,7 +527,7 @@ function endTurn(
   publishStreamActivity(entry, null);
   entry.current = null;
   if (next === undefined) setState(entry, state);
-  else writeMessage(entry, next.content, next.typed, next.files);
+  else sendMessage(entry, next);
   entry.interrupted = false;
   entry.limited = false;
 }
@@ -719,9 +722,11 @@ function onExit(entry: LiveStream, exit: StreamExit): void {
   const how = reason ? `${status}: ${reason}` : status;
   const lost =
     entry.held.length > 0 ? ` ${unsentText(entry.held.length)}.` : "";
-  keepUnsent(
+  endMessage(entry.sessionId, entry.currentId);
+  settleMessages(
     entry.sessionId,
-    entry.held.map((h) => h.content),
+    entry.held.map((h) => h.id),
+    true,
   );
   entry.held = [];
   const unanswered =
@@ -780,6 +785,7 @@ async function spawnLive(
       answerStream: streamAnswer(sessionId),
       messageIds: new Set(),
       held: [],
+      currentId: null,
       turnText: null,
       files: null,
       requests: new Map(),
@@ -808,6 +814,7 @@ async function spawnLive(
       onExit: (exit) => onExit(entry, exit),
       onModel: (model, error) => applyModelResult(entry, model, error),
       onEffort: (message, effort) => {
+        entry.currentId = storeMessage(entry, message, true, []);
         entry.pendingEffort = effort;
         notices.delete(sessionId);
         beginTurn(entry, null, null, message);
@@ -877,6 +884,35 @@ function beginTurn(
   if (entry.requests.size === 0) setState(entry, "working");
 }
 
+function storeMessage(
+  entry: LiveStream,
+  content: UserContent,
+  system: boolean,
+  attachments: { name: string; kind: string }[],
+): string {
+  const id = randomUUID();
+  addMessage({
+    id,
+    sessionId: entry.sessionId,
+    ownerId: entry.cardId,
+    text: textParts(content).join("\n\n"),
+    files: attachments,
+    system,
+    state: entry.turn === "running" ? "waiting" : "sending",
+  });
+  return id;
+}
+
+function sendMessage(
+  entry: LiveStream,
+  { id, content, typed, files }: HeldMessage,
+): void {
+  entry.currentId = id;
+  notices.delete(entry.sessionId);
+  beginTurn(entry, typed, files, textParts(content).join(" "));
+  logWrite("message", entry.child.send(content, turnOptions(entry)));
+}
+
 /**
  * Write one user message, or hold it while a turn runs.
  *
@@ -890,6 +926,8 @@ function writeMessage(
   content: UserContent,
   typed: string | null = null,
   files: StreamInterrupt["files"] = null,
+  system = true,
+  attachments: { name: string; kind: string }[] = [],
 ): "sent" | "queued" {
   if (entry.turn === "running") {
     if (
@@ -900,12 +938,14 @@ function writeMessage(
       ) > HELD_BYTES_MAX
     )
       throw new ConflictError("queue-full");
-    entry.held.push({ content, typed, files });
+  }
+  const id = storeMessage(entry, content, system, attachments);
+  const message = { id, content, typed, files };
+  if (entry.turn === "running") {
+    entry.held.push(message);
     return "queued";
   }
-  notices.delete(entry.sessionId);
-  beginTurn(entry, typed, files, textParts(content).join(" "));
-  logWrite("message", entry.child.send(content, turnOptions(entry)));
+  sendMessage(entry, message);
   return "sent";
 }
 
@@ -1003,6 +1043,7 @@ export async function sendStream(
   content: UserContent,
   fromSystem = false,
   typed: string | null = null,
+  attachments: { name: string; kind: string }[] = [],
 ): Promise<"sent" | "queued"> {
   return withTurnAdmission(async () => {
     const session = findSession(cardId, sessionId);
@@ -1025,14 +1066,14 @@ export async function sendStream(
       streams.get(sessionId) ??
       (await ensureStream(cardId, sessionId, agentSessionId(session)));
     assertSettled(cardId, sessionId);
-    const outcome = writeMessage(
+    return writeMessage(
       entry,
       content,
       fromSystem ? null : typed,
       files,
+      fromSystem,
+      attachments,
     );
-    if (!fromSystem) unsent.delete(sessionId);
-    return outcome;
   }, fromSystem);
 }
 
@@ -1179,7 +1220,7 @@ export function streamStatus(cardId: string, sessionId: string): StreamStatus {
           ? TURN_LOST_NOTICE
           : null
         : notice,
-    unsent: unsent.get(sessionId) ?? null,
+    unsent: heldText(sessionId),
   };
 }
 
@@ -1225,14 +1266,19 @@ export async function stopStream(
     if (!entry) return;
     entry.stopping = true;
     entry.answerStream.stop();
-    if (why !== undefined && entry.current !== null) {
+    if (
+      why !== undefined &&
+      entry.current !== null &&
+      entry.currentId !== null
+    ) {
       entry.held.unshift({
+        id: entry.currentId,
         content: entry.current,
         typed: entry.turnText,
         files: entry.files,
       });
       entry.current = null;
-    }
+    } else endMessage(sessionId, entry.currentId);
     dropHeld(entry, why ?? "the session stopped");
     for (const pending of entry.requests.values()) {
       void entry.child

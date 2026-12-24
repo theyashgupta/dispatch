@@ -16,6 +16,9 @@ A poll must keep a card during provisioning to avoid an orphan session.
 Separate cards can sync at the same time.
 Send runtime connectivity changes immediately without an activity event.
 Append orchestration events directly because they touch no card.
+Write queued messages directly in synchronous SQLite transactions.
+A send must report a storage error before writing to the child.
+Finish the current message and claim the next one in one transaction.
 Queue chat writes without a board save because the chat list polls separately.
 Queue deletion after writes so an earlier write cannot restore the row.
 Report failure so the caller keeps the scratch folder.

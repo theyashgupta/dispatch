@@ -1,4 +1,4 @@
-import type { ChatRow } from "../store/board-db.js";
+import type { ChatRow, QueueStore, QueueState } from "../store/board-db.js";
 import type { BoardRepository } from "../store/board-repository.js";
 
 /**
@@ -40,6 +40,57 @@ export function fakeChatTable(): Pick<
   };
 }
 
+function fakeMessageQueue(): QueueStore {
+  const rows = new Map<
+    string,
+    { sessionId: string; text: string; state: QueueState }
+  >();
+  return {
+    addMessage(input) {
+      const existing = rows.get(input.id);
+      if (existing) return existing.state;
+      if (!input.system) {
+        for (const [id, row] of rows) {
+          if (row.sessionId === input.sessionId && row.state === "held")
+            rows.delete(id);
+        }
+      }
+      rows.set(input.id, { ...input });
+      return input.state;
+    },
+    finishTurn(sessionId, current, next) {
+      if (current !== null) rows.delete(current);
+      if (next === undefined) return true;
+      const row = rows.get(next);
+      if (row?.sessionId !== sessionId || row.state !== "waiting") return false;
+      row.state = "sending";
+      return true;
+    },
+    dropMessages(sessionId, ids, keep) {
+      for (const id of ids) {
+        const row = rows.get(id);
+        if (row?.sessionId !== sessionId) continue;
+        if (keep) row.state = "held";
+        else rows.delete(id);
+      }
+    },
+    unsentText(sessionId) {
+      return (
+        [...rows.values()]
+          .filter(
+            (row) =>
+              row.sessionId === sessionId && row.state === "held" && row.text,
+          )
+          .map((row) => row.text)
+          .join("\n\n") || null
+      );
+    },
+    sweepQueue() {
+      rows.clear();
+    },
+  };
+}
+
 /**
  * Build a `BoardRepository` for a unit test.
  *
@@ -48,11 +99,13 @@ export function fakeChatTable(): Pick<
 export function fakeBoardRepository(
   overrides: Partial<BoardRepository>,
 ): BoardRepository {
+  const queue = fakeMessageQueue();
   return new Proxy(overrides as BoardRepository, {
     get(target, prop) {
       if (prop in target || typeof prop === "symbol" || prop === "then") {
         return Reflect.get(target, prop) as unknown;
       }
+      if (prop === "messageQueue") return () => queue;
       return () => {
         throw new Error(`fakeBoardRepository: ${prop} is not faked`);
       };
