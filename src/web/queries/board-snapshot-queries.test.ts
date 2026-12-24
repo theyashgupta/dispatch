@@ -1,7 +1,13 @@
 import { staleVersion } from "@/lib/http";
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, mock, test } from "node:test";
-import { QueryClient, QueryObserver } from "@tanstack/react-query";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import {
+  QueryClient,
+  QueryClientProvider,
+  QueryObserver,
+} from "@tanstack/react-query";
 import { DEFAULT_BOARD_KEY as LOCAL } from "../../shared/board-key.js";
 import { columnCount, pageCounts } from "../../shared/snapshot-counts.js";
 import type {
@@ -24,6 +30,7 @@ import {
   sameBoard,
   shouldPrefetchBoard,
   tunnelKeys,
+  usePageBoardSnapshotQuery,
   type ConnectBoardStreamOptions,
 } from "./board-snapshot-queries.js";
 
@@ -1097,4 +1104,25 @@ test("version frames report a change without a snapshot", () => {
   h.source().emitRaw("version", "2");
   h.dispose();
   assert.equal(staleVersion(), "2");
+});
+
+test("a page snapshot error clears on a frame for the same limit", async () => {
+  const client = new QueryClient({
+    defaultOptions: { queries: { enabled: false, retry: false } },
+  });
+  globalThis.fetch = () => Promise.resolve(new Response("{}", { status: 503 }));
+  await client.prefetchQuery(boardSnapshotQueryOptions(LOCAL, 100));
+  function Probe() {
+    const query = usePageBoardSnapshotQuery(LOCAL, 100);
+    return query.isError ? "failed" : query.data?.syncedAt;
+  }
+  function read() {
+    return renderToStaticMarkup(
+      createElement(QueryClientProvider, { client }, createElement(Probe)),
+    );
+  }
+  applyBoardSnapshot(client, LOCAL, 50, snap(1));
+  assert.equal(read(), "failed");
+  applyBoardSnapshot(client, LOCAL, 100, snap(2));
+  assert.equal(read(), "2");
 });

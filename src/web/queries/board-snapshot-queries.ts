@@ -74,19 +74,22 @@ export function useBoardSnapshotQuery(board: BoardKey, doneLimit: number) {
  * when it opens. A reader that mounts during a done-limit fetch has no previous data, so it starts from the newest
  * cached board.
  */
-export function useBoardSnapshot(
-  board: BoardKey,
-  doneLimit: number,
-): BoardSnapshot | null {
+export function usePageBoardSnapshotQuery(board: BoardKey, doneLimit: number) {
   const queryClient = useQueryClient();
-  const { data } = useQuery({
+  return useQuery({
     ...boardSnapshotQueryOptions(board, doneLimit),
     placeholderData: (previous) =>
       (sameBoard(previous, board) ? previous : undefined) ??
       newestBoardSnapshot(queryClient, board),
     refetchOnMount: false,
   });
-  return data ?? null;
+}
+
+export function useBoardSnapshot(
+  board: BoardKey,
+  doneLimit: number,
+): BoardSnapshot | null {
+  return usePageBoardSnapshotQuery(board, doneLimit).data ?? null;
 }
 
 /** A snapshot with no board key is the default board. */
