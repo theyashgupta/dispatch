@@ -127,17 +127,25 @@ export function ChatComposer({
   const [saved] = useState(() => openDraft(draftKey));
   const [submitting, setSubmitting] = useState(!!saved.inherited);
   const [restored, setRestored] = useState(!!saved.initial);
-  const [draft, setDraft] = useState(saved.initial || (preset?.text ?? ""));
+  const [localDraft, setDraft] = useState(
+    saved.initial || (preset?.text ?? ""),
+  );
+  const [usePreset, setUsePreset] = useState(
+    !!saved.inherited && !saved.initial && !!preset?.serverUnsent,
+  );
+  const followServer = usePreset && (!saved.initial || restored);
+  const draft = followServer ? (preset?.text ?? "") : localDraft;
   const [preview, setPreview] = useState<Prompt | null>(null);
   const value = preview?.text ?? draft;
   const writeDraft = useCallback((next: SetStateAction<string>) => {
+    setUsePreset(false);
     setRestored(false);
     setPreview(null);
     setDraft(next);
   }, []);
   const [shownPreset, setShownPreset] = useState(preset);
   const box = useRef<HTMLTextAreaElement>(null);
-  const canRestore = restored && draft !== "" && !submitting;
+  const canRestore = !followServer && restored && draft !== "" && !submitting;
   if (canRestore && preset?.serverUnsent) {
     const alreadyPresent = `\n${draft}\n`.includes(`\n${preset.text}\n`);
     if (preset.text && !alreadyPresent)
@@ -146,7 +154,7 @@ export function ChatComposer({
   if (preset !== shownPreset) {
     setShownPreset(preset);
     if (preset && restored && draft) setPreview(null);
-    else if (preset !== null) {
+    else if (preset !== null && !followServer) {
       writeDraft((current) =>
         current.trim() === "" || current === shownPreset?.text
           ? preset.text
@@ -178,7 +186,8 @@ export function ChatComposer({
   const pending = sendPending || submitting;
   useEffect(() => {
     void saved.inherited?.then((after) => {
-      if (after !== null)
+      setUsePreset(after === "");
+      if (after)
         setDraft((current) => (current === saved.initial ? after : current));
       setPreview(null);
       setSubmitting(false);

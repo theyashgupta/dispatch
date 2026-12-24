@@ -24,6 +24,7 @@ import {
 import type { ChatOwner } from "./transcript-api.js";
 import { chatOwnerKey, useDocumentVisible } from "./transcript-queries.js";
 
+const SEND_STATUS_TIMEOUT_MS = 5_000;
 export const STREAM_POLL_MS = 1_500;
 export const MODEL_STALE_MS = 30_000;
 
@@ -75,6 +76,39 @@ export function useRefreshStreamStatus() {
   const queryClient = useQueryClient();
   return (owner: ChatOwner) =>
     queryClient.invalidateQueries({ queryKey: streamKeys.card(owner) });
+}
+
+/** An inactive chat can reopen with accepted text before its next poll. */
+export function useClearUnsentAfterSend() {
+  const client = useQueryClient();
+  return async (owner: ChatOwner, sessionId: string) => {
+    const { queryKey } = streamStatusQueryOptions(owner, sessionId);
+    const filters = { queryKey, exact: true };
+    await client.cancelQueries(filters);
+    client.setQueryData(
+      queryKey,
+      (status) =>
+        status && { ...status, unsent: null, firstSendFailed: undefined },
+    );
+    if (typeof owner === "string") return;
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      controller.abort();
+      void client.cancelQueries(filters, { revert: false });
+    }, SEND_STATUS_TIMEOUT_MS);
+    try {
+      await client.fetchQuery({
+        queryKey,
+        staleTime: 0,
+        retry: false,
+        queryFn: () => getStreamStatus(owner, { signal: controller.signal }),
+      });
+    } catch {
+      client.getQueryCache().find(filters)?.invalidate();
+    } finally {
+      clearTimeout(timer);
+    }
+  };
 }
 
 export function useStreamAnswerMutation() {

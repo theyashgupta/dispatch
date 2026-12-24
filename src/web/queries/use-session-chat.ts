@@ -65,6 +65,7 @@ import { useClearContext } from "./use-clear-context.js";
 import {
   useRefreshSessionModel,
   useRefreshStreamStatus,
+  useClearUnsentAfterSend,
   useSessionModelMutation,
   useSessionModelQuery,
   useStreamAnswerMutation,
@@ -186,6 +187,7 @@ export function useSessionChat({
   const send = useSendInputMutation();
   const clear = useClearContext({ owner, cardOf, shown });
   const refreshStream = useRefreshStreamStatus();
+  const clearUnsent = useClearUnsentAfterSend();
   const [feedback, setFeedback] = useState<{
     text: string;
     error: boolean;
@@ -541,7 +543,13 @@ export function useSessionChat({
       text,
       attachments,
     });
-    const refresh = isStream ? refreshStream(owner) : null;
+    let read: Promise<void> | null = null;
+    if (result.ok && isStream && sessionId !== undefined) {
+      const cleared = clearUnsent(owner, sessionId);
+      if (typeof owner === "string") await cleared;
+      else read = cleared;
+    }
+    const refresh = isStream ? (read ?? refreshStream(owner)) : null;
     const finish = () =>
       setSubmission((current) => (current === attempt ? null : current));
     if (!result.ok || result.result === "queued") finish();
@@ -567,6 +575,7 @@ export function useSessionChat({
     if (result.result === "unconfirmed") {
       setFeedback({ text: UNCONFIRMED_NOTE, error: false });
     }
+    if (read) await read;
     return true;
   };
 
