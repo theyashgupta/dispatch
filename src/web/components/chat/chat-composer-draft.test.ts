@@ -451,3 +451,232 @@ for (const outcome of [true, false, "reject"] as const) {
     },
   );
 }
+
+test("returning before acceptance cannot send returned text twice", async (t) => {
+  const c = composer(t);
+  c.render({ preset: { text: "V", serverUnsent: true } });
+  await c.key("Enter");
+  c.remount({ text: "V", serverUnsent: true });
+  await c.finish(true);
+  c.render({ preset: null });
+  const visible = c.box.value;
+  await c.key("Enter");
+  assert.deepEqual({ visible, sent: c.sent }, { visible: "", sent: ["V"] });
+});
+
+for (const text of ["V", "W"]) {
+  for (const before of [true, false]) {
+    test(`returned ${text} reaches a remount ${before ? "before" : "after"} release`, async (t) => {
+      const c = composer(t);
+      const preset = { text: "V", serverUnsent: true };
+      c.render({ preset });
+      await c.key("Enter");
+      c.remount(preset);
+      c.render({ preset: null });
+      const fresh = { text, serverUnsent: true };
+      if (before) c.render({ preset: fresh });
+      await c.finish(true);
+      if (!before) {
+        assert.equal(c.box.value, "");
+        c.render({ preset: fresh });
+      }
+      assert.equal(c.box.value, text);
+    });
+  }
+}
+
+test("an untouched return survives a missing preset without a send", (t) => {
+  const c = composer(t);
+  c.remount({ text: "V", serverUnsent: true });
+  c.render({ preset: null });
+  assert.equal(c.box.value, "V");
+});
+
+test("a refused send preserves the returned text across a remount", async (t) => {
+  const c = composer(t);
+  const preset = { text: "V", serverUnsent: true };
+  c.render({ preset });
+  await c.key("Enter");
+  c.remount(preset);
+  await c.finish(false);
+  c.render({ preset: null });
+  assert.equal(c.box.value, "V");
+});
+
+test("a fresh return replaces an accepted stored draft on remount", async (t) => {
+  const c = composer(t);
+  c.type("D");
+  await c.key("Enter");
+  c.remount();
+  c.render({ preset: { text: "W", serverUnsent: true } });
+  await c.finish(true);
+  assert.equal(c.box.value, "W");
+});
+
+test("typing during a remounted send survives a fresh return", async (t) => {
+  const c = composer(t);
+  const preset = { text: "V", serverUnsent: true };
+  c.remount(preset);
+  await c.key("Enter");
+  c.remount(preset);
+  c.type("typing");
+  c.render({ preset: null });
+  c.render({ preset: { text: "W", serverUnsent: true } });
+  await c.finish(true);
+  assert.equal(c.box.value, "typing");
+});
+
+test("a remount clears the old return while the accepted send reads status", async (t) => {
+  const c = composer(t);
+  const preset = { text: "V", serverUnsent: true };
+  c.remount(preset);
+  await c.key("Enter");
+  c.remount(preset);
+  c.render({ preset: null });
+  assert.equal(c.box.value, "");
+  await c.finish(true);
+});
+
+for (const [sent, remaining] of [
+  ["D", ""],
+  ["V", ""],
+  ["V", "W"],
+]) {
+  test(`sending a recalled prompt after accepting ${sent} leaves ${remaining || "an empty box"}`, async (t) => {
+    const c = composer(t);
+    const preset = sent === "V" ? { text: sent, serverUnsent: true } : null;
+    if (preset) c.render({ preset });
+    else c.type(sent);
+    await c.key("Enter");
+    c.remount(preset);
+    c.render({ preset: null });
+    if (remaining)
+      c.render({ preset: { text: remaining, serverUnsent: true } });
+    await c.finish(true);
+    assert.equal(c.box.value, remaining);
+    await c.key("ArrowUp");
+    assert.equal(c.box.value, "P");
+    await c.key("Enter");
+    const visible = c.box.value;
+    if (!remaining) await c.key("Enter");
+    assert.deepEqual(
+      { visible, sent: c.sent },
+      { visible: remaining, sent: [sent, "P"] },
+    );
+  });
+}
+
+test("Stop text survives acceptance of a remounted return", async (t) => {
+  const c = composer(t);
+  const preset = { text: "V", serverUnsent: true };
+  c.render({ preset });
+  await c.key("Enter");
+  c.remount(preset);
+  c.render({ preset: null });
+  c.render({ restore: { id: 1, text: "T" } });
+  assert.equal(c.box.value, "T");
+  await c.finish(true);
+  assert.equal(c.box.value, "T");
+});
+
+test("a refusal keeps the full updated return for the next send", async (t) => {
+  const c = composer(t);
+  const preset = { text: "V", serverUnsent: true };
+  c.render({ preset });
+  await c.key("Enter");
+  c.remount(preset);
+  const text = "V\n\nW";
+  c.render({ preset: { text, serverUnsent: true } });
+  assert.equal(c.box.value, text);
+  await c.finish(false);
+  assert.equal(c.box.value, text);
+  await c.key("Enter");
+  assert.deepEqual(c.sent, ["V", text]);
+});
+
+test("a fresh return after acceptance survives a missing preset", async (t) => {
+  const c = composer(t);
+  c.type("D");
+  await c.key("Enter");
+  c.remount();
+  await c.finish(true);
+  c.render({ preset: { text: "W", serverUnsent: true } });
+  assert.equal(c.box.value, "W");
+  c.render({ preset: null });
+  assert.equal(c.box.value, "W");
+});
+
+for (const ok of [true, false]) {
+  for (const text of ["P", "W"]) {
+    for (const before of [true, false]) {
+      test(`recall keeps V with ${text} arriving ${before ? "before" : "after"} ${ok ? "acceptance" : "refusal"}`, async (t) => {
+        const c = composer(t);
+        const preset = { text: "V", serverUnsent: true };
+        c.render({ preset });
+        await c.key("ArrowUp");
+        await c.key("Enter");
+        assert.deepEqual(c.sent, ["P"]);
+        c.remount(preset);
+        c.render({ preset: null });
+        const fresh = { text, serverUnsent: true };
+        if (before) c.render({ preset: fresh });
+        await c.finish(ok);
+        if (!before) {
+          assert.equal(c.box.value, "V");
+          c.render({ preset: fresh });
+        }
+        assert.equal(c.box.value, text + "\nV");
+      });
+    }
+  }
+}
+
+test("acceptance leaves ticket text out of a remounted composer", async (t) => {
+  const c = composer(t);
+  const ticket = { text: "Ticket text" };
+  c.render({ preset: ticket });
+  await c.key("Enter");
+  c.remount(ticket);
+  await c.finish(true);
+  assert.equal(c.box.value, "");
+});
+
+test("a review suggestion arriving after acceptance fills the empty box", async (t) => {
+  const c = composer(t);
+  c.type("D");
+  await c.key("Enter");
+  c.remount();
+  await c.finish(true);
+  assert.equal(c.box.value, "");
+  c.render({ preset: { text: "Review suggestion" } });
+  assert.equal(c.box.value, "Review suggestion");
+});
+
+for (const remounted of [false, true]) {
+  test(`deleting a pending edit in the ${remounted ? "remounted" : "original"} box cannot resend accepted text`, async (t) => {
+    const c = composer(t);
+    const preset = { text: "V", serverUnsent: true };
+    c.render({ preset });
+    await c.key("Enter");
+    if (remounted) c.remount(preset);
+    c.type("x");
+    c.type("");
+    c.remount(preset);
+    c.render({ preset: null });
+    await c.finish(true);
+    const visible = c.box.value;
+    await c.key("Enter");
+    assert.deepEqual({ visible, sent: c.sent }, { visible: "", sent: ["V"] });
+  });
+}
+
+test("Ask during a remounted send fills the box on acceptance", async (t) => {
+  const c = composer(t);
+  const preset = { text: "V", serverUnsent: true };
+  c.render({ preset });
+  await c.key("Enter");
+  c.remount(preset);
+  c.render({ preset: { text: "Review suggestion" } });
+  await c.finish(true);
+  assert.equal(c.box.value, "Review suggestion");
+});
