@@ -17,6 +17,7 @@ import { LoadingButton } from "@/components/LoadingButton";
 import { Button } from "@/components/ui/button";
 import { PanelAlert } from "../../../components/chat/PanelNotice";
 import { ResumeTargetLine } from "./ResumeTargetLine";
+import { sessionStarting } from "../domain/pause-copy";
 import type { ResumeLine } from "../domain/resume-target";
 
 interface SessionResumeControlsProps {
@@ -34,11 +35,17 @@ export function SessionResumeControls({
 }: SessionResumeControlsProps) {
   const { resuming, resumeFailed, watchdogFired, failureCopy, onResume } =
     useResumeFeedback(card, resume);
+  const starting = sessionStarting(card);
   const canResume = Boolean(card.workspacePath);
   const resumeLabel = stopped ? "Restart session" : "Resume";
 
   const restartButton = (
-    <Button variant="secondary" size="sm" onClick={() => onRestart(card)}>
+    <Button
+      variant="secondary"
+      size="sm"
+      disabled={starting}
+      onClick={() => onRestart(card)}
+    >
       <RotateCw aria-hidden="true" />
       Restart
     </Button>
@@ -53,6 +60,7 @@ export function SessionResumeControls({
             <LoadingButton
               variant="primary"
               size="sm"
+              disabled={starting}
               loading={resuming}
               onClick={onResume}
             >

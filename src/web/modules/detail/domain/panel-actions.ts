@@ -7,6 +7,7 @@ import type { Card } from "../../../../shared/types.js";
 import { isDemoteEligible } from "../../../../shared/demote-eligibility.js";
 import { isResetEligible } from "../../../../shared/reset-eligibility.js";
 import {
+  chatSessionRuns,
   hasLiveSession,
   isStreamCard,
 } from "../../../../shared/stream-session.js";
@@ -163,7 +164,22 @@ export function showStartButton(
     card.groupId == null &&
     card.startError == null &&
     hasHandler &&
-    !requiresNewSession(card)
+    !requiresNewSession(card) &&
+    !chatSessionRuns({
+      runtime: card.sessionRuntime,
+      state: card.state,
+      sessionLost: card.sessionLost,
+    })
+  );
+}
+
+export function showStartAnother(card: Card): boolean {
+  return (
+    !parkedWithoutConversation(card) &&
+    card.column !== "inbox" &&
+    card.column !== "done" &&
+    card.groupId == null &&
+    card.workspacePath != null
   );
 }
 

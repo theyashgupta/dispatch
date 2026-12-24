@@ -9,6 +9,7 @@ import {
   pauseFailureCopy,
   pausedNote,
   runClaudeBlockedTitle,
+  sessionStarting,
   startAnotherBlockedTitle,
 } from "./pause-copy.js";
 
@@ -238,4 +239,11 @@ test("The card messages use Claude for a session with no label", () => {
     pauseTitle(c),
     "Stop Claude and its commands until you resume the loop",
   );
+});
+
+test("a pending start blocks Run Claude and lost session controls", () => {
+  const starting = card({ provisioningStep: "worktree", state: "working" });
+  assert.equal(runClaudeBlockedTitle(starting), "A session is starting");
+  assert.equal(sessionStarting(starting), true);
+  assert.equal(sessionStarting(card({})), false);
 });
