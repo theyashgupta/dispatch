@@ -14,7 +14,6 @@ import {
 } from "./codex-protocol.js";
 
 type Fields = Record<string, unknown>;
-type Replay = { turnId: string; covered: Map<string, number> };
 type Chat = NonNullable<CodexLogLine["chat"]>;
 type Tokens = {
   inputTokens: number;
@@ -202,6 +201,17 @@ function lengthOf(body: ChatEventBody) {
   return "text" in body ? body.text.length : 0;
 }
 
+function finishedItem(item: Fields) {
+  if (item.type === "agentMessage" || item.type === "reasoning") return false;
+  return (
+    item.type === "userMessage" ||
+    ["completed", "failed", "declined", "cancelled", "interrupted"].includes(
+      text(item.status),
+    ) ||
+    typeof item.completedAtMs === "number"
+  );
+}
+
 export function createCodexEvents(threadId: string) {
   const lengths = new Map<string, number>();
   const ended = new Set<string>();
@@ -209,6 +219,7 @@ export function createCodexEvents(threadId: string) {
   const sent = new Set<string>();
   const active = new Map<string, ActivityItem>();
   let current: string | undefined;
+  let socketFailed = false;
   let cancelled = false;
   let limited = false;
   let model: string | null = null;
@@ -246,7 +257,7 @@ export function createCodexEvents(threadId: string) {
     if (line.limited !== undefined) limited = line.limited;
     if (turnId && event?.type === "turn.started") {
       current = turnId;
-      base = total;
+      base = undefined;
     } else if (turnId && event?.type === "turn.ended") {
       ended.add(turnId);
       if (chat?.op === "new" && chat.type === "error") disconnected.add(turnId);
@@ -354,25 +365,27 @@ export function createCodexEvents(threadId: string) {
     }
   }
   function* adopt(turnId: string) {
-    if (turnId && !current && !ended.has(turnId))
+    if (!socketFailed && turnId && !current && !ended.has(turnId))
       yield row({ type: "turn.started", turnId, source: "terminal" });
   }
-  function* gap(turn: Fields, replay?: Replay) {
+  function* gap(turn: Fields, finalText?: Set<string>) {
     const turnId = text(turn.id);
     if (!turnId) return;
-    if (turn.status === "inProgress") yield* adopt(turnId);
+    const running = turn.status === "inProgress";
+    if (running) yield* adopt(turnId);
     if (Array.isArray(turn.items)) {
       for (const value of turn.items) {
         const item = fields(value);
-        if (replay && item.type === "agentMessage") {
-          const key = text(item.id) + ":0";
-          const added = text(item.text).length - (lengths.get(key) ?? 0);
-          if (added > 0) replay.covered.set(key, added);
-        }
+        if (running && !finishedItem(item)) continue;
+        if (item.type === "agentMessage" && typeof item.text === "string")
+          finalText?.add(text(item.id));
         yield* itemRows(turnId, item, "gap");
       }
     }
-    yield* finish(turn);
+    if (running) return;
+    if (current === turnId) yield* finish(turn);
+    else if (["completed", "interrupted", "failed"].includes(text(turn.status)))
+      ended.add(turnId);
   }
   function* session(value: unknown) {
     if (typeof value === "string")
@@ -401,7 +414,7 @@ export function createCodexEvents(threadId: string) {
       params: Fields;
       id?: CodexId;
     },
-    replay?: Replay,
+    finalText?: ReadonlySet<string>,
   ) {
     if (p.threadId !== undefined && p.threadId !== threadId) return;
     if (method === "account/rateLimits/updated") {
@@ -433,20 +446,24 @@ export function createCodexEvents(threadId: string) {
     if (p.threadId !== threadId) return;
     const turn = fields(p.turn);
     const turnId = text(p.turnId ?? turn.id);
+    if (method === "item/agentMessage/delta" && finalText?.has(text(p.itemId)))
+      return;
+    if (current && turnId && current !== turnId && !ended.has(turnId)) {
+      cancelled = false;
+      yield* finish(
+        { id: current },
+        failure("transport", "lost", "The Codex turn was lost."),
+      );
+      if (method !== "turn/started") yield* adopt(turnId);
+    }
     switch (method) {
       case "thread/settings/updated":
         return yield* session(fields(p.threadSettings).model);
       case "model/rerouted":
         return yield* session(p.toModel);
       case "turn/started": {
-        if (!turnId || current === turnId || ended.has(turnId)) return;
-        if (current) {
-          cancelled = false;
-          yield* finish(
-            { id: current },
-            failure("transport", "lost", "The Codex turn was lost."),
-          );
-        }
+        if (socketFailed || !turnId || current === turnId || ended.has(turnId))
+          return;
         yield row({
           type: "turn.started",
           turnId,
@@ -510,7 +527,9 @@ export function createCodexEvents(threadId: string) {
         return;
     }
     if (!turnId) return;
-    const late = disconnected.has(turnId) || replay?.turnId === turnId;
+    const late =
+      disconnected.has(turnId) ||
+      (finalText !== undefined && ended.has(turnId));
     switch (method) {
       case "item/started":
       case "item/completed": {
@@ -530,13 +549,7 @@ export function createCodexEvents(threadId: string) {
         yield* adopt(turnId);
         if (turnId !== current && !late) return;
         const key = text(p.itemId) + ":0";
-        let delta = p.delta;
-        if (replay?.turnId === turnId) {
-          const skip = replay.covered.get(key) ?? 0;
-          replay.covered.set(key, Math.max(0, skip - delta.length));
-          delta = delta.slice(skip);
-          if (!delta) return;
-        }
+        const delta = p.delta;
         yield row(
           turnId === current
             ? { type: "chat", turnId, text: delta, index: 0 }
@@ -554,7 +567,7 @@ export function createCodexEvents(threadId: string) {
       case "item/fileChange/requestApproval": {
         if (id === undefined || !text(p.itemId)) return;
         yield* adopt(turnId);
-        if (turnId !== current) return;
+        if (turnId !== current && !disconnected.has(turnId)) return;
         const bash = method === "item/commandExecution/requestApproval";
         const input: Fields = bash
           ? { command: p.command }
@@ -576,7 +589,6 @@ export function createCodexEvents(threadId: string) {
     }
   }
   return {
-    current: () => current,
     restore,
     push,
     reply,
@@ -584,6 +596,9 @@ export function createCodexEvents(threadId: string) {
     cancel() {
       if (current) cancelled = true;
     },
-    onFailure: (error: CodexFailure) => finish({ id: current }, error),
+    onFailure(error: CodexFailure) {
+      socketFailed = true;
+      return finish({ id: current }, error);
+    },
   };
 }

@@ -178,7 +178,7 @@ export function turnFailure(info: unknown, text: string, limited: boolean) {
   const budget =
     name === "sessionBudgetExceeded" || name.endsWith("SpendLimitExceeded");
   const { kind, code, message, retry } = failure(
-    budget ? "other" : limited ? "limit" : (kinds.get(name) ?? "other"),
+    budget ? "other" : (kinds.get(name) ?? (limited ? "limit" : "other")),
     name,
     text,
     budget ? "no" : "now",

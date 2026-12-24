@@ -290,10 +290,13 @@ void test("a restart uses the previous turn total and the last call for context"
   );
 });
 
-function recording() {
+function recording(onEvent?: (event: TurnDetails) => void) {
   const threadId = randomUUID();
   const events: TurnDetails[] = [];
-  const writer = record.open(threadId, (e) => events.push(e));
+  const writer = record.open(threadId, (e) => {
+    events.push(e);
+    onEvent?.(e);
+  });
   const notify = (method: string, params: Record<string, unknown>) =>
     writer.onNotification?.({ method, params: { threadId, ...params } });
   const begin = (id: string) => notify("turn/started", { turn: { id } });
@@ -307,7 +310,7 @@ function recording() {
     });
   return { writer, events, begin, end, delta, notify, path: log(threadId) };
 }
-void test("a final listed turn ends before live messages and earlier history follows them", async () => {
+void test("all listed items precede queued messages in list order", async () => {
   const { writer, events, begin, end, path } = recording();
   begin("old");
   const filling = writer.fill({
@@ -335,7 +338,7 @@ void test("a final listed turn ends before live messages and earlier history fol
   writer.close();
   assert.deepEqual(
     rows(path).map((r) => r.chat?.id ?? r.turnId),
-    ["old", "a:0", "old:turn", "new", "new:turn", "u"],
+    ["old", "u", "a:0", "old:turn", "new", "new:turn"],
   );
   assert.deepEqual(
     events.map((e) => (e.type === "turn.ended" ? e.status : e.turnId)),
@@ -452,4 +455,116 @@ void test("the client reports a throwing recorder failure callback", async (t) =
     syncBuiltinESMExports();
     client.close();
   }
+});
+
+function page(data: Record<string, unknown>[] = []) {
+  return { listTurns: () => Promise.resolve({ data, nextCursor: null }) };
+}
+void test("cancel follows the queued start and precedes the socket failure", async () => {
+  const { writer, events, begin } = recording();
+  const fill = writer.fill(page());
+  begin("old");
+  writer.cancel();
+  writer.onFailure?.(failure("transport", "closed", "Lost"));
+  await fill;
+  writer.close();
+  assert.deepEqual(events.at(-1), {
+    type: "turn.ended",
+    turnId: "old",
+    status: "cancelled",
+    code: "interrupted",
+  });
+});
+void test("a listed final text supersedes every held delta for its item", async () => {
+  const { writer, begin, delta, path } = recording();
+  begin("old");
+  const fill = writer.fill(
+    page([
+      {
+        id: "old",
+        status: "completed",
+        items: [{ id: "m", type: "agentMessage", text: "answer" }],
+      },
+    ]),
+  );
+  delta("answer");
+  delta("again");
+  await fill;
+  writer.close();
+  assert.deepEqual(
+    rows(path).flatMap((r) => (r.chat?.id === "m:0" ? [r.chat] : [])),
+    [{ type: "assistant", text: "answer", id: "m:0", op: "new" }],
+  );
+});
+void test("close drains live text before discarding an outstanding list", async () => {
+  const { writer, delta, path } = recording();
+  const fill = writer.fill(
+    page([
+      {
+        id: "old",
+        status: "completed",
+        items: [{ id: "m", type: "agentMessage", text: "history" }],
+      },
+    ]),
+  );
+  delta("partial");
+  writer.close();
+  await fill;
+  assert.ok(statSync(path).size);
+  assert.deepEqual(rows(path).at(-1)?.chat, {
+    id: "m:0",
+    type: "assistant",
+    text: "partial",
+    op: "new",
+  });
+});
+for (const reject of [false, true]) {
+  void test(
+    "a throwing queued callback still drains the queue on " +
+      (reject ? "rejection" : "success"),
+    async () => {
+      const first = new Error("First");
+      const { writer, events, begin, delta, end } = recording((event) => {
+        if (event.type === "turn.started") throw first;
+        if (event.type === "chat") throw new Error("Second");
+      });
+      const fill = writer.fill(
+        reject
+          ? { listTurns: () => Promise.reject(new Error("Unavailable")) }
+          : page(),
+      );
+      begin("old");
+      delta("text");
+      end("old");
+      await assert.rejects(fill, (error) => error === first);
+      writer.close();
+      assert.deepEqual(
+        events.map((e) => e.type),
+        ["turn.started", "chat", "turn.ended"],
+      );
+    },
+  );
+}
+void test("a queued start cannot reopen a listed final turn over a running turn", async () => {
+  const { writer, events, begin, end, delta } = recording();
+  const fill = writer.fill(
+    page([
+      {
+        id: "old",
+        status: "completed",
+        items: [{ id: "m", type: "agentMessage", text: "answer" }],
+      },
+      { id: "new", status: "inProgress", items: [] },
+    ]),
+  );
+  begin("old");
+  delta("answer");
+  end("old");
+  end("new");
+  await fill;
+  writer.close();
+  assert.deepEqual(events, [
+    { type: "turn.started", turnId: "new", source: "terminal" },
+    { type: "turn.ended", turnId: "new", status: "completed", code: "success" },
+  ]);
 });

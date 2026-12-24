@@ -591,18 +591,29 @@ void test("a new start retires the stale turn once even after a cancel", () => {
   ]);
 });
 void test("a gap adds final results and longer reasoning only once", () => {
-  const { consume, mapper, check } = run(threadId);
-  function gap(output: string | null, summary: string) {
+  const { consume, mapper, check, push } = run(threadId);
+  push(start);
+  for (const item of [
+    {
+      id: "b",
+      type: "commandExecution",
+      command: "example",
+      status: "inProgress",
+    },
+    { id: "r", type: "reasoning", summary: ["a"] },
+  ])
+    push({ method: "item/started", params: { threadId, turnId, item } });
+  function gap(output: string, summary: string) {
     consume(
       mapper.gap({
         id: turnId,
-        status: output === null ? "inProgress" : "completed",
+        status: "completed",
         items: [
           {
             id: "b",
             type: "commandExecution",
             command: "example",
-            status: output === null ? "inProgress" : "completed",
+            status: "completed",
             aggregatedOutput: output,
           },
           { id: "r", type: "reasoning", summary: [summary] },
@@ -610,7 +621,7 @@ void test("a gap adds final results and longer reasoning only once", () => {
       }),
     );
   }
-  gap(null, "a");
+
   gap("answer", "abc");
   gap("answer", "abc");
   gap("no", "ab");
@@ -625,7 +636,17 @@ void test("a gap adds final results and longer reasoning only once", () => {
       ["t:turn", "new"],
     ],
   );
-  assert.deepEqual(events, [terminal, success]);
+  const bash = { kind: "tool", label: "Bash", detail: "example" };
+  assert.deepEqual(events, [
+    terminal,
+    { type: "activity", turnId, items: [bash] },
+    {
+      type: "activity",
+      turnId,
+      items: [bash, { kind: "model", label: "Thinking", thinking: true }],
+    },
+    success,
+  ]);
 });
 void test("null limit fields preserve the window and failure kind", () => {
   const { push, check } = run(threadId);
@@ -687,4 +708,161 @@ void test("raw file additions and deletions count all lines", () => {
     file.op === "new" && file.type === "tool" && file.detail.kind === "edit",
   );
   assert.deepEqual([file.detail.added, file.detail.removed], [4, 3]);
+});
+
+void test("running history only supplies user input and finished items", () => {
+  const { mapper, consume, check, push } = run(threadId);
+  consume(
+    mapper.gap({
+      id: turnId,
+      status: "inProgress",
+      items: [
+        { id: "u", type: "userMessage", content: [] },
+        { id: "m", type: "agentMessage", text: "draft", completedAtMs: 1 },
+        { id: "r", type: "reasoning", summary: ["draft"] },
+        { id: "tool", type: "commandExecution", status: "inProgress" },
+        {
+          id: "done",
+          type: "commandExecution",
+          status: "completed",
+          aggregatedOutput: "ok",
+        },
+      ],
+    }),
+  );
+  push(delta);
+  push(complete);
+  assert.deepEqual(
+    check([]).chat.map((c) => [c.id, c.op]),
+    [
+      ["u", "new"],
+      ["done", "new"],
+      ["m:0", "new"],
+      ["t:turn", "new"],
+    ],
+  );
+});
+void test("a failed socket cannot adopt another live or listed turn", () => {
+  for (const listed of [true, false]) {
+    const { mapper, consume, push, check } = run(threadId);
+    consume(mapper.onFailure(failure("transport", "closed", "Lost")));
+    if (listed)
+      consume(mapper.gap({ id: turnId, status: "inProgress", items: [] }));
+    push(delta);
+    push(start);
+    push(complete);
+    assert.deepEqual(check([]).events, []);
+  }
+});
+void test("an approval can still open for the disconnected turn", () => {
+  const { mapper, consume, push, check } = run(threadId);
+  push(start);
+  consume(mapper.onFailure(failure("transport", "closed", "Lost")));
+  push({
+    method: "item/commandExecution/requestApproval",
+    id: 1,
+    params: { turnId, threadId, itemId: "b", command: "example" },
+  });
+  assert.deepEqual(check([]).events.at(-1), {
+    type: "request.opened",
+    turnId,
+    toolUseId: "b",
+    requestId: "1",
+    toolName: "Bash",
+    input: { command: "example" },
+    description: "",
+    suggestions: [],
+  });
+});
+void test("live messages retire a stale turn before its successor", () => {
+  for (const first of [
+    delta,
+    complete,
+    { method: "model/rerouted", params: { threadId, turnId, toModel: "m" } },
+    {
+      method: "item/commandExecution/requestApproval",
+      id: 2,
+      params: { threadId, turnId, itemId: "b" },
+    },
+  ]) {
+    const { check, push } = run(threadId);
+    push({ method: "turn/started", params: { threadId, turn: { id: "old" } } });
+    push(first);
+    push(complete);
+    const { events } = check([]);
+    assert.deepEqual(events[1], {
+      type: "turn.ended",
+      turnId: "old",
+      status: "failed",
+      code: "lost",
+      failure: {
+        kind: "transport",
+        code: "lost",
+        message: "The Codex turn was lost.",
+        retry: "now",
+      },
+    });
+    assert.deepEqual(events.at(-1), success);
+  }
+});
+void test("each turn starts counting from its first changed call", () => {
+  const { check, push } = run(threadId);
+  const count = (n: number) => ({
+    inputTokens: n,
+    cachedInputTokens: 0,
+    outputTokens: 0,
+  });
+  for (const [id, totals] of [
+    ["a", [10]],
+    ["b", [10, 80, 85]],
+  ] as const) {
+    push({ method: "turn/started", params: { threadId, turn: { id } } });
+    for (const n of totals)
+      push({
+        method: "thread/tokenUsage/updated",
+        params: {
+          threadId,
+          turnId: id,
+          tokenUsage: { total: count(n), last: count(5) },
+        },
+      });
+    push({
+      method: "turn/completed",
+      params: { threadId, turn: { id, status: "completed" } },
+    });
+  }
+  const { events } = check([]);
+  assert.deepEqual(
+    events
+      .filter((e) => e.type === "usage")
+      .map(
+        (e) =>
+          (e as { type: string; usage: { input_tokens: number } }).usage
+            .input_tokens,
+      ),
+    [5, 5, 10],
+  );
+});
+void test("known errors take precedence over a remembered rate limit", () => {
+  const { check, push } = run(threadId);
+  const [begin, error, end] = fixture("hand-from-schema-failures").slice(3, 6);
+  push(begin);
+  push({
+    method: "account/rateLimits/updated",
+    params: { rateLimits: { rateLimitReachedType: "rate_limit_reached" } },
+  });
+  push(error);
+  push(end);
+  assert.deepEqual(check([]).events.at(-1), {
+    type: "turn.ended",
+    turnId: "1",
+    status: "failed",
+    code: "unauthorized",
+    failure: {
+      kind: "auth",
+      code: "unauthorized",
+      message: "Error",
+      retry: "now",
+    },
+  });
 });
