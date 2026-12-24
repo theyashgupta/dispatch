@@ -161,14 +161,6 @@ export function ChatComposer({
   const value = answer?.value ?? prompt;
   const inAnswer = answer !== null;
   const answering = useEffectEvent(() => inAnswer);
-  const enterGuard = useRef<"armed" | "consumed" | null>(null);
-  useLayoutEffect(() => {
-    if (!inAnswer) return;
-    enterGuard.current = null;
-    return () => {
-      enterGuard.current = "armed";
-    };
-  }, [inAnswer]);
   const writeDraft = useCallback((next: SetStateAction<string>) => {
     setInherited(null);
     setRestored(false);
@@ -372,6 +364,19 @@ export function ChatComposer({
     setRefusals([...unreadable, ...refused]);
   };
 
+  const wasAnswer = useRef(false);
+  const enterGuard = useRef<{ prompt: string; consumed: boolean } | null>(null);
+  useLayoutEffect(() => {
+    if (inAnswer || (prompt === "" && attachments.length === 0)) {
+      enterGuard.current = null;
+    } else if (wasAnswer.current) {
+      enterGuard.current = { prompt, consumed: false };
+    } else if (enterGuard.current?.prompt !== prompt) {
+      enterGuard.current = null;
+    }
+    wasAnswer.current = inAnswer;
+  }, [inAnswer, prompt, attachments.length]);
+
   const hasDraft =
     hasSendableContent(prompt, attachments.length) ||
     (inAnswer && hasSendableContent(value, 0));
@@ -388,6 +393,7 @@ export function ChatComposer({
   const menuOpen = rows !== null && rows.length > 0 && closedAt !== value;
   const activeRow = menuOpen ? Math.min(active, rows.length - 1) : 0;
   const edit = (text: string) => {
+    enterGuard.current = null;
     saved.edit(!text.trim() || text === preset?.text ? "" : text);
     writeDraft(text);
   };
@@ -597,8 +603,8 @@ export function ChatComposer({
             e.preventDefault();
             if (enterGuard.current && canSend && !sending.current) {
               if (e.repeat) return;
-              if (enterGuard.current === "armed") {
-                enterGuard.current = "consumed";
+              if (!enterGuard.current.consumed) {
+                enterGuard.current.consumed = true;
                 return;
               }
               enterGuard.current = null;

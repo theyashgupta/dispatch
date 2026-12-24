@@ -1495,6 +1495,53 @@ test("a pending ordinary send does not block an answer or settle its draft", asy
   assert.equal(c.box.value, "ordinary");
 });
 
+test("the first Enter sends text typed after returning to an empty prompt", async (t) => {
+  const c = composer(t);
+  c.session(true);
+  c.type("answer");
+  c.session(false);
+  c.type("new message");
+  await c.key("Enter");
+  assert.deepEqual(c.sent, ["new message"]);
+  await c.finish(true);
+});
+
+test("the first Enter sends an edited return even after retyping the original", async (t) => {
+  const c = composer(t);
+  const preset = unsentPreset("Q");
+  c.session(true, preset);
+  c.session(false, preset);
+  c.type("edited");
+  c.type("Q");
+  await c.key("Enter");
+  assert.deepEqual(c.sent, ["Q"]);
+  await c.finish(true);
+});
+
+test("the first Enter sends a replacement preset after a question closes", async (t) => {
+  const c = composer(t);
+  const preset = unsentPreset("Q");
+  c.session(true, preset);
+  c.session(false, preset);
+  c.session(false, unsentPreset("replacement"));
+  await c.key("Enter");
+  assert.deepEqual(c.sent, ["replacement"]);
+  await c.finish(true);
+});
+
+test("an attachment alone guards the first Enter after a question closes", async (t) => {
+  const c = composer(t);
+  c.session(false);
+  await c.paste();
+  c.session(true);
+  c.session(false);
+  await c.key("Enter");
+  assert.deepEqual(c.uploaded, []);
+  await c.key("Enter");
+  assert.deepEqual(c.uploaded, [["note.txt"]]);
+  await c.finish(true);
+});
+
 test("external question close guards only the first sendable Enter", async (t) => {
   const c = composer(t);
   const preset = unsentPreset("Q");
@@ -1556,7 +1603,8 @@ for (const method of ["Enter", "panel"]) {
     c.session(false, preset);
     assert.equal(c.box.value, "ordinary");
     await c.key("Enter");
-    assert.deepEqual(c.sent, []);
+    assert.deepEqual(c.sent, ["ordinary"]);
+    await c.finish(true);
   });
 }
 
