@@ -1,3 +1,6 @@
+import { randomUUID } from "node:crypto";
+import { DatabaseSync } from "node:sqlite";
+import type { TestContext } from "node:test";
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import path from "node:path";
@@ -264,8 +267,10 @@ void test("a held permission refuses a typed reply with 409 and no key", async (
   });
   const sessionId = store.getCard(card.id)!.activeSessionId!;
   const held = await holdTestPermission(t, card.id, sessionId);
-  const send = t.mock.method(sessionTools, "send", () =>
-    Promise.resolve("confirmed"),
+  const send = t.mock.method(
+    sessionTools,
+    "send",
+    (): ReturnType<typeof sessionTools.send> => Promise.resolve("confirmed"),
   );
   const reply = await call(`/sessions/${card.id}/input`, { text: "yes" });
   assert.equal(reply.status, 409);
@@ -291,3 +296,145 @@ void test(
     assert.ok(body.commands.some((c) => c.name === "clear"));
   },
 );
+
+const queue = await import("../modules/chat-queue/index.js");
+const input = await import("../services/orchestration/session-input.js");
+const { BOARD_DB_PATH } = await import("../store/board-db.js");
+
+function queueReader(t: TestContext) {
+  const db = new DatabaseSync(BOARD_DB_PATH, { readOnly: true });
+  t.after(() => db.close());
+  const row = db.prepare("SELECT * FROM queued_messages WHERE id=?");
+  return (id: string) => row.get(id);
+}
+
+function sessionPost(cardId: string) {
+  return async (route: "input" | "stream/interrupt", body: unknown) => {
+    const res = await fetch(`${base}/sessions/${cardId}/${route}`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "sec-fetch-site": "same-origin",
+      },
+      body: JSON.stringify(body),
+    });
+    const data: unknown = await res.json();
+    return { status: res.status, body: data };
+  };
+}
+
+void test("card sends and Stops refuse a stale session before changing the queue", async (t) => {
+  const row = queueReader(t);
+  const card = await store.createLocalCard(SBX, "switch", "");
+  const sessionId = await store.mintHookChannel(card.id, randomUUID());
+  assert.ok(sessionId);
+  await store.setSessionRuntime(card.id, sessionId, "stream");
+  const id = randomUUID(),
+    held = randomUUID(),
+    holdId = randomUUID(),
+    other = randomUUID();
+  queue.addMessage({
+    id: held,
+    ownerId: card.id,
+    sessionId,
+    text: "old",
+    files: [],
+    state: "waiting",
+    system: false,
+  });
+  queue.holdMessages(card.id, sessionId, randomUUID(), false);
+  const before = row(held);
+  const getCard = store.getCard.bind(store);
+  const switchAtLock = t.mock.method(store, "getCard", (key: string) =>
+    key === card.id && input.cardInputBusy()
+      ? { ...card, activeSessionId: other }
+      : getCard(key),
+  );
+  const write = t.mock.method(
+    sessionTools,
+    "sendStream",
+    (): ReturnType<typeof sessionTools.sendStream> => Promise.resolve("sent"),
+  );
+  const post = sessionPost(card.id);
+  const refused = { status: 409, body: { error: "session-changed" } };
+  assert.deepEqual(
+    await post("input", { sessionId: other, id: held, text: "repeat" }),
+    refused,
+  );
+  for (const target of [other, sessionId]) {
+    assert.deepEqual(
+      await post("input", { sessionId: target, id, text: "new" }),
+      refused,
+    );
+    assert.deepEqual(
+      await post("input", { sessionId: target, text: "legacy" }),
+      refused,
+    );
+    const staleStop = async () => {
+      assert.deepEqual(
+        await post("stream/interrupt", { sessionId: target, holdId }),
+        refused,
+      );
+    };
+    if (target === sessionId) await input.withCardBusy(card.id, staleStop);
+    else await staleStop();
+    assert.deepEqual(
+      await post("stream/interrupt", { sessionId: target }),
+      refused,
+    );
+    assert.equal(row(id), undefined);
+    assert.equal(row(holdId), undefined);
+    assert.deepEqual(row(held), before);
+    assert.equal(write.mock.callCount(), 0);
+  }
+  switchAtLock.mock.restore();
+  assert.deepEqual(
+    await post("input", { sessionId, id: held, text: "repeat" }),
+    { status: 200, body: { result: "held" } },
+  );
+  assert.deepEqual(await post("stream/interrupt", { sessionId, holdId }), {
+    status: 200,
+    body: { stopped: false, restoreText: null },
+  });
+  assert.equal(row(held)?.hold_id, holdId);
+  assert.equal(row(holdId)?.system, 1);
+});
+
+void test("a busy card accepts Stop with holdId and a repeat returns the receipt", async (t) => {
+  const row = queueReader(t);
+  const card = await store.createLocalCard(SBX, "busy", "");
+  const sessionId = await store.mintHookChannel(card.id, randomUUID());
+  assert.ok(sessionId);
+  await store.setSessionRuntime(card.id, sessionId, "stream");
+  const holdId = randomUUID();
+  const add = () => {
+    const id = randomUUID();
+    queue.addMessage({
+      id,
+      ownerId: card.id,
+      sessionId,
+      text: "queued",
+      files: [],
+      state: "waiting",
+      system: false,
+      clearHeld: false,
+    });
+    return id;
+  };
+  const first = add();
+  const post = sessionPost(card.id);
+  const stop = () => post("stream/interrupt", { sessionId, holdId });
+  await input.withCardBusy(card.id, async () => {
+    const result = await stop();
+    assert.deepEqual(result, {
+      status: 200,
+      body: { stopped: false, restoreText: null },
+    });
+    assert.equal(row(first)?.state, "held");
+    assert.equal(row(first)?.hold_id, holdId);
+    assert.equal(row(holdId)?.reason, "false");
+    const later = add();
+    assert.deepEqual(await stop(), result);
+    assert.equal(row(later)?.state, "waiting");
+  });
+});

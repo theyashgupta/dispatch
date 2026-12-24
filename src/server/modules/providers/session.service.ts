@@ -174,9 +174,14 @@ function openSession(
         sawModelStart = true;
         if (!counted.length) enqueue("auto");
       }
-      emit({ type: "chat", id: frame.messageId });
+      emit({ turnId: counted[0]?.turnId, type: "chat", id: frame.messageId });
     } else if (frame?.kind === "answer") {
-      emit({ type: "chat", text: frame.text, index: frame.index });
+      emit({
+        turnId: counted[0]?.turnId,
+        type: "chat",
+        text: frame.text,
+        index: frame.index,
+      });
     } else if (frame?.kind === "rate_limit" && frame.status === "rejected") {
       limited = true;
     } else if (frame?.kind === "result") {
@@ -357,8 +362,9 @@ function openSession(
           await setEffort(turn.effort, pending);
           if (waiting !== pending) throw new ConfigureError("Send cancelled.");
         }
+        if (proc.write(adapter.send(content)) === false)
+          throw new ConfigureError("Session closed.");
         turns.push(null);
-        proc.write(adapter.send(content));
         return { turnId: enqueue("chat") };
       } finally {
         if (waiting === pending) waiting = undefined;

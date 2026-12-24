@@ -575,6 +575,7 @@ class BoardStore extends EventEmitter {
   private removeCardRecord(id: string): void {
     for (const session of this.cards.get(id)?.sessions ?? [])
       this.emit("session-removed", session.id);
+    this.messageQueue().records?.delete(id, true);
     this.cards.delete(id);
   }
 
@@ -4052,6 +4053,7 @@ class BoardStore extends EventEmitter {
     const resolvedId = sessionId ?? card.activeSessionId;
     const target = card.sessions?.find((s) => s.id === resolvedId);
     if (!target) return;
+    this.messageQueue().records?.delete(target.id);
     this.emit("session-removed", target.id);
     const wasActive = resolvedId === card.activeSessionId;
     card.sessions = (card.sessions ?? []).filter((s) => s.id !== resolvedId);
