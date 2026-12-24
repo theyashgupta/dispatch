@@ -1,3 +1,5 @@
+import fsp from "node:fs/promises";
+import path from "node:path";
 import { DEFAULT_PROVIDER_ID } from "../../../shared/active-session.js";
 import {
   isRecapOverlay,
@@ -21,8 +23,17 @@ import {
 } from "../../shared/claude/index.js";
 import { createCodexProvider } from "./codex-provider.service.js";
 import { createSessionProvider } from "./session.service.js";
-import type { ProviderAdapter, Provider } from "./types/index.js";
+import type {
+  ProviderAdapter,
+  Provider,
+  ProviderHistory,
+} from "./types/index.js";
 import {
+  codexLogPath,
+  codexTurnEnded,
+  createCodexLogMapper,
+  readCodexUsage,
+  readTranscriptUsage,
   promptIsInputRow,
   paneReady,
   inputBoxText,
@@ -161,4 +172,38 @@ export function getProvider(id: string): ProviderAdapter {
   const provider = providers.get(id)?.adapter;
   if (!provider) throw new UnknownProviderError(id);
   return provider;
+}
+
+const claudeHistory: ProviderHistory = {
+  ...claude.history,
+  usage: readTranscriptUsage,
+};
+
+const codexHistory: ProviderHistory = {
+  isPath(value): value is string {
+    return (
+      typeof value === "string" &&
+      codexLogPath(path.basename(value, ".jsonl")) === value
+    );
+  },
+  isInsideRoot,
+  async resolvePath({ claudeSessionId }) {
+    const file = codexLogPath(claudeSessionId ?? "");
+    if (!file) return null;
+    const stat = await fsp.lstat(file).catch(() => null);
+    return stat?.isFile() ? file : null;
+  },
+  readFrom: readTranscriptFrom,
+  readLines: readTranscriptLines,
+  readTail: readTranscriptTail,
+  subagents: () => Promise.resolve([]),
+  mapper: createCodexLogMapper,
+  usage: readCodexUsage,
+  turnEnded: codexTurnEnded,
+};
+
+export function getHistory(id: string): ProviderHistory {
+  if (id === claude.id) return claudeHistory;
+  if (id === codex.id) return codexHistory;
+  throw new UnknownProviderError(id);
 }

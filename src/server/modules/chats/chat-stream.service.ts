@@ -13,6 +13,7 @@ import type { CommandItem } from "../../../shared/chat-commands.js";
 import {
   type KeptFile,
   keepLastFile,
+  getHistory,
   getProvider,
   modelChoiceArgs,
   chatCommands,
@@ -261,7 +262,7 @@ export function chatTranscriptFile(
 ): Promise<string | null> {
   const claudeSessionId = agentSessionId(chat);
   if (claudeSessionId === undefined) return Promise.resolve(null);
-  return getProvider(sessionProvider(chat)).history.resolvePath({
+  return getHistory(sessionProvider(chat)).resolvePath({
     configDir: configDirOf(chat),
     cwd: chat.folder,
     claudeSessionId,
