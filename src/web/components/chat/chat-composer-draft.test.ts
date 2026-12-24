@@ -536,3 +536,72 @@ test("a remount clears the old return while the accepted send reads status", asy
   assert.equal(c.box.value, "");
   await c.finish(true);
 });
+
+for (const [sent, remaining] of [
+  ["D", ""],
+  ["V", ""],
+  ["V", "W"],
+]) {
+  test(`sending a recalled prompt after accepting ${sent} leaves ${remaining || "an empty box"}`, async (t) => {
+    const c = composer(t);
+    const preset = sent === "V" ? { text: sent, serverUnsent: true } : null;
+    if (preset) c.render({ preset });
+    else c.type(sent);
+    await c.key("Enter");
+    c.remount(preset);
+    c.render({ preset: null });
+    if (remaining)
+      c.render({ preset: { text: remaining, serverUnsent: true } });
+    await c.finish(true);
+    assert.equal(c.box.value, remaining);
+    await c.key("ArrowUp");
+    assert.equal(c.box.value, "P");
+    await c.key("Enter");
+    const visible = c.box.value;
+    if (!remaining) await c.key("Enter");
+    assert.deepEqual(
+      { visible, sent: c.sent },
+      { visible: remaining, sent: [sent, "P"] },
+    );
+  });
+}
+
+test("Stop text survives acceptance of a remounted return", async (t) => {
+  const c = composer(t);
+  const preset = { text: "V", serverUnsent: true };
+  c.render({ preset });
+  await c.key("Enter");
+  c.remount(preset);
+  c.render({ preset: null });
+  c.render({ restore: { id: 1, text: "T" } });
+  assert.equal(c.box.value, "T");
+  await c.finish(true);
+  assert.equal(c.box.value, "T");
+});
+
+test("a refusal keeps the full updated return for the next send", async (t) => {
+  const c = composer(t);
+  const preset = { text: "V", serverUnsent: true };
+  c.render({ preset });
+  await c.key("Enter");
+  c.remount(preset);
+  const text = "V\n\nW";
+  c.render({ preset: { text, serverUnsent: true } });
+  assert.equal(c.box.value, text);
+  await c.finish(false);
+  assert.equal(c.box.value, text);
+  await c.key("Enter");
+  assert.deepEqual(c.sent, ["V", text]);
+});
+
+test("a fresh return after acceptance survives a missing preset", async (t) => {
+  const c = composer(t);
+  c.type("D");
+  await c.key("Enter");
+  c.remount();
+  await c.finish(true);
+  c.render({ preset: { text: "W", serverUnsent: true } });
+  assert.equal(c.box.value, "W");
+  c.render({ preset: null });
+  assert.equal(c.box.value, "W");
+});

@@ -130,21 +130,34 @@ export function ChatComposer({
   const [localDraft, setDraft] = useState(
     saved.initial || (preset?.text ?? ""),
   );
-  const [usePreset, setUsePreset] = useState(
-    !!saved.inherited && !saved.initial && !!preset?.serverUnsent,
+  const [initialReturn] = useState(
+    !saved.initial && preset?.serverUnsent ? preset : null,
   );
-  const followServer = usePreset && (!saved.initial || restored);
+  const [inherited, setInherited] = useState<
+    "pending" | "accepted" | "refused" | null
+  >(saved.inherited ? "pending" : null);
+  const followServer =
+    inherited === "accepted" ||
+    (inherited !== null &&
+      initialReturn !== null &&
+      (submitting || preset !== null));
   const draft = followServer ? (preset?.text ?? "") : localDraft;
   const [preview, setPreview] = useState<Prompt | null>(null);
   const value = preview?.text ?? draft;
   const writeDraft = useCallback((next: SetStateAction<string>) => {
-    setUsePreset(false);
+    setInherited(null);
     setRestored(false);
     setPreview(null);
     setDraft(next);
   }, []);
   const [shownPreset, setShownPreset] = useState(preset);
   const box = useRef<HTMLTextAreaElement>(null);
+  if (
+    followServer &&
+    !submitting &&
+    (inherited !== "accepted" || !preset || preset !== initialReturn)
+  )
+    writeDraft(draft);
   const canRestore = !followServer && restored && draft !== "" && !submitting;
   if (canRestore && preset?.serverUnsent) {
     const alreadyPresent = `\n${draft}\n`.includes(`\n${preset.text}\n`);
@@ -186,7 +199,9 @@ export function ChatComposer({
   const pending = sendPending || submitting;
   useEffect(() => {
     void saved.inherited?.then((after) => {
-      setUsePreset(after === "");
+      setInherited((state) =>
+        state === null ? null : after === "" ? "accepted" : "refused",
+      );
       if (after)
         setDraft((current) => (current === saved.initial ? after : current));
       setPreview(null);
