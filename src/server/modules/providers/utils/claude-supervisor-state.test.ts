@@ -1601,6 +1601,8 @@ const quietLines = {
   "local-command-stdout user": transcriptLine("user", "<local-command-stdout>"),
   "interrupt marker":
     '{"type":"user","message":{"role":"user","content":[{"type":"text","text":"[Request interrupted by user]"}]}}\n',
+  "tool-use interrupt marker":
+    '{"type":"user","message":{"role":"user","content":[{"type":"text","text":"[Request interrupted by user for tool use]"}]}}\n',
   "synthetic assistant": transcriptLine("api-error", '"model":"<synthetic>"'),
 };
 
@@ -1621,6 +1623,8 @@ const workLines = {
     '"origin":{"kind":"peer"',
   ),
   "typed user": typedUser,
+  "a typed question starting with an interrupt marker":
+    '{"type":"user","message":{"role":"user","content":"[Request interrupted by user] was shown, why?"}}\n',
   "assistant text": assistantText,
   "thinking only": transcriptLine("thinking", '"type":"thinking"'),
   "tool_use only": transcriptLine("tool-bash", '"type":"tool_use"'),
@@ -1629,7 +1633,7 @@ const workLines = {
   scheduled_task_fire: systemLine("scheduled_task_fire"),
   "turn lines followed by an isMeta user": typedUser + assistantText + metaUser,
   "bad JSON": '{"type":\n',
-  "one turn longer than 256 KiB":
+  "an unreadable 256 KiB window":
     JSON.stringify({
       type: "user",
       message: { role: "user", content: "x".repeat(256 * 1024) },

@@ -1,6 +1,7 @@
 import fsp from "node:fs/promises";
 import path from "node:path";
 import { CLAUDE_SESSION_ID } from "../../../../shared/claude-session-id.js";
+import { isInterruptMarker } from "./claude-transcript-turn.js";
 
 const TAIL_BYTES = 256 * 1024;
 const SESSION_ID = /^[\w-]{1,256}$/;
@@ -229,9 +230,8 @@ function isTurn(entry: TranscriptRecord | null, text: string | null): boolean {
   if (entry.type === "assistant") return entry.message?.model !== "<synthetic>";
   return (
     entry.type === "user" &&
-    !/^(?:<command-name>|<command-message>|<local-command-|\[Request interrupted)/.test(
-      text ?? "",
-    )
+    !isInterruptMarker(text ?? "") &&
+    !/^(?:<command-name>|<command-message>|<local-command-)/.test(text ?? "")
   );
 }
 
