@@ -81,6 +81,7 @@ export function noConversationBody(
 export function canRunInTerminal(
   card: Pick<
     Card,
+    | "groupId"
     | "state"
     | "sessionRuntime"
     | "terminalError"
@@ -88,6 +89,7 @@ export function canRunInTerminal(
     | "activeSessionId"
   >,
 ): boolean {
+  if (card.groupId != null) return false;
   return !isParked(card) && !isStreamCard(card) && terminalReady(card);
 }
 
@@ -207,7 +209,7 @@ export function showTerminalReconnect(
     | "groupId"
   >,
 ): boolean {
-  if (isParked(card) && card.groupId != null) return false;
+  if (card.groupId != null) return false;
   return !parkedWithoutConversation(card);
 }
 

@@ -255,6 +255,7 @@ void test("terminal loss takes priority over a parked state", () => {
 void test("a released terminal hides Run and cannot promise a resume without history", () => {
   const ready = { ttydPort: 7681, activeSessionId: "s", tmuxSession: "t" };
   assert.equal(canRunInTerminal(ready), true);
+  assert.equal(canRunInTerminal({ ...ready, groupId: "g" }), false);
   const released = { ...ready, state: "released" } as const;
   assert.equal(canRunInTerminal(released), false);
   assert.equal(parkedSessionNotice(released), undefined);
@@ -326,5 +327,5 @@ void test("Reconnect requires a saved conversation only for parked terminals", (
   assert.equal(showTerminalReconnect({ ...parked, state: "idle" }), true);
   const member = { ...parked, claudeSessionId: "saved", groupId: "g" };
   assert.equal(showTerminalReconnect(member), false);
-  assert.equal(showTerminalReconnect({ ...member, state: "idle" }), true);
+  assert.equal(showTerminalReconnect({ ...member, state: "idle" }), false);
 });
