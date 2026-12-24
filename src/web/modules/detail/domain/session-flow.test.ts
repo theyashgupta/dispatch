@@ -324,4 +324,7 @@ void test("Reconnect requires a saved conversation only for parked terminals", (
     true,
   );
   assert.equal(showTerminalReconnect({ ...parked, state: "idle" }), true);
+  const member = { ...parked, claudeSessionId: "saved", groupId: "g" };
+  assert.equal(showTerminalReconnect(member), false);
+  assert.equal(showTerminalReconnect({ ...member, state: "idle" }), true);
 });

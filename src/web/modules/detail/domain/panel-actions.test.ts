@@ -87,6 +87,7 @@ test("Open a chat leads the menu for a card with no live session and a handler",
 
 test("Start shows for a To Do card with a handler only", () => {
   assert.equal(showStartButton({ column: "todo" }, true), true);
+  assert.equal(showStartButton({ column: "todo", groupId: "g" }, true), false);
   assert.equal(
     showStartButton(
       { column: "todo", startError: { step: "worktree", stderr: "" } },
@@ -102,6 +103,7 @@ test("Start shows for a To Do card with a handler only", () => {
 test("Retry shows for a start error until provisioning begins", () => {
   const startError = { step: "creating worktrees", stderr: "boom" };
   assert.equal(showStartRetry({ startError }), true);
+  assert.equal(showStartRetry({ startError, groupId: "g" }), false);
   assert.equal(
     showStartRetry({ startError, provisioningStep: "worktree" }),
     false,

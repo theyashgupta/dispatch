@@ -200,9 +200,14 @@ export function hasSessionFlow(
 export function showTerminalReconnect(
   card: Pick<
     Card,
-    "state" | "activeSessionId" | "sessionRuntime" | "claudeSessionId"
+    | "state"
+    | "activeSessionId"
+    | "sessionRuntime"
+    | "claudeSessionId"
+    | "groupId"
   >,
 ): boolean {
+  if (isParked(card) && card.groupId != null) return false;
   return !parkedWithoutConversation(card);
 }
 

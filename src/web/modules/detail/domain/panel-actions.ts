@@ -144,6 +144,7 @@ export function showStartButton(
   card: Pick<
     Card,
     | "column"
+    | "groupId"
     | "startError"
     | "state"
     | "activeSessionId"
@@ -155,6 +156,7 @@ export function showStartButton(
 ): boolean {
   return (
     card.column === "todo" &&
+    card.groupId == null &&
     card.startError == null &&
     hasHandler &&
     !requiresNewSession(card)
@@ -162,7 +164,11 @@ export function showStartButton(
 }
 
 export function showStartRetry(
-  card: Pick<Card, "startError" | "provisioningStep">,
+  card: Pick<Card, "groupId" | "startError" | "provisioningStep">,
 ): boolean {
-  return card.startError != null && card.provisioningStep == null;
+  return (
+    card.groupId == null &&
+    card.startError != null &&
+    card.provisioningStep == null
+  );
 }
