@@ -144,7 +144,7 @@ void test("a Codex owner keeps cancelled partial text and reads later appends", 
   assertTranscriptProvider(key);
   const page = await ownedTranscriptPage(key, { limit: 10 });
   assert.deepEqual(page.events, [
-    { id: "a", seq: 0, at, type: "assistant", partial: true, text: "abc" },
+    { id: "a", seq: 0, at, type: "assistant", text: "abc" },
   ]);
   assert.equal(page.usage?.contextUsed, 6);
   assert.equal(page.usage?.contextMax, 500);
@@ -182,10 +182,12 @@ void test("a Codex card is refused before opening a Claude file", async (t) => {
         updatedAt: "",
         provider: "codex",
         claudeSessionId: thread,
+        transcriptPath: path.join(root, "projects", "test", "stored.jsonl"),
       },
     ],
   } as Card;
   setBoardRepository(fakeBoardRepository({ getCard: () => card }));
+  const stat = t.mock.method(fsp, "stat");
   const open = t.mock.method(fsp, "open");
   const read = t.mock.method(fsp, "readFile");
   assert.throws(() => assertTranscriptProvider(card.id), UnknownProviderError);
@@ -193,6 +195,19 @@ void test("a Codex card is refused before opening a Claude file", async (t) => {
     ownedTranscriptPage(card.id, { limit: 10 }),
     UnknownProviderError,
   );
+  assert.equal(stat.mock.callCount(), 0);
   assert.equal(open.mock.callCount(), 0);
   assert.equal(read.mock.callCount(), 0);
+});
+
+void test("review keys still require a provider adapter", () => {
+  setTranscriptOwner("review", () => ({
+    provider: "codex",
+    live: false,
+    locate: async () => ({ path: null, sessionId: null, cwd: env.root }),
+  }));
+  assert.throws(
+    () => assertTranscriptProvider("review:codex"),
+    UnknownProviderError,
+  );
 });

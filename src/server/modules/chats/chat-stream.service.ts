@@ -677,6 +677,7 @@ const chatStreamPort: StreamOwnerPort = {
  * @remarks The id must go before the launch: a launch with a resume id counts the cost from the old total.
  */
 async function checkResume(chat: ChatRow): Promise<void> {
+  getProvider(sessionProvider(chat));
   if (agentSessionId(chat) === undefined) return;
   if ((await chatTranscriptFile(chat)) !== null) return;
   void writeChat(chat.id, (c) => {

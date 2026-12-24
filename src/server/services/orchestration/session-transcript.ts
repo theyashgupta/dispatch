@@ -206,6 +206,7 @@ export async function currentTranscriptPath(
   card: Card,
   session: Session,
 ): Promise<string | null> {
+  getProvider(sessionProvider(session));
   return sessionTranscriptPath(card, await followClear(session));
 }
 
@@ -873,8 +874,9 @@ async function tick(cardId: string, cache: Cache, poll: object): Promise<void> {
 export function assertTranscriptProvider(key: string): void {
   const owner = ownerOf(key);
   if (!owner) return;
-  if (key.includes(":")) getHistory(owner.provider);
-  else getProvider(owner.provider);
+  if (!key.includes(":") || key.startsWith("review:"))
+    getProvider(owner.provider);
+  else getHistory(owner.provider);
 }
 
 /** Follow a card's transcript from a cursor. See docs/adr/transcript-window.md. */

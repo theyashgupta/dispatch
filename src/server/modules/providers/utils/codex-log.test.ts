@@ -93,3 +93,59 @@ void test("usage and turn completion are independent of chat", () => {
     true,
   );
 });
+
+void test("stored events omit live flags and parent links on new and set", () => {
+  const mapper = createCodexLogMapper({ cwd: "" });
+  for (const op of ["new", "set"]) {
+    const body = { id: "a", type: "assistant", text: op };
+    assert.deepEqual(
+      mapper.push(
+        line({ op, ...body, partial: true, ended: true, parent: "p" }),
+      ),
+      [{ ...body, at, seq: 0 }],
+    );
+  }
+});
+
+void test("invalid bodies cannot create or replace an event", () => {
+  const mapper = createCodexLogMapper({ cwd: "" });
+  const [event] = mapper.push(first);
+  const before = { ...event };
+  for (const body of [
+    { type: "other", text: "bad" },
+    ...["user", "assistant", "thinking", "error", "notice"].flatMap((type) => [
+      { type },
+      { type, text: 0 },
+    ]),
+    { type: "tool" },
+    { type: "tool", detail: null },
+    { type: "tool", detail: { kind: 3 } },
+  ]) {
+    assert.deepEqual(mapper.push(line({ op: "new", id: "b", ...body })), []);
+    assert.deepEqual(mapper.push(line({ op: "set", id: "a", ...body })), []);
+    assert.deepEqual(event, before);
+    assert.equal(mapper.state().seq, 1);
+  }
+});
+
+void test("the mapper forgets the earliest id after 20000 distinct events", () => {
+  const mapper = createCodexLogMapper({ cwd: "" });
+  mapper.push(first);
+  for (let i = 1; i < 20000; i++)
+    mapper.push(line({ op: "new", id: String(i), type: "turn" }));
+  assert.equal(mapper.push(append).length, 1);
+  mapper.push(line({ op: "new", id: "last", type: "turn" }));
+  assert.deepEqual(mapper.push(append), []);
+  assert.deepEqual(mapper.push(replace), []);
+  assert.equal(
+    mapper.push(line({ op: "set", id: "1", type: "turn" })).length,
+    1,
+  );
+});
+
+void test("only the latest turn boundary determines completion", () => {
+  const start = JSON.stringify({ event: { type: "turn.started" } });
+  const end = JSON.stringify({ event: { type: "turn.ended" } });
+  assert.equal(codexTurnEnded([end, start, first, "{"]), false);
+  assert.equal(codexTurnEnded([start, end, first, "{"]), true);
+});

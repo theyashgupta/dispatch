@@ -13,4 +13,4 @@ export type {
 } from "./provider-adapter.js";
 export type { ProviderHistory } from "./provider-history.js";
 export type { ProviderHookPayload } from "./provider-hook-payload.js";
-export type { CodexRequest, CodexCallbacks, CodexLogLine } from "./codex.js";
+export type { CodexRequest, CodexCallbacks } from "./codex.js";
