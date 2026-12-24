@@ -1,18 +1,19 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { after, beforeEach, test } from "node:test";
+import { beforeEach, test } from "node:test";
 import { DEFAULT_BOARD_KEY } from "../../../shared/board-key.js";
 import type { ReviewPayload } from "../../../shared/pr-review-payload.js";
 import { MODEL_VALUE } from "../../../shared/session-model.js";
 import { isolateEnv, waitFor } from "../../test-support/fixtures.js";
+import { installReviewProcessGuard } from "../../test-support/review-process-guard.js";
 
 const env = isolateEnv();
+installReviewProcessGuard(env, () => env.cleanup());
 const svc = await import("./pr-review-session.js");
 const { doneStopTools } = await import("./done-stop.js");
 const store = await import("../../store/review.store.js");
 const { prReviewTools: tools, reviewLaunch } = svc;
-after(() => env.cleanup());
 
 const SHA = "a".repeat(40);
 const NEW_SHA = "b".repeat(40);

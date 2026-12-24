@@ -3300,3 +3300,582 @@ for (const [number, fail] of [
     }
   });
 }
+
+/** See docs/adr/review-budget.md. */
+function capChild(
+  t: TestContext,
+  number: number,
+  turns: object[][] = [],
+  options: { tmux?: boolean; forwardInterrupt?: boolean } = {},
+) {
+  const id = idOf(number);
+  const key = keyOf(number);
+  const wait = [{ type: "wait" }];
+  MOVE_SCENARIOS[number] = [
+    { turns: [[{ type: "result", cost: 0 }], ...turns, wait] },
+    { turns: [wait] },
+  ];
+  const interrupts = t.mock.method(
+    svc.prReviewTools,
+    "interruptStream",
+    options.forwardInterrupt
+      ? stream.interruptStream
+      : () => Promise.resolve(true),
+  );
+  t.after(async () => {
+    delete MOVE_SCENARIOS[number];
+    await stopCheckedReview(id);
+  });
+  function usage(tokens: number) {
+    assert.equal(interrupts.mock.callCount(), 0, "Keep working below the cap");
+    assert.equal(stream.streamStatus(id, key).turn, "running");
+    svc.reviewStreamPort.usage!(id, key, {
+      type: "usage",
+      seq: 1,
+      at: "2026-12-01T00:00:00.000Z",
+      sessionId: CLAUDE_SID,
+      from: "message",
+      messageId: "answer",
+      model: "claude-opus-5-5",
+      usage: { output_tokens: tokens },
+    });
+  }
+  return {
+    id,
+    key,
+    usage,
+    resetInterrupts: () => interrupts.mock.resetCalls(),
+    start: () => idleReviewOnA(number, options.tmux ?? false),
+    chat: () => svc.sendReviewInput(id, "Check the tests again", []),
+    check(tokens = 200_000) {
+      usage(tokens);
+      assert.deepEqual(
+        interrupts.mock.calls.map((call) => call.arguments),
+        [[id, key]],
+        "Interrupt this child at the review cap",
+      );
+    },
+  };
+}
+
+for (const status of ["running", "done"] as const) {
+  test(`findings say ${status} during the next turn and the live cap still interrupts`, async (t) => {
+    const child = capChild(t, status === "done" ? 421 : 420, [
+      [{ type: "result", cost: 0 }],
+    ]);
+    const { id, runs } = await child.start();
+    svc.stopRunWatch(id);
+    const run = runs.at(-1)!;
+    const idleEntered = signal();
+    const resume = signal();
+    const finished = signal();
+    const port = svc.reviewStreamPort;
+    const setState = port.setState.bind(port);
+    const states = t.mock.method(
+      port,
+      "setState",
+      async (...args: Parameters<typeof setState>) => {
+        if (args[0] !== id || args[2] !== "idle") return setState(...args);
+        idleEntered.release();
+        await resume.promise;
+        return setState(...args).finally(finished.release);
+      },
+    );
+    try {
+      await child.chat();
+      await idleEntered.promise;
+      await child.chat();
+      await port.setContextMax(id, child.key, 200_000);
+      writeFindings(run.findingsPath, status);
+      resume.release();
+      await finished.promise;
+      const stored = (await svc.getReview(id)).runs.at(-1)!;
+      assert.equal(stored.findings[0]?.id, "f1");
+      assert.equal(stored.status, status);
+      child.check();
+    } finally {
+      resume.release();
+      states.mock.restore();
+    }
+  });
+}
+
+const capFinding = {
+  id: "f1",
+  file: "a.ts",
+  line: 1,
+  severity: "nit",
+  comment: "c",
+  reason: "r",
+} as const;
+for (const action of ["chat", "Recheck"] as const) {
+  for (const [index, status] of (
+    ["waiting", "done", "failed", "stopped"] as const
+  ).entries()) {
+    test(`${action} on a ${status} run interrupts at the remaining cap`, async (t) => {
+      const number = (action === "chat" ? 430 : 440) + index;
+      const child = capChild(t, number);
+      const { id, runs } = await child.start();
+      await stream.stopStream(child.key);
+      const run = runs.at(-1)!;
+      await writeReviewRun(id, {
+        ...run,
+        status,
+        findings: [capFinding],
+        costUsd: 2,
+        costAtStartUsd: -2,
+      });
+      const launches = t.mock.method(svc.prReviewTools, "launch", {});
+      if (action === "chat") await child.chat();
+      else await svc.recheckFinding(id, run.id, capFinding.id);
+      assert.equal(launches.mock.calls[0].arguments[0].budgetUsd, 3);
+      child.usage(119_999);
+      assert.equal(
+        svc.withTurnCost(await svc.getReview(id)).turnCostUsd,
+        2.999975,
+      );
+      child.check(120_000);
+    });
+  }
+}
+
+for (const action of ["runAgain", "reReview"] as const) {
+  for (const [index, outcome] of [
+    "succeeds",
+    "fails",
+    "fails before relaunch",
+  ].entries()) {
+    const fail = index !== 0;
+    const relaunch = index === 2;
+    test(`chat after ${action} setup ${outcome} keeps the live cap`, async (t) => {
+      const number = (action === "runAgain" ? 450 : 453) + index;
+      const child = capChild(t, number);
+      const { id } = await child.start();
+      const tools = svc.prReviewTools;
+      const launches = t.mock.method(tools, "launch", {});
+      t.mock.method(tools, "reviewThreads", () =>
+        Promise.resolve({
+          threads: [
+            {
+              id: "PRRT_open",
+              isResolved: false,
+              isOutdated: false,
+              path: "src/a.ts",
+              line: 2,
+              originalLine: 2,
+              comments: [
+                {
+                  id: 1,
+                  reviewId: null,
+                  originalCommit: "b".repeat(40),
+                  author: "yash",
+                  isBot: false,
+                  body: "Check this line",
+                  createdAt: "2026-01-05T10:00:00Z",
+                  inReplyTo: null,
+                },
+              ],
+            },
+          ],
+          truncated: false,
+        }),
+      );
+      t.mock.method(tools, "revList", () => Promise.resolve([SHA]));
+      t.mock.method(tools, "commitExists", () => Promise.resolve(true));
+      t.mock.method(tools, "isAncestor", () => Promise.resolve(true));
+      const failure = new Error("Cannot prepare context");
+      const context = () =>
+        fail ? Promise.reject(failure) : Promise.resolve([]);
+      t.mock.method(tools, "reviewComments", context);
+      t.mock.method(tools, "changedFiles", context);
+      if (fail) {
+        await assert.rejects(svc[action](id), failure);
+        assert.equal((await svc.getReview(id)).runs.at(-1)?.status, "failed");
+        assert.equal(alive(number), true);
+        assert.equal(launches.mock.callCount(), 0);
+        if (relaunch) await stream.stopStream(child.key);
+      } else {
+        const ended = signal();
+        const port = svc.reviewStreamPort;
+        const state = port.setState.bind(port);
+        t.mock.method(
+          port,
+          "setState",
+          async (...args: Parameters<typeof state>) => {
+            await state(...args);
+            if (args[0] === id && args[2] === "idle") ended.release();
+          },
+        );
+        MOVE_SCENARIOS[number][1] = {
+          turns: [[{ type: "result", cost: 0 }], [{ type: "wait" }]],
+        };
+        await svc[action](id);
+        await ended.promise;
+        assert.equal(launchesOf(number).length, 2);
+      }
+      await child.chat();
+      assert.deepEqual(
+        launches.mock.calls.map((call) => call.arguments[0].budgetUsd),
+        fail && !relaunch ? [] : [5],
+      );
+      child.check();
+    });
+  }
+}
+
+function failCapWrite(t: TestContext, directory: string, nth: number) {
+  const failure = new Error("Cannot save review cost or cap");
+  const { mkdir } = fs.promises;
+  let writes = 0;
+  const dirs = t.mock.method(
+    fs.promises,
+    "mkdir",
+    (...args: Parameters<typeof mkdir>) => {
+      if (args[0] === directory && ++writes === nth)
+        return Promise.reject(failure);
+      return mkdir(...args);
+    },
+  );
+  return { failure, restore: () => dirs.mock.restore() };
+}
+
+for (const [number, record, fail] of [
+  [460, "cap", false],
+  [461, "cap", true],
+  [462, "session cost", false],
+  [464, "run cost", false],
+] as const) {
+  const condition = `with a ${fail ? "failed" : "successful"} ${record} write`;
+  test(`a queued turn stays under the cap ${condition}`, async (t) => {
+    const child = capChild(t, number, [
+      [
+        { type: "ask", tool: "Bash", input: { command: "ls" } },
+        { type: "result", cost: record === "cap" ? 5 : 2 },
+      ],
+    ]);
+    const { id, runs } = await child.start();
+    const port = svc.reviewStreamPort;
+    const { key } = child;
+    const request = signal();
+    const state = port.setState.bind(port);
+    t.mock.method(
+      port,
+      "setState",
+      async (...args: Parameters<typeof state>) => {
+        await state(...args);
+        if (args[0] === id && args[2] === "permission_prompt")
+          request.release();
+      },
+    );
+    await child.chat();
+    await request.promise;
+    child.usage(1);
+    assert.equal(
+      await stream.sendStream(id, key, "also check the docs"),
+      "queued",
+    );
+    const entered = signal();
+    const release = signal();
+    const charge = port.addCost.bind(port);
+    const charges = t.mock.method(
+      port,
+      "addCost",
+      async (...args: Parameters<typeof charge>) => {
+        entered.release();
+        await release.promise;
+        return charge(...args);
+      },
+    );
+    const [question] = stream.streamStatus(id, key).requests;
+    await stream.answerStream(id, key, question.id, { choice: "allow_once" });
+    await entered.promise;
+    await port.setContextMax(id, key, 200_000);
+    assert.equal(stream.streamStatus(id, key).queued, 0);
+    const directory =
+      record === "session cost"
+        ? insideReviews(id)
+        : insideReviews(id, "runs", runs.at(-1)!.id);
+    const write = failCapWrite(t, directory, fail ? 2 : 0);
+    const result = charges.mock.calls[0].result!;
+    try {
+      release.release();
+      if (fail) await assert.rejects(result, write.failure);
+      else await result;
+      if (record === "cap") {
+        assert.deepEqual(
+          {
+            alive: alive(number),
+            turn: stream.streamStatus(id, key).turn,
+            charges: charges.mock.calls.map((call) => call.arguments[2]),
+            cost: (await svc.getReview(id)).cost,
+          },
+          { alive: false, turn: "idle", charges: [5], cost: 5 },
+        );
+      } else {
+        await svc.getReview(id);
+        child.check(120_000);
+      }
+    } finally {
+      await result.catch(() => {});
+      write.restore();
+    }
+  });
+}
+
+for (const fail of [false, true]) {
+  test(`Raise cap leaves no idle child when a concurrent tmux Stop ${fail ? "fails" : "succeeds"}`, async (t) => {
+    const number = fail ? 471 : 470;
+    const child = capChild(t, number, [], { tmux: true });
+    const { id, runs } = await child.start();
+    await writeReviewRun(id, { ...runs.at(-1)!, status: "capped" });
+    const migrating = signal();
+    const checking = signal();
+    const migrate = signal();
+    const finish = signal();
+    let calls = 0;
+    t.mock.method(svc.prReviewTools, "killTtyd", () => {});
+    t.mock.method(doneStopTools, "has", async () => {
+      if (++calls === 1) {
+        migrating.release();
+        await migrate.promise;
+      } else {
+        checking.release();
+        await finish.promise;
+        if (fail) throw new Error("tmux check failed");
+      }
+      return false;
+    });
+    const raise = svc.setCap(id, 7);
+    await migrating.promise;
+    const stop = svc.stopReview(id, "user");
+    await checking.promise;
+    migrate.release();
+    try {
+      await assert.rejects(raise, { code: "session-busy" });
+    } finally {
+      finish.release();
+      if (fail) await assert.rejects(stop, { code: "tmux-check-failed" });
+      else await stop;
+    }
+    assert.equal(
+      launchesOf(number).length,
+      1,
+      "Stop blocks Continue before launch",
+    );
+    const stored = await svc.getReview(id);
+    assert.equal(stored.runtime, "stream");
+    assert.equal(stored.runs.at(-1)?.status, "capped");
+    assert.equal(
+      alive(number),
+      false,
+      "A refused Continue must retire the child on the capped run",
+    );
+  });
+}
+
+for (const [number, interrupted, title] of [
+  [492, false, "chat counts completed work when the result reports cost"],
+  [490, true, "chat counts interrupted work when the result reports cost"],
+] as const) {
+  test(title, async (t) => {
+    const child = capChild(t, number, [
+      [
+        {
+          type: "ask",
+          tool: "Bash",
+          input: { command: "ls" },
+          interruptCost: 2,
+        },
+        { type: "result", cost: 2 },
+      ],
+    ]);
+    const { id } = await child.start();
+    const turn = watchChatTurn(t, id);
+    const charges = t.mock.method(svc.reviewStreamPort, "addCost", {});
+    await child.chat();
+    await turn.request;
+    child.usage(80_000);
+    assert.equal(svc.withTurnCost(await svc.getReview(id)).turnCostUsd, 2);
+    if (interrupted) {
+      assert.equal(await stream.interruptStream(id, child.key), true);
+    } else {
+      const [question] = stream.streamStatus(id, child.key).requests;
+      await stream.answerStream(id, child.key, question.id, {
+        choice: "allow_once",
+      });
+    }
+    await turn.idle;
+    const [charge] = charges.mock.calls;
+    assert.equal(charge.arguments[2], 2);
+    await charge.result;
+    assert.equal((await svc.getReview(id)).runs.at(-1)?.costUsd, 2);
+    await child.chat();
+    child.usage(119_999);
+    child.check(120_000);
+  });
+}
+
+function watchChatTurn(t: TestContext, id: string) {
+  const port = svc.reviewStreamPort;
+  const state = port.setState.bind(port);
+  const request = signal();
+  const idle = signal();
+  const states = t.mock.method(
+    port,
+    "setState",
+    async (...args: Parameters<typeof state>) => {
+      await state(...args);
+      if (args[0] !== id) return;
+      if (args[2] === "permission_prompt") request.release();
+      if (args[2] === "idle") idle.release();
+    },
+  );
+  return {
+    request: request.promise,
+    idle: idle.promise.finally(() => states.mock.restore()),
+  };
+}
+
+function interruptibleChat(interruptCost?: number) {
+  return [
+    {
+      type: "ask",
+      tool: "Bash",
+      input: { command: "ls" },
+      interruptCost,
+      omitCost: interruptCost === undefined,
+    },
+  ];
+}
+
+for (const status of ["waiting", "done"] as const) {
+  test(`chat at the cap on a ${status} run stops the child and refuses another launch`, async (t) => {
+    const number = status === "done" ? 501 : 500;
+    const child = capChild(t, number, [], { forwardInterrupt: true });
+    const { id, runs } = await child.start();
+    await stream.stopStream(child.key);
+    await writeReviewRun(id, {
+      ...runs.at(-1)!,
+      status,
+    });
+    MOVE_SCENARIOS[number][1] = { turns: [interruptibleChat(5)] };
+    const launches = t.mock.method(svc.prReviewTools, "launch", {});
+    const charges = t.mock.method(svc.reviewStreamPort, "addCost", {});
+    const turn = watchChatTurn(t, id);
+    await child.chat();
+    await turn.request;
+    child.check(200_000);
+    await turn.idle;
+    assert.equal(charges.mock.callCount(), 1);
+    const [charge] = charges.mock.calls;
+    assert.equal(charge.arguments[2], 5);
+    await charge.result;
+    const run = (await svc.getReview(id)).runs.at(-1)!;
+    assert.equal(run.costUsd, 5);
+    assert.equal(run.status, status === "done" ? "done" : "capped");
+    assert.equal(alive(number), false);
+    await assert.rejects(child.chat(), {
+      code: "cap-reached",
+      details: {
+        message:
+          "This run reached its $5.00 spend cap. Raise the cap or run the review again.",
+      },
+    });
+    assert.deepEqual(
+      launches.mock.calls.map((call) => call.arguments[0].budgetUsd),
+      [5],
+    );
+  });
+}
+
+test("a done run interrupted just under the cap lets the next chat spend the last cent", async (t) => {
+  const number = 506;
+  const child = capChild(t, number, [], { forwardInterrupt: true });
+  const { id, runs } = await child.start();
+  await stream.stopStream(child.key);
+  await writeReviewRun(id, { ...runs.at(-1)!, status: "done" });
+  MOVE_SCENARIOS[number][1] = { turns: [interruptibleChat(4.99)] };
+  MOVE_SCENARIOS[number][2] = { turns: [interruptibleChat(0.01)] };
+  const launches = t.mock.method(svc.prReviewTools, "launch", {});
+  const charges = t.mock.method(svc.reviewStreamPort, "addCost", {});
+  const first = watchChatTurn(t, id);
+  await child.chat();
+  await first.request;
+  child.check();
+  await first.idle;
+  await charges.mock.calls[0].result;
+  const run = (await svc.getReview(id)).runs.at(-1)!;
+  assert.equal(run.status, "done");
+  assert.equal(run.costUsd, 4.99);
+  assert.equal(alive(number), false);
+
+  child.resetInterrupts();
+  const second = watchChatTurn(t, id);
+  await child.chat();
+  await second.request;
+  assert.equal(launches.mock.calls[1].arguments[0].budgetUsd, 5 - 4.99);
+  child.usage(399);
+  child.check(400);
+  await second.idle;
+  await charges.mock.calls[1].result;
+  assert.equal((await svc.getReview(id)).runs.at(-1)?.status, "done");
+});
+
+/**
+ * The timer discards capStopTimedOut().catch(...). Observe only the
+ * synchronous tick so we can await the handler even if it skips the stop.
+ */
+async function fireCapTimer(t: TestContext) {
+  const handlers = t.mock.method(Promise.prototype, "catch", {});
+  try {
+    t.mock.timers.tick(svc.prReviewTools.capStopWaitMs);
+  } finally {
+    handlers.mock.restore();
+    t.mock.timers.reset();
+  }
+  await Promise.all(
+    handlers.mock.calls.map((call) => Promise.resolve(call.result)),
+  );
+}
+
+for (const [number, again, name] of [
+  [507, true, "a done run's cap timer leaves the next run and its child alone"],
+  [508, false, "a done run's cap timer stops its child when no new run starts"],
+] as const) {
+  test(name, async (t) => {
+    const child = capChild(t, number, [], { forwardInterrupt: true });
+    const { id, runs } = await child.start();
+    await stream.stopStream(child.key);
+    const done = runs.at(-1)!;
+    await writeReviewRun(id, { ...done, status: "done" });
+    MOVE_SCENARIOS[number][1] = { turns: [interruptibleChat()] };
+    MOVE_SCENARIOS[number][2] = { turns: [[{ type: "wait" }]] };
+    const turn = watchChatTurn(t, id);
+    await child.chat();
+    await turn.request;
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    child.check();
+    await turn.idle;
+
+    const current = again ? await svc.runAgain(id) : await svc.getReview(id);
+    const run = current.runs.at(-1)!;
+    assert.equal(run.id !== done.id, again);
+    assert.equal(alive(number), true);
+    const stops = t.mock.method(svc.prReviewTools, "stopStream", {});
+
+    await fireCapTimer(t);
+
+    const latest = (await svc.getReview(id)).runs.at(-1)!;
+    assert.equal(latest.id, run.id);
+    assert.deepEqual(
+      {
+        capped: latest.status === "capped",
+        alive: alive(number),
+        stopped: stops.mock.calls.some(
+          (call) => call.arguments[0] === child.key,
+        ),
+      },
+      { capped: false, alive: again, stopped: !again },
+    );
+  });
+}
