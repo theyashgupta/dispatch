@@ -503,6 +503,8 @@ export interface SessionFields {
 
 /** Full board state. See docs/adr/board-secrets.md. */
 export interface BoardSnapshot {
+  cardCount?: number;
+  ticketCount?: number;
   cards: Card[];
   boardKey: BoardKey;
   syncedAt: string | null;

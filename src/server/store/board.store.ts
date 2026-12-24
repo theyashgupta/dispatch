@@ -93,6 +93,7 @@ import {
 } from "../../shared/stream-session.js";
 import { hasAnyRunningSession } from "../../shared/running-group.js";
 import { DEFAULT_ARCHIVE_RETENTION_DAYS } from "../../shared/types.js";
+import { isTicketCard } from "../../shared/linear-state.js";
 import { LINEAR_PUSH_FAILED_PREFIX } from "../../shared/linear-state-map.js";
 import {
   hasFreshPending,
@@ -1160,6 +1161,8 @@ class BoardStore extends EventEmitter {
       workspaceFolders: folders,
       lastUsed,
     };
+    const cardCount = snap.cards.length;
+    const ticketCount = snap.cards.filter(isTicketCard).length;
     const doneTop = snap.cards.filter(
       (c) => c.column === "done" && c.groupId == null,
     );
@@ -1188,6 +1191,8 @@ class BoardStore extends EventEmitter {
     return {
       ...snap,
       boardKey: board,
+      cardCount,
+      ticketCount,
       cards: kept.map((c) =>
         this.inFlightCleanups.has(c.id)
           ? { ...redactCard(c), cleaningUp: true }
