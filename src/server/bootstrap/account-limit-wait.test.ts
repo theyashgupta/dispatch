@@ -37,7 +37,10 @@ for (const id of [source, target]) {
   fs.mkdirSync(accountDir(id), { recursive: true });
 }
 
-async function limitedTurn(t: TestContext, race = false) {
+async function limitedTurn(
+  t: TestContext,
+  options: { race?: boolean; initialRequest?: boolean } = {},
+) {
   t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
   const { id } = await store.createLocalCard(DEFAULT_BOARD_KEY, t.name, "");
   await store.completeStart(id, undefined, {
@@ -114,7 +117,7 @@ async function limitedTurn(t: TestContext, race = false) {
       recordAccountEvent: store.recordAccountEvent.bind(store),
       clearPendingAccountsExcept: store.clearPendingAccountsExcept.bind(store),
       async setPendingAccount(cardId, sessionId, account) {
-        if (race && account === target) await result();
+        if (options.race && account === target) await result();
         await store.setPendingAccount(cardId, sessionId, account);
         if (account === undefined) done();
       },
@@ -136,6 +139,17 @@ async function limitedTurn(t: TestContext, race = false) {
     await setImmediate();
     assert.equal(session().state, "usage_limit_wait");
   };
+  async function request(tool: string) {
+    receive(
+      JSON.stringify({
+        type: "control_request",
+        request_id: "ask",
+        request: { subtype: "can_use_tool", tool_name: tool, input: {} },
+      }),
+    );
+    await setImmediate();
+  }
+  if (options.initialRequest) await request("Bash");
   await reject();
   const pick = () => moves.moveOrQueue(id, target, sid);
   function queued() {
@@ -193,16 +207,8 @@ async function limitedTurn(t: TestContext, race = false) {
     session,
     prompts,
     accounts,
-    async request(tool: string) {
-      receive(
-        JSON.stringify({
-          type: "control_request",
-          request_id: "ask",
-          request: { subtype: "can_use_tool", tool_name: tool, input: {} },
-        }),
-      );
-      await setImmediate();
-    },
+    request,
+    line: (value: unknown) => receive(JSON.stringify(value)),
   };
 }
 
@@ -221,7 +227,7 @@ for (const route of ["manual", "failover", "all", "idle"] as const) {
   for (const race of [false, true]) {
     const timing = race ? "before the queue write" : "after the queue write";
     void test(`${route} moves once when the error result arrives ${timing}`, async (t) => {
-      const c = await limitedTurn(t, race);
+      const c = await limitedTurn(t, { race });
       if (route === "manual") assert.equal(await c.pick(), "queued");
       else {
         const outcome =
@@ -300,32 +306,117 @@ void test("idle switch queues a rejected turn behind another card action", async
   await c.moved(true);
 });
 
-for (const action of ["question", "permission", "answer", "stop"]) {
-  void test(`a rejected turn keeps its deadline after a request and ${action}`, async (t) => {
+const block = {
+  type: "stream_event",
+  event: {
+    type: "content_block_start",
+    index: 0,
+    content_block: { type: "text", text: "" },
+  },
+};
+
+void test("work after permission approval keeps the move queued until the result", async (t) => {
+  const c = await limitedTurn(t);
+  await c.pick();
+  await c.request("Bash");
+  await stream.answerStream(c.id, c.sid, "ask", { choice: "allow_once" });
+  c.line(block);
+  t.mock.timers.tick(60_000);
+  await moves.sweepPendingMoves();
+  c.queued();
+  await c.result();
+  await c.cleared;
+  await c.moved(true);
+});
+
+for (const tool of ["Bash", "AskUserQuestion"]) {
+  void test(`a new ${tool} request stays open past the deadline`, async (t) => {
     const c = await limitedTurn(t);
-    await c.request(action === "question" ? "AskUserQuestion" : "Bash");
-    assert.equal(
-      c.session().state,
-      action === "question" ? "needs_input" : "permission_prompt",
-    );
-    if (action === "question") await moves.applyAccountChoice("idle", target);
-    else await c.pick();
-    c.queued();
-    if (action === "answer")
-      await stream.answerStream(c.id, c.sid, "ask", { choice: "deny" });
-    if (action === "stop")
-      assert.ok(await stream.interruptStreamTurn(c.id, c.sid));
-    await setImmediate();
-    const state = c.session().state;
-    if (action === "answer" || action === "stop")
-      assert.equal(state, "working");
+    await c.pick();
+    await c.request(tool);
     t.mock.timers.tick(60_000);
     await moves.sweepPendingMoves();
-    await c.moved(action !== "stop", false, state);
-    if (action === "stop")
-      assert.equal(c.card().statusReason, "Turn interrupted");
+    c.queued();
+    assert.equal(stream.streamStatus(c.id, c.sid).requests[0]?.id, "ask");
   });
 }
+
+void test("answering an earlier request keeps the deadline", async (t) => {
+  const c = await limitedTurn(t, { initialRequest: true });
+  await c.pick();
+  await stream.answerStream(c.id, c.sid, "ask", { choice: "deny" });
+  await setImmediate();
+  t.mock.timers.tick(60_000);
+  await moves.sweepPendingMoves();
+  await c.moved(true, false, "working");
+});
+
+const message = {
+  id: "new",
+  model: "example-model",
+  content: [{ type: "text", text: "Working" }],
+};
+for (const [name, output] of Object.entries({
+  assistant: { type: "assistant", message },
+  start: {
+    type: "stream_event",
+    event: {
+      type: "message_start",
+      message: { ...message, usage: { input_tokens: 1 } },
+    },
+  },
+  subagent: {
+    type: "stream_event",
+    parent_tool_use_id: "child",
+    event: { type: "message_start", message },
+  },
+  block: { ...block, parent_tool_use_id: "child" },
+})) {
+  void test(`new model output (${name}) disables the deadline for the rest of the turn`, async (t) => {
+    const c = await limitedTurn(t);
+    await c.pick();
+    c.line(output);
+    if (name === "start") await c.reject();
+    t.mock.timers.tick(60_000);
+    await moves.sweepPendingMoves();
+    c.queued();
+    const success = name === "block";
+    await c.result(success ? "success" : "error_during_execution");
+    await c.cleared;
+    await c.moved(!success);
+  });
+}
+
+void test("a synthetic assistant error keeps the deadline", async (t) => {
+  const c = await limitedTurn(t);
+  await c.pick();
+  c.line({
+    type: "assistant",
+    message: { ...message, model: "<synthetic>", usage: { output_tokens: 0 } },
+  });
+  t.mock.timers.tick(60_000);
+  await moves.sweepPendingMoves();
+  await c.moved(true, false);
+});
+
+void test("usage and message endings keep the deadline", async (t) => {
+  const c = await limitedTurn(t);
+  await c.pick();
+  c.line({ type: "system", subtype: "status" });
+  c.line({ type: "keep_alive" });
+  c.line({
+    type: "stream_event",
+    event: { type: "content_block_stop", index: 0 },
+  });
+  c.line({
+    type: "stream_event",
+    event: { type: "message_delta", usage: { output_tokens: 4 } },
+  });
+  c.line({ type: "stream_event", event: { type: "message_stop" } });
+  t.mock.timers.tick(60_000);
+  await moves.sweepPendingMoves();
+  await c.moved(true, false);
+});
 
 for (const end of ["result", "deadline"]) {
   void test(`failover back to the original account continues once at the ${end}`, async (t) => {

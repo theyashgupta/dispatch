@@ -583,6 +583,8 @@ function onEvent(entry: LiveStream, event: TurnEvent): void {
       return;
     }
     const pending = toPendingRequest({ kind: "request", ...event }, event.at);
+    if (!entry.requests.has(pending.view.id))
+      entry.firstRejectionAt = undefined;
     entry.requests.set(pending.view.id, pending);
     setState(entry, requestState(pending.view.kind));
     if (pending.view.kind === "permission")
@@ -619,6 +621,25 @@ function onEvent(entry: LiveStream, event: TurnEvent): void {
   }
 }
 
+/** A subagent message without usage can arrive as an unclassified frame. */
+function startsModelOutput(line: string, frame: StreamFrame): boolean {
+  if (frame.kind === "block_start") return true;
+  if (!line.includes('"message"')) return false;
+  type Message = { model?: string };
+  const row = JSON.parse(line) as {
+    type?: string;
+    message?: Message;
+    event?: { type?: string; message?: Message };
+  };
+  const message =
+    row.type === "assistant"
+      ? row.message
+      : row.type === "stream_event" && row.event?.type === "message_start"
+        ? row.event.message
+        : undefined;
+  return message != null && message.model !== "<synthetic>";
+}
+
 /**
  * Apply one stdout line of the child to the registry and the session state.
  *
@@ -636,11 +657,18 @@ function onLine(
   entry.sawLine = true;
   entry.assistantModel = readAssistantModel(line) ?? entry.assistantModel;
   if (frame === null) return;
+  if (entry.firstRejectionAt !== undefined && startsModelOutput(line, frame))
+    entry.firstRejectionAt = undefined;
   switch (frame.kind) {
     case "rate_limit":
       if (frame.status === "rejected") {
+        if (
+          entry.port === cardPort &&
+          entry.turn === "running" &&
+          !entry.limited
+        )
+          entry.firstRejectionAt = Date.now();
         entry.limited = true;
-        if (entry.turn === "running") entry.firstRejectionAt ??= Date.now();
         setState(entry, "usage_limit_wait");
       }
       break;
