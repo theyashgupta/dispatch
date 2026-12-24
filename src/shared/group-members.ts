@@ -26,9 +26,11 @@ function hasSessionResources(record: Card | Session): boolean {
 
 /**
  * Unlike Restore, grouping allows a failed first start that left only an error
- * and an empty session record. There is nothing to stop and nothing to clean.
+ * and an empty session record. An interrupted start still needs cleanup
+ * because its tmux session and worktree can survive a restart.
  */
 export function blocksGrouping(card: Card): boolean {
+  if (card.startError?.step === "interrupted") return true;
   if (card.provisioningStep != null || hasSessionResources(card)) return true;
   if (card.sessions) return card.sessions.some(hasSessionResources);
   return (

@@ -67,6 +67,15 @@ for (const field of [
   });
 }
 
+test("an interrupted start blocks grouping even with an empty session", () => {
+  const card = {
+    ...c("a"),
+    sessions: [emptySession],
+    startError: { step: "interrupted", stderr: "Server restarted" },
+  };
+  assert.equal(blocksGrouping(card), true);
+});
+
 test("a failed first start blocks Restore but allows grouping once provisioning ends", () => {
   const card = {
     ...c("a"),
