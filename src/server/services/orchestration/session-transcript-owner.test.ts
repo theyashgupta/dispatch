@@ -204,7 +204,8 @@ void test("review keys still require a provider adapter", () => {
   setTranscriptOwner("review", () => ({
     provider: "codex",
     live: false,
-    locate: async () => ({ path: null, sessionId: null, cwd: env.root }),
+    locate: () =>
+      Promise.resolve({ path: null, sessionId: null, cwd: env.root }),
   }));
   assert.throws(
     () => assertTranscriptProvider("review:codex"),
