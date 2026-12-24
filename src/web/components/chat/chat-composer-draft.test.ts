@@ -651,3 +651,32 @@ test("a review suggestion arriving after acceptance fills the empty box", async 
   c.render({ preset: { text: "Review suggestion" } });
   assert.equal(c.box.value, "Review suggestion");
 });
+
+for (const remounted of [false, true]) {
+  test(`deleting a pending edit in the ${remounted ? "remounted" : "original"} box cannot resend accepted text`, async (t) => {
+    const c = composer(t);
+    const preset = { text: "V", serverUnsent: true };
+    c.render({ preset });
+    await c.key("Enter");
+    if (remounted) c.remount(preset);
+    c.type("x");
+    c.type("");
+    c.remount(preset);
+    c.render({ preset: null });
+    await c.finish(true);
+    const visible = c.box.value;
+    await c.key("Enter");
+    assert.deepEqual({ visible, sent: c.sent }, { visible: "", sent: ["V"] });
+  });
+}
+
+test("Ask during a remounted send fills the box on acceptance", async (t) => {
+  const c = composer(t);
+  const preset = { text: "V", serverUnsent: true };
+  c.render({ preset });
+  await c.key("Enter");
+  c.remount(preset);
+  c.render({ preset: { text: "Review suggestion" } });
+  await c.finish(true);
+  assert.equal(c.box.value, "Review suggestion");
+});

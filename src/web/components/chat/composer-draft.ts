@@ -59,7 +59,7 @@ export function openDraft(id?: string) {
         pending.delete(key);
         const untouched = !flight.changed && !(parked && edited);
         let remaining: string | null =
-          ok && !recall && untouched && !edited && !sent ? "" : null;
+          ok && !recall && !sent && !read(key) ? "" : null;
         if (ok && !recall && untouched && sent && read(key) === stored) {
           remaining = stored.slice(sent.length + 1);
           stored = remaining;

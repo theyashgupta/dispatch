@@ -130,9 +130,9 @@ export function ChatComposer({
   const [localDraft, setDraft] = useState(
     saved.initial || (preset?.text ?? ""),
   );
-  const [initialReturn] = useState(
-    !saved.initial && preset?.serverUnsent ? preset : null,
-  );
+  const [initialPreset] = useState(preset);
+  const initialReturn =
+    !saved.initial && initialPreset?.serverUnsent ? initialPreset : null;
   const [inherited, setInherited] = useState<
     "pending" | "accepted" | "refused" | null
   >(saved.inherited ? "pending" : null);
@@ -141,7 +141,10 @@ export function ChatComposer({
     (inherited !== null &&
       initialReturn !== null &&
       (submitting || preset !== null));
-  const serverDraft = preset?.serverUnsent ? preset.text : "";
+  const serverDraft =
+    preset && (preset.serverUnsent || preset !== initialPreset)
+      ? preset.text
+      : "";
   const draft = followServer ? serverDraft : localDraft;
   const [preview, setPreview] = useState<Prompt | null>(null);
   const value = preview?.text ?? draft;
