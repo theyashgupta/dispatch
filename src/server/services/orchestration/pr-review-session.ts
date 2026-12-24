@@ -1372,6 +1372,7 @@ export const reviewStreamPort: StreamOwnerPort = {
     await streamReview(id);
   },
   checkQueue(id, key, retry) {
+    assertRunAvailable(id);
     const session = known.get(id);
     const run = session && lastRun(session);
     if (
@@ -1546,12 +1547,14 @@ export async function reviewCommands(id: string): Promise<CommandItem[]> {
   return chatCommands(REVIEW_COMMAND_ROOT);
 }
 
-/**
- * Send one chat message of the person to the review, with its attachments saved in the worktree.
- *
- * @remarks It holds the Run again lock, so a message never starts a child while Run again moves the
- * worktree, and the new run still starts its child with the full cap.
- */
+const RUN_WAIT = "Wait until the new run starts.";
+
+function assertRunAvailable(id: string) {
+  if (inFlight.has(`run:${id}`))
+    throw new ConflictError("run-in-progress", { message: RUN_WAIT });
+}
+
+/** The queued path checks the run lock again at admission so it never rejects its own lock. */
 export async function sendReviewInput(
   id: string,
   text: string,
@@ -1561,35 +1564,34 @@ export async function sendReviewInput(
   if (messageId) {
     const known = knownMessage(messageId, reviewKey(id));
     if (known) return known;
+    assertRunAvailable(id);
   }
-  return once(
-    `run:${id}`,
-    "run-in-progress",
-    "Wait until the new run starts.",
-    async () => {
-      const session = await streamReview(id);
-      const key = reviewKey(id);
-      return streamSendInput(
-        {
-          ownerId: id,
-          sessionId: key,
-          root: session.worktreePath,
-          provider: sessionProvider(session),
-          commandRoot: REVIEW_COMMAND_ROOT,
-        },
-        text,
-        uploads,
-        () => {
-          if (streamStatus(id, key).requests.length > 0) {
-            throw new ConflictError("session-state-refused", {
-              reason: "Claude asked a question; answer it first",
-            });
-          }
-        },
-        { id: messageId },
-      );
-    },
-  );
+  const send = async () => {
+    const session = await streamReview(id);
+    const key = reviewKey(id);
+    return streamSendInput(
+      {
+        ownerId: id,
+        sessionId: key,
+        root: session.worktreePath,
+        provider: sessionProvider(session),
+        commandRoot: REVIEW_COMMAND_ROOT,
+      },
+      text,
+      uploads,
+      () => {
+        if (streamStatus(id, key).requests.length > 0) {
+          throw new ConflictError("session-state-refused", {
+            reason: "Claude asked a question; answer it first",
+          });
+        }
+      },
+      { id: messageId },
+    );
+  };
+  return messageId
+    ? send()
+    : once(`run:${id}`, "run-in-progress", RUN_WAIT, send);
 }
 
 /**

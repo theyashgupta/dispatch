@@ -17,6 +17,7 @@ import {
   waitingRows,
   queuedCount,
   finishTracked,
+  removeReturned,
   claimMessage,
   failQueue,
   HELD_MAX,
@@ -176,6 +177,7 @@ interface HeldMessage {
 }
 
 export interface StreamInterrupt {
+  trackedId?: string;
   turnText: string | null;
   files: {
     text: string;
@@ -204,7 +206,8 @@ interface LiveStream {
   messageIds: Set<string>;
   held: HeldMessage[];
   currentId: string | null;
-  tracked?: { id: string; turnId?: string; sign: boolean };
+  tracked?: { id: string; turnId?: string };
+  answered?: { id: string; turnId: string };
   heldStop?: boolean;
   turnText: string | null;
   files: StreamInterrupt["files"];
@@ -401,7 +404,10 @@ function syncRequestState(entry: LiveStream): void {
     permissionWait(entry, null);
   if (first) setState(entry, requestState(first.view.kind));
   else if (entry.turn === "running") setState(entry, "working");
-  else if (!entry.stopping) pump(entry.cardId, entry.sessionId);
+  else if (!entry.stopping) {
+    pump(entry.cardId, entry.sessionId);
+    if (entry.turn === "idle") setState(entry, "idle");
+  }
 }
 
 function settleRequests(entry: LiveStream): void {
@@ -469,6 +475,13 @@ export function streamRestoreText(
   stop: StreamInterrupt,
   first: string | null,
 ): string | null {
+  if (first !== null && stop.trackedId) {
+    try {
+      removeReturned(stop.trackedId, sessionId);
+    } catch {
+      console.warn("[stream] returned message write failed");
+    }
+  }
   if (!stop.dropped.length) return first;
   if (!first) return stop.dropped.join("\n");
   if (stop.dropped[0] === "") {
@@ -494,7 +507,14 @@ function endTurn(
   completed?: string,
 ): void {
   const stored = hasStoredWaiting(entry);
-  if (!stored) entry.requests.clear();
+  const state = resultState(frame, entry);
+  const budget = frame.subtype === BUDGET_END;
+  const advance =
+    state === "idle" &&
+    (stored
+      ? (!entry.interrupted || entry.heldStop) && !budget && !entry.limited
+      : !entry.interrupted);
+  if (!stored || !advance) entry.requests.clear();
   if (!entry.requests.size) permissionWait(entry, null);
   entry.contextMax = contextMax ?? entry.contextMax;
   let costWrite: Promise<unknown> | undefined;
@@ -515,15 +535,8 @@ function endTurn(
       entry.port.setContextMax(entry.cardId, entry.sessionId, contextMax),
     );
   }
-  const state = resultState(frame, entry);
-  const budget = frame.subtype === BUDGET_END;
-  const advance =
-    state === "idle" &&
-    (stored
-      ? (!entry.interrupted || entry.heldStop) && !budget && !entry.limited
-      : !entry.interrupted);
   const handoff = stored && advance && !entry.requests.size;
-  if (!handoff && completed) finishTracked(completed, true);
+  if (!handoff && completed) recordResult(completed, true);
   const candidate =
     advance && !stored && !entry.requests.size ? entry.held.at(0) : undefined;
   const previous = completed ?? entry.currentId ?? undefined;
@@ -541,7 +554,7 @@ function endTurn(
         : "the turn failed";
     dropHeld(entry, why);
     if (stored)
-      failQueue(
+      recordFailure(
         entry.sessionId,
         undefined,
         entry.limited ? "usage-limit" : budget ? "cap-reached" : why,
@@ -583,13 +596,14 @@ function onEvent(entry: LiveStream, event: TurnEvent): void {
   if (event.type === "turn.started" && event.source === "chat" && tracked)
     tracked.turnId = event.turnId;
   if (event.type === "turn.ended" && event.code !== undefined) {
-    if (tracked) {
-      if (tracked.turnId !== event.turnId) return;
-      if (!entry.interrupted && event.status !== "cancelled")
-        tracked.sign = true;
-      if (!tracked.sign) finishTracked(tracked.id, false);
-      entry.tracked = undefined;
-    }
+    const current = tracked ?? entry.answered;
+    if (current && current.turnId !== event.turnId) return;
+    const delivered =
+      entry.answered !== undefined ||
+      (!entry.interrupted && event.status !== "cancelled");
+    entry.tracked = undefined;
+    entry.answered = undefined;
+    if (current && !delivered) recordResult(current.id, false);
     entry.endedOnLine = true;
     const isError = event.status !== "completed";
     if (event.settlesEffort && entry.pendingEffort !== undefined) {
@@ -605,7 +619,7 @@ function onEvent(entry: LiveStream, event: TurnEvent): void {
         text: event.failure?.message ?? "",
       },
       event.contextMax ?? null,
-      tracked?.sign ? tracked.id : undefined,
+      delivered ? current?.id : undefined,
     );
   }
   if (event.type === "chat") {
@@ -620,13 +634,13 @@ function onEvent(entry: LiveStream, event: TurnEvent): void {
     }
     if (
       tracked &&
-      !tracked.sign &&
       event.turnId !== undefined &&
       tracked.turnId === event.turnId &&
       !entry.interrupted
     ) {
-      tracked.sign = true;
-      finishTracked(tracked.id, true);
+      entry.tracked = undefined;
+      entry.answered = { id: tracked.id, turnId: event.turnId };
+      recordResult(tracked.id, true);
     }
     return;
   }
@@ -719,7 +733,7 @@ function onLine(
       }
       break;
     case "result":
-      if (!ended && !entry.tracked)
+      if (!ended && !entry.tracked && !entry.answered)
         endTurn(entry, frame, readContextWindow(line, entry.assistantModel));
       break;
   }
@@ -1242,12 +1256,12 @@ function interruptNow(
   if (entry?.cardId !== cardId || entry.turn !== "running") return null;
   if (!keep && entry.interrupted) return null;
   entry.interrupted = true;
-  if (entry.tracked) finishTracked(entry.tracked.id, entry.tracked.sign);
+  const trackedId = finishInterrupted(entry);
   entry.heldStop = !keep;
-  const extra = waiting(sessionId).filter(
+  const extra = reconcileWaiting(entry).filter(
     (r) => !entry.held.some((h) => h.id === r.id),
   );
-  if (keep && extra.length) failQueue(sessionId, undefined, STOP_REASON);
+  if (keep && extra.length) recordFailure(sessionId, undefined, STOP_REASON);
   else
     settleMessages(
       sessionId,
@@ -1258,7 +1272,12 @@ function interruptNow(
   if (!keep) for (const r of extra) if (r.text) queue.dropped.push(r.text);
   void entry.child.cancel();
   settleRequests(entry);
-  return { turnText: entry.turnText, files: entry.files, ...queue };
+  return {
+    ...(trackedId ? { trackedId } : {}),
+    turnText: entry.turnText,
+    files: entry.files,
+    ...queue,
+  };
 }
 
 export function answerStream(
@@ -1395,14 +1414,31 @@ export function streamsBusy(): boolean {
   return launching.size > 0 || [...streams.keys()].some(streamBusy);
 }
 
+/** A storage error must not prevent the stream from cancelling or closing a turn. */
+function recordResult(id: string, delivered: boolean) {
+  try {
+    finishTracked(id, delivered);
+  } catch {
+    console.warn("[stream] queue result write failed");
+  }
+}
+
+function recordFailure(key: string, id: string | undefined, reason: string) {
+  try {
+    failQueue(key, id, reason);
+  } catch {
+    console.warn("[stream] queue failure write failed");
+  }
+}
+
 function waiting(key: string) {
   return waitingRows(key) ?? [];
 }
 
 /** A command can remove or reorder a legacy entry while its content is still in memory. */
-function hasStoredWaiting(entry: LiveStream) {
+function reconcileWaiting(entry: LiveStream) {
   const rows = waitingRows(entry.sessionId);
-  if (!rows) return false;
+  if (!rows) return [];
   const memory = new Map(entry.held.map((h) => [h.id, h]));
   entry.held = [];
   for (const row of rows) {
@@ -1414,11 +1450,26 @@ function hasStoredWaiting(entry: LiveStream) {
     }
     entry.held.push(cached);
   }
+  return rows;
+}
+
+function hasStoredWaiting(entry: LiveStream) {
+  const rows = reconcileWaiting(entry);
   return rows.length > entry.held.length;
 }
+
+function finishInterrupted(entry: LiveStream) {
+  const tracked = entry.tracked ?? entry.answered;
+  const delivered = entry.answered !== undefined;
+  entry.tracked = undefined;
+  entry.answered = undefined;
+  if (tracked) recordResult(tracked.id, delivered);
+  return tracked?.id;
+}
 function abandon(entry: LiveStream, reason: string) {
-  if (entry.tracked) finishTracked(entry.tracked.id, entry.tracked.sign);
-  if (hasStoredWaiting(entry)) failQueue(entry.sessionId, undefined, reason);
+  finishInterrupted(entry);
+  if (hasStoredWaiting(entry))
+    recordFailure(entry.sessionId, undefined, reason);
 }
 
 export function holdStream(owner: string, key: string, id: string) {
@@ -1431,7 +1482,7 @@ export function holdStream(owner: string, key: string, id: string) {
     if (stopped) {
       entry.heldStop = true;
       entry.interrupted = true;
-      if (entry.tracked) finishTracked(entry.tracked.id, entry.tracked.sign);
+      finishInterrupted(entry);
       void entry.child.cancel();
       settleRequests(entry);
     }
@@ -1466,7 +1517,9 @@ function checkedContent(row: QueueRow): UserContent {
     ? [row.text.trim(), "Attached files: " + paths.join(", ")]
         .filter(Boolean)
         .join("\n\n")
-    : row.text;
+    : images.length
+      ? row.text.trim()
+      : row.text;
   return images.length
     ? body
       ? [{ type: "text", text: body }, ...images]
@@ -1508,15 +1561,14 @@ function writeStored(entry: LiveStream, row: QueueRow, completed?: string) {
   try {
     content = checkedContent(row);
   } catch {
-    if (completed) finishTracked(completed, true);
-    failQueue(key, row.id, "file-missing");
+    if (completed) recordResult(completed, true);
+    recordFailure(key, row.id, "file-missing");
     entry.held = [];
     return;
   }
   if (!claimMessage(row.id, completed)) return;
   const tracked: NonNullable<LiveStream["tracked"]> = {
     id: row.id,
-    sign: false,
   };
   entry.tracked = tracked;
   notices.delete(key);
@@ -1527,14 +1579,18 @@ function writeStored(entry: LiveStream, row: QueueRow, completed?: string) {
     },
     () => {
       if (entry.tracked !== tracked) return;
-      failQueue(key, row.id, "not-sent");
-      entry.tracked = undefined;
-      entry.held = [];
-      entry.turn = "idle";
-      entry.current = null;
-      entry.live = newLiveTurn();
-      publishStreamActivity(entry, null);
-      setState(entry, "idle");
+      try {
+        entry.tracked = undefined;
+        entry.held = [];
+        entry.turn = "idle";
+        entry.current = null;
+        entry.live = newLiveTurn();
+        recordFailure(key, row.id, "not-sent");
+        publishStreamActivity(entry, null);
+        setState(entry, "idle");
+      } catch {
+        console.warn("[stream] message rejection cleanup failed");
+      }
     },
   );
 }
@@ -1555,7 +1611,7 @@ function pump(owner: string, key: string, completed?: string) {
       } catch (error) {
         const head = waiting(key)[0];
         if (!head) return;
-        failQueue(
+        recordFailure(
           key,
           head.id,
           error instanceof HttpError ? error.code : "launch-failed",
@@ -1564,7 +1620,7 @@ function pump(owner: string, key: string, completed?: string) {
       }
     }
     if (blocked(entry) || streams.get(key) !== entry) return;
-    const row = waiting(key)[0];
+    const row = reconcileWaiting(entry)[0];
     if (!row) return;
     checkQueue(owner, key, false);
     const legacy = entry.held.find((h) => h.id === row.id);
@@ -1576,12 +1632,16 @@ function pump(owner: string, key: string, completed?: string) {
     } else writeStored(entry, row, completed);
   }).catch((error: unknown) => {
     console.warn("[stream] queue claim failed");
-    if (completed) finishTracked(completed, true);
-    failQueue(
-      key,
-      undefined,
-      error instanceof HttpError ? error.code : "claim-failed",
-    );
+    try {
+      if (completed) recordResult(completed, true);
+      failQueue(
+        key,
+        undefined,
+        error instanceof HttpError ? error.code : "claim-failed",
+      );
+    } catch {
+      console.warn("[stream] claim failure write failed");
+    }
   });
 }
 

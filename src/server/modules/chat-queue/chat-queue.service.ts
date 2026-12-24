@@ -7,13 +7,18 @@ import {
   type QueueRow,
 } from "./data/index.js";
 
-const pending = new Map<string, string[]>();
+interface PendingChanges {
+  hold: string[];
+  remove: string[];
+}
+const pending = new Map<string, PendingChanges>();
 
-/** A failed hold must be saved before another send can erase the running text. */
+/** A failed removal must commit before another claim can send text already returned to the composer. */
 function flush(sessionId: string) {
   const ids = pending.get(sessionId);
   if (!ids) return;
-  dropMessages(sessionId, ids, true);
+  dropMessages(sessionId, ids.remove, false);
+  dropMessages(sessionId, ids.hold, true);
   pending.delete(sessionId);
 }
 
@@ -69,15 +74,21 @@ export function settleMessages(
   ids: readonly string[],
   keep: boolean,
 ) {
+  if (!ids.length) return;
   try {
-    dropMessages(sessionId, ids, keep);
+    const queue = messageQueue();
+    if (queue.records && !queue.records.onDelete)
+      queue.records.onDelete = (key) => pending.delete(key);
+    queue.dropMessages(sessionId, ids, keep);
   } catch {
     console.warn("[stream] message queue write failed");
-    if (keep) {
-      const db = messageQueue().records;
-      if (db) db.onDelete = (key) => pending.delete(key);
-      pending.set(sessionId, [...(pending.get(sessionId) ?? []), ...ids]);
-    }
+    const retry: PendingChanges = pending.get(sessionId) ?? {
+      hold: [],
+      remove: [],
+    };
+    if (keep) retry.hold.push(...ids);
+    else retry.remove.push(...ids);
+    pending.set(sessionId, retry);
   }
 }
 
@@ -109,7 +120,13 @@ export function deleteQueue(sessionId: string) {
   pending.delete(sessionId);
 }
 export function waitingRows(key: string) {
-  return messageQueue().records?.waiting(key);
+  try {
+    flush(key);
+    return messageQueue().records?.waiting(key);
+  } catch {
+    console.warn("[stream] message queue read failed");
+    return undefined;
+  }
 }
 export function queuedCount(key: string, fallback: number) {
   try {
@@ -201,10 +218,10 @@ export function enqueueMessage(input: QueueMessage) {
   if (known) return known;
   port.check(ownerId, key, false);
   const db = records();
+  flush(key);
   db.transaction(() => {
-    capacity(db.list(key), input);
-    flush(key);
     const rows = db.list(key);
+    capacity(rows, input);
     const releasing =
       input.text.trim() !== "/clear" &&
       rows.some((r) => !r.system && r.state === "held");
@@ -270,6 +287,8 @@ export async function editMessage(id: string, text: string, rev: number) {
   )
     gone(original);
   if (original.text === text) return original.state;
+  if (original.files.some((file) => !file.path))
+    throw new ConflictError("files-unavailable");
   checkRev(original, rev);
   await validateEdit?.(original, text);
   const row = target(id);
@@ -367,6 +386,18 @@ export function failQueue(key: string, id: string | undefined, reason: string) {
     }
   });
 }
+export function removeReturned(id: string, sessionId: string) {
+  const row = records().find(id);
+  if (
+    row?.sessionId === sessionId &&
+    !row.system &&
+    (row.state === "delivered" ||
+      (row.state === "failed" && row.reason === "unknown") ||
+      (row.state === "sending" && row.reason === "tracked"))
+  )
+    change(row, { state: "removed", reason: null });
+}
+
 export function finishTracked(id: string, delivered: boolean) {
   const row = records().find(id);
   if (row?.state === "sending")
@@ -380,6 +411,9 @@ export function finishTracked(id: string, delivered: boolean) {
 /** The marker prevents a later legacy add from treating a lost result as delivery. */
 export function claimMessage(id: string, completed?: string, tracked = true) {
   const db = records();
+  const candidate = db.find(id);
+  if (!candidate) return false;
+  flush(candidate.sessionId);
   return db.transaction(() => {
     const row = db.find(id);
     if (row?.state !== "waiting") return false;

@@ -13,6 +13,7 @@ export {
   waitingRows,
   queuedCount,
   finishTracked,
+  removeReturned,
   claimMessage,
   failQueue,
   HELD_MAX,

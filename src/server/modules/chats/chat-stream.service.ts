@@ -731,7 +731,10 @@ async function sendAdmitted(
   try {
     const chat = requireChat(id);
     if (chat.worktree) await assertChatWorktreePresent(chat);
-    firstCall = (first || chat.firstSendFailed !== undefined) && noProcess();
+    firstCall =
+      options.id === undefined &&
+      (first || chat.firstSendFailed !== undefined) &&
+      noProcess();
     if (firstCall) firstSends.set(id, { text, attachments: uploads.length });
     if (chat.resumeLost === true) {
       void writeChat(id, (c) => {

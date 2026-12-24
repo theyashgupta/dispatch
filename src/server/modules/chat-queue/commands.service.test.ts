@@ -1,3 +1,4 @@
+import type { UserContent } from "../providers/index.js";
 import { randomUUID } from "node:crypto";
 import test, { after, type TestContext } from "node:test";
 import assert from "node:assert/strict";
@@ -20,11 +21,11 @@ function row(id: string) {
 }
 
 async function fakeStream(t: TestContext, key: string, cold = false) {
-  const stream = await import("../../services/orchestration/stream-session.js");
   const { getProvider } = await import("../providers/index.js");
   const adapter = getProvider("claude");
   let reject = false;
-  const sent: string[] = [];
+  const sent: UserContent[] = [];
+  const states: string[] = [];
   let receive!: (line: string) => void;
   let exit!: () => void;
   const exited = new Promise<{ code: number; signal: null }>((resolve) => {
@@ -41,7 +42,7 @@ async function fakeStream(t: TestContext, key: string, cold = false) {
       write(value) {
         const frame = JSON.parse(value) as {
           type: string;
-          message?: { content: string };
+          message?: { content: UserContent };
         };
         if (frame.type === "user" && frame.message) {
           if (reject) return false;
@@ -58,12 +59,18 @@ async function fakeStream(t: TestContext, key: string, cold = false) {
   const gate = new Promise<never>((_, fail) => {
     deny = () => fail(new ConflictError("cap-reached"));
   });
+  const { reviewStreamPort } =
+    await import("../../services/orchestration/pr-review-session.js");
   stream.setStreamOwner("review", {
+    checkQueue: reviewStreamPort.checkQueue,
     find: () => ({ provider: "claude", terminal: false, turnLost: false }),
     isStarting: () => false,
     launch: () => (cold ? gate : Promise.resolve(launch)),
     setModelChoice: done,
-    setState: done,
+    setState: (_owner, _key, state) => {
+      states.push(state);
+      return done();
+    },
     addCost: done,
     setContextMax: done,
   });
@@ -71,6 +78,20 @@ async function fakeStream(t: TestContext, key: string, cold = false) {
   if (!cold) await stream.startStream("owner", key, launch, "running");
   return {
     sent,
+    states,
+    interrupt: () => stream.interruptStreamTurn("owner", key),
+    ask: () =>
+      receive(
+        JSON.stringify({
+          type: "control_request",
+          request_id: "q",
+          request: { subtype: "can_use_tool", tool_name: "Bash", input: {} },
+        }),
+      ),
+    resolve: () =>
+      receive(
+        JSON.stringify({ type: "control_cancel_request", request_id: "q" }),
+      ),
     deny,
     exit,
     reject: () => {
@@ -100,6 +121,7 @@ async function fakeStream(t: TestContext, key: string, cold = false) {
   };
 }
 
+const stream = await import("../../services/orchestration/stream-session.js");
 const input = await import("../../services/orchestration/session-input.js");
 void test("hold receipts survive retries and release preserves order after Stop", async (t) => {
   const key = "review:order",
@@ -551,4 +573,240 @@ void test("a failed command rolls back release and a repeated edit cannot overwr
   await assert.rejects(queue.sendNow(a, 2), /row-changed/);
   await assert.rejects(queue.editMessage(a, "!bad", 3), /invalid-text/);
   assert.equal(row(a)?.text, "edited");
+});
+
+function rejectUpdates(t: TestContext, condition: string) {
+  db.exec(
+    "CREATE TRIGGER refuse BEFORE UPDATE ON queued_messages WHEN " +
+      condition +
+      " BEGIN SELECT RAISE(ABORT,'test error'); END",
+  );
+  const restore = () => db.exec("DROP TRIGGER IF EXISTS refuse");
+  t.after(restore);
+  return restore;
+}
+for (const command of ["add", "send", "release"]) {
+  void test("review run lock excludes " + command, async (t) => {
+    const { holdReviewLocks } =
+      await import("../../services/orchestration/pr-review-session.js");
+    const key = "review:locked-" + command,
+      s = await fakeStream(t, key),
+      a = randomUUID(),
+      h = randomUUID(),
+      b = randomUUID();
+    await s.add(a);
+    s.hold(h);
+    s.result();
+    await holdReviewLocks("owner", async () => {
+      const action =
+        command === "add"
+          ? s.add(b)
+          : command === "send"
+            ? queue.sendNow(a, 2)
+            : queue.release(key, h);
+      await assert.rejects(action, { code: "run-in-progress" });
+    });
+    assert.equal(row(b), undefined);
+    assert.equal(row(a)?.state, "held");
+    assert.deepEqual(s.sent, ["running"]);
+  });
+}
+
+for (const action of ["result", "interrupt", "stop", "exit"]) {
+  void test("a waiting read error does not block " + action, async (t) => {
+    const key = "review:read-" + action,
+      s = await fakeStream(t, key);
+    await s.legacy("cached");
+    const records = store.messageQueue().records;
+    assert.ok(records);
+    const read = t.mock.method(records, "waiting", () => {
+      throw new Error("read");
+    });
+    try {
+      if (action === "result") {
+        s.result();
+        assert.deepEqual(s.sent, ["running", "cached"]);
+      }
+      if (action === "interrupt") {
+        assert.ok(await s.interrupt());
+        s.result();
+        assert.equal(s.status().turn, "idle");
+      }
+      if (action === "stop") {
+        await s.stop();
+        assert.equal(s.status().alive, false);
+      }
+      if (action === "exit") {
+        s.exit();
+        await Promise.resolve();
+        assert.equal(s.states.at(-1), "idle");
+      }
+    } finally {
+      read.mock.restore();
+    }
+  });
+}
+void test("a failed removal is retried before handoff", async (t) => {
+  const key = "review:orphan",
+    s = await fakeStream(t, key),
+    a = randomUUID();
+  await s.add(a);
+  const restore = rejectUpdates(t, "NEW.state='removed'");
+  const stop = await s.interrupt();
+  assert.deepEqual(stop?.dropped, [a]);
+  restore();
+  s.result();
+  assert.deepEqual(s.sent, ["running"]);
+  assert.equal(row(a)?.state, "removed");
+});
+for (const action of ["result", "interrupt", "hold", "stop", "exit"]) {
+  void test("a failed tracking write does not block " + action, async (t) => {
+    const s = await fakeStream(t, "review:finish-" + action);
+    s.result();
+    await s.add(randomUUID());
+    rejectUpdates(t, "OLD.state='sending'");
+    if (action === "hold") assert.equal(s.hold(randomUUID()).stopped, true);
+    if (action === "interrupt") assert.ok(await s.interrupt());
+    if (action === "stop") {
+      await s.stop();
+      assert.equal(s.status().alive, false);
+      return;
+    }
+    if (action === "exit") {
+      s.exit();
+      await Promise.resolve();
+      assert.equal(s.states.at(-1), "idle");
+      return;
+    }
+    s.result();
+    assert.equal(s.status().turn, "idle");
+  });
+}
+for (const action of ["claim", "write"]) {
+  void test(
+    "a failure while recording a rejected " + action + " is contained",
+    async (t) => {
+      const s = await fakeStream(t, "review:double-" + action);
+      await s.add(randomUUID());
+      if (action === "write") s.reject();
+      rejectUpdates(
+        t,
+        action === "claim" ? "OLD.state='waiting'" : "NEW.state='failed'",
+      );
+      s.result();
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      assert.equal(s.status().turn, "idle");
+    },
+  );
+}
+void test("failed turn clears a request even with a queued row", async (t) => {
+  const s = await fakeStream(t, "review:failed-request"),
+    a = randomUUID();
+  await s.add(a);
+  s.ask();
+  s.frame({
+    type: "result",
+    subtype: "error_during_execution",
+    is_error: true,
+  });
+  assert.equal(s.status().requests.length, 0);
+  assert.equal(s.states.at(-1), "api_error");
+  assert.equal(row(a)?.state, "held");
+});
+void test("request close publishes idle if the waiting row was removed", async (t) => {
+  const s = await fakeStream(t, "review:idle-request"),
+    a = randomUUID();
+  await s.add(a);
+  s.ask();
+  s.result();
+  queue.removeMessage(a);
+  s.resolve();
+  assert.equal(s.states.at(-1), "idle");
+});
+void test("legacy Stop restores only the current edited queue", async (t) => {
+  const key = "review:memory",
+    s = await fakeStream(t, key);
+  await stream.sendStream("owner", key, "before", false, "before");
+  await stream.sendStream("owner", key, "removed", false, "removed");
+  const [a, b] = queue.waitingRows(key) ?? [];
+  await queue.editMessage(a.id, "after", 1);
+  queue.removeMessage(b.id);
+  assert.deepEqual((await s.interrupt())?.dropped, ["after"]);
+});
+void test("request resolution pumps the edited legacy content", async (t) => {
+  const key = "review:edit-pump",
+    s = await fakeStream(t, key);
+  await s.legacy("before");
+  await s.add(randomUUID());
+  s.ask();
+  s.result();
+  const [a] = queue.waitingRows(key) ?? [];
+  await queue.editMessage(a.id, "after", 1);
+  s.resolve();
+  assert.deepEqual(s.sent, ["running", "after"]);
+});
+void test("an upload held only in memory cannot be edited", async (t) => {
+  const key = "review:memory-file";
+  await fakeStream(t, key);
+  await stream.sendStream("owner", key, "file", false, "file", [
+    { name: "note", kind: "text" },
+  ]);
+  const [a] = queue.waitingRows(key) ?? [];
+  await assert.rejects(queue.editMessage(a.id, "change", 1), { status: 409 });
+});
+void test("a rejected id retry leaves the original failed first send alone", async () => {
+  const chats = await import("../chats/chat-stream.service.js");
+  const id = randomUUID(),
+    now = new Date().toISOString(),
+    firstSendFailed = { text: "original", notice: "retry" };
+  await chats.insertChat({
+    id,
+    folder: env.root,
+    title: "test",
+    scratch: false,
+    state: "idle",
+    turnLost: false,
+    cost: 0,
+    permissionMode: "ask",
+    createdAt: now,
+    updatedAt: now,
+    lastMessageAt: now,
+    firstSendFailed,
+  });
+  await assert.rejects(
+    chats.sendChatInput(id, "!invalid", [], false, { id: randomUUID() }),
+  );
+  assert.deepEqual(chats.requireChat(id).firstSendFailed, firstSendFailed);
+  await chats.removeChat(id);
+});
+void test("returning the running text to the composer removes its tracked row", async (t) => {
+  const key = "review:return",
+    s = await fakeStream(t, key),
+    a = randomUUID();
+  s.result();
+  await s.add(a);
+  const stop = await s.interrupt();
+  assert.ok(stop);
+  s.result();
+  assert.equal(stream.streamRestoreText(key, stop, a), a);
+  assert.equal(row(a)?.state, "removed");
+  assert.equal(row(a)?.text, "");
+});
+void test("an image alone emits no blank text block", async (t) => {
+  const key = "review:blank",
+    s = await fakeStream(t, key);
+  await input.streamSendInput(
+    { provider: "claude", ownerId: "owner", root: env.root, sessionId: key },
+    "   ",
+    [{ name: "a.gif", data: Buffer.from("GIF89a").toString("base64") }],
+    () => {},
+    { id: randomUUID() },
+  );
+  s.result();
+  const blocks = s.sent[1];
+  assert.ok(Array.isArray(blocks));
+  assert.deepEqual(
+    blocks.map((b) => b.type),
+    ["image"],
+  );
 });
