@@ -4,7 +4,7 @@ import path from "node:path";
 import { writeFile, unlink } from "node:fs/promises";
 import { createHash, randomUUID } from "node:crypto";
 import { isTestProcess } from "../../../shared/test-process.js";
-import { run } from "../exec/index.js";
+import { run, readTreeCommands } from "../exec/index.js";
 
 const HOME_DATA_DIR = path.join(os.homedir(), ".dispatch");
 
@@ -686,5 +686,17 @@ export async function killSession(name: string): Promise<boolean> {
     return true;
   } catch {
     return false;
+  }
+}
+
+/** A slow or failed read returns null so the shell prompt can still allow a launch. */
+export async function paneCommands(target: string) {
+  try {
+    const args = ["display-message", "-p", "-t", target, "#{pane_pid}"];
+    const { stdout } = await tmux(args, { timeout: 2000 });
+    if (!/^\d+$/.test(stdout.trim())) return null;
+    return await readTreeCommands(Number(stdout));
+  } catch {
+    return null;
   }
 }

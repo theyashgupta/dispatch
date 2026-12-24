@@ -273,12 +273,16 @@ async function resume(
       return failed(`Resume failed: workspace-missing: ${root}`);
     const blocked = resumeBlocked(card);
     if (blocked !== null) return failed(blocked);
-    const outcome = await deps.relaunch(card.id);
-    if (outcome === "busy" && finishedCard(card)) {
+    const result = await deps.relaunch(card.id);
+    const outcome = result === "program-running" ? "busy" : result;
+    const pending = outcome === "launch-pending";
+    if (pending || (outcome === "busy" && finishedCard(card))) {
       record(card, session, {
         action: "resume",
         result: "skipped",
-        reason: "run claude busy on a finished card",
+        reason: pending
+          ? "launch pending"
+          : "run claude busy on a finished card",
       });
       return null;
     }

@@ -4,6 +4,12 @@ import type { Card } from "./types.js";
 export const RESUMING_TEXT = "Resuming the session";
 
 export const PARK_REFUSALS = {
+  "agent-present":
+    "Claude is still in this terminal. Continue there, or exit it and press Run Claude again. If it is suspended at a shell prompt, type fg.",
+  "launch-pending":
+    "Claude is still starting in this terminal. Wait, then look at the terminal.",
+  "program-running":
+    "A program runs in this terminal. Exit it, then press Run Claude.",
   "split-terminal":
     "This terminal has multiple panes. Close the extra panes before parking.",
   "memory-pressure":
