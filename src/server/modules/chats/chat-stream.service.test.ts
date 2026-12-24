@@ -1127,9 +1127,9 @@ test("a failed first send shows only the last redacted stderr line", async (t) =
   const id = await newChat();
   await svc.sendChatInput(id, "hello", [], true);
   assert.equal((await failedRow(id))?.reason, "unknown");
-  assert.match(
-    svc.chatStreamStatus(id).notice ?? "",
-    /Claude exited .*: Access denied for <email>/,
+  assert.equal(
+    svc.chatStreamStatus(id).notice,
+    'Claude exited (code 1): Access denied for <email>. Your last message got no answer: "hello". Send a message to start it again.',
   );
 });
 

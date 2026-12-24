@@ -137,9 +137,7 @@ export function queueTimeline(
       (old) =>
         !removed.includes(old.id) && !source?.some((row) => row.id === old.id),
     )
-    .concat(
-      rows.filter((row) => row.state === "sending" || row.state === "waiting"),
-    )
+    .concat(rows.filter((row) => row.state === "sending"))
     .filter(
       ({ updatedAt, state, text }) =>
         !events.some(
@@ -147,6 +145,7 @@ export function queueTimeline(
             e.type === "user" &&
             !e.parent &&
             (state !== "waiting" ||
+              (!text.trim() && e.text === "[image]") ||
               e.text.trim() === text.trim() ||
               e.text.startsWith(
                 (text.trim() ? text.trim() + "\n\n" : "") + "Attached files:",
@@ -155,7 +154,8 @@ export function queueTimeline(
             updatedAt !== undefined &&
             Date.parse(e.at) >= updatedAt,
         ),
-    );
+    )
+    .concat(rows.filter((row) => row.state === "waiting"));
   const unchanged =
     previous.length === pending.length &&
     pending.every((r, i) => r === previous[i]);

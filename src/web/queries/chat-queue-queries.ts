@@ -71,6 +71,10 @@ export function queueMutation(client: QueryClient, owner: string) {
   return {
     refresh,
     mutationFn: changeQueue,
+    onSuccess(result: Result, input: Parameters<typeof changeQueue>[0]) {
+      if (result.ok && input.action === "remove")
+        client.setQueryData(["queue-receipt", input.row.id], "removed");
+    },
     onSettled: async (result: Result | undefined) => {
       if (!result || (!result.ok && result.status !== 409))
         toast.error("Dispatch could not change the queue.");
@@ -86,14 +90,10 @@ function draftSend(session: string) {
     read() {
       try {
         const raw = window.sessionStorage.getItem(key);
-        if (!raw) return;
-        const id = raw.slice(0, 36),
-          text = raw.slice(36);
-        if (
-          id.length === 36 &&
-          text === (window.sessionStorage.getItem("dsp.draft." + session) ?? "")
-        )
-          return { id, text };
+        const text =
+          window.sessionStorage.getItem("dsp.draft." + session) ?? "";
+        if (raw && raw.length >= 36 && raw.slice(36) === text)
+          return { id: raw.slice(0, 36), text };
       } catch {
         return;
       }
@@ -142,6 +142,8 @@ export function useChatQueue(owner: string, sessionId: string) {
     retry: false,
     networkMode: "always",
     queryFn: () => queueState(saved?.id ?? ""),
+    refetchInterval: ({ state }) =>
+      !state.data || state.data === "missing" ? 2000 : false,
   });
   const accepted =
     saved &&
@@ -158,6 +160,10 @@ export function useChatQueue(owner: string, sessionId: string) {
     accepted: accepted ? saved?.text : undefined,
     mutate,
     refresh: options.refresh,
+    uncertain(id: string, text: string) {
+      hide(undefined);
+      reset({ id, text });
+    },
     begin(text: string, files: SessionAttachmentUpload[]) {
       const key = JSON.stringify([sessionId, text, files]);
       if (retry.current?.key !== key)

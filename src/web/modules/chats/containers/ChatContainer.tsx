@@ -67,9 +67,10 @@ export function ChatContainer({ chat }: ChatContainerProps) {
   useEffect(() => {
     if (lastTurn.current !== undefined && lastTurn.current !== status?.turn) {
       void refreshChat(chat.id);
+      void queue?.refresh(undefined);
     }
     lastTurn.current = status?.turn;
-  }, [status?.turn, refreshChat, chat.id]);
+  }, [status?.turn, refreshChat, chat.id, queue]);
 
   const firstSend = useChatFirstSend(chat.id);
   const firstText = firstSend.text;

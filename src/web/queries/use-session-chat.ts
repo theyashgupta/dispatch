@@ -562,6 +562,8 @@ export function useSessionChat({
       id = queue.begin(text, attachments);
       result = await send.mutateAsync({ ...input, id });
     }
+    if (queue && id && !result.ok && result.status !== 409)
+      queue.uncertain(id, text);
     if (queue && id && (result.ok || result.status === 409)) {
       await queue.refresh(
         result,

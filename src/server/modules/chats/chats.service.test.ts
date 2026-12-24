@@ -306,6 +306,7 @@ test("a failed first launch keeps the chat with the error and the text, and the 
   const first = await failedRow(chat.id);
   assert.equal(first?.text, "Fix the bug");
   assert.equal(first?.reason, "claude-missing");
+  assert.equal(streamSvc.chatStreamStatus(chat.id).alive, false);
   assert.ok(svc.listChats().some((c) => c.id === chat.id));
   assert.equal(streamSvc.chatStreamStatus(chat.id).unsent, null);
 
