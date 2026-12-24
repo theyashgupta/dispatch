@@ -1,4 +1,5 @@
 import { sessionAgentLabel } from "../../../../shared/server-version.js";
+import { isParked } from "../../../../shared/session-park.js";
 import { DEFAULT_AGENT_LABEL } from "../../../../shared/stream-session.js";
 import {
   hasRunningSession,
@@ -63,6 +64,7 @@ export function frozenNote(
 
 export function pauseAction(card: Card): "pause" | "resume" | null {
   if (card.paused) return "resume";
+  if (isParked(card)) return null;
   return isLoopCard(card) && hasRunningSession(card) ? "pause" : null;
 }
 
