@@ -17,7 +17,7 @@ CI cannot find type errors before you push. Read your new code for type errors a
 
 ## Test safety
 
-1. A test must not start real tmux. A test must not start the real Claude CLI or the real Codex CLI.
+1. A test must not start real tmux. A test must not start the real Claude CLI or the real Codex CLI. With `DISPATCH_CARD_ID` set, the test runner guards these commands and permits `tmux -V`.
 2. A test must not reach a real process kill.
 3. In `src/server/services/orchestration/`, do not run `stream-session.test.ts` or `stream-session-owner.test.ts`.
 4. If a test file that you must run starts tmux or a child process, stop. Print `Question for the delegate`.
