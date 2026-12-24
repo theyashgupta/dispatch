@@ -104,7 +104,7 @@ export interface ProviderAdapter {
     readonly sendLiteral: typeof sendLiteral;
     readonly pasteText: typeof pasteText;
   };
-  readonly history: ProviderHistory;
+  readonly history: Omit<ProviderHistory, "usage">;
   readonly events: (
     line: string,
     known?: { has(id: string): boolean },

@@ -1,10 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import {
-  readTranscriptUsage,
-  readContextWindow,
-  readAssistantModel,
-} from "../index.js";
+import { readContextWindow, readAssistantModel } from "../index.js";
+import { readTranscriptUsage } from "./claude-session-usage.js";
 
 test("only main assistant usage contributes tokens", () => {
   const message = {

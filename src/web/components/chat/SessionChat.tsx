@@ -39,6 +39,7 @@ import {
   advance,
   EMPTY_DRAFT,
   otherRefusal,
+  OTHER_FILES_REFUSAL,
   setOther,
   type QuestionDraft,
 } from "../../../shared/question-steps.js";
@@ -167,7 +168,11 @@ export function SessionChat({
   const request = stream?.requests[0] ?? null;
   const readOnly = stream?.answerInTerminal?.readOnly === true;
   const asking = request?.kind === "question" && !readOnly ? request : null;
-  const [kept, setKept] = useState<{ id: string; draft: QuestionDraft }>({
+  const [kept, setKept] = useState<{
+    id: string;
+    draft: QuestionDraft;
+    steps?: Partial<Record<number, { text: string; picks: readonly string[] }>>;
+  }>({
     id: "",
     draft: EMPTY_DRAFT,
   });
@@ -198,12 +203,19 @@ export function SessionChat({
   const focusInput = () => inputBox.current?.querySelector("textarea")?.focus();
   const requestId = request?.id;
   const [seenId, setSeenId] = useState(requestId);
+  const [replacingText, setReplacingText] = useState(false);
   if (requestId !== seenId) {
+    setReplacingText(
+      kept.id === seenId &&
+        sentTo !== seenId &&
+        !!kept.steps?.[kept.draft.step]?.text,
+    );
     setSeenId(requestId);
     if (requestId === undefined) {
       setKept({ id: "", draft: EMPTY_DRAFT });
       setSentTo(null);
     }
+    setRefused(null);
   }
   const lastRequestId = useRef(requestId);
   useEffect(() => {
@@ -214,27 +226,62 @@ export function SessionChat({
       inputBox.current?.querySelector("textarea")?.focus();
     }
   }, [requestId]);
-  const answerTyped = (
-    text: string,
-    attachments: SessionAttachmentUpload[],
-  ): boolean => {
-    if (asking === null || shown?.answering === asking.id) return false;
-    const refusal = otherRefusal(text, attachments.length);
-    setRefused(refusal === null ? null : { id: asking.id, text: refusal });
-    if (refusal !== null) return false;
-    const questions = asking.questions ?? [];
-    const q = questions.at(draft.step);
-    if (q === undefined) return false;
-    const next = advance(setOther(draft, q, text), questions);
-    setKept({ id: asking.id, draft: next.draft });
-    if (next.answer !== null) answerOnce(asking.id, next.answer);
-    return true;
+  const question = asking?.questions?.at(draft.step);
+  const steps = kept.id === requestId ? kept.steps : undefined;
+  const input = steps?.[draft.step]?.text ?? "";
+  const keepDraft = (next: QuestionDraft, text?: string) => {
+    if (!asking || !question) return;
+    setRefused(null);
+    const picks = next.picks[question.question] ?? [];
+    const pickedSingle = !question.multiSelect && picks.length > 0;
+    const updated = {
+      ...steps,
+      [draft.step]: { text: text ?? (pickedSingle ? "" : input), picks },
+    };
+    const target = asking.questions?.at(next.step);
+    if (target && next.step !== draft.step) {
+      const label = target.question;
+      const saved = steps?.[next.step];
+      next = {
+        ...next,
+        picks: { ...next.picks, [label]: saved?.picks ?? [] },
+        others: { ...next.others, [label]: saved?.text.trim() ?? "" },
+      };
+    }
+    setKept({ id: asking.id, draft: next, steps: updated });
   };
+  const answer =
+    asking === null || held || stream?.answering === asking.id
+      ? null
+      : {
+          replacingText,
+          value: input,
+          onChange(text: string) {
+            if (!question) return;
+            keepDraft(setOther(draft, question, text), text);
+          },
+          onFiles() {
+            setRefused({ id: asking.id, text: OTHER_FILES_REFUSAL });
+          },
+          onSubmit(text: string) {
+            if (!question || shown?.answering === asking.id) return;
+            const refusal = otherRefusal(text, 0);
+            if (refusal !== null) {
+              setRefused({ id: asking.id, text: refusal });
+              return;
+            }
+            const next = advance(draft, asking.questions ?? []);
+            keepDraft(next.draft);
+            if (next.answer !== null) answerOnce(asking.id, next.answer);
+          },
+        };
+  const questionListed =
+    stream?.requests.some((item) => item.kind === "question") ?? false;
   const send = async (
     text: string,
     attachments: SessionAttachmentUpload[],
   ): Promise<boolean> => {
-    if (asking !== null) return answerTyped(text, attachments);
+    if (questionListed) return false;
     const mine = {
       text,
       after:
@@ -368,10 +415,7 @@ export function SessionChat({
           held={held}
           stream={shown}
           draft={draft}
-          onDraft={(next) => {
-            setRefused(null);
-            if (request !== null) setKept({ id: request.id, draft: next });
-          }}
+          onDraft={keepDraft}
           onLeave={focusInput}
         />
         {move !== null && <MoveToChatBar {...move} />}
@@ -415,15 +459,18 @@ export function SessionChat({
               prompts={prompts}
               state={asking === null ? composer : { enabled: true }}
               pending={
-                asking === null ? sendPending : shown?.answering === asking.id
+                answer === null &&
+                (sendPending ||
+                  (questionListed && (asking !== null || composer.enabled)))
               }
               feedback={
                 asking !== null && refused?.id === asking.id
                   ? { text: refused.text, error: true }
                   : sendFeedback
               }
-              placeholder={asking === null ? undefined : "Type your own answer"}
+              placeholder={answer === null ? undefined : "Type your own answer"}
               onDraftChange={onDraftChange}
+              answer={answer}
               onSend={send}
               onOpenTerminal={onOpenTerminal}
               status={status}

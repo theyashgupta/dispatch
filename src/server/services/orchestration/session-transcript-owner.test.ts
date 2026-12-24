@@ -1,3 +1,5 @@
+import type { Card } from "../../../shared/types.js";
+import fsp from "node:fs/promises";
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -5,7 +7,7 @@ import path from "node:path";
 import { isolateEnv } from "../../test-support/fixtures.js";
 
 const env = isolateEnv();
-const { setTranscriptOwner, ownedTranscriptPage } =
+const { setTranscriptOwner, ownedTranscriptPage, assertTranscriptProvider } =
   await import("./session-transcript.js");
 
 after(() => env.cleanup());
@@ -82,4 +84,131 @@ void test("a planted file link out of the root is refused", async () => {
 void test("an unknown review key has no transcript", async () => {
   const page = await ownedTranscriptPage("review:gone", { limit: 50 });
   assert.equal(page.found, false);
+});
+
+const { getHistory, getProvider, UnknownProviderError } =
+  await import("../../modules/providers/index.js");
+const thread = "01950c5a-49b8-73d2-8c4d-f7b3b682bffe";
+
+void test("history lookup preserves Claude readers and refuses unknown providers", () => {
+  const { usage, ...readers } = getHistory("claude");
+  assert.deepEqual(readers, getProvider("claude").history);
+  assert.deepEqual(usage(JSON.stringify({ cwd: env.root })), {
+    folder: env.root,
+  });
+  assert.throws(() => getHistory("missing"), UnknownProviderError);
+  assert.throws(() => getProvider("codex"), UnknownProviderError);
+});
+
+void test("a Codex owner keeps cancelled partial text and reads later appends", async () => {
+  const history = getHistory("codex");
+  const cwd = env.root;
+  const resolve = () =>
+    history.resolvePath({ cwd, configDir: root, claudeSessionId: thread });
+  assert.equal(await resolve(), null);
+  const dir = path.join(env.dispatchDir, "codex-events");
+  fs.mkdirSync(dir, { recursive: true });
+  const file = path.join(dir, thread + ".jsonl");
+  const at = "2026-01-01T00:00:00Z";
+  const event = { type: "chat", id: "a" };
+  const rows = [
+    {
+      event,
+      chat: { op: "new", id: "a", type: "assistant", partial: true, text: "a" },
+    },
+    { event, chat: { op: "append", id: "a", text: "b" } },
+    { event, chat: { op: "append", id: "a", text: "c" } },
+    {
+      event: { type: "turn.ended", status: "cancelled", turnId: "t" },
+      usage: {
+        contextMax: 500,
+        tokens: { input: 3, cacheRead: 2, cacheWrite: 1, output: 4 },
+      },
+    },
+  ];
+  fs.writeFileSync(
+    file,
+    rows
+      .map(
+        (row, i) =>
+          JSON.stringify({ n: i + 1, at, turnId: "t", ...row }) + "\n",
+      )
+      .join(""),
+  );
+  setTranscriptOwner("log", () => ({
+    provider: "codex",
+    live: true,
+    locate: async () => ({ path: await resolve(), sessionId: thread, cwd }),
+  }));
+  const key = "log:partial";
+  assertTranscriptProvider(key);
+  const page = await ownedTranscriptPage(key, { limit: 10 });
+  assert.deepEqual(page.events, [
+    { id: "a", seq: 0, at, type: "assistant", text: "abc" },
+  ]);
+  assert.equal(page.usage?.contextUsed, 6);
+  assert.equal(page.usage?.contextMax, 500);
+  fs.appendFileSync(
+    file,
+    JSON.stringify({
+      n: 5,
+      at,
+      event: { type: "chat", id: "b" },
+      chat: { op: "new", id: "b", type: "user", text: "next" },
+    }) + "\n",
+  );
+  const next = await ownedTranscriptPage(key, { limit: 10 });
+  assert.equal(next.generation, page.generation);
+  assert.ok(next.rev > page.rev);
+  assert.deepEqual(next.events, [
+    ...page.events,
+    { id: "b", seq: 1, at, type: "user", text: "next" },
+  ]);
+});
+
+void test("a Codex card is refused before opening a Claude file", async (t) => {
+  const { setBoardRepository } =
+    await import("../../store/board-repository.js");
+  const { fakeBoardRepository } =
+    await import("../../test-support/fake-board-repository.js");
+  const card = {
+    id: "card",
+    workspacePath: env.root,
+    activeSessionId: "s",
+    sessions: [
+      {
+        id: "s",
+        createdAt: "",
+        updatedAt: "",
+        provider: "codex",
+        claudeSessionId: thread,
+        transcriptPath: path.join(root, "projects", "test", "stored.jsonl"),
+      },
+    ],
+  } as Card;
+  setBoardRepository(fakeBoardRepository({ getCard: () => card }));
+  const stat = t.mock.method(fsp, "stat");
+  const open = t.mock.method(fsp, "open");
+  const read = t.mock.method(fsp, "readFile");
+  assert.throws(() => assertTranscriptProvider(card.id), UnknownProviderError);
+  await assert.rejects(
+    ownedTranscriptPage(card.id, { limit: 10 }),
+    UnknownProviderError,
+  );
+  assert.equal(stat.mock.callCount(), 0);
+  assert.equal(open.mock.callCount(), 0);
+  assert.equal(read.mock.callCount(), 0);
+});
+
+void test("review keys still require a provider adapter", () => {
+  setTranscriptOwner("review", () => ({
+    provider: "codex",
+    live: false,
+    locate: () =>
+      Promise.resolve({ path: null, sessionId: null, cwd: env.root }),
+  }));
+  assert.throws(
+    () => assertTranscriptProvider("review:codex"),
+    UnknownProviderError,
+  );
 });
