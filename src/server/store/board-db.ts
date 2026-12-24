@@ -86,7 +86,14 @@ export interface QueueMessage {
   sessionId: string;
   ownerId: string;
   text: string;
-  files: readonly { name: string; kind: string }[];
+  files: readonly {
+    name: string;
+    kind: string;
+    path?: string;
+    sha256?: string;
+    size?: number;
+  }[];
+  clearHeld?: boolean;
   system: boolean;
   state: "waiting" | "sending";
 }
@@ -98,7 +105,27 @@ export type QueueState =
   | "delivered"
   | "removed";
 
+export interface QueueRow extends Omit<QueueMessage, "state"> {
+  state: QueueState;
+  rev: number;
+  position: number;
+  reason: string | null;
+  holdId: string | null;
+}
+
+interface QueueRecords {
+  transaction<T>(step: () => T): T;
+  find(id: string): QueueRow | undefined;
+  list(key: string, byOwner?: boolean): QueueRow[];
+  waiting(key: string): QueueRow[];
+  queued(key: string): number;
+  save(row: QueueRow): void;
+  delete(key: string, byOwner?: boolean): void;
+  onDelete?: (sessionId: string) => void;
+}
+
 export interface QueueStore {
+  records?: QueueRecords;
   addMessage(input: QueueMessage): QueueState;
   finishTurn(sessionId: string, next?: string): boolean;
   dropMessages(sessionId: string, ids: readonly string[], keep: boolean): void;
@@ -368,15 +395,87 @@ function messageQueue(db: DatabaseSync): QueueStore {
     WHERE session_id=? AND id IN (SELECT value FROM json_each(?)) AND state IN ('waiting','held')`);
   const trim = db.prepare(`DELETE FROM queued_messages WHERE id IN (
     SELECT id FROM queued_messages WHERE session_id=? AND state IN ('delivered','removed')
-    ORDER BY updated_at DESC, position DESC LIMIT -1 OFFSET 50)`);
+    ORDER BY updated_at DESC, rowid DESC LIMIT -1 OFFSET 50)`);
   function finishSending(sessionId: string, now: number) {
+    db.prepare(
+      "UPDATE queued_messages SET state='failed',reason='unknown',rev=rev+1,updated_at=? WHERE session_id=? AND state='sending' AND reason='tracked'",
+    ).run(now, sessionId);
     if (deliver.run(now, sessionId).changes) trim.run(sessionId);
   }
 
   const unsent = db.prepare(
     `SELECT text FROM queued_messages WHERE session_id=? AND state='held' AND text<>'' ORDER BY position`,
   );
+  const columns =
+    "id,session_id AS sessionId,owner_id AS ownerId,text,files,position,state,system,hold_id AS holdId,reason,rev";
+  function decode(row: Record<string, unknown>): QueueRow {
+    return {
+      ...row,
+      system: Boolean(row.system),
+      files: JSON.parse(String(row.files)) as QueueRow["files"],
+    } as QueueRow;
+  }
+  const waiting = db.prepare(
+    `SELECT ${columns} FROM queued_messages WHERE session_id=? AND state='waiting' ORDER BY position`,
+  );
+  const queued = db.prepare(
+    "SELECT count(*) AS n FROM queued_messages WHERE session_id=? AND state='waiting'",
+  );
+  const records: QueueRecords = {
+    waiting: (key) => waiting.all(key).map(decode),
+    queued: (key) => Number(queued.get(key)?.n),
+    transaction: (step) => withTxn(db, step),
+    find(id) {
+      const row = db
+        .prepare(`SELECT ${columns} FROM queued_messages WHERE id=?`)
+        .get(id);
+      return row && decode(row);
+    },
+    list(key, byOwner = false) {
+      return db
+        .prepare(
+          `SELECT ${columns} FROM queued_messages WHERE ${byOwner ? "owner_id" : "session_id"}=? ORDER BY position`,
+        )
+        .all(key)
+        .map(decode);
+    },
+    save(row) {
+      const now = Date.now();
+      db.prepare(`INSERT INTO queued_messages
+      (id,session_id,owner_id,text,files,position,state,system,hold_id,reason,rev,created_at,updated_at)
+      VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)
+      ON CONFLICT(id) DO UPDATE SET text=excluded.text,files=excluded.files,position=excluded.position,state=excluded.state,
+      hold_id=excluded.hold_id,reason=excluded.reason,rev=excluded.rev,updated_at=excluded.updated_at`).run(
+        row.id,
+        row.sessionId,
+        row.ownerId,
+        row.text,
+        JSON.stringify(row.files),
+        row.position,
+        row.state,
+        Number(row.system),
+        row.holdId,
+        row.reason,
+        row.rev,
+        now,
+        now,
+      );
+      if (row.state === "removed" || row.state === "delivered")
+        trim.run(row.sessionId);
+    },
+    delete(key, byOwner = false) {
+      const rows = db
+        .prepare(
+          `DELETE FROM queued_messages WHERE ${byOwner ? "owner_id" : "session_id"}=? RETURNING session_id`,
+        )
+        .all(key);
+      for (const id of new Set(rows.map((r) => String(r.session_id))))
+        records.onDelete?.(id);
+      if (!byOwner) records.onDelete?.(key);
+    },
+  };
   return {
+    records,
     addMessage(input) {
       return withTxn(db, () => {
         const { sessionId, id, state, ownerId, text, files, system } = input;
@@ -400,7 +499,10 @@ function messageQueue(db: DatabaseSync): QueueStore {
           now,
           sessionId,
         );
-        if (!system && clearHeld.run(now, sessionId).changes)
+        if (
+          (input.clearHeld ?? !system) &&
+          clearHeld.run(now, sessionId).changes
+        )
           trim.run(sessionId);
         return state;
       });

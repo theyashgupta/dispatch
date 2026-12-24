@@ -1,3 +1,4 @@
+import { holdBody } from "../modules/chat-queue/index.js";
 import { Router } from "express";
 import { z } from "zod";
 import { CARD_ID_MAX } from "../../shared/orchestrator-limits.js";
@@ -17,6 +18,7 @@ import { interruptCard } from "../modules/interrupt/index.js";
 import { ConflictError, NotFoundError } from "../shared/errors/index.js";
 import {
   answerStream,
+  holdStream,
   streamStatus,
 } from "../services/orchestration/stream-session.js";
 import { boardRepository } from "../store/board-repository.js";
@@ -160,7 +162,17 @@ sessionStreamRouter.post(
     const session = chatSession(params.cardId, target?.sessionId);
     const card = boardRepository.getCard(params.cardId);
     if (!card) throw new NotFoundError("unknown-card");
-    const body: InterruptResult = await interruptCard(card, session);
+    const holdId =
+      session.runtime === "stream"
+        ? parseOrThrow(holdBody, req.body ?? {}).holdId
+        : undefined;
+    const checkSession = () => {
+      if (chatSession(card.id, session.id).runtime !== session.runtime)
+        throw new ConflictError("session-changed");
+    };
+    const body: InterruptResult = holdId
+      ? holdStream(card.id, session.id, holdId)
+      : await interruptCard(card, session, checkSession);
     res.status(200).json(body);
   },
 );

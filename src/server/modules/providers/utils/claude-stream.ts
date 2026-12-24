@@ -11,7 +11,7 @@ export interface StreamExit {
 }
 
 export interface ClaudeStreamProcess {
-  write(line: string): void;
+  write(line: string): void | false;
   stop(graceMs?: number): Promise<StreamExit>;
   exited: Promise<StreamExit>;
 }
@@ -68,7 +68,8 @@ export function spawnClaudeStream(
   });
   return {
     write(line) {
-      if (child.stdin?.writable) child.stdin.write(line);
+      if (!child.stdin?.writable) return false;
+      child.stdin.write(line);
     },
     async stop(graceMs = KILL_GRACE_MS) {
       child.stdin?.end();

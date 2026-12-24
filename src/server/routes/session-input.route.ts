@@ -1,3 +1,4 @@
+import { knownMessage } from "../modules/chat-queue/index.js";
 import { resumeBeforeInput } from "../modules/sessions/index.js";
 import { Router } from "express";
 import { z } from "zod";
@@ -47,6 +48,7 @@ const attachmentSchema = z.strictObject(
 export const inputBodySchema = z
   .strictObject(
     {
+      id: z.uuid("invalid-id").optional(),
       text: z.string("invalid-text").max(SESSION_INPUT_MAX, "invalid-text"),
       attachments: z
         .array(attachmentSchema, "invalid-attachment")
@@ -67,20 +69,48 @@ sessionInputRouter.post("/sessions/:cardId/input", async (req, res) => {
   const { cardId } = parseOrThrow(sessionCardParamsSchema, req.params);
   const card = boardRepository.getCard(cardId);
   if (!card) throw new NotFoundError("unknown-card");
-  const { text, attachments, sessionId } = parseOrThrow(
+  const active = card.sessions?.find((s) => s.id === card.activeSessionId);
+  const body: unknown = req.body;
+  const terminal = active?.runtime !== "stream" && active?.tmuxSession;
+  const { text, attachments, id, sessionId } = parseOrThrow(
     cardInputBodySchema,
-    req.body,
+    terminal && body && typeof body === "object" && "id" in body
+      ? { ...body, id: undefined }
+      : body,
   );
   if (sessionId !== undefined && sessionId !== card.activeSessionId)
     throw new ConflictError("session-changed");
+  const messageId = active?.runtime === "stream" ? id : undefined;
+  if (messageId && active) {
+    const result = knownMessage(messageId, active.id);
+    if (result) {
+      res.json({ result });
+      return;
+    }
+  }
   if (card.activeSessionId !== undefined) {
     await resumeBeforeInput(card);
     await settleCardMove(cardId, card.activeSessionId);
   }
   const settled = boardRepository.getCard(cardId);
   if (!settled) throw new NotFoundError("unknown-card");
-  const result = await userSendInput(settled, text, attachments, sessionId);
-  res.status(200).json({ result });
+  if (
+    messageId &&
+    (settled.activeSessionId !== active?.id ||
+      !settled.sessions?.some(
+        (s) => s.id === active?.id && s.runtime === "stream",
+      ))
+  )
+    throw new ConflictError("session-changed");
+  res.json({
+    result: await userSendInput(
+      settled,
+      text,
+      attachments,
+      messageId,
+      sessionId,
+    ),
+  });
 });
 
 sessionInputRouter.get("/sessions/:cardId/commands", async (req, res) => {
