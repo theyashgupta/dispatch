@@ -59,6 +59,7 @@ export const codexRecord: NonNullable<Provider["record"]> = {
     let failed = false;
     type Apply = (finalText?: ReadonlySet<string>) => void;
     let held: Apply[] | undefined;
+    let failedDuringFill = false;
     function live(apply: Apply) {
       if (closed) return;
       if (held) held.push(apply);
@@ -159,11 +160,15 @@ export const codexRecord: NonNullable<Provider["record"]> = {
         live((finalText) => consume(mapper.push(message, finalText))),
       onRequest: (message) =>
         live((finalText) => consume(mapper.push(message, finalText))),
-      onFailure: (error) => live(() => consume(mapper.onFailure(error))),
+      onFailure: (error) => {
+        if (held) failedDuringFill = true;
+        live(() => consume(mapper.onFailure(error)));
+      },
       async fill(client) {
         if (closed || held)
           throw new Error("The Codex recorder is unavailable.");
         held = [];
+        failedDuringFill = false;
         const finalText = new Set<string>();
         const turns: Record<string, unknown>[] = [];
         let cursor: string | undefined;
@@ -178,7 +183,8 @@ export const codexRecord: NonNullable<Provider["record"]> = {
               throw new Error("Repeated Codex turn cursor.");
             if (cursor) seen.add(cursor);
           } while (cursor);
-          for (const turn of turns) consume(mapper.gap(turn, finalText));
+          for (const turn of turns)
+            consume(mapper.gap(turn, finalText, !failedDuringFill));
         } finally {
           drain(finalText);
         }

@@ -202,7 +202,8 @@ function lengthOf(body: ChatEventBody) {
 }
 
 function finishedItem(item: Fields) {
-  if (item.type === "agentMessage" || item.type === "reasoning") return false;
+  if (item.type === "agentMessage" || item.type === "reasoning")
+    return typeof item.completedAtMs === "number";
   return (
     item.type === "userMessage" ||
     ["completed", "failed", "declined", "cancelled", "interrupted"].includes(
@@ -368,16 +369,21 @@ export function createCodexEvents(threadId: string) {
     if (!socketFailed && turnId && !current && !ended.has(turnId))
       yield row({ type: "turn.started", turnId, source: "terminal" });
   }
-  function* gap(turn: Fields, finalText?: Set<string>) {
+  function* gap(turn: Fields, finalText?: Set<string>, allowAdoption = true) {
     const turnId = text(turn.id);
     if (!turnId) return;
     const running = turn.status === "inProgress";
-    if (running) yield* adopt(turnId);
+    if (running && allowAdoption) yield* adopt(turnId);
     if (Array.isArray(turn.items)) {
       for (const value of turn.items) {
         const item = fields(value);
         if (running && !finishedItem(item)) continue;
-        if (item.type === "agentMessage" && typeof item.text === "string")
+        if (
+          item.type === "agentMessage" &&
+          typeof item.text === "string" &&
+          (turn.status === "completed" ||
+            typeof item.completedAtMs === "number")
+        )
           finalText?.add(text(item.id));
         yield* itemRows(turnId, item, "gap");
       }
@@ -401,8 +407,10 @@ export function createCodexEvents(threadId: string) {
     if (
       (method === "thread/start" || method === "thread/resume") &&
       fields(result.thread).id === threadId
-    )
+    ) {
+      if (method === "thread/resume") socketFailed = false;
       yield* session(result.model);
+    }
   }
   function* push(
     {
@@ -448,7 +456,21 @@ export function createCodexEvents(threadId: string) {
     const turnId = text(p.turnId ?? turn.id);
     if (method === "item/agentMessage/delta" && finalText?.has(text(p.itemId)))
       return;
-    if (current && turnId && current !== turnId && !ended.has(turnId)) {
+    if (
+      current &&
+      turnId &&
+      current !== turnId &&
+      !ended.has(turnId) &&
+      [
+        "turn/started",
+        "turn/completed",
+        "item/started",
+        "item/completed",
+        "item/agentMessage/delta",
+        "item/commandExecution/requestApproval",
+        "item/fileChange/requestApproval",
+      ].includes(method)
+    ) {
       cancelled = false;
       yield* finish(
         { id: current },
@@ -462,8 +484,8 @@ export function createCodexEvents(threadId: string) {
       case "model/rerouted":
         return yield* session(p.toModel);
       case "turn/started": {
-        if (socketFailed || !turnId || current === turnId || ended.has(turnId))
-          return;
+        if (!turnId || current === turnId || ended.has(turnId)) return;
+        socketFailed = false;
         yield row({
           type: "turn.started",
           turnId,

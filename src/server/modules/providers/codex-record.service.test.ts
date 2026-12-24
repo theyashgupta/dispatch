@@ -369,7 +369,7 @@ for (const status of [
                   status,
                   items:
                     status === "interrupted"
-                      ? []
+                      ? [{ type: "agentMessage", id: "m", text: "he" }]
                       : [{ type: "agentMessage", id: "m", text: "hello" }],
                 },
               ],
@@ -562,6 +562,22 @@ void test("a queued start cannot reopen a listed final turn over a running turn"
   end("old");
   end("new");
   await fill;
+  writer.close();
+  assert.deepEqual(events, [
+    { type: "turn.started", turnId: "new", source: "terminal" },
+    { type: "turn.ended", turnId: "new", status: "completed", code: "success" },
+  ]);
+});
+
+void test("a socket failure during fill blocks adoption until a new start", async () => {
+  const { writer, events, begin, end } = recording();
+  const fill = writer.fill(
+    page([{ id: "old", status: "inProgress", items: [] }]),
+  );
+  writer.onFailure?.(failure("transport", "closed", "Lost"));
+  await fill;
+  begin("new");
+  end("new");
   writer.close();
   assert.deepEqual(events, [
     { type: "turn.started", turnId: "new", source: "terminal" },

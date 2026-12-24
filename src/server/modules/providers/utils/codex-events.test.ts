@@ -718,7 +718,9 @@ void test("running history only supplies user input and finished items", () => {
       status: "inProgress",
       items: [
         { id: "u", type: "userMessage", content: [] },
-        { id: "m", type: "agentMessage", text: "draft", completedAtMs: 1 },
+        { id: "m", type: "agentMessage", text: "draft", completedAtMs: null },
+        { id: "a", type: "agentMessage", text: "done", completedAtMs: 1 },
+        { id: "b", type: "reasoning", summary: ["done"], completedAtMs: 0 },
         { id: "r", type: "reasoning", summary: ["draft"] },
         { id: "tool", type: "commandExecution", status: "inProgress" },
         {
@@ -736,6 +738,8 @@ void test("running history only supplies user input and finished items", () => {
     check([]).chat.map((c) => [c.id, c.op]),
     [
       ["u", "new"],
+      ["a:0", "new"],
+      ["b", "new"],
       ["done", "new"],
       ["m:0", "new"],
       ["t:turn", "new"],
@@ -749,7 +753,6 @@ void test("a failed socket cannot adopt another live or listed turn", () => {
     if (listed)
       consume(mapper.gap({ id: turnId, status: "inProgress", items: [] }));
     push(delta);
-    push(start);
     push(complete);
     assert.deepEqual(check([]).events, []);
   }
@@ -778,7 +781,6 @@ void test("live messages retire a stale turn before its successor", () => {
   for (const first of [
     delta,
     complete,
-    { method: "model/rerouted", params: { threadId, turnId, toModel: "m" } },
     {
       method: "item/commandExecution/requestApproval",
       id: 2,
@@ -866,3 +868,53 @@ void test("known errors take precedence over a remembered rate limit", () => {
     },
   });
 });
+
+void test("older usage and rerouting before fill leave the logged turn open", () => {
+  const { mapper, push, check, consume } = run(threadId);
+  mapper.restore({ n: 1, at, turnId: "t2", event: { type: "turn.started" } });
+  const counts = { inputTokens: 10, cachedInputTokens: 0, outputTokens: 2 };
+  push({
+    method: "thread/tokenUsage/updated",
+    params: {
+      threadId,
+      turnId: "t1",
+      tokenUsage: { total: counts, last: counts },
+    },
+  });
+  push({
+    method: "model/rerouted",
+    params: { threadId, turnId: "t1", toModel: "m" },
+  });
+  consume(mapper.gap({ id: "t2", status: "inProgress", items: [] }));
+  assert.deepEqual(check([]), {
+    events: [{ type: "session", nativeId: threadId, model: "m" }],
+    chat: [],
+    usage: [{ model: "m" }],
+  });
+});
+for (const resume of [true, false]) {
+  void test(
+    "a " +
+      (resume ? "resume reply" : "new turn start") +
+      " restores recording after socket failure",
+    () => {
+      const { mapper, push, check, consume } = run(threadId);
+      consume(mapper.onFailure(failure("transport", "closed", "Lost")));
+      if (resume)
+        consume(
+          mapper.reply("thread/resume", {
+            thread: { id: threadId },
+            model: "m",
+          }),
+        );
+      else push(start);
+      push(delta);
+      push(complete);
+      assert.deepEqual(check([]).events.slice(-3), [
+        terminal,
+        { type: "chat", turnId, text: "hi", index: 0 },
+        success,
+      ]);
+    },
+  );
+}
