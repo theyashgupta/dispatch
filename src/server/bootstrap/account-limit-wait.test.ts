@@ -18,16 +18,16 @@ const stream = await import("../services/orchestration/stream-session.js");
 const { getProvider } = await import("../modules/providers/index.js");
 const source = "11111111-1111-4111-8111-111111111111";
 const target = "22222222-2222-4222-8222-222222222222";
+const other = "33333333-3333-4333-8333-333333333333";
 const { upsertAccount, accountDir } =
   await import("../services/orchestration/claude-accounts.js");
 const { withCardLock } = await import("../services/orchestration/card-lock.js");
 const { streamTools } = await import("../services/orchestration/cleanup.js");
 await store.load();
-for (const id of [source, target]) {
+for (const id of [source, target, other]) {
   await upsertAccount({
     id,
-    email:
-      id === source ? "willow-quartz@example.com" : "amber-orbit@example.com",
+    email: `orbit-${id.slice(0, 4)}@example.com`,
     orgId: "org",
     orgName: "Cloud Garden",
     subscriptionType: "max",
@@ -39,7 +39,12 @@ for (const id of [source, target]) {
 
 async function limitedTurn(
   t: TestContext,
-  options: { race?: boolean; initialRequest?: boolean } = {},
+  options: {
+    race?: boolean;
+    initialRequest?: boolean;
+    requestDuringWrite?: boolean;
+    deferRejection?: boolean;
+  } = {},
 ) {
   t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
   const { id } = await store.createLocalCard(DEFAULT_BOARD_KEY, t.name, "");
@@ -112,6 +117,7 @@ async function limitedTurn(
       getBoard: store.getBoard.bind(store),
       async setSessionAccount(cardId, sessionId, account) {
         accounts.push(account);
+        if (options.requestDuringWrite) await request("Bash");
         await store.setSessionAccount(cardId, sessionId, account);
       },
       recordAccountEvent: store.recordAccountEvent.bind(store),
@@ -150,7 +156,7 @@ async function limitedTurn(
     await setImmediate();
   }
   if (options.initialRequest) await request("Bash");
-  await reject();
+  if (!options.deferRejection) await reject();
   const pick = () => moves.moveOrQueue(id, target, sid);
   function queued() {
     assert.equal(session().claudeAccountId, source);
@@ -466,4 +472,47 @@ void test("a manual pick of the current account cancels failover without Continu
   assert.equal(c.session().pendingClaudeAccountId, undefined);
   assert.deepEqual(c.accounts, []);
   assert.deepEqual(c.prompts, ["start"]);
+});
+
+for (const work of ["model output", "a permission request"]) {
+  void test(`idle switch preserves queued failover after ${work}`, async (t) => {
+    const c = await limitedTurn(t, { deferRejection: true });
+    await moves.applyAutomaticMove(source, target);
+    c.queued();
+    await c.reject();
+    if (work === "model output") c.line(block);
+    else await c.request("Bash");
+    const result = await moves.applyAccountChoice("idle", other);
+    assert.deepEqual(result, {
+      moved: [],
+      queued: [],
+      skipped: [{ cardId: c.id, sessionId: c.sid, reason: "busy" }],
+    });
+    c.queued();
+    await c.result();
+    await c.cleared;
+    await c.moved(true);
+  });
+}
+
+void test("a rejection between turns does not suppress the next deadline", async (t) => {
+  const c = await limitedTurn(t);
+  await c.result("success", 0);
+  await c.reject();
+  await stream.sendStream(c.id, c.sid, "next");
+  await c.reject();
+  assert.equal(await c.pick(), "queued");
+  t.mock.timers.tick(60_000);
+  await moves.sweepPendingMoves();
+  assert.equal(c.session().claudeAccountId, target);
+  assert.equal(c.session().pendingClaudeAccountId, undefined);
+  assert.deepEqual(c.prompts, ["start", "next", "Continue."]);
+});
+
+void test("a request during the account write preserves Continue at the deadline", async (t) => {
+  const c = await limitedTurn(t, { requestDuringWrite: true });
+  await c.pick();
+  t.mock.timers.tick(60_000);
+  await moves.sweepPendingMoves();
+  await c.moved(true, false, "permission_prompt");
 });

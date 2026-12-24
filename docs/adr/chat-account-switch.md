@@ -16,6 +16,7 @@ Read the runtime when taking the card lock.
 Read the turn before the first wait.
 The lock keeps an idle turn idle until the stop.
 Queue a limited card move until the result or the first sweep at least 60 seconds after the first rejection.
+New model output or a new request after rejection ends the wait and makes the turn a working turn.
 A user interruption keeps the move and suppresses Continue.
 Send the continue prompt after releasing the lock for a usage limit wait.
 Run moves in sequence.

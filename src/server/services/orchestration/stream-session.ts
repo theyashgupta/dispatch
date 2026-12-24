@@ -182,6 +182,7 @@ interface LiveStream {
   interrupted: boolean;
   limited: boolean;
   firstRejectionAt?: number;
+  workedAfterRejection?: boolean;
   endedOnLine: boolean;
   pendingEffort?: string;
   stopping: boolean;
@@ -530,6 +531,7 @@ function endTurn(
   entry.interrupted = false;
   entry.limited = false;
   entry.firstRejectionAt = undefined;
+  entry.workedAfterRejection = false;
 }
 
 function onEvent(entry: LiveStream, event: TurnEvent): void {
@@ -583,8 +585,11 @@ function onEvent(entry: LiveStream, event: TurnEvent): void {
       return;
     }
     const pending = toPendingRequest({ kind: "request", ...event }, event.at);
-    if (!entry.requests.has(pending.view.id))
-      entry.firstRejectionAt = undefined;
+    if (
+      entry.firstRejectionAt !== undefined &&
+      !entry.requests.has(pending.view.id)
+    )
+      entry.workedAfterRejection = true;
     entry.requests.set(pending.view.id, pending);
     setState(entry, requestState(pending.view.kind));
     if (pending.view.kind === "permission")
@@ -657,17 +662,17 @@ function onLine(
   entry.sawLine = true;
   entry.assistantModel = readAssistantModel(line) ?? entry.assistantModel;
   if (frame === null) return;
-  if (entry.firstRejectionAt !== undefined && startsModelOutput(line, frame))
-    entry.firstRejectionAt = undefined;
+  if (
+    entry.firstRejectionAt !== undefined &&
+    !entry.workedAfterRejection &&
+    startsModelOutput(line, frame)
+  )
+    entry.workedAfterRejection = true;
   switch (frame.kind) {
     case "rate_limit":
       if (frame.status === "rejected") {
-        if (
-          entry.port === cardPort &&
-          entry.turn === "running" &&
-          !entry.limited
-        )
-          entry.firstRejectionAt = Date.now();
+        if (entry.port === cardPort && entry.turn === "running")
+          entry.firstRejectionAt ??= Date.now();
         entry.limited = true;
         setState(entry, "usage_limit_wait");
       }
@@ -1219,11 +1224,20 @@ export function streamAccountId(sessionId: string): string | undefined {
   return streams.get(sessionId)?.accountId;
 }
 
+export function streamWorkedAfterRejection(sessionId: string): boolean {
+  const entry = streams.get(sessionId);
+  return entry?.turn === "running" && entry.workedAfterRejection === true;
+}
+
 export function streamLimitTurn(
   sessionId: string,
 ): "waiting" | "expired" | undefined {
   const entry = streams.get(sessionId);
-  if (entry?.turn !== "running" || entry.firstRejectionAt === undefined)
+  if (
+    entry?.turn !== "running" ||
+    entry.workedAfterRejection ||
+    entry.firstRejectionAt === undefined
+  )
     return undefined;
   return Date.now() - entry.firstRejectionAt < LIMIT_RESULT_WAIT_MS
     ? "waiting"

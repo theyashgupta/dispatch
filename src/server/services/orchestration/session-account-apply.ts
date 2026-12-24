@@ -31,7 +31,11 @@ import {
   setMovedAccount,
   type MoveCause,
 } from "./session-model.js";
-import { setCardTurnEnd, streamAccountId } from "./stream-session.js";
+import {
+  setCardTurnEnd,
+  streamAccountId,
+  streamWorkedAfterRejection,
+} from "./stream-session.js";
 import { liveTurnState } from "./session-turn.js";
 import { SHELL_SESSION_ENV } from "./steps.js";
 import { ALL_BOARDS } from "../../../shared/board-key.js";
@@ -158,9 +162,11 @@ async function moveStreamSession(
       );
     };
     if (busy()) return "busy";
+    let limited = false;
     if (same) {
       automaticQueued.delete(key);
-      if (streamTools.limitTurn(sessionId) !== "expired") {
+      limited = streamTools.limitTurn(sessionId) === "expired";
+      if (!limited) {
         shouldContinue = session.state === "usage_limit_wait";
         return "same";
       }
@@ -173,14 +179,15 @@ async function moveStreamSession(
         pinned =
           cause === "automatic move" &&
           sessionOf(cardId, sessionId)?.accountPinned === true;
-        return !pinned && !busy();
+        if (pinned || busy()) return false;
+        limited =
+          streamTools.limitTurn(sessionId) === "expired" ||
+          sessionOf(cardId, sessionId)?.state === "usage_limit_wait";
+        return true;
       };
       if (!(await setMovedAccount(cardId, session, account.id, cause, free)))
         return pinned ? "pinned" : "busy";
     }
-    const limited =
-      streamTools.limitTurn(sessionId) === "expired" ||
-      sessionOf(cardId, sessionId)?.state === "usage_limit_wait";
     const interrupted = limited && streamTools.interrupted(sessionId);
     await streamTools.stop(sessionId);
     if (interrupted) {
@@ -300,6 +307,11 @@ export async function applyAccountChoice(
   const result: AccountApplyResult = { moved: [], queued: [], skipped: [] };
   await store.clearPendingAccountsExcept(targetId, {
     keepPinned: choice === "none",
+    keepSession: (session) =>
+      choice === "idle" &&
+      isChatStream(session) &&
+      !onAccount(session, targetId) &&
+      streamWorkedAfterRejection(session.id),
   });
   if (choice === "none") return result;
   const lockedBefore = new Set(
