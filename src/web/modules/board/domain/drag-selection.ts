@@ -1,4 +1,8 @@
-import { hasSessionHistory } from "../../../../shared/demote-eligibility.js";
+import {
+  groupRefusalText,
+  hasSessionHistory,
+  SESSION_HISTORY_REASON,
+} from "../../../../shared/demote-eligibility.js";
 import type { Card } from "../../../../shared/types.js";
 
 /**
@@ -29,13 +33,20 @@ export function isForceDimmed(
   );
 }
 
-export function isMultiSelectable(card: Card): boolean {
+export function isMultiSelectable(
+  card: Pick<Card, "column" | "groupId" | "source">,
+): boolean {
   return (
-    card.column === "todo" &&
-    card.groupId == null &&
-    card.source !== "group" &&
-    !hasSessionHistory(card)
+    card.column === "todo" && card.groupId == null && card.source !== "group"
   );
+}
+
+export function startGroupBlockedTitle(cards: readonly Card[]): string | null {
+  const refused = cards.filter(hasSessionHistory).map((card) => ({
+    name: card.identifier,
+    reason: SESSION_HISTORY_REASON,
+  }));
+  return refused.length ? groupRefusalText(refused) : null;
 }
 
 /**

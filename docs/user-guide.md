@@ -173,7 +173,7 @@ A session that starts without hooks gets no settings file, so this value does no
 
 A group is one session for several tickets.
 
-1. On the board, hold `Cmd` (or `Ctrl`) and click two or more cards in **To Do**. A card that is in a group, or that is a group, cannot join.
+1. On the board, hold `Cmd` (or `Ctrl`) and click two or more cards in **To Do**. Group cards and cards already in a group cannot join. Cards with session history cannot join either. A session, branch or folder from an earlier start counts as history. A failed start counts too. You can still move cards with session history together.
 2. Choose **Start N as group** in the selection bar. The dialog **New group** opens.
 3. Check the **Title**, the **Repositories** and the **Playbook**. Dispatch can suggest a title.
 4. Type an optional direction. It applies to the whole group.

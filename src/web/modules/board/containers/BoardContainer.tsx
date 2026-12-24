@@ -82,6 +82,7 @@ import {
   isForceDimmed,
   isMultiSelectable,
   pruneSelection,
+  startGroupBlockedTitle,
 } from "@/modules/board/domain/drag-selection";
 import { suppressCardMoveFlip } from "@/modules/board/hooks/card-move-flip";
 import {
@@ -637,6 +638,11 @@ export function BoardContainer({
       {active && (
         <SelectionBar
           count={selectedIds.size}
+          startGroupBlocked={
+            selectedIds.size >= 2
+              ? startGroupBlockedTitle(groupMembers())
+              : null
+          }
           onStartGroup={() => onGroupStartRequest(groupMembers())}
           onClear={() => setSelectedIds(new Set())}
         />

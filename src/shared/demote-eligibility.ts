@@ -19,3 +19,13 @@ export function hasSessionHistory(card: Card): boolean {
     (card.sessions?.length ?? card.sessionSummaries?.length ?? 0) > 0
   );
 }
+
+export const SESSION_HISTORY_REASON = "has session history";
+
+export function groupRefusalText(
+  refused: readonly { name: string; reason: string }[],
+): string {
+  return refused
+    .map(({ name, reason }) => `${name} ${reason} and cannot join a group`)
+    .join(". ");
+}

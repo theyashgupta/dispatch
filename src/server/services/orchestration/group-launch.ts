@@ -1,4 +1,8 @@
-import { hasSessionHistory } from "../../../shared/demote-eligibility.js";
+import {
+  groupRefusalText,
+  hasSessionHistory,
+  SESSION_HISTORY_REASON,
+} from "../../../shared/demote-eligibility.js";
 import { DEFAULT_BOARD_KEY } from "../../../shared/board-key.js";
 import type { BoardKey, Card, Config } from "../../../shared/types.js";
 import { boardRepository as store } from "../../store/board-repository.js";
@@ -22,7 +26,6 @@ interface GroupInput {
 
 type SessionStarter = typeof startSession;
 
-const HISTORY = "has session history";
 const INELIGIBLE = "some selected cards are no longer eligible to be grouped";
 
 /**
@@ -41,7 +44,7 @@ function memberIneligibleReason(
   if (card.column !== "todo") return "is not in To Do";
   if (card.groupId != null) return "is already grouped";
   if (card.source === "group") return "is itself a group";
-  return hasSessionHistory(card) ? HISTORY : null;
+  return hasSessionHistory(card) ? SESSION_HISTORY_REASON : null;
 }
 
 function checkMembers(board: BoardKey, memberIds: string[]): void {
@@ -50,12 +53,8 @@ function checkMembers(board: BoardKey, memberIds: string[]): void {
     const reason = memberIneligibleReason(card, board);
     return reason ? [{ id, name: card?.identifier ?? id, reason }] : [];
   });
-  if (refused.some(({ reason }) => reason === HISTORY)) {
-    throw new ConflictError(
-      refused
-        .map(({ name, reason }) => `${name} ${reason} and cannot join a group`)
-        .join(". "),
-    );
+  if (refused.some(({ reason }) => reason === SESSION_HISTORY_REASON)) {
+    throw new ConflictError(groupRefusalText(refused));
   }
   if (refused.length > 0) {
     throw new ConflictError(INELIGIBLE, {

@@ -6,6 +6,7 @@ import {
   isForceDimmed,
   isMultiSelectable,
   pruneSelection,
+  startGroupBlockedTitle,
 } from "./drag-selection.js";
 
 test("a grabbed card inside a selection of two or more drags the whole selection", () => {
@@ -80,7 +81,7 @@ test("pruneSelection returns the same set when nothing was removed", () => {
   );
 });
 
-test("session summaries prevent selection and prune a previous selection", () => {
+test("a card with session history stays multi-selectable and is not pruned", () => {
   const used = card({
     id: "a",
     sessionSummaries: [
@@ -95,9 +96,29 @@ test("session summaries prevent selection and prune a previous selection", () =>
     ],
   });
   const fresh = card({ id: "b" });
-  assert.equal(isMultiSelectable(used), false);
-  assert.deepEqual(
-    pruneSelection(new Set(["a", "b"]), [used, fresh]),
-    new Set(["b"]),
+  const selected = new Set(["a", "b"]);
+  assert.equal(isMultiSelectable(used), true);
+  assert.equal(pruneSelection(selected, [used, fresh]), selected);
+});
+
+test("group start is available when no selected card has session history", () => {
+  const fresh = [card({ id: "a" }), card({ id: "b" })];
+  assert.equal(startGroupBlockedTitle(fresh), null);
+});
+
+test("group start names only the card with session history", () => {
+  const used = card({ id: "a", identifier: "A-1", branch: "work" });
+  assert.equal(
+    startGroupBlockedTitle([used, card({ id: "b" })]),
+    "A-1 has session history and cannot join a group",
+  );
+});
+
+test("group start names both cards with session history in order", () => {
+  const first = card({ id: "a", identifier: "A-1", branch: "work" });
+  const second = card({ id: "b", identifier: "A-2", workspacePath: "/work" });
+  assert.equal(
+    startGroupBlockedTitle([first, second]),
+    "A-1 has session history and cannot join a group. A-2 has session history and cannot join a group",
   );
 });
