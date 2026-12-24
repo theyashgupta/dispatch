@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useEffectEvent,
   useId,
   useLayoutEffect,
   useRef,
@@ -69,6 +70,13 @@ export interface ComposerTerminal {
 }
 
 interface ChatComposerProps {
+  answer?: {
+    replacingText: boolean;
+    value: string;
+    onChange: (text: string) => void;
+    onFiles: () => void;
+    onSubmit: (text: string) => void;
+  } | null;
   prompts?: readonly Prompt[];
   state: ComposerState;
   pending: boolean;
@@ -98,6 +106,7 @@ interface ChatComposerProps {
 type Note = { text: string; error: boolean };
 
 export function ChatComposer({
+  answer,
   prompts = [],
   state,
   pending: sendPending,
@@ -148,7 +157,10 @@ export function ChatComposer({
       : "";
   const draft = followServer ? serverDraft : localDraft;
   const [preview, setPreview] = useState<Prompt | null>(null);
-  const value = preview?.text ?? draft;
+  const prompt = preview?.text ?? draft;
+  const value = answer?.value ?? prompt;
+  const inAnswer = answer != null;
+  const answering = useEffectEvent(() => inAnswer);
   const writeDraft = useCallback((next: SetStateAction<string>) => {
     setInherited(null);
     setRestored(false);
@@ -189,7 +201,7 @@ export function ChatComposer({
 
   useEffect(() => {
     const el = box.current;
-    if (preset === null || el === null) return;
+    if (answering() || preset === null || el === null) return;
     if (preset.serverUnsent) {
       const active = document.activeElement;
       if (active === el) return;
@@ -210,7 +222,7 @@ export function ChatComposer({
   const [focusTick, setFocusTick] = useState(0);
   useEffect(() => {
     const el = box.current;
-    if (focusTick === 0 || el === null) return;
+    if (answering() || focusTick === 0 || el === null) return;
     el.focus();
     el.setSelectionRange(el.value.length, el.value.length);
   }, [focusTick]);
@@ -221,7 +233,7 @@ export function ChatComposer({
   const urls = useRef(new Set<string>());
   const mounted = useRef(false);
   const [reads, setReads] = useState(0);
-  const pending = sendPending || submitting;
+  const pending = sendPending || (!answer && submitting);
   useEffect(() => {
     void saved.inherited?.then((after) => {
       setInherited((state) =>
@@ -300,6 +312,10 @@ export function ChatComposer({
 
   const addFiles = async (files: File[]) => {
     if (!state.enabled || files.length === 0) return;
+    if (answer) {
+      answer.onFiles();
+      return;
+    }
     setReads((n) => n + 1);
     const read = await Promise.all(
       files.map(async (file) => {
@@ -348,7 +364,22 @@ export function ChatComposer({
     setRefusals([...unreadable, ...refused]);
   };
 
-  const hasDraft = hasSendableContent(value, attachments.length);
+  const wasAnswer = useRef(false);
+  const enterGuard = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    if (inAnswer || (prompt === "" && attachments.length === 0)) {
+      enterGuard.current = null;
+    } else if (wasAnswer.current) {
+      enterGuard.current = prompt;
+    } else if (enterGuard.current !== prompt) {
+      enterGuard.current = null;
+    }
+    wasAnswer.current = inAnswer;
+  }, [inAnswer, prompt, attachments.length]);
+
+  const hasDraft =
+    hasSendableContent(prompt, attachments.length) ||
+    (inAnswer && hasSendableContent(value, 0));
   useEffect(() => {
     onDraftChange?.(hasDraft);
     return () => onDraftChange?.(false);
@@ -357,10 +388,12 @@ export function ChatComposer({
   const menuId = useId();
   const [active, setActive] = useState(0);
   const [closedAt, setClosedAt] = useState<string | null>(null);
-  const rows = state.enabled && !preview ? commandMenu(value, commands) : null;
+  const rows =
+    state.enabled && !answer && !preview ? commandMenu(value, commands) : null;
   const menuOpen = rows !== null && rows.length > 0 && closedAt !== value;
   const activeRow = menuOpen ? Math.min(active, rows.length - 1) : 0;
   const edit = (text: string) => {
+    enterGuard.current = null;
     saved.edit(!text.trim() || text === preset?.text ? "" : text);
     writeDraft(text);
   };
@@ -369,15 +402,20 @@ export function ChatComposer({
     setActive(0);
     box.current?.focus();
   };
-  const refusal = menuOpen ? null : draftRefusal(value, commands);
+  const refusal = answer || menuOpen ? null : draftRefusal(value, commands);
   const canSend =
     state.enabled &&
     !pending &&
     stop?.pending !== true &&
     refusal === null &&
-    hasDraft;
+    (answer ? hasSendableContent(value, 0) : hasDraft);
   const send = () => {
-    if (!canSend || sending.current) return;
+    if (!canSend) return;
+    if (answer) {
+      answer.onSubmit(value);
+      return;
+    }
+    if (sending.current) return;
     sending.current = true;
     setSubmitting(true);
     const typed = value;
@@ -428,7 +466,7 @@ export function ChatComposer({
     ...(state.enabled
       ? [
           ...(refusal !== null ? [{ text: refusal, error: true }] : []),
-          ...refusals.map((text) => ({ text, error: true })),
+          ...(answer ? [] : refusals).map((text) => ({ text, error: true })),
           ...(feedback !== null ? [feedback] : []),
           ...(lockNote !== null ? [{ text: lockNote, error: false }] : []),
         ]
@@ -498,22 +536,35 @@ export function ChatComposer({
         className="rounded-2xl border border-border bg-card has-[textarea:focus-visible]:outline-2 has-[textarea:focus-visible]:outline-offset-2 has-[textarea:focus-visible]:outline-ring has-[textarea[aria-invalid=true]]:border-destructive data-[dragging=true]:outline-2 data-[dragging=true]:outline-offset-2 data-[dragging=true]:outline-ring data-[dragging=true]:outline-dashed"
       >
         <ComposerAttachmentStrip
-          attachments={attachments}
+          attachments={answer ? [] : attachments}
           onRemove={(id) => drop([id])}
         />
         <Textarea
           ref={box}
           data-composer=""
+          data-replaced-answer={answer?.replacingText ? "" : undefined}
+          data-hidden-prompt={answer && prompt !== "" ? "" : undefined}
           data-has-attachments={
             attachments.length > 0 || reads > 0 || undefined
           }
           data-send-pending={submitting || undefined}
           value={value}
           onChange={(e) => {
+            if (answer) return answer.onChange(e.target.value);
             edit(e.target.value);
             setActive(0);
           }}
           onKeyDown={(e) => {
+            if (
+              answer !== undefined &&
+              e.key === "Enter" &&
+              e.repeat &&
+              !e.shiftKey &&
+              !e.nativeEvent.isComposing
+            ) {
+              e.preventDefault();
+              return;
+            }
             if (menuOpen && !e.nativeEvent.isComposing) {
               const last = rows.length - 1;
               if (e.key === "ArrowDown" || e.key === "ArrowUp") {
@@ -540,6 +591,7 @@ export function ChatComposer({
               }
             }
             if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+              if (answer) return;
               const next = stepHistory(
                 prompts,
                 preview,
@@ -559,6 +611,10 @@ export function ChatComposer({
               return;
             }
             e.preventDefault();
+            if (enterGuard.current !== null && canSend && !sending.current) {
+              enterGuard.current = null;
+              return;
+            }
             send();
           }}
           onPaste={(e) => {
