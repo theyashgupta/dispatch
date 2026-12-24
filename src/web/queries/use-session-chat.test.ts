@@ -2094,9 +2094,9 @@ test("card acceptance clears the return while its chat is closed", async (t) => 
 
 test("an enabled card composer lets the server decide when the session id is missing", async () => {
   const bodies: unknown[] = [];
-  globalThis.fetch = async (_, init) => {
-    bodies.push(JSON.parse(String(init?.body)));
-    return Response.json({ result: "confirmed" });
+  globalThis.fetch = (_, init) => {
+    bodies.push(JSON.parse(init?.body as string));
+    return Promise.resolve(Response.json({ result: "confirmed" }));
   };
   const { chat } = read({ sessionId: undefined, cardOf: () => idleCard });
   assert.equal(await chat.onSend("hello", []), true);
@@ -2110,10 +2110,14 @@ for (const card of [streamCard, idleCard]) {
     async () => {
       for (const owner of [{ chatId: "c" }, { reviewId: "r" }, "card-1"]) {
         const bodies: unknown[] = [];
-        globalThis.fetch = async (url, init) => {
-          if (String(url).endsWith("/input"))
-            bodies.push(JSON.parse(String(init?.body)));
-          return Response.json({ result: "confirmed" });
+        globalThis.fetch = (url, init) => {
+          if (
+            (url instanceof Request ? url.url : url.toString()).endsWith(
+              "/input",
+            )
+          )
+            bodies.push(JSON.parse(init?.body as string));
+          return Promise.resolve(Response.json({ result: "confirmed" }));
         };
         const { chat } = read({ owner, cardOf: () => card }, undefined, PAGE, {
           ...NO_REQUEST,
@@ -2137,10 +2141,10 @@ test("confirming clear keeps the session shown when the dialog opened", async (t
     autoSend: false,
   });
   const bodies: unknown[] = [];
-  globalThis.fetch = async (url, init) => {
-    if (String(url).endsWith("/input"))
-      bodies.push(JSON.parse(String(init?.body)));
-    return Response.json({ result: "confirmed" });
+  globalThis.fetch = (url, init) => {
+    if ((url instanceof Request ? url.url : url.toString()).endsWith("/input"))
+      bodies.push(JSON.parse(init?.body as string));
+    return Promise.resolve(Response.json({ result: "confirmed" }));
   };
   await act(async () => {
     await view.chat().onSend("/clear", []);
@@ -2152,8 +2156,9 @@ test("confirming clear keeps the session shown when the dialog opened", async (t
   view.input.sessionId = "b";
   view.input.cardOf = () => ({ ...idleCard, activeSessionId: "b" });
   view.render();
-  await act(async () => {
+  await act(() => {
     view.chat().clearConfirm?.onConfirm();
+    return Promise.resolve();
   });
   assert.deepEqual(bodies, [{ text: "/clear", sessionId: SESSION }]);
 });
@@ -2168,8 +2173,10 @@ test("a late refusal keeps returned text with the first session and reports the 
     unsent: "returned",
   });
   const response = deferred<Response>();
-  globalThis.fetch = async (url) =>
-    String(url).endsWith("/input") ? response.promise : Response.json({});
+  globalThis.fetch = (url) =>
+    (url instanceof Request ? url.url : url.toString()).endsWith("/input")
+      ? response.promise
+      : Promise.resolve(Response.json({}));
   let sent!: Promise<boolean>;
   act(() => {
     sent = view.chat().onSend("Check", []);
@@ -2198,9 +2205,11 @@ test("a late refusal keeps returned text with the first session and reports the 
 test("card Stop names the session and explains a switch", async (t) => {
   const note = t.mock.method(toast, "error", () => 1);
   let body: unknown;
-  globalThis.fetch = async (_, init) => {
+  globalThis.fetch = (_, init) => {
     body = init?.body;
-    return Response.json({ error: "session-changed" }, { status: 409 });
+    return Promise.resolve(
+      Response.json({ error: "session-changed" }, { status: 409 }),
+    );
   };
   const { chat } = read();
   await chat.stop?.onStop();

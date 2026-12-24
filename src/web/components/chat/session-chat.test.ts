@@ -289,3 +289,18 @@ test("a late send refusal remains visible when the next session blocks input", (
     assert.ok(html.includes(text));
   }
 });
+
+test("an unrelated send error stays hidden when the composer is disabled or replaced", () => {
+  const text = "Another message is still being typed. Try again in a moment.";
+  for (const notice of [null, "Session paused"]) {
+    const html = renderChat(undefined, [], false, {
+      notice,
+      composer:
+        notice === null
+          ? { enabled: false, reason: "Paused", permission: false }
+          : { enabled: true },
+      sendFeedback: { text, error: true },
+    });
+    assert.ok(!html.includes(text));
+  }
+});

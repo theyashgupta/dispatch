@@ -31,7 +31,10 @@ import {
   EmptyTitle,
 } from "@/components/ui/empty";
 import { Spinner } from "@/components/ui/spinner";
-import type { ComposerState } from "../../../shared/composer-state.js";
+import {
+  SESSION_CHANGED_NOTE,
+  type ComposerState,
+} from "../../../shared/composer-state.js";
 import {
   advance,
   EMPTY_DRAFT,
@@ -375,6 +378,7 @@ export function SessionChat({
         {notes}
         {notice}
         {sendFeedback?.error &&
+          sendFeedback.text === SESSION_CHANGED_NOTE &&
           (notice != null || (!composer.enabled && asking === null)) && (
             <PanelAlert>{sendFeedback.text}</PanelAlert>
           )}

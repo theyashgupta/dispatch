@@ -213,18 +213,20 @@ function setup(t: TestContext, stream: boolean, switchAtLock = false) {
     }),
   );
   t.mock.method(resumeTools, "memoryCheck", () => ({ ok: true }));
-  const resume = t.mock.method(
-    resumeTools,
-    "runClaude",
-    async () => "launched",
+  const resume = t.mock.method(resumeTools, "runClaude", () =>
+    Promise.resolve("launched"),
   );
   const capture = t.mock.method(
     getProvider("claude").pane,
     "captureForInput",
-    async () => ({ pane: "ready" }),
+    () => Promise.resolve({ pane: "ready" }),
   );
-  const keys = t.mock.method(sessionTools, "send", async () => "confirmed");
-  const write = t.mock.method(sessionTools, "sendStream", async () => "sent");
+  const keys = t.mock.method(sessionTools, "send", () =>
+    Promise.resolve("confirmed"),
+  );
+  const write = t.mock.method(sessionTools, "sendStream", () =>
+    Promise.resolve("sent"),
+  );
   return () =>
     [resume, capture, keys, write].map((call) => call.mock.callCount());
 }
