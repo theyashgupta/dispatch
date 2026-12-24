@@ -9,3 +9,7 @@ import type { Card } from "./types.js";
 export function membersOf(card: Card, allCards: Card[]): Card[] {
   return allCards.filter((c) => c.groupId === card.id);
 }
+
+export function isGroupMember(card: Pick<Card, "groupId">): boolean {
+  return card.groupId != null;
+}

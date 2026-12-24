@@ -53,11 +53,9 @@ test("a missing handler drops Reset and Unwind", () => {
 });
 
 test("a Done card that still holds a workspace lists Clean up now after the other items", () => {
-  const done = card({ column: "done", workspacePath: "/w" });
-  assert.deepEqual(
-    moreMenuItems({ ...done, source: "local", groupId: "g" }, both),
-    ["sync", "unwind", "cleanup"],
-  );
+  const done = card({ column: "done", source: "local", workspacePath: "/w" });
+  assert.deepEqual(moreMenuItems(done, both), ["sync", "cleanup", "reset"]);
+  assert.deepEqual(moreMenuItems({ ...done, groupId: "g" }, both), ["unwind"]);
   assert.equal(
     moreMenuItems(done, { ...both, cleanup: false }).includes("cleanup"),
     false,
@@ -117,7 +115,7 @@ test("Move to board follows Unwind for a local card when another board is open",
       ...both,
       moveBoard: true,
     }),
-    ["sync", "unwind", "board"],
+    ["unwind", "board"],
   );
 });
 
@@ -278,4 +276,10 @@ test("a parked To Do card shows Start only for a lost terminal with a saved conv
   const saved = { ...parked, claudeSessionId: "saved" };
   assert.equal(showStartButton(saved, true), false);
   assert.equal(showStartButton({ ...saved, sessionLost: true }, true), true);
+});
+
+test("a local To Do member offers Unwind and hides Inbox and Sync", () => {
+  const todo = card({ source: "local", column: "todo" });
+  assert.deepEqual(moreMenuItems(todo, both), ["inbox", "sync"]);
+  assert.deepEqual(moreMenuItems({ ...todo, groupId: "g" }, both), ["unwind"]);
 });

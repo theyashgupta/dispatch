@@ -311,3 +311,22 @@ void test("a group that never started unwinds with no session records and restor
   assert.equal(store.getCard(minted.card.id)?.column, "todo");
   assert.equal(store.getCard(b.id)?.groupId, minted.card.id);
 });
+
+void test("createGroupCard refuses a previous session inside the write", async () => {
+  await store.load();
+  const a = await store.createLocalCard(DEFAULT_BOARD_KEY, "used", "");
+  const b = await store.createLocalCard(DEFAULT_BOARD_KEY, "fresh", "");
+  Object.assign(store.getCard(a.id)!, {
+    activeSessionId: "s",
+    sessions: [{ id: "s", createdAt: "2026-01-01", updatedAt: "2026-01-01" }],
+  });
+  const before = store.listCards(DEFAULT_BOARD_KEY).length;
+  const result = await store.createGroupCard(DEFAULT_BOARD_KEY, "group", [
+    a.id,
+    b.id,
+  ]);
+  assert.deepEqual(result, { ok: false, ineligibleIds: [a.id] });
+  assert.equal(store.listCards(DEFAULT_BOARD_KEY).length, before);
+  assert.equal(store.getCard(a.id)?.groupId, undefined);
+  assert.equal(store.getCard(b.id)?.groupId, undefined);
+});

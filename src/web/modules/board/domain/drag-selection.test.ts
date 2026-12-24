@@ -79,3 +79,25 @@ test("pruneSelection returns the same set when nothing was removed", () => {
     selected,
   );
 });
+
+test("session summaries prevent selection and prune a previous selection", () => {
+  const used = card({
+    id: "a",
+    sessionSummaries: [
+      {
+        id: "s",
+        ordinal: 1,
+        active: false,
+        lost: true,
+        createdAt: "2026-01-01",
+        updatedAt: "2026-01-01",
+      },
+    ],
+  });
+  const fresh = card({ id: "b" });
+  assert.equal(isMultiSelectable(used), false);
+  assert.deepEqual(
+    pruneSelection(new Set(["a", "b"]), [used, fresh]),
+    new Set(["b"]),
+  );
+});

@@ -1,3 +1,4 @@
+import { hasSessionHistory } from "../../../../shared/demote-eligibility.js";
 import type { Card } from "../../../../shared/types.js";
 
 /**
@@ -28,11 +29,12 @@ export function isForceDimmed(
   );
 }
 
-export function isMultiSelectable(
-  card: Pick<Card, "column" | "groupId" | "source">,
-): boolean {
+export function isMultiSelectable(card: Card): boolean {
   return (
-    card.column === "todo" && card.groupId == null && card.source !== "group"
+    card.column === "todo" &&
+    card.groupId == null &&
+    card.source !== "group" &&
+    !hasSessionHistory(card)
   );
 }
 
