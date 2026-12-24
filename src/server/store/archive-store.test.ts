@@ -316,17 +316,16 @@ void test("createGroupCard refuses a previous session inside the write", async (
   await store.load();
   const a = await store.createLocalCard(DEFAULT_BOARD_KEY, "used", "");
   const b = await store.createLocalCard(DEFAULT_BOARD_KEY, "fresh", "");
-  Object.assign(store.getCard(a.id)!, {
-    activeSessionId: "s",
-    sessions: [
-      {
-        id: "s",
-        tmuxSession: "dsp-used",
-        createdAt: "2026-01-01",
-        updatedAt: "2026-01-01",
-      },
-    ],
-  });
+  await store.setCardWorkspace(a.id, { folder: "/repo", repos: [] });
+  const sibling = await store.reserveNewSession(a.id, a.identifier);
+  assert.ok(sibling);
+  await store.resumeSession(a.id, { session: "dsp-used" }, sibling.sessionId);
+  const used = store.getCard(a.id);
+  assert.equal(used?.tmuxSession, undefined);
+  assert.equal(
+    used?.sessions?.find((s) => s.id === sibling.sessionId)?.tmuxSession,
+    "dsp-used",
+  );
   const before = store.listCards(DEFAULT_BOARD_KEY).length;
   const result = await store.createGroupCard(DEFAULT_BOARD_KEY, "group", [
     a.id,
@@ -343,19 +342,8 @@ void test("createGroupCard accepts a failed first start", async () => {
   const a = await store.createLocalCard(DEFAULT_BOARD_KEY, "failed", "");
   const b = await store.createLocalCard(DEFAULT_BOARD_KEY, "fresh", "");
   const workspace = { folder: "/repo", repos: [] };
-  Object.assign(store.getCard(a.id)!, {
-    workspace,
-    startError: { step: "setup", stderr: "failed" },
-    activeSessionId: "s",
-    sessions: [
-      {
-        id: "s",
-        workspace,
-        createdAt: "2026-01-01",
-        updatedAt: "2026-01-01",
-      },
-    ],
-  });
+  await store.setCardWorkspace(a.id, workspace);
+  await store.setStartError(a.id, { step: "setup", stderr: "failed" });
   const result = await store.createGroupCard(DEFAULT_BOARD_KEY, "group", [
     a.id,
     b.id,

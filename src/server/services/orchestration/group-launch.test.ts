@@ -260,17 +260,7 @@ void test("startGroup resolves a failure for a thrown start and for a start erro
 void test("createGroup names cards with history without sending ineligible ids or minting a group", async () => {
   const a = store.getCard(await local("used"))!;
   const b = store.getCard(await local("fresh"))!;
-  Object.assign(a, {
-    activeSessionId: "s",
-    sessions: [
-      {
-        id: "s",
-        tmuxSession: "dsp-used",
-        createdAt: "2026-01-01",
-        updatedAt: "2026-01-01",
-      },
-    ],
-  });
+  await store.resumeSession(a.id, { session: "dsp-used" });
   const before = groupCount();
   const refuse = async (memberIds: string[], message: string) => {
     await assert.rejects(
@@ -289,7 +279,8 @@ void test("createGroup names cards with history without sending ineligible ids o
   };
   const first = `${a.identifier} has session history and cannot join a group`;
   await refuse([a.id, b.id], first);
-  b.branch = "work";
+  await store.setCardWorkspace(b.id, workspace);
+  assert.ok(await store.reserveNewSession(b.id, b.identifier));
   const second = `${b.identifier} has session history and cannot join a group`;
   await refuse([a.id, b.id], `${first}. ${second}`);
   await refuse(
@@ -306,18 +297,14 @@ void test("an existing group can start, move to Done and unwind with a live memb
     memberIds: [a, b],
     workspace,
   });
-  const session = {
-    id: "s1",
+  await store.completeStart(a, undefined, {
     tmuxSession: "dsp-fake",
-    createdAt: "2026-01-01",
-    updatedAt: "2026-01-01",
-  };
-  Object.assign(store.getCard(a)!, {
-    tmuxSession: session.tmuxSession,
-    activeSessionId: session.id,
     workspacePath: "/fake",
-    sessions: [session],
+    branch: "work",
   });
+  await store.moveCardManual(a, "todo");
+  const sessionId = store.getCard(a)?.activeSessionId;
+  assert.ok(sessionId);
   const starts: string[] = [];
   const started = await startGroup(group.id, {}, CONFIG, (id) => {
     starts.push(id);
@@ -329,7 +316,7 @@ void test("an existing group can start, move to Done and unwind with a live memb
   const member = store.getCard(a)!;
   assert.equal(member.groupId, group.id);
   assert.equal(member.column, "done");
-  assert.equal(member.tmuxSession, session.tmuxSession);
+  assert.equal(member.tmuxSession, "dsp-fake");
   assert.equal(member.cleanupDueAt, undefined);
   assert.throws(() => actionableCard(a), /card is grouped under/);
   assert.equal((await store.unwindGroup(group.id, "todo")).ok, true);
@@ -338,8 +325,8 @@ void test("an existing group can start, move to Done and unwind with a live memb
     assert.equal(store.getCard(id)?.groupId, undefined);
     assert.equal(store.getCard(id)?.column, "todo");
   }
-  assert.equal(store.getCard(a)?.activeSessionId, session.id);
-  assert.equal(store.getCard(a)?.tmuxSession, session.tmuxSession);
+  assert.equal(store.getCard(a)?.activeSessionId, sessionId);
+  assert.equal(store.getCard(a)?.tmuxSession, "dsp-fake");
 });
 
 void test("createGroup reports history acquired during workspace validation", async () => {
@@ -351,22 +338,14 @@ void test("createGroup reports history acquired during workspace validation", as
     memberIds: [a.id, b],
     workspace,
   });
-  Object.assign(a, {
-    activeSessionId: "s",
-    sessions: [
-      {
-        id: "s",
-        tmuxSession: "dsp-used",
-        createdAt: "2026-01-01",
-        updatedAt: "2026-01-01",
-      },
-    ],
-  });
-  await assert.rejects(pending, {
-    status: 409,
-    message: `${a.identifier} has session history and cannot join a group`,
-    details: undefined,
-  });
+  await Promise.all([
+    store.resumeSession(a.id, { session: "dsp-used" }),
+    assert.rejects(pending, {
+      status: 409,
+      message: `${a.identifier} has session history and cannot join a group`,
+      details: undefined,
+    }),
+  ]);
   assert.equal(groupCount(), before);
   assert.equal(store.getCard(a.id)?.groupId, undefined);
   assert.equal(store.getCard(b)?.groupId, undefined);
@@ -375,19 +354,8 @@ void test("createGroup reports history acquired during workspace validation", as
 void test("createGroup accepts a failed first start", async () => {
   const a = await local("failed");
   const b = await local("fresh");
-  Object.assign(store.getCard(a)!, {
-    workspace,
-    startError: { step: "setup", stderr: "failed" },
-    activeSessionId: "s",
-    sessions: [
-      {
-        id: "s",
-        workspace,
-        createdAt: "2026-01-01",
-        updatedAt: "2026-01-01",
-      },
-    ],
-  });
+  await store.setCardWorkspace(a, workspace);
+  await store.setStartError(a, { step: "setup", stderr: "failed" });
   const group = await createGroup(DEFAULT_BOARD_KEY, {
     title: "group",
     memberIds: [a, b],
