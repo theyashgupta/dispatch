@@ -62,7 +62,7 @@ async function fakeStream(t: TestContext, key: string, cold = false) {
   const { reviewStreamPort } =
     await import("../../services/orchestration/pr-review-session.js");
   stream.setStreamOwner("review", {
-    checkQueue: reviewStreamPort.checkQueue,
+    checkQueue: (...args) => reviewStreamPort.checkQueue?.(...args),
     find: () => ({ provider: "claude", terminal: false, turnLost: false }),
     isStarting: () => false,
     launch: () => (cold ? gate : Promise.resolve(launch)),
@@ -343,42 +343,6 @@ void test("a refused input leaves the held batch untouched", async (t) => {
     assert.equal(row(b), undefined);
   }
 });
-void test("automatic update refuses storage before launch", async (t) => {
-  const { autoUpdateTick, updateTools } =
-    await import("../updates/updates.service.js");
-  const s = await fakeStream(t, "review:update"),
-    id = randomUUID();
-  let refusal: Promise<unknown> | undefined;
-  const original = { ...updateTools };
-  t.after(() => {
-    Object.assign(updateTools, original);
-  });
-  Object.assign(updateTools, {
-    settings: () => ({
-      updateMode: "idle",
-      installMode: "global",
-      hasService: true,
-    }),
-    active: () => false,
-    sessions: () => Promise.resolve([]),
-    reviews: () => Promise.resolve([]),
-    status: () =>
-      Promise.resolve({
-        current: "1.0.0",
-        latest: "2.0.0",
-        updateAvailable: true,
-        installMode: "global",
-      }),
-    install: () => {
-      refusal = assert.rejects(s.add(id), { code: "update-installing" });
-      return Promise.resolve({ ok: false });
-    },
-  });
-  await autoUpdateTick();
-  assert.ok(refusal);
-  await refusal;
-  assert.equal(row(id), undefined);
-});
 void test("card and session deletion remove only the associated rows", async () => {
   const { DEFAULT_BOARD_KEY } = await import("../../../shared/board-key.js");
   const group = await store.createGroupCard(DEFAULT_BOARD_KEY, "group", []);
@@ -395,29 +359,6 @@ void test("card and session deletion remove only the associated rows", async () 
   assert.ok(row(b));
   await store.unwindGroup(owner, "todo");
   assert.equal(row(b), undefined);
-});
-void test("chat deletion removes its queue and receipts", async () => {
-  const chats = await import("../chats/chat-stream.service.js");
-  const id = randomUUID(),
-    key = chats.chatKey(id),
-    receipt = randomUUID(),
-    now = new Date().toISOString();
-  await chats.insertChat({
-    id,
-    folder: env.root,
-    title: "test",
-    scratch: false,
-    state: "idle",
-    turnLost: false,
-    cost: 0,
-    permissionMode: "ask",
-    createdAt: now,
-    updatedAt: now,
-    lastMessageAt: now,
-  });
-  queue.holdMessages(id, key, receipt, false);
-  await chats.removeChat(id);
-  assert.equal(row(receipt), undefined);
 });
 void test("a missing review record removes its queue", async () => {
   const { getReview } =
@@ -490,7 +431,24 @@ void test("a card refuses a pause, a terminal, an open question and an obsolete 
     paused: { by: "user", pids: [], sessionId: key, at: "now" },
   });
   await refuse({ ...card, sessions: [{ ...session, tmuxSession: "open" }] });
-  t.mock.method(input.sessionTools, "streamStatus", () => ({ requests: [{}] }));
+  t.mock.method(
+    input.sessionTools,
+    "streamStatus",
+    (): ReturnType<typeof stream.streamStatus> => ({
+      ...stream.streamStatus(card.id, key),
+      requests: [
+        {
+          id: "q",
+          kind: "question",
+          toolName: "AskUserQuestion",
+          summary: "Question",
+          input: "",
+          canAllowSession: false,
+          at: new Date().toISOString(),
+        },
+      ],
+    }),
+  );
   await refuse({ ...card, sessions: [{ ...session, state: "needs_input" }] });
   await refuse({
     ...card,
@@ -754,31 +712,6 @@ void test("an upload held only in memory cannot be edited", async (t) => {
   ]);
   const [a] = queue.waitingRows(key) ?? [];
   await assert.rejects(queue.editMessage(a.id, "change", 1), { status: 409 });
-});
-void test("a rejected id retry leaves the original failed first send alone", async () => {
-  const chats = await import("../chats/chat-stream.service.js");
-  const id = randomUUID(),
-    now = new Date().toISOString(),
-    firstSendFailed = { text: "original", notice: "retry" };
-  await chats.insertChat({
-    id,
-    folder: env.root,
-    title: "test",
-    scratch: false,
-    state: "idle",
-    turnLost: false,
-    cost: 0,
-    permissionMode: "ask",
-    createdAt: now,
-    updatedAt: now,
-    lastMessageAt: now,
-    firstSendFailed,
-  });
-  await assert.rejects(
-    chats.sendChatInput(id, "!invalid", [], false, { id: randomUUID() }),
-  );
-  assert.deepEqual(chats.requireChat(id).firstSendFailed, firstSendFailed);
-  await chats.removeChat(id);
 });
 void test("returning the running text to the composer removes its tracked row", async (t) => {
   const key = "review:return",

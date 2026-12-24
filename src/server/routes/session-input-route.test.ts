@@ -267,8 +267,10 @@ void test("a held permission refuses a typed reply with 409 and no key", async (
   });
   const sessionId = store.getCard(card.id)!.activeSessionId!;
   const held = await holdTestPermission(t, card.id, sessionId);
-  const send = t.mock.method(sessionTools, "send", () =>
-    Promise.resolve("confirmed"),
+  const send = t.mock.method(
+    sessionTools,
+    "send",
+    (): ReturnType<typeof sessionTools.send> => Promise.resolve("confirmed"),
   );
   const reply = await call(`/sessions/${card.id}/input`, { text: "yes" });
   assert.equal(reply.status, 409);
@@ -316,7 +318,8 @@ function sessionPost(cardId: string) {
       },
       body: JSON.stringify(body),
     });
-    return { status: res.status, body: await res.json() };
+    const data: unknown = await res.json();
+    return { status: res.status, body: data };
   };
 }
 
@@ -347,8 +350,10 @@ void test("card sends and Stops refuse a stale session before changing the queue
       ? { ...card, activeSessionId: other }
       : getCard(key),
   );
-  const write = t.mock.method(sessionTools, "sendStream", () =>
-    Promise.resolve("sent"),
+  const write = t.mock.method(
+    sessionTools,
+    "sendStream",
+    (): ReturnType<typeof sessionTools.sendStream> => Promise.resolve("sent"),
   );
   const post = sessionPost(card.id);
   const refused = { status: 409, body: { error: "session-changed" } };

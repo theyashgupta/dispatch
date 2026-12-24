@@ -113,7 +113,7 @@ export interface QueueRow extends Omit<QueueMessage, "state"> {
   holdId: string | null;
 }
 
-export interface QueueRecords {
+interface QueueRecords {
   transaction<T>(step: () => T): T;
   find(id: string): QueueRow | undefined;
   list(key: string, byOwner?: boolean): QueueRow[];
