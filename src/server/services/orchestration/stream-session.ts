@@ -15,6 +15,7 @@ import {
   setQueuePort,
   holdMessages,
   waitingRows,
+  holdUnreadQueue,
   queuedCount,
   finishTracked,
   removeReturned,
@@ -209,6 +210,8 @@ interface LiveStream {
   tracked?: { id: string; turnId?: string };
   answered?: { id: string; turnId: string };
   heldStop?: boolean;
+  deferredIdle?: boolean;
+  queueReadFailed?: boolean;
   turnText: string | null;
   files: StreamInterrupt["files"];
   requests: Map<string, PendingRequest>;
@@ -403,10 +406,14 @@ function syncRequestState(entry: LiveStream): void {
   if (![...entry.requests.values()].some((r) => r.view.kind === "permission"))
     permissionWait(entry, null);
   if (first) setState(entry, requestState(first.view.kind));
-  else if (entry.turn === "running") setState(entry, "working");
-  else if (!entry.stopping) {
-    pump(entry.cardId, entry.sessionId);
-    if (entry.turn === "idle") setState(entry, "idle");
+  else {
+    const deferred = entry.deferredIdle;
+    entry.deferredIdle = false;
+    if (entry.turn === "running") setState(entry, "working");
+    else if (!entry.stopping) {
+      pump(entry.cardId, entry.sessionId);
+      if (deferred && entry.turn === "idle") setState(entry, "idle");
+    }
   }
 }
 
@@ -515,6 +522,7 @@ function endTurn(
       ? (!entry.interrupted || entry.heldStop) && !budget && !entry.limited
       : !entry.interrupted);
   if (!stored || !advance) entry.requests.clear();
+  entry.deferredIdle = entry.requests.size > 0;
   if (!entry.requests.size) permissionWait(entry, null);
   entry.contextMax = contextMax ?? entry.contextMax;
   let costWrite: Promise<unknown> | undefined;
@@ -1431,13 +1439,12 @@ function recordFailure(key: string, id: string | undefined, reason: string) {
   }
 }
 
-function waiting(key: string) {
-  return waitingRows(key) ?? [];
-}
-
 /** A command can remove or reorder a legacy entry while its content is still in memory. */
-function reconcileWaiting(entry: LiveStream) {
-  const rows = waitingRows(entry.sessionId);
+function reconcileWaiting(
+  entry: LiveStream,
+  rows = waitingRows(entry.sessionId),
+) {
+  if (rows === null) entry.queueReadFailed = true;
   if (!rows) return [];
   const memory = new Map(entry.held.map((h) => [h.id, h]));
   entry.held = [];
@@ -1453,9 +1460,19 @@ function reconcileWaiting(entry: LiveStream) {
   return rows;
 }
 
+function holdAfterReadFailure(entry: LiveStream) {
+  if (!entry.queueReadFailed) return false;
+  entry.queueReadFailed = false;
+  holdUnreadQueue(
+    entry.sessionId,
+    entry.held.map((h) => h.id),
+  );
+  return true;
+}
+
 function hasStoredWaiting(entry: LiveStream) {
   const rows = reconcileWaiting(entry);
-  return rows.length > entry.held.length;
+  return !holdAfterReadFailure(entry) && rows.length > entry.held.length;
 }
 
 function finishInterrupted(entry: LiveStream) {
@@ -1527,7 +1544,7 @@ function checkedContent(row: QueueRow): UserContent {
     : body;
 }
 
-function checkQueue(owner: string, key: string, retry: boolean) {
+function checkStreamTarget(owner: string, key: string, retry: boolean) {
   const record = findSession(owner, key);
   if (!record) throw new ConflictError("session-changed");
   if (record.terminal) throw new ConflictError("terminal-open");
@@ -1551,7 +1568,6 @@ function checkQueue(owner: string, key: string, retry: boolean) {
       throw new ConflictError("session-state-refused");
   } else if (retry && streams.get(key)?.requests.size)
     throw new ConflictError("session-state-refused");
-  port.checkQueue?.(owner, key, retry);
   return record;
 }
 
@@ -1600,16 +1616,27 @@ function blocked(entry: LiveStream) {
 }
 
 function pump(owner: string, key: string, completed?: string) {
-  if (!waiting(key).length) return;
+  const live = streams.get(key);
+  const rows = waitingRows(key);
+  if (rows === null) {
+    if (live) live.queueReadFailed = true;
+    else holdUnreadQueue(key, []);
+  }
+  if (!rows?.length && !(live?.queueReadFailed && !blocked(live))) {
+    if (completed) recordResult(completed, true);
+    return;
+  }
   void withTurnAdmission(async () => {
-    let entry = streams.get(key);
+    let entry = live;
     if (entry && blocked(entry)) return;
     if (!entry) {
-      const record = checkQueue(owner, key, false);
+      const record = checkStreamTarget(owner, key, false);
       try {
         entry = await ensureStream(owner, key, agentSessionId(record));
       } catch (error) {
-        const head = waiting(key)[0];
+        const remaining = waitingRows(key);
+        if (remaining === null) holdUnreadQueue(key, []);
+        const head = remaining?.[0];
         if (!head) return;
         recordFailure(
           key,
@@ -1620,9 +1647,20 @@ function pump(owner: string, key: string, completed?: string) {
       }
     }
     if (blocked(entry) || streams.get(key) !== entry) return;
-    const row = reconcileWaiting(entry)[0];
-    if (!row) return;
-    checkQueue(owner, key, false);
+    const row = reconcileWaiting(entry, live ? rows : undefined)[0];
+    if (holdAfterReadFailure(entry) || !row) {
+      if (completed) recordResult(completed, true);
+      const cached = entry.held.at(0);
+      if (cached) {
+        checkStreamTarget(owner, key, false);
+        if (endMessage(key, null, cached.id)) {
+          entry.held.shift();
+          sendMessage(entry, cached);
+        } else dropHeld(entry, "Dispatch could not save the queue");
+      }
+      return;
+    }
+    checkStreamTarget(owner, key, false);
     const legacy = entry.held.find((h) => h.id === row.id);
     if (legacy) {
       if (claimMessage(row.id, completed, false)) {
@@ -1663,7 +1701,10 @@ setQueuePort({
   prepare(owner, key) {
     return portOf(key).prepareQueue?.(owner, key) ?? Promise.resolve();
   },
-  check: checkQueue,
+  check(owner, key, retry) {
+    checkStreamTarget(owner, key, retry);
+    portOf(key).checkQueue?.(owner, key, retry);
+  },
   pump,
   running(key) {
     const entry = streams.get(key);

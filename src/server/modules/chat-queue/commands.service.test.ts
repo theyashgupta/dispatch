@@ -810,3 +810,181 @@ void test("an image alone emits no blank text block", async (t) => {
     ["image"],
   );
 });
+
+void test("a review lock does not strand a message admitted before the lock", async (t) => {
+  const { holdReviewLocks } =
+    await import("../../services/orchestration/pr-review-session.js");
+  const s = await fakeStream(t, "review:already-admitted"),
+    id = randomUUID();
+  await s.add(id);
+  await holdReviewLocks("owner", () => {
+    s.result();
+    return Promise.resolve();
+  });
+  assert.deepEqual(s.sent, ["running", id]);
+  assert.equal(row(id)?.state, "sending");
+});
+
+void test("closing a background request does not publish a turn end", async (t) => {
+  const s = await fakeStream(t, "review:background");
+  s.result();
+  s.ask();
+  const before = s.states.length;
+  s.resolve();
+  assert.deepEqual(s.states.slice(before), []);
+});
+
+void test("a deferred idle is published once when the last queued row disappears", async (t) => {
+  const s = await fakeStream(t, "review:deferred-idle"),
+    id = randomUUID();
+  await s.add(id);
+  s.ask();
+  s.result();
+  queue.removeMessage(id);
+  s.resolve();
+  s.ask();
+  s.resolve();
+  assert.equal(s.states.filter((state) => state === "idle").length, 1);
+});
+
+for (const phase of ["stop", "result"]) {
+  void test(
+    "a failed read at " + phase + " holds stored rows at turn end",
+    async (t) => {
+      const s = await fakeStream(t, "review:hold-read-" + phase),
+        id = randomUUID();
+      await s.add(id);
+      const records = store.messageQueue().records;
+      assert.ok(records);
+      const read = t.mock.method(records, "waiting", () => {
+        throw new Error("read");
+      });
+      try {
+        if (phase === "stop") {
+          assert.ok(await s.interrupt());
+          read.mock.restore();
+        }
+        s.result();
+      } finally {
+        read.mock.restore();
+      }
+      assert.deepEqual(s.sent, ["running"]);
+      assert.equal(row(id)?.state, "held");
+      assert.equal(s.status().queued, 0);
+    },
+  );
+}
+void test("a failed hold after a Stop read error retries before another pump", async (t) => {
+  const s = await fakeStream(t, "review:retry-read"),
+    id = randomUUID();
+  await s.add(id);
+  const records = store.messageQueue().records;
+  assert.ok(records);
+  const read = t.mock.method(records, "waiting", () => {
+    throw new Error("read");
+  });
+  const restore = rejectUpdates(t, "NEW.state='held'");
+  try {
+    await s.interrupt();
+    s.result();
+  } finally {
+    read.mock.restore();
+    restore();
+  }
+  s.ask();
+  s.resolve();
+  assert.deepEqual(s.sent, ["running"]);
+  assert.equal(row(id)?.state, "held");
+});
+
+void test("a failed waiting read advances cached text and holds only the stored ID row", async (t) => {
+  const s = await fakeStream(t, "review:mixed-read"),
+    id = randomUUID();
+  await s.add(id);
+  await s.legacy("cached");
+  const records = store.messageQueue().records;
+  assert.ok(records);
+  const read = t.mock.method(records, "waiting", () => {
+    throw new Error("read");
+  });
+  try {
+    s.result();
+  } finally {
+    read.mock.restore();
+  }
+  assert.deepEqual(s.sent, ["running", "cached"]);
+  assert.equal(row(id)?.state, "held");
+  s.result();
+  assert.deepEqual(s.sent, ["running", "cached"]);
+});
+
+void test("a new Add cannot release an unread Stop batch during its hold retry", async (t) => {
+  const s = await fakeStream(t, "review:retry-add"),
+    old = randomUUID(),
+    fresh = randomUUID();
+  await s.add(old);
+  const records = store.messageQueue().records;
+  assert.ok(records);
+  const read = t.mock.method(records, "waiting", () => {
+    throw new Error("read");
+  });
+  const restore = rejectUpdates(t, "NEW.state='held'");
+  try {
+    await s.interrupt();
+    s.result();
+  } finally {
+    read.mock.restore();
+    restore();
+  }
+  await s.add(fresh);
+  s.result();
+  assert.deepEqual(s.sent, ["running", fresh]);
+  assert.equal(row(old)?.state, "held");
+});
+
+void test("a failed pump read still records the result of the completed turn", async (t) => {
+  const s = await fakeStream(t, "review:handoff-read"),
+    a = randomUUID(),
+    b = randomUUID();
+  await s.add(a);
+  s.result();
+  await s.add(b);
+  const records = store.messageQueue().records;
+  assert.ok(records);
+  const waiting = records.waiting.bind(records);
+  let calls = 0;
+  const read = t.mock.method(records, "waiting", (key: string) => {
+    if (++calls > 1) throw new Error("read");
+    return waiting(key);
+  });
+  try {
+    s.result();
+  } finally {
+    read.mock.restore();
+  }
+  assert.equal(row(a)?.state, "delivered");
+  assert.equal(row(b)?.state, "held");
+});
+
+void test("a pump read failure preserves the cached handoff", async (t) => {
+  const key = "review:handoff-cached",
+    s = await fakeStream(t, key),
+    id = randomUUID();
+  await s.legacy("cached");
+  await s.add(id);
+  const records = store.messageQueue().records;
+  assert.ok(records);
+  const waiting = records.waiting.bind(records);
+  let calls = 0;
+  const read = t.mock.method(records, "waiting", (session: string) => {
+    if (++calls > 1) throw new Error("read");
+    return waiting(session);
+  });
+  try {
+    s.result();
+  } finally {
+    read.mock.restore();
+  }
+  assert.deepEqual(s.sent, ["running", "cached"]);
+  assert.equal(row(id)?.state, "held");
+});

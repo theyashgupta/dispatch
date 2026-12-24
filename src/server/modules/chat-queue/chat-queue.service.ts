@@ -12,6 +12,12 @@ interface PendingChanges {
   remove: string[];
 }
 const pending = new Map<string, PendingChanges>();
+const pendingReadHolds = new Map<string, Set<string>>();
+
+function clearPending(key: string) {
+  pending.delete(key);
+  pendingReadHolds.delete(key);
+}
 
 /** A failed removal must commit before another claim can send text already returned to the composer. */
 function flush(sessionId: string) {
@@ -24,7 +30,9 @@ function flush(sessionId: string) {
 
 export function addMessage(input: QueueMessage) {
   flush(input.sessionId);
-  return messageQueue().addMessage(input);
+  const state = messageQueue().addMessage(input);
+  pendingReadHolds.get(input.sessionId)?.add(input.id);
+  return state;
 }
 
 function dropMessages(
@@ -52,6 +60,7 @@ export function unsentText(sessionId: string) {
 export function sweepQueue() {
   messageQueue().sweepQueue();
   pending.clear();
+  pendingReadHolds.clear();
 }
 
 export function endMessage(
@@ -78,7 +87,7 @@ export function settleMessages(
   try {
     const queue = messageQueue();
     if (queue.records && !queue.records.onDelete)
-      queue.records.onDelete = (key) => pending.delete(key);
+      queue.records.onDelete = clearPending;
     queue.dropMessages(sessionId, ids, keep);
   } catch {
     console.warn("[stream] message queue write failed");
@@ -117,15 +126,44 @@ function records() {
 }
 export function deleteQueue(sessionId: string) {
   messageQueue().records?.delete(sessionId);
-  pending.delete(sessionId);
+  clearPending(sessionId);
 }
+
+/** Cached sends keep their original delivery path even if a stored queue cannot be read. */
+export function holdUnreadQueue(key: string, cachedIds: string[]) {
+  const excluded = pendingReadHolds.get(key) ?? new Set<string>();
+  for (const id of cachedIds) excluded.add(id);
+  pendingReadHolds.set(key, excluded);
+  try {
+    retryReadHold(key);
+  } catch {
+    console.warn("[stream] queue hold deferred");
+  }
+}
+
+function retryReadHold(key: string) {
+  const excluded = pendingReadHolds.get(key);
+  if (!excluded) return;
+  const db = records();
+  db.onDelete = clearPending;
+  db.transaction(() => {
+    const holdId = randomUUID();
+    for (const row of db.list(key)) {
+      if (row.state === "waiting" && !row.system && !excluded.has(row.id))
+        change(row, { state: "held", reason: "queue-read-failed", holdId });
+    }
+  });
+  pendingReadHolds.delete(key);
+}
+
 export function waitingRows(key: string) {
   try {
     flush(key);
+    retryReadHold(key);
     return messageQueue().records?.waiting(key);
   } catch {
     console.warn("[stream] message queue read failed");
-    return undefined;
+    return null;
   }
 }
 export function queuedCount(key: string, fallback: number) {
@@ -234,6 +272,7 @@ export function enqueueMessage(input: QueueMessage) {
     });
     if (releasing) releaseHeld(rows);
   });
+  pendingReadHolds.get(key)?.add(input.id);
   port.pump(ownerId, key);
   return input.state;
 }
@@ -414,6 +453,7 @@ export function claimMessage(id: string, completed?: string, tracked = true) {
   const candidate = db.find(id);
   if (!candidate) return false;
   flush(candidate.sessionId);
+  retryReadHold(candidate.sessionId);
   return db.transaction(() => {
     const row = db.find(id);
     if (row?.state !== "waiting") return false;
