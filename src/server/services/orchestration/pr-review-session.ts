@@ -938,7 +938,8 @@ async function reviewTurnState(
       delete r.limitedAccountId;
     });
   }
-  if (!ACTIVE.has(run.status)) return;
+  const current = await updateRun(id, run.id, () => false);
+  if (!ACTIVE.has(findRun(current, run.id).status)) return;
   if (ASKING.has(state)) {
     await updateRun(id, run.id, (r) => {
       if (ACTIVE.has(r.status)) r.status = "waiting";
