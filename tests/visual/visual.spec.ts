@@ -1,4 +1,5 @@
 import { permissionOptions } from "../../src/server/modules/providers/index.js";
+import type { BoardSnapshot } from "../../src/shared/types.js";
 import { patchBoardRoute } from "./board-route.js";
 import { expect, test, type Page } from "@playwright/test";
 import type { SessionModelState } from "../../src/shared/session-model.js";
@@ -304,6 +305,45 @@ const screens: {
     url: `${seeded}/#/boards/LOCAL`,
     ready: (page) =>
       expect(page.getByText("Todo ticket").first()).toBeVisible(),
+  },
+  {
+    name: "tickets-gap",
+    url: `${seeded}/#/tickets`,
+    maskSync: true,
+    routes: async (page) => {
+      await page.route(
+        (url) => url.pathname === "/api/stream",
+        (route) => route.abort(),
+      );
+      await page.route(
+        (url) => url.pathname === "/api/board",
+        (route) =>
+          patchBoardRoute(route, (body: BoardSnapshot) => ({
+            ...body,
+            cardCount: 60,
+            ticketCount: 60,
+            doneCounts: { total: 60, awaiting: 0, cleaned: 60 },
+            cards: Array.from({ length: 50 }, (_, index) => ({
+              id: `done-${index}`,
+              boardKey: body.boardKey,
+              issueId: `done-${index}`,
+              identifier: `VIS-${index + 1}`,
+              title: `Completed ticket ${index + 1}`,
+              source: "linear",
+              column: "done",
+              description: null,
+              priority: 0,
+              updatedAt: "2026-10-01T11:00:00Z",
+            })),
+          })),
+      );
+    },
+    ready: async (page) => {
+      await expect(page.getByText("50 of 60 tickets loaded")).toBeVisible();
+      await expect(
+        page.getByRole("button", { name: "Load more" }),
+      ).toBeEnabled();
+    },
   },
   {
     name: "inbox",

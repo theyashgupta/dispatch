@@ -12,6 +12,7 @@ import { useMediaQuery } from "@/components/ui/hooks/use-media-query";
 import { useAppStore } from "@/components/ui/hooks/use-app-store";
 import { useBoardSnapshot } from "@/queries/board-snapshot-queries";
 import { moveCard } from "@/queries/cards-api";
+import { ticketLoading } from "@/modules/tickets/domain/ticket-loading";
 import { TicketRow } from "@/modules/tickets/components/TicketRow";
 import { TicketsList } from "@/modules/tickets/components/TicketsList";
 import { TicketsPane } from "@/modules/tickets/components/TicketsPane";
@@ -27,6 +28,8 @@ import { useTicketsGroupBy } from "@/modules/tickets/hooks/use-tickets-group-by"
 
 interface TicketsPageProps {
   board: BoardSnapshot;
+  doneLimit: number;
+  onLoadMore: () => void;
   selectedCardId: string | null;
   onSelectCard: (id: string) => void;
   onStartRequest: (cardId: string) => void;
@@ -38,9 +41,10 @@ const SCOPE_ID = "tickets-view";
 
 export function TicketsContainer() {
   const { appStore } = useRouteContext({ from: "__root__" });
+  const doneLimit = useAppStore(appStore, (s) => s.doneLimit);
   const board = useBoardSnapshot(
     useAppStore(appStore, (s) => s.board),
-    useAppStore(appStore, (s) => s.doneLimit),
+    doneLimit,
   );
   const selectedId = useAppStore(appStore, (s) => s.selectedCardId);
   const pinned = useAppStore(appStore, (s) => s.pinned);
@@ -48,6 +52,8 @@ export function TicketsContainer() {
   return (
     <TicketsPage
       board={board}
+      doneLimit={doneLimit}
+      onLoadMore={appStore.loadMoreDone}
       selectedCardId={
         selectedCardOf(board.cards, selectedId, pinned) != null
           ? selectedId
@@ -65,8 +71,10 @@ export function TicketsContainer() {
   );
 }
 
-function TicketsPage({
+export function TicketsPage({
   board,
+  doneLimit,
+  onLoadMore,
   selectedCardId,
   onSelectCard,
   onStartRequest,
@@ -81,6 +89,23 @@ function TicketsPage({
 
   const rows = useMemo(() => ticketRows(board.cards), [board.cards]);
   const visibleRows = filterTicketRows(rows, search);
+  const loadedDone = useMemo(
+    () =>
+      board.cards.filter(
+        (card) => card.column === "done" && card.groupId == null,
+      ).length,
+    [board.cards],
+  );
+  const searching = search.trim() !== "";
+  const loading = ticketLoading({
+    ticketCount: board.ticketCount,
+    loaded: rows.length,
+    visible: visibleRows.length,
+    searching,
+    doneTotal: board.doneCounts?.total,
+    loadedDone,
+    doneLimit,
+  });
   const groups = groupTicketRows(visibleRows, groupBy);
   const chipScope = ticketChipScope(visibleRows);
   const orderedRows = groups.flatMap((g) => g.rows);
@@ -137,6 +162,8 @@ function TicketsPage({
       toolbar={
         <TicketsToolbar
           search={search}
+          loading={loading}
+          onLoadMore={onLoadMore}
           onSearchChange={setSearch}
           groupBy={groupBy}
           onGroupByChange={setGroupBy}
@@ -147,6 +174,8 @@ function TicketsPage({
       listed={visibleRows.length > 0 && groupBy === "none"}
     >
       <TicketsList
+        partial={loading.hint != null || loading.button != null}
+        searching={searching}
         totalCount={rows.length}
         linearEnabled={linearEnabled}
         groupBy={groupBy}

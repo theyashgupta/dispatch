@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
-import { DONE_PAGE_SIZE } from "../../shared/done-limit.js";
+import { DONE_LIMIT_MAX, DONE_PAGE_SIZE } from "../../shared/done-limit.js";
 import type { PinnedCard } from "../../shared/pinned-card.js";
 import type { CardSearchResult } from "../../shared/search.js";
 import { DEFAULT_BOARD_KEY } from "../../shared/board-key.js";
@@ -351,6 +351,14 @@ test("pageChanged closes the panel on every page and the group start off Board",
   board.pageChanged("board");
   assert.equal(board.getState().selectedCardId, null);
   assert.equal(board.getState().groupStart, members);
+});
+
+test("loadMoreDone stops at the server limit", () => {
+  const store = createAppStore({ doneLimit: DONE_LIMIT_MAX - 1 });
+  store.loadMoreDone();
+  assert.equal(store.getState().doneLimit, DONE_LIMIT_MAX);
+  store.loadMoreDone();
+  assert.equal(store.getState().doneLimit, DONE_LIMIT_MAX);
 });
 
 test("loadMoreDone adds one page each time", () => {

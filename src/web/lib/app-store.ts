@@ -1,5 +1,5 @@
 import { DEFAULT_BOARD_KEY } from "../../shared/board-key.js";
-import { DONE_PAGE_SIZE } from "../../shared/done-limit.js";
+import { DONE_LIMIT_MAX, DONE_PAGE_SIZE } from "../../shared/done-limit.js";
 import { pinFromBoard, type PinnedCard } from "../../shared/pinned-card.js";
 import type { Page } from "../../shared/route.js";
 import type { CardSearchResult } from "../../shared/search.js";
@@ -255,7 +255,9 @@ export function createAppStore(initial: Partial<AppState> = {}) {
       set({ activeBoard: board }),
 
     loadMoreDone: (): void =>
-      set({ doneLimit: state.doneLimit + DONE_PAGE_SIZE }),
+      set({
+        doneLimit: Math.min(state.doneLimit + DONE_PAGE_SIZE, DONE_LIMIT_MAX),
+      }),
 
     requestStart: (
       req: string | StartRequest,
