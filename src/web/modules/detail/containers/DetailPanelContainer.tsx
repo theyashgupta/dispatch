@@ -495,7 +495,8 @@ export function DetailPanelContainer() {
   const note = c != null ? pausedNote(c) : null;
   const frozen = c != null ? frozenNote(c) : null;
 
-  const activeSessionLost = c != null && !isParked(c) && isActiveSessionLost(c);
+  const activeSessionLost =
+    c != null && c.groupId == null && !isParked(c) && isActiveSessionLost(c);
   const resumeTarget = useResumeTargetQuery(c?.id ?? "", activeSessionLost);
   const resumeLine =
     !activeSessionLost || !c?.workspacePath

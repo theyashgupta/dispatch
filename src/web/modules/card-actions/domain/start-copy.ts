@@ -2,6 +2,20 @@ import {
   memoryRefusalCopy,
   startRefusalText,
 } from "../../../../shared/memory-refusal.js";
+import {
+  isParked,
+  parkedWithoutConversation,
+} from "../../../../shared/session-park.js";
+
+export function parkedStartNotice(
+  card: Parameters<typeof parkedWithoutConversation>[0],
+  newSession: boolean,
+): string | undefined {
+  if (!newSession || !isParked(card)) return undefined;
+  return parkedWithoutConversation(card)
+    ? "This starts another session. The parked one has no saved conversation."
+    : "This starts another session. To continue the parked one, close this and choose Resume session.";
+}
 
 export const NETWORK_FAILURE_COPY = "Couldn't reach the server. Try again.";
 

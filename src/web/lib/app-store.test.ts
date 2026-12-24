@@ -585,7 +585,7 @@ test("the toast shows, undoes, fails, dismisses and ignores a stale id", () => {
   assert.equal(store.getState(), before);
 });
 
-test("requestStart starts another session for an unsaved parked card by id or request", () => {
+test("requestStart starts another session for a live or unsaved parked card by id or request", () => {
   const store = createAppStore();
   const parked = card("c", {
     state: "released",
@@ -612,7 +612,11 @@ test("requestStart starts another session for an unsaved parked card by id or re
   });
   assert.deepEqual(store.getState().start, { ...request, newSession: true });
   store.closeStart();
-  store.requestStart(drag, { ...parked, claudeSessionId: "saved" });
+  const saved = { ...parked, claudeSessionId: "saved" };
+  store.requestStart(drag, saved);
+  assert.deepEqual(store.getState().start, { ...drag, newSession: true });
+  store.closeStart();
+  store.requestStart(drag, { ...saved, sessionLost: true });
   assert.equal(store.getState().start, drag);
 });
 

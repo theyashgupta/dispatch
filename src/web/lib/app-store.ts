@@ -4,7 +4,7 @@ import { pinFromBoard, type PinnedCard } from "../../shared/pinned-card.js";
 import type { Page } from "../../shared/route.js";
 import type { CardSearchResult } from "../../shared/search.js";
 import { stubToCard } from "../../shared/search-stub.js";
-import { parkedWithoutConversation } from "../../shared/session-park.js";
+import { requiresNewSession } from "../../shared/session-park.js";
 import type { StartRequest } from "../../shared/start-request.js";
 import type {
   BoardKey,
@@ -278,7 +278,7 @@ export function createAppStore(initial: Partial<AppState> = {}) {
       if (
         card.column !== "inbox" &&
         card.column !== "done" &&
-        parkedWithoutConversation(card)
+        requiresNewSession(card)
       ) {
         set({ start: { ...start, newSession: true } });
         return;

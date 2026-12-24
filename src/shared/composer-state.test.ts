@@ -46,6 +46,17 @@ test("a paused card is refused before its state is read", () => {
   });
 });
 
+test("a group member with a lost session must unwind before starting again", () => {
+  assert.deepEqual(
+    composerState({ ...LIVE, sessionLost: true, groupId: "g" }),
+    {
+      enabled: false,
+      reason: "Unwind the group first.",
+      permission: false,
+    },
+  );
+});
+
 test("no live session reads as finished, whatever state the card kept", () => {
   for (const card of [
     { activeSessionId: "s1", state: "permission_prompt" as const },
@@ -280,6 +291,16 @@ test("a parked session with history can send even after terminal loss", () => {
       },
     );
   }
+  assert.deepEqual(composerState({ ...parked, groupId: "G-4" }), {
+    enabled: false,
+    reason: "Unwind the group first.",
+    permission: false,
+  });
+  assert.deepEqual(composerState({ ...parked, groupId: "g", paused: PAUSE }), {
+    enabled: false,
+    reason: PAUSED_REASON,
+    permission: false,
+  });
   assert.deepEqual(composerState({ ...parked, paused: PAUSE }), {
     enabled: false,
     reason: PAUSED_REASON,
