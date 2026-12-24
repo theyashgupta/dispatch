@@ -9,6 +9,7 @@ import {
 } from "react";
 import { createRoot } from "react-dom/client";
 import { queueKinds, showsQueue } from "../../../shared/chat-queue.js";
+import { openDraft } from "./composer-draft.js";
 import { ChatComposer } from "./ChatComposer.js";
 
 interface Field {
@@ -130,3 +131,20 @@ for (const enabled of [false, true]) {
     },
   );
 }
+
+test("replacing submitted text keeps the entire edit, including its shared prefix", () => {
+  const draft = openDraft();
+  const settle = draft.begin(true, false, "Fix A");
+  draft.edit("Fix B");
+  draft.edit("Fix B now");
+  settle(true);
+  assert.equal(draft.remaining(), "Fix B now");
+});
+test("only deleting submitted characters protects the whole draft", () => {
+  const draft = openDraft();
+  const settle = draft.begin(true, false, "Fix A");
+  draft.edit("Fix this A");
+  draft.edit("Fix it A");
+  settle(true);
+  assert.equal(draft.remaining(), "it ");
+});

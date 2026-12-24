@@ -1,3 +1,6 @@
+import { useQueryClient } from "@tanstack/react-query";
+import { showsQueue } from "../../shared/chat-queue.js";
+import { queueMutation } from "./chat-queue-queries.js";
 import { useState } from "react";
 import { toast } from "sonner";
 import type { ClearContext } from "../../shared/chat-commands.js";
@@ -63,12 +66,27 @@ export function useClearContext({
     card !== null && clearNeedsConfirm(stream, status?.turn, card.state);
   const composer = card === null ? null : composerState(card, status);
   const target = sessionId ?? card?.activeSessionId;
+  const client = useQueryClient();
+  const queue =
+    typeof owner !== "string" &&
+    "chatId" in owner &&
+    target &&
+    showsQueue(target)
+      ? queueMutation(client, owner.chatId)
+      : undefined;
   const run = () => {
     setConfirm(null);
     void send
-      .mutateAsync({ cardId: owner, sessionId: target, text: "/clear" })
-      .then((result) => {
-        if (!result.ok) toast.error(sendFailureCopy(result));
+      .mutateAsync({
+        cardId: owner,
+        sessionId: target,
+        text: "/clear",
+        ...(queue ? { id: crypto.randomUUID() } : {}),
+      })
+      .then(async (result) => {
+        if (queue && (result.ok || result.status === 409))
+          await queue.refresh(result);
+        else if (!result.ok) toast.error(sendFailureCopy(result));
         if (stream) void refreshStream(owner);
       })
       .catch(() => {

@@ -72,11 +72,11 @@ test("queue actions send the revision or hold and reload on conflicts", async (t
   client.clear();
 });
 
-function plain(client: QueryClient) {
+function plain(client: QueryClient, turn: "running" | "idle" = "running") {
   const owner = { chatId: "one" };
   const sessionId = "chat:one";
   client.setQueryData(streamKeys.status(owner, sessionId), {
-    turn: "running",
+    turn,
     alive: true,
     requests: [],
     queued: 1,
@@ -125,6 +125,10 @@ test("plain chat with no queue kinds sends neither id nor holdId and keeps the c
     return Promise.resolve(Response.json({ result: "queued", stopped: true }));
   });
   const chat = plain(client);
+  const options = client
+    .getQueryCache()
+    .find({ queryKey: ["chat-queue", "one"] })?.options;
+  assert.ok(options && "enabled" in options && options.enabled === false);
   assert.deepEqual(chat.composer, { enabled: true });
   assert.ok(chat.stream?.hint);
   await chat.stop?.onStop();
@@ -165,3 +169,158 @@ test("an enabled chat retries the same files and text with one id and Stop gets 
   assert.ok(bodies[3].holdId);
   client.clear();
 });
+
+for (const missing of ["failed", "empty", "cancelled"]) {
+  test("a stored send survives a " + missing + " list read", async (t) => {
+    queueKinds.add("chat");
+    t.after(() => {
+      queueKinds.delete("chat");
+    });
+    const client = new QueryClient();
+    const key = ["chat-queue", "one"];
+    client.setQueryData(key, [row]);
+    const ids: string[] = [];
+    t.mock.method(globalThis, "fetch", (url: string, init: RequestInit) => {
+      if (url.endsWith("/input")) {
+        ids.push((JSON.parse(init.body as string) as { id: string }).id);
+        return Promise.resolve(Response.json({ result: "waiting" }));
+      }
+      if (missing === "failed") return Promise.reject(new Error("offline"));
+      if (missing === "cancelled") {
+        queueMicrotask(() => void client.cancelQueries({ queryKey: key }));
+        return new Promise<Response>((_, reject) =>
+          init.signal?.addEventListener("abort", () =>
+            reject(new Error("cancelled")),
+          ),
+        );
+      }
+      return Promise.resolve(Response.json({ rows: [row] }));
+    });
+    t.mock.method(toast, "error", () => 1);
+    const chat = plain(client);
+    assert.ok(chat.composer.enabled && chat.composer.onStored);
+    const files = [{ name: "a.txt", data: "YQ==" }];
+    assert.equal(await chat.onSend("hello", files), true);
+    chat.composer.onStored();
+    const cached = client.getQueryData<QueueRow[]>(key);
+    assert.deepEqual(
+      cached?.map((r) => r.id),
+      [row.id, ids[0]],
+    );
+    assert.equal(cached?.[1].text, "hello");
+    assert.equal(cached?.[1].files[0].name, "a.txt");
+    assert.equal(await chat.onSend("hello", files), true);
+    assert.notEqual(ids[0], ids[1]);
+    client.clear();
+  });
+}
+
+test("retrying a removed message sends it with a fresh id", async (t) => {
+  queueKinds.add("chat");
+  t.after(() => {
+    queueKinds.delete("chat");
+  });
+  const client = new QueryClient();
+  const ids: string[] = [];
+  t.mock.method(globalThis, "fetch", (url: string, init: RequestInit) => {
+    if (!url.endsWith("/input"))
+      return Promise.resolve(Response.json({ rows: [] }));
+    ids.push((JSON.parse(init.body as string) as { id: string }).id);
+    if (ids.length === 1) return Promise.reject(new Error("lost reply"));
+    return Promise.resolve(
+      Response.json({ result: ids.length === 2 ? "removed" : "waiting" }),
+    );
+  });
+  const chat = plain(client);
+  assert.equal(await chat.onSend("retry", []), false);
+  assert.equal(await chat.onSend("retry", []), true);
+  assert.equal(ids.length, 3);
+  assert.equal(ids[0], ids[1]);
+  assert.notEqual(ids[1], ids[2]);
+  assert.equal(
+    client.getQueryData<QueueRow[]>(["chat-queue", "one"])?.[0].id,
+    ids[2],
+  );
+  client.clear();
+});
+
+test("non-queue refusals keep their explanation on sends and row actions", async (t) => {
+  queueKinds.add("chat");
+  t.after(() => {
+    queueKinds.delete("chat");
+  });
+  const client = new QueryClient();
+  const notes: string[] = [];
+  t.mock.method(toast, "error", (message: string) => notes.push(message));
+  let error = "";
+  let reads = 0;
+  t.mock.method(globalThis, "fetch", (_url: string, init: RequestInit) => {
+    if (!init.method) {
+      reads++;
+      return Promise.resolve(Response.json({ rows: [] }));
+    }
+    return Promise.resolve(
+      Response.json(
+        { error, message: "Server says " + error },
+        { status: 409 },
+      ),
+    );
+  });
+  const chat = plain(client);
+  const mutation = queueMutation(client, "one");
+  for (error of [
+    "update-installing",
+    "worktree-missing",
+    "session-busy",
+    "terminal-open",
+  ]) {
+    assert.equal(await chat.onSend("hello", []), false);
+    await mutation.onSettled(
+      await mutation.mutationFn({ action: "send", row }),
+    );
+    assert.deepEqual(notes.splice(0), [
+      "Server says " + error,
+      "Server says " + error,
+    ]);
+  }
+  assert.equal(reads, 8);
+  client.clear();
+});
+
+for (const enabled of [false, true]) {
+  test("plain /clear follows queue mode " + String(enabled), async (t) => {
+    if (enabled) queueKinds.add("chat");
+    t.after(() => {
+      queueKinds.delete("chat");
+    });
+    const client = new QueryClient();
+    let done!: () => void;
+    const refreshed = new Promise<void>((resolve) => {
+      done = resolve;
+    });
+    t.mock.method(client, "invalidateQueries", () => {
+      done();
+      return Promise.resolve();
+    });
+    const urls: string[] = [];
+    let body: { text: string; id?: string } | undefined;
+    t.mock.method(globalThis, "fetch", (url: string, init: RequestInit) => {
+      urls.push(url);
+      if (typeof init.body === "string")
+        body = JSON.parse(init.body) as { text: string; id?: string };
+      return Promise.resolve(Response.json({ result: "waiting", rows: [] }));
+    });
+    const chat = plain(client, "idle");
+    assert.equal(await chat.onSend("/clear", []), true);
+    await refreshed;
+    assert.equal(body?.text, "/clear");
+    assert.equal(!!body?.id, enabled);
+    assert.deepEqual(
+      urls,
+      enabled
+        ? ["/api/chats/one/input", "/api/queue?owner=one"]
+        : ["/api/chats/one/input"],
+    );
+    client.clear();
+  });
+}

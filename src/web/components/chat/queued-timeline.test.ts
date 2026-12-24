@@ -98,3 +98,31 @@ test("a list that advances before the transcript keeps the claimed message visib
     landed,
   );
 });
+
+test("consecutive sending copies survive list changes until each user event lands", () => {
+  const second = { ...row, id: "second", updatedAt: 2000 };
+  const first = queueTimeline([row], [], undefined, true);
+  const both = queueTimeline([second], [], undefined, true, first.claim);
+  assert.deepEqual(
+    both.events.map((e) => e.id),
+    ["queue-new", "queue-second"],
+  );
+  const empty = queueTimeline([], [], undefined, true, both.claim);
+  assert.deepEqual(empty.events, both.events);
+  const events = [{ ...event, at: new Date(1000).toISOString() }];
+  const one = queueTimeline([], events, undefined, true, empty.claim);
+  assert.deepEqual(
+    one.events.map((e) => e.id),
+    ["transcript", "queue-second"],
+  );
+  events.push({
+    ...event,
+    id: "next",
+    seq: 3,
+    at: new Date(2000).toISOString(),
+  });
+  assert.deepEqual(
+    queueTimeline([], events, undefined, true, one.claim).events,
+    events,
+  );
+});

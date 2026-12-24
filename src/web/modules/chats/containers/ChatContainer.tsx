@@ -78,24 +78,13 @@ export function ChatContainer({ chat }: ChatContainerProps) {
   const firstText = firstSend.text;
   const { events: transcriptEvents, hasOlder } = session;
   const running = status?.turn === "running";
-  const [claim, setClaim] = useState<QueueRow>();
-  const timeline = useMemo(
-    () =>
-      queueTimeline(
-        queue?.rows,
-        transcriptEvents,
-        queue?.hidden,
-        running || session.requestOpen,
-        claim,
-      ),
-    [
-      queue?.rows,
-      transcriptEvents,
-      queue?.hidden,
-      running,
-      session.requestOpen,
-      claim,
-    ],
+  const [claim, setClaim] = useState<QueueRow[]>([]);
+  const timeline = queueTimeline(
+    queue?.rows,
+    transcriptEvents,
+    queue?.hidden,
+    running || session.requestOpen,
+    claim,
   );
   if (claim !== timeline.claim) setClaim(timeline.claim);
   const ended = queue

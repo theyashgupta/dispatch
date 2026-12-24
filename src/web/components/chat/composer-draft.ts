@@ -53,6 +53,7 @@ function draftEdits(previous: string) {
       changed.set(added.subarray(0, start));
       changed.fill(1, start, right);
       changed.set(added.subarray(end), right);
+      if (added.subarray(start, end).includes(0)) changed.fill(1);
       added = changed;
       previous = next;
     },
@@ -143,8 +144,7 @@ export function openDraft(id?: string) {
       write(key, stored);
     },
     begin(parked: boolean, recall: boolean, submitted?: string) {
-      const queued = submitted !== undefined;
-      edits = queued ? draftEdits(submitted) : undefined;
+      edits = submitted === undefined ? undefined : draftEdits(submitted);
       const sent = stored;
       prefix = parked || recall ? "" : sent;
       unsent = parked || recall ? sent : "";
@@ -174,7 +174,8 @@ export function openDraft(id?: string) {
         prefix = "";
         if (!key) return true;
         pending.delete(key);
-        const untouched = !flight.changed && (queued || !(parked && edited));
+        const untouched =
+          !flight.changed && (submitted !== undefined || !(parked && edited));
         let remaining: string | null =
           ok && !recall && !sent && !read(key) ? "" : null;
         if (
@@ -183,12 +184,7 @@ export function openDraft(id?: string) {
           untouched &&
           read(key) === stored
         ) {
-          remaining =
-            remainder !== undefined
-              ? remainder
-              : parked && stored === sent
-                ? ""
-                : unsent;
+          remaining = remainder ?? (parked && stored === sent ? "" : unsent);
           stored = remaining;
           write(key, remaining);
         }

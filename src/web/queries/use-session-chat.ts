@@ -548,16 +548,27 @@ export function useSessionChat({
       accepted: false,
     };
     if (!queue && !turnRunning) setSubmission(attempt);
-    const result = await send.mutateAsync({
+    let id = queue?.begin(text, attachments);
+    const input = {
       cardId: owner,
       sessionId,
       text,
       attachments,
-      ...(queue ? { id: queue.begin(text, attachments) } : {}),
-    });
-    if (queue && (result.ok || result.status === 409)) {
-      const loaded = await queue.refresh(result);
-      if (!loaded || !result.ok) return false;
+      ...(id ? { id } : {}),
+    };
+    let result = await send.mutateAsync(input);
+    if (queue && result.ok && result.result === "removed") {
+      queue.stored();
+      id = queue.begin(text, attachments);
+      result = await send.mutateAsync({ ...input, id });
+    }
+    if (queue && id && (result.ok || result.status === 409)) {
+      await queue.refresh(
+        result,
+        result.ok ? undefined : sendFailureText(result),
+      );
+      if (!result.ok) return false;
+      queue.remember(id, text, attachments);
     }
     let read: Promise<void> | null = null;
     if (!queue && result.ok && isStream && sessionId !== undefined) {

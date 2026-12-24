@@ -125,38 +125,35 @@ export function queueTimeline(
   events: ChatEvent[],
   hidden: string | undefined,
   blocked: boolean,
-  previous?: QueueRow,
+  previous: QueueRow[] = [],
 ) {
   const rows = source?.filter((row) => row.id !== hidden) ?? [];
-  const sending =
-    rows.find((row) => row.state === "sending") ??
-    (previous && !source?.some((item) => item.id === previous.id)
-      ? previous
-      : undefined);
   const starting = blocked
     ? undefined
     : rows.find((row) => row.state === "waiting");
-  const claim = sending?.updatedAt;
-  const pending =
-    !!sending &&
-    !(
-      claim !== undefined &&
-      events.some(
-        (e) =>
-          e.type === "user" &&
-          e.parent === undefined &&
-          e.at &&
-          Date.parse(e.at) >= claim,
-      )
+  const pending = previous
+    .filter((old) => !source?.some((row) => row.id === old.id))
+    .concat(rows.filter((row) => row.state === "sending"))
+    .filter(
+      ({ updatedAt }) =>
+        !events.some(
+          (e) =>
+            e.type === "user" &&
+            !e.parent &&
+            e.at &&
+            updatedAt !== undefined &&
+            Date.parse(e.at) >= updatedAt,
+        ),
     );
-  const copies = [pending ? sending : undefined, starting].filter(
-    (row): row is QueueRow => row !== undefined,
-  );
+  const unchanged =
+    previous.length === pending.length &&
+    pending.every((r, i) => r === previous[i]);
+  const copies = starting ? [...pending, starting] : pending;
   const seq = events.at(-1)?.seq ?? 0;
   return {
     rows: rows.filter((item) => item !== starting),
     starting: !!starting,
-    claim: pending ? sending : undefined,
+    claim: unchanged ? previous : pending,
     pending: copies.length > 0,
     events: copies.length
       ? events.concat(
