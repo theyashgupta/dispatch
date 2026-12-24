@@ -23,7 +23,8 @@ const { writeFakeClaudeStreamBin } =
   await import("../../test-support/fake-claude-stream.js");
 const { setOrchestrationConfig, vaultSettingsJson } =
   await import("../../shared/config/index.js");
-const { projectsDirOf } = await import("../providers/index.js");
+const { projectsDirOf, UnknownProviderError } =
+  await import("../providers/index.js");
 const stream = await import("../../services/orchestration/stream-session.js");
 const accounts =
   await import("../../services/orchestration/claude-accounts.js");
@@ -1175,7 +1176,23 @@ test("a chat keeps unknown fields after a title change", async () => {
 });
 
 test("the chat model list rejects an unknown provider", async () => {
-  const { UnknownProviderError } = await import("../providers/index.js");
   const id = await newChat({ provider: "missing" });
   assert.throws(() => svc.chatModelState(id), UnknownProviderError);
+});
+
+test("a refused Codex send preserves the thread when the log is missing", async () => {
+  const thread = "01950c5a-49b8-73d2-8c4d-f7b3b682bffe";
+  const id = await newChat({ provider: "codex", claudeSessionId: thread });
+  try {
+    const writes = table.writes.length;
+    await assert.rejects(
+      svc.sendChatInput(id, "continue", []),
+      UnknownProviderError,
+    );
+    assert.equal(svc.chatRecord(id)?.claudeSessionId, thread);
+    assert.equal(svc.chatRecord(id)?.resumeLost, undefined);
+    assert.equal(table.writes.length, writes);
+  } finally {
+    await svc.removeChat(id);
+  }
 });
