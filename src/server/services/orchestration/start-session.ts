@@ -14,6 +14,7 @@ import type {
   Card,
   Config,
   CrossSessionInbound,
+  Session,
   StartError,
 } from "../../../shared/types.js";
 import {
@@ -21,7 +22,11 @@ import {
   type ReservedSession,
   type StartedSessionFields,
 } from "../../store/board-repository.js";
-import { hasSession } from "../../shared/tmux/index.js";
+import { hasSession, paneAtPrompt } from "../../shared/tmux/index.js";
+import {
+  isParked,
+  parkedWithoutConversation,
+} from "../../../shared/session-park.js";
 import { registerHookToken } from "./hook-tokens.js";
 import {
   loadPlaybooks,
@@ -53,6 +58,32 @@ import { DEFAULT_BOARD_KEY } from "../../../shared/board-key.js";
 import { waitForMemory } from "./memory-wait.js";
 
 const MEMORY_STEP = "checking memory";
+
+export class ParkedStartError extends ConflictError {
+  constructor(session: Session) {
+    super(
+      parkedWithoutConversation({
+        state: session.state,
+        activeSessionId: session.id,
+        sessionRuntime: session.runtime,
+        claudeSessionId: session.claudeSessionId,
+      })
+        ? "This session is parked. Start another session."
+        : "This session is parked. Resume it or start another session.",
+    );
+  }
+}
+
+function startTarget(card: Card) {
+  const activeRecord = card.sessions?.find(
+    (s) => s.id === card.activeSessionId,
+  );
+  const storedPath = activeRecord?.workspacePath ?? card.workspacePath;
+  const name =
+    activeRecord?.branch ??
+    (storedPath ? path.basename(storedPath) : card.identifier);
+  return { activeRecord, name };
+}
 
 export const REATTACH_STATUS_CLEAR_MS = 5000;
 
@@ -193,13 +224,8 @@ export async function startSession(
 
     const playbookName = opts?.playbook ?? card.startIntent?.playbook;
 
-    const activeRecord = card.sessions?.find(
-      (s) => s.id === card.activeSessionId,
-    );
-    const storedPath = activeRecord?.workspacePath ?? card.workspacePath;
-    let sessionName =
-      activeRecord?.branch ??
-      (storedPath ? path.basename(storedPath) : card.identifier);
+    const { activeRecord, name } = startTarget(card);
+    let sessionName = name;
     if (wantsNewSession) {
       reserved = await store.reserveNewSession(
         cardId,
@@ -460,6 +486,22 @@ export async function prepareCardStart(
 
   if (card.column === "done") {
     throw new ConflictError("cannot start a session for a Done card");
+  }
+
+  const { activeRecord, name } = startTarget(card);
+  if (
+    !newSession &&
+    activeRecord &&
+    isParked(activeRecord) &&
+    activeRecord.runtime !== "stream"
+  ) {
+    const target = `=dsp-${name}`;
+    if (
+      (await hasSession(target)) &&
+      (await paneAtPrompt(`${target}:`).catch(() => false))
+    ) {
+      throw new ParkedStartError(activeRecord);
+    }
   }
 
   if (card.column === "inbox") {
