@@ -154,7 +154,13 @@ function readManifest(file) {
     .trim()
     .split("\n")
     .filter(Boolean)
-    .map((line) => JSON.parse(line));
+    .map((line) => {
+      try {
+        return JSON.parse(line);
+      } catch {
+        return null;
+      }
+    });
 }
 
 export function createRunner(manifest, start = spawn) {

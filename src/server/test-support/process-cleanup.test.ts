@@ -13,15 +13,17 @@ const env = { CI: "1", DISPATCH_TEST_MANIFEST: "manifest" };
 
 function fakeHost() {
   const calls: string[] = [];
+  const manifest: unknown[] = [];
   const events = new EventEmitter();
   return {
     events,
+    manifest,
     calls,
     pid: 10,
     ppid: 9,
     append: (file: string, line: string) => {
       assert.equal(file, env.DISPATCH_TEST_MANIFEST);
-      calls.push(line);
+      manifest.push(JSON.parse(line));
     },
     exit: (code: number) => calls.push(`exit ${code}`),
     remove: (dir: string) => calls.push(dir),
@@ -29,7 +31,7 @@ function fakeHost() {
     list: () => "",
     signal: (pid: number, name: string) => calls.push(`${pid} ${name}`),
     wait: () => calls.push("wait"),
-    tmux: (args: string[]) => {
+    tmux: (args: string[]): string | undefined => {
       calls.push(args.join(" "));
       return "42";
     },
@@ -41,7 +43,7 @@ function setup() {
   const host = fakeHost();
   const register = createRegistry(host);
   const cleanup = register(root, dispatchDir, env);
-  const record = JSON.parse(host.calls.shift()!) as {
+  const record = host.manifest[0] as {
     name: string;
     label: string;
     sockets: string[];
@@ -56,6 +58,7 @@ void test("only a nonempty CI enables registration", () => {
   assert.equal(realCleanupEnabled({ CI: "0" }), true);
   assert.equal(register(root, dispatchDir, { ...env, CI: "" }), undefined);
   assert.deepEqual(host.events.eventNames(), []);
+  assert.equal(host.manifest.length, 0);
   assert.equal(host.calls.length, 0);
 });
 
@@ -168,8 +171,11 @@ void test("exit removes folders even if ps or a signal fails", () => {
 
 void test("the check reports live sockets and processes and ignores a clean run", () => {
   const { host, record } = setup();
-  assert.equal(checkLeftovers([record], host), false);
-  assert.equal(host.calls.length, 0);
+  assert.equal(checkLeftovers([record, record], host), false);
+  assert.deepEqual(host.calls, [
+    "Leftover check: looked for 1 test folder and 1 tmux label, 0 left. Cleanup stopped 0 processes and 0 tmux servers.",
+  ]);
+  host.calls.length = 0;
   host.socket = (file) => file === record.sockets[0];
   host.list = () => `20 1 node ${root}/bin`;
   assert.equal(checkLeftovers([record], host), true);
@@ -180,6 +186,13 @@ void test("the check reports live sockets and processes and ignores a clean run"
   assert.ok(host.calls.some((line) => /42.*tmux/.test(line)));
   assert.ok(host.calls.some((line) => /20.*node/.test(line)));
   assert.ok(host.calls.includes("20 SIGKILL"));
+  assert.deepEqual(
+    host.calls.filter((line) => line.startsWith("Leftover check:")),
+    [
+      "Leftover check: looked for 1 test folder and 1 tmux label, 2 left. Cleanup stopped 0 processes and 0 tmux servers.",
+    ],
+  );
+  assert.equal(host.manifest.length, 1);
 });
 
 void test("a failed process listing fails the check and stays silent on exit", () => {
@@ -189,6 +202,55 @@ void test("a failed process listing fails the check and stays silent on exit", (
   };
   assert.equal(checkLeftovers([record], host), true);
   assert.match(host.calls.shift()!, /ps/);
+  assert.equal(
+    host.calls.shift(),
+    "Leftover check: looked for 1 test folder and 1 tmux label, unknown left. Cleanup stopped 0 processes and 0 tmux servers.",
+  );
   host.events.emit("exit");
   assert.deepEqual(host.calls, [root]);
+});
+
+void test("empty and stats-only manifests need no process listing", () => {
+  const host = fakeHost();
+  host.list = () => {
+    throw new Error("unexpected ps");
+  };
+  assert.equal(checkLeftovers([], host), false);
+  const stats = [
+    null,
+    { processes: -1, servers: "bad" },
+    { processes: 2, servers: 1 },
+  ];
+  assert.equal(checkLeftovers(stats, host), false);
+  assert.deepEqual(host.calls, [
+    "Leftover check: looked for 0 test folders and 0 tmux labels, 0 left. Cleanup stopped 0 processes and 0 tmux servers.",
+    "Leftover check: looked for 0 test folders and 0 tmux labels, 0 left. Cleanup stopped 2 processes and 1 tmux server.",
+  ]);
+});
+
+void test("cleanup totals count signalled pids and successful server stops once", () => {
+  const { host, register, record } = setup();
+  const second = "/tmp/dispatch-test-Xy1234";
+  register(second, second + "/dispatch", env);
+  host.list = () => `20 1 node ${root}/bin
+21 1 node ${second}/bin`;
+  host.socket = (file) => record.sockets.includes(file);
+  host.tmux = (args) => (args[1] === record.sockets[0] ? "" : undefined);
+  host.events.emit("exit");
+  assert.equal(host.manifest.length, 4);
+  const check = fakeHost();
+  assert.equal(checkLeftovers(host.manifest, check), false);
+  assert.deepEqual(check.calls, [
+    "Leftover check: looked for 2 test folders and 2 tmux labels, 0 left. Cleanup stopped 2 processes and 1 tmux server.",
+  ]);
+});
+
+void test("a failed stats append still removes the folder", () => {
+  const { host, cleanup } = setup();
+  host.list = () => `20 1 node ${root}/bin`;
+  host.append = () => {
+    throw new Error("manifest unavailable");
+  };
+  cleanup!();
+  assert.equal(host.calls.at(-1), root);
 });

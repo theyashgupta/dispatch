@@ -75,9 +75,15 @@ function attempt<T>(action: () => T): T | undefined {
   }
 }
 
-function matches(entries: Entry[], host: Host) {
-  const names = new Set(entries.map((entry) => entry.name));
-  const labels = new Set(entries.map((entry) => entry.label));
+function scope(entries: Entry[]) {
+  return {
+    names: new Set(entries.map((entry) => entry.name)),
+    labels: new Set(entries.map((entry) => entry.label)),
+    sockets: new Set(entries.flatMap((entry) => entry.sockets)),
+  };
+}
+
+function matches({ names, labels }: ReturnType<typeof scope>, host: Host) {
   const rows = new Map<number, { parent: number; command: string }>();
   for (const line of host.list().split("\n")) {
     const row = /^\s*(\d+)\s+(\d+)\s+(.+)$/.exec(line);
@@ -109,50 +115,100 @@ function matches(entries: Entry[], host: Host) {
   return found;
 }
 
-function sweep(entries: Entry[], host: Host, check: boolean): boolean {
-  let leaked = false;
-  for (const { sockets } of entries) {
-    for (const file of sockets) {
-      if (!attempt(() => host.socket(file))) continue;
-      if (check) {
-        const pid = attempt(() =>
-          host.tmux(["-S", file, "list-sessions", "-F", "#{pid}"]),
-        );
-        if (pid === undefined) continue;
-        host.report(`Leftover process ${pid}: tmux -S ${file}`);
-        leaked = true;
-      }
-      attempt(() => host.tmux(["-S", file, "kill-server"]));
+function sweep(run: ReturnType<typeof scope>, host: Host, check: boolean) {
+  let servers = 0;
+  let left: number | undefined = 0;
+  for (const file of run.sockets) {
+    if (!attempt(() => host.socket(file))) continue;
+    if (check) {
+      const pid = attempt(() =>
+        host.tmux(["-S", file, "list-sessions", "-F", "#{pid}"]),
+      );
+      if (pid === undefined) continue;
+      host.report(`Leftover process ${pid}: tmux -S ${file}`);
+      left++;
     }
+    const result = attempt(() => host.tmux(["-S", file, "kill-server"]));
+    if (result !== undefined) servers++;
   }
   function listMatches() {
-    const result = attempt(() => matches(entries, host));
+    const result = attempt(() => matches(run, host));
     if (!result && check) host.report("ps failed to list test processes.");
     return result;
   }
+  if (!run.names.size) return { left, processes: 0, servers };
   const targets = listMatches();
-  if (!targets) return check;
-  if (!targets.size) return leaked;
+  if (!targets) return { left: undefined, processes: 0, servers };
+  if (!targets.size) return { left, processes: 0, servers };
+  left += targets.size;
   if (check) {
     for (const [pid, command] of targets) {
       host.report(`Leftover process ${pid}: ${command}`);
     }
   }
+  const signalled = new Set<number>();
+  function send(pid: number, signal: NodeJS.Signals) {
+    attempt(() => {
+      host.signal(pid, signal);
+      signalled.add(pid);
+    });
+  }
   for (const signal of ["SIGCONT", "SIGTERM"] as const) {
-    for (const pid of targets.keys()) attempt(() => host.signal(pid, signal));
+    for (const pid of targets.keys()) send(pid, signal);
   }
   attempt(() => host.wait());
   const survivors = listMatches();
+  if (!survivors) left = undefined;
   for (const [pid, command] of targets) {
-    if (survivors?.get(pid) === command) {
-      attempt(() => host.signal(pid, "SIGKILL"));
-    }
+    if (survivors?.get(pid) === command) send(pid, "SIGKILL");
   }
-  return true;
+  return { left, processes: signalled.size, servers };
 }
 
-export function checkLeftovers(entries: Entry[], host = system): boolean {
-  return entries.length > 0 && sweep(entries, host, true);
+function isEntry(row: object): row is Entry {
+  return (
+    "name" in row &&
+    typeof row.name === "string" &&
+    "label" in row &&
+    typeof row.label === "string" &&
+    "sockets" in row &&
+    Array.isArray(row.sockets) &&
+    row.sockets.every((file) => typeof file === "string")
+  );
+}
+
+function validCount(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+}
+
+function count(n: number, noun: string, plural = noun + "s") {
+  return `${n} ${n === 1 ? noun : plural}`;
+}
+
+export function checkLeftovers(rows: unknown[], host = system): boolean {
+  const entries: Entry[] = [];
+  let processes = 0;
+  let servers = 0;
+  for (const row of rows) {
+    if (!row || typeof row !== "object") continue;
+    if (isEntry(row)) entries.push(row);
+    else if (
+      "processes" in row &&
+      validCount(row.processes) &&
+      "servers" in row &&
+      validCount(row.servers)
+    ) {
+      processes += row.processes;
+      servers += row.servers;
+    }
+  }
+  const run = scope(entries);
+  const { left } = sweep(run, host, true);
+  host.report(
+    `Leftover check: looked for ${count(run.names.size, "test folder")} and ${count(run.labels.size, "tmux label")}, ${left ?? "unknown"} left. ` +
+      `Cleanup stopped ${count(processes, "process", "processes")} and ${count(servers, "tmux server")}.`,
+  );
+  return left !== 0;
 }
 
 export function createRegistry(host = system) {
@@ -194,7 +250,12 @@ export function createRegistry(host = system) {
     }
     function cleanup() {
       if (!pending.delete(cleanup)) return;
-      attempt(() => sweep([entry], host, false));
+      attempt(() => {
+        const { processes, servers } = sweep(scope([entry]), host, false);
+        if (manifest && (processes || servers)) {
+          host.append(manifest, JSON.stringify({ processes, servers }) + "\n");
+        }
+      });
       attempt(() => host.remove(root));
     }
     pending.add(cleanup);
