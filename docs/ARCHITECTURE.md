@@ -1864,7 +1864,7 @@ divergence (detailed in [Watcher Discriminator](#watcher-discriminator)).
 **Tolerant swallow-to-default (`NEW-10`).** The three tmux query/teardown adapters never let a
 dead/absent server crash a caller — they degrade to a safe default. `hasSession` returns `false` on
 any error (a dead tmux server means "no session", and this is the idempotency probe: an existing
-`dsp-<id>` session → reattach, never recreate). `listSessions` returns an EMPTY Set on BOTH no-server
+`dsp-<id>` session → reattach if Start passes validation, never recreate). `listSessions` returns an EMPTY Set on BOTH no-server
 conditions — `no server running on <sock>` (server dead) and `error connecting to <sock> (No such
 file or directory)` (socket absent) — which IS the entire boot-reconcile tolerance requirement.
 `killSession` swallows failure so the rollback/undo path is idempotent (killing an already-gone
@@ -3308,9 +3308,15 @@ store (`store.isStarting` / `beginStart`, no await between) — the drag-Start +
 otherwise launch two sagas whose rollbacks tear down each other's resources. The guard lives in
 the store rather than a module-local `Set` specifically so the poller's `reconcile` can see it and
 refuse to remove an actively-provisioning card whose Linear issue vanished mid-saga (`CR-01`),
-which would otherwise orphan a live session. A live `dsp-<identifier>` session that already exists
-at start time is authoritative: the runner reattaches idempotently and never kills-and-recreates
-(tmux is the source of truth). On the error path the card stays in To Do —
+which would otherwise orphan a live session. Before starting a parked terminal session,
+`prepareCardStart` checks the exact tmux name the runner derives. If the terminal exists,
+Start returns 409 while Dispatch is exiting the agent or when the shell owns the foreground.
+Dispatch marks the session released before the agent exits, so the exit flag takes precedence
+over the pane probe. Outside that window, a failed probe allows reattachment. The refusal
+directs the user to resume when possible or start another session. An automatic start records
+this refusal once as a start error. A new session skips the check.
+Reattachment preserves `released`. A successful launch changes `released` to `idle` in
+`completeStart`. On the error path the card stays in To Do —
 `setProvisioning`/`setStartError` never promote it — so no forward promotion happens when a start
 fails.
 

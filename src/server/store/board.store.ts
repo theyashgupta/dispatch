@@ -3588,6 +3588,11 @@ class BoardStore extends EventEmitter {
         sessionId,
         sessionId !== undefined,
       );
+      if (target?.state === "released") {
+        writeSessionState(target, "idle");
+        target.stateSince = new Date().toISOString();
+        delete target.stateReason;
+      }
       if (card.activeSessionId === resolvedId) card.branch = s.branch;
       card.column = "in_progress";
       this.mirrorMemberColumn(card, "in_progress");
