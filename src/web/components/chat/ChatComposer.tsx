@@ -71,6 +71,7 @@ export interface ComposerTerminal {
 
 interface ChatComposerProps {
   answer?: {
+    replacingText: boolean;
     value: string;
     onChange: (text: string) => void;
     onFiles: () => void;
@@ -158,7 +159,16 @@ export function ChatComposer({
   const [preview, setPreview] = useState<Prompt | null>(null);
   const prompt = preview?.text ?? draft;
   const value = answer?.value ?? prompt;
-  const answering = useEffectEvent(() => answer !== null);
+  const inAnswer = answer !== null;
+  const answering = useEffectEvent(() => inAnswer);
+  const enterGuard = useRef<"armed" | "consumed" | null>(null);
+  useLayoutEffect(() => {
+    if (!inAnswer) return;
+    enterGuard.current = null;
+    return () => {
+      enterGuard.current = "armed";
+    };
+  }, [inAnswer]);
   const writeDraft = useCallback((next: SetStateAction<string>) => {
     setInherited(null);
     setRestored(false);
@@ -362,7 +372,9 @@ export function ChatComposer({
     setRefusals([...unreadable, ...refused]);
   };
 
-  const hasDraft = hasSendableContent(prompt, attachments.length);
+  const hasDraft =
+    hasSendableContent(prompt, attachments.length) ||
+    (inAnswer && hasSendableContent(value, 0));
   useEffect(() => {
     onDraftChange?.(hasDraft);
     return () => onDraftChange?.(false);
@@ -524,6 +536,7 @@ export function ChatComposer({
         <Textarea
           ref={box}
           data-composer=""
+          data-replaced-answer={answer?.replacingText ? "" : undefined}
           data-hidden-prompt={answer && prompt !== "" ? "" : undefined}
           data-has-attachments={
             attachments.length > 0 || reads > 0 || undefined
@@ -582,6 +595,14 @@ export function ChatComposer({
               return;
             }
             e.preventDefault();
+            if (enterGuard.current && canSend && !sending.current) {
+              if (e.repeat) return;
+              if (enterGuard.current === "armed") {
+                enterGuard.current = "consumed";
+                return;
+              }
+              enterGuard.current = null;
+            }
             send();
           }}
           onPaste={(e) => {

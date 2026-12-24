@@ -14,11 +14,14 @@ import {
 import { createRoot } from "react-dom/client";
 import { ChatRequestCard } from "./ChatRequestCard.js";
 import {
+  advance,
+  back,
   EMPTY_DRAFT,
   OTHER_FILES_REFUSAL,
   pickOption,
   type QuestionDraft,
 } from "../../../shared/question-steps.js";
+import type { SessionChatStream } from "../../../shared/stream-chat.js";
 import type { StreamRequest } from "../../../shared/stream-session.js";
 import { restoreDraft, unsentPreset } from "./composer-draft.js";
 import { SessionChat } from "./SessionChat.js";
@@ -32,6 +35,7 @@ type SessionOptions = {
   questions?: StreamRequest["questions"];
   terminal?: "held" | "readOnly";
   disabled?: boolean;
+  sending?: boolean;
   failed?: string;
   pending?: string;
   kind?: StreamRequest["kind"];
@@ -39,6 +43,7 @@ type SessionOptions = {
 
 type Input = {
   "data-hidden-prompt"?: string;
+  "data-replaced-answer"?: string;
   "data-has-attachments"?: boolean;
   "aria-expanded"?: boolean;
   disabled: boolean;
@@ -51,6 +56,7 @@ type Input = {
   onChange: (event: { target: { value: string } }) => void;
   onKeyDown: (event: {
     key: string;
+    repeat: boolean;
     nativeEvent: { key: string };
     currentTarget: HTMLTextAreaElement;
     preventDefault: () => void;
@@ -75,6 +81,7 @@ function sendBusy(node: ReactNode): boolean {
       "aria-label"?: string;
       "aria-busy"?: boolean;
       disabled?: boolean;
+      sending?: boolean;
     }>(node)
   )
     return false;
@@ -171,13 +178,21 @@ function composer(
     dataTransfer: { types: string[]; files: File[] };
     preventDefault: () => void;
   }) => void;
+  let draftPresent = false;
+  const onDraftChange = (present: boolean) => {
+    draftPresent = present;
+  };
+  let panelSend!: () => void;
+  let panelDraft = EMPTY_DRAFT;
+  let previousStep!: () => void;
+  let sendPrompt!: typeof props.onSend;
   let pick!: (option: string) => void;
   const box = {
     ...fakeElement("textarea"),
     hasAttribute(name: string) {
       return (
-        name === "data-hidden-prompt" &&
-        input["data-hidden-prompt"] !== undefined
+        (name === "data-hidden-prompt" || name === "data-replaced-answer") &&
+        input[name] !== undefined
       );
     },
     value: "",
@@ -216,6 +231,7 @@ function composer(
     busy = sendBusy(tree);
     assert.ok(field);
     useLayoutEffect(() => {
+      sendPrompt = inputProps.onSend;
       feedback = inputProps.feedback;
       input = field;
       box.value = field.value;
@@ -233,6 +249,10 @@ function composer(
       document.activeElement = this;
     },
   };
+  function attachPanel(node: ReactNode) {
+    assert.ok(isValidElement<{ ref: RefObject<typeof panel | null> }>(node));
+    node.props.ref.current = panel;
+  }
   function Panel({ request }: { request: StreamRequest }) {
     const tree = ChatRequestCard({
       request,
@@ -244,10 +264,7 @@ function composer(
       onAnswer: () => undefined,
       onLeave: () => undefined,
     });
-    useLayoutEffect(() => {
-      const { ref }: { ref: RefObject<typeof panel | null> } = tree.props;
-      ref.current = panel;
-    });
+    useLayoutEffect(() => attachPanel(tree));
     return null;
   }
   function Session({
@@ -272,7 +289,8 @@ function composer(
       composer: options.disabled
         ? { enabled: false, reason: "Disabled", permission: false }
         : props.state,
-      sendPending: false,
+      sendPending: options.sending ?? false,
+      onDraftChange,
       sendFeedback: null,
       onLoadOlder: () => undefined,
       onRetry: () => undefined,
@@ -328,13 +346,24 @@ function composer(
         return null;
       if (
         isValidElement<{
+          stream?: SessionChatStream;
           draft: QuestionDraft;
           onDraft?: (draft: QuestionDraft) => void;
         }>(node) &&
         node.props.onDraft
       ) {
         const draft = node.props.draft;
+        panelDraft = draft;
         const onDraft = node.props.onDraft;
+        const stream = node.props.stream;
+        previousStep = () => onDraft(back(draft));
+        panelSend = () => {
+          const first = stream?.requests[0];
+          assert.ok(stream && first);
+          const next = advance(draft, first.questions ?? []);
+          onDraft(next.draft);
+          if (next.answer) stream.onAnswer(first.id, next.answer);
+        };
         pick = (option) => {
           const q = (options.requests?.[0]?.questions ?? options.questions)?.at(
             draft.step,
@@ -361,6 +390,15 @@ function composer(
     answers,
     panel,
     uploaded,
+    panelDraft: () => panelDraft,
+    draftPresent: () => draftPresent,
+    panelSend() {
+      act(() => panelSend());
+    },
+    back() {
+      act(() => previousStep());
+    },
+    sendPrompt: () => sendPrompt("ordinary", []),
     pick(option: string) {
       act(() => pick(option));
     },
@@ -440,12 +478,13 @@ function composer(
         return Promise.resolve();
       });
     },
-    async key(key: string, handler = input.onKeyDown) {
+    async key(key: string, handler = input.onKeyDown, repeat = false) {
       const at = key === "ArrowUp" ? 0 : box.value.length;
       box.setSelectionRange(at, at);
       await act(() => {
         handler({
           key,
+          repeat,
           nativeEvent: { key },
           currentTarget: box as HTMLTextAreaElement,
           preventDefault() {},
@@ -1212,6 +1251,8 @@ test("typed Enter leaves the ordinary draft and its attachments intact", async (
   assert.ok(c.field()["data-has-attachments"]);
   assert.equal(c.visibleFiles(), 1);
   await c.key("Enter");
+  assert.deepEqual(c.sent, []);
+  await c.key("Enter");
   assert.deepEqual(c.sent, ["ordinary"]);
   assert.deepEqual(c.uploaded, [["note.txt"]]);
   await c.finish(true);
@@ -1347,8 +1388,7 @@ const heldQuestion: StreamRequest = {
   questions: [{ question: "Checks", options: ["Lint"], multiSelect: true }],
 };
 
-test("panel autofocus preserves a focused nonempty prompt and takes focus from an empty one", (t) => {
-  const c = composer(t);
+function fakeTextarea(t: TestContext, c: ReturnType<typeof composer>) {
   const previous = Object.getOwnPropertyDescriptor(
     globalThis,
     "HTMLTextAreaElement",
@@ -1365,6 +1405,11 @@ test("panel autofocus preserves a focused nonempty prompt and takes focus from a
       Object.defineProperty(globalThis, "HTMLTextAreaElement", previous);
     else Reflect.deleteProperty(globalThis, "HTMLTextAreaElement");
   });
+}
+
+test("panel autofocus preserves a focused nonempty prompt and takes focus from an empty one", (t) => {
+  const c = composer(t);
+  fakeTextarea(t, c);
   for (const prompt of ["prompt", ""]) {
     c.session(false);
     c.type(prompt);
@@ -1448,4 +1493,143 @@ test("a pending ordinary send does not block an answer or settle its draft", asy
   c.session(false);
   await c.finish(false);
   assert.equal(c.box.value, "ordinary");
+});
+
+test("external question close guards only the first sendable Enter", async (t) => {
+  const c = composer(t);
+  const preset = unsentPreset("Q");
+  c.session(true, preset);
+  c.type("answer");
+  c.session(false, preset, { disabled: true });
+  await c.key("Enter");
+  c.session(false, preset, { sending: true });
+  await c.key("Enter");
+  c.session(false, preset);
+  await c.key("Enter");
+  assert.deepEqual(c.sent, []);
+  assert.equal(c.box.value, "Q");
+  await c.key("Enter");
+  assert.deepEqual(c.sent, ["Q"]);
+  await c.finish(true);
+});
+
+test("double Enter and held Enter cannot send the returned prompt", async (t) => {
+  const c = composer(t);
+  const preset = unsentPreset("Q");
+  c.session(true, preset);
+  c.type("answer");
+  await c.key("Enter");
+  await c.key("Enter");
+  c.session(false, preset);
+  await c.key("Enter", undefined, true);
+  await c.key("Enter", undefined, true);
+  await c.key("Enter");
+  await c.key("Enter", undefined, true);
+  assert.deepEqual(c.sent, []);
+  assert.equal(c.box.value, "Q");
+  c.session(true, preset, { id: "next" });
+  c.type("another");
+  await c.key("Enter");
+  assert.equal(c.answers.length, 2);
+  c.session(false, preset);
+  await c.key("Enter");
+  assert.deepEqual(c.sent, []);
+});
+
+for (const method of ["Enter", "panel"]) {
+  test(`after ${method} answers, ordinary edits survive close and sending stays blocked`, async (t) => {
+    const c = composer(t);
+    const preset = unsentPreset("Q");
+    c.session(true, preset, { disabled: true });
+    c.type("answer");
+    if (method === "Enter") await c.key("Enter");
+    else c.panelSend();
+    assert.equal(c.answers.length, 1);
+    assert.equal(c.box.value, "Q");
+    assert.equal(c.field().disabled, false);
+    c.type("ordinary");
+    assert.equal(c.stored(), "ordinary");
+    assert.ok(c.busy());
+    await c.key("Enter");
+    assert.equal(c.answers.length, 1);
+    assert.deepEqual(c.sent, []);
+    c.session(false, preset);
+    assert.equal(c.box.value, "ordinary");
+    await c.key("Enter");
+    assert.deepEqual(c.sent, []);
+  });
+}
+
+test("a listed question refuses an ordinary send callback", async (t) => {
+  const c = composer(t);
+  c.session(true);
+  await c.finish(true);
+  let result = true;
+  await act(async () => {
+    result = await c.sendPrompt();
+  });
+  assert.equal(result, false);
+  assert.deepEqual(c.sent, []);
+});
+
+test("a failed answer restores its input and permits a panel retry", async (t) => {
+  const c = composer(t);
+  c.session(true);
+  c.type("answer");
+  await c.key("Enter");
+  assert.equal(c.box.value, "");
+  c.type("ordinary");
+  c.session(true, null, { failed: "request" });
+  assert.equal(c.box.value, "answer");
+  c.panelSend();
+  assert.equal(c.answers.length, 2);
+  c.session(true, null, { pending: "request" });
+  assert.equal(c.box.value, "ordinary");
+});
+
+test("a replacement question keeps focus only when the previous answer had text", (t) => {
+  const c = composer(t);
+  fakeTextarea(t, c);
+  for (const text of ["answer", ""]) {
+    c.session(true, null, { requests: [heldQuestion], panel: true });
+    c.type(text);
+    c.box.focus();
+    c.session(true, null, {
+      requests: [{ ...heldQuestion, id: "B" }],
+      panel: true,
+    });
+    assert.equal(c.box.value, "");
+    assert.equal(c.document.activeElement, text ? c.box : c.panel);
+    c.session(false);
+  }
+});
+
+test("identical question labels keep separate inputs across panel navigation", async (t) => {
+  const c = composer(t);
+  const question = { question: "Same", options: ["All"], multiSelect: true };
+  c.session(true, null, { questions: [question, question] });
+  c.pick("All");
+  c.type("first ");
+  await c.key("Enter");
+  assert.equal(c.box.value, "");
+  assert.equal(c.panelDraft().others.Same, "");
+  assert.deepEqual(c.panelDraft().picks.Same, []);
+  c.type("second");
+  c.back();
+  assert.equal(c.box.value, "first ");
+  assert.equal(c.panelDraft().others.Same, "first");
+  assert.deepEqual(c.panelDraft().picks.Same, ["All"]);
+  c.panelSend();
+  assert.equal(c.box.value, "second");
+});
+
+test("answer text and hidden prompts each block Park", (t) => {
+  const c = composer(t);
+  c.session(true);
+  c.type("answer");
+  assert.ok(c.draftPresent());
+  c.type("");
+  assert.equal(c.draftPresent(), false);
+  c.session(true, unsentPreset("Q"));
+  assert.ok(c.draftPresent());
 });

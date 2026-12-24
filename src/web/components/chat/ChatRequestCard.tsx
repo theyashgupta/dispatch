@@ -93,7 +93,9 @@ export function ChatRequestCard({
     const active = document.activeElement;
     const typing =
       active instanceof HTMLTextAreaElement &&
-      (active.value !== "" || active.hasAttribute("data-hidden-prompt"));
+      (active.value !== "" ||
+        active.hasAttribute("data-hidden-prompt") ||
+        active.hasAttribute("data-replaced-answer"));
     if (shouldFocusRequest(closing, error !== null, typing))
       panel.current?.focus({ preventScroll: true });
   }, [request.id, closing, error]);
