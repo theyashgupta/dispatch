@@ -2,8 +2,6 @@ import test, { after, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { Readable } from "node:stream";
-import type { Request, Response } from "express";
 import { installFakeTmux } from "../test-support/fake-tmux.js";
 import { isolateEnv } from "../test-support/fixtures.js";
 import type { Card, Session } from "../../shared/types.js";
@@ -40,54 +38,32 @@ sessionTools.sendStream = (_cardId, _sessionId, content) => {
 sessionTools.streamStatus = () =>
   ({ requests: [] }) as unknown as ReturnType<typeof sessionTools.streamStatus>;
 
-const app = express.Router();
+const app = express();
 app.use(
   "/api",
   express.json({ limit: "20mb" }),
   sessionInputRouter,
   sessionStreamRouter,
 );
-after(() => env.cleanup());
+const server = await new Promise<import("node:http").Server>((resolve) => {
+  const s = app.listen(0, "127.0.0.1", () => resolve(s));
+});
+const base = `http://127.0.0.1:${(server.address() as { port: number }).port}/api`;
+after(() => {
+  server.close();
+  env.cleanup();
+});
 
-function post(cardId: string, body: unknown) {
-  return postSession(cardId, "input", body);
-}
-
-function postSession(cardId: string, action: string, body?: unknown) {
-  const data = body === undefined ? null : Buffer.from(JSON.stringify(body));
-  const req = Object.assign(
-    Readable.from(data ? [data] : [], { objectMode: false }),
-    {
-      method: "POST",
-      url: `/api/sessions/${cardId}/${action}`,
-      headers: {
-        ...(action === "stream/interrupt"
-          ? { "sec-fetch-site": "same-origin" }
-          : {}),
-        ...(data
-          ? {
-              "content-type": "application/json",
-              "content-length": String(data.length),
-            }
-          : {}),
-      },
-    },
-  );
-  return new Promise<{ status: number; body: Record<string, unknown> }>(
-    (resolve, reject) => {
-      let status = 0;
-      const res = {
-        status(code: number) {
-          status = code;
-          return this;
-        },
-        json(value: Record<string, unknown>) {
-          resolve({ status, body: value });
-        },
-      } as Response;
-      app(req as Request, res, reject);
-    },
-  );
+async function post(cardId: string, body: unknown) {
+  const res = await fetch(`${base}/sessions/${cardId}/input`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  return {
+    status: res.status,
+    body: (await res.json()) as Record<string, unknown>,
+  };
 }
 
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2]);
@@ -266,7 +242,17 @@ test("input checks the current card again while busy", async (t) => {
 
 test("Stop checks the session and accepts a bodyless request", async (t) => {
   setup(t, true);
-  const stop = (body?: unknown) => postSession("c", "stream/interrupt", body);
+  const stop = async (body?: unknown) => {
+    const res = await fetch(`${base}/sessions/c/stream/interrupt`, {
+      method: "POST",
+      headers: {
+        "sec-fetch-site": "same-origin",
+        ...(body === undefined ? {} : { "content-type": "application/json" }),
+      },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+    return { status: res.status, body: (await res.json()) as unknown };
+  };
   assert.deepEqual(await stop({ sessionId: "b" }), refused);
   const idle = { status: 200, body: { stopped: false, restoreText: null } };
   assert.deepEqual(await stop({ sessionId: "a" }), idle);
