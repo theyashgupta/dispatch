@@ -374,6 +374,7 @@ export function ChatComposer({
     const sentIds = sent.map((a) => a.id);
     lastSent.current = { text, items: sent };
     const keepDraft = parkedNotice !== undefined && !preview;
+    if (preview && draft && preset?.serverUnsent) saved.edit(draft);
     const settle = saved.begin(keepDraft, !!preview);
     if (!keepDraft) writeDraft(preview ? (current) => current : "");
     commit(held.current.filter((a) => !sentIds.includes(a.id)));

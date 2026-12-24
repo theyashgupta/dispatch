@@ -166,10 +166,10 @@ function composer(
       Object.assign(globalThis, { window, document });
     },
     stored: () => storage.get("dsp.draft." + props.draftKey) ?? "",
-    stop() {
+    stop(text = "R") {
       const id = props.draftKey;
       assert.ok(id);
-      return () => act(() => restoreDraft(id, "R"));
+      return () => act(() => restoreDraft(id, text));
     },
     remount(preset: typeof props.preset = null) {
       act(() => root.render(null));
@@ -783,4 +783,43 @@ test("changing chats preserves unedited Stop text", (t) => {
   c.remount();
   assert.equal(c.box.value, "R");
   assert.equal(c.stored(), "R");
+});
+
+test("a late Stop and the server preset survive recall acceptance after reopening", async (t) => {
+  const c = composer(t);
+  const preset = { text: "V", serverUnsent: true };
+  c.render({ preset });
+  await c.key("ArrowUp");
+  await c.key("Enter");
+  assert.deepEqual(c.sent, ["P"]);
+  const answer = c.stop("M");
+  c.leave();
+  answer();
+  c.remount(preset);
+  await c.finish(true);
+  c.render({ preset: null });
+  check(c, "MV/MV", "after acceptance");
+});
+
+test("an accepted recall keeps the server preset after switching chats", async (t) => {
+  const c = composer(t);
+  c.render({ preset: { text: "V", serverUnsent: true } });
+  await c.key("ArrowUp");
+  await c.key("Enter");
+  assert.deepEqual(c.sent, ["P"]);
+  await c.finish(true);
+  c.remount();
+  check(c, "V/V", "reopened");
+});
+
+test("a refused recall shows the server preset once", async (t) => {
+  const c = composer(t);
+  const preset = { text: "V", serverUnsent: true };
+  c.render({ preset });
+  await c.key("ArrowUp");
+  await c.key("Enter");
+  await c.finish(false);
+  assert.equal(c.box.value, "P\nV");
+  c.remount(preset);
+  check(c, "V/V", "reopened after refusal");
 });
