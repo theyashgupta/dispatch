@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { ConflictError } from "../../shared/errors/index.js";
+import { showsQueue } from "../../../shared/chat-queue.js";
+import { ConflictError, NotFoundError } from "../../shared/errors/index.js";
 import { withTurnAdmission } from "../updates/index.js";
 import {
   messageQueue as openQueue,
@@ -14,7 +15,15 @@ interface PendingChanges {
 const pending = new Map<string, PendingChanges>();
 const pendingReadHolds = new Map<string, Set<string>>();
 
+let stops = 0;
+const lastStop = new Map<string, { count: number; holdId: string }>();
+
+export function stopCount() {
+  return stops;
+}
+
 function clearPending(key: string) {
+  lastStop.delete(key);
   pending.delete(key);
   pendingReadHolds.delete(key);
 }
@@ -50,7 +59,8 @@ export function unsentText(sessionId: string) {
     console.warn("[stream] message queue retry failed");
   }
   try {
-    return messageQueue().unsentText(sessionId);
+    const text = messageQueue().unsentText(sessionId);
+    return showsQueue(sessionId) ? null : text;
   } catch {
     console.warn("[stream] message queue read failed");
     return null;
@@ -141,8 +151,13 @@ function records() {
   return db;
 }
 export function deleteQueue(sessionId: string) {
-  messageQueue().records?.delete(sessionId);
-  clearPending(sessionId);
+  try {
+    messageQueue().records?.delete(sessionId);
+  } catch {
+    console.warn("[stream] message queue delete failed");
+  } finally {
+    clearPending(sessionId);
+  }
 }
 
 /** Cached sends keep their original delivery path even if a stored queue cannot be read. */
@@ -217,6 +232,11 @@ export function listQueue(owner: string) {
       files: r.files.map(({ name, kind }) => ({ name, kind })),
     }));
 }
+export function messageState(id: string) {
+  const row = records().find(id);
+  if (!row || row.system) throw new NotFoundError("row-gone");
+  return row.state;
+}
 export function knownMessage(id: string, key: string) {
   const row = records().find(id);
   if (row && (row.sessionId !== key || row.system))
@@ -278,29 +298,38 @@ function last(rows: QueueRow[]) {
   return (rows.at(-1)?.position ?? 0) + 1;
 }
 
-export function enqueueMessage(input: QueueMessage) {
+export function enqueueMessage(input: QueueMessage, arrival = stopCount()) {
   const { sessionId: key, id, ownerId } = input;
   const known = knownMessage(id, key);
   if (known) return known;
   port.check(ownerId, key, false);
   const db = records();
   flush(key);
+  const stop = lastStop.get(key);
+  const holdId = stop && stop.count > arrival ? stop.holdId : null;
   db.transaction(() => {
     const rows = db.list(key);
     capacity(rows, input);
     const releasing =
+      holdId === null &&
       input.text.trim() !== "/clear" &&
       rows.some((r) => !r.system && r.state === "held");
     db.save({
       ...input,
       rev: 1,
-      holdId: null,
-      reason: null,
+      state: holdId ? "held" : input.state,
+      holdId,
+      reason: holdId ? "stopped" : null,
       position: port.running(key) || !releasing ? last(rows) : first(rows),
     });
     if (releasing) releaseHeld(rows);
+    if (holdId && showsQueue(key))
+      for (const row of rows)
+        if (row.state === "held" && row.holdId !== holdId)
+          change(row, { holdId });
   });
   pendingReadHolds.get(key)?.add(input.id);
+  if (holdId) return "held" as const;
   port.pump(ownerId, key);
   return input.state;
 }
@@ -342,6 +371,8 @@ export function holdMessages(
       holdId: null,
     });
   });
+  db.onDelete = clearPending;
+  lastStop.set(sessionId, { count: ++stops, holdId: id });
   return { repeat: false, stopped };
 }
 

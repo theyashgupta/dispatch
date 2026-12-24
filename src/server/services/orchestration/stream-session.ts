@@ -1,3 +1,4 @@
+import { showsQueue } from "../../../shared/chat-queue.js";
 import {
   agentSessionId,
   sessionProvider,
@@ -993,7 +994,7 @@ function storeMessage(
     text: textParts(content).join("\n\n"),
     files: attachments,
     system: system || continuation,
-    clearHeld: !system,
+    clearHeld: !system && !showsQueue(entry.sessionId),
     state: entry.turn === "running" ? "waiting" : "sending",
   });
   return id;
@@ -1494,7 +1495,13 @@ export function holdStream(owner: string, key: string, id: string) {
   const entry = streams.get(key);
   const stopped =
     entry?.cardId === owner && entry.turn === "running" && !entry.interrupted;
-  const receipt = holdMessages(owner, key, id, stopped);
+  let receipt;
+  try {
+    receipt = holdMessages(owner, key, id, stopped);
+  } catch (error) {
+    if (stopped && entry) interruptNow(owner, key, true);
+    throw error;
+  }
   if (!receipt.repeat && entry) {
     entry.held = [];
     if (stopped) {

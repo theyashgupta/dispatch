@@ -1,3 +1,5 @@
+import fsp from "node:fs/promises";
+import { queueKinds } from "../../../shared/chat-queue.js";
 import type { UserContent } from "../providers/index.js";
 import { randomUUID } from "node:crypto";
 import test, { after, type TestContext } from "node:test";
@@ -24,6 +26,7 @@ async function fakeStream(t: TestContext, key: string, cold = false) {
   const { getProvider } = await import("../providers/index.js");
   const adapter = getProvider("claude");
   let reject = false;
+  const interrupts: string[] = [];
   const sent: UserContent[] = [];
   const states: string[] = [];
   let receive!: (line: string) => void;
@@ -44,6 +47,7 @@ async function fakeStream(t: TestContext, key: string, cold = false) {
           type: string;
           message?: { content: UserContent };
         };
+        if (value.includes('"interrupt"')) interrupts.push(value);
         if (frame.type === "user" && frame.message) {
           if (reject) return false;
           sent.push(frame.message.content);
@@ -61,7 +65,7 @@ async function fakeStream(t: TestContext, key: string, cold = false) {
   });
   const { reviewStreamPort } =
     await import("../../services/orchestration/pr-review-session.js");
-  stream.setStreamOwner("review", {
+  stream.setStreamOwner(key.startsWith("chat:") ? "chat" : "review", {
     checkQueue: (...args) => reviewStreamPort.checkQueue?.(...args),
     find: () => ({ provider: "claude", terminal: false, turnLost: false }),
     isStarting: () => false,
@@ -77,6 +81,7 @@ async function fakeStream(t: TestContext, key: string, cold = false) {
   t.after(() => stream.stopStream(key));
   if (!cold) await stream.startStream("owner", key, launch, "running");
   return {
+    interrupts,
     sent,
     states,
     interrupt: () => stream.interruptStreamTurn("owner", key),
@@ -985,3 +990,147 @@ for (const action of ["sendNow", "release"]) {
     },
   );
 }
+
+function enableChats(t: TestContext) {
+  queueKinds.add("chat");
+  t.after(() => {
+    queueKinds.delete("chat");
+  });
+}
+
+void test("Stop holds an upload that arrived before the receipt", async (t) => {
+  enableChats(t);
+  const key = "chat:upload",
+    s = await fakeStream(t, key);
+  const a = randomUUID(),
+    b = randomUUID(),
+    c = randomUUID(),
+    h = randomUUID();
+  await s.add(a);
+  await s.add(b);
+  let enter!: () => void, resume!: () => void;
+  const entered = new Promise<void>((resolve) => {
+    enter = resolve;
+  });
+  const ready = new Promise<void>((resolve) => {
+    resume = resolve;
+  });
+  const write = fsp.writeFile;
+  t.mock.method(fsp, "writeFile", async (...args: Parameters<typeof write>) => {
+    if (typeof args[0] === "string" && args[0].endsWith("-saving.gif")) {
+      enter();
+      await ready;
+    }
+    return write(...args);
+  });
+  const saving = input.streamSendInput(
+    { ownerId: "owner", sessionId: key, provider: "claude", root: env.root },
+    c,
+    [{ name: "saving.gif", data: Buffer.from("GIF89a").toString("base64") }],
+    () => {},
+    { id: c },
+  );
+  await entered;
+  s.hold(h);
+  resume();
+  assert.equal(await saving, "held");
+  s.result();
+  for (const id of [a, b, c]) {
+    assert.equal(row(id)?.state, "held");
+    assert.equal(row(id)?.hold_id, h);
+  }
+  assert.deepEqual(s.sent, ["running"]);
+  await queue.release(key, h);
+  s.result();
+  s.result();
+  assert.deepEqual(s.sent.slice(0, 3), ["running", a, b]);
+  assert.equal(s.sent.length, 4);
+  assert.equal(row(c)?.state, "sending");
+});
+
+void test("visible held rows survive a legacy send and share a release id after retry", async (t) => {
+  enableChats(t);
+  const key = "chat:legacy",
+    s = await fakeStream(t, key),
+    a = randomUUID();
+  await s.add(a);
+  s.hold(randomUUID());
+  s.result();
+  await s.legacy("next");
+  await s.legacy("queued");
+  const id = queue.sessionRows(key).find((r) => r.text === "queued")?.id;
+  assert.ok(id);
+  const restore = rejectUpdates(t, "NEW.state='held'");
+  queue.settleMessages(key, [id], true);
+  restore();
+  assert.equal(s.status().unsent, null);
+  assert.equal(row(a)?.state, "held");
+  assert.equal(row(id)?.state, "held");
+  assert.ok(row(id)?.hold_id);
+  assert.equal(row(a)?.hold_id, row(id)?.hold_id);
+});
+
+for (const automatic of [false, true]) {
+  void test(
+    "receipt failure interrupts the " +
+      (automatic ? "automatic" : "running") +
+      " turn",
+    async (t) => {
+      enableChats(t);
+      const key = "chat:cancel-" + String(automatic),
+        s = await fakeStream(t, key);
+      if (automatic) {
+        s.result();
+        s.frame({
+          type: "stream_event",
+          parent_tool_use_id: null,
+          event: { type: "message_start", message: { id: "auto" } },
+        });
+      }
+      const records = store.messageQueue().records;
+      assert.ok(records);
+      const error = new Error("receipt failed");
+      const save = t.mock.method(records, "save", () => {
+        throw error;
+      });
+      try {
+        assert.throws(
+          () => s.hold(randomUUID()),
+          (err: unknown) => err === error,
+        );
+        assert.equal(s.interrupts.length, 1);
+      } finally {
+        save.mock.restore();
+      }
+    },
+  );
+}
+
+void test("Stop cancels an effort turn even while the boot sweep fails", async (t) => {
+  enableChats(t);
+  const key = "chat:effort",
+    s = await fakeStream(t, key);
+  s.result();
+  queue.addMessage({
+    id: randomUUID(),
+    ownerId: "review",
+    sessionId: "review:old",
+    state: "waiting",
+    system: false,
+    files: [],
+    text: "old",
+  });
+  db.exec(
+    "CREATE TRIGGER reject_sweep BEFORE DELETE ON queued_messages BEGIN SELECT RAISE(ABORT,'delete failed'); END",
+  );
+  try {
+    queue.sweepQueue();
+    await stream.setStreamModel("owner", key, { effort: "high" });
+    assert.deepEqual(s.sent, ["running", "/effort high"]);
+    assert.throws(() => s.hold(randomUUID()), /delete failed/);
+    assert.equal(s.interrupts.length, 1);
+  } finally {
+    db.exec("DROP TRIGGER reject_sweep");
+    queue.sessionRows(key);
+  }
+});

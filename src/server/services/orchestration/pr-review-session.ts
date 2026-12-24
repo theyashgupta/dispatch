@@ -1,4 +1,8 @@
-import { deleteQueue, knownMessage } from "../../modules/chat-queue/index.js";
+import {
+  deleteQueue,
+  knownMessage,
+  stopCount,
+} from "../../modules/chat-queue/index.js";
 import {
   agentSessionId,
   sessionProvider,
@@ -1560,6 +1564,7 @@ export async function sendReviewInput(
   text: string,
   uploads: SessionAttachmentUpload[],
   messageId?: string,
+  arrival = stopCount(),
 ): Promise<InputResult> {
   if (messageId) {
     const known = knownMessage(messageId, reviewKey(id));
@@ -1586,7 +1591,7 @@ export async function sendReviewInput(
           });
         }
       },
-      { id: messageId },
+      { id: messageId, arrival },
     );
   };
   return messageId

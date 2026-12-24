@@ -1,3 +1,4 @@
+import { queueKinds } from "../../../shared/chat-queue.js";
 import test, { after, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
@@ -323,4 +324,50 @@ void test("a pending boot sweep hides old rows and blocks writes until recovery"
   assert.deepEqual(queue.listQueue("owner"), []);
   checkEmpty();
   assert.equal(queue.knownMessage(`${key}-waiting`, key), undefined);
+});
+
+void test("boot retries recover only pre-boot user rows of existing listed chats", (t) => {
+  queueKinds.add("chat");
+  t.after(() => {
+    queueKinds.delete("chat");
+  });
+  const key = "chat:owner";
+  db.exec("INSERT INTO chats VALUES ('owner','{}')");
+  const raw = store.messageQueue();
+  for (const id of ["waiting", "held", "failed", "sending", "system"]) {
+    raw.addMessage({
+      ...message(key, "restart-" + id),
+      system: id === "system",
+      clearHeld: false,
+    });
+  }
+  db.exec(
+    "UPDATE queued_messages SET state='held', hold_id='old' WHERE id='restart-held'; UPDATE queued_messages SET state='failed',reason='previous' WHERE id='restart-failed'; UPDATE queued_messages SET state='sending' WHERE id='restart-sending'",
+  );
+  raw.addMessage({ ...message("chat:missing", "orphan"), ownerId: "missing" });
+  raw.dropMessages("chat:missing", ["orphan"], false);
+  failBootSweep("review:boot");
+  try {
+    assert.deepEqual(queue.sessionRows(key), []);
+    raw.addMessage({ ...message(key, "later"), clearHeld: false });
+    raw.addMessage(message("review:boot", "later-review"));
+  } finally {
+    db.exec("DROP TRIGGER reject_sweep");
+  }
+  assert.equal(queue.claimMessage("restart-waiting"), false);
+  const h = row("restart-held")?.hold_id;
+  assert.ok(h);
+  assert.notEqual(h, "old");
+  for (const id of ["restart-held", "restart-waiting"]) {
+    assert.equal(row(id)?.hold_id, h);
+    assert.equal(row(id)?.reason, "restart");
+    assert.equal(row(id)?.state, "held");
+  }
+  assert.equal(row("restart-sending")?.state, "failed");
+  assert.equal(row("restart-sending")?.reason, "unknown");
+  assert.equal(row("restart-failed")?.reason, "previous");
+  assert.equal(row("restart-system"), undefined);
+  assert.equal(row("orphan"), undefined);
+  assert.equal(row("later")?.state, "waiting");
+  assert.equal(row("later-review")?.state, "waiting");
 });

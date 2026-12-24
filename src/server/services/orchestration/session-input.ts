@@ -1,6 +1,7 @@
 import { hash } from "node:crypto";
 import {
   enqueueMessage,
+  stopCount,
   setQueueValidator,
   knownMessage,
   type QueueState,
@@ -434,9 +435,10 @@ export async function streamSendInput(
   text: string,
   uploads: SessionAttachmentUpload[],
   accepts: () => void,
-  options: { id?: string; continuation?: boolean } = {},
+  options: { id?: string; continuation?: boolean; arrival?: number } = {},
 ): Promise<InputResult> {
   if (options.id) {
+    const arrival = options.arrival ?? stopCount();
     const id = options.id;
     const known = knownMessage(id, target.sessionId);
     if (known) return known;
@@ -454,24 +456,27 @@ export async function streamSendInput(
         if (duplicate) return Promise.resolve(duplicate);
         accepts();
         return Promise.resolve(
-          enqueueMessage({
-            ownerId: target.ownerId,
-            sessionId: target.sessionId,
-            id,
-            text,
-            state: "waiting",
-            system: false,
-            files: files.map(({ name, bytes, type }, i) => ({
-              name,
-              kind: type.kind,
-              path: paths[i],
-              sha256: hash("sha256", bytes),
-              size:
-                type.kind === "image"
-                  ? Math.ceil(bytes.length / 3) * 4
-                  : paths[i].length,
-            })),
-          }),
+          enqueueMessage(
+            {
+              ownerId: target.ownerId,
+              sessionId: target.sessionId,
+              id,
+              text,
+              state: "waiting",
+              system: false,
+              files: files.map(({ name, bytes, type }, i) => ({
+                name,
+                kind: type.kind,
+                path: paths[i],
+                sha256: hash("sha256", bytes),
+                size:
+                  type.kind === "image"
+                    ? Math.ceil(bytes.length / 3) * 4
+                    : paths[i].length,
+              })),
+            },
+            arrival,
+          ),
         );
       });
     });
@@ -505,6 +510,7 @@ export async function userSendInput(
   uploads: SessionAttachmentUpload[] = [],
   id?: string,
   sessionId?: string,
+  arrival = stopCount(),
 ): Promise<InputResult> {
   if (sessionId !== undefined && sessionId !== card.activeSessionId)
     throw new ConflictError("session-changed");
@@ -524,7 +530,7 @@ export async function userSendInput(
           throw new ConflictError("session-changed");
         assertStreamAccepts(card, session);
       },
-      { id },
+      { id, arrival },
     );
   }
   return withTurnAdmission(async () => {

@@ -1,4 +1,4 @@
-import { holdBody } from "../chat-queue/index.js";
+import { stopCount, holdBody } from "../chat-queue/index.js";
 import { chatRepository } from "./chat-worktree.service.js";
 import { Router } from "express";
 import {
@@ -142,6 +142,7 @@ chatsRouter.post("/chats/:id/ticket", async (req, res) => {
 });
 
 chatsRouter.post("/chats/:id/input", async (req, res) => {
+  const arrival = stopCount();
   const id = chatId(req.params);
   const {
     text,
@@ -152,7 +153,10 @@ chatsRouter.post("/chats/:id/input", async (req, res) => {
     result: await orFail(
       "chat-send-failed",
       () =>
-        sendChatInput(id, text, attachments ?? [], false, { id: messageId }),
+        sendChatInput(id, text, attachments ?? [], false, {
+          id: messageId,
+          arrival,
+        }),
       "[chats] send failed:",
     ),
   };

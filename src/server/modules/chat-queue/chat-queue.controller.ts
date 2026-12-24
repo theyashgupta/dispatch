@@ -15,6 +15,7 @@ import {
   type ReleaseResponse,
 } from "./dto/index.js";
 import {
+  messageState,
   listQueue,
   editMessage,
   removeMessage,
@@ -26,6 +27,10 @@ queueRouter.get("/queue", requireUserFetch, (req, res) => {
   res.json({
     rows: listQueue(parseOrThrow(ownerQuery, req.query).owner),
   } satisfies QueueListResponse);
+});
+queueRouter.get("/queue/:id", requireUserFetch, (req, res) => {
+  const { id } = parseOrThrow(messageParams, req.params);
+  res.json({ state: messageState(id) } satisfies QueueCommandResponse);
 });
 queueRouter.patch("/queue/:id", requireUserFetch, async (req, res) => {
   const { id } = parseOrThrow(messageParams, req.params);

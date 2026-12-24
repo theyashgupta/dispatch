@@ -1,20 +1,7 @@
-export interface QueueCommandResponse {
-  state: "waiting" | "sending" | "held" | "failed" | "removed" | "delivered";
-}
+import type { QueueRow } from "../../../../shared/chat-queue.js";
+export type QueueCommandResponse = Pick<QueueRow, "state">;
 export interface QueueListResponse {
-  rows: Array<
-    QueueCommandResponse & {
-      id: string;
-      ownerId: string;
-      sessionId: string;
-      text: string;
-      files: { name: string; kind: string }[];
-      position: number;
-      rev: number;
-      reason: string | null;
-      holdId: string | null;
-    }
-  >;
+  rows: QueueRow[];
 }
 export interface ReleaseResponse {
   ok: true;

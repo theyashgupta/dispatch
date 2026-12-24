@@ -1,4 +1,4 @@
-import { deleteQueue, knownMessage } from "../chat-queue/index.js";
+import { deleteQueue, knownMessage, stopCount } from "../chat-queue/index.js";
 import { holdStream } from "../../services/orchestration/stream-session.js";
 import {
   RENEWAL_STUCK_CODE,
@@ -704,14 +704,15 @@ export function sendChatInput(
   text: string,
   uploads: SessionAttachmentUpload[],
   first = false,
-  options: { id?: string; continuation?: boolean } = {},
+  options: { id?: string; continuation?: boolean; arrival?: number } = {},
 ): Promise<InputResult> {
+  const arrival = options.arrival ?? stopCount();
   if (options.id) {
     const known = knownMessage(options.id, chatKey(id));
     if (known) return Promise.resolve(known);
   }
   return withTurnAdmission(() =>
-    sendAdmitted(id, text, uploads, first, options),
+    sendAdmitted(id, text, uploads, first, { ...options, arrival }),
   );
 }
 
@@ -720,7 +721,7 @@ async function sendAdmitted(
   text: string,
   uploads: SessionAttachmentUpload[],
   first: boolean,
-  options: { id?: string; continuation?: boolean },
+  options: { id?: string; continuation?: boolean; arrival: number },
 ): Promise<InputResult> {
   for (let p = stopping.get(id); p; p = stopping.get(id)) await p;
   sending.set(id, (sending.get(id) ?? 0) + 1);
