@@ -158,7 +158,10 @@ export function checkLeftovers(entries: Entry[], host = system): boolean {
 export function createRegistry(host = system) {
   const pending = new Set<() => void>();
   let installed = false;
+  let draining = false;
   function drain() {
+    if (draining) return;
+    draining = true;
     for (const cleanup of pending) cleanup();
   }
   return (root: string, dispatchDir: string, env: NodeJS.ProcessEnv) => {
@@ -167,11 +170,13 @@ export function createRegistry(host = system) {
       installed = true;
       host.events.once("exit", drain);
       for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
-        host.events.prependOnceListener(signal, () => {
-          if (host.events.listenerCount(signal)) return;
+        const onSignal = () => {
+          if (draining || host.events.listenerCount(signal) > 1) return;
           drain();
+          host.events.removeListener(signal, onSignal);
           host.exit(128 + constants.signals[signal]);
-        });
+        };
+        host.events.prependListener(signal, onSignal);
       }
     }
     const hash = createHash("sha256")

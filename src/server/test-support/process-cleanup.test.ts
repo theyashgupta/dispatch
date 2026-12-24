@@ -25,7 +25,7 @@ function fakeHost() {
     },
     exit: (code: number) => calls.push(`exit ${code}`),
     remove: (dir: string) => calls.push(dir),
-    socket: (file: string) => file === "",
+    socket: (file: string): boolean => file === "",
     list: () => "",
     signal: (pid: number, name: string) => calls.push(`${pid} ${name}`),
     wait: () => calls.push("wait"),
@@ -56,7 +56,7 @@ void test("only a nonempty CI enables registration", () => {
   assert.equal(realCleanupEnabled({ CI: "0" }), true);
   assert.equal(register(root, dispatchDir, { ...env, CI: "" }), undefined);
   assert.deepEqual(host.events.eventNames(), []);
-  assert.deepEqual(host.calls, []);
+  assert.equal(host.calls.length, 0);
 });
 
 void test("manifest uses the adapter label and both socket locations", async () => {
@@ -120,7 +120,7 @@ void test("one handler drains both folders before exit and respects other listen
     assert.equal(host.events.listenerCount("SIGTERM"), 1);
     if (other) host.events.on("SIGTERM", () => {});
     host.events.emit("SIGTERM");
-    if (other) assert.deepEqual(host.calls, []);
+    if (other) assert.equal(host.calls.length, 0);
     else assert.equal(host.calls.at(-1), "exit 143");
     host.events.emit("exit");
     assert.deepEqual(host.calls, [
@@ -130,6 +130,24 @@ void test("one handler drains both folders before exit and respects other listen
       ...(other ? [] : ["exit 143"]),
     ]);
   }
+});
+
+void test("the signal listener stays installed and prevents a nested drain", () => {
+  const { host, register } = setup();
+  const second = "/tmp/dispatch-test-Xy1234";
+  register(second, second + "/dispatch", env);
+  host.calls.length = 0;
+  host.remove = (dir) => {
+    if (dir === root) {
+      host.calls.push(`listeners ${host.events.listenerCount("SIGTERM")}`);
+      host.events.emit("SIGTERM");
+      host.events.emit("SIGINT");
+    }
+    return host.calls.push(dir);
+  };
+  host.events.emit("SIGTERM");
+  assert.deepEqual(host.calls, ["listeners 1", root, second, "exit 143"]);
+  assert.equal(host.events.listenerCount("SIGTERM"), 0);
 });
 
 void test("exit removes folders even if ps or a signal fails", () => {
@@ -151,7 +169,7 @@ void test("exit removes folders even if ps or a signal fails", () => {
 void test("the check reports live sockets and processes and ignores a clean run", () => {
   const { host, record } = setup();
   assert.equal(checkLeftovers([record], host), false);
-  assert.deepEqual(host.calls, []);
+  assert.equal(host.calls.length, 0);
   host.socket = (file) => file === record.sockets[0];
   host.list = () => `20 1 node ${root}/bin`;
   assert.equal(checkLeftovers([record], host), true);
