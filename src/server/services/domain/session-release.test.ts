@@ -139,7 +139,12 @@ void test("the first quiet sample after /clear permits release when the timer ha
     completion: null,
     engineOpen: false,
     slug: null,
-    transcript: { size: 120, lastAssistantText: null },
+    transcript: {
+      size: 120,
+      tailStart: 0,
+      turnEnd: 120,
+      lastAssistantText: null,
+    },
     memory: { ...initialMemory(), transcriptSize: 100 },
     stopped: true,
   });

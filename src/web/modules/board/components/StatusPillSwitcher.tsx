@@ -1,4 +1,5 @@
 import { isInboxDismissed } from "../../../../shared/inbox-count.js";
+import { columnCount } from "../../../../shared/snapshot-counts.js";
 import { COLUMNS } from "../../../../shared/types.js";
 import type { Card, Column as ColumnId } from "../../../../shared/types.js";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
@@ -7,12 +8,14 @@ import { columnLabelSentence } from "@/modules/board/domain/card-marks";
 
 interface StatusPillSwitcherProps {
   cards: Card[];
+  doneTotal?: number;
   active: ColumnId | null;
   onSelect: (column: ColumnId) => void;
 }
 
 export function StatusPillSwitcher({
   cards,
+  doneTotal,
   active,
   onSelect,
 }: StatusPillSwitcherProps) {
@@ -29,10 +32,11 @@ export function StatusPillSwitcher({
         className="shrink-0 gap-(--space-sm)"
       >
         {COLUMNS.map((column) => {
-          const count = cards.filter(
+          const loaded = cards.filter(
             (c) =>
               c.column === column && c.groupId == null && !isInboxDismissed(c),
           ).length;
+          const count = columnCount(column, loaded, doneTotal);
           const isActive = column === active;
           return (
             <ToggleGroupItem

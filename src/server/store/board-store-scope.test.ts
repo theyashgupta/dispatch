@@ -7,6 +7,7 @@ import {
   DEFAULT_BOARD_KEY,
   parseBoardKey,
 } from "../../shared/board-key.js";
+import { DONE_PAGE_SIZE } from "../../shared/done-limit.js";
 import { isInboxWaiting } from "../../shared/inbox-count.js";
 import type { BoardKey } from "../../shared/types.js";
 
@@ -332,4 +333,65 @@ void test("the Inbox cards of a snapshot belong to its board, so a LOCAL Inbox c
   assert.ok(waiting(ACME).every((c) => c.boardKey === ACME));
   assert.ok(waiting(LOCAL).some((c) => c.id === localInbox.id));
   assert.ok(waiting(LOCAL).every((c) => c.boardKey === LOCAL));
+});
+
+void test("the Board count includes Done cards beyond the first page", async () => {
+  const board = key("FULL");
+  await store.createBoard({
+    key: board,
+    name: "Full",
+    workspaceRoot: null,
+    repositories: [],
+    linearTeamKeys: [],
+  });
+  for (let i = 0; i <= DONE_PAGE_SIZE; i++) {
+    const card = await store.createLocalCard(board, `Card ${i}`, "");
+    await store.moveCardManual(card.id, "done");
+  }
+
+  const snapshot = store.snapshot(board, {
+    doneLimit: DONE_PAGE_SIZE,
+  });
+  assert.equal(snapshot.doneCounts?.total, DONE_PAGE_SIZE + 1);
+  assert.equal(snapshot.cards.length, DONE_PAGE_SIZE);
+  assert.equal(snapshot.cardCount, DONE_PAGE_SIZE + 1);
+  assert.equal(snapshot.ticketCount, 0);
+});
+
+void test("Linear totals include hidden Done cards and members but exclude local cards and parents", async (t) => {
+  const board = key("ENG");
+  await store.createBoard({
+    key: board,
+    name: "Engineering",
+    workspaceRoot: null,
+    repositories: [],
+    linearTeamKeys: ["ENG"],
+  });
+  const now = "2026-10-01T00:00:00Z";
+  t.mock.timers.enable({ apis: ["Date"], now: Date.parse(now) });
+  await store.applyIssues(
+    [issue("ENG-1"), issue("ENG-2"), issue("ENG-3"), issue("OPS-1")],
+    now,
+  );
+  await store.moveCardManual("ENG-1", "todo");
+  const local = await store.createLocalCard(board, "Member", "");
+  const group = await store.createGroupCard(board, "Group", [
+    "ENG-1",
+    local.id,
+  ]);
+  assert.ok(group.ok);
+  await store.moveCardManual(group.card.id, "done");
+  await store.moveCardManual("ENG-2", "todo");
+  await store.moveCardManual("ENG-2", "done");
+  t.mock.timers.tick(1000);
+  const recent = await store.createLocalCard(board, "Recent", "");
+  await store.moveCardManual(recent.id, "done");
+
+  const snapshot = store.snapshot(board, { doneLimit: 1 });
+  assert.deepEqual(
+    snapshot.cards.map((card) => card.id).sort(),
+    ["ENG-3", recent.id].sort(),
+  );
+  assert.equal(snapshot.ticketCount, 3);
+  assert.equal(snapshot.cardCount, 6);
 });

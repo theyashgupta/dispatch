@@ -1854,3 +1854,61 @@ void test("transcript growth after a terminal answer moves a question to working
   await supervisePane(quiet);
   assert.equal(sessionOf(ids.cardId)?.state, "working");
 });
+
+async function sampleRecap(ids: Ids): Promise<void> {
+  const file = sessionOf(ids.cardId)?.transcriptPath;
+  assert.ok(file);
+  const source = new URL("../transcripts/system.jsonl", PANES);
+  const recap = readFileSync(source, "utf8")
+    .split("\n")
+    .find((line) => line.includes('"subtype":"away_summary"'));
+  assert.ok(recap);
+  appendFileSync(file, recap + "\n");
+  await supervisePane({ ...ids, pane: pane("idle.txt") });
+}
+
+for (const mark of ["stop", "clear"] as const) {
+  void test(`a recap preserves the ${mark} mark on a quiet pane`, async () => {
+    const {
+      recordTurnStopped,
+      turnStopped,
+      recordSessionCleared,
+      sessionCleared,
+    } = await import("./session-turn.js");
+    const record = mark === "stop" ? recordTurnStopped : recordSessionCleared;
+    const marked = mark === "stop" ? turnStopped : sessionCleared;
+    const ids = await startedCard(SBX, `recap-${mark}`);
+    try {
+      await withLastText(ids, "Tests passed.");
+      await supervisePane({ ...ids, pane: pane("working.txt") });
+      await record(ids.cardId, ids.sessionId);
+      assert.equal(marked(ids.cardId, ids.sessionId), true);
+      await sampleRecap(ids);
+      assert.equal(marked(ids.cardId, ids.sessionId), true);
+      assert.equal(sessionOf(ids.cardId)?.state, "idle");
+    } finally {
+      dropWatcher(ids.tmuxSession);
+    }
+  });
+}
+
+void test("a recap preserves the release idle clock of a finished loop", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  const ids = await finishedLoop("recap-finished", "complete");
+  try {
+    await withLastText(ids, "Tests passed.");
+    await store.setSessionStateIfSession(ids.cardId, ids.sessionId, "idle");
+    await supervisePane({ ...ids, pane: pane("idle.txt") });
+    const before = sessionOf(ids.cardId);
+    assert.equal(before?.state, "idle");
+    const since = before.stateSince;
+    assert.ok(since);
+    t.mock.timers.tick(1000);
+    await sampleRecap(ids);
+    const current = sessionOf(ids.cardId);
+    assert.equal(current?.state, "idle");
+    assert.equal(current.stateSince, since);
+  } finally {
+    dropWatcher(ids.tmuxSession);
+  }
+});
