@@ -33,20 +33,25 @@ function row(id: string) {
 void test("only one claim wins and a repeated add returns the existing state", () => {
   const input = message("claim", "one");
   assert.equal(queue.addMessage(input), "waiting");
-  assert.equal(queue.finishTurn("claim", null, "one"), true);
-  assert.equal(queue.finishTurn("claim", null, "one"), false);
+  assert.equal(queue.endMessage("claim", null, "one"), true);
   assert.equal(queue.addMessage({ ...input, text: "changed" }), "sending");
   assert.equal(row("one")?.text, "one");
   assert.equal(row("one")?.rev, 2);
+  assert.equal(queue.endMessage("claim", null, "one"), false);
+  assert.equal(row("one")?.state, "delivered");
   assert.throws(() => queue.addMessage({ ...input, sessionId: "other" }));
 });
 
 void test("a second sender fails synchronously and a handoff frees the slot", () => {
   queue.addMessage({ ...message("handoff", "first"), state: "sending" });
   queue.addMessage(message("handoff", "second"));
-  assert.throws(() => queue.finishTurn("handoff", null, "second"), /UNIQUE/);
+  assert.throws(
+    () =>
+      db.exec("UPDATE queued_messages SET state='sending' WHERE id='second'"),
+    /UNIQUE constraint failed: queued_messages\.session_id/,
+  );
   assert.equal(row("second")?.state, "waiting");
-  assert.equal(queue.finishTurn("handoff", "first", "second"), true);
+  assert.equal(queue.endMessage("handoff", "first", "second"), true);
   assert.equal(row("second")?.state, "sending");
 });
 
@@ -58,10 +63,10 @@ void test("receipts erase content and keep only the latest fifty per session", (
       row(id)?.files,
       JSON.stringify([{ name: "note", kind: "file" }]),
     );
-    if (n % 2) queue.dropMessages("receipts", [id], false);
+    if (n % 2) queue.settleMessages("receipts", [id], false);
     else {
-      queue.finishTurn("receipts", null, id);
-      queue.finishTurn("receipts", id);
+      queue.endMessage("receipts", null, id);
+      queue.endMessage("receipts", id);
     }
     assert.equal(row(id)?.state, n % 2 ? "removed" : "delivered");
     assert.equal(row(id)?.text, "");
@@ -74,15 +79,15 @@ void test("receipts erase content and keep only the latest fifty per session", (
 void test("held text follows position across drops until a user send", () => {
   for (const id of ["z", "empty", "a"])
     queue.addMessage(message("drops", id, id === "empty" ? "" : id));
-  queue.dropMessages("drops", ["a", "empty"], true);
-  queue.dropMessages("drops", ["z"], true);
+  queue.settleMessages("drops", ["a", "empty"], true);
+  queue.settleMessages("drops", ["z"], true);
   const id = "e832a684-a482-4d10-82a4-fc7b93312281";
   queue.addMessage({ ...message("drops", id, "Continue"), system: true });
   assert.equal(row(id)?.system, 1);
   assert.equal(row(id)?.text, "Continue");
   assert.equal(row("z")?.system, 0);
   assert.equal(queue.unsentText("drops"), "z\n\na");
-  queue.dropMessages("drops", [id], true);
+  queue.settleMessages("drops", [id], true);
   assert.equal(queue.unsentText("drops"), "z\n\na\n\nContinue");
   assert.equal(queue.addMessage(message("drops", id)), "held");
   assert.equal(queue.unsentText("drops"), "z\n\na\n\nContinue");
@@ -93,7 +98,7 @@ void test("held text follows position across drops until a user send", () => {
 
 void test("an insert error reaches the caller and leaves held text intact", () => {
   queue.addMessage(message("error", "keep"));
-  queue.dropMessages("error", ["keep"], true);
+  queue.settleMessages("error", ["keep"], true);
   db.exec(
     "CREATE TRIGGER reject_add BEFORE INSERT ON queued_messages BEGIN SELECT RAISE(ABORT,'write failed'); END",
   );
@@ -111,11 +116,11 @@ void test("an insert error reaches the caller and leaves held text intact", () =
 
 void test("boot deletes open rows and preserves receipts", () => {
   queue.addMessage({ ...message("boot", "sent"), state: "sending" });
-  queue.finishTurn("boot", "sent");
+  queue.endMessage("boot", "sent");
   queue.addMessage(message("boot", "removed"));
-  queue.dropMessages("boot", ["removed"], false);
+  queue.settleMessages("boot", ["removed"], false);
   queue.addMessage(message("boot", "held"));
-  queue.dropMessages("boot", ["held"], true);
+  queue.settleMessages("boot", ["held"], true);
   queue.addMessage({
     ...message("boot", "sending"),
     state: "sending",

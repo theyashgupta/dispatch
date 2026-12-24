@@ -100,7 +100,6 @@ export type QueueState =
 
 export interface QueueStore {
   addMessage(input: QueueMessage): QueueState;
-  claimMessage(sessionId: string, id: string): boolean;
   finishTurn(sessionId: string, next?: string): boolean;
   dropMessages(sessionId: string, ids: readonly string[], keep: boolean): void;
   unsentText(sessionId: string): string | null;
@@ -405,9 +404,6 @@ function messageQueue(db: DatabaseSync): QueueStore {
           trim.run(sessionId);
         return state;
       });
-    },
-    claimMessage(sessionId, id) {
-      return claim.run(Date.now(), sessionId, id).changes === 1;
     },
     finishTurn(sessionId, next) {
       return withTxn(db, () => {

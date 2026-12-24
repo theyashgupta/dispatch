@@ -67,10 +67,8 @@ function fakeMessageQueue(): QueueStore {
     },
     finishTurn(sessionId, next) {
       finishSending(sessionId);
-      return next === undefined || this.claimMessage(sessionId, next);
-    },
-    claimMessage(sessionId, id) {
-      const row = rows.get(id);
+      if (next === undefined) return true;
+      const row = rows.get(next);
       if (row?.sessionId !== sessionId || row.state !== "waiting") return false;
       row.state = "sending";
       return true;

@@ -15,18 +15,7 @@ export function addMessage(input: QueueMessage) {
   return messageQueue().addMessage(input);
 }
 
-export function finishTurn(
-  sessionId: string,
-  current: string | null,
-  next?: string,
-) {
-  flush(sessionId);
-  if (current === null && next !== undefined)
-    return messageQueue().claimMessage(sessionId, next);
-  return messageQueue().finishTurn(sessionId, next);
-}
-
-export function dropMessages(
+function dropMessages(
   sessionId: string,
   ids: readonly string[],
   keep: boolean,
