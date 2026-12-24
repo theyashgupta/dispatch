@@ -1,3 +1,4 @@
+import { codexRecord } from "./codex-record.service.js";
 import { resolveWithPrefixes } from "../../shared/binary/index.js";
 import type { SessionModelOption } from "../../../shared/session-model.js";
 import { CodexClient } from "./codex-client.service.js";
@@ -171,6 +172,7 @@ async function probe(
   }
 }
 export function createCodexProvider(options: Options = {}): Provider & {
+  record: typeof codexRecord;
   shutdown: () => Promise<void>;
   snapshot: (force: boolean) => Promise<Snapshot>;
 } {
@@ -208,6 +210,7 @@ export function createCodexProvider(options: Options = {}): Provider & {
     return result;
   }
   return {
+    record: codexRecord,
     snapshot: load,
     async shutdown() {
       shutdown.abort(failure("transport", "shutdown", "Dispatch is stopping."));
