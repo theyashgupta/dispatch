@@ -45,10 +45,17 @@ function fakeMessageQueue(): QueueStore {
     string,
     { sessionId: string; text: string; state: QueueState }
   >();
+  function finishSending(sessionId: string) {
+    for (const [id, row] of rows) {
+      if (row.sessionId === sessionId && row.state === "sending")
+        rows.delete(id);
+    }
+  }
   return {
     addMessage(input) {
       const existing = rows.get(input.id);
       if (existing) return existing.state;
+      if (input.state === "sending") finishSending(input.sessionId);
       if (!input.system) {
         for (const [id, row] of rows) {
           if (row.sessionId === input.sessionId && row.state === "held")
@@ -58,10 +65,12 @@ function fakeMessageQueue(): QueueStore {
       rows.set(input.id, { ...input });
       return input.state;
     },
-    finishTurn(sessionId, current, next) {
-      if (current !== null) rows.delete(current);
-      if (next === undefined) return true;
-      const row = rows.get(next);
+    finishTurn(sessionId, next) {
+      finishSending(sessionId);
+      return next === undefined || this.claimMessage(sessionId, next);
+    },
+    claimMessage(sessionId, id) {
+      const row = rows.get(id);
       if (row?.sessionId !== sessionId || row.state !== "waiting") return false;
       row.state = "sending";
       return true;

@@ -1,2 +1,2 @@
 export { messageQueue } from "./chat-queue.repository.js";
-export type { QueueMessage } from "./chat-queue.schema.js";
+export type { QueueMessage } from "../../../store/board-db.js";

@@ -547,7 +547,8 @@ class BoardStore extends EventEmitter {
   private pendingHistoryWrites: HistoryWrite[] = [];
   private schemaVersion = 0;
   private queue: Promise<void> = Promise.resolve();
-  private database?: BoardDb;
+  private db!: BoardDb;
+  private queueDb?: BoardDb;
   private readonly inFlightStarts = new Set<string>();
   private readonly pushesInFlight = new Set<string>();
   private readonly inFlightSyncs = new Set<string>();
@@ -986,7 +987,8 @@ class BoardStore extends EventEmitter {
    * @see docs/ARCHITECTURE.md#single-writer-store
    */
   async load(): Promise<void> {
-    this.database = openBoardDb();
+    this.queueDb ??= openBoardDb();
+    this.db = this.queueDb;
     if (this.db.cardCount() === 0 && fs.existsSync(BOARD_PATH)) {
       try {
         const parsed = JSON.parse(
@@ -1477,12 +1479,9 @@ class BoardStore extends EventEmitter {
   }
 
   /** A standalone stream owner can start before the board snapshot loads. */
-  private get db(): BoardDb {
-    return (this.database ??= openBoardDb());
-  }
-
   messageQueue(): BoardDb["queue"] {
-    return this.db.queue;
+    this.queueDb ??= openBoardDb();
+    return this.queueDb.queue;
   }
 
   /** Append one orchestration event. See docs/adr/board-writes.md. */

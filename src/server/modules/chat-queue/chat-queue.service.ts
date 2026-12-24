@@ -1,5 +1,15 @@
 import { messageQueue, type QueueMessage } from "./data/index.js";
 
+const pending = new Map<string, string[]>();
+
+/** A failed hold must be saved before another send can erase the running text. */
+function flush(sessionId: string) {
+  const ids = pending.get(sessionId);
+  if (!ids) return;
+  dropMessages(sessionId, ids, true);
+  pending.delete(sessionId);
+}
+
 export function addMessage(input: QueueMessage) {
   flush(input.sessionId);
   return messageQueue().addMessage(input);
@@ -10,7 +20,10 @@ export function finishTurn(
   current: string | null,
   next?: string,
 ) {
-  return messageQueue().finishTurn(sessionId, current, next);
+  flush(sessionId);
+  if (current === null && next !== undefined)
+    return messageQueue().claimMessage(sessionId, next);
+  return messageQueue().finishTurn(sessionId, next);
 }
 
 export function dropMessages(
@@ -27,32 +40,17 @@ export function unsentText(sessionId: string) {
   } catch {
     console.warn("[stream] message queue retry failed");
   }
-  return messageQueue().unsentText(sessionId);
+  try {
+    return messageQueue().unsentText(sessionId);
+  } catch {
+    console.warn("[stream] message queue read failed");
+    return null;
+  }
 }
 
 export function sweepQueue() {
   messageQueue().sweepQueue();
   pending.clear();
-}
-
-const pending = new Map<string, (() => void)[]>();
-
-function flush(sessionId: string) {
-  const writes = pending.get(sessionId);
-  if (!writes) return;
-  while (writes.length) {
-    writes[0]();
-    writes.shift();
-  }
-  pending.delete(sessionId);
-}
-
-/** An event cannot report a failed write to the sender. Retry only changes that cannot send a message. */
-function defer(sessionId: string, write: () => void) {
-  console.warn("[stream] message queue write failed");
-  const writes = pending.get(sessionId) ?? [];
-  writes.push(write);
-  pending.set(sessionId, writes);
 }
 
 export function endMessage(
@@ -63,11 +61,9 @@ export function endMessage(
   if (current === null && next === undefined) return true;
   try {
     flush(sessionId);
-    return finishTurn(sessionId, current, next);
+    return messageQueue().finishTurn(sessionId, next);
   } catch {
-    defer(sessionId, () => {
-      if (current !== null) finishTurn(sessionId, current);
-    });
+    console.warn("[stream] message queue write failed");
     return false;
   }
 }
@@ -77,12 +73,11 @@ export function settleMessages(
   ids: readonly string[],
   keep: boolean,
 ) {
-  if (!ids.length) return;
-  const write = () => dropMessages(sessionId, ids, keep);
   try {
-    flush(sessionId);
-    write();
+    dropMessages(sessionId, ids, keep);
   } catch {
-    defer(sessionId, write);
+    console.warn("[stream] message queue write failed");
+    if (keep)
+      pending.set(sessionId, [...(pending.get(sessionId) ?? []), ...ids]);
   }
 }

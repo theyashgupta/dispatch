@@ -100,7 +100,8 @@ export type QueueState =
 
 export interface QueueStore {
   addMessage(input: QueueMessage): QueueState;
-  finishTurn(sessionId: string, current: string | null, next?: string): boolean;
+  claimMessage(sessionId: string, id: string): boolean;
+  finishTurn(sessionId: string, next?: string): boolean;
   dropMessages(sessionId: string, ids: readonly string[], keep: boolean): void;
   unsentText(sessionId: string): string | null;
   sweepQueue(): void;
@@ -356,7 +357,7 @@ function messageQueue(db: DatabaseSync): QueueStore {
     WHERE session_id=? AND state='held'`);
   const deliver =
     db.prepare(`UPDATE queued_messages SET state='delivered', text='', files='[]', rev=rev+1, updated_at=?
-    WHERE session_id=? AND id=? AND state='sending'`);
+    WHERE session_id=? AND state='sending'`);
   const claim =
     db.prepare(`UPDATE queued_messages SET state='sending', rev=rev+1, updated_at=?
     WHERE session_id=? AND id=? AND state='waiting'`);
@@ -369,6 +370,10 @@ function messageQueue(db: DatabaseSync): QueueStore {
   const trim = db.prepare(`DELETE FROM queued_messages WHERE id IN (
     SELECT id FROM queued_messages WHERE session_id=? AND state IN ('delivered','removed')
     ORDER BY updated_at DESC, position DESC LIMIT -1 OFFSET 50)`);
+  function finishSending(sessionId: string, now: number) {
+    if (deliver.run(now, sessionId).changes) trim.run(sessionId);
+  }
+
   const unsent = db.prepare(
     `SELECT text FROM queued_messages WHERE session_id=? AND state='held' AND text<>'' ORDER BY position`,
   );
@@ -383,6 +388,7 @@ function messageQueue(db: DatabaseSync): QueueStore {
           return existing.state as QueueState;
         }
         const now = Date.now();
+        if (state === "sending") finishSending(sessionId, now);
         insert.run(
           id,
           sessionId,
@@ -400,11 +406,13 @@ function messageQueue(db: DatabaseSync): QueueStore {
         return state;
       });
     },
-    finishTurn(sessionId, current, next) {
+    claimMessage(sessionId, id) {
+      return claim.run(Date.now(), sessionId, id).changes === 1;
+    },
+    finishTurn(sessionId, next) {
       return withTxn(db, () => {
         const now = Date.now();
-        if (current !== null && deliver.run(now, sessionId, current).changes)
-          trim.run(sessionId);
+        finishSending(sessionId, now);
         return (
           next === undefined || claim.run(now, sessionId, next).changes === 1
         );

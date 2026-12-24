@@ -1,4 +1,4 @@
-import test, { after } from "node:test";
+import test, { after, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { isolateEnv } from "../../test-support/fixtures.js";
@@ -137,7 +137,7 @@ void test("boot deletes open rows and preserves receipts", () => {
   assert.ok(row("removed"));
 });
 
-void test("a failed handoff retries delivery without claiming the next message", () => {
+void test("a new send clears a stale sender after a failed handoff", () => {
   queue.addMessage({ ...message("retry", "current"), state: "sending" });
   queue.addMessage(message("retry", "next"));
   db.exec(
@@ -151,8 +151,107 @@ void test("a failed handoff retries delivery without claiming the next message",
     db.exec("DROP TRIGGER reject_claim");
   }
   assert.equal(queue.unsentText("retry"), null);
+  assert.equal(row("current")?.state, "sending");
+  queue.addMessage({ ...message("retry", "replacement"), state: "sending" });
   assert.equal(row("current")?.state, "delivered");
   assert.equal(row("next")?.state, "waiting");
   queue.settleMessages("retry", ["next"], true);
   assert.equal(queue.unsentText("retry"), "next");
+});
+
+void test("a failed hold retries on status without throwing", () => {
+  queue.addMessage(message("hold", "saved"));
+  db.exec(
+    "CREATE TRIGGER reject_hold BEFORE UPDATE ON queued_messages WHEN NEW.state='held' BEGIN SELECT RAISE(ABORT,'write failed'); END",
+  );
+  try {
+    queue.settleMessages("hold", ["saved"], true);
+    assert.equal(queue.unsentText("hold"), null);
+  } finally {
+    db.exec("DROP TRIGGER reject_hold");
+  }
+  assert.equal(queue.unsentText("hold"), "saved");
+});
+
+async function fakeStream(t: TestContext, key: string) {
+  const stream = await import("../../services/orchestration/stream-session.js");
+  const { getProvider } = await import("../providers/index.js");
+  const adapter = getProvider("claude");
+  const sent: string[] = [];
+  let receive!: (line: string) => void;
+  let exit!: () => void;
+  const exited = new Promise<{ code: number; signal: null }>((resolve) => {
+    exit = () => resolve({ code: 0, signal: null });
+  });
+  const spawn: typeof adapter.spawnStream = (_, __, line) => {
+    receive = line;
+    return {
+      exited,
+      stop() {
+        exit();
+        return exited;
+      },
+      write(value) {
+        const frame = JSON.parse(value) as {
+          type: string;
+          message?: { content: string };
+        };
+        if (frame.type === "user" && frame.message)
+          sent.push(frame.message.content);
+      },
+    };
+  };
+  t.mock.method(adapter, "spawnStream", spawn);
+  const launch = { argv: [], env: {}, cwd: env.root };
+  const done = () => Promise.resolve();
+  stream.setStreamOwner("review", {
+    find: () => ({ provider: "claude", terminal: false, turnLost: false }),
+    isStarting: () => false,
+    launch: () => Promise.resolve(launch),
+    setModelChoice: done,
+    setState: done,
+    addCost: done,
+    setContextMax: done,
+  });
+  t.after(() => stream.stopStream(key));
+  await stream.startStream("owner", key, launch, "running");
+  return {
+    sent,
+    send: (text: string) => stream.sendStream("owner", key, text),
+    status: () => stream.streamStatus("owner", key),
+    stop: (why?: string) => stream.stopStream(key, why),
+    result: () =>
+      receive(JSON.stringify({ type: "result", subtype: "success" })),
+  };
+}
+
+void test("a failed claim returns the entire queue to the composer", async (t) => {
+  const s = await fakeStream(t, "review:claim");
+  await s.send("first");
+  await s.send("second");
+  db.exec(
+    "CREATE TRIGGER fail_claim BEFORE UPDATE ON queued_messages WHEN NEW.state='sending' BEGIN SELECT RAISE(ABORT,'write failed'); END",
+  );
+  try {
+    s.result();
+  } finally {
+    db.exec("DROP TRIGGER fail_claim");
+  }
+  assert.deepEqual(s.sent, ["running"]);
+  assert.equal(s.status().queued, 0);
+  assert.equal(s.status().unsent, "first\n\nsecond");
+  assert.equal(
+    s.status().notice,
+    "2 queued messages were not sent: Dispatch could not save the queue.",
+  );
+  await s.send("later");
+  s.result();
+  assert.deepEqual(s.sent, ["running", "later"]);
+});
+
+void test("an overlapping stop with a reason restores the running text", async (t) => {
+  const s = await fakeStream(t, "review:stop");
+  await Promise.all([s.stop(), s.stop("the spend cap was reached")]);
+  assert.equal(s.status().unsent, "running");
+  assert.deepEqual(s.sent, ["running"]);
 });

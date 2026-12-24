@@ -493,10 +493,7 @@ function endTurn(
   entry.currentId = null;
   const next = candidate && claimed ? entry.held.shift() : undefined;
   if (candidate && !claimed)
-    notices.set(
-      entry.sessionId,
-      "Dispatch could not send the next queued message.",
-    );
+    dropHeld(entry, "Dispatch could not save the queue");
   const budget = frame.subtype === BUDGET_END;
   if (candidate === undefined) {
     dropHeld(
@@ -814,7 +811,12 @@ async function spawnLive(
       onExit: (exit) => onExit(entry, exit),
       onModel: (model, error) => applyModelResult(entry, model, error),
       onEffort: (message, effort) => {
-        entry.currentId = storeMessage(entry, message, true, []);
+        try {
+          entry.currentId = storeMessage(entry, message, true, []);
+        } catch {
+          entry.currentId = null;
+          console.warn("[stream] effort message write failed");
+        }
         entry.pendingEffort = effort;
         notices.delete(sessionId);
         beginTurn(entry, null, null, message);
@@ -1278,7 +1280,7 @@ export async function stopStream(
         files: entry.files,
       });
       entry.current = null;
-    } else endMessage(sessionId, entry.currentId);
+    }
     dropHeld(entry, why ?? "the session stopped");
     for (const pending of entry.requests.values()) {
       void entry.child
@@ -1288,6 +1290,7 @@ export async function stopStream(
     entry.requests.clear();
     permissionWait(entry, null);
     await entry.child.close();
+    endMessage(sessionId, entry.currentId);
   } finally {
     stoppingIds.delete(sessionId);
   }
