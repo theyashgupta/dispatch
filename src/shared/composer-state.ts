@@ -37,6 +37,8 @@ export const FINISHED_REASON =
 export const PAUSED_REASON =
   "This session is paused. Resume it to send messages.";
 export const MODE_TEXT_REASON = "! # & @ input works only in the Terminal tab";
+export const SESSION_CHANGED_NOTE =
+  "This card changed session. Your text was not sent.";
 export const UNCONFIRMED_NOTE =
   "Sent, but Claude has not shown it yet. Check the Terminal tab.";
 export const REQUEST_OPEN_REASON = "Answer the request above";
@@ -168,6 +170,8 @@ export function sendFailureCopy(failure: SendFailure): string {
       );
     case "session-state-refused":
       return `Claude can't take input right now${why}.`;
+    case "session-changed":
+      return SESSION_CHANGED_NOTE;
     case "session-busy":
       if (failure.message?.trim()) return failure.message;
       return "Another message is still being typed. Try again in a moment.";

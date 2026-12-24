@@ -19,6 +19,7 @@ import {
   parseOrThrow,
   unknownFieldError,
 } from "../shared/http/index.js";
+import { sessionBodySchema } from "./cards-schemas.js";
 import { canonicalCardParam } from "./parse-input.js";
 
 const ATTACHMENT_NAME_INPUT_MAX = 255;
@@ -60,6 +61,10 @@ export const inputBodySchema = z
     message: "invalid-text",
   });
 
+const cardInputBodySchema = inputBodySchema.safeExtend({
+  sessionId: sessionBodySchema.shape.sessionId.optional(),
+});
+
 sessionInputRouter.post("/sessions/:cardId/input", async (req, res) => {
   const { cardId } = parseOrThrow(sessionCardParamsSchema, req.params);
   const card = boardRepository.getCard(cardId);
@@ -67,12 +72,14 @@ sessionInputRouter.post("/sessions/:cardId/input", async (req, res) => {
   const active = card.sessions?.find((s) => s.id === card.activeSessionId);
   const body: unknown = req.body;
   const terminal = active?.runtime !== "stream" && active?.tmuxSession;
-  const { text, attachments, id } = parseOrThrow(
-    inputBodySchema,
+  const { text, attachments, id, sessionId } = parseOrThrow(
+    cardInputBodySchema,
     terminal && body && typeof body === "object" && "id" in body
       ? { ...body, id: undefined }
       : body,
   );
+  if (sessionId !== undefined && sessionId !== card.activeSessionId)
+    throw new ConflictError("session-changed");
   const messageId = active?.runtime === "stream" ? id : undefined;
   if (messageId && active) {
     const result = knownMessage(messageId, active.id);
@@ -96,7 +103,13 @@ sessionInputRouter.post("/sessions/:cardId/input", async (req, res) => {
   )
     throw new ConflictError("session-changed");
   res.json({
-    result: await userSendInput(settled, text, attachments, messageId),
+    result: await userSendInput(
+      settled,
+      text,
+      attachments,
+      messageId,
+      sessionId,
+    ),
   });
 });
 

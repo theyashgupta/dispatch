@@ -1,3 +1,5 @@
+import type { ActivityItem } from "../../../../shared/session-activity.js";
+import type { CodexCallbacks } from "./codex.js";
 import type { ChatEvent } from "../../../../shared/transcript-events.js";
 import type {
   isRecapOverlay,
@@ -201,6 +203,7 @@ type TurnLifecycle =
     ));
 
 export type TurnDetails =
+  | { type: "activity"; turnId: string; items: ActivityItem[] }
   | (TurnLifecycle & { turnId: string })
   | {
       type: "session";
@@ -276,7 +279,28 @@ export interface ProviderSession {
   close(): Promise<void>;
 }
 
+interface CodexRecord {
+  open(
+    threadId: string,
+    emit?: (event: TurnDetails) => void,
+  ): CodexCallbacks & {
+    cancel(): void;
+    close(): void;
+    fill(client: {
+      listTurns(
+        threadId: string,
+        cursor?: string,
+      ): Promise<{
+        data: Record<string, unknown>[];
+        nextCursor: string | null;
+      }>;
+    }): Promise<void>;
+  };
+  delete(threadId: string): void;
+}
+
 export interface Provider {
+  readonly record?: CodexRecord;
   readonly id: string;
   readonly label: string;
   readonly icon: string;

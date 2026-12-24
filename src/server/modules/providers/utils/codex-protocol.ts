@@ -125,13 +125,14 @@ export function failure(
   kind: CodexFailure["kind"],
   code: string,
   message: string,
+  defaultRetry: "now" | "no" = "no",
 ): CodexFailure {
   const retry: CodexFailure["retry"] =
     kind === "transport" || kind === "busy"
       ? "now"
       : kind === "limit"
         ? "at"
-        : "no";
+        : defaultRetry;
   return Object.assign(new Error(clean(message)), {
     kind,
     code: clean(code),
@@ -151,14 +152,17 @@ const kinds = new Map<string, CodexFailure["kind"]>([
   ["sandboxError", "sandbox"],
   ["responseStreamDisconnected", "transport"],
 ]);
-export function rpcFailure(error: RpcError) {
-  const info = error.data?.codexErrorInfo;
+function errorName(info: unknown) {
   const name =
     typeof info === "string"
       ? info
       : info && typeof info === "object"
         ? Object.keys(info)[0]
         : undefined;
+  return name;
+}
+export function rpcFailure(error: RpcError) {
+  const name = errorName(error.data?.codexErrorInfo);
   const missing =
     error.code === -32601 ||
     (error.code === -32600 && /unknown variant/i.test(error.message));
@@ -167,4 +171,17 @@ export function rpcFailure(error: RpcError) {
     missing ? "method-missing" : (name ?? String(error.code)),
     error.message,
   );
+}
+
+export function turnFailure(info: unknown, text: string, limited: boolean) {
+  const name = errorName(info) ?? "other";
+  const budget =
+    name === "sessionBudgetExceeded" || name.endsWith("SpendLimitExceeded");
+  const { kind, code, message, retry } = failure(
+    budget ? "other" : (kinds.get(name) ?? (limited ? "limit" : "other")),
+    name,
+    text,
+    budget ? "no" : "now",
+  );
+  return { kind, code, message, retry };
 }

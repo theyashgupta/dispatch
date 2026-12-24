@@ -988,3 +988,162 @@ void test("a pump read failure preserves the cached handoff", async (t) => {
   assert.deepEqual(s.sent, ["running", "cached"]);
   assert.equal(row(id)?.state, "held");
 });
+
+void test("a read failure gives earlier held rows and newly held rows one release ID", async (t) => {
+  const key = "review:shared-release",
+    s = await fakeStream(t, key),
+    a = randomUUID(),
+    b = randomUUID(),
+    old = randomUUID();
+  await s.add(a);
+  await s.add(b);
+  queue.holdMessages("owner", key, old, false);
+  await queue.sendNow(b, 2);
+  assert.equal(row(a)?.state, "held");
+  assert.equal(row(b)?.state, "waiting");
+  queue.holdUnreadQueue(key, []);
+  const next = row(b)?.hold_id;
+  assert.equal(typeof next, "string");
+  assert.equal(row(a)?.hold_id, next);
+  await assert.rejects(queue.release(key, old), /hold-changed/);
+  await queue.release(key, String(next));
+  assert.equal(row(a)?.state, "waiting");
+  assert.equal(row(b)?.state, "waiting");
+});
+
+void test("an Add before the interrupted turn ends is outside the unread Stop batch", async (t) => {
+  const s = await fakeStream(t, "review:stop-before-add"),
+    old = randomUUID(),
+    fresh = randomUUID();
+  await s.add(old);
+  const records = store.messageQueue().records;
+  assert.ok(records);
+  const read = t.mock.method(records, "waiting", () => {
+    throw new Error("read");
+  });
+  try {
+    await s.interrupt();
+  } finally {
+    read.mock.restore();
+  }
+  await s.add(fresh);
+  s.result();
+  assert.deepEqual(s.sent, ["running", fresh]);
+});
+
+for (const action of ["sendNow", "release"]) {
+  void test(
+    action + " retries an unread hold before accepting a stale command",
+    async (t) => {
+      const key = "review:pending-" + action,
+        s = await fakeStream(t, key),
+        id = randomUUID();
+      await s.add(id);
+      const restore = rejectUpdates(t, "NEW.state='held'");
+      queue.holdUnreadQueue(key, []);
+      restore();
+      if (action === "sendNow")
+        await assert.rejects(queue.sendNow(id, 1), /row-changed/);
+      else
+        await assert.rejects(queue.release(key, randomUUID()), /hold-changed/);
+      assert.equal(row(id)?.state, "held");
+      assert.deepEqual(s.sent, ["running"]);
+    },
+  );
+}
+
+void test("card sends and Stops refuse a stale session before changing the queue", async (t) => {
+  const { DEFAULT_BOARD_KEY } = await import("../../../shared/board-key.js");
+  const { sessionInputRouter } =
+    await import("../../routes/session-input.route.js");
+  const { sessionStreamRouter } =
+    await import("../../routes/session-stream.route.js");
+  const card = await store.createLocalCard(DEFAULT_BOARD_KEY, "switch", "");
+  const sessionId = await store.mintHookChannel(card.id, randomUUID());
+  assert.ok(sessionId);
+  await store.setSessionRuntime(card.id, sessionId, "stream");
+  const id = randomUUID(),
+    held = randomUUID(),
+    holdId = randomUUID(),
+    other = randomUUID();
+  queue.addMessage({
+    id: held,
+    ownerId: card.id,
+    sessionId,
+    text: "old",
+    files: [],
+    state: "waiting",
+    system: false,
+  });
+  queue.holdMessages(card.id, sessionId, randomUUID(), false);
+  const before = row(held);
+  const getCard = store.getCard.bind(store);
+  const switchAtLock = t.mock.method(store, "getCard", (key: string) =>
+    key === card.id && input.cardInputBusy()
+      ? { ...card, activeSessionId: other }
+      : getCard(key),
+  );
+  const write = t.mock.method(input.sessionTools, "sendStream", () =>
+    Promise.resolve("sent"),
+  );
+  const post = (path: "input" | "stream/interrupt", body: unknown) =>
+    new Promise((resolve, reject) => {
+      const req = {
+        method: "POST",
+        url: "/sessions/" + card.id + "/" + path,
+        headers: { "sec-fetch-site": "same-origin" },
+        body,
+      };
+      const res = {
+        statusCode: 200,
+        status(code: number) {
+          this.statusCode = code;
+          return this;
+        },
+        json(data: unknown) {
+          resolve({ status: this.statusCode, body: data });
+        },
+      };
+      const router =
+        path === "input" ? sessionInputRouter : sessionStreamRouter;
+      router(req as never, res as never, reject);
+    });
+  const refused = { status: 409, body: { error: "session-changed" } };
+  assert.deepEqual(
+    await post("input", { sessionId: other, id: held, text: "repeat" }),
+    refused,
+  );
+  for (const target of [other, sessionId]) {
+    assert.deepEqual(
+      await post("input", { sessionId: target, id, text: "new" }),
+      refused,
+    );
+    assert.deepEqual(
+      await post("input", { sessionId: target, text: "legacy" }),
+      refused,
+    );
+    assert.deepEqual(
+      await post("stream/interrupt", { sessionId: target, holdId }),
+      refused,
+    );
+    assert.deepEqual(
+      await post("stream/interrupt", { sessionId: target }),
+      refused,
+    );
+    assert.equal(row(id), undefined);
+    assert.equal(row(holdId), undefined);
+    assert.deepEqual(row(held), before);
+    assert.equal(write.mock.callCount(), 0);
+  }
+  switchAtLock.mock.restore();
+  assert.deepEqual(
+    await post("input", { sessionId, id: held, text: "repeat" }),
+    { status: 200, body: { result: "held" } },
+  );
+  assert.deepEqual(await post("stream/interrupt", { sessionId, holdId }), {
+    status: 200,
+    body: { stopped: false, restoreText: null },
+  });
+  assert.equal(row(held)?.hold_id, holdId);
+  assert.equal(row(holdId)?.system, 1);
+});

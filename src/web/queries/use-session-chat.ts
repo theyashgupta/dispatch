@@ -1,3 +1,4 @@
+import { toast } from "sonner";
 import { useEffect, useMemo, useState } from "react";
 import { clientCommandAction } from "../../shared/chat-command-actions.js";
 import { resolveCommand } from "../../shared/chat-commands.js";
@@ -187,7 +188,12 @@ export function useSessionChat({
 
   const commands = useChatCommands(owner, shown);
   const send = useSendInputMutation();
-  const clear = useClearContext({ owner, cardOf, shown });
+  const clear = useClearContext({
+    owner,
+    cardOf,
+    shown,
+    ...(sessionId === undefined ? {} : { sessionId }),
+  });
   const refreshStream = useRefreshStreamStatus();
   const clearUnsent = useClearUnsentAfterSend();
   const [feedback, setFeedback] = useState<{
@@ -308,8 +314,10 @@ export function useSessionChat({
         pending: interrupt.isPending,
         onStop: () => {
           return interrupt
-            .mutateAsync({ cardId: owner })
+            .mutateAsync({ cardId: owner, sessionId })
             .then((result) => {
+              if (!result.ok && result.error === "session-changed")
+                toast.error(streamActionFailureCopy(result));
               const text = result.ok ? result.restoreText : null;
               if (text === null) return;
               if (sessionId !== undefined) onRestore(sessionId, text);
@@ -531,6 +539,7 @@ export function useSessionChat({
     if (!turnRunning) setSubmission(attempt);
     const result = await send.mutateAsync({
       cardId: owner,
+      sessionId,
       text,
       attachments,
     });

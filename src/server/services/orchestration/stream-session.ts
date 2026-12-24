@@ -1269,6 +1269,7 @@ function interruptNow(
   const extra = reconcileWaiting(entry).filter(
     (r) => !entry.held.some((h) => h.id === r.id),
   );
+  holdAfterReadFailure(entry);
   if (keep && extra.length) recordFailure(sessionId, undefined, STOP_REASON);
   else
     settleMessages(

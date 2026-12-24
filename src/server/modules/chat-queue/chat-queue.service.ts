@@ -147,9 +147,13 @@ function retryReadHold(key: string) {
   const db = records();
   db.onDelete = clearPending;
   db.transaction(() => {
+    const rows = db.list(key);
+    const unread = (row: QueueRow) =>
+      row.state === "waiting" && !row.system && !excluded.has(row.id);
+    if (!rows.some(unread)) return;
     const holdId = randomUUID();
-    for (const row of db.list(key)) {
-      if (row.state === "waiting" && !row.system && !excluded.has(row.id))
+    for (const row of rows) {
+      if (unread(row) || (row.state === "held" && !row.system))
         change(row, { state: "held", reason: "queue-read-failed", holdId });
     }
   });
@@ -349,7 +353,11 @@ export function removeMessage(id: string) {
 }
 
 export async function sendNow(id: string, rev: number) {
-  const original = target(id);
+  let original = target(id);
+  if (pendingReadHolds.has(original.sessionId)) {
+    retryReadHold(original.sessionId);
+    original = target(id);
+  }
   if (original.state === "sending" || original.state === "delivered")
     return original.state;
   if (original.state === "removed") gone(original);
@@ -357,6 +365,7 @@ export async function sendNow(id: string, rev: number) {
   return withTurnAdmission(async () => {
     const { ownerId, sessionId: key } = original;
     await port.prepare(ownerId, key);
+    retryReadHold(key);
     const latest = target(id);
     if (latest.state === "sending" || latest.state === "delivered")
       return latest.state;
@@ -388,6 +397,7 @@ export async function sendNow(id: string, rev: number) {
 }
 
 export async function release(key: string, holdId: string) {
+  retryReadHold(key);
   const rows = sessionRows(key);
   const held = rows.filter((r) => !r.system && r.state === "held");
   const head = held[0];
@@ -396,6 +406,7 @@ export async function release(key: string, holdId: string) {
     throw new ConflictError("hold-changed");
   await withTurnAdmission(async () => {
     await port.prepare(head.ownerId, key);
+    retryReadHold(key);
     const current = sessionRows(key).filter(
       (r) => !r.system && r.state === "held",
     );

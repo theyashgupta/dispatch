@@ -47,6 +47,7 @@ import {
   type SendReason,
   type SendResult,
 } from "./supervisor-send.js";
+import { boardRepository } from "../../store/board-repository.js";
 import { currentTranscriptPath } from "./session-transcript.js";
 import { rootOf } from "./supervisor-record.js";
 import { queueTextTarget, sendStream, streamStatus } from "./stream-session.js";
@@ -503,7 +504,10 @@ export async function userSendInput(
   text: string,
   uploads: SessionAttachmentUpload[] = [],
   id?: string,
+  sessionId?: string,
 ): Promise<InputResult> {
+  if (sessionId !== undefined && sessionId !== card.activeSessionId)
+    throw new ConflictError("session-changed");
   if (id && isStreamCard(card)) {
     const session = liveSession(card);
     return streamSendInput(
@@ -515,7 +519,11 @@ export async function userSendInput(
       },
       text,
       uploads,
-      () => assertStreamAccepts(card, session),
+      () => {
+        if (boardRepository.getCard(card.id)?.activeSessionId !== session.id)
+          throw new ConflictError("session-changed");
+        assertStreamAccepts(card, session);
+      },
       { id },
     );
   }
@@ -529,6 +537,12 @@ export async function userSendInput(
       active ? sessionProvider(active) : NO_SESSION_PROVIDER_ID,
     );
     return withCardBusy(card.id, async () => {
+      if (
+        sessionId !== undefined &&
+        (sessionId !== card.activeSessionId ||
+          sessionId !== boardRepository.getCard(card.id)?.activeSessionId)
+      )
+        throw new ConflictError("session-changed");
       const session = liveSession(card);
       if (session.runtime === "stream") {
         assertStreamAccepts(card, session);

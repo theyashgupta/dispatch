@@ -1,5 +1,5 @@
+import { withCardBusy } from "../services/orchestration/session-input.js";
 import { holdBody } from "../modules/chat-queue/index.js";
-import { holdStream } from "../services/orchestration/stream-session.js";
 import { Router } from "express";
 import { z } from "zod";
 import { CARD_ID_MAX } from "../../shared/orchestrator-limits.js";
@@ -19,6 +19,7 @@ import { interruptCard } from "../modules/interrupt/index.js";
 import { ConflictError, NotFoundError } from "../shared/errors/index.js";
 import {
   answerStream,
+  holdStream,
   streamStatus,
 } from "../services/orchestration/stream-session.js";
 import { boardRepository } from "../store/board-repository.js";
@@ -28,6 +29,7 @@ import {
   requireUserFetch,
   unknownFieldError,
 } from "../shared/http/index.js";
+import { sessionBodySchema } from "./cards-schemas.js";
 import { canonicalCardParam } from "./parse-input.js";
 
 export const sessionStreamRouter = Router({ caseSensitive: true });
@@ -96,9 +98,11 @@ const TERMINAL_STATUS: StreamStatus = {
   unsent: null,
 };
 
-function chatSession(id: string): Session {
+function chatSession(id: string, sessionId?: string): Session {
   const card = boardRepository.getCard(id);
   if (!card) throw new NotFoundError("unknown-card");
+  if (sessionId !== undefined && sessionId !== card.activeSessionId)
+    throw new ConflictError("session-changed");
   const session = card.sessions?.find((s) => s.id === card.activeSessionId);
   if (!session || (session.runtime !== "stream" && !session.tmuxSession)) {
     throw new ConflictError("no-stream-session");
@@ -148,21 +152,31 @@ sessionStreamRouter.post(
   },
 );
 
+const interruptSchema = sessionBodySchema.partial().optional();
+
 sessionStreamRouter.post(
   "/sessions/:cardId/stream/interrupt",
   requireUserFetch,
   async (req, res) => {
     const params = parseOrThrow(cardParamsSchema, req.params);
-    const session = chatSession(params.cardId);
+    const target = parseOrThrow(interruptSchema, req.body);
+    const session = chatSession(params.cardId, target?.sessionId);
     const card = boardRepository.getCard(params.cardId);
     if (!card) throw new NotFoundError("unknown-card");
     const holdId =
       session.runtime === "stream"
         ? parseOrThrow(holdBody, req.body ?? {}).holdId
         : undefined;
+    const checkSession = () => {
+      if (chatSession(card.id, session.id).runtime !== session.runtime)
+        throw new ConflictError("session-changed");
+    };
     const body: InterruptResult = holdId
-      ? holdStream(card.id, session.id, holdId)
-      : await interruptCard(card, session);
+      ? await withCardBusy(card.id, () => {
+          checkSession();
+          return Promise.resolve(holdStream(card.id, session.id, holdId));
+        })
+      : await interruptCard(card, session, checkSession);
     res.status(200).json(body);
   },
 );
