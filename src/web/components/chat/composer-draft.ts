@@ -1,7 +1,14 @@
 import { mergeRestore } from "./composer-stop";
 
-type Flight = { done: Promise<string | null>; changed: boolean };
-const tabs = new WeakMap<Window, Map<string, Flight>>();
+type Receiver = (text: string) => void;
+type Flight = {
+  done: Promise<string | null>;
+  changed: boolean;
+  /** A reopened composer shows sent lines too. Only unsent lines survive acceptance. */
+  restore: (text: string, remounted: boolean) => string;
+};
+type Tab = { pending: Map<string, Flight>; live: Map<string, Receiver> };
+const tabs = new WeakMap<Window, Tab>();
 
 function read(key: string): string {
   try {
@@ -20,18 +27,67 @@ function write(key: string, text: string) {
   }
 }
 
+export function mergeReturn(text: string, draft: string) {
+  return `\n${draft}\n`.includes(`\n${text}\n`)
+    ? draft
+    : mergeRestore(text, draft);
+}
+
+function restoreStored(
+  key: string,
+  text: string,
+  flight?: Flight,
+  remounted = false,
+) {
+  if (flight && !flight.changed) return flight.restore(text, remounted);
+  const current = read(key);
+  const next = mergeReturn(text, current);
+  if (next !== current) write(key, next);
+  return next;
+}
+
+/** Deliver a Stop answer to the session that requested it, even after navigation. */
+export function restoreDraft(id: string, text: string) {
+  const key = "dsp.draft." + id;
+  const tab = tabs.get(globalThis.window);
+  const receive = tab?.live.get(key);
+  if (receive) receive(text);
+  else if (text) restoreStored(key, text, tab?.pending.get(key));
+}
+
 /** Share pending sends so remounting cannot bypass the send block. */
 export function openDraft(id?: string) {
   const key = id && "dsp.draft." + id;
   const tab = globalThis.window;
-  const pending = tabs.get(tab) ?? new Map<string, Flight>();
-  if (key && tab && !tabs.has(tab)) tabs.set(tab, pending);
+  const { pending, live }: Tab = tabs.get(tab) ?? {
+    pending: new Map(),
+    live: new Map(),
+  };
+  if (key && tab && !tabs.has(tab)) tabs.set(tab, { pending, live });
   let stored = key ? read(key) : "";
   const inherited = key ? pending.get(key) : undefined;
   let prefix = "";
+  let unsent = "";
   let edited = false;
+  let notify: Receiver | undefined;
+  function restore(text: string) {
+    if (key && text) {
+      const flight = pending.get(key);
+      stored = restoreStored(key, text, flight, flight === inherited);
+    }
+    notify?.(text);
+  }
   return {
     initial: stored,
+    listen(receive: Receiver) {
+      notify = receive;
+      if (key) live.set(key, restore);
+      return () => {
+        notify = undefined;
+        if (key && live.get(key) === restore) live.delete(key);
+      };
+    },
+    restore,
     inherited: inherited?.done.then((text) => {
       if (!edited && text !== null) stored = text;
       return edited ? null : text;
@@ -40,18 +96,33 @@ export function openDraft(id?: string) {
       if (inherited) inherited.changed = true;
       edited = true;
       if (!key) return;
+      unsent = text;
       stored = mergeRestore(prefix, text);
       write(key, stored);
     },
     begin(parked: boolean, recall: boolean) {
       const sent = stored;
       prefix = parked || recall ? "" : sent;
+      unsent = parked || recall ? sent : "";
       edited = false;
       let release!: (text: string | null) => void;
       const done = new Promise<string | null>((resolve) => {
         release = resolve;
       });
-      const flight = { done, changed: false };
+      const flight = {
+        done,
+        changed: false,
+        restore(text: string, remounted: boolean) {
+          const next = mergeReturn(text, unsent);
+          if (next === unsent) return stored;
+          unsent = next;
+          stored = remounted
+            ? mergeReturn(text, stored)
+            : mergeRestore(prefix, unsent);
+          if (key) write(key, stored);
+          return stored;
+        },
+      };
       if (key) pending.set(key, flight);
       return (ok: boolean) => {
         prefix = "";
@@ -60,8 +131,8 @@ export function openDraft(id?: string) {
         const untouched = !flight.changed && !(parked && edited);
         let remaining: string | null =
           ok && !recall && !sent && !read(key) ? "" : null;
-        if (ok && !recall && untouched && sent && read(key) === stored) {
-          remaining = stored.slice(sent.length + 1);
+        if (ok && !recall && untouched && read(key) === stored) {
+          remaining = parked && stored === sent ? "" : unsent;
           stored = remaining;
           write(key, remaining);
         }

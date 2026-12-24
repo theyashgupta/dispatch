@@ -94,6 +94,7 @@ const streamCard = {
 
 function chatInput(over: Partial<Input>): Input {
   return {
+    onRestore: () => undefined,
     meters: { costUsd: null, panePercent: null, budget: null },
     owner: "card-1",
     sessionId: SESSION,
@@ -166,6 +167,7 @@ test("an open request hides the working row, and a closed one gives it back", ()
   const Probe = () => {
     assert.equal(
       useSessionChat({
+        onRestore: () => undefined,
         meters: { costUsd: null, panePercent: null, budget: null },
         owner: "card-1",
         sessionId: SESSION,
@@ -402,6 +404,7 @@ function readTurns(
     pageParams: [undefined],
   });
   const input: Input = {
+    onRestore: () => undefined,
     meters: { costUsd: null, panePercent: null, budget: null },
     owner: "card-1",
     sessionId: SESSION,
@@ -903,7 +906,7 @@ test("a typed clear is refused while the composer takes no input", async () => {
   assert.equal(await chat.onSend("/clear", []), false);
 });
 
-test("a stop posts the interrupt, refreshes the stream status and survives a result with no text", async () => {
+test("Stop returns text once to the original session after the chat unmounts", async () => {
   const posts: string[] = [];
   globalThis.fetch = (input, init) => {
     posts.push(
@@ -920,10 +923,16 @@ test("a stop posts the interrupt, refreshes the stream status and survives a res
     refreshed.push(filters?.queryKey);
     return invalidate(filters, options);
   };
-  const { chat } = read({}, client);
+  const returns: string[][] = [];
+  const { chat } = read(
+    {
+      onRestore: (id, text) => returns.push([id, text]),
+    },
+    client,
+  );
   assert.equal(chat.stop?.pending, false);
-  assert.equal(chat.restore, null);
   await chat.stop?.onStop();
+  assert.deepEqual(returns, [[SESSION, "hello"]]);
   assert.deepEqual(posts, ["POST /api/sessions/card-1/stream/interrupt"]);
   assert.deepEqual(refreshed, [streamKeys.card("card-1")]);
 });
@@ -980,7 +989,7 @@ test("the stop handler skips only null before updating the composer", () => {
   );
   const handler = source.slice(
     source.indexOf("const text = result.ok ? result.restoreText"),
-    source.indexOf("setRestoreState({"),
+    source.indexOf("onRestore(sessionId"),
   );
   assert.match(handler, /if \(text === null\) return;/);
 });

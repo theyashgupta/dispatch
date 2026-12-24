@@ -2,6 +2,7 @@ import {
   useCallback,
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
   type ReactNode,
@@ -23,7 +24,7 @@ import { SessionLamp } from "@/components/badges/SessionLamp";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
-import { openDraft } from "./composer-draft";
+import { mergeReturn, openDraft } from "./composer-draft";
 import { stepHistory, type Prompt } from "./composer-history";
 import { StopButton } from "./StopButton";
 import { attachmentsToRestore, mergeRestore } from "./composer-stop";
@@ -237,29 +238,39 @@ export function ChatComposer({
     setAttachments(next);
   };
 
+  const receive = useCallback(
+    (text: string) => {
+      writeDraft((current) =>
+        mergeReturn(text, followServer ? serverDraft : current),
+      );
+      const back = attachmentsToRestore(text, lastSent.current).filter(
+        (a) => !held.current.some((h) => h.id === a.id),
+      );
+      if (back.length > 0) {
+        commit([
+          ...back.map((a) => {
+            const url =
+              a.kind === "image"
+                ? URL.createObjectURL(new Blob([a.bytes as BlobPart]))
+                : null;
+            if (url !== null) urls.current.add(url);
+            return { ...a, url };
+          }),
+          ...held.current,
+        ]);
+      }
+      setFocusTick((n) => n + 1);
+    },
+    [followServer, serverDraft, writeDraft],
+  );
+
+  useLayoutEffect(() => saved.listen(receive), [saved, receive]);
+
   useEffect(() => {
     if (restore === null || restore.id === appliedRestore.current) return;
     appliedRestore.current = restore.id;
-    const current = preview ? draft : (box.current?.value ?? "");
-    writeDraft(mergeRestore(restore.text, current));
-    const back = attachmentsToRestore(restore.text, lastSent.current).filter(
-      (a) => !held.current.some((h) => h.id === a.id),
-    );
-    if (back.length > 0) {
-      commit([
-        ...back.map((a) => {
-          const url =
-            a.kind === "image"
-              ? URL.createObjectURL(new Blob([a.bytes as BlobPart]))
-              : null;
-          if (url !== null) urls.current.add(url);
-          return { ...a, url };
-        }),
-        ...held.current,
-      ]);
-    }
-    setFocusTick((n) => n + 1);
-  }, [restore, preview, draft, writeDraft]);
+    saved.restore(restore.text);
+  }, [restore, saved]);
 
   const drop = (ids: readonly string[]) => {
     const gone = held.current.filter((a) => ids.includes(a.id));

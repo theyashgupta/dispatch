@@ -11,6 +11,7 @@ import {
   type RefObject,
 } from "react";
 import { createRoot } from "react-dom/client";
+import { restoreDraft } from "./composer-draft.js";
 import { ChatComposer } from "./ChatComposer.js";
 
 type Input = {
@@ -58,7 +59,6 @@ function composer(
   sessionId = crypto.randomUUID(),
 ) {
   const storage = new Map<string, string>();
-  const key = "dsp.draft." + sessionId;
   const fake = {
     getItem: (k: string) => storage.get(k) ?? null,
     setItem: (k: string, v: string) => storage.set(k, v),
@@ -165,7 +165,12 @@ function composer(
       check(other, "B/B", "second tab");
       Object.assign(globalThis, { window, document });
     },
-    stored: () => storage.get(key) ?? "",
+    stored: () => storage.get("dsp.draft." + props.draftKey) ?? "",
+    stop() {
+      const id = props.draftKey;
+      assert.ok(id);
+      return () => act(() => restoreDraft(id, "R"));
+    },
     remount(preset: typeof props.preset = null) {
       act(() => root.render(null));
       render({ preset, restore: null });
@@ -195,40 +200,56 @@ function composer(
 
 /** Each pair gives the visible lines and the stored lines, in that order. */
 const rows = [
-  ["Empty", "/", "T/T", "/", "/", "V/", "R/"],
-  ["Typed", "D/D", "T/T", "/", "D/D", "D/D", "RD/D"],
-  ["Untouched preset", "N/", "T/T", "/", "N/", "V/", "RN/"],
-  ["Stop text", "R/", "T/T", "/", "R/", "R/", "SR/"],
-  ["Mixed", "RD/D", "T/T", "/", "RD/D", "RD/D", "SRD/D"],
-  ["Recall over typed", "P/D", "T/T", "D/D", "PD/D", "D/D", "RD/D"],
-  ["Recall over empty", "P/", "T/T", "/", "P/", "V/", "R/"],
-  ["Recall over preset", "P/", "T/T", "N/", "PN/", "V/", "RN/"],
-  ["Recall over Stop", "P/", "T/T", "R/", "PR/", "R/", "SR/"],
-  ["Recall over mixed", "P/D", "T/T", "RD/D", "PRD/D", "RD/D", "SRD/D"],
-  ["Sent", "/D", "T/DT", "/", "D/D", "V/D", "R/D"],
-  ["Sent with preset", "N/D", "T/DT", "N/", "DN/D", "V/D", "RN/D"],
-  ["Sent with Stop", "R/D", "T/DT", "R/", "DR/D", "R/D", "SR/D"],
-  ["Typed after send", "T/DT", "B/DB", "T/T", "DT/DT", "T/DT", "RT/DT"],
-  ["Stop after typing", "RT/DT", "B/DB", "RT/T", "DRT/DT", "RT/DT", "SRT/DT"],
-  ["Sent recall", "/", "T/T", "/", "P/", "V/", "R/"],
-  ["Sent recall with preset", "N/", "T/T", "N/", "PN/", "V/", "RN/"],
-  ["Sent recall with Stop", "R/", "T/T", "R/", "PR/", "R/", "SR/"],
-  ["Sent recall over typed", "D/D", "T/T", "D/D", "PD/D", "D/D", "RD/D"],
-  ["Sent recall over mixed", "RD/D", "T/T", "RD/D", "PRD/D", "RD/D", "SRD/D"],
-  ["Parked typed", "D/D", "T/T", "/", "D/D", "D/D", "RD/D"],
-  ["Parked preset", "N/", "T/T", "/", "N/", "V/", "RN/"],
-  ["Parked Stop", "R/", "T/T", "/", "R/", "R/", "SR/"],
-  ["Remounted", "DT/DT", "B/B", "T/T", "DT/DT", "DT/DT", "RDT/DT"],
+  ["Empty", "/", "T/T", "/", "/", "V/", "R/R"],
+  ["Typed", "D/D", "T/T", "/", "D/D", "D/D", "RD/RD"],
+  ["Untouched preset", "N/", "T/T", "/", "N/", "V/", "RN/R"],
+  ["Stop text", "R/R", "T/T", "/", "R/R", "R/R", "SR/SR"],
+  ["Mixed", "RD/RD", "T/T", "/", "RD/RD", "RD/RD", "SRD/SRD"],
+  ["Recall over typed", "P/D", "T/T", "D/D", "PD/D", "D/D", "RD/RD"],
+  ["Recall over empty", "P/", "T/T", "/", "P/", "V/", "R/R"],
+  ["Recall over preset", "P/", "T/T", "N/", "PN/", "V/", "RN/R"],
+  ["Recall over Stop", "P/R", "T/T", "R/R", "PR/R", "R/R", "SR/SR"],
+  ["Recall over mixed", "P/RD", "T/T", "RD/RD", "PRD/RD", "RD/RD", "SRD/SRD"],
+  ["Sent", "/D", "T/DT", "/", "D/D", "V/D", "R/DR"],
+  ["Sent with preset", "N/D", "T/DT", "N/", "DN/D", "V/D", "RN/DR"],
+  ["Sent with Stop", "R/DR", "T/DT", "R/R", "DR/DR", "R/DR", "SR/DSR"],
+  ["Typed after send", "T/DT", "B/DB", "T/T", "DT/DT", "T/DT", "RT/DRT"],
+  [
+    "Stop after typing",
+    "RT/DRT",
+    "B/DB",
+    "RT/RT",
+    "DRT/DRT",
+    "RT/DRT",
+    "SRT/DSRT",
+  ],
+  ["Sent recall", "/", "T/T", "/", "P/", "V/", "R/R"],
+  ["Sent recall with preset", "N/", "T/T", "N/", "PN/", "V/", "RN/R"],
+  ["Sent recall with Stop", "R/R", "T/T", "R/R", "PR/R", "R/R", "SR/SR"],
+  ["Sent recall over typed", "D/D", "T/T", "D/D", "PD/D", "D/D", "RD/RD"],
+  [
+    "Sent recall over mixed",
+    "RD/RD",
+    "T/T",
+    "RD/RD",
+    "PRD/RD",
+    "RD/RD",
+    "SRD/SRD",
+  ],
+  ["Parked typed", "D/D", "T/T", "/", "D/D", "D/D", "RD/RD"],
+  ["Parked preset", "N/", "T/T", "/", "N/", "V/", "RN/R"],
+  ["Parked Stop", "R/R", "T/T", "/", "R/R", "R/R", "SR/SR"],
+  ["Remounted", "DT/DT", "B/B", "T/T", "DT/DT", "DT/DT", "RDT/RDT"],
   [
     "Remounted with Stop",
-    "RDT/DT",
+    "RDT/RDT",
     "B/B",
-    "RDT/T",
-    "RDT/DT",
-    "RDT/DT",
-    "SRDT/DT",
+    "RDT/RT",
+    "RDT/RDT",
+    "RDT/RDT",
+    "SRDT/SRDT",
   ],
-  ["Restored", "D/D", "T/T", "/", "D/D", "VD/D", "RD/D"],
+  ["Restored", "D/D", "T/T", "/", "D/D", "VD/D", "RD/RD"],
 ];
 type Composer = ReturnType<typeof composer>;
 async function prepare(c: Composer, row: number) {
@@ -261,7 +282,7 @@ rows.forEach(([name, start, type, accepted, refused, preset, stop], index) => {
       c.remount();
       if (row === 25) c.render({ restore: { id: 1, text: "R" } });
       await c.finish(true);
-      check(c, row === 24 ? "/" : "RD/", "accepted without later typing");
+      check(c, row === 24 ? "/" : "RD/R", "accepted without later typing");
     }
     if (row === 19 || row === 14 || row === 11) {
       const c = composer(t);
@@ -679,4 +700,87 @@ test("Ask during a remounted send fills the box on acceptance", async (t) => {
   c.render({ preset: { text: "Review suggestion" } });
   await c.finish(true);
   assert.equal(c.box.value, "Review suggestion");
+});
+
+test("Stop answers after leaving a chat", (t) => {
+  const c = composer(t);
+  const answer = c.stop();
+  c.leave();
+  answer();
+  answer();
+  c.remount();
+  check(c, "R/R", "returned");
+});
+
+test("a late Stop merges once with typing in the reopened chat", (t) => {
+  const c = composer(t);
+  const answer = c.stop();
+  c.remount();
+  c.type("D");
+  answer();
+  answer();
+  check(c, "RD/RD", "returned");
+  c.type(c.box.value + "\nT");
+  check(c, "RDT/RDT", "edited");
+});
+
+test("acceptance while away keeps the late Stop alone", async (t) => {
+  const c = composer(t);
+  const answer = c.stop();
+  c.type("D");
+  await c.key("Enter");
+  c.leave();
+  answer();
+  await c.finish(true);
+  c.remount();
+  check(c, "R/R", "accepted");
+});
+
+test("the same Stop text can return after acceptance", async (t) => {
+  const c = composer(t);
+  c.render({ restore: { id: 1, text: "R" } });
+  await c.key("Enter");
+  await c.finish(true);
+  check(c, "/", "accepted");
+  c.remount();
+  check(c, "/", "still empty");
+  c.render({ restore: { id: 2, text: "R" } });
+  check(c, "R/R", "second Stop");
+});
+
+test("switching sessions on a card routes Stop to A while B shows", (t) => {
+  const a = crypto.randomUUID();
+  const c = composer(t, false, a);
+  const answer = c.stop();
+  c.leave();
+  c.render({ draftKey: crypto.randomUUID() });
+  c.type("B");
+  answer();
+  check(c, "B/B", "other session");
+  c.leave();
+  c.render({ draftKey: a });
+  check(c, "R/R", "original session");
+});
+
+test("Stop stores only the return over an untouched server preset", (t) => {
+  const c = composer(t);
+  c.render({ preset: { text: "N", serverUnsent: true } });
+  c.render({ restore: { id: 1, text: "R" } });
+  check(c, "RN/R", "preset");
+});
+
+test("reload preserves unedited Stop text", (t) => {
+  const c = composer(t);
+  c.render({ restore: { id: 1, text: "R" } });
+  c.reload();
+  check(c, "R/R", "reload");
+});
+
+test("changing chats preserves unedited Stop text", (t) => {
+  const c = composer(t);
+  c.render({ restore: { id: 1, text: "R" } });
+  assert.equal(c.box.value, "R");
+  c.remount();
+  assert.equal(c.box.value, "R");
+  assert.equal(c.stored(), "R");
 });

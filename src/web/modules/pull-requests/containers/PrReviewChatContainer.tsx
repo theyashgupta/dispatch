@@ -3,6 +3,7 @@ import type {
   PrReviewSession,
   ReviewRun,
 } from "../../../../shared/pr-review.js";
+import { restoreDraft } from "@/components/chat/composer-draft";
 import { SessionChat } from "@/components/chat/SessionChat";
 import {
   reviewChatCard,
@@ -38,6 +39,7 @@ export function PrReviewChatContainer({
   const [cappedAt, setCappedAt] = useState<number | null>(null);
   const costUsd = run.costUsd + (session.turnCostUsd ?? 0);
   const { chat, status } = useSessionChat({
+    onRestore: restoreDraft,
     meters: {
       costUsd,
       budget: { spent: costUsd, limit: run.capUsd },
