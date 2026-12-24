@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { openDraft } from "./composer-draft.js";
+import { openDraft, unsentPreset } from "./composer-draft.js";
 
 test("composers opened before either send share the window's pending sends", (t) => {
   Object.assign(globalThis, {
@@ -78,4 +78,17 @@ test("settlement after another write", (t) => {
   items.set("dsp.draft.chat", "B");
   finish(true);
   assert.ok(openDraft("chat").initial === "B");
+});
+
+test("unsentPreset creates a preset only for returned text", () => {
+  assert.equal(unsentPreset(null), null);
+  assert.deepEqual(unsentPreset("plain"), {
+    text: "plain",
+    serverUnsent: true,
+  });
+});
+
+test("unsentPreset preserves the returned lines", () => {
+  const text = "first\n\nsecond";
+  assert.deepEqual(unsentPreset(text), { text, serverUnsent: true });
 });

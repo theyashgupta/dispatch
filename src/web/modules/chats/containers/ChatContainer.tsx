@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef } from "react";
 import type { ChatDetail } from "../../../../shared/chats.js";
 import { withPendingSend } from "../../../../shared/chat-groups.js";
-import { restoreDraft } from "@/components/chat/composer-draft";
+import { restoreDraft, unsentPreset } from "@/components/chat/composer-draft";
 import { SessionChat } from "@/components/chat/SessionChat";
 import {
   CHAT_EMPTY,
@@ -57,10 +57,7 @@ export function ChatContainer({ chat }: ChatContainerProps) {
     },
   });
   const unsent = status?.unsent ?? null;
-  const preset = useMemo(
-    () => (unsent ? { text: unsent, serverUnsent: true } : null),
-    [unsent],
-  );
+  const preset = useMemo(() => unsentPreset(unsent), [unsent]);
 
   const lastTurn = useRef(status?.turn);
   useEffect(() => {

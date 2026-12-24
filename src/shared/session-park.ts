@@ -105,6 +105,12 @@ export function parkedWithoutConversation(
   );
 }
 
+export function retryStartAction(
+  card: Parameters<typeof parkedWithoutConversation>[0],
+): "dialog" | "repeat" {
+  return parkedWithoutConversation(card) ? "dialog" : "repeat";
+}
+
 export function canStartAnotherSession(
   card: Pick<Card, "column" | "groupId" | "workspacePath" | "paused">,
 ): boolean {

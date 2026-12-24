@@ -11,7 +11,7 @@ import {
   type RefObject,
 } from "react";
 import { createRoot } from "react-dom/client";
-import { restoreDraft } from "./composer-draft.js";
+import { restoreDraft, unsentPreset } from "./composer-draft.js";
 import { ChatComposer } from "./ChatComposer.js";
 
 type Input = {
@@ -52,6 +52,21 @@ function sendBusy(node: ReactNode): boolean {
   return Children.toArray(node.props.children).some(sendBusy);
 }
 
+function fakeElement(tag: string, role?: string, child?: object) {
+  return {
+    closest(selector: string): object | null {
+      const selectors = selector.split(/,\s*/);
+      return selectors.includes(tag) ||
+        (role && selectors.includes(`[role="${role}"]`))
+        ? this
+        : null;
+    },
+    contains(element: object) {
+      return element === this || element === child;
+    },
+  };
+}
+
 /** Mount the composer logic and attach its textarea ref before the focus and Stop effects run. */
 function composer(
   t: TestContext,
@@ -71,7 +86,10 @@ function composer(
     resolve = done;
     reject = fail;
   });
-  const document = new EventTarget();
+  const document = Object.assign(new EventTarget(), {
+    body: fakeElement("body"),
+    activeElement: null as ReturnType<typeof fakeElement> | null,
+  });
   const makeWindow = () =>
     Object.assign(new EventTarget(), {
       document,
@@ -114,10 +132,13 @@ function composer(
     },
   };
   const box = {
+    ...fakeElement("textarea"),
     value: "",
     selectionStart: 0,
     selectionEnd: 0,
-    focus() {},
+    focus() {
+      document.activeElement = this;
+    },
     setSelectionRange(start: number, end: number) {
       this.selectionStart = start;
       this.selectionEnd = end;
@@ -144,6 +165,7 @@ function composer(
   render();
   return {
     box,
+    document,
     sent,
     render,
     type(value: string) {
@@ -836,4 +858,75 @@ test("an expanded server preset includes the saved draft once after a refused re
   c.render({ preset });
   c.remount(preset);
   assert.equal(c.box.value, preset.text);
+});
+
+test("reopening a card during a send cannot submit the return twice", async (t) => {
+  const c = composer(t);
+  c.remount(unsentPreset("returned"));
+  await c.key("Enter");
+  c.remount(unsentPreset("returned"));
+  assert.ok(c.busy());
+  await c.key("Enter");
+  c.render({ preset: null });
+  await c.finish(true);
+  assert.equal(c.box.value, "");
+  assert.deepEqual(c.sent, ["returned"]);
+});
+
+test("returned text leaves focus on another input", (t) => {
+  const c = composer(t);
+  const other = fakeElement("input");
+  c.document.activeElement = other;
+  c.render({ preset: unsentPreset("returned") });
+  assert.equal(c.document.activeElement, other);
+  assert.equal(c.box.value, "returned");
+});
+
+test("returned text leaves focus in a dialog, menu, or listbox outside the composer", (t) => {
+  const c = composer(t);
+  for (const role of ["dialog", "menu", "listbox"]) {
+    const overlay = fakeElement("div", role);
+    c.document.activeElement = overlay;
+    c.render({ preset: unsentPreset(role) });
+    assert.equal(c.document.activeElement, overlay, role);
+  }
+});
+
+test("returned text focuses the composer when the focused dialog contains it", (t) => {
+  const c = composer(t);
+  c.document.activeElement = fakeElement("div", "dialog", c.box);
+  c.render({ preset: unsentPreset("returned") });
+  assert.equal(c.document.activeElement, c.box);
+});
+
+test("returned text moves focus from a button to the textarea", (t) => {
+  const c = composer(t);
+  c.document.activeElement = fakeElement("button");
+  c.render({ preset: unsentPreset("returned") });
+  assert.equal(c.document.activeElement, c.box);
+});
+
+test("returned text preserves the caret in the focused textarea", (t) => {
+  const c = composer(t);
+  c.type("draft");
+  c.box.focus();
+  c.box.setSelectionRange(2, 2);
+  c.render({ preset: unsentPreset("returned") });
+  assert.equal(c.document.activeElement, c.box);
+  assert.equal(c.box.selectionStart, 2);
+  assert.equal(c.box.selectionEnd, 2);
+});
+
+test("returned text focuses the textarea when nothing has focus", (t) => {
+  const c = composer(t);
+  c.document.activeElement = c.document.body;
+  c.render({ preset: unsentPreset("returned") });
+  assert.equal(c.document.activeElement, c.box);
+});
+
+test("Ask moves focus from another element to the textarea", (t) => {
+  const c = composer(t);
+  c.document.activeElement = fakeElement("input");
+  c.render({ preset: { text: "Review suggestion" } });
+  assert.equal(c.document.activeElement, c.box);
 });

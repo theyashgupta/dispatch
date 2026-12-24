@@ -2063,3 +2063,28 @@ test("a disabled review reads after acceptance but does not retry a failure on m
   assert.equal(reopened.getCurrentResult().fetchStatus, "idle");
   assert.equal(reads, 1);
 });
+
+test("card acceptance clears the return while its chat is closed", async (t) => {
+  const client = new QueryClient();
+  t.after(() => client.clear());
+  const options = streamStatusQueryOptions(streamCard.id, SESSION);
+  const { chat } = read({}, client, PAGE, {
+    ...NO_REQUEST,
+    sessionId: SESSION,
+    unsent: "returned",
+  });
+  const response = deferred<Response>();
+  globalThis.fetch = () => response.promise;
+  const observer = new QueryObserver(client, {
+    ...options,
+    refetchOnMount: false,
+  });
+  const leave = observer.subscribe(() => {});
+  const sent = chat.onSend("returned", []);
+  leave();
+  assert.equal(observer.getCurrentQuery().getObserversCount(), 0);
+  response.resolve(Response.json({ result: "confirmed" }));
+  assert.equal(await sent, true);
+  const reopened = new QueryObserver(client, options);
+  assert.equal(reopened.getCurrentResult().data?.unsent, null);
+});

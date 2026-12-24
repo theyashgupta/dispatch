@@ -1,3 +1,4 @@
+import { useSessionChatPreset } from "./use-session-chat-preset.js";
 import { useSessionRestart } from "./use-session-restart.js";
 import { RestartNotice } from "@/modules/detail/components/RestartNotice";
 import { useState, type ReactNode } from "react";
@@ -85,6 +86,7 @@ export function SessionChatContainer({
     },
   });
 
+  const preset = useSessionChatPreset(card, sessionId, status);
   const restart = useSessionRestart(card, live);
   const fork = useStreamTerminalMutation();
   const [forkError, setForkError] = useState<string | null>(null);
@@ -123,6 +125,7 @@ export function SessionChatContainer({
   return (
     <SessionChat
       {...chat}
+      preset={preset}
       agentLabel={cardAgentLabel(card)}
       composer={
         chat.composer.enabled

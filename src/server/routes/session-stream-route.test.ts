@@ -213,6 +213,15 @@ async function tmuxCard(title: string) {
   return { id: card.id, sessionId, stream: `/sessions/${card.id}/stream` };
 }
 
+void test("stream status includes the active session id", async () => {
+  const c = await tmuxCard("stream-status");
+  await store.setSessionRuntime(c.id, c.sessionId, "stream");
+  await store.detachSessionTerminal(c.id, c.sessionId);
+  const status = await call(c.stream, "GET");
+  assert.equal(status.status, 200);
+  assert.equal(status.body.sessionId, c.sessionId);
+});
+
 const TERMINAL = {
   alive: true,
   turn: "idle",

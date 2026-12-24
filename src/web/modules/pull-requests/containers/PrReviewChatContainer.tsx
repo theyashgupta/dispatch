@@ -1,3 +1,4 @@
+import { useReviewChatPreset } from "./use-review-chat-preset.js";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import type {
   PrReviewSession,
@@ -76,11 +77,7 @@ export function PrReviewChatContainer({
         moveAccount.mutateAsync({ id: session.id, accountId }),
     },
   });
-  const unsent = status?.unsent ?? null;
-  const unsentPreset = useMemo(
-    () => (unsent ? { text: unsent, serverUnsent: true } : null),
-    [unsent],
-  );
+  const chatPreset = useReviewChatPreset(status, preset);
 
   const lastTurn = useRef(status?.turn);
   useEffect(() => {
@@ -100,7 +97,7 @@ export function PrReviewChatContainer({
         ) : null
       }
       live={live}
-      preset={preset ?? unsentPreset}
+      preset={chatPreset}
       escapeToLog
     />
   );
