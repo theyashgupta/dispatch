@@ -276,13 +276,14 @@ async function resume(
     const result = await deps.relaunch(card.id);
     const outcome = result === "program-running" ? "busy" : result;
     const pending = outcome === "launch-pending";
-    if (pending || (outcome === "busy" && finishedCard(card))) {
+    const occupied = outcome === "busy" || outcome === "agent-present";
+    if (pending || (occupied && finishedCard(card))) {
       record(card, session, {
         action: "resume",
         result: "skipped",
         reason: pending
           ? "launch pending"
-          : "run claude busy on a finished card",
+          : `run claude ${outcome} on a finished card`,
       });
       return null;
     }

@@ -16,7 +16,7 @@ const tmux = await import("../../shared/tmux/index.js");
 const { store } = await import("../../store/board.store.js");
 const { launchClaude } = await import("./steps.js");
 const { runClaude } = await import("./run-claude.js");
-const { recordTurnEvent, recordedTurnState } =
+const { recordTurnEvent, recordedTurnState, turnKnownEnded } =
   await import("./session-turn.js");
 const { setHooksRuntime, setOrchestrationConfig } =
   await import("../../shared/config/index.js");
@@ -79,6 +79,12 @@ void test(
 
       await exitClaude();
       const turnSessionId = store.getCard(card.id)?.activeSessionId as string;
+      const waitForRelaunch = () =>
+        waitFor(
+          () => Promise.resolve(turnKnownEnded(card.id, turnSessionId)),
+          5000,
+          "Run Claude",
+        );
       recordTurnEvent(card.id, turnSessionId, "UserPromptSubmit", undefined);
       assert.equal(recordedTurnState(card.id, turnSessionId), "busy");
       assert.equal(await runClaude(card.id), "launched");
@@ -99,6 +105,7 @@ void test(
       );
       assert.deepEqual([...(await tmux.listSessions())], [tmuxSession]);
 
+      await waitForRelaunch();
       await exitClaude();
       await store.setClaudeSessionId(card.id, undefined, "sess-123");
       assert.equal(await runClaude(card.id), "launched");
@@ -109,6 +116,7 @@ void test(
         "--dangerously-skip-permissions",
       ]);
 
+      await waitForRelaunch();
       await exitClaude();
       const outcomes = await Promise.all([
         runClaude(card.id),
@@ -122,6 +130,7 @@ void test(
       );
       assert.deepEqual((await typed())?.slice(0, 2), ["--resume", "sess-123"]);
 
+      await waitForRelaunch();
       await exitClaude();
       await new Promise((r) => setTimeout(r, 2));
       await store.setClaudeSessionId(card.id, undefined, "missing-777");
@@ -173,6 +182,7 @@ void test(
           )?.launchModel;
       assert.deepEqual(launched(), {}, "no flag: the account default");
 
+      await waitForRelaunch();
       await exitClaude();
       setOrchestrationConfig({
         linearApiKey: "",
@@ -190,6 +200,7 @@ void test(
         "the Settings model and effort are recorded at launch",
       );
 
+      await waitForRelaunch();
       await exitClaude();
       await store.setSessionModelChoice(card.id, turnSessionId, {
         model: "sonnet",
@@ -198,6 +209,7 @@ void test(
       assert.equal(await runClaude(card.id), "launched");
       await typed();
       assert.deepEqual(launched(), { model: "sonnet", effort: "low" });
+      await waitForRelaunch();
       await exitClaude();
       store.beginStart(card.id);
       try {

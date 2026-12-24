@@ -256,6 +256,7 @@ async function withTerminal(
           pane === "split"
             ? `echo '${session} 42'; echo '${session} 43'`
             : `echo '${session} 42'`,
+        "ps-tree": "exit 2",
         ps: pane === "agent" ? "echo '42 43'" : "echo '42 42'",
       };
       const cases = probes.map((probe) => {
