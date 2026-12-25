@@ -397,6 +397,7 @@ export function openGroupIds(
   const open = new Set<string>();
   for (const [id, expanded] of choices) if (expanded) open.add(id);
   function openLatest(flow: readonly ChatItem[]) {
+    let latest = true;
     for (let i = flow.length - 1; i >= 0; i--) {
       const item = flow[i];
       if (item.kind === "event") {
@@ -405,9 +406,13 @@ export function openGroupIds(
         if (event.type === "tool" && STANDALONE_KINDS.has(event.detail.kind))
           continue;
       }
-      if (item.kind === "group" && !item.ids.some((id) => choices.has(id)))
+      if (
+        item.kind === "group" &&
+        (latest || item.runningIds.length > 0) &&
+        !item.ids.some((id) => choices.has(id))
+      )
         open.add(item.id);
-      return;
+      latest = false;
     }
   }
   if (active) openLatest(items);
@@ -448,6 +453,7 @@ interface TurnFold {
   label: string;
   hidden: string[];
   key: string;
+  boundaryKey?: string;
   added: number;
   removed: number;
   files?: () => FileEdit[];
@@ -496,6 +502,7 @@ export function deriveTurnFolds(
   events: ChatEvent[],
   active: boolean,
   live: boolean,
+  idleFolds?: ReadonlySet<string>,
 ) {
   const folds = new Map<string, TurnFold>();
   const top = events.filter(
@@ -520,26 +527,20 @@ export function deriveTurnFolds(
     const first = turn[0];
     const last = turn.at(-1);
     if (!first || !last) return;
+    const boundaryKey = reason === "boundary" ? "fold:" + last.id : undefined;
+    const key =
+      first.type === "user"
+        ? "fold:" + first.id
+        : (boundaryKey ?? "fold:" + first.id);
+    if (!boundaryKey && active && !idleFolds?.has(key)) return;
+    if (
+      reason === "tail" &&
+      turn.some((e) => e.type === "assistant" && e.partial && !e.ended)
+    )
+      return;
     const stopped = isStoppedTurn(last);
-    if (stopped && remainingUsers === 0) return;
     const visible = hideNoReplyTurns(turn);
     const answer = visible.filter((e) => e.type === "assistant").at(-1);
-    const streaming = turn.some(
-      (e) => e.type === "assistant" && e.partial && !e.ended,
-    );
-    const complete =
-      !streaming &&
-      answer === visible.at(-1) &&
-      !!answer?.text.trim() &&
-      !turn.some(awaitingResult);
-    const settled = reason === "boundary" || complete;
-    if (!settled) {
-      if (active) return;
-      if (reason === "tail" && (streaming || (live && awaitingResult(last))))
-        return;
-      if (reason === "tail" && first.type !== "user" && first === top[0])
-        return;
-    }
     const hidden = visible
       .filter((e) => {
         if (e.type === "assistant") return e !== answer;
@@ -614,7 +615,8 @@ export function deriveTurnFolds(
     folds.set(visible[0]?.id ?? first.id, {
       label,
       hidden,
-      key: "fold:" + last.id,
+      key,
+      boundaryKey,
       added,
       removed,
       files: edits.length ? () => turnFiles(edits) : undefined,
@@ -628,6 +630,7 @@ export function deriveTurnFolds(
       remainingUsers--;
       turn = [];
     }
+    if (!remainingUsers && isStoppedTurn(event)) return folds;
     turn.push(event);
     if (
       event.type === "turn" ||

@@ -213,7 +213,9 @@ test("a subagent renders as its own row with type, state and the live summary ro
 });
 
 test("consecutive subagents fold into one group with the state counts", () => {
-  const html = render([agentCall("k1", "running"), agentCall("k2", "done")]);
+  const html = render([agentCall("k1", "running"), agentCall("k2", "done")], {
+    working: true,
+  });
   assert.match(html, /2 subagents/);
   assert.match(html, /1 working · 1 done/);
   assert.match(html, /2 subagents, 1 working/);
@@ -245,6 +247,7 @@ test("an answered tool renders a resolved card, from the transcript or a local a
   assert.match(denied, /Denied/);
   assert.match(denied, /Not now/);
   const local = render([bash("l1")], {
+    working: true,
     localAnswers: { l1: { choice: "allow_session" } },
   });
   assert.match(local, /Allowed for this session/);

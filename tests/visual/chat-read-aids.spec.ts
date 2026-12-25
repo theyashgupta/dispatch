@@ -221,6 +221,7 @@ for (const colorScheme of ["light", "dark"] as const) {
         await expect(
           page.getByRole("button", { name: /Jump to latest.*1 new/ }),
         ).toBeVisible();
+        await expect(fold).toHaveAttribute("aria-expanded", "false");
         await shot("restored");
         await resized.evaluate((style) => style.remove());
         for (const state of [
@@ -360,4 +361,52 @@ test("an open turn keeps its disclosure when the prompt loads", async ({
   ).toHaveCount(1);
   await expect(fold).toHaveAttribute("aria-expanded", "true");
   await expect(page.locator('[data-event-id="paged-work"]')).toHaveCount(1);
+});
+
+test("a missing saved row pins the reopened session to the latest message", async ({
+  page,
+}) => {
+  await page.goto(timeline);
+  const log = page.getByRole("log");
+  const jump = page.getByRole("button", { name: /Jump to latest/ });
+  const click = async (name: string) =>
+    page.getByRole("button", { name, exact: true }).click();
+  await log
+    .locator('[data-event-id="12"]')
+    .evaluate((el) => el.scrollIntoView({ block: "start" }));
+  await expect(jump).toBeVisible();
+  await click("Switch");
+  await click("One");
+  await click("Switch");
+  await expect(jump).toBeHidden();
+  await click("Ready");
+  await expect(log.locator('[data-event-id="done"]')).toBeInViewport();
+});
+
+test.describe("turn changes exit", () => {
+  test.use({ reducedMotion: "no-preference" });
+  test("the file count remains visible through dismissal", async ({ page }) => {
+    await page.goto(timeline);
+    const trigger = page.getByRole("button", { name: "View changes" });
+    await trigger.click();
+    const panel = page.getByRole("dialog");
+    await expect(panel.getByRole("heading")).toHaveText("2 files changed");
+    await panel.evaluate((el) => {
+      const observer = new MutationObserver(() => {
+        if (el.textContent?.includes("0 files changed"))
+          document.body.dataset.emptyChanges = "true";
+      });
+      observer.observe(el, {
+        subtree: true,
+        childList: true,
+        characterData: true,
+      });
+    });
+    await page.keyboard.press("Escape");
+    await expect(trigger).toBeFocused();
+    await expect(page.locator("body")).not.toHaveAttribute(
+      "data-empty-changes",
+      "true",
+    );
+  });
 });

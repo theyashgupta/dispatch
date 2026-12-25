@@ -357,10 +357,8 @@ export function TurnChanges({
   removed,
 }: TurnChangesProps) {
   const [view, setView] = useState<Layout>("unified");
-  const [open, setOpen] = useState(false);
-  const files = useMemo(() => (open ? buildFiles() : []), [open, buildFiles]);
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog>
       <DialogTrigger asChild>
         <Button variant="ghost" size="sm" aria-label="View changes">
           View changes <ChatDiffStat added={added} removed={removed} />
@@ -370,23 +368,44 @@ export function TurnChanges({
         aria-describedby={undefined}
         className="flex max-h-5/6 flex-col sm:max-w-5xl"
       >
-        <div className="flex flex-wrap items-center gap-2 pr-6">
-          <DialogTitle>
-            {files.length === 1
-              ? "1 file changed"
-              : files.length + " files changed"}
-          </DialogTitle>
-          <ChatDiffStat added={added} removed={removed} />
-          <DiffLayout view={view} setView={setView} />
-        </div>
-        <div className="flex min-h-0 flex-col gap-3 overflow-y-auto">
-          {files.map((file) => (
-            <div key={file.path} className="shrink-0">
-              <ChatDiff {...file} layout={view} />
-            </div>
-          ))}
-        </div>
+        <TurnFiles
+          files={buildFiles}
+          added={added}
+          removed={removed}
+          view={view}
+          setView={setView}
+        />
       </DialogContent>
     </Dialog>
+  );
+}
+
+function TurnFiles({
+  files: buildFiles,
+  added,
+  removed,
+  view,
+  setView,
+}: TurnChangesProps & { view: Layout; setView: (view: Layout) => void }) {
+  const files = useMemo(() => buildFiles(), [buildFiles]);
+  return (
+    <>
+      <div className="flex flex-wrap items-center gap-2 pr-6">
+        <DialogTitle>
+          {files.length === 1
+            ? "1 file changed"
+            : files.length + " files changed"}
+        </DialogTitle>
+        <ChatDiffStat added={added} removed={removed} />
+        <DiffLayout view={view} setView={setView} />
+      </div>
+      <div className="flex min-h-0 flex-col gap-3 overflow-y-auto">
+        {files.map((file) => (
+          <div key={file.path} className="shrink-0">
+            <ChatDiff {...file} layout={view} />
+          </div>
+        ))}
+      </div>
+    </>
   );
 }

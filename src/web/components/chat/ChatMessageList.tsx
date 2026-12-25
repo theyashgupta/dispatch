@@ -57,6 +57,7 @@ interface ReadingPosition {
   anchor: ScrollAnchor | null;
   awaySeq: number | null;
   choices: ReadonlyMap<string, boolean>;
+  idleFolds: ReadonlySet<string>;
 }
 
 const scrollPositions = new Map<string, ReadingPosition>();
@@ -165,12 +166,10 @@ export function ChatMessageList({
   const [saved] = useState(() =>
     sessionId ? scrollPositions.get(sessionId) : undefined,
   );
-  const atBottom = useRef(saved?.pinned ?? true);
   const jumping = useRef(false);
   const smoothTarget = useRef<number | null>(null);
   const target = useRef(0);
   const lastTop = useRef(0);
-  const anchor = useRef<ScrollAnchor | null>(saved?.anchor ?? null);
   const events = useMemo(() => hideNoReplyTurns(allEvents), [allEvents]);
   const sources = useContext(ChatAttachmentContext);
   const [picture, setPicture] = useState<{
@@ -185,16 +184,30 @@ export function ChatMessageList({
   const [choices, setChoices] = useState<ReadonlyMap<string, boolean>>(
     () => saved?.choices ?? new Map(),
   );
-  const folds = useMemo(
-    () => deriveTurnFolds(allEvents, active, live),
-    [allEvents, active, live],
+  const [idleFolds, setIdleFolds] = useState<ReadonlySet<string>>(
+    () => saved?.idleFolds ?? new Set(),
   );
-  const { items, rows } = useMemo(() => {
+  const remembered = active ? idleFolds : undefined;
+  const folds = useMemo(
+    () => deriveTurnFolds(allEvents, active, live, remembered),
+    [allEvents, active, live, remembered],
+  );
+  if (!active) {
+    const keys = Array.from(folds.values(), (fold) => fold.key);
+    if (keys.some((key) => !idleFolds.has(key)))
+      setIdleFolds(new Set([...idleFolds, ...keys]));
+  }
+  const { items, rows, expandedFolds, hidden } = useMemo(() => {
+    const expandedFolds = new Set<string>();
     const hidden = new Set<string>();
     const footers = new Set<string>();
     for (const fold of folds.values()) {
-      if (!choices.get(fold.key))
-        for (const key of fold.hidden) hidden.add(key);
+      if (
+        choices.get(fold.key) ??
+        (fold.boundaryKey && choices.get(fold.boundaryKey))
+      )
+        expandedFolds.add(fold.key);
+      else for (const key of fold.hidden) hidden.add(key);
       if (fold.footer) footers.add(fold.footer);
     }
     const items = groupChatEvents(
@@ -214,12 +227,15 @@ export function ChatMessageList({
         rows.push({
           kind: "fold",
           id: fold.key,
-          ids: [fold.key],
+          ids:
+            fold.boundaryKey && fold.boundaryKey !== fold.key
+              ? [fold.key, fold.boundaryKey]
+              : [fold.key],
           start: event.id,
         });
       if (item && event.type !== "user") rows.push(item);
     }
-    return { items, rows };
+    return { items, rows, expandedFolds, hidden };
   }, [events, active, live, folds, choices]);
   const reduced = useMediaQuery("(prefers-reduced-motion: reduce)");
   const [batch, setBatch] = useState(() =>
@@ -243,7 +259,18 @@ export function ChatMessageList({
     () => subagentSummary(events, live)?.label ?? null,
     [events, live],
   );
-  const [awaySeq, setAwaySeq] = useState<number | null>(saved?.awaySeq ?? null);
+  const [initialAnchor] = useState(() => {
+    if (saved?.pinned || !saved?.anchor) return null;
+    const { id } = saved.anchor;
+    return hidden.has(id) || rows.some((row) => row.ids.includes(id))
+      ? saved.anchor
+      : null;
+  });
+  const atBottom = useRef(initialAnchor === null);
+  const anchor = useRef(initialAnchor);
+  const [awaySeq, setAwaySeq] = useState<number | null>(
+    initialAnchor ? (saved?.awaySeq ?? null) : null,
+  );
   const readThrough = awaySeq ?? newestTopSeq(events) ?? -1;
   useLayoutEffect(() => {
     if (!sessionId || !firstId) return;
@@ -253,9 +280,10 @@ export function ChatMessageList({
         anchor: atBottom.current ? null : anchor.current,
         awaySeq: atBottom.current ? null : readThrough,
         choices,
+        idleFolds,
       });
     };
-  }, [sessionId, choices, firstId, readThrough]);
+  }, [sessionId, choices, idleFolds, firstId, readThrough]);
   const newCount = awaySeq === null ? 0 : newMessageCount(events, awaySeq);
   const openIds = useMemo(
     () => openGroupIds(items, active, choices, live),
@@ -435,8 +463,7 @@ export function ChatMessageList({
           {rows.map((item) => {
             const fold =
               item.kind === "fold" ? folds.get(item.start) : undefined;
-            const expanded =
-              item.kind === "fold" && choices.get(item.id) === true;
+            const expanded = item.kind === "fold" && expandedFolds.has(item.id);
             const arriving =
               !history &&
               !reduced &&
@@ -517,7 +544,7 @@ export function ChatMessageList({
                               behavior: "instant",
                             });
                           }
-                          toggleGroup([item.id], !expanded);
+                          toggleGroup(item.ids, !expanded);
                         }}
                       >
                         <ChevronRight

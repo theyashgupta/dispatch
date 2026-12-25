@@ -543,19 +543,20 @@ test("a finished turn retains the reply, failures, requests and notices", () => 
       at: "2025-01-01T10:01:03Z",
     },
   ];
-  const fold = deriveTurnFolds(events, true, true).get("start");
+  const fold = deriveTurnFolds(events, false, true).get("start");
   assert.equal(fold?.label, "Worked for 1m 3s");
   assert.deepEqual(fold?.hidden, ["progress", "ok"]);
 });
 
-test("only settled work folds during a send or steer", () => {
-  const answer: ChatEvent = {
+test("turn folds follow boundaries, activity and folds seen while idle", () => {
+  const work = [user("start"), thinking("work")];
+  const reply: ChatEvent = {
     type: "assistant",
     id: "reply",
     seq: seq++,
-    text: "Done",
+    text: "Checking",
   };
-  const wait = tool("wait", { kind: "read", path: "a.ts" }, null);
+  const partial = { ...reply, partial: true };
   const end: ChatEvent = { type: "turn", id: "end", seq: seq++ };
   const stop: ChatEvent = {
     type: "notice",
@@ -566,60 +567,103 @@ test("only settled work folds during a send or steer", () => {
   const next = user("next");
   const pending = user("pending-send");
   const queue = user("queue-one");
-  const cases: [string, ChatEvent[], boolean, boolean][] = [
-    ["complete", [answer], true, true],
-    ["sending", [answer, pending], true, true],
-    ["queued", [answer, queue], true, true],
-    ["landed", [answer, next], true, true],
-    ["pending while working", [pending], true, false],
-    ["queued while working", [queue], true, false],
-    ["steered", [next], true, false],
-    ["steered with pending tool", [wait, answer, next], true, false],
+  const idle = new Set(
+    Array.from(deriveTurnFolds(work, false, true).values(), (fold) => fold.key),
+  );
+  const cases: [
+    name: string,
+    events: ChatEvent[],
+    active: boolean,
+    expected: string[],
+    seen?: ReadonlySet<string>,
+  ][] = [
+    ["interim text while active", [...work, reply], true, []],
+    ["Codex steer", [...work, reply, next], true, []],
+    ["Claude steer", [...work, partial, next], true, []],
+    ["pending while working", [...work, pending], true, []],
+    ["queued while working", [...work, queue], true, []],
+    ["send after idle, pending", [...work, pending], true, ["start"], idle],
+    ["send after idle, queue", [...work, queue], true, ["start"], idle],
     [
-      "steered after answer then work",
-      [answer, read("late"), next],
+      "send after idle, landed",
+      [...work, next, thinking("new")],
       true,
-      false,
+      ["start"],
+      idle,
     ],
-    ["idle after steer", [wait, next], false, true],
+    ["turn event", [...work, end], true, ["start"]],
+    ["idle without a turn event", work, false, ["start"]],
+    ["idle after steer", [...work, partial, next], false, ["start"]],
     [
-      "idle after partial steer",
-      [{ ...answer, partial: true }, next],
-      false,
+      "background work after a turn event",
+      [...work, end, thinking("wake"), reply],
       true,
+      ["start"],
     ],
-    ["explicit end", [wait, end, next], true, true],
     [
-      "cleared",
-      [{ type: "context_cleared", id: "clear", seq: seq++ }],
+      "turn on an older page",
+      [thinking("work"), end, next, read("later")],
       true,
-      true,
+      ["work"],
     ],
-    ["partial", [{ ...answer, partial: true }], false, false],
     [
-      "partial before steer",
-      [{ ...answer, partial: true, text: "" }, next],
+      "context cleared",
+      [...work, { type: "context_cleared", id: "clear", seq: seq++ }],
       true,
-      false,
+      ["start"],
     ],
-    ["ended partial", [{ ...answer, partial: true, ended: true }], true, true],
-    ["stop with queue", [stop, queue, pending], false, false],
-    ["stop with steer", [stop, next], true, true],
+    ["stopped turn", [...work, { ...end, stopped: true }], false, []],
+    ["stop with queue", [...work, stop, queue, pending], false, []],
+    ["stop then new turn", [...work, stop, next], true, ["start"]],
     [
       "stopped error",
-      [{ type: "error", id: "err", text: "Lost", stopped: true, seq: seq++ }],
+      [
+        ...work,
+        { type: "error", id: "err", text: "Lost", stopped: true, seq: seq++ },
+      ],
       false,
+      [],
+    ],
+    [
+      "late rows after stop",
+      [...work, stop, thinking("late"), reply, end],
       false,
+      [],
+    ],
+    [
+      "late rows after stopped turn",
+      [...work, { ...end, stopped: true }, read("late"), reply],
+      false,
+      [],
+    ],
+    ["reload while active", [...work, next, thinking("new")], true, []],
+    ["partial", [...work, partial], false, []],
+    [
+      "ended text while active",
+      [...work, { ...partial, ended: true }],
+      true,
+      [],
     ],
   ];
-  for (const [name, tail, active, folded] of cases) {
-    const events = [user("start"), thinking("work"), ...tail];
-    assert.equal(
-      deriveTurnFolds(events, active, true).has("start"),
-      folded,
-      name,
-    );
+  for (const [name, events, active, expected, seen] of cases) {
+    const folds = deriveTurnFolds(events, active, true, seen);
+    assert.deepEqual([...folds.keys()], expected, name);
   }
+});
+
+test("a running group opens past a failed sibling unless explicitly closed", () => {
+  const items = groupChatEvents(
+    [
+      read("first"),
+      tool("wait", { kind: "read", path: "a.ts" }, null),
+      bash("failed", { text: "Failed", isError: true, truncated: false }),
+    ],
+    true,
+    true,
+    true,
+  );
+  assert.deepEqual([...openGroupIds(items, true, new Map())], ["first"]);
+  assert.equal(openGroupIds(items, true, new Map([["wait", false]])).size, 0);
 });
 
 test("a failed sibling leaves the pending tool running only in the last work run", () => {
@@ -644,14 +688,14 @@ test("a failed sibling leaves the pending tool running only in the last work run
   }
 });
 
-test("a boundary identifies the same fold across history pages and separates a wake", () => {
+test("the prompt identifies a fold before and after its turn row lands, with a boundary fallback", () => {
   const page: ChatEvent[] = [
     thinking("partial"),
     { type: "turn", id: "end", seq: seq++, durationMs: 3200 },
     thinking("wake"),
     { type: "assistant", id: "done", seq: seq++, text: "Finished" },
   ];
-  const folds = deriveTurnFolds(page, true, true);
+  const folds = deriveTurnFolds(page, false, true);
   assert.deepEqual(folds.get("partial")?.hidden, ["partial"]);
   assert.equal(folds.get("partial")?.label, "Worked for 3.2s");
   assert.deepEqual(folds.get("wake")?.hidden, ["wake"]);
@@ -660,7 +704,14 @@ test("a boundary identifies the same fold across history pages and separates a w
     true,
     true,
   );
-  assert.equal(full.get("start")?.key, folds.get("partial")?.key);
+  assert.equal(folds.get("partial")?.key, "fold:end");
+  const before = deriveTurnFolds(
+    [user("start"), read("prior"), page[0]],
+    false,
+    true,
+  );
+  assert.equal(before.get("start")?.key, "fold:start");
+  assert.equal(full.get("start")?.key, before.get("start")?.key);
   assert.deepEqual(full.get("start")?.hidden, ["prior", "partial"]);
 });
 
@@ -725,13 +776,13 @@ test("turn time includes the last tool result with short durations at full preci
   }
 });
 
-test("a trailing live tool stays visible while waiting for a result", () => {
+test("a trailing tool stays visible while the session works", () => {
   const events = [
     user("start"),
     tool("wait", { kind: "read", path: "a.ts" }, null),
   ];
-  assert.equal(deriveTurnFolds(events, false, true).size, 0);
-  assert.equal(deriveTurnFolds(events, false, false).size, 1);
+  assert.equal(deriveTurnFolds(events, true, true).size, 0);
+  assert.equal(deriveTurnFolds(events, false, true).size, 1);
 });
 
 test("a silent background response cannot hide the visible final answer", () => {
