@@ -2228,6 +2228,10 @@ for (const theme of ["dark", "light"] as const) {
           await accounts;
           await expect(page.locator("div.z-9999")).toHaveCount(0);
           const button = page.getByRole("button", { name: /^Permissions:/ });
+          const expectMode = async (label: string) => {
+            await expect(button).toHaveAccessibleName("Permissions: " + label);
+            if (width === 1440) await expect(button).toHaveText(label);
+          };
           await expect(button).toBeVisible();
           if (width > 390)
             await expect(
@@ -2244,7 +2248,7 @@ for (const theme of ["dark", "light"] as const) {
               }),
             ).toBeVisible();
           if (state === "unknown mode") {
-            await expect(button).toHaveText("Supervised");
+            await expectMode("Supervised");
             await expect(
               page.locator("p").getByText("Supervised", { exact: true }),
             ).toBeVisible();
@@ -2252,7 +2256,7 @@ for (const theme of ["dark", "light"] as const) {
           if (running || codex) await expect(button).toBeDisabled();
           else await expect(button).toBeEnabled();
           if (codex) {
-            await expect(button).toHaveText("Supervised");
+            await expectMode("Supervised");
             await expect(
               page.getByRole("textbox", { name: "Message Codex" }),
             ).toBeVisible();
@@ -2262,7 +2266,7 @@ for (const theme of ["dark", "light"] as const) {
             await page
               .getByRole("menuitemradio", { name: /Auto-accept edits/ })
               .click();
-            await expect(button).toHaveText("Auto-accept edits");
+            await expectMode("Auto-accept edits");
             await expect(
               page.locator("p").getByText("Auto-accept edits", { exact: true }),
             ).toBeVisible();

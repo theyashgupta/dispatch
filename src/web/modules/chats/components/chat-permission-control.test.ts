@@ -17,6 +17,16 @@ function render(props: Partial<Parameters<typeof ChatPermissionControl>[0]>) {
   );
 }
 
+test("narrow chats keep the mode accessible and show only its icon", () => {
+  const html = render({ mode: "acceptEdits" });
+  assert.match(html, /aria-label="Permissions: Auto-accept edits"/);
+  assert.match(
+    html,
+    /<span class="[^"]*@max-md\/chat:sr-only">Auto-accept edits<\/span>/,
+  );
+  assert.match(html, /<svg [^>]*@max-md\/chat:hidden/);
+});
+
 test("a restricted chat only shows Supervised", () => {
   const html = render({ askOnly: true });
   assert.match(html, /Supervised/);
@@ -25,7 +35,7 @@ test("a restricted chat only shows Supervised", () => {
 
 test("the disabled mode control leaves the message outside the row", () => {
   const busy = render({ disabled: true });
-  assert.match(busy, /disabled/);
+  assert.match(busy, / disabled=""/);
   assert.doesNotMatch(busy, /role="(?:status|alert)"/);
 });
 

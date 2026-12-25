@@ -118,12 +118,15 @@ export function ChatPermissionControl({
           disabled={disabled}
           className="max-w-48 min-w-0 gap-1.5 text-xs data-[state=open]:bg-accent"
           aria-label={`Permissions: ${PERMISSION_LABELS[current]}`}
+          title={`Permissions: ${PERMISSION_LABELS[current]}`}
         >
-          <Icon aria-hidden="true" />
-          <span className="min-w-0 truncate text-foreground">
+          <Icon aria-hidden="true" className="size-4" />
+          <span className="min-w-0 truncate text-foreground @max-md/chat:sr-only">
             {PERMISSION_LABELS[current]}
           </span>
-          {!askOnly && <ChevronDown aria-hidden="true" />}
+          {!askOnly && (
+            <ChevronDown aria-hidden="true" className="@max-md/chat:hidden" />
+          )}
         </Button>
       </DropdownMenuTrigger>
       {!disabled && (
