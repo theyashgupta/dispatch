@@ -141,7 +141,7 @@ export const HELD_BYTES_MAX = 20 * 1024 * 1024;
 
 interface QueuePort {
   running(sessionId: string): boolean;
-  check(owner: string, session: string, retry: boolean): void;
+  check(owner: string, session: string, retry: boolean, rowId?: string): void;
   pump(owner: string, session: string): void;
   prepare(owner: string, key: string): Promise<void>;
 }
@@ -476,7 +476,7 @@ export async function sendNow(id: string, rev: number) {
     if (stopSince(key, arrival) !== null)
       throw new ConflictError("hold-changed");
     checkRev(latest, rev);
-    port.check(ownerId, key, true);
+    port.check(ownerId, key, true, id);
     const db = records();
     db.transaction(() => {
       const rows = db.list(key);

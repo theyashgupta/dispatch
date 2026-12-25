@@ -289,11 +289,13 @@ export async function removeChat(
       console.warn("[chats] provider stop failed");
     }
     if (afterStop) await afterStop();
-    const thread = agentSessionId(records.get(id) ?? chat);
-    if (chat.handoffSegments) {
-      const codex = chatStreamTools.lookupProvider("codex");
-      deleteHandoff(chat, (nativeId) => codex.record?.delete(nativeId));
-    } else if (thread) provider.record?.delete(thread);
+    const current = records.get(id) ?? chat;
+    const thread = agentSessionId(current);
+    deleteHandoff(current, (nativeId) => {
+      if (sessionProvider(current) !== "codex" || nativeId !== thread)
+        chatStreamTools.lookupProvider("codex").record?.delete(nativeId);
+    });
+    if (thread) provider.record?.delete(thread);
     await deleteChatRow(id);
   } catch (err) {
     deleted.delete(id);
@@ -414,34 +416,35 @@ function chatBusy(id: string): boolean {
   );
 }
 
-function assertQueueEmpty(key: string) {
+function assertQueueEmpty(key: string, queued: number) {
   if (
+    queued > 0 ||
     sessionRows(key).some(
       (r) => !r.system && (r.state === "waiting" || r.state === "held"),
     )
   )
-    throw refusal("chat-busy", "Wait for the message queue to empty.");
+    throw refusal("chat-busy", "Send or delete the held messages first.");
 }
-function assertSwitchIdle(id: string, ownSend = false) {
+function assertSwitchIdle(chat: ChatRow, pick: PendingSwitch, ownSend = false) {
+  const { id } = chat;
   const key = chatKey(id);
-  assertQueueEmpty(key);
   const status = chatStreamTools.status(id, key);
+  if (pick.provider !== sessionProvider(chat))
+    assertQueueEmpty(key, status.queued);
   const reason = status.requests.length
     ? "Answer the open request first."
-    : status.queued
-      ? "Wait for the message queue to empty."
-      : status.turn === "running" ||
-          streamBusy(key) ||
-          (sending.get(id) ?? 0) > (ownSend ? 1 : 0) ||
-          switching.has(id)
-        ? "Wait for the current turn to finish."
-        : null;
+    : status.turn === "running" ||
+        streamBusy(key) ||
+        (sending.get(id) ?? 0) > (ownSend ? 1 : 0) ||
+        switching.has(id)
+      ? "Wait for the current turn to finish."
+      : null;
   if (reason) throw refusal("chat-busy", reason);
 }
 
 export async function pickChatProvider(id: string, pick: PendingSwitch) {
   const chat = requireChat(id);
-  assertSwitchIdle(id);
+  assertSwitchIdle(chat, pick);
   await writeChat(id, (c) => {
     if (sessionProvider(chat) === pick.provider) delete c.pendingSwitch;
     else c.pendingSwitch = pick;
@@ -726,13 +729,13 @@ async function chatLaunch(
   };
 }
 
-function rejectQueuedImages(chat: ChatRow) {
+function rejectQueuedImages(chat: ChatRow, rowId?: string) {
   if (sessionProvider(chat) !== "codex") return;
   if (
     sessionRows(chatKey(chat.id)).some(
       (row) =>
         !row.system &&
-        (row.state === "held" || row.state === "waiting") &&
+        (row.state === "held" || row.state === "waiting" || row.id === rowId) &&
         row.files.some((file) => file.kind === "image"),
     )
   ) {
@@ -751,7 +754,7 @@ async function lostHandoffFile(chat: ChatRow) {
 }
 
 const chatStreamPort: StreamOwnerPort = {
-  checkQueue(id, _key, retry) {
+  checkQueue(id, _key, retry, rowId) {
     const chat = requireChat(id);
     if (
       retry &&
@@ -761,7 +764,7 @@ const chatStreamPort: StreamOwnerPort = {
         "chat-busy",
         "Send a new message to finish the provider switch.",
       );
-    rejectQueuedImages(chat);
+    rejectQueuedImages(chat, rowId);
   },
   async prepareQueue(id) {
     const chat = requireChat(id);
@@ -919,7 +922,7 @@ async function sendAdmitted(
     if (pick) {
       if (options.continuation)
         throw refusal("chat-busy", "Send a message to switch providers.");
-      assertSwitchIdle(id, true);
+      assertSwitchIdle(chat, pick, true);
       switchingNow = true;
       switching.add(id);
       if (chat.worktree) await assertChatWorktreePresent(chat);
@@ -928,7 +931,7 @@ async function sendAdmitted(
         async validate() {
           if (pick.provider === "claude") {
             await applyPendingAtLaunch(id);
-            if (!chat.scratch)
+            if (sessionProvider(chat) !== "claude" && !chat.scratch)
               await assertFolderTrusted(
                 chat.worktree?.repo ?? chat.folder,
                 pick.trustFolder === true,
@@ -937,7 +940,8 @@ async function sendAdmitted(
           }
           if (pick.modelChoice)
             await assertNewChatModel(id, pick.modelChoice, pick.provider);
-          assertQueueEmpty(key);
+          if (pick.provider !== sessionProvider(chat))
+            assertQueueEmpty(key, chatStreamTools.status(id, key).queued);
         },
         stop: () => chatStreamTools.stopStream(key),
         launch: (target, resume, newId) =>

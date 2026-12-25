@@ -16,7 +16,7 @@ import {
   readHandoff,
   writeHandoff,
 } from "./data/index.js";
-import { check, buildPacket, historyItems } from "./utils/index.js";
+import { check, buildPacket, historyItems, isStableId } from "./utils/index.js";
 
 type Segment = ReturnType<typeof readHandoff>["segments"][number];
 type Request = Parameters<typeof buildPacket>[1] & {
@@ -48,15 +48,20 @@ function owner(chatId: string) {
 }
 
 export function deleteHandoff(chat: Chat, remove: (nativeId: string) => void) {
-  const ids = new Set(
-    readHandoff(chat.id)
-      .segments.filter((s) => s.provider === "codex")
-      .map((s) => s.nativeId),
-  );
+  const ids = new Set<string>();
+  try {
+    for (const segment of readHandoff(chat.id).segments)
+      if (segment.provider === "codex") ids.add(segment.nativeId);
+  } catch {
+    console.warn("[handoff] Could not read segment ids during chat deletion.");
+  }
   const current = agentSessionId(chat);
   if (current && sessionProvider(chat) === "codex") ids.add(current);
-  for (const id of ids) remove(id);
-  deleteHandoffFile(chat.id);
+  try {
+    for (const id of ids) remove(id);
+  } finally {
+    deleteHandoffFile(chat.id);
+  }
 }
 
 export function recordHandoffSegment(
@@ -137,6 +142,17 @@ async function transcript(
   };
 }
 
+/** Keep trailing position-based events in the old segment when earlier lines reappear. */
+function boundaryOf(log: { events: ChatEvent[]; next: number }) {
+  for (let index = log.events.length - 1; index >= 0; index--) {
+    const anchor = log.events[index];
+    if (!isStableId(anchor.id)) continue;
+    const offset = log.next - anchor.seq - 1;
+    return { afterEventId: anchor.id, afterEventOffset: offset || undefined };
+  }
+  return {};
+}
+
 /** A resumed native transcript spans several segments, each ending at the next start for that id. */
 async function readSegments(
   segments: Segment[],
@@ -157,13 +173,13 @@ async function readSegments(
     const boundary = (row: Segment) => {
       const anchor =
         row.afterEventId && log.events.find((e) => e.id === row.afterEventId);
-      return anchor ? anchor.seq + 1 : row.start;
+      return anchor ? anchor.seq + 1 + (row.afterEventOffset ?? 0) : row.start;
     };
     const start = boundary(segment);
     const end = next ? boundary(next) : Infinity;
     logs.push({
       nativeId,
-      afterEventId: log.events.at(-1)?.id,
+      boundary: boundaryOf(log),
       stopped: log.stopped,
       found: log.found,
       next: log.next,
@@ -303,11 +319,13 @@ export async function handoffTimeline(chat: Chat) {
         provider,
         start,
         afterEventId,
+        afterEventOffset,
         deliveryFailed,
         fromModel,
         toModel,
       }) => ({
         afterEventId,
+        afterEventOffset,
         deliveryFailed,
         nativeId,
         provider,
@@ -395,7 +413,7 @@ export async function prepareHandoff(
       : undefined;
   const previous = logs.find((l) => l.nativeId === resumeId);
   let start = previous?.next ?? 0;
-  let afterEventId = previous?.afterEventId;
+  let boundary = previous?.boundary;
   const cursor = [...segments]
     .reverse()
     .find(
@@ -414,7 +432,7 @@ export async function prepareHandoff(
       if (!resumeId || !prior || provider !== "codex") return;
       const current = await transcript(prior, chat, resumeId, segments);
       start = current.next;
-      afterEventId = current.events.at(-1)?.id;
+      boundary = boundaryOf(current);
     },
     record(nativeId: string, openedModel?: string) {
       if (
@@ -427,7 +445,7 @@ export async function prepareHandoff(
         provider,
         nativeId,
         start,
-        afterEventId,
+        ...boundary,
         lastDelivered: packet ? null : history.end,
         optionalFile: true,
         ...(from !== provider && {

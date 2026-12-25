@@ -88,6 +88,7 @@ interface AgentReader {
 
 interface TimelineSegment {
   afterEventId?: string;
+  afterEventOffset?: number;
   deliveryFailed?: boolean;
   blockId?: string;
   provider: string;
@@ -503,10 +504,14 @@ async function loadJoined(
         }
       : undefined;
     const boundaries = reader.boundaries;
-    const boundary = (row: TimelineSegment) =>
-      row.afterEventId
-        ? (boundaries?.get(row.afterEventId) ?? row.start)
-        : row.start;
+    const boundary = (row: TimelineSegment) => {
+      const anchor = row.afterEventId
+        ? boundaries?.get(row.afterEventId)
+        : undefined;
+      return anchor === undefined
+        ? row.start
+        : anchor + (row.afterEventOffset ?? 0);
+    };
     const start = boundary(segment);
     const following = segments
       .slice(index + 1)

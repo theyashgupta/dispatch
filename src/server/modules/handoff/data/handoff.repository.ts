@@ -20,6 +20,7 @@ const stateSchema = z
         nativeId: z.string().regex(CLAUDE_SESSION_ID),
         start: z.int().nonnegative(),
         afterEventId: z.string().min(1).optional(),
+        afterEventOffset: z.int().nonnegative().optional(),
         deliveryFailed: z.boolean().optional(),
         fromModel: z.string().optional(),
         toModel: z.string().optional(),

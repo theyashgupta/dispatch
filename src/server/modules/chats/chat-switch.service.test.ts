@@ -23,7 +23,10 @@ const queue = fakeBoardRepository({}).messageQueue();
 queue.records = {
   transaction: (step) => step(),
   find: (id) => rows.get(id),
-  list: (key) => [...rows.values()].filter((r) => r.sessionId === key),
+  list: (key) =>
+    [...rows.values()]
+      .filter((r) => r.sessionId === key)
+      .sort((a, b) => a.position - b.position),
   waiting: () => [],
   queued: () => 0,
   save: (r) => {
@@ -611,14 +614,16 @@ test("the provider route requires a user fetch and rejects held and waiting user
     row.state = state;
     const result = await post(chatsRouter, url, pick);
     assert.equal(result.status, 409);
-    assert.match(JSON.stringify(result.body), /reason.*queue/i);
+    assert.match(
+      JSON.stringify(result.body),
+      /reason.*Send or delete the held messages first\./,
+    );
     await assert.rejects(sendChatInput(id, "blocked", []), { status: 409 });
   }
+  await pickChatProvider(id, { provider: "claude" });
+  assert.equal(table.rows.get(id)?.pendingSwitch, undefined);
   row.system = true;
-  assert.equal(
-    (await post(chatsRouter, url, { provider: "claude" })).status,
-    204,
-  );
+  assert.equal((await post(chatsRouter, url, pick)).status, 204);
   rows.clear();
 });
 
@@ -643,6 +648,20 @@ test("Codex rejects an image in a held row on explicit release", async () => {
   assert.match(JSON.stringify(response.body), /image/i);
   assert.equal(rows.get(row.id)?.state, "held");
   rows.clear();
+});
+
+test("send now refuses an image on the selected failed Codex row", async () => {
+  const { id } = chat("codex");
+  const row = held(id, true);
+  row.state = "failed";
+  row.holdId = null;
+  const response = await post(queueRouter, "/queue/" + row.id + "/send", {
+    rev: row.rev,
+  });
+  assert.equal(response.status, 400);
+  assert.match(JSON.stringify(response.body), /image/i);
+  assert.equal(rows.get(row.id)?.state, "failed");
+  rows.delete(row.id);
 });
 
 test("trust follows scratch, worktree repository and confirmed picked folder", async () => {
@@ -710,7 +729,7 @@ test("a detached old Codex process must stop even when the stream is gone", asyn
   assert.equal(table.rows.get(id)?.pendingSwitch?.provider, "claude");
 });
 
-test("a lost Claude file blocks queue retries and the next user send gets a fresh full packet", async () => {
+test("Claude recovery sends the full packet ahead of held messages without another trust prompt", async (t) => {
   const { id, file } = chat("codex");
   fs.writeFileSync(file, codexLine("earlier"));
   await turn(id, "claude", "lost");
@@ -722,11 +741,34 @@ test("a lost Claude file blocks queue retries and the next user send gets a fres
     holdId: row.holdId,
   });
   assert.equal(result.status, 409);
-  rows.clear();
-  await sendChatInput(id, "retry", []);
+  assert.equal(rows.get(row.id)?.state, "held");
+  const records = queue.records;
+  assert.ok(records);
+  t.mock.method(records, "waiting", (key: string) =>
+    records.list(key).filter((r) => r.state === "waiting"),
+  );
+  t.mock.method(
+    records,
+    "queued",
+    (key: string) =>
+      records
+        .list(key)
+        .filter((r) => r.state === "held" || r.state === "waiting").length,
+  );
+  const trust = t.mock.method(chatStreamTools, "claudeTrusts", () =>
+    Promise.resolve(false),
+  );
+  const retry = randomUUID();
+  await sendChatInput(id, "retry", [], false, { id: retry });
+  assert.equal(trust.mock.callCount(), 0);
+  assert.equal(rows.get(retry)?.state, "sending");
+  assert.equal(rows.get(row.id)?.state, "waiting");
   await finish(id);
   assert.notEqual(nativeOf(id), old);
   assert.match(prompts.at(-1) ?? "", /full[\s\S]*earlier[\s\S]*retry/);
+});
+
+test("a lost Claude file recovers without a preceding queue release", async () => {
   const direct = chat("codex");
   fs.writeFileSync(direct.file, codexLine("older"));
   await turn(direct.id, "claude", "lost");
@@ -749,6 +791,61 @@ test("deleting a Claude chat removes all Codex records and its handoff", async (
   await removeChat(id);
   for (const log of [file, second, state])
     assert.equal(fs.existsSync(log), false);
+});
+
+test("delete cleans a damaged handoff and the current Codex record", async () => {
+  const { id, file, state, row } = chat("codex");
+  row.handoffSegments = 2;
+  fs.writeFileSync(file, codexLine("current"));
+  fs.mkdirSync(path.dirname(state), { recursive: true });
+  fs.writeFileSync(state, "{");
+  await removeChat(id);
+  for (const log of [file, state]) assert.equal(fs.existsSync(log), false);
+  assert.equal(table.rows.has(id), false);
+});
+
+test("delete cleans the Codex record of a first switch interrupted before row commit", async () => {
+  const { id, state } = chat();
+  const nativeId = randomUUID();
+  const file = path.join(codex, nativeId + ".jsonl");
+  fs.writeFileSync(file, codexLine("uncommitted"));
+  fs.mkdirSync(path.dirname(state), { recursive: true });
+  fs.writeFileSync(
+    state,
+    JSON.stringify({
+      segments: [
+        { provider: "codex", nativeId, start: 0, lastDelivered: null },
+      ],
+      deliveries: [],
+    }),
+  );
+  await removeChat(id);
+  for (const log of [file, state]) assert.equal(fs.existsSync(log), false);
+});
+
+test("a resumed segment anchors before trailing positional events and keeps them on the original page", async () => {
+  const { id, file, state } = chat();
+  fs.writeFileSync(
+    file,
+    user("hidden", "restored") + user("stable", "anchor") + user("", "tail"),
+  );
+  hiddenOf(chatKey(id)).add("hidden");
+  await turn(id, "codex", "other");
+  await turn(id, "claude", "resumed");
+  const stored = JSON.parse(fs.readFileSync(state, "utf8")) as {
+    segments: { afterEventId?: string }[];
+  };
+  assert.equal(stored.segments.at(-1)?.afterEventId, "stable:0");
+  hiddenOf(chatKey(id)).clear();
+  assert.deepEqual(await timeline(id), [
+    "restored",
+    "anchor",
+    "tail",
+    "provider_switch",
+    "other",
+    "provider_switch",
+    "resumed",
+  ]);
 });
 
 test("a restored Claude line shifts a boundary without revealing or retransmitting the inline block", async () => {

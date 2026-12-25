@@ -102,7 +102,7 @@ function historicalMessage(
 }
 
 /** Exclude Claude IDs derived from positions that shift when withdrawn prompts reappear. */
-function isStableId(id: string) {
+export function isStableId(id: string) {
   return id.length > 0 && !/^(?:unknown|entry):\d+(?::|$)/.test(id);
 }
 
