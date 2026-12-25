@@ -32,7 +32,7 @@ import {
   recordTurnStopped,
 } from "../../services/orchestration/session-turn.js";
 import {
-  getProvider,
+  getHistory,
   claudeTurnWork,
   readInterruptPane,
   restoredDraft,
@@ -64,7 +64,7 @@ async function once(
   }
 }
 
-async function transcriptLines(
+export async function transcriptLines(
   target: InterruptTarget,
   boundary: {
     path: string | null;
@@ -75,7 +75,7 @@ async function transcriptLines(
   const where = await locateTranscript(target.transcriptKey, target.sessionId);
   if (!where?.path) return [];
   const offset = boundary?.path === where.path ? boundary.offset : 0;
-  const tail = await getProvider(where.provider).history.readLines(
+  const tail = await getHistory(where.provider).readLines(
     where.path,
     offset,
     boundary?.imageBytes,
@@ -203,11 +203,7 @@ function interruptPane(
       const hook = recordedTurnState(card.id, session.id);
       const path = (await locateTranscript(card.id, session.id))?.path;
       const boundary = path
-        ? await getProvider(sessionProvider(session)).history.readFrom(
-            path,
-            0,
-            0,
-          )
+        ? await getHistory(sessionProvider(session)).readFrom(path, 0, 0)
         : null;
       if (heldForMove()) return NOTHING;
       dropQuestions(session.id);
@@ -225,7 +221,7 @@ function interruptPane(
           )
             return true;
           if (path && !boundary) return false;
-          return getProvider(sessionProvider(session)).history.turnEnded(
+          return getHistory(sessionProvider(session)).turnEnded(
             await transcriptLines(
               target,
               path && boundary ? { path, offset: boundary.size } : null,

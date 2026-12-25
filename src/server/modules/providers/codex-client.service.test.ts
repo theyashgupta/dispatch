@@ -28,6 +28,55 @@ const ask = {
   },
 };
 
+test("turn start omits each null option independently", async (t) => {
+  const fake = await fakeCodex();
+  const client = new CodexClient(fake.path);
+  t.after(() => {
+    client.close();
+    fake.close();
+  });
+  await client.connect();
+  const { thread } = await client.startThread(cwd);
+  for (const [model, effort, options] of [
+    [null, null, {}],
+    ["model", null, { model: "model" }],
+    [null, "low", { effort: "low" }],
+  ] as const) {
+    await client.startTurn(thread.id, "hello", "ask", cwd, model, effort);
+    const call = fake.received.at(-1);
+    assert.equal(call?.method, "turn/start");
+    assert.deepEqual(call?.params, {
+      threadId: thread.id,
+      ...ask,
+      input: [{ type: "text", text: "hello", text_elements: [] }],
+      ...options,
+    });
+  }
+});
+
+test("turn interrupt sends the thread and turn ids", async (t) => {
+  const fake = await fakeCodex();
+  const client = new CodexClient(fake.path);
+  t.after(() => {
+    client.close();
+    fake.close();
+  });
+  await client.connect();
+  const { thread } = await client.startThread(cwd);
+  const { turn } = await client.startTurn(
+    thread.id,
+    "hello",
+    "read",
+    cwd,
+    null,
+    null,
+  );
+  await client.interruptTurn(thread.id, turn.id);
+  const call = fake.received.at(-1);
+  assert.equal(call?.method, "turn/interrupt");
+  assert.deepEqual(call?.params, { threadId: thread.id, turnId: turn.id });
+});
+
 test(
   "restore the full policy and replay an unanswered request after all clients leave",
   { timeout: 10000 },

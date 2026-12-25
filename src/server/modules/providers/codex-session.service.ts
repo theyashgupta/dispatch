@@ -1,0 +1,381 @@
+import { randomUUID } from "node:crypto";
+import type { SessionModelOption } from "../../../shared/session-model.js";
+import {
+  ConflictError,
+  NotFoundError,
+  ValidationError,
+} from "../../shared/errors/index.js";
+import { CodexClient } from "./codex-client.service.js";
+import { codexHistory, codexRecord } from "./codex-record.service.js";
+import type {
+  CodexCallbacks,
+  OpenInput,
+  ProviderSession,
+  TurnDetails,
+} from "./types/index.js";
+import {
+  failure,
+  sessionTransition,
+  type CodexFailure,
+  type CodexId,
+} from "./utils/index.js";
+
+type Client = Pick<
+  CodexClient,
+  | "connect"
+  | "close"
+  | "startThread"
+  | "resumeThread"
+  | "listTurns"
+  | "startTurn"
+  | "interruptTurn"
+  | "answer"
+>;
+interface Server {
+  start(key: string): Promise<{ socketPath: string }>;
+  stop(key: string): Promise<void>;
+}
+export interface SessionDependencies {
+  server?: Server;
+  client?: (path: string, callbacks: CodexCallbacks) => Client;
+}
+
+export async function openCodexSession(
+  input: OpenInput,
+  deps: SessionDependencies,
+  makeServer: () => Promise<Server>,
+  available: boolean,
+  models: () => SessionModelOption[] | undefined,
+): Promise<ProviderSession> {
+  const { cwd, sessionId } = input;
+  const chosen = input.turn().model;
+  const target = { provider: "codex", cwd, model: chosen, available };
+  const transition = sessionTransition(
+    input.nativeId ? { ...target, live: false } : null,
+    target,
+  );
+  if (transition === "reject")
+    throw failure("other", "not-available", "Codex is unavailable.");
+  const server = deps.server ?? (await makeServer());
+  let nativeId = input.nativeId ?? "";
+  let client: Client;
+  let recorder: ReturnType<typeof codexRecord.open>;
+  let opening = true;
+  let lost: CodexFailure | undefined;
+  let initial: Extract<TurnDetails, { type: "session" }> | undefined;
+  let closed = false;
+  let closing = Promise.resolve();
+  let seq = 0;
+  let active: string | undefined;
+  let pending: (() => void)[] | undefined;
+  let stopping = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const requests = new Map<string, CodexId>();
+  let requestId: CodexId | undefined;
+
+  function emit(event: TurnDetails, transportFailure = false) {
+    if (opening) {
+      if (event.type === "session") initial = event;
+      return;
+    }
+    if (event.type === "turn.started") {
+      active = event.turnId;
+      if (event.source === "terminal") event = { ...event, source: "auto" };
+    } else if (event.type !== "session") {
+      if (!active || event.turnId !== active) return;
+      if (event.type === "turn.ended") {
+        if (closed || transportFailure) {
+          event = { ...event };
+          delete event.code;
+        }
+        active = undefined;
+        requests.clear();
+        stopping = false;
+        clearTimeout(timer);
+        timer = undefined;
+      } else if (event.type === "request.opened" && requestId !== undefined)
+        requests.set(event.requestId, requestId);
+      else if (event.type === "request.resolved")
+        requests.delete(event.requestId);
+    }
+    try {
+      const result = input.onEvent?.({
+        ...event,
+        sessionId,
+        seq: seq++,
+        at: new Date().toISOString(),
+      });
+      void Promise.resolve(result).catch(() =>
+        console.warn("Codex event reader failed."),
+      );
+    } catch {
+      console.warn("Codex event reader failed.");
+    }
+  }
+  async function dispose() {
+    try {
+      recorder?.close();
+    } finally {
+      client?.close();
+      await server.stop(sessionId);
+    }
+  }
+  function close(error?: CodexFailure) {
+    if (closed) return closing;
+    closed = true;
+    clearTimeout(timer);
+    const reason =
+      error ?? failure("transport", "closed", "Codex session closed.");
+    if (!error) recorder.cancel();
+    recorder.onFailure?.(reason);
+    closing = dispose().finally(() =>
+      input.onExit?.({
+        code: null,
+        signal: null,
+      }),
+    );
+    return closing;
+  }
+  function fail(error: CodexFailure) {
+    if (opening) lost = error;
+    else
+      void close(error).catch(() =>
+        console.warn("Cannot close Codex session."),
+      );
+  }
+  function interrupt() {
+    if (!active || timer || closed) return;
+    const id = active;
+    recorder.cancel();
+    function failed() {
+      if (active === id && !closed)
+        fail(failure("transport", "interrupt", "Cannot stop the Codex turn."));
+    }
+    timer = setTimeout(failed, 10000);
+    try {
+      void client.interruptTurn(nativeId, id).catch(failed);
+    } catch {
+      failed();
+    }
+  }
+  function receive(apply: () => void) {
+    if (pending) pending.push(apply);
+    else apply();
+  }
+  const callbacks: CodexCallbacks = {
+    onFailure: fail,
+    onNotification: (message) =>
+      receive(() => recorder?.onNotification?.(message)),
+    onRequest: (message) =>
+      receive(() => {
+        requestId = message.id;
+        try {
+          recorder?.onRequest?.(message);
+        } finally {
+          requestId = undefined;
+        }
+      }),
+  };
+  try {
+    const { socketPath } = await server.start(sessionId);
+    client =
+      deps.client?.(socketPath, callbacks) ??
+      new CodexClient(socketPath, callbacks);
+    await client.connect();
+    if (transition === "restart_and_resume") {
+      recorder = codexRecord.open(nativeId, emit);
+      const result = await client.resumeThread(nativeId, "ask", cwd);
+      if (result.thread.id !== nativeId)
+        throw new Error("Codex resumed a different thread.");
+      recorder.onReply?.("thread/resume", result);
+      const stale = new Set<string>();
+      await recorder.fill({
+        async listTurns(id, cursor) {
+          const page = await client.listTurns(id, cursor);
+          for (const turn of page.data)
+            if (turn.status === "inProgress" && typeof turn.id === "string")
+              stale.add(turn.id);
+          return page;
+        },
+      });
+      for (const id of stale) {
+        try {
+          await client.interruptTurn(nativeId, id);
+        } catch (error) {
+          if ((error as CodexFailure)?.kind === "transport") throw error;
+        }
+      }
+    } else {
+      const result = await client.startThread(cwd, chosen ?? undefined);
+      nativeId = result.thread.id;
+      recorder = codexRecord.open(nativeId, emit);
+      recorder.onReply?.("thread/start", result);
+    }
+    if (lost) throw lost;
+    const session: ProviderSession = {
+      nativeId,
+      events: {
+        [Symbol.asyncIterator]: () => ({
+          next: () => Promise.resolve({ done: true, value: undefined }),
+        }),
+      },
+      terminal: () => null,
+      close: () => close(),
+      configure(options) {
+        return new Promise((resolve) => {
+          if (options.model !== null) input.onModel?.(options.model, null);
+          resolve(options);
+        });
+      },
+      answer(id, answer) {
+        return new Promise<void>((resolve) => {
+          const key = requests.get(id);
+          if (key === undefined) throw new NotFoundError("unknown-request");
+          if (answer.choice !== "allow_once" && answer.choice !== "deny")
+            throw new ConflictError("invalid-answer");
+          client.answer(key, {
+            decision: answer.choice === "allow_once" ? "accept" : "decline",
+          });
+          requests.delete(id);
+          input.onAnswered?.(id);
+          resolve();
+        });
+      },
+      cancel() {
+        if (active || pending) {
+          stopping = true;
+          interrupt();
+        }
+        return Promise.resolve({ stopped: true, restoreText: null });
+      },
+      async send(content, turn) {
+        if (closed || pending || active)
+          throw new ConflictError("Codex session is closed or busy.");
+        const queue: (() => void)[] = [];
+        pending = queue;
+        try {
+          const text =
+            typeof content === "string"
+              ? content
+              : content
+                  .map((block) => {
+                    if (block.type === "image")
+                      throw new ValidationError(
+                        "Codex does not accept images.",
+                      );
+                    return block.text;
+                  })
+                  .join("\n");
+          const current = input.turn();
+          const model = turn.model ?? current.model;
+          const effort = turn.effort ?? current.effort;
+          const known = models()?.find((option) => option.value === model);
+          const result = await client.startTurn(
+            nativeId,
+            text,
+            "ask",
+            cwd,
+            model,
+            effort !== null && known && !known.efforts.includes(effort)
+              ? null
+              : effort,
+          );
+          if (closed) throw new ConflictError("Codex session is closed.");
+          recorder.onReply?.("turn/start", result, nativeId);
+          recorder.onNotification?.({
+            method: "turn/started",
+            params: { threadId: nativeId, turn: result.turn },
+          });
+          if (stopping) interrupt();
+          return { turnId: result.turn.id };
+        } catch (error) {
+          if (!closed && !active) {
+            const reason =
+              error instanceof Error &&
+              "kind" in error &&
+              "retry" in error &&
+              "code" in error
+                ? (error as CodexFailure)
+                : error instanceof ValidationError
+                  ? failure("other", "invalid-content", error.message)
+                  : failure(
+                      "other",
+                      "turn-start",
+                      "Cannot start the Codex turn.",
+                    );
+            const { kind, code, message, retry } = reason;
+            const transport = kind === "transport";
+            if (!transport) pending = undefined;
+            const turnId = randomUUID();
+            emit({ type: "turn.started", source: "chat", turnId });
+            if (stopping)
+              emit(
+                {
+                  type: "turn.ended",
+                  turnId,
+                  status: "cancelled",
+                  code: "interrupted",
+                },
+                transport,
+              );
+            else
+              emit(
+                {
+                  type: "turn.ended",
+                  turnId,
+                  status: "failed",
+                  code,
+                  failure: { kind, code, message, retry },
+                },
+                transport,
+              );
+            if (transport)
+              await close(reason).catch(() =>
+                console.warn("Cannot close Codex session."),
+              );
+          }
+          throw error;
+        } finally {
+          if (pending === queue) {
+            pending = undefined;
+            if (!active) stopping = false;
+          }
+          for (const apply of queue) apply();
+        }
+      },
+      async history(cursor) {
+        const file = await codexHistory.resolvePath({
+          cwd,
+          configDir: "",
+          claudeSessionId: nativeId,
+          exact: true,
+        });
+        const offset = cursor?.offset ?? 0;
+        const chunk =
+          file && (await codexHistory.readFrom(file, offset, 1024 * 1024));
+        if (!chunk) return { events: [], cursor: null };
+        const mapper = codexHistory.mapper({ cwd, from: cursor?.state });
+        const events = new Set(
+          chunk.lines.flatMap((line) => mapper.push(line)),
+        );
+        return {
+          events: [...events],
+          cursor:
+            chunk.nextOffset < chunk.size && chunk.nextOffset > offset
+              ? { offset: chunk.nextOffset, state: mapper.state() }
+              : null,
+        };
+      },
+    };
+    input.onOpen?.(session);
+    opening = false;
+    emit({
+      ...(initial ?? { type: "session", nativeId }),
+      ...(chosen !== null && { model: chosen }),
+    });
+    return session;
+  } catch (error) {
+    await dispose();
+    throw error;
+  }
+}

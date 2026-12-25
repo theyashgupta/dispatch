@@ -163,3 +163,4 @@ export {
 } from "./codex-log.js";
 export { createCodexEvents } from "./codex-events.js";
 export type { CodexLogLine } from "./codex-log.js";
+export { sessionTransition } from "./session-transition.js";

@@ -45,13 +45,13 @@ import type { SessionActivity } from "../../../shared/session-activity.js";
 import type { SupervisorState } from "../../../shared/types.js";
 import {
   NO_SESSION_PROVIDER_ID,
-  getProvider,
+  getHistory,
+  lookupProvider,
   readContextWindow,
   readAssistantModel,
   foldStreamActivity,
   liveActivityItems,
   newLiveTurn,
-  createSessionProvider,
   requestState,
   resultState,
   toPendingRequest,
@@ -224,6 +224,8 @@ interface LiveStream {
   pendingEffort?: string;
   stopping: boolean;
   lastTotalCost: number;
+  effortWait?: { timer: NodeJS.Timeout; end: () => void };
+  autoResultSeen?: boolean;
   contextMax?: number;
   assistantModel?: string;
   models: SessionModelOption[] | null;
@@ -244,6 +246,7 @@ const LIMIT_RESULT_WAIT_MS = 60_000;
 
 const STOP_DENY = "Dispatch stopped this session.";
 const BUDGET_END = "error_max_budget_usd";
+const EFFORT_RESULT_WAIT_MS = 5_000;
 export const CAP_REASON = "the spend cap was reached";
 
 const streams = new Map<string, LiveStream>();
@@ -508,6 +511,71 @@ export function streamRestoreText(
   return [first, ...stop.dropped].join("\n");
 }
 
+/** Write what a result says about cost and context, and return the cost write if there is one. */
+function recordUsage(
+  entry: LiveStream,
+  totalCostUsd: number | null,
+  contextMax: number | null,
+): Promise<unknown> | undefined {
+  entry.contextMax = contextMax ?? entry.contextMax;
+  if (totalCostUsd !== null) {
+    const delta = turnCost(entry.lastTotalCost, totalCostUsd);
+    entry.lastTotalCost = totalCostUsd;
+    const costWrite = entry.port.addCost(
+      entry.cardId,
+      entry.sessionId,
+      delta,
+      entry.contextMax,
+      totalCostUsd,
+    );
+    logWrite("cost", costWrite);
+    return costWrite;
+  }
+  if (contextMax !== null) {
+    logWrite(
+      "context window",
+      entry.port.setContextMax(entry.cardId, entry.sessionId, contextMax),
+    );
+  }
+  return undefined;
+}
+
+function clearEffortWait(entry: LiveStream): void {
+  clearTimeout(entry.effortWait?.timer);
+  entry.effortWait = undefined;
+}
+
+/** End the turn now, if it is held open for the `/effort` result. */
+function endEffortWait(entry: LiveStream): void {
+  const wait = entry.effortWait;
+  clearEffortWait(entry);
+  wait?.end();
+}
+
+/**
+ * Hold the turn open on an automatic result, until the next line of the child.
+ *
+ * @remarks The queued `/effort` command has its own result. The CLI can also answer both with one
+ * result, so the turn ends after a limit when no line follows.
+ */
+function waitForEffortResult(
+  entry: LiveStream,
+  frame: Omit<Extract<StreamFrame, { kind: "result" }>, "kind">,
+  contextMax: number | null,
+): void {
+  entry.current = null;
+  entry.autoResultSeen = true;
+  void recordUsage(entry, frame.totalCostUsd, contextMax);
+  const timer = setTimeout(() => {
+    if (streams.get(entry.sessionId) === entry) endEffortWait(entry);
+  }, EFFORT_RESULT_WAIT_MS);
+  timer.unref();
+  entry.effortWait = {
+    timer,
+    end: () => endTurn(entry, { ...frame, totalCostUsd: null }, contextMax),
+  };
+}
+
 /**
  * End the turn a provider result closes, then write the next held message after a clean turn.
  *
@@ -520,6 +588,8 @@ function endTurn(
   contextMax: number | null,
   completed?: string,
 ): void {
+  clearEffortWait(entry);
+  entry.autoResultSeen = false;
   const stored = hasStoredWaiting(entry);
   const state = resultState(frame, entry);
   const budget = frame.subtype === BUDGET_END;
@@ -531,25 +601,7 @@ function endTurn(
   if (!stored || !advance) entry.requests.clear();
   entry.deferredIdle = entry.requests.size > 0;
   if (!entry.requests.size) permissionWait(entry, null);
-  entry.contextMax = contextMax ?? entry.contextMax;
-  let costWrite: Promise<unknown> | undefined;
-  if (frame.totalCostUsd !== null) {
-    const delta = turnCost(entry.lastTotalCost, frame.totalCostUsd);
-    entry.lastTotalCost = frame.totalCostUsd;
-    costWrite = entry.port.addCost(
-      entry.cardId,
-      entry.sessionId,
-      delta,
-      entry.contextMax,
-      frame.totalCostUsd,
-    );
-    logWrite("cost", costWrite);
-  } else if (contextMax !== null) {
-    logWrite(
-      "context window",
-      entry.port.setContextMax(entry.cardId, entry.sessionId, contextMax),
-    );
-  }
+  const costWrite = recordUsage(entry, frame.totalCostUsd, contextMax);
   const handoff = stored && advance && !entry.requests.size;
   if (!handoff && completed) recordResult(completed, true);
   const candidate =
@@ -644,6 +696,7 @@ function onEvent(entry: LiveStream, event: TurnEvent): void {
       const { id } = event;
       if (id === "" || entry.messageIds.has(id)) return;
       entry.messageIds.add(id);
+      entry.autoResultSeen = false;
       if (entry.turn === "idle") beginTurn(entry, null, null, null);
       entry.answerStream.start(id);
     } else if (entry.turn === "running") {
@@ -752,6 +805,7 @@ function onLine(
   frame: StreamFrame | null,
 ): void {
   if (entry.stopping || streams.get(entry.sessionId) !== entry) return;
+  clearEffortWait(entry);
   const ended = entry.endedOnLine;
   entry.endedOnLine = false;
   entry.sawLine = true;
@@ -781,10 +835,19 @@ function onLine(
         publishLive(entry);
       }
       break;
-    case "result":
-      if (!ended && !entry.tracked && !entry.answered)
-        endTurn(entry, frame, readContextWindow(line, entry.assistantModel));
+    case "result": {
+      if (ended || entry.tracked || entry.answered) break;
+      const contextMax = readContextWindow(line, entry.assistantModel);
+      if (
+        frame.automatic &&
+        entry.pendingEffort !== undefined &&
+        !entry.interrupted &&
+        !entry.limited
+      )
+        waitForEffortResult(entry, frame, contextMax);
+      else endTurn(entry, frame, contextMax);
       break;
+    }
   }
 }
 
@@ -822,7 +885,9 @@ function preview(text: string): string {
 function onExit(entry: LiveStream, exit: StreamExit): void {
   if (streams.get(entry.sessionId) === entry) streams.delete(entry.sessionId);
   entry.answerStream.stop();
-  const midTurn = entry.turn === "running" || entry.requests.size > 0;
+  const midTurn =
+    (entry.turn === "running" && !entry.autoResultSeen) ||
+    entry.requests.size > 0;
   entry.requests.clear();
   permissionWait(entry, null);
   publishStreamActivity(entry, null);
@@ -929,8 +994,12 @@ async function spawnLive(
       live: newLiveTurn(),
     };
     let entry!: LiveStream;
-    const opening = createSessionProvider(getProvider(providerId)).open({
-      ...launch,
+    const opening = lookupProvider(providerId).open({
+      cwd: launch.cwd,
+      claude:
+        providerId === "claude"
+          ? { argv: launch.argv, env: launch.env }
+          : undefined,
       sessionId,
       turn: () => ({
         model: entry.model,
@@ -991,7 +1060,7 @@ async function sentFiles(
   if (!data.length && !text.startsWith("Attached files: ")) return null;
   const path = (await locateTranscript(key))?.path ?? null;
   const before = path
-    ? await getProvider(providerId).history.readFrom(path, 0, 0)
+    ? await getHistory(providerId).readFrom(path, 0, 0)
     : null;
   if (path && !before) return null;
   return {
@@ -1333,12 +1402,14 @@ function interruptNow(
   if (!keep) for (const r of extra) if (r.text) queue.dropped.push(r.text);
   void entry.child.cancel();
   settleRequests(entry);
-  return {
+  const stopped = {
     ...(trackedId ? { trackedId } : {}),
     turnText: entry.turnText,
     files: entry.files,
     ...queue,
   };
+  endEffortWait(entry);
+  return stopped;
 }
 
 export function answerStream(
@@ -1572,6 +1643,7 @@ function finishInterrupted(entry: LiveStream) {
   return tracked?.id;
 }
 function abandon(entry: LiveStream, reason: string) {
+  clearEffortWait(entry);
   finishInterrupted(entry);
   if (hasStoredWaiting(entry))
     recordFailure(entry.sessionId, undefined, reason);
@@ -1597,6 +1669,7 @@ export function holdStream(owner: string, key: string, id: string) {
       finishInterrupted(entry);
       void entry.child.cancel();
       settleRequests(entry);
+      endEffortWait(entry);
     }
   }
   return { stopped: receipt.stopped, restoreText: null };
