@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { mockCodex, mockAccounts } from "./accounts-fixture.js";
+import { expectShot } from "./shot.js";
 
 const port = Number(process.env.DISPATCH_VISUAL_PORT ?? 48471);
 for (const colorScheme of ["light", "dark"] as const) {
@@ -47,9 +48,7 @@ for (const colorScheme of ["light", "dark"] as const) {
             await email.evaluate((el) => el.scrollWidth > el.clientWidth),
           ).toBe(true);
         } else
-          await expect(rows).toHaveScreenshot(
-            `codex-account-${colorScheme}-${width}.png`,
-          );
+          await expectShot(rows, `codex-account-${colorScheme}-${width}.png`);
       });
     });
   }
