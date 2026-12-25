@@ -218,6 +218,8 @@ interface LiveStream {
   requests: Map<string, PendingRequest>;
   interrupted: boolean;
   limited: boolean;
+  firstRejectionAt?: number;
+  workedAfterRejection?: boolean;
   endedOnLine: boolean;
   pendingEffort?: string;
   stopping: boolean;
@@ -236,6 +238,9 @@ export interface StreamModelState {
   model: string | null;
   effort: string | null;
 }
+
+/** No data is behind 60 seconds. A result that never comes must not hold the move. */
+const LIMIT_RESULT_WAIT_MS = 60_000;
 
 const STOP_DENY = "Dispatch stopped this session.";
 const BUDGET_END = "error_max_budget_usd";
@@ -597,6 +602,8 @@ function endTurn(
   if (entry.turn === "idle" && !entry.requests.size) setState(entry, state);
   entry.interrupted = false;
   entry.limited = false;
+  entry.firstRejectionAt = undefined;
+  entry.workedAfterRejection = false;
 }
 
 function onEvent(entry: LiveStream, event: TurnEvent): void {
@@ -672,6 +679,11 @@ function onEvent(entry: LiveStream, event: TurnEvent): void {
       return;
     }
     const pending = toPendingRequest({ kind: "request", ...event }, event.at);
+    if (
+      entry.firstRejectionAt !== undefined &&
+      !entry.requests.has(pending.view.id)
+    )
+      entry.workedAfterRejection = true;
     entry.requests.set(pending.view.id, pending);
     setState(entry, requestState(pending.view.kind));
     if (pending.view.kind === "permission")
@@ -708,6 +720,25 @@ function onEvent(entry: LiveStream, event: TurnEvent): void {
   }
 }
 
+/** A subagent message without usage can arrive as an unclassified frame. */
+function startsModelOutput(line: string, frame: StreamFrame): boolean {
+  if (frame.kind === "block_start") return true;
+  if (!line.includes('"message"')) return false;
+  type Message = { model?: string };
+  const row = JSON.parse(line) as {
+    type?: string;
+    message?: Message;
+    event?: { type?: string; message?: Message };
+  };
+  const message =
+    row.type === "assistant"
+      ? row.message
+      : row.type === "stream_event" && row.event?.type === "message_start"
+        ? row.event.message
+        : undefined;
+  return message != null && message.model !== "<synthetic>";
+}
+
 /**
  * Apply one stdout line of the child to the registry and the session state.
  *
@@ -725,9 +756,17 @@ function onLine(
   entry.sawLine = true;
   entry.assistantModel = readAssistantModel(line) ?? entry.assistantModel;
   if (frame === null) return;
+  if (
+    entry.firstRejectionAt !== undefined &&
+    !entry.workedAfterRejection &&
+    startsModelOutput(line, frame)
+  )
+    entry.workedAfterRejection = true;
   switch (frame.kind) {
     case "rate_limit":
       if (frame.status === "rejected") {
+        if (entry.port === cardPort && entry.turn === "running")
+          entry.firstRejectionAt ??= Date.now();
         entry.limited = true;
         setState(entry, "usage_limit_wait");
       }
@@ -1345,6 +1384,30 @@ export function streamStatus(cardId: string, sessionId: string): StreamStatus {
 
 export function streamAccountId(sessionId: string): string | undefined {
   return streams.get(sessionId)?.accountId;
+}
+
+export function streamWorkedAfterRejection(sessionId: string): boolean {
+  const entry = streams.get(sessionId);
+  return entry?.turn === "running" && entry.workedAfterRejection === true;
+}
+
+export function streamLimitTurn(
+  sessionId: string,
+): "waiting" | "expired" | undefined {
+  const entry = streams.get(sessionId);
+  if (
+    entry?.turn !== "running" ||
+    entry.workedAfterRejection ||
+    entry.firstRejectionAt === undefined
+  )
+    return undefined;
+  return Date.now() - entry.firstRejectionAt < LIMIT_RESULT_WAIT_MS
+    ? "waiting"
+    : "expired";
+}
+
+export function streamInterrupted(sessionId: string): boolean {
+  return streams.get(sessionId)?.interrupted === true;
 }
 
 export function streamLaunching(sessionId: string): boolean {
