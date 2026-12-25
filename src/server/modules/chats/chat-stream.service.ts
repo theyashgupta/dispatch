@@ -37,6 +37,7 @@ import {
 import { DEFAULT_BOARD_KEY } from "../../../shared/board-key.js";
 import {
   chatCapRefusal,
+  HANDOFF_COMMAND_REASON,
   CHAT_FOLDER_UNTRUSTED,
   CHAT_FOLDER_UNTRUSTED_REASON,
   CHAT_IDLE_STOP_MINUTES_DEFAULT,
@@ -904,6 +905,8 @@ export function sendChatInput(
   first = false,
   options: { id?: string; continuation?: boolean; arrival?: number } = {},
 ): Promise<InputResult> {
+  if (text.trimStart().startsWith("/") && chatRecord(id)?.pendingSwitch)
+    return Promise.reject(refusal("handoff-command", HANDOFF_COMMAND_REASON));
   if (first) options = { ...options, id };
   const arrival = options.arrival ?? stopCount();
   if (options.id) {
@@ -953,6 +956,13 @@ async function sendAdmitted(
           }
         : undefined);
     if (pick) {
+      if (text.trimStart().startsWith("/"))
+        throw refusal(
+          "handoff-command",
+          chat.pendingSwitch
+            ? HANDOFF_COMMAND_REASON
+            : "Send a message first to restore the chat context.",
+        );
       if (options.continuation)
         throw refusal("chat-busy", "Send a message to switch providers.");
       assertSwitchIdle(chat, pick, true);
