@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import type { ProviderModels } from "../../src/shared/model-picker.js";
 import { holdOpen } from "./pull-requests-fixture.js";
+import { expectShot } from "./shot.js";
 
 const id = "33333333-3333-4333-8333-333333333333";
 const base = "/api/chats/" + id;
@@ -134,8 +135,8 @@ for (const colorScheme of ["light", "dark"] as const) {
             ).toBeChecked();
             await expect(page.getByRole("option")).toHaveCount(20);
           }
-          await page.evaluate(() => document.fonts.ready);
-          await expect(page.getByRole("dialog")).toHaveScreenshot(
+          await expectShot(
+            page.getByRole("dialog"),
             `chat-model-picker-${state.replace(" ", "-")}-${colorScheme}-${width}.png`,
           );
         });

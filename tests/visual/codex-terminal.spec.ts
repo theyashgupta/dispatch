@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import type { Card } from "../../src/shared/types.js";
 import { patchBoardRoute } from "./board-route.js";
+import { expectShot } from "./shot.js";
 
 const base = `http://127.0.0.1:${process.env.DISPATCH_VISUAL_PORT}`;
 const now = Date.parse(process.env.DISPATCH_VISUAL_NOW ?? "");
@@ -70,13 +71,7 @@ for (const colorScheme of ["light", "dark"] as const) {
             .contentFrame()
             .getByText(output),
         ).toBeVisible();
-        await expect(
-          page.locator("div.z-9999, div[aria-hidden=true][class*='splash-']"),
-        ).toHaveCount(0);
-        await page.evaluate(() => document.fonts.ready);
-        await expect(panel).toHaveScreenshot(
-          `codex-terminal-${colorScheme}-${width}.png`,
-        );
+        await expectShot(panel, `codex-terminal-${colorScheme}-${width}.png`);
       });
     });
   }

@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import type { Card } from "../../src/shared/types.js";
 import { patchBoardRoute } from "./board-route.js";
+import { expectShot } from "./shot.js";
 
 const base = `http://127.0.0.1:${process.env.DISPATCH_VISUAL_PORT}`;
 const now = Date.parse(process.env.DISPATCH_VISUAL_NOW ?? "");
@@ -59,7 +60,7 @@ for (const width of [1440, 390]) {
     test("lost terminal on the board", async ({ page }) => {
       const card = await openBoard(page, true);
       await expect(card.getByRole("button", start)).toBeVisible();
-      await expect(card).toHaveScreenshot(`parked-lost-card-dark-${width}.png`);
+      await expectShot(card, `parked-lost-card-dark-${width}.png`);
     });
 
     test("live terminal in the detail panel", async ({ page }) => {
@@ -77,10 +78,7 @@ for (const width of [1440, 390]) {
       await expect(
         panel.getByText("Want me to open a pull request?"),
       ).toBeVisible();
-      await page.evaluate(() => document.fonts.ready);
-      await expect(panel).toHaveScreenshot(
-        `parked-no-conversation-dark-${width}.png`,
-      );
+      await expectShot(panel, `parked-no-conversation-dark-${width}.png`);
     });
   });
 }
