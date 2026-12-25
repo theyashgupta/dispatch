@@ -334,3 +334,13 @@ void test("a stalled renewal gives a readable refusal", () => {
     "The login renewal does not respond. Try again when it finishes.",
   );
 });
+
+test("a leading mention is refused only for tmux", () => {
+  assert.equal(draftRefusal("  @src", BUILTIN_COMMANDS, "stream"), null);
+  assert.equal(
+    draftRefusal("  @src", BUILTIN_COMMANDS, "tmux"),
+    MODE_TEXT_REASON,
+  );
+  assert.equal(draftRefusal("see @src", BUILTIN_COMMANDS, "tmux"), null);
+  assert.ok(draftRefusal("!x", BUILTIN_COMMANDS, "stream"));
+});

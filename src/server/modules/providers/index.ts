@@ -63,7 +63,11 @@ export type {
   ProviderHookPayload,
 } from "./types/index.js";
 export { DEFAULT_PROVIDER_ID } from "../../../shared/active-session.js";
-export { getHistory, UnknownProviderError } from "./providers.service.js";
+export {
+  composerCommands,
+  getHistory,
+  UnknownProviderError,
+} from "./providers.service.js";
 export { NO_SESSION_PROVIDER_ID, getProvider };
 export {
   accountDefaultModelArgs,
@@ -123,3 +127,4 @@ export {
   codexProbe,
   stopCodexProbe,
 } from "./providers.service.js";
+export { assertTypable } from "./session-input.service.js";

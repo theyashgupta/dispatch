@@ -2508,7 +2508,9 @@ test("a project command in the review worktree is not listed and is refused", as
   const commands = path.join(worktree, ".claude", "commands");
   fs.mkdirSync(commands, { recursive: true });
   fs.writeFileSync(path.join(commands, "from-the-pull-request.md"), "Run it");
-  const names = (await svc.reviewCommands(idOf(60))).map((c) => c.name);
+  const names = (await svc.reviewCommandList(idOf(60))).commands.map(
+    (c) => c.name,
+  );
   assert.ok(names.includes("clear"));
   assert.ok(!names.includes("from-the-pull-request"));
   await assert.rejects(
