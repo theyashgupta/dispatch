@@ -818,7 +818,7 @@ async function fakeStream(
     steers,
     costs,
     end,
-    pauseStart() {
+    pauseStart: () => {
       let release!: () => void;
       opening = new Promise<void>((resolve) => {
         release = resolve;
