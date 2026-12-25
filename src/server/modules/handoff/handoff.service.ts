@@ -1,3 +1,7 @@
+import {
+  agentSessionId,
+  sessionProvider,
+} from "../../../shared/active-session.js";
 import path from "node:path";
 import type { ChatEvent } from "../../../shared/transcript-events.js";
 import { DISPATCH_DIR } from "../../shared/config/index.js";
@@ -131,6 +135,31 @@ async function readSegments(
     });
   }
   return logs;
+}
+
+export async function readChatHistory(chatId: string) {
+  const chat = owner(chatId);
+  const { segments } = readHandoff(chatId);
+  if (!segments.length) {
+    const nativeId = agentSessionId(chat);
+    if (!nativeId) return "";
+    const provider = sessionProvider(chat);
+    if (provider !== "claude" && provider !== "codex")
+      throw new Error("Unknown provider");
+    segments.push({ provider, nativeId, start: 0, lastDelivered: null });
+  }
+  const logs = await readSegments(
+    segments,
+    chat,
+    segments.at(-1)?.nativeId ?? "",
+  );
+  owner(chatId);
+  const history = historyItems(logs, "", null);
+  const model = chat.modelChoice?.model ?? "default";
+  return (
+    buildPacket(history, { fromModel: model, toModel: model, message: "" })
+      ?.context ?? ""
+  );
 }
 
 const active = new Set<string>();

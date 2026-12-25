@@ -45,7 +45,7 @@ export interface SessionDependencies {
 }
 
 export async function openCodexSession(
-  input: OpenInput,
+  { mcp, ...input }: OpenInput,
   deps: SessionDependencies,
   makeServer: () => Promise<Server>,
   available: boolean,
@@ -239,7 +239,13 @@ export async function openCodexSession(
         emit,
         input.cardRepos !== undefined,
       );
-      const result = await client.resumeThread(nativeId, "ask", cwd);
+      const result = await client.resumeThread(
+        nativeId,
+        "ask",
+        cwd,
+        undefined,
+        mcp,
+      );
       if (result.thread.id !== nativeId)
         throw new Error("Codex resumed a different thread.");
       recorder.onReply?.("thread/resume", result);
@@ -261,7 +267,11 @@ export async function openCodexSession(
         }
       }
     } else {
-      const result = await client.startThread(cwd, chosen ?? undefined);
+      const result = await client.startThread(
+        cwd,
+        chosen ?? undefined,
+        ...(mcp ? [mcp] : []),
+      );
       nativeId = result.thread.id;
       recorder = codexRecord.open(
         nativeId,
