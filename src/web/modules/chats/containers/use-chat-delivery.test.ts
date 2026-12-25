@@ -64,6 +64,7 @@ const columns = [
   500,
   401,
   409,
+  "handoff-command",
   "typed-413",
   "typed-stored",
   "gone-413",
@@ -307,7 +308,18 @@ test("composer delivery table keeps one id and the right draft through each tran
         if (locked) assert.ok(stop && send, cell);
       }
       check("send", 1, text, files, false);
-      if (column === "leave") {
+      if (column === "handoff-command") {
+        const reason = "Send a message first to restore the chat context.";
+        await respond(
+          Response.json(
+            { error: column, reason, message: reason },
+            { status: 409 },
+          ),
+        );
+        check("refused command", 1, text, files, false);
+        assert.equal(storage.has(key), false, label);
+        assert.ok(notes.join(" ").includes(reason), label);
+      } else if (column === "leave") {
         await leave();
         receipt = "missing";
         await mount();

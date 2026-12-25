@@ -33,6 +33,7 @@ import {
   modelChoiceArgs,
   chatCommands,
   composerCommands,
+  typedLine,
 } from "../providers/index.js";
 import { DEFAULT_BOARD_KEY } from "../../../shared/board-key.js";
 import {
@@ -905,8 +906,6 @@ export function sendChatInput(
   first = false,
   options: { id?: string; continuation?: boolean; arrival?: number } = {},
 ): Promise<InputResult> {
-  if (text.trimStart().startsWith("/") && chatRecord(id)?.pendingSwitch)
-    return Promise.reject(refusal("handoff-command", HANDOFF_COMMAND_REASON));
   if (first) options = { ...options, id };
   const arrival = options.arrival ?? stopCount();
   if (options.id) {
@@ -917,6 +916,8 @@ export function sendChatInput(
     );
     if (known) return Promise.resolve(known);
   }
+  if (typedLine(text).startsWith("/") && chatRecord(id)?.pendingSwitch)
+    return Promise.reject(refusal("handoff-command", HANDOFF_COMMAND_REASON));
   const key = options.id;
   if (key && storing.has(key)) throw new ConflictError("still-storing");
   if (key) storing.add(key);
@@ -956,7 +957,7 @@ async function sendAdmitted(
           }
         : undefined);
     if (pick) {
-      if (text.trimStart().startsWith("/"))
+      if (typedLine(text).startsWith("/"))
         throw refusal(
           "handoff-command",
           chat.pendingSwitch

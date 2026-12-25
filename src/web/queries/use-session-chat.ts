@@ -597,7 +597,8 @@ export function useSessionChat({
     if (queue && id) {
       const code = result.ok ? result.result : result.error;
       const httpStatus = result.ok ? 200 : result.status;
-      const final = [400, 404, 413].includes(httpStatus);
+      const final =
+        [400, 404, 413].includes(httpStatus) || code === "handoff-command";
       const answer = httpStatus >= 500 ? null : final ? "refused" : code;
       const stored = queue.settle(id, answer, result.ok);
       if (!stored && !final) return false;
