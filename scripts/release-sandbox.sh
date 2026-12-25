@@ -52,6 +52,7 @@ case "${1:-}" in
     done
     cd "$APP" || exit 1
     env ${strip[@]+"${strip[@]}"} \
+      DISPATCH_TEST_SWEEP=own \
       HOME="$SB" TMUX_TMPDIR="$SB/tmux" PATH="$SB/bin:$PATH" NODE_ENV=production \
       nohup node "$APP/dist/server/bootstrap/index.js" > "$SB/server.log" 2>&1 &
     echo $! > "$SB/server.pid"
