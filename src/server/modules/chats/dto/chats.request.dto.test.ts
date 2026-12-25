@@ -238,17 +238,22 @@ test("discard only accepts a positive safe integer in decimal notation", async (
   }
 });
 
-test("provider picks accept a model choice and reject unknown providers, bad effort and extra flags", () => {
+test("provider picks accept a model choice and boolean trustFolder and reject invalid values and extra flags", () => {
   assert.ok(
     chatSwitchSchema.safeParse({
       provider: "codex",
       modelChoice: { model: "example", effort: "low" },
     }).success,
   );
+  for (const trustFolder of [true, false]) {
+    const pick = { provider: "claude", trustFolder };
+    assert.deepEqual(chatSwitchSchema.parse(pick), pick);
+  }
   for (const input of [
     { provider: "other" },
     { provider: "claude", modelChoice: { effort: "other" } },
-    { provider: "codex", trustFolder: true },
+    { provider: "claude", trustFolder: "true" },
+    { provider: "claude", unknownFlag: true },
     { provider: "codex", modelChoice: { model: "x".repeat(65) } },
   ])
     assert.equal(chatSwitchSchema.safeParse(input).success, false);
