@@ -159,6 +159,13 @@ test("the viewer keeps showing the same message's picture while the list changes
   const b = { ...a, key: "queue-b:0" };
   const liveA = { ...a, src: "data:image/png;base64,AA==" };
   const liveB = { ...b, src: liveA.src };
+  const pending = { ...liveA, key: "pending-send:0" };
+  const k = {
+    ...a,
+    key: "k:0",
+    size: 456,
+    src: "/api/chat-attachments/chat/k",
+  };
   const old = { ...a, key: "old:0" };
   const storedA = { ...a, key: "stored-a:0" };
   const storedB = { ...b, key: "stored-b:0" };
@@ -173,6 +180,86 @@ test("the viewer keeps showing the same message's picture while the list changes
     steps: [GalleryItem[], GalleryItem][];
     navigate?: boolean;
   }[] = [
+    ...[pending, liveA].map((initial) => ({
+      label: "an older copy cannot replace " + initial.key + " during a gap",
+      initial,
+      steps: [
+        [[old, initial], initial],
+        [[old], initial],
+        [[old, storedA], storedA],
+      ] satisfies [GalleryItem[], GalleryItem][],
+    })),
+    {
+      label: "a queued preview returns before its stored copy arrives",
+      initial: liveA,
+      steps: [
+        [[old, liveA], liveA],
+        [[old], liveA],
+        [[old, liveA], liveA],
+        [[old, storedA], storedA],
+      ],
+    },
+    ...[liveA, a].flatMap((queued) => [
+      {
+        label: "a pending send moves directly to " + queued.src,
+        initial: pending,
+        steps: [
+          [[k, pending], pending],
+          [[k, queued], queued],
+        ] satisfies [GalleryItem[], GalleryItem][],
+      },
+      {
+        label: "a pending send overlaps its queue row " + queued.src,
+        initial: pending,
+        steps: [
+          [[k, pending], pending],
+          [[k, queued, pending], pending],
+          [[k, queued], queued],
+        ] satisfies [GalleryItem[], GalleryItem][],
+      },
+    ]),
+    {
+      label: "a queued preview stays when its stored copy was listed at open",
+      initial: liveA,
+      steps: [
+        [[storedA, liveA], liveA],
+        [[storedA], liveA],
+      ],
+    },
+    {
+      label: "A and B land together while A is open",
+      initial: a,
+      steps: [
+        [[a, b], a],
+        [[storedA, storedB], storedA],
+      ],
+    },
+    {
+      label: "prepended history cannot replace a pending send",
+      initial: pending,
+      steps: [
+        [[k, pending], pending],
+        [[old, k, pending], pending],
+        [[old, k], pending],
+      ],
+    },
+    ...[a, liveA].map((initial) => ({
+      label: "a renamed picture arrives before removal of " + initial.src,
+      initial,
+      steps: [
+        [[initial], initial],
+        [[renamed, initial], initial],
+        [[renamed], renamed],
+      ] satisfies [GalleryItem[], GalleryItem][],
+    })),
+    {
+      label: "a second queue entry cannot take the place of A",
+      initial: a,
+      steps: [
+        [[storedA, a], a],
+        [[storedA, b], storedA],
+      ],
+    },
     {
       label: "the stored URL appears before the queue poll removes A",
       initial: a,
@@ -260,6 +347,8 @@ test("the viewer keeps showing the same message's picture while the list changes
   type Content = {
     children: ReactElement<{
       picture: GalleryItem;
+      count: number;
+      index: number;
       navigate: (step: -1 | 1) => void;
     }>;
     onCloseAutoFocus: (event: Event) => void;
@@ -294,6 +383,15 @@ test("the viewer keeps showing the same message's picture while the list changes
         content?.children.props.picture.key,
         expected.key,
         label + " step " + index,
+      );
+      const gallery = pictures.includes(expected)
+        ? pictures
+        : [...pictures, expected];
+      assert.equal(content?.children.props.count, gallery.length, label);
+      assert.equal(
+        content?.children.props.index,
+        gallery.indexOf(expected),
+        label,
       );
       if (navigate && index === 0)
         act(() => {

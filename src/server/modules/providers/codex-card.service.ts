@@ -17,7 +17,7 @@ import { ConflictError } from "../../shared/errors/index.js";
 
 export function codexStart(
   card: Card,
-  provider: "codex" | undefined,
+  provider: "claude" | "codex" | undefined,
   newSession?: boolean,
   inheritFrom?: string,
   account?: string,
@@ -27,6 +27,10 @@ export function codexStart(
     : card.sessions?.find((s) => s.id === card.activeSessionId);
   const existing =
     active && sessionProvider(active) === "codex" && agentSessionId(active);
+  if (existing && provider === "claude")
+    throw new ConflictError(
+      "This session uses Codex. Start a new session to use Claude.",
+    );
   if (!existing && provider !== "codex") return false;
   if (card.blockedBy?.length)
     throw new ConflictError("Codex cannot start a blocked card.");
