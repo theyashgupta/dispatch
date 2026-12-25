@@ -1,5 +1,7 @@
 export { parseStatusLine, statusModel } from "./status-line.js";
 export {
+  CODEX_VIEW_PREFIX,
+  sweepCodexViews,
   captureHistory,
   capturePane,
   ensureHyperlinksTerminalFeature,

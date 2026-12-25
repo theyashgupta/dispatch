@@ -5,6 +5,7 @@ import {
   publishActivity,
 } from "../../shared/session-activity.js";
 import {
+  CODEX_VIEW_PREFIX,
   capturePane,
   paneSize,
   parseStatusLine,
@@ -60,6 +61,13 @@ let paneSink: PaneSink | null = null;
  */
 export function setPaneSink(sink: PaneSink | null): void {
   paneSink = sink;
+}
+
+let sweepViews: (() => Promise<void>) | null = null;
+
+/** The stream owns the view and its ttyd, so only it can detach them together. */
+export function setViewSweep(sweep: (() => Promise<void>) | null): void {
+  sweepViews = sweep;
 }
 
 export interface PaneStatusSink {
@@ -330,7 +338,10 @@ export function orphanedSessions(
   live: ReadonlySet<string>,
 ): string[] {
   return [...tracked].filter(
-    (session) => !live.has(session) && !isPrReviewTmuxName(session),
+    (session) =>
+      !live.has(session) &&
+      !isPrReviewTmuxName(session) &&
+      !session.startsWith(CODEX_VIEW_PREFIX),
   );
 }
 
@@ -370,6 +381,7 @@ export function startMarkerWatcher(statusChannel: StatusChannel): void {
         await scanSession(card, session, statusChannel);
       }
       reapDeadSessions();
+      await sweepViews?.();
     } catch (err) {
       console.error(
         `[watcher] tick failed, continuing: ${(err as Error).message}`,

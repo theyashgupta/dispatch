@@ -25,6 +25,18 @@ export const TMUX_SERVER_ARGS: readonly string[] =
         `dsp-${createHash("sha256").update(DATA_DIR).digest("hex").slice(0, 12)}`,
       ];
 
+export const CODEX_VIEW_PREFIX = "dsp-codex-view-";
+
+function refuseViewInput(target: string) {
+  if (target.replace(/^=/, "").startsWith(CODEX_VIEW_PREFIX))
+    throw new Error("Dispatch cannot send keys to a Codex view.");
+}
+
+export async function sweepCodexViews(live: ReadonlySet<string>) {
+  for (const name of live)
+    if (name.startsWith(CODEX_VIEW_PREFIX)) await killSession("=" + name);
+}
+
 const END_OF_OPTIONS = "-".repeat(2);
 
 /**
@@ -398,9 +410,10 @@ export async function newSession(
   commandArgv: string[],
   env?: Record<string, string>,
 ): Promise<void> {
-  const envArgs = Object.entries({ ...CLAUDE_PANE_ENV, ...env }).flatMap(
-    ([key, value]) => ["-e", `${key}=${value}`],
-  );
+  const view = name.startsWith(CODEX_VIEW_PREFIX);
+  const envArgs = Object.entries(
+    view ? (env ?? {}) : { ...CLAUDE_PANE_ENV, ...env },
+  ).flatMap(([key, value]) => ["-e", `${key}=${value}`]);
   await tmux([
     "set",
     "-g",
@@ -418,7 +431,9 @@ export async function newSession(
     "-y",
     WINDOW_ROWS,
     ...envArgs,
-    ...wrapWithPtyShim(commandArgv),
+    ...(view
+      ? ["env", "-u", "DISPATCH_HOOK_TOKEN", ...commandArgv]
+      : wrapWithPtyShim(commandArgv)),
   ]);
   await pinMouseOff(name);
   await pinStatusOff(name);
@@ -521,10 +536,12 @@ export async function pasteBuffer(
   bufferName: string,
   target: string,
 ): Promise<void> {
+  refuseViewInput(target);
   await tmux(["paste-buffer", "-b", bufferName, "-t", target, "-p", "-d"]);
 }
 
 export async function pasteText(target: string, text: string): Promise<void> {
+  refuseViewInput(target);
   const name = `dispatch-${randomUUID()}`;
   const file = path.join(os.tmpdir(), name);
   try {
@@ -548,6 +565,7 @@ export async function pasteText(target: string, text: string): Promise<void> {
  * @see docs/ARCHITECTURE.md#tmux-invocations
  */
 export async function sendKeys(target: string, keys: string[]): Promise<void> {
+  refuseViewInput(target);
   await tmux(["send-keys", "-t", target, ...keys]);
 }
 
@@ -560,6 +578,7 @@ export async function sendKeys(target: string, keys: string[]): Promise<void> {
  * @see docs/ARCHITECTURE.md#tmux-invocations
  */
 export async function sendLiteral(target: string, text: string): Promise<void> {
+  refuseViewInput(target);
   const typed = text.endsWith(";") ? `${text.slice(0, -1)}\\;` : text;
   await tmux(["send-keys", "-l", "-t", target, END_OF_OPTIONS, typed]);
 }
