@@ -225,6 +225,7 @@ interface LiveStream {
   stopping: boolean;
   lastTotalCost: number;
   effortWait?: { timer: NodeJS.Timeout; end: () => void };
+  effortWaitEnded?: boolean;
   contextMax?: number;
   assistantModel?: string;
   models: SessionModelOption[] | null;
@@ -547,6 +548,7 @@ function clearEffortWait(entry: LiveStream): void {
 function endEffortWait(entry: LiveStream): void {
   const wait = entry.effortWait;
   clearEffortWait(entry);
+  if (wait) entry.effortWaitEnded = true;
   wait?.end();
 }
 
@@ -674,6 +676,14 @@ function onEvent(entry: LiveStream, event: TurnEvent): void {
     if (event.settlesEffort && entry.pendingEffort !== undefined) {
       if (!isError) entry.effort = entry.pendingEffort;
       entry.pendingEffort = undefined;
+    }
+    if (
+      entry.effortWaitEnded &&
+      !entry.interrupted &&
+      event.status === "cancelled"
+    ) {
+      entry.effortWaitEnded = false;
+      return void recordUsage(entry, event.costTotalUsd ?? null, null);
     }
     return endTurn(
       entry,
@@ -836,7 +846,8 @@ function onLine(
       if (
         frame.automatic &&
         entry.pendingEffort !== undefined &&
-        !entry.interrupted
+        !entry.interrupted &&
+        !entry.limited
       )
         waitForEffortResult(entry, frame, contextMax);
       else endTurn(entry, frame, contextMax);
@@ -879,7 +890,8 @@ function preview(text: string): string {
 function onExit(entry: LiveStream, exit: StreamExit): void {
   if (streams.get(entry.sessionId) === entry) streams.delete(entry.sessionId);
   entry.answerStream.stop();
-  const midTurn = entry.turn === "running" || entry.requests.size > 0;
+  const midTurn =
+    (entry.turn === "running" && !entry.effortWait) || entry.requests.size > 0;
   entry.requests.clear();
   permissionWait(entry, null);
   publishStreamActivity(entry, null);
