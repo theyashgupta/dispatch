@@ -1,3 +1,4 @@
+import type { Delivery } from "../../../shared/chat-queue.js";
 import { answerAllowed, requestPanel } from "../../../shared/chat-motion.js";
 import { useMediaQuery } from "@/components/ui/hooks/use-media-query";
 import { sessionAgentLabel } from "../../../shared/server-version.js";
@@ -92,6 +93,7 @@ interface SessionChatProps {
   onSend: (
     text: string,
     attachments: SessionAttachmentUpload[],
+    delivery?: Delivery,
   ) => Promise<boolean>;
   onOpenTerminal?: () => void;
   stream?: SessionChatStream | null;
@@ -297,10 +299,14 @@ export function SessionChat({
   const send = async (
     text: string,
     attachments: SessionAttachmentUpload[],
+    delivery?: Delivery,
   ): Promise<boolean> => {
     if (questionListed) return false;
-    if (composer.enabled && composer.onStored && !attachments.length)
-      return onSend(text, attachments);
+    if (
+      !attachments.length &&
+      (delivery || (composer.enabled && composer.onStored))
+    )
+      return onSend(text, attachments, delivery);
     const { attachments: files, previews } = attachmentDraft(attachments);
     const mine = {
       text,
@@ -313,7 +319,7 @@ export function SessionChat({
     };
     if (text.trim() !== "" || files.length) setSent(mine);
     try {
-      return await onSend(text, attachments);
+      return await onSend(text, attachments, delivery);
     } finally {
       setSent((current) => (current === mine ? null : current));
     }
@@ -445,6 +451,7 @@ export function SessionChat({
         <StreamRequests
           key={`requests:${sessionId}`}
           held={held}
+          agentLabel={agentLabel}
           stream={shown}
           draft={draft}
           onDraft={keepDraft}
@@ -503,6 +510,7 @@ export function SessionChat({
               placeholder={answer === null ? undefined : "Type your own answer"}
               onDraftChange={onDraftChange}
               answer={answer}
+              agentLabel={agentLabel}
               onSend={send}
               onOpenTerminal={onOpenTerminal}
               status={status}
@@ -548,6 +556,7 @@ function leaveRequest(
 }
 
 interface StreamRequestsProps {
+  agentLabel?: string;
   held: boolean;
   stream: SessionChatStream | null;
   draft: QuestionDraft;
@@ -556,6 +565,7 @@ interface StreamRequestsProps {
 }
 
 function StreamRequests({
+  agentLabel,
   held,
   stream: liveStream,
   draft: liveDraft,
@@ -597,7 +607,11 @@ function StreamRequests({
           key={request.id}
           closing={inert}
           onClosed={() => setLast(null)}
-          request={request}
+          request={
+            request.agent || !agentLabel
+              ? request
+              : { ...request, agent: agentLabel }
+          }
           pending={stream.answering === request.id}
           error={
             stream.answerError?.requestId === request.id

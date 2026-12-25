@@ -5,7 +5,10 @@ import {
   readMemory,
   rememberModel,
 } from "@/modules/chats/domain/chat-home";
-import { DEFAULT_PROVIDER } from "../../../../shared/model-picker.js";
+import {
+  DEFAULT_PROVIDER,
+  providerLabel,
+} from "../../../../shared/model-picker.js";
 import type { QueueRow } from "../../../../shared/chat-queue.js";
 import type { ChatDetail } from "../../../../shared/chats.js";
 import { withPendingSend } from "../../../../shared/chat-groups.js";
@@ -41,8 +44,9 @@ export function ChatContainer({ chat }: ChatContainerProps) {
   };
   const moveAccount = useMoveChatAccountMutation();
   const sessionId = chatSessionId(chat.id);
-  const queue = useChatQueue(chat.id, sessionId);
   const provider = chat.provider ?? DEFAULT_PROVIDER.id;
+  const fallbackAgentLabel = providerLabel(provider);
+  const queue = useChatQueue(chat.id, sessionId, fallbackAgentLabel);
   const [memory, store] = useLocalStorage(MODEL_MEMORY_KEY, readMemory);
   const models = useProviderModels(provider === "codex");
   const { chat: session, status } = useSessionChat({
@@ -83,6 +87,7 @@ export function ChatContainer({ chat }: ChatContainerProps) {
     },
   });
 
+  const agentLabel = status?.agentLabel ?? fallbackAgentLabel;
   const lastTurn = useRef(status?.turn);
   useEffect(() => {
     if (lastTurn.current !== undefined && lastTurn.current !== status?.turn) {
@@ -141,10 +146,11 @@ export function ChatContainer({ chat }: ChatContainerProps) {
     <SessionChat
       {...session}
       firstPreviews={first.pending ? firstSend.previews : undefined}
-      agentLabel={session.model?.agentLabel}
+      agentLabel={agentLabel}
       notes={
         queue && (
           <QueuedMessages
+            agentLabel={agentLabel}
             rows={timeline.rows}
             running={running}
             onSend={(row) => queue.mutate({ action: "send", row })}

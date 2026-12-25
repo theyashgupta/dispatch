@@ -41,7 +41,7 @@ export interface SessionPicker {
   onOpen: () => void;
   onApplied?: (choice: SessionModelChoice) => void;
 }
-export function providerLabel(id: string) {
+export function providerLabel(id: string = DEFAULT_PROVIDER.id) {
   return id === DEFAULT_PROVIDER.id
     ? DEFAULT_PROVIDER.label
     : id.charAt(0).toUpperCase() + id.slice(1);
@@ -194,8 +194,10 @@ export function catalogChoice(
 export function sessionPicker(
   state: SessionModelState,
   picker?: SessionPicker,
+  streamProvider?: string,
 ) {
-  if (!picker)
+  const id = picker?.id ?? streamProvider;
+  if (!id)
     return {
       agentLabel: undefined,
       onApplied: undefined,
@@ -203,7 +205,6 @@ export function sessionPicker(
       selection: pickerSelection(state),
       choice: (pick: PickerPick) => pickToChoice(pick, state),
     };
-  const { id } = picker;
   const models = [...state.options];
   if (
     id === DEFAULT_PROVIDER.id &&
@@ -222,7 +223,7 @@ export function sessionPicker(
     state: "ready",
     models,
   };
-  const catalog = (picker.catalog ?? []).map((p) =>
+  const catalog = (picker?.catalog ?? []).map((p) =>
     p.id === id ? provider : p,
   );
   if (!catalog.includes(provider)) catalog.push(provider);
@@ -238,7 +239,7 @@ export function sessionPicker(
     providers: catalogProviders(catalog, selection, state.effort, id),
     onApplied(pick: PickerPick) {
       const selected = selectedChoice(pick);
-      if (selected) picker.onApplied?.(selected);
+      if (selected) picker?.onApplied?.(selected);
     },
     choice(pick: PickerPick): SessionModelChoice | null {
       if (

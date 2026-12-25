@@ -16,6 +16,7 @@ import {
   ShieldQuestion,
   SquareTerminal,
 } from "lucide-react";
+import type { Delivery } from "../../../shared/chat-queue.js";
 import { SESSION_INPUT_MAX } from "../../../shared/orchestrator-limits.js";
 import {
   SESSION_ATTACHMENT_MAX_BYTES,
@@ -86,6 +87,7 @@ interface ChatComposerProps {
     onSubmit: (text: string) => void;
   } | null;
   prompts?: readonly Prompt[];
+  agentLabel?: string;
   state: ComposerState;
   pending: boolean;
   feedback: { text: string; error: boolean } | null;
@@ -93,6 +95,7 @@ interface ChatComposerProps {
   onSend: (
     text: string,
     attachments: SessionAttachmentUpload[],
+    delivery?: Delivery,
   ) => Promise<boolean>;
   onOpenTerminal?: () => void;
   status?: { label: string; tone: SessionTone } | null;
@@ -117,6 +120,7 @@ interface ChatComposerProps {
 type Note = { text: string; error: boolean };
 
 export function ChatComposer({
+  agentLabel,
   answer,
   prompts = [],
   state,
@@ -146,13 +150,12 @@ export function ChatComposer({
   const paired = model !== null && status !== null;
   const onStored = state.enabled ? state.onStored : undefined;
   const parkedNotice = state.enabled ? state.parkedNotice : undefined;
+  const agent =
+    (state.enabled && state.agentLabel) || agentLabel || model?.agentLabel;
   const labels = parkedNotice
     ? { label: "Message session", placeholder: "Write a message" }
-    : model?.agentLabel
-      ? {
-          label: `Message ${model.agentLabel}`,
-          placeholder: `Reply to ${model.agentLabel}`,
-        }
+    : agent
+      ? { label: `Message ${agent}`, placeholder: `Reply to ${agent}` }
       : DEFAULT_COMPOSER_LABELS;
   const [saved] = useState(() => openDraft(draftKey));
   const [submitting, setSubmitting] = useState(!!saved.inherited);
@@ -528,7 +531,18 @@ export function ChatComposer({
     stop?.pending !== true &&
     refusal === null &&
     (answer ? hasSendableContent(value, 0) : lock ? !!lock.files : hasDraft);
-  const send = () => {
+  const steering =
+    state.enabled &&
+    state.canSteer &&
+    stop &&
+    !stop.pending &&
+    !requestOpen &&
+    !answer &&
+    !lock &&
+    hasDraft;
+  const mac = /Mac|iPhone|iPad/.test(globalThis.navigator?.platform ?? "");
+  const modifier = mac ? "⌘" : "Ctrl";
+  const send = (event: { metaKey: boolean; ctrlKey: boolean }) => {
     if (!canSend) return;
     if (answer) {
       answer.onSubmit(value);
@@ -557,7 +571,9 @@ export function ChatComposer({
     );
     if (!keepDraft) writeDraft(preview ? (current) => current : "");
     if (!onStored) commit(held.current.filter((a) => !sentIds.includes(a.id)));
-    void onSend(text, uploads)
+    const alternate = mac ? event.metaKey : event.ctrlKey;
+    const delivery = steering ? (alternate ? "queue" : "steer") : undefined;
+    void onSend(text, uploads, delivery)
       .catch(() => false)
       .then(async (ok) => {
         const here = mounted.current;
@@ -819,7 +835,7 @@ export function ChatComposer({
               enterGuard.current = null;
               return;
             }
-            send();
+            send(e);
           }}
           onPaste={(e) => {
             if (lock) return e.preventDefault();
@@ -972,12 +988,17 @@ export function ChatComposer({
                 shortcut={!requestOpen}
               />
             )}
-            {(!stop || lock) && (
+            {(!stop || lock || steering) && (
               <Button
                 variant="primary"
                 size="icon-md"
                 className="size-9 rounded-(--radius-pill) motion-safe:transition-all motion-safe:duration-(--motion-fast) motion-safe:hover:scale-105 motion-safe:active:scale-95"
-                aria-label="Send"
+                aria-label={steering ? "Steer message" : "Send"}
+                title={
+                  steering
+                    ? `Click or press Enter to steer ${agent ?? "this turn"}. ${modifier}+click or ${modifier}+Enter to queue.`
+                    : undefined
+                }
                 aria-busy={pending || undefined}
                 disabled={!canSend}
                 onClick={send}

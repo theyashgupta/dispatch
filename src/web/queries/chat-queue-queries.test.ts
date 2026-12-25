@@ -14,7 +14,7 @@ import {
   queuePicture,
 } from "../../shared/chat-queue.js";
 import { queueMutation, useChatQueue } from "./chat-queue-queries.js";
-import { streamKeys } from "./stream-queries.js";
+import { modelKeys, streamKeys } from "./stream-queries.js";
 import { useSessionChat } from "./use-session-chat.js";
 
 const row: QueueRow = {
@@ -77,25 +77,45 @@ test("queue actions send the revision or hold and reload on conflicts", async (t
       ["/api/queue?owner=a%20b", undefined, undefined],
     ]);
   }
+  error = "row-sent";
+  const fallback = queueMutation(client, "a b", "Codex");
+  const beforePoll = await fallback.mutationFn({ action: "remove", row });
+  await fallback.onSettled(beforePoll);
+  assert.equal(notes.pop(), "Codex already has this message.");
+  client.setQueryData(streamKeys.status({ chatId: "a b" }, "chat:a b"), {
+    agentLabel: "Codex",
+  });
+  const result = await mutation.mutationFn({ action: "remove", row });
+  await mutation.onSettled(result);
+  assert.equal(notes.pop(), "Codex already has this message.");
   client.clear();
 });
 
-function plain(client: QueryClient, turn: "running" | "idle" = "running") {
+function plain(
+  client: QueryClient,
+  turn: "running" | "idle" | null = "running",
+  canSteer = false,
+) {
   const owner = { chatId: "one" };
   const sessionId = "chat:one";
-  client.setQueryData(streamKeys.status(owner, sessionId), {
-    turn,
-    alive: true,
-    requests: [],
-    queued: 1,
-    notice: null,
-    terminal: false,
-    unsent: null,
-  });
+  if (turn !== null)
+    client.setQueryData(streamKeys.status(owner, sessionId), {
+      turn,
+      canSteer,
+      provider: canSteer ? "codex" : undefined,
+      agentLabel: canSteer ? "Codex" : undefined,
+      alive: true,
+      requests: [],
+      queued: 1,
+      notice: null,
+      terminal: false,
+      unsent: null,
+    });
   let chat!: ReturnType<typeof useSessionChat>["chat"];
   function Probe() {
     const queue = useChatQueue(owner.chatId, sessionId);
     chat = useSessionChat({
+      picker: turn === null ? { id: "codex", onOpen() {} } : undefined,
       owner,
       sessionId,
       queue,
@@ -387,3 +407,92 @@ for (const enabled of [false, true]) {
     client.clear();
   });
 }
+
+for (const delivery of ["steer", "queue"] as const) {
+  test(`a manual retry keeps the ${delivery} choice and id`, async (t) => {
+    const client = new QueryClient();
+    t.after(() => client.clear());
+    const sent: { id: string; delivery: string }[] = [];
+    t.mock.method(globalThis, "fetch", (url: string, init: RequestInit) => {
+      if (!url.endsWith("/input"))
+        return Promise.resolve(Response.json({ rows: [] }));
+      const body = init.body;
+      if (typeof body !== "string") return assert.fail();
+      sent.push(JSON.parse(body) as (typeof sent)[number]);
+      if (sent.length === 1) return Promise.reject(new Error("lost reply"));
+      const result = delivery === "steer" ? "sending" : "waiting";
+      return Promise.resolve(Response.json({ result }));
+    });
+    const chat = plain(client, "running", true);
+    assert.ok(chat.composer.enabled && chat.composer.canSteer);
+    assert.equal(await chat.onSend("focus", [], delivery), false);
+    assert.equal(await chat.onSend("focus", []), true);
+    assert.equal(sent[0].delivery, delivery);
+    assert.deepEqual(sent[1], sent[0]);
+    assert.ok(sent[0].id);
+    const rows = client.getQueryData<QueueRow[]>(["chat-queue", "one"]);
+    assert.equal(rows?.length, delivery === "steer" ? 0 : 1);
+  });
+}
+
+test("a sending receipt never creates a waiting row", async (t) => {
+  const client = new QueryClient();
+  t.after(() => client.clear());
+  t.mock.method(globalThis, "fetch", (url: string) =>
+    Promise.resolve(
+      Response.json(
+        url.endsWith("/input") ? { result: "sending" } : { rows: [] },
+      ),
+    ),
+  );
+  const chat = plain(client, "running", true);
+  assert.equal(await chat.onSend("focus", []), true);
+  assert.deepEqual(client.getQueryData(["chat-queue", "one"]), []);
+});
+
+test("a running chat names the session agent in the model control", (t) => {
+  const client = new QueryClient();
+  t.after(() => client.clear());
+  client.setQueryData(modelKeys.session({ chatId: "one" }, "chat:one"), {
+    model: "gpt-5.5",
+    options: [],
+    effort: null,
+    busy: false,
+    source: "cli",
+  });
+  const initial = plain(client, null);
+  assert.ok(initial.composer.enabled);
+  assert.equal(initial.composer.agentLabel, "Codex");
+  assert.equal(initial.composer.canSteer, false);
+  assert.equal(initial.model?.providers[0].label, "Codex");
+  assert.equal(initial.model?.providers[0].icon, "codex");
+  const chat = plain(client, "running", true);
+  assert.equal(chat.model?.providers[0].label, "Codex");
+  assert.equal(
+    chat.model?.disabledReason,
+    "Codex is working. Change the model after this turn.",
+  );
+});
+
+test("a refused steer unlocks the draft without retrying", async (t) => {
+  const client = new QueryClient();
+  t.after(() => client.clear());
+  const ids: string[] = [];
+  const errors = t.mock.method(toast, "error", () => undefined);
+  t.mock.method(globalThis, "fetch", (url: string, init: RequestInit) => {
+    if (!url.endsWith("/input"))
+      return Promise.resolve(Response.json({ rows: [] }));
+    const body = init.body;
+    if (typeof body !== "string") return assert.fail();
+    ids.push((JSON.parse(body) as { id: string }).id);
+    return Promise.resolve(
+      Response.json({ error: "steer-refused" }, { status: 409 }),
+    );
+  });
+  const chat = plain(client, "running", true);
+  assert.equal(await chat.onSend("focus", [], "steer"), false);
+  assert.equal(errors.mock.callCount(), 0);
+  assert.equal(ids.length, 1);
+  assert.equal(await chat.onSend("edited", [], "steer"), false);
+  assert.notEqual(ids[0], ids[1]);
+});

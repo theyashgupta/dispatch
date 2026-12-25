@@ -17,6 +17,8 @@ Line form: `- Area: limit (ticket or pull request; release)`. A mark of `(not ch
 
 ## Queue
 
+- Queue: On a card or PR review, a message that still uploads when you press Stop can run after the Stop. (LOCAL-497; next)
+- Queue: On a card or PR review, a message whose text came back to the composer can be sent 2 times when you send it again. (LOCAL-497; next)
 - Queue: The box can lose a refused short message. This occurs when the text typed during the send contains it, for example "ok" in "look". (LOCAL-436, #645; 4.29.0)
 - Queue: An edit inside the sent text during a send, then a refusal, leaves both versions in the box. (LOCAL-436, #645; 4.29.0)
 - Queue: A double send is possible in a narrow case. After a reload or a chat change, "not found" can arrive before the server reads the first try. (LOCAL-436, #645; 4.29.0)
@@ -257,6 +259,9 @@ Line form: `- Area: limit (ticket or pull request; release)`. A mark of `(not ch
 
 ## Codex
 
+- Codex: On a Codex card or PR review, a file with no text that Stop cancels before the turn starts is shown nowhere. (LOCAL-497; next)
+- Codex: It is not checked against a real Codex turn that Codex marks a taken steer with the message id. Without that mark, Dispatch shows that the steer may not have been delivered. (LOCAL-457; next)
+- Codex: It is not checked against a real Codex turn that Stop drops a steer that Codex did not take yet. (LOCAL-457; next)
 - Codex: Codex chats do not accept images. (LOCAL-456; next)
 - Codex: Stop returns queued texts to the composer. It does not return the text of the running turn. (LOCAL-456; next)
 - Codex: After Dispatch crashes, the Codex server and its turn keep running until the chat opens again or is deleted. (LOCAL-456; next)

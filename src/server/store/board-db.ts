@@ -414,7 +414,10 @@ function messageQueue(db: DatabaseSync): QueueStore {
     ORDER BY updated_at DESC, rowid DESC LIMIT -1 OFFSET 50)`);
   function finishSending(sessionId: string, now: number) {
     db.prepare(
-      "UPDATE queued_messages SET state='failed',reason='unknown',rev=rev+1,updated_at=? WHERE session_id=? AND state='sending' AND reason='tracked'",
+      `UPDATE queued_messages SET state='failed',
+        reason=CASE WHEN reason='tracked' THEN 'unknown' ELSE reason END,
+        rev=rev+1,updated_at=? WHERE session_id=? AND state='sending'
+        AND reason IN ('tracked','steer-unknown')`,
     ).run(now, sessionId);
     if (deliver.run(now, sessionId).changes) trim.run(sessionId);
   }
@@ -604,8 +607,13 @@ function messageQueue(db: DatabaseSync): QueueStore {
         .all() as { id: string; sessionId: string }[]);
       withTxn(db, () => {
         const exists = db.prepare("SELECT 1 FROM chats WHERE id=?");
+        const recoverSteer = db.prepare(`UPDATE queued_messages SET
+          state='failed',rev=rev+1,updated_at=? WHERE id=?
+          AND state IN ('waiting','sending') AND reason='steer-unknown'`);
         const discard = db.prepare(
-          "DELETE FROM queued_messages WHERE id=? AND (? OR state IN ('waiting','held','sending','failed'))",
+          `DELETE FROM queued_messages WHERE id=? AND
+          (? OR state IN ('waiting','held','sending') OR
+          (state='failed' AND reason IS NOT 'steer-unknown'))`,
         );
         const recover = db.prepare(`UPDATE queued_messages SET
           state=CASE WHEN state='sending' THEN 'failed' ELSE 'held' END,
@@ -620,6 +628,7 @@ function messageQueue(db: DatabaseSync): QueueStore {
         const now = Date.now();
         for (const { id, sessionId } of snapshot) {
           if (!sessionId.startsWith("chat:") || !showsQueue(sessionId)) {
+            recoverSteer.run(now, id);
             discard.run(id, 0);
             continue;
           }

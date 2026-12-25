@@ -1,8 +1,9 @@
-import test, { after } from "node:test";
+import test, { after, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import type { ProviderSession } from "../../modules/providers/index.js";
 import type { Card, Session } from "../../../shared/types.js";
 import { TERMINAL_ONLY_REASON } from "../../../shared/chat-commands.js";
 import { isolateEnv } from "../../test-support/fixtures.js";
@@ -15,14 +16,16 @@ const { setBoardRepository } = await import("../../store/board-repository.js");
 const { fakeBoardRepository } =
   await import("../../test-support/fake-board-repository.js");
 let readCard: () => Card | undefined = () => undefined;
-setBoardRepository(
-  fakeBoardRepository({
-    appendOrchestrationEvent: (e) => ({ ...e, id: 1 }),
-    getCard: () => readCard(),
-  }),
-);
+const repository = fakeBoardRepository({
+  appendOrchestrationEvent: (e) => ({ ...e, id: 1 }),
+  getCard: () => readCard(),
+});
+setBoardRepository(repository);
+const { getProvider, lookupProvider } =
+  await import("../../modules/providers/index.js");
 const {
   cardCommands,
+  checkedInput,
   lastChatSend,
   sessionTools,
   streamSendInput,
@@ -649,4 +652,386 @@ void test("a terminal draft explains how to send again and gets no key", async (
     details: { reason: "Send or clear the draft in the terminal first." },
   });
   assert.doesNotMatch(keyLog(), /send-keys/);
+});
+
+for (const stream of [false, true]) {
+  void test(stream ? "Claude queues" : "tmux types once", async (t) => {
+    const card = {
+      id: "card",
+      activeSessionId: "s",
+      sessions: [
+        {
+          id: "s",
+          provider: "claude",
+          state: "working",
+          ...(stream ? { runtime: "stream" } : { tmuxSession: "pane" }),
+        },
+      ],
+    } as unknown as Card;
+    t.mock.method(getProvider("claude").pane, "captureForInput", () =>
+      Promise.resolve({ pane: "ready" }),
+    );
+    const send = t.mock.method(sessionTools, "send", () =>
+      Promise.resolve("confirmed"),
+    );
+    const write = t.mock.method(sessionTools, "sendStream", () =>
+      Promise.resolve("queued"),
+    );
+    t.mock.method(sessionTools, "streamStatus", () => ({ requests: [] }));
+    assert.equal(
+      await userSendInput(card, "text", [], undefined, undefined, 0, "steer"),
+      stream ? "queued" : "confirmed",
+    );
+    assert.equal(send.mock.callCount(), stream ? 0 : 1);
+    assert.equal(write.mock.callCount(), stream ? 1 : 0);
+  });
+}
+
+void test("a steer cannot bypass image refusal", async () => {
+  const data = Buffer.from("89504e470d0a1a0a0101010101010101", "hex").toString(
+    "base64",
+  );
+  await assert.rejects(
+    checkedInput("x", [{ name: "x.png", data }], env.root, "stream", "codex"),
+    /images|attachment/,
+  );
+});
+
+async function fakeStream(
+  t: TestContext,
+  sessionId: string,
+  providerId = "codex",
+) {
+  const { store } = await import("../../store/board.store.js");
+  const stream = await import("./stream-session.js");
+  await store.load();
+  const ownerId = "owner";
+  const card = cardWith(
+    {
+      id: sessionId,
+      runtime: "stream",
+      tmuxSession: undefined,
+      provider: providerId,
+    },
+    { id: ownerId, activeSessionId: sessionId, sessionRuntime: "stream" },
+  );
+  setBoardRepository(
+    fakeBoardRepository({
+      messageQueue: () => store.messageQueue(),
+      getCard: () => card,
+      isStarting: () => false,
+      setSessionStateIfSession: () => Promise.resolve(true),
+    }),
+  );
+  const provider = lookupProvider(providerId);
+  const done = () => Promise.resolve();
+  const launch = { argv: [], env: {}, cwd: env.root };
+  const costs: number[] = [];
+  stream.setStreamOwner(sessionId.startsWith("chat:") ? "chat" : "review", {
+    find: () => ({ provider: providerId, terminal: false, turnLost: false }),
+    isStarting: () => false,
+    launch: () => Promise.resolve(launch),
+    setModelChoice: done,
+    setState: done,
+    addCost: (_, __, cost) => {
+      costs.push(cost);
+      return done();
+    },
+    setContextMax: done,
+  });
+  const calls: string[] = [];
+  const steers: string[] = [];
+  let opening: Promise<void> | undefined;
+  let end!: (cancelled?: boolean) => void;
+  const open: typeof provider.open = (input) => {
+    const child: ProviderSession = {
+      nativeId: "thread",
+      get canSteer() {
+        return !opening;
+      },
+      async send(content) {
+        calls.push(typeof content === "string" ? content : "files");
+        await opening;
+        return { turnId: "turn" };
+      },
+      steer: (id, text, finish) => {
+        steers.push(text);
+        calls.push(text);
+        finish(id === "unread" ? "unknown" : "delivered");
+      },
+      close() {
+        input.onExit?.({ code: 0, signal: null });
+        return done();
+      },
+      events: {
+        [Symbol.asyncIterator]: () => ({
+          next: () => Promise.resolve({ done: true, value: undefined }),
+        }),
+      },
+      configure: (options) => Promise.resolve(options),
+      answer: done,
+      terminal: () => null,
+      history: () => Promise.resolve({ events: [], cursor: null }),
+      cancel: () => Promise.resolve({ stopped: true, restoreText: null }),
+    };
+    end = (cancelled) => {
+      if (cancelled)
+        input.onEvent?.({
+          type: "turn.started",
+          source: "chat",
+          turnId: "turn",
+          sessionId,
+          at: new Date().toISOString(),
+          seq: 0,
+        });
+      input.onEvent?.({
+        type: "turn.ended",
+        turnId: "turn",
+        status: cancelled ? "cancelled" : "completed",
+        undelivered: cancelled ? true : undefined,
+        code: cancelled ? "interrupted" : "success",
+        costTotalUsd: 1,
+        sessionId,
+        at: new Date().toISOString(),
+        seq: 1,
+      });
+    };
+    input.onOpen?.(child);
+    return Promise.resolve(child);
+  };
+  t.mock.method(provider, "open", open);
+  t.after(async () => {
+    try {
+      await stream.stopStream(sessionId);
+    } finally {
+      setBoardRepository(repository);
+    }
+  });
+  await stream.startStream(ownerId, sessionId, launch, "start");
+  const status = () => stream.streamStatus(ownerId, sessionId);
+  return {
+    store,
+    stream,
+    ownerId,
+    status,
+    calls,
+    steers,
+    costs,
+    end,
+    pauseStart: () => {
+      let release!: () => void;
+      opening = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      return () => {
+        opening = undefined;
+        release();
+      };
+    },
+  };
+}
+
+void test("a steered Codex chat file appears in history after delivery", async (t) => {
+  const { getHistory } = await import("../../modules/providers/index.js");
+  const { matchAttachments } =
+    await import("../../modules/chat-attachments/index.js");
+  const sessionId = "chat:attachment";
+  const { ownerId, steers } = await fakeStream(t, sessionId);
+  const root = workspace("steer");
+  const result = await streamSendInput(
+    { ownerId, sessionId, provider: "codex", root },
+    "check",
+    [{ name: "notes.txt", data: b64(Buffer.from("notes")) }],
+    () => {},
+    { id: "with-file", delivery: "steer" },
+  );
+  assert.equal(result, "delivered");
+  assert.equal(steers.length, 1);
+  const mapper = getHistory("codex").mapper({
+    cwd: root,
+    matchAttachments: (text, digests) =>
+      matchAttachments(sessionId, text, digests),
+  });
+  const [event] = mapper.push(
+    JSON.stringify({
+      n: 1,
+      at: new Date().toISOString(),
+      chat: { op: "new", type: "user", id: "item", text: steers[0] },
+    }),
+  );
+  assert.ok(event?.type === "user");
+  assert.equal(event.text, "check");
+  assert.deepEqual(
+    event.attachments?.map((file) => file.name),
+    ["notes.txt"],
+  );
+});
+
+void test("cards and reviews queue", async (t) => {
+  for (const [provider, owner, steersTurn] of [
+    ["codex", "card", false],
+    ["codex", "review", false],
+    ["claude", "card", false],
+    ["claude", "review", false],
+    ["claude", "chat", false],
+    ["codex", "chat", true],
+  ] as const) {
+    await t.test(provider + " " + owner, async (sub) => {
+      const id = provider + "-" + owner;
+      const sessionId = owner === "card" ? id : owner + ":" + id;
+      const { ownerId, status, steers, calls } = await fakeStream(
+        sub,
+        sessionId,
+        provider,
+      );
+      const result = await streamSendInput(
+        { ownerId, sessionId, provider, root: env.root },
+        "follow up",
+        [],
+        () => {},
+        { id, delivery: "steer" },
+      );
+      assert.equal(
+        status().canSteer,
+        provider === "codex" ? steersTurn : undefined,
+      );
+      assert.equal(result, steersTurn ? "delivered" : "waiting");
+      assert.equal(status().queued, steersTurn ? 0 : 1);
+      assert.deepEqual(steers, steersTurn ? ["follow up"] : []);
+      assert.deepEqual(calls, steersTurn ? ["start", "follow up"] : ["start"]);
+    });
+  }
+});
+
+void test("Stop keeps late uploads and cancelled starts in the composer", async (t) => {
+  const queue = await import("../../modules/chat-queue/index.js");
+  for (const scenario of ["upload", "cancelled start", "cancelled queue"]) {
+    await t.test(scenario, async (sub) => {
+      const sessionId = "review:stop-" + scenario;
+      const { store, stream, ownerId, status, calls, end, pauseStart } =
+        await fakeStream(sub, sessionId);
+      const text = "follow up";
+      const arrival = queue.stopCount();
+      const send = () =>
+        streamSendInput(
+          { ownerId, sessionId, provider: "codex", root: env.root },
+          text,
+          [],
+          () => {},
+          {
+            id: scenario,
+            delivery: "queue",
+            arrival,
+          },
+        );
+      if (scenario === "upload") {
+        const records = store.messageQueue().records;
+        assert.ok(records);
+        const save = sub.mock.method(records, "save", () => {
+          throw new Error("write failed");
+        });
+        assert.throws(
+          () => stream.holdStream(ownerId, sessionId, "hold"),
+          /write failed/,
+        );
+        save.mock.restore();
+        end();
+        assert.equal(await send(), "held");
+        assert.equal(records.find(scenario)?.holdId, "hold");
+      } else {
+        end();
+        const release = pauseStart();
+        if (scenario === "cancelled start")
+          await stream.sendStream(ownerId, sessionId, text, false, text);
+        else await send();
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        await stream.interruptStreamTurn(ownerId, sessionId);
+        end(true);
+        release();
+      }
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      assert.equal(status().queued, 0);
+      assert.doesNotMatch(status().notice ?? "", /follow up/);
+      assert.equal(status().unsent, text);
+      assert.deepEqual(
+        calls,
+        scenario === "upload" ? ["start"] : ["start", text],
+      );
+    });
+  }
+});
+
+void test("chat steers share one cost and retain lost text", async (t) => {
+  const sessionId = "chat:steer";
+  const { store, stream, ownerId, status, calls, costs, end, pauseStart } =
+    await fakeStream(t, sessionId);
+  assert.equal(status().canSteer, true);
+  assert.equal(status().provider, "codex");
+  const send = (id: string) =>
+    streamSendInput(
+      { ownerId, sessionId, provider: "codex", root: env.root },
+      id,
+      [],
+      () => {},
+      { id, delivery: "steer" },
+    );
+  assert.equal(await send("seen"), "delivered");
+  assert.equal(await send("seen"), "delivered");
+  assert.equal(await send("unread"), "failed");
+  const { stopCount } = await import("../../modules/chat-queue/index.js");
+  const arrival = stopCount();
+  await stream.interruptStreamTurn(ownerId, sessionId);
+  assert.equal(status().canSteer, false);
+  await assert.rejects(send("after-stop"), { code: "steer-refused" });
+  end();
+  await t.test(
+    "a steer received before Stop cannot start a later turn",
+    async () => {
+      await assert.rejects(
+        streamSendInput(
+          { ownerId, sessionId, provider: "codex", root: env.root },
+          "late",
+          [],
+          () => {},
+          { id: "late", delivery: "steer", arrival },
+        ),
+        { code: "steer-refused" },
+      );
+    },
+  );
+  assert.deepEqual(costs, [1]);
+  assert.equal(status().queued, 0);
+  assert.deepEqual(calls, ["start", "seen", "unread"]);
+  const unread = store.messageQueue().records?.find("unread");
+  assert.equal(unread?.reason, "steer-unknown");
+  assert.equal(unread?.text, "unread");
+  assert.equal(await send("unread"), "failed");
+
+  const release = pauseStart();
+  await t.test("a steer after turn end starts a normal turn", async () => {
+    assert.equal(await send("next"), "waiting");
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    assert.deepEqual(calls, ["start", "seen", "unread", "next"]);
+  });
+  await t.test("a steer during turn/start waits", async () => {
+    assert.equal(status().canSteer, false);
+    assert.equal(await send("early"), "waiting");
+    assert.equal(status().queued, 1);
+    assert.equal(calls.length, 4);
+  });
+  release();
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  await t.test("missing delivery during a running turn queues", async () => {
+    assert.equal(status().canSteer, true);
+    const result = await streamSendInput(
+      { ownerId, sessionId, provider: "codex", root: env.root },
+      "plain",
+      [],
+      () => {},
+      { id: "plain" },
+    );
+    assert.equal(result, "waiting");
+    assert.equal(status().queued, 2);
+    assert.equal(calls.length, 4);
+  });
 });

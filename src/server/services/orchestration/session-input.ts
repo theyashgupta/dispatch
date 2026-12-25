@@ -1,3 +1,5 @@
+import type { Delivery } from "../../../shared/chat-queue.js";
+import { randomUUID } from "node:crypto";
 import { registerAttachments } from "../../modules/chat-attachments/index.js";
 import {
   enqueueMessage,
@@ -46,7 +48,12 @@ import {
 import { boardRepository } from "../../store/board-repository.js";
 import { currentTranscriptPath } from "./session-transcript.js";
 import { rootOf } from "./supervisor-record.js";
-import { queueTextTarget, sendStream, streamStatus } from "./stream-session.js";
+import {
+  queueTextTarget,
+  sendStream,
+  streamStatus,
+  supportsSteer,
+} from "./stream-session.js";
 
 export type InputResult = SendResult | "queued" | QueueState;
 
@@ -400,8 +407,18 @@ export async function streamSendInput(
   text: string,
   uploads: SessionAttachmentUpload[],
   accepts: () => void,
-  options: { id?: string; continuation?: boolean; arrival?: number } = {},
+  options: {
+    id?: string;
+    continuation?: boolean;
+    arrival?: number;
+    delivery?: Delivery;
+  } = {},
 ): Promise<InputResult> {
+  const delivery = supportsSteer(target.sessionId, target.provider)
+    ? options.delivery
+    : undefined;
+  if (!options.id && delivery === "steer")
+    options = { ...options, id: randomUUID() };
   if (options.id) {
     const arrival = options.arrival ?? stopCount();
     const id = options.id;
@@ -438,6 +455,7 @@ export async function streamSendInput(
               files: references,
             },
             arrival,
+            delivery,
           ),
         );
       });
@@ -473,6 +491,7 @@ export async function userSendInput(
   id?: string,
   sessionId?: string,
   arrival = stopCount(),
+  delivery?: Delivery,
 ): Promise<InputResult> {
   if (sessionId !== undefined && sessionId !== card.activeSessionId)
     throw new ConflictError("session-changed");
@@ -492,7 +511,7 @@ export async function userSendInput(
           throw new ConflictError("session-changed");
         assertStreamAccepts(card, session);
       },
-      { id, arrival },
+      { id, arrival, delivery },
     );
   }
   return withTurnAdmission(async () => {

@@ -1,3 +1,4 @@
+import type { Delivery } from "../../shared/chat-queue.js";
 import { useEffect, useSyncExternalStore } from "react";
 import {
   hashKey,
@@ -304,13 +305,15 @@ export function useSendInputMutation() {
       text,
       attachments,
       id,
+      delivery,
       sessionId,
     }: {
       sessionId: string | undefined;
       cardId: ChatOwner;
       text: string;
       id?: string;
+      delivery?: Delivery;
       attachments?: readonly SessionAttachmentUpload[];
-    }) => postSessionInput(cardId, text, attachments, sessionId, id),
+    }) => postSessionInput(cardId, text, attachments, sessionId, id, delivery),
   });
 }
