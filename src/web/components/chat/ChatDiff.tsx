@@ -80,7 +80,6 @@ const aliases: Record<string, string> = {
   toml: "ini",
 };
 
-/** Each side needs its own parser state across the lines of a comment or string. */
 function colorLines(path: string, lines: string[]): ReactNode[] {
   const suffix = path.split("/").at(-1)?.split(".").at(-1)?.toLowerCase() ?? "";
   if (!suffix || !lines.length) return lines;

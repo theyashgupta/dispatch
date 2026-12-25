@@ -223,7 +223,7 @@ for (const colorScheme of ["light", "dark"] as const) {
         ).toBeVisible();
         await expect(fold).toHaveAttribute("aria-expanded", "false");
         await shot("restored");
-        await resized.evaluate((style) => style.remove());
+        await resized.evaluate((style) => style.parentNode?.removeChild(style));
         for (const state of [
           "Empty",
           "Loading",

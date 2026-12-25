@@ -105,11 +105,6 @@ interface ChatMessageListProps {
   focusable?: boolean;
 }
 
-/**
- * Offscreen rows can have different estimated heights when the session reopens.
- *
- * @remarks Adapted from T3 Code apps/web/src/components/chat/MessagesTimeline.tsx (MIT).
- */
 function visibleAnchor(
   scroller: HTMLElement,
   content: HTMLElement,
