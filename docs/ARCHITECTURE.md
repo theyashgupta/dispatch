@@ -5352,16 +5352,20 @@ question; none of them read prose for truth.
 
 - **`npm run check`** — the standing CI-shaped gate: `format:check`, `lint`, `typecheck`, `test`,
   `deadcode` (knip), `replay-gate`, `doc-drift`, `invariants`, `check-hooks` and `test:timing` (all below), run in sequence.
+  `npm run check:gates` is the same list without `test` and `test:timing`. CI runs the three parts as parallel jobs:
+  `static` (`check:gates`), `unit` (`test`) and `timing` (`test:timing` in 4 shards). The job `check` passes only when all of them pass.
+  The screenshot tests are the workflow `visual.yml`, in 3 shards. On a pull request it runs only when the change
+  touches `src/web`, `src/shared`, `tests/visual`, the Playwright config or the package files. It runs on each `main` commit.
 - **`npm run lint`** and **`npm run lint:typed`**: two ESLint modes. `lint` runs every rule that does not
   need type information, which includes all custom rules, and does not build a TypeScript program.
   It is the local default and a step of `npm run check`. `lint:typed` runs with a 4 GB Node heap and sets `DISPATCH_LINT_TYPED=1`,
   which adds `recommendedTypeChecked`, the project service and the two type-aware rule overrides.
-  The CI check job runs `lint:typed` before `npm run check`. Only `lint:typed` reports unused
+  The CI `static` job runs `lint:typed` before `npm run check:gates`. Only `lint:typed` reports unused
   `eslint-disable` directives, because a directive for a type-aware rule looks unused to `lint`, and
   `lint:fix` would delete it. Each mode has its own cache directory.
 - **`npm run typecheck`**: `tsgo --noEmit` from `@typescript/native-preview`, once for the root
   project and once for `src/web/tsconfig.json`. Each project writes its build info to
-  `node_modules/.cache/tsgo/`, apart from the `tsc` build info. The CI check job also runs
+  `node_modules/.cache/tsgo/`, apart from the `tsc` build info. The CI `static` job also runs
   `npm run typecheck:tsc`, the same two checks with `tsc`, because tsgo is a preview build.
   `npm run build:server` still uses `tsc`, because only `tsc` emits the server build.
 - **`scripts/with-check-slot.mjs`**: the slot gate for heavy checks. `lint`, `lint:fix`,
@@ -5447,7 +5451,8 @@ question; none of them read prose for truth.
 - **`npm run test:timing`** (`scripts/run-tests.mjs timing`): the files in `TIMING_FILES`, the tests
   that start a real tmux server or assert on real elapsed time. It runs each file alone, one after
   the other, and runs a failed file one more time. A file fails only when it fails two times. It is
-  the last step of `npm run check`.
+  the last step of `npm run check`. `DISPATCH_TIMING_SHARD=<index>/<count>` keeps the files of one shard,
+  which lets CI run the list on 4 runners.
 - **`node scripts/check-invariants.mjs`** (`npm run invariants`, wired into `npm run check`) —
   invariant-home audit: every ID in the frozen baseline (`scripts/invariant-baseline.txt`) must
   have a durable home (a JSDoc block in `src/` or anywhere in this doc). It was previously
