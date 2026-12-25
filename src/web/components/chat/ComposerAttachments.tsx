@@ -28,10 +28,6 @@ interface ComposerAttachmentStripProps {
   onRemove: (id: string) => void;
 }
 
-/**
- * Show upload status and recovery controls beside each file.
- * @remarks Adapted from T3 Code ComposerAttachmentStrip.tsx.
- */
 export function ComposerAttachmentStrip({
   attachments,
   onRemove,

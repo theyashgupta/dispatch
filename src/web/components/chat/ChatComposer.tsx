@@ -404,10 +404,6 @@ export function ChatComposer({
     onStored?.();
   }, [recovery, saved, draft, onStored, restoreFiles]);
 
-  /**
-   * Read only file signatures before staging the original files.
-   * @remarks Adapted from T3 Code useComposerAttachmentIntake.ts.
-   */
   const addFiles = async (files: File[]) => {
     if (lock || !state.enabled || files.length === 0) return;
     if (answer) {
