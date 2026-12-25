@@ -39,9 +39,9 @@ export function mintPassphrase(): string {
   return words.join("-");
 }
 
-/** Mint a fresh passphrase. See docs/adr/remote-entry.md. */
+/** A crash can leave persisted subscriptions behind even when there is no in-memory token. */
 export function mintToken(): string {
-  if (currentToken !== null) clearToken();
+  clearToken();
   currentToken = mintPassphrase();
   return currentToken;
 }

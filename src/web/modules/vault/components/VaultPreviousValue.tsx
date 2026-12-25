@@ -1,5 +1,6 @@
 import { Eye, EyeOff } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { vaultReadErrorCopy } from "@/modules/vault/domain/vault-copy";
 import { cn } from "@/lib/utils";
 
 const MASKED_VALUE = "•".repeat(12);
@@ -7,7 +8,7 @@ const MASKED_VALUE = "•".repeat(12);
 interface VaultPreviousValueProps {
   name: string;
   revealed: string | null;
-  error: boolean;
+  error: string | null;
   pending: boolean;
   onToggle: () => void;
 }
@@ -37,7 +38,7 @@ export function VaultPreviousValue({
         )}
       >
         {error
-          ? "Couldn't load previous value, try again."
+          ? vaultReadErrorCopy("previous", error)
           : (revealed ?? MASKED_VALUE)}
       </span>
       <Button
@@ -49,7 +50,7 @@ export function VaultPreviousValue({
             : `Show previous value for ${name}`
         }
         aria-pressed={revealed !== null}
-        disabled={pending}
+        disabled={pending || error === "forbidden"}
         onClick={onToggle}
       >
         {revealed !== null ? (

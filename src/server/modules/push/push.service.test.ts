@@ -8,7 +8,7 @@ import {
   hkdfSync,
   randomBytes,
 } from "node:crypto";
-import { after, beforeEach, mock, test } from "node:test";
+import { afterEach, beforeEach, mock, test } from "node:test";
 import type { Card } from "../../../shared/types.js";
 import fs from "node:fs";
 import { VAPID_KEYS_PATH } from "../../shared/config/index.js";
@@ -34,12 +34,7 @@ const fakeKeys = JSON.stringify({
   publicKeyJwk: pair.publicKey.export({ format: "jwk" }),
   privateKeyJwk: pair.privateKey.export({ format: "jwk" }),
 });
-mock.method(fs, "existsSync", (file: unknown) => file === VAPID_KEYS_PATH);
-mock.method(fs, "readFileSync", (file: unknown) => {
-  assert.equal(file, VAPID_KEYS_PATH);
-  return fakeKeys;
-});
-after(() => mock.restoreAll());
+afterEach(() => mock.restoreAll());
 
 interface Sent {
   redirect?: RequestRedirect;
@@ -103,10 +98,16 @@ function decrypt(endpoint: string, body: Buffer): Record<string, unknown> {
   >;
 }
 
-beforeEach((t) => {
+beforeEach(() => {
+  mock.method(fs, "existsSync", (file: unknown) => file === VAPID_KEYS_PATH);
+  mock.method(fs, "readFileSync", (file: unknown) => {
+    assert.equal(file, VAPID_KEYS_PATH);
+    return fakeKeys;
+  });
+
   sent.length = 0;
   rows.length = 0;
-  t.mock.method(globalThis, "fetch", (endpoint: string, init: RequestInit) => {
+  mock.method(globalThis, "fetch", (endpoint: string, init: RequestInit) => {
     sent.push({
       endpoint,
       redirect: init.redirect,
@@ -196,13 +197,41 @@ test("unknown stored push services receive nothing", async () => {
   assert.equal(sent.length, 0);
 });
 
-test("revoking the remote token removes only remote subscriptions", () => {
+test("first mint after a restart prunes stale remote subscriptions", () => {
+  clearToken();
   subscribe("https://192.0.2.1/p", "192.0.2.1");
   subscribe("https://192.0.2.1/l", "127.0.0.1");
   mintToken();
+  assert.deepEqual(
+    rows.map((row) => row.origin),
+    ["127.0.0.1"],
+  );
+  clearToken();
+});
+
+test("revoking the remote token removes only remote subscriptions", () => {
+  mintToken();
+  subscribe("https://192.0.2.1/p", "192.0.2.1");
+  subscribe("https://192.0.2.1/l", "127.0.0.1");
   clearToken();
   assert.deepEqual(
     rows.map((row) => row.origin),
     ["127.0.0.1"],
   );
+});
+
+test("skipping an unsupported stored endpoint warns once without the path", async (t) => {
+  const warn = t.mock.method(console, "warn", () => undefined);
+  subscribe("https://192.0.2.1/private-path", "127.0.0.1");
+  await sendPush({ title: "t", body: "b" });
+  const messages = warn.mock.calls.map((call) =>
+    JSON.stringify(call.arguments),
+  );
+  assert.equal(
+    messages.filter((line) =>
+      line.includes("[push] skipped unsupported endpoint"),
+    ).length,
+    1,
+  );
+  assert.doesNotMatch(messages.join(" "), /private-path/);
 });

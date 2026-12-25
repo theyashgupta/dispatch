@@ -11,7 +11,10 @@ Repeated wrong guesses can lock out a user if the server checks the delay before
 
 Check for a local request or a valid session for both HTTP and WebSocket upgrades.
 Only the HTTP middleware checks `Sec-Fetch-Site`.
-For upgrades, `isRequestAllowed` relies on the `Origin` check in `isLocalRequest`.
+Remote writes and WebSocket upgrades require the exact HTTPS Origin of the live tunnel.
+Accept the sentinel or live public host as Host. Ignore forwarded headers.
+A remote verification POST also needs Origin. Referer cannot substitute for it.
+A QR GET can omit Origin. The code page uses the `origin` referrer policy and successful redirects use `no-referrer`.
 Mount verification before the general gate.
 Cover the API, sessions and static files.
 Check the origin and host before the constant-time comparison.

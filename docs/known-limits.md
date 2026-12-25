@@ -265,6 +265,9 @@ Line form: `- Area: limit (ticket or pull request; release)`. A mark of `(not ch
 
 ## Other
 
+- Vault: Remote clients can see key names and filled state. You can only view current and previous values on the Mac running Dispatch. (LOCAL-491; next)
+- Push: A remote device must subscribe again after the tunnel stops or its access code changes. (LOCAL-491; next)
+
 - Other: The repository Stop hook still runs `typecheck`, `lint:typed` and `depcruise` where the repository hooks load. This conflicts with the new card check rule. (no reference; 4.28.4)
 - Other: The test guard does not catch a shell string, a wrapper such as `env`, `sandbox-exec` or `ttyd`, a child Node process, a direct path with a different file name, `process.kill`, or a test that skips the runner. A caller that catches spawn errors can hide the refusal. (no reference; 4.28.4) (not checked again)
 - Other: In a card session, a test case that needs real tmux now fails. CI runs it. (no reference; 4.28.4)

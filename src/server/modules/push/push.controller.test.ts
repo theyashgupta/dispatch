@@ -178,3 +178,22 @@ test("POST /push/subscribe answers 400 too-many-subscriptions when the store ref
     "too-many-subscriptions",
   );
 });
+
+test("refusing an unsupported subscription warns without the endpoint path", async (t) => {
+  const warn = t.mock.method(console, "warn", () => undefined);
+  await expectError(
+    "/push/subscribe",
+    { endpoint: "https://192.0.2.1/private-path", keys: KEYS },
+    400,
+    "invalid-endpoint",
+  );
+  const messages = warn.mock.calls.map((call) =>
+    JSON.stringify(call.arguments),
+  );
+  assert.equal(
+    messages.filter((line) => line.includes("[push] refused invalid endpoint"))
+      .length,
+    1,
+  );
+  assert.doesNotMatch(messages.join(" "), /private-path/);
+});

@@ -36,6 +36,7 @@ import {
   remoteAuthRouter,
 } from "../routes/remote-auth-gate.js";
 import { sweepStrayTunnels } from "../adapters/cloudflared.js";
+import { clearToken } from "../services/infra/remote-auth.js";
 import { disableTunnel } from "../services/orchestration/tunnel.js";
 import { stopChildren } from "./shutdown.js";
 import { terminalProxyRouter } from "../routes/terminal-proxy.route.js";
@@ -459,6 +460,7 @@ export async function main(opts: MainOptions = {}): Promise<{ port: number }> {
   await seedPlaybooks();
 
   await store.load();
+  clearToken();
   await loadManagedDefault().catch((err) =>
     console.warn(
       "[accounts] managed default not loaded",

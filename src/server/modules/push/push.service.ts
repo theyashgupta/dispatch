@@ -221,7 +221,10 @@ export async function sendPush(message: {
 
   await Promise.allSettled(
     subs.map(async (sub) => {
-      if (!pushEndpointSchema.safeParse(sub.endpoint).success) return;
+      if (!pushEndpointSchema.safeParse(sub.endpoint).success) {
+        console.warn("[push] skipped unsupported endpoint");
+        return;
+      }
       const endpointPrefix = sub.endpoint.slice(0, ENDPOINT_LOG_PREFIX_LEN);
       try {
         const jwt = signVapidJwt(sub.endpoint, vapid.privateKeyJwk);

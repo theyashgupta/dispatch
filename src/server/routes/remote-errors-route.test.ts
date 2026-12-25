@@ -21,6 +21,8 @@ import {
 import {
   getTunnelState,
   tunnelEmitter,
+  tunnelStartFailure,
+  visibleTunnelState,
 } from "../services/orchestration/tunnel.js";
 import { setBoardRepository } from "../store/board-repository.js";
 import { fakeBoardRepository } from "../test-support/fake-board-repository.js";
@@ -301,4 +303,21 @@ test("disabling the tunnel removes remote subscriptions and revokes sessions", a
   );
   assert.equal(isRequestAllowed(request("/")), false);
   assert.deepEqual(removed, [state.url]);
+});
+
+test("tunnel start failure logs the cause without subprocess output or secrets", (t) => {
+  const warn = t.mock.method(console, "warn", () => undefined);
+  const failure = tunnelStartFailure(
+    new Error("cloudflared exited early (7): " + code + " private-output"),
+  );
+  assert.deepEqual(visibleTunnelState(failure, false), {
+    status: "error",
+    message: "Tunnel unavailable",
+  });
+  const messages = warn.mock.calls
+    .map((call) => JSON.stringify(call.arguments))
+    .join(" ");
+  assert.match(messages, /cloudflared exited early \(7\)/);
+  assert.ok(!messages.includes(code));
+  assert.doesNotMatch(messages, /private-output/);
 });

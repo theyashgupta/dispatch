@@ -16,6 +16,17 @@ export function vaultAddErrorCopy(error: string): string {
   }
 }
 
+export function vaultReadErrorCopy(
+  which: "current" | "previous",
+  error?: string,
+): string {
+  if (error === "forbidden")
+    return "You can only view vault values on the Mac running Dispatch.";
+  return which === "previous"
+    ? "Couldn't load previous value, try again."
+    : "Couldn't load the current value.";
+}
+
 export function vaultValueErrorCopy(error: string): string {
   switch (error) {
     case "vault-unreadable":

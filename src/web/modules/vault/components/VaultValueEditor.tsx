@@ -3,6 +3,7 @@ import { FieldError, FieldLabel } from "@/components/ui/field";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { LoadingButton } from "@/components/LoadingButton";
+import { vaultReadErrorCopy } from "@/modules/vault/domain/vault-copy";
 import { cn } from "@/lib/utils";
 
 interface VaultValueEditorProps {
@@ -10,7 +11,7 @@ interface VaultValueEditorProps {
   filled: boolean;
   current:
     | { state: "loading" }
-    | { state: "error" }
+    | { state: "error"; code: string }
     | { state: "ready"; value: string };
   draft: string;
   error: string | null;
@@ -51,7 +52,7 @@ export function VaultValueEditor({
               )}
             >
               {current.state === "error"
-                ? "Couldn't load the current value."
+                ? vaultReadErrorCopy("current", current.code)
                 : current.state === "ready"
                   ? current.value
                   : "Loading..."}

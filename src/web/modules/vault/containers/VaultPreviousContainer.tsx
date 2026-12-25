@@ -15,12 +15,14 @@ export function VaultPreviousContainer({ name }: VaultPreviousContainerProps) {
   const forget = useForgetVaultPrevious();
   const read = previous.data;
   const loaded = shown && !previous.isFetching;
+  const error =
+    read?.ok === false ? read.error : previous.isError ? "generic" : null;
   const revealed = loaded && read?.ok ? read.value : null;
   return (
     <VaultPreviousValue
       name={name}
       revealed={revealed}
-      error={loaded && (previous.isError || read?.ok === false)}
+      error={loaded ? error : null}
       pending={shown && previous.isFetching}
       onToggle={() => {
         if (revealed !== null) {

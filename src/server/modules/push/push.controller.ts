@@ -35,9 +35,16 @@ pushRouter.get("/push/public-key", (_req, res) => {
 });
 
 pushRouter.post("/push/subscribe", (req, res) => {
-  res
-    .status(200)
-    .json(postSubscribe(parseOrThrow(subscribeSchema, req.body), req));
+  let input: z.infer<typeof subscribeSchema>;
+  try {
+    input = parseOrThrow(subscribeSchema, req.body);
+  } catch (err) {
+    if (err instanceof ValidationError && err.code === "invalid-endpoint") {
+      console.warn("[push] refused invalid endpoint");
+    }
+    throw err;
+  }
+  res.status(200).json(postSubscribe(input, req));
 });
 
 pushRouter.post("/push/unsubscribe", (req, res) => {

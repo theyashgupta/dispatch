@@ -55,7 +55,10 @@ export function VaultValueEditorContainer({
       filled={keySummary.filled}
       current={
         current.isError || read?.ok === false
-          ? { state: "error" }
+          ? {
+              state: "error",
+              code: read?.ok === false ? read.error : "generic",
+            }
           : read?.ok
             ? { state: "ready", value: read.value }
             : { state: "loading" }

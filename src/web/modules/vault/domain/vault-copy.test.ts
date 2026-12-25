@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  vaultReadErrorCopy,
   vaultAddErrorCopy,
   vaultPurposeErrorCopy,
   vaultValueErrorCopy,
@@ -45,5 +46,15 @@ test("an unreadable vault maps to the restart copy in each map", () => {
     vaultPurposeErrorCopy,
   ]) {
     assert.match(copy("vault-unreadable"), /can't read the vault folder/);
+  }
+});
+
+test("both forbidden vault reads explain where values can be viewed", () => {
+  for (const which of ["current", "previous"] as const) {
+    assert.equal(
+      vaultReadErrorCopy(which, "forbidden"),
+      "You can only view vault values on the Mac running Dispatch.",
+    );
+    assert.doesNotMatch(vaultReadErrorCopy(which, "generic"), /Mac/);
   }
 });
