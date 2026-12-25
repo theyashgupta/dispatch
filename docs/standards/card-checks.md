@@ -31,6 +31,13 @@ CI cannot find type errors before you push. Read your new code for type errors a
 5. A web `containers` folder holds only `use-*` hook files, their tests and `*Container.tsx` files.
 6. A test must not wait on the wall clock. Use mock timers.
 
+## Known limits
+
+1. `docs/known-limits.md` holds each known limit of the product, one on each line.
+2. If your change makes a new limit, add its line with `next` as the release.
+3. If your change corrects a limit, remove its line. Search the file for the area and the UI text that you changed.
+4. Put these edits in the same pull request as the change.
+
 ## Report a papercut
 
 A papercut is a small failure of the pipeline. Do not correct it in the current task.
