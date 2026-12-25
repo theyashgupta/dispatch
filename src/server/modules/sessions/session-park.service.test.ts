@@ -17,6 +17,8 @@ const { withCardBusy } =
 const { floorExiting } =
   await import("../../services/orchestration/floor-release.js");
 const { PARK_REFUSALS } = await import("../../../shared/session-park.js");
+const { turnStarted, turnEnded, forgetCardStatus } =
+  await import("../card-status/index.js");
 after(() => env.cleanup());
 
 function jobTable() {
@@ -115,11 +117,11 @@ beforeEach(() => {
   });
 });
 
-async function refused(reason: keyof typeof PARK_REFUSALS) {
+async function refused(reason: keyof typeof PARK_REFUSALS, detail?: string) {
   await assert.rejects(parkSession(card.id), {
     status: 409,
     code: "park-refused",
-    details: { reason, text: PARK_REFUSALS[reason] },
+    details: { reason, text: PARK_REFUSALS[reason], ...(detail && { detail }) },
   });
 }
 
@@ -185,8 +187,58 @@ void test("refuse input in flight, startup, stream, missing conversation and pen
   await refused("no-conversation");
   setupPark("conversation");
   session.pendingWork = { description: "job", since: "", wakes: 0, agents: 1 };
-  await refused("background-task");
+  await refused("background-task", "pendingWork agents=1 wakes=0 job");
 
+  assert.deepEqual(keys, []);
+});
+
+void test("park identifies background work and the exit menu in the pane", async () => {
+  pane = "✻ Waiting for 2 background agents";
+  await refused("background-task", "background");
+  pane = "Background work is running";
+  await refused("background-task", "exitMenu");
+  assert.deepEqual(keys, []);
+});
+
+void test("stored work takes precedence over a pending hook", async (t) => {
+  const ref = { cardId: card.id, sessionId: session.id };
+  t.after(() => forgetCardStatus(ref.cardId, ref.sessionId));
+  await turnEnded(ref, {
+    text: "",
+    promptId: undefined,
+    claudeSessionId: undefined,
+    tasks: [],
+    wakes: [{}],
+  });
+  await refused("background-task", "hookPending");
+  session.pendingWork = {
+    description: "build",
+    since: "",
+    agents: 2,
+    wakes: 1,
+  };
+  await refused("background-task", "pendingWork agents=2 wakes=1 build");
+  assert.deepEqual(keys, []);
+});
+
+void test("park logs the full id and keeps the shell label in the response", async (t) => {
+  card.id = "12345678-private";
+  session.pendingWork = {
+    description: "run checks",
+    since: "",
+    agents: 0,
+    wakes: 0,
+  };
+  const warn = t.mock.method(console, "warn", () => undefined);
+  await refused("background-task", "pendingWork shell wakes=0 run checks");
+  session.pendingWork.wakes = 1;
+  await refused("background-task", "pendingWork shell wakes=1 run checks");
+  assert.ok(
+    warn.mock.calls.some(
+      ({ arguments: args }) =>
+        args.length === 1 && args[0] === `[park] ${card.id} background-task`,
+    ),
+  );
   assert.deepEqual(keys, []);
 });
 
@@ -424,8 +476,6 @@ for (const condition of [
 ]) {
   void test(`Park logs ${condition} when it refuses a running turn`, async (t) => {
     card.id = "12345678-private";
-    const { turnStarted, forgetCardStatus } =
-      await import("../card-status/index.js");
     if (condition === "hook-turn") {
       t.after(() => forgetCardStatus(card.id, session.id));
       await turnStarted(
@@ -443,7 +493,7 @@ for (const condition of [
     await refused("turn-running");
     assert.deepEqual(
       warn.mock.calls.map((call) => call.arguments),
-      [[`[park] 12345678 turn-running ${condition}`]],
+      [[`[park] ${card.id} turn-running ${condition}`]],
     );
     assert.deepEqual(keys, []);
   });
