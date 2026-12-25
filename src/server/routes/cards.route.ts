@@ -1,3 +1,4 @@
+import { agentSessionId } from "../../shared/active-session.js";
 import { moveSessionAccount } from "../services/orchestration/session-account-move.js";
 import { activeSessionParked } from "../../shared/session-park.js";
 import { launchGuard } from "../modules/launch-guard/index.js";
@@ -264,8 +265,12 @@ cardsRouter.post("/cards/:id/terminal", async (req, res) => {
 
   const card = actionableCard(id);
 
+  const active = card.sessions?.find((s) => s.id === card.activeSessionId);
+  const codex = active?.provider === "codex";
+  if (codex && !agentSessionId(active))
+    throw new ConflictError("This card has no Codex thread yet.");
   if (
-    (!card.tmuxSession && !activeSessionParked(card)) ||
+    (!codex && !card.tmuxSession && !activeSessionParked(card)) ||
     !card.activeSessionId
   ) {
     throw new ValidationError("card has no live session");
@@ -275,7 +280,17 @@ cardsRouter.post("/cards/:id/terminal", async (req, res) => {
     throw new ValidationError(`invalid ticket identifier: ${card.identifier}`);
   }
 
-  if (activeSessionParked(card)) await reconnectTerminal(card.id);
+  if (codex) {
+    void reconnectTerminal(card.id)
+      .catch(() => {
+        if (store.getCard(card.id)?.activeSessionId === active.id)
+          return store.setTerminalError(card.id, {
+            variant: "spawn",
+            stderr: "Could not open the Codex terminal.",
+          });
+      })
+      .catch(() => console.warn("Could not record the Codex terminal error."));
+  } else if (activeSessionParked(card)) await reconnectTerminal(card.id);
   else void reconnectTerminal(card.id);
   res.status(202).json({ ensuring: true });
 });
