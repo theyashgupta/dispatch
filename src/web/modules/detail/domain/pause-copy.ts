@@ -88,3 +88,10 @@ export function runClaudeBlockedTitle(
       : null)
   );
 }
+
+export function sessionSwitcherState(
+  card: Card,
+): { blockedTitle: string | null } | null {
+  if ((card.sessionSummaries?.length ?? 0) < 2) return null;
+  return { blockedTitle: startAnotherBlockedTitle(card) };
+}
