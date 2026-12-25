@@ -13,6 +13,7 @@ import {
 } from "../../modules/updates/index.js";
 import type { Card, Session } from "../../../shared/types.js";
 import {
+  codexImageRefusal,
   SESSION_ATTACHMENT_MAX_BYTES,
   SESSION_ATTACHMENT_NAME_MAX,
   SESSION_ATTACHMENTS_MAX,
@@ -341,14 +342,12 @@ export async function checkedInput(
   cwd: string,
   runtime: "stream" | "tmux" = "stream",
   providerId: string = NO_SESSION_PROVIDER_ID,
+  switching = false,
 ): Promise<Attachment[]> {
   const files = decodeAttachments(uploads);
   if (providerId === "codex") {
     if (files.some((file) => file.type.kind === "image"))
-      refuseAttachment(
-        "type",
-        "Codex does not accept images. Remove the image or change provider.",
-      );
+      refuseAttachment("type", codexImageRefusal(switching));
     if (files.length) return files;
   }
   if (

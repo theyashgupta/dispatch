@@ -85,6 +85,10 @@ void test("Codex checks policy, uploads and the selected model before storage", 
   await assert.rejects(chats.createChat({ ...input, attachments: images }), {
     status: 400,
     code: "invalid-attachment",
+    details: {
+      rule: "type",
+      reason: "Codex does not accept images. Remove the image.",
+    },
   });
   for (const modelChoice of [
     { effort: "minimal" },

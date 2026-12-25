@@ -461,6 +461,7 @@ export function useSessionChat({
       : {
           agentLabel,
           providers: control.providers,
+          pendingSwitch: !!picker?.pendingSwitch,
           selection: control.selection,
           listMessage: picker?.switchable ? undefined : picker?.listMessage,
           disabledReason: modelDisabledReason({

@@ -68,6 +68,7 @@ export interface PickerSelection {
 }
 
 export interface ComposerModel {
+  pendingSwitch?: boolean;
   listMessage?: string;
   agentLabel?: string;
   providers: PickerProvider[];

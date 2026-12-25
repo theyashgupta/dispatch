@@ -16,8 +16,16 @@ export class HandoffSecret extends Error {
   readonly position?: number;
   readonly relation?: "before" | "after";
 
-  constructor(kind: Kind, position?: number, relation?: "before" | "after") {
+  readonly includesDraft: boolean;
+
+  constructor(
+    kind: Kind,
+    position?: number,
+    relation?: "before" | "after",
+    includesDraft = false,
+  ) {
     super("Possible secret");
+    this.includesDraft = includesDraft;
     this.kind = kind;
     this.position = position;
     this.relation = relation;
@@ -29,16 +37,23 @@ type Candidate = ReturnType<typeof historyItems>["items"][number];
 function check(
   text: string,
   item: Pick<Candidate, "position" | "relation"> & { kind: Kind },
+  includesDraft = false,
 ) {
   if (containsSecret(text))
-    throw new HandoffSecret(item.kind, item.position, item.relation);
+    throw new HandoffSecret(
+      item.kind,
+      item.position,
+      item.relation,
+      includesDraft,
+    );
 }
 
 function checkNeighbors(items: readonly Candidate[], message: string) {
   for (const [index, item] of items.entries()) {
     const next = items[index + 1]?.text ?? message;
-    check(item.text + next, item);
-    check(item.text + " " + next, item);
+    const includesDraft = index === items.length - 1;
+    check(item.text + next, item, includesDraft);
+    check(item.text + " " + next, item, includesDraft);
   }
 }
 

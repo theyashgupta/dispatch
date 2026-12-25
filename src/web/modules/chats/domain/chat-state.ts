@@ -143,7 +143,7 @@ export function chatSendFailureCopy(
     return "This model is unavailable. Choose another model and send again.";
   if (failure.error === "invalid-effort")
     return "This effort is unavailable. Choose another effort and send again.";
-  if (currentProvider && failure.status === 409)
+  if (currentProvider && failure.status !== 0)
     return `Could not switch providers. Try again or stay on ${currentProvider}.`;
   const copy = sendFailureCopy(failure);
   const unknown =

@@ -27,12 +27,13 @@ export function secretRefusal(
 ) {
   const { kind, position, relation } = error;
   const current = providerLabel(sessionProvider(chat));
+  const message = retry ? "this message" : "your new message";
   const where = {
-    draft: "your new message",
-    filename: "an attached file name in your new message",
+    draft: message,
+    filename: `an attached file name in ${message}`,
     header: "the chat context",
     user_message: "message",
-    assistant_message: "message",
+    assistant_message: "a hidden reply",
     proposed_plan: "a plan",
     error: "an error",
     run_interrupt_result: "a stop notice",
@@ -48,6 +49,14 @@ export function secretRefusal(
         ? `${where} ${relation} message ${position}`
         : `message ${position}`;
   const editable = kind === "draft" || kind === "filename";
+  const result = chat.pendingSwitch ? "Switch stopped" : "Message not sent";
+  if (error.includesDraft) {
+    const action = chat.pendingSwitch
+      ? `Change your new message, or stay on ${current}.`
+      : "Change your new message and send again.";
+    const reason = `${result}: ${location} and your new message together look like they contain a secret. ${action}`;
+    return new ConflictError("handoff-secret", { reason, message: reason });
+  }
   const action = retry
     ? "Remove the secret and send a new message."
     : !chat.pendingSwitch
@@ -57,7 +66,6 @@ export function secretRefusal(
       : editable
         ? `Remove the secret, or stay on ${current}.`
         : `Stay on ${current}.`;
-  const result = chat.pendingSwitch ? "Switch stopped" : "Message not sent";
   const reason = `${result}: ${location} looks like it contains a secret. ${action}`;
   return new ConflictError("handoff-secret", { reason, message: reason });
 }
@@ -100,7 +108,14 @@ export async function switchChat(
     modelChoice?.model ?? provider,
     streamModelState(key)?.model ?? undefined,
   );
-  await checkedInput(text, uploads, chat.folder, "stream", provider);
+  await checkedInput(
+    text,
+    uploads,
+    chat.folder,
+    "stream",
+    provider,
+    provider !== sessionProvider(chat),
+  );
   const adapter = tools.lookupProvider(provider);
   const { state } = await adapter.detect();
   if (state !== "ready") {

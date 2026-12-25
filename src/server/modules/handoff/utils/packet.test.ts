@@ -200,6 +200,7 @@ test("adjacent candidates refuse split credentials before selection", () => {
       () => buildPacket(rows, input),
       (error: unknown) =>
         error instanceof HandoffSecret &&
+        !error.includesDraft &&
         error.position === 1 &&
         error.message === "Possible secret" &&
         error.cause === undefined,
@@ -213,8 +214,38 @@ test("adjacent history and current message refuse a split assignment", () => {
         ...input,
         message: "v".repeat(32),
       }),
-    { kind: "user_message", position: 1 },
+    { kind: "user_message", position: 1, includesDraft: true },
   );
+});
+test("a split secret after cleaning keeps the non-message location", () => {
+  const rows = history(
+    { type: "user", text: "ask" },
+    { type: "error", text: "ghp_" },
+    { type: "user", text: "" },
+  );
+  assert.throws(
+    () => buildPacket(rows, { ...input, message: "v".repeat(32) }),
+    {
+      kind: "error",
+      position: 1,
+      relation: "after",
+      includesDraft: true,
+    },
+  );
+});
+test("hidden replies stay in the scan without taking message numbers", () => {
+  const rows = history(
+    { type: "user", text: "ask" },
+    { type: "assistant", text: " " },
+    { type: "assistant", text: "No response requested." },
+    { type: "assistant", text: "", partial: true },
+    { type: "assistant", text: "npm_" + "v".repeat(40) },
+  );
+  assert.equal(rows.items.length, 5);
+  assert.throws(() => buildPacket(rows, input), {
+    kind: "assistant_message",
+    position: 2,
+  });
 });
 test("clipped notices and errors count as omissions while intact ellipses survive", () => {
   const clipped = "Stopped ".padEnd(500, "x") + "…";

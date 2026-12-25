@@ -731,6 +731,18 @@ test("a queued handoff scans both directions before storing a message or contact
   }
 });
 
+test("a split secret can be fixed by changing the draft", async () => {
+  const { id, file } = chat();
+  fs.writeFileSync(file, user("first", "ask") + user("second", "token:"));
+  await pickChatProvider(id, { provider: "codex" });
+  const reason =
+    "Switch stopped: message 2 and your new message together look like they contain a secret. Change your new message, or stay on Claude.";
+  await assert.rejects(sendChatInput(id, "v".repeat(32), []), {
+    code: "handoff-secret",
+    details: { reason, message: reason },
+  });
+});
+
 test("an unknown chat or unavailable receiver cannot claim delivery", async () => {
   await assert.rejects(sendChatInput(randomUUID(), "message", []), {
     code: "unknown-chat",
@@ -781,7 +793,14 @@ test("restart during delivery replaces the uncertain thread on the next user sen
   row.pendingSwitch = { provider: "codex" };
   await assert.rejects(
     sendChatInput(id, "image", [{ name: "image.png", data: "iVBORw0KGgo=" }]),
-    { status: 400 },
+    {
+      status: 400,
+      details: {
+        rule: "type",
+        reason:
+          "Codex does not accept images. Remove the image or change provider.",
+      },
+    },
   );
   await sendChatInput(id, "after", []);
   await finish(id);
@@ -1197,8 +1216,8 @@ test("after switching, only failed retries are scanned for secrets in text and a
         if (action === "failed" && value !== "clean") {
           const reason =
             value === "file"
-              ? "Message not sent: an attached file name in your new message looks like it contains a secret. Remove the secret and send a new message."
-              : "Message not sent: your new message looks like it contains a secret. Remove the secret and send a new message.";
+              ? "Message not sent: an attached file name in this message looks like it contains a secret. Remove the secret and send a new message."
+              : "Message not sent: this message looks like it contains a secret. Remove the secret and send a new message.";
           assert.equal(response.status, 409, label);
           assert.deepEqual(
             response.body,

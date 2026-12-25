@@ -8,6 +8,12 @@ export const SESSION_ATTACHMENT_NAME_MAX = 120;
 
 export const SESSION_UPLOADS_DIR = ".dispatch-uploads";
 
+export function codexImageRefusal(switching = false) {
+  return switching
+    ? "Codex does not accept images. Remove the image or change provider."
+    : "Codex does not accept images. Remove the image.";
+}
+
 export type SessionAttachmentKind = "image" | "pdf" | "text";
 
 export interface SniffedType {

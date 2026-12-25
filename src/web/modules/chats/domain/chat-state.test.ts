@@ -218,3 +218,17 @@ test("switch fallbacks never display raw provider states or queue codes", () => 
     if (error === "handoff-secret") assert.match(text, /Stay on Codex/);
   }
 });
+
+test("failed picks describe the switch and preserve offline feedback", () => {
+  const copy = (status: number) =>
+    chatSendFailureCopy(
+      { status, error: null, reason: null },
+      "Claude",
+      "Codex",
+    );
+  assert.equal(
+    copy(500),
+    "Could not switch providers. Try again or stay on Codex.",
+  );
+  assert.equal(copy(0), "Couldn't reach Dispatch. Try again.");
+});

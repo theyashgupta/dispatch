@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { SESSION_INPUT_MAX } from "../../../shared/orchestrator-limits.js";
 import {
+  codexImageRefusal,
   SESSION_ATTACHMENT_MAX_BYTES,
   type SessionAttachmentUpload,
 } from "../../../shared/session-attachments.js";
@@ -524,7 +525,7 @@ export function ChatComposer({
     ? null
     : model?.selection.providerId === "codex" &&
         attachments.some((a) => a.kind === "image")
-      ? `${model.agentLabel ?? "Codex"} does not accept images. Remove the image or change provider.`
+      ? codexImageRefusal(model.pendingSwitch)
       : commandOpen
         ? null
         : draftRefusal(value, commands, runtime);

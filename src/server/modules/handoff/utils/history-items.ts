@@ -1,3 +1,4 @@
+import { hideNoReplyTurns } from "../../../../shared/chat-groups.js";
 import type { ChatEvent } from "../../../../shared/transcript-events.js";
 
 export interface HistoryItem {
@@ -121,6 +122,7 @@ export function historyItems(
   const end = new Map<string, string | null>();
   const cursors = new Map<string, number>();
   const rows = [];
+  const visible = new Set(hideNoReplyTurns(logs.flatMap((log) => log.events)));
   const messages: number[] = [];
   let secretBlock: number | null = null;
   let boundary = -1;
@@ -139,7 +141,10 @@ export function historyItems(
         end.set(nativeId, null);
       }
       if (event.type === "context_cleared") boundary = rows.length;
-      if (event.type === "user" || event.type === "assistant") {
+      if (
+        visible.has(event) &&
+        (event.type === "user" || event.type === "assistant")
+      ) {
         messages.push(rows.length);
         if (secretBlocks?.has(event.seq)) secretBlock = messages.length;
       }
@@ -167,7 +172,7 @@ export function historyItems(
     if (!message) continue;
     if (event.type === "assistant" && stopped?.has(event.id))
       message.status = "stopped";
-    if (event.type === "user" || event.type === "assistant")
+    if (messages[count - 1] === index)
       items.push({ ...message, position: count });
     else if (!messages.length) items.push(message);
     else if (
