@@ -20,7 +20,11 @@ export function recoveryTimers(tools: RecoveryTools) {
     timers.get(id)?.cancel();
     timers.delete(id);
   }
-  function schedule(id: string, recovery?: LimitRecovery): void {
+  function schedule(
+    id: string,
+    recovery?: LimitRecovery,
+    minimumDelay = 0,
+  ): void {
     cancel(id);
     if (!recovery?.autoResume) return;
     const at = Date.parse(recovery.resetAt);
@@ -33,7 +37,7 @@ export function recoveryTimers(tools: RecoveryTools) {
     };
     const clear = tools.setTimer(
       wake,
-      Math.min(2147483647, Math.max(0, at - tools.now())),
+      Math.min(2147483647, Math.max(minimumDelay, at - tools.now())),
     );
     timers.set(id, { cancel: clear, at, wake });
   }
