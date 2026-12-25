@@ -164,9 +164,15 @@ async function leaveHome(
     },
   ];
   if (stale)
-    client.setQueryData(["providers", "models"], [
-      { ...catalog[0], models: [{ value: "old", label: "Old", efforts: [] }] },
-    ]);
+    client.setQueryData(
+      ["providers", "models"],
+      [
+        {
+          ...catalog[0],
+          models: [{ value: "old", label: "Old", efforts: [] }],
+        },
+      ],
+    );
   const drafts = new Map<string, string>();
   const window = Object.assign(new EventTarget(), {
     document,
