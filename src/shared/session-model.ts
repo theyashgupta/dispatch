@@ -16,6 +16,7 @@ export interface SessionModelOption {
   value: string;
   label: string;
   efforts: string[];
+  defaultEffort?: string;
 }
 
 export interface SessionModelState {

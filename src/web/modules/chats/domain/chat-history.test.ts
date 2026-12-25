@@ -1,9 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { CHAT_TITLE_MAX, chatAgentLabel } from "../../../../shared/chats.js";
+import { CHAT_TITLE_MAX } from "../../../../shared/chats.js";
 import { chatStatus } from "../../../../shared/chat-view.js";
 import { modelDisabledReason } from "../../../../shared/composer-model.js";
-import { pickerProviders } from "../../../../shared/model-picker.js";
+import {
+  providerLabel,
+  sessionPicker,
+} from "../../../../shared/model-picker.js";
 import { streamNotice } from "../../../../shared/stream-chat.js";
 import {
   chatGroups,
@@ -201,15 +204,17 @@ const scratchChat = (files?: number | null) => ({
 });
 
 test("Codex chat surfaces never name Claude before the first poll", () => {
+  const provider = "codex";
   const chat: Parameters<typeof deleteChatCopy>[0] = {
     ...scratchChat(),
-    provider: "codex",
+    provider,
   };
-  const agentLabel = chatAgentLabel(chat.provider);
-  const [picker] = pickerProviders(
+  const agentLabel = providerLabel(provider);
+  const { providers } = sessionPicker(
     { model: "gpt-5.5", effort: null, options: [], source: "cli", busy: true },
-    agentLabel,
+    { id: provider, onOpen() {} },
   );
+  const [picker] = providers;
   const surfaces = {
     picker: picker.label,
     model: modelDisabledReason({
@@ -240,8 +245,8 @@ test("Codex chat surfaces never name Claude before the first poll", () => {
     assert.doesNotMatch(text ?? "", /Claude/, surface);
   }
   assert.equal(picker.icon, "codex");
-  assert.equal(chatAgentLabel("claude"), "Claude");
-  assert.equal(chatAgentLabel(undefined), "Claude");
+  assert.equal(providerLabel("claude"), "Claude");
+  assert.equal(providerLabel(undefined), "Claude");
   assert.equal(
     deleteChatCopy({
       ...chat,

@@ -1,5 +1,14 @@
 export type CommandSource = "dispatch" | "provider" | "skill" | "file";
 
+export interface ComposerCapabilities {
+  readsFileMentions: boolean;
+}
+
+export interface ChatCommandList {
+  commands: CommandItem[];
+  capabilities: ComposerCapabilities;
+}
+
 export interface CommandItem {
   name: string;
   description: string;

@@ -1468,6 +1468,7 @@ export function streamStatus(cardId: string, sessionId: string): StreamStatus {
       : stored;
   return {
     ...(session?.provider === "codex" && {
+      provider: session.provider,
       canSteer:
         !!entry?.child.canSteer &&
         !entry.interrupted &&

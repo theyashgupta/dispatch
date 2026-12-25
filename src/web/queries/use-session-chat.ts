@@ -1,7 +1,10 @@
 import type { Delivery } from "../../shared/chat-queue.js";
 import { toast } from "sonner";
 import { useEffect, useMemo, useState } from "react";
-import { clientCommandAction } from "../../shared/chat-command-actions.js";
+import {
+  MODEL_COMMANDS,
+  clientCommandAction,
+} from "../../shared/chat-command-actions.js";
 import { resolveCommand } from "../../shared/chat-commands.js";
 import {
   emptySessionUsage,
@@ -35,9 +38,9 @@ import {
   type SendFailure,
 } from "../../shared/composer-state.js";
 import {
-  pickerProviders,
-  pickerSelection,
-  pickToChoice,
+  providerLabel,
+  sessionPicker,
+  type SessionPicker,
   type ComposerModel,
 } from "../../shared/model-picker.js";
 import {
@@ -104,7 +107,7 @@ const TERMINAL_START_GRACE_MS = 3_000;
 const ATTACHED_COMMAND_NOTE = "Send the command without attachments";
 
 interface SessionChatInput {
-  fallbackAgentLabel?: string;
+  picker?: SessionPicker;
   queue?: ReturnType<typeof useChatQueue>;
   meters: SessionMetersInput;
   composerHidden?: boolean;
@@ -136,7 +139,7 @@ interface SessionChatInput {
  * @remarks `owner` must keep its identity across renders, or the transcript stream reopens.
  */
 export function useSessionChat({
-  fallbackAgentLabel,
+  picker,
   queue,
   onRestore,
   owner,
@@ -157,6 +160,7 @@ export function useSessionChat({
 }: SessionChatInput) {
   const poll = useStreamStatusQuery(cardOf(undefined), shown, owner);
   const status = poll.data;
+  const fallbackAgentLabel = picker ? providerLabel(picker.id) : undefined;
   const agentLabel = status?.agentLabel ?? fallbackAgentLabel;
   const card = cardOf(status?.turn);
   const isStream = isStreamCard(card);
@@ -193,7 +197,12 @@ export function useSessionChat({
   const events = useMemo(() => chatEvents(pages ?? []), [pages]);
   const newest = pages?.[0];
 
-  const commands = useChatCommands(owner, shown);
+  const {
+    commands: availableCommands,
+    capabilities,
+    searchFiles,
+  } = useChatCommands(owner, shown, sessionId);
+  const commands = picker?.id === "codex" ? MODEL_COMMANDS : availableCommands;
   const send = useSendInputMutation();
   const clear = useClearContext({
     fallbackAgentLabel,
@@ -416,13 +425,17 @@ export function useSessionChat({
           onTerminalAction: () => {},
         };
 
+  const control = modelState
+    ? sessionPicker(modelState, picker, status?.provider)
+    : null;
   const storedNote = showStoredModelNote ? modelState?.note : undefined;
   const model: ComposerModel | null =
-    modelState === undefined
+    modelState === undefined || !control
       ? null
       : {
-          providers: pickerProviders(modelState, agentLabel),
-          selection: pickerSelection(modelState, agentLabel),
+          agentLabel,
+          providers: control.providers,
+          selection: control.selection,
           disabledReason: modelDisabledReason({
             composer,
             turnRunning: streamRunning,
@@ -436,15 +449,17 @@ export function useSessionChat({
               ? null
               : { text: storedNote, error: false }),
           onOpen: () => {
+            picker?.onOpen();
             void refreshModel(owner);
           },
           onPick: (pick) => {
-            const choice = pickToChoice(pick, modelState, agentLabel);
+            const choice = control.choice(pick);
             if (choice === null) return;
             setModelNote({ sessionId, note: null });
             void chooseModel
               .mutateAsync({ cardId: owner, sessionId, choice })
               .then((result) => {
+                if (result.ok) control.onApplied?.(pick);
                 setModelNote({
                   sessionId,
                   note: result.ok
@@ -653,7 +668,10 @@ export function useSessionChat({
         ? "error"
         : "pending";
 
-  const current = accounts?.find((a) => a.id === accountView.selectedId);
+  const current =
+    accountInput.hidden && picker
+      ? undefined
+      : accounts?.find((a) => a.id === accountView.selectedId);
   const source = newest?.usage ?? emptySessionUsage();
   const usage =
     load === "pending" || sessionId === undefined
@@ -758,6 +776,9 @@ export function useSessionChat({
       },
       onSend,
       commands,
+      capabilities,
+      searchFiles,
+      runtime: isStream ? ("stream" as const) : ("tmux" as const),
       stream,
       stop: stopControl,
       model,

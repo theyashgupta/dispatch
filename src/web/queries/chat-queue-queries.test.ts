@@ -98,6 +98,7 @@ function plain(
     client.setQueryData(streamKeys.status(owner, sessionId), {
       turn,
       canSteer,
+      provider: canSteer ? "codex" : undefined,
       agentLabel: canSteer ? "Codex" : undefined,
       alive: true,
       requests: [],
@@ -110,7 +111,7 @@ function plain(
   function Probe() {
     const queue = useChatQueue(owner.chatId, sessionId);
     chat = useSessionChat({
-      fallbackAgentLabel: turn === null ? "Codex" : undefined,
+      picker: turn === null ? { id: "codex", onOpen() {} } : undefined,
       owner,
       sessionId,
       queue,

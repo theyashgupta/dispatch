@@ -166,6 +166,13 @@ for (const theme of ["light", "dark"] as const) {
             at,
           };
           const model = "gpt-5.5";
+          const options = [
+            {
+              value: model,
+              label: "GPT-5.5",
+              efforts: ["low", "medium", "high", "xhigh"],
+            },
+          ];
           const detail: ChatDetail = {
             ...chat,
             folder: "/project",
@@ -176,16 +183,17 @@ for (const theme of ["light", "dark"] as const) {
             ...json,
             "/api/chats": [detail],
             [base]: detail,
+            "/api/providers/models": [
+              { id: "codex", label: "Codex", state: "ready", models: options },
+            ],
+            [base + "/commands"]: {
+              commands: [],
+              capabilities: { readsFileMentions: false },
+            },
             [base + "/model"]: {
               model,
               effort: "high",
-              options: [
-                {
-                  value: model,
-                  label: "GPT-5.5",
-                  efforts: ["low", "medium", "high", "xhigh"],
-                },
-              ],
+              options,
               source: "cli",
               busy: running,
             },

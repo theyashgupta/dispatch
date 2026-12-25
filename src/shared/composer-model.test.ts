@@ -119,3 +119,20 @@ test("modelFailureCopy covers each error code and an unreachable server", () => 
     /Couldn't change the model/,
   );
 });
+
+test("model messages use the session label", () => {
+  assert.match(
+    modelDisabledReason({
+      composer: { enabled: true },
+      turnRunning: true,
+      busy: false,
+      agentLabel: "Codex",
+    }) ?? "",
+    /^Codex is working/,
+  );
+  assert.match(modelResultCopy("sent", "Codex"), /to Codex/);
+  assert.match(
+    modelFailureCopy({ status: 409, error: "turn-running" }, "Codex"),
+    /^Codex/,
+  );
+});

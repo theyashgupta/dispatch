@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import { useRouteContext, useRouter } from "@tanstack/react-router";
-import { chatAgentLabel } from "../../../../shared/chats.js";
+import { providerLabel } from "../../../../shared/model-picker.js";
 import { pageLocation } from "../../../../shared/route.js";
 import { useAppStore } from "@/components/ui/hooks/use-app-store";
 import { ChatDeleteDialog } from "@/modules/chats/components/ChatDeleteDialog";
@@ -32,7 +32,7 @@ export function ChatPageContainer({ id }: ChatPageContainerProps) {
   const chat = query.data;
   const owner = useMemo(() => ({ chatId: id }), [id]);
   const clear = useClearContext({
-    fallbackAgentLabel: chatAgentLabel(chat?.provider),
+    fallbackAgentLabel: providerLabel(chat?.provider),
     owner,
     cardOf: (turn) => (chat === undefined ? null : chatCard(chat, turn)),
     shown: chat !== undefined,

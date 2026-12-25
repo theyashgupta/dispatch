@@ -1,3 +1,4 @@
+import { providerUnavailable } from "../../../../shared/model-picker.js";
 import type { ChatDetail } from "../../../../shared/chats.js";
 import {
   sendFailureCopy,
@@ -83,9 +84,15 @@ export function chatSendFailureCopy(
   failure: SendFailure,
   agentLabel?: string,
 ): string {
+  if (failure.error === "provider-not-ready")
+    return providerUnavailable(agentLabel ?? "Agent", failure.reason);
   if (failure.message !== undefined && failure.message !== "") {
     return failure.message;
   }
+  if (failure.error === "invalid-model")
+    return "This model is unavailable. Choose another model and send again.";
+  if (failure.error === "invalid-effort")
+    return "This effort is unavailable. Choose another effort and send again.";
   const copy = sendFailureCopy(failure, agentLabel);
   const unknown =
     copy ===

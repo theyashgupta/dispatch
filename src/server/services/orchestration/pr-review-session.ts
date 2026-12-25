@@ -10,7 +10,6 @@ import {
   DEFAULT_PROVIDER_ID,
 } from "../../../shared/active-session.js";
 import { admitTurn } from "../../modules/updates/index.js";
-import type { CommandItem } from "../../../shared/chat-commands.js";
 import {
   type KeptFile,
   keepLastFile,
@@ -19,6 +18,7 @@ import {
   accountDefaultModelArgs,
   groupLaunchArgs,
   chatCommands,
+  composerCommands,
   turnCost,
 } from "../../modules/providers/index.js";
 import {
@@ -1546,9 +1546,9 @@ export async function reviewChatKey(id: string): Promise<string> {
  * @remarks The worktree holds the files of the pull request, so its `.claude` folder is untrusted.
  * The input check of `sendReviewInput` scans the same folder, so a listed command and an accepted command match.
  */
-export async function reviewCommands(id: string): Promise<CommandItem[]> {
-  await streamReview(id);
-  return chatCommands(REVIEW_COMMAND_ROOT);
+export async function reviewCommandList(id: string) {
+  const session = await streamReview(id);
+  return composerCommands(session, await chatCommands(REVIEW_COMMAND_ROOT));
 }
 
 const RUN_WAIT = "Wait until the new run starts.";

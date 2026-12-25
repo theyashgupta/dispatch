@@ -1,7 +1,12 @@
+import { clientCommandAction } from "./chat-command-actions.js";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { SessionModelState } from "./session-model.js";
 import {
+  catalogProviders,
+  catalogChoice,
+  sessionPicker,
+  type ProviderModels,
   isPickerShortcut,
   pickerProviders,
   pickerSelection,
@@ -21,17 +26,22 @@ const state: SessionModelState = {
 };
 
 test("the picker uses the session label and its provider icon", () => {
-  const [provider] = pickerProviders(state, "Codex");
+  const picker = sessionPicker(
+    {
+      ...state,
+      model: null,
+      effort: null,
+      options: [{ value: "gpt-5.5", label: "GPT-5.5", efforts: ["high"] }],
+    },
+    { id: "codex", onOpen() {} },
+  );
+  const [provider] = picker.providers;
   assert.equal(provider.label, "Codex");
   assert.equal(provider.icon, "codex");
-  const { providerId } = pickerSelection(state, "Codex");
+  const { providerId } = picker.selection;
   assert.equal(providerId, provider.id);
   assert.deepEqual(
-    pickToChoice(
-      { kind: "model", providerId, modelId: "gpt-5.5" },
-      state,
-      "Codex",
-    ),
+    picker.choice({ kind: "model", providerId, modelId: "gpt-5.5" }),
     { model: "gpt-5.5" },
   );
 });
@@ -105,4 +115,208 @@ test("isPickerShortcut takes Cmd or Ctrl with Shift and M, and nothing else", ()
   assert.equal(isPickerShortcut(key({ metaKey: true, altKey: true })), false);
   assert.equal(isPickerShortcut(key({ metaKey: true, key: "k" })), false);
   assert.equal(isPickerShortcut(key({})), false);
+});
+
+test("catalog locks the other provider and accepts only advertised efforts", () => {
+  const catalog: ProviderModels[] = [
+    { id: "claude", label: "Claude", state: "ready", models: state.options },
+    {
+      id: "codex",
+      label: "Codex",
+      state: "ready",
+      models: [{ value: "m", label: "Model", efforts: ["fast"] }],
+    },
+  ];
+  const providers = catalogProviders(
+    catalog,
+    { providerId: "codex", modelId: "m" },
+    "fast",
+    "codex",
+  );
+  assert.equal(
+    providers[0].disabledReason,
+    "A started chat stays on its provider",
+  );
+  assert.equal(providers[1].models[0].optionSets[0].choices[0].value, "fast");
+  for (const status of [
+    "not-installed",
+    "not-logged-in",
+    "too-old",
+    "error",
+  ] as const) {
+    const [row] = catalogProviders(
+      [{ ...catalog[1], state: status, models: [] }],
+      pickerSelection(state),
+      null,
+    );
+    assert.ok(row.disabledReason);
+    assert.equal(row.settings, true);
+  }
+});
+
+test("started choices reject unlisted models and locked providers, and send open effort strings", () => {
+  const provider: ProviderModels = {
+    id: "codex",
+    label: "Codex",
+    state: "ready",
+    models: [
+      { value: "b", label: "B", efforts: ["fast"], defaultEffort: "fast" },
+    ],
+  };
+  const picker = { id: provider.id, catalog: [provider], onOpen: () => {} };
+  const session = { ...state, options: provider.models };
+  const control = sessionPicker(session, picker);
+  assert.equal(
+    control.choice({ kind: "model", providerId: "claude", modelId: "b" }),
+    null,
+  );
+  assert.equal(
+    control.choice({ kind: "model", providerId: "codex", modelId: "missing" }),
+    null,
+  );
+  assert.deepEqual(
+    control.choice({ kind: "model", providerId: "codex", modelId: "b" }),
+    { model: "b", effort: "fast" },
+  );
+  const current = sessionPicker({ ...session, model: "b" }, picker);
+  assert.deepEqual(
+    current.choice({
+      kind: "option",
+      providerId: "codex",
+      setId: "effort",
+      value: "fast",
+    }),
+    { effort: "fast" },
+  );
+  assert.equal(
+    current.choice({
+      kind: "option",
+      providerId: "codex",
+      setId: "effort",
+      value: "max",
+    }),
+    null,
+  );
+});
+
+test("the session owns its models when the catalog differs or omits its provider", () => {
+  const own: ProviderModels = {
+    id: "claude",
+    label: "Claude",
+    state: "error",
+    models: [],
+  };
+  const other: ProviderModels = {
+    ...own,
+    id: "codex",
+    label: "Codex",
+    state: "ready",
+  };
+  for (const catalog of [[own, other], [other], undefined]) {
+    const control = sessionPicker(state, {
+      id: "claude",
+      catalog,
+      onOpen: () => {},
+    });
+    const row = control.providers.find((p) => p.id === "claude");
+    assert.equal(row?.icon, "claude");
+    assert.deepEqual(
+      row?.models.map((m) => m.id),
+      state.options.map((m) => m.value),
+    );
+    assert.deepEqual(
+      control.choice({
+        kind: "model",
+        providerId: "claude",
+        modelId: state.options[1].value,
+      }),
+      { model: state.options[1].value },
+    );
+  }
+});
+test("switching models keeps a supported effort before the default", () => {
+  const provider: ProviderModels = {
+    id: "codex",
+    label: "Codex",
+    state: "ready",
+    models: [
+      {
+        value: "b",
+        label: "B",
+        efforts: ["fast", "slow"],
+        defaultEffort: "fast",
+      },
+      { value: "c", label: "C", efforts: [] },
+    ],
+  };
+  const pick = { kind: "model", modelId: "b", providerId: "codex" } as const;
+  const current = { model: "a", effort: "slow" };
+  assert.deepEqual(catalogChoice(pick, provider, current), {
+    model: "b",
+    effort: "slow",
+  });
+  assert.deepEqual(
+    catalogChoice(pick, provider, { ...current, effort: "invalid" }),
+    { model: "b", effort: "fast" },
+  );
+  assert.deepEqual(
+    catalogChoice({ ...pick, modelId: "c" }, provider, current),
+    { model: "c" },
+  );
+  const control = sessionPicker(
+    { ...state, ...current, options: provider.models },
+    { id: "codex", onOpen: () => {} },
+  );
+  assert.deepEqual(control.choice(pick), { model: "b", effort: "slow" });
+});
+
+test("a Claude model change omits an unchanged effort and sends a different default", () => {
+  const options = [
+    {
+      value: "next",
+      label: "Next",
+      efforts: ["high", "low"],
+      defaultEffort: "low",
+    },
+  ];
+  const pick = {
+    kind: "model",
+    modelId: "next",
+    providerId: "claude",
+  } as const;
+  const picker = { id: "claude", onOpen: () => {} };
+  assert.deepEqual(sessionPicker({ ...state, options }, picker).choice(pick), {
+    model: "next",
+  });
+  assert.deepEqual(
+    sessionPicker({ ...state, options, effort: "max" }, picker).choice(pick),
+    { model: "next", effort: "low" },
+  );
+});
+
+test("a started Claude chat keeps its unlisted current model and all efforts", () => {
+  const control = sessionPicker(
+    { ...state, model: "custom" },
+    { id: "claude", onOpen: () => {} },
+  );
+  const current = control.providers[0].models.find((m) => m.id === "custom");
+  assert.deepEqual(
+    current?.optionSets[0].choices.map((c) => c.value),
+    ["low", "medium", "high", "xhigh", "max"],
+  );
+  const action = clientCommandAction("effort", "max", {
+    ...control,
+    pending: false,
+    disabledReason: null,
+    note: null,
+    onOpen: () => {},
+    onPick: () => {},
+  });
+  assert.equal(action.kind, "pick");
+  if (action.kind === "pick")
+    assert.deepEqual(control.choice(action.pick), { effort: "max" });
+  assert.equal(
+    control.choice({ kind: "model", providerId: "claude", modelId: "other" }),
+    null,
+  );
 });

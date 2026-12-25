@@ -1,6 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useLocalStorage } from "@/components/ui/hooks/use-local-storage";
+import {
+  MODEL_MEMORY_KEY,
+  readMemory,
+  rememberModel,
+} from "@/modules/chats/domain/chat-home";
+import {
+  DEFAULT_PROVIDER,
+  providerLabel,
+} from "../../../../shared/model-picker.js";
 import type { QueueRow } from "../../../../shared/chat-queue.js";
-import { chatAgentLabel, type ChatDetail } from "../../../../shared/chats.js";
+import type { ChatDetail } from "../../../../shared/chats.js";
 import { withPendingSend } from "../../../../shared/chat-groups.js";
 import { restoreDraft } from "@/components/chat/composer-draft";
 import { queueTimeline } from "@/components/chat/queued-messages";
@@ -16,6 +26,7 @@ import {
 } from "@/modules/chats/domain/chat-state";
 import {
   useChatFirstSend,
+  useProviderModels,
   useMoveChatAccountMutation,
   useRefreshChat,
 } from "@/modules/chats/queries/chats-queries";
@@ -33,11 +44,21 @@ export function ChatContainer({ chat }: ChatContainerProps) {
   };
   const moveAccount = useMoveChatAccountMutation();
   const sessionId = chatSessionId(chat.id);
-  const fallbackAgentLabel = chatAgentLabel(chat.provider);
+  const provider = chat.provider ?? DEFAULT_PROVIDER.id;
+  const fallbackAgentLabel = providerLabel(provider);
   const queue = useChatQueue(chat.id, sessionId, fallbackAgentLabel);
+  const [memory, store] = useLocalStorage(MODEL_MEMORY_KEY, readMemory);
+  const models = useProviderModels(provider === "codex");
   const { chat: session, status } = useSessionChat({
-    fallbackAgentLabel,
     onRestore: restoreDraft,
+    picker: {
+      id: provider,
+      onApplied: (choice) => store(rememberModel(memory, provider, choice)),
+      catalog: models.catalog,
+      onOpen: () => {
+        void models.refresh();
+      },
+    },
     owner,
     sessionId,
     queue,
@@ -58,6 +79,7 @@ export function ChatContainer({ chat }: ChatContainerProps) {
     onAnswered: refresh,
     onSent: refresh,
     account: {
+      hidden: provider === "codex",
       id: chat.claudeAccountId,
       pendingId: chat.pendingClaudeAccountId,
       moving: moveAccount.isPending,

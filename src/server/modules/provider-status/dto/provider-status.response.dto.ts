@@ -1,3 +1,4 @@
+export type { ProviderModels as ProviderModelsResponse } from "../../../../shared/model-picker.js";
 export interface ProviderResponse {
   id: string;
   label: string;

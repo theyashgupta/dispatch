@@ -20,7 +20,7 @@ export function CopyButton({ source }: CopyButtonProps) {
 }
 
 interface CopyButtonControlProps {
-  label: "Copy code" | "Copy command";
+  label: "Copy code" | "Copy command" | "Copy message" | "Copy answer";
   status: CopyStatus | null;
   onCopy: () => void;
 }
@@ -39,8 +39,11 @@ export function CopyButtonControl({
         variant="ghost"
         size="icon-sm"
         className={cn(
-          "absolute top-1 right-1 motion-reduce:transition-none",
-          !status &&
+          "motion-reduce:transition-none",
+          (label === "Copy answer" || label === "Copy message") && "size-6",
+          label === "Copy command" && "absolute top-1 right-1",
+          label === "Copy command" &&
+            !status &&
             "group-focus-within/copy:opacity-100 group-hover/copy:opacity-100 focus-visible:opacity-100 [@media(hover:hover)]:opacity-0",
         )}
         onClick={onCopy}

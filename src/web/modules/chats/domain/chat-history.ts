@@ -1,8 +1,5 @@
-import {
-  CHAT_TITLE_MAX,
-  chatAgentLabel,
-  type ChatSummary,
-} from "../../../../shared/chats.js";
+import { CHAT_TITLE_MAX, type ChatSummary } from "../../../../shared/chats.js";
+import { providerLabel } from "../../../../shared/model-picker.js";
 import type { ChatMark } from "./chat-state.js";
 
 export type ChatGroupName =
@@ -125,7 +122,7 @@ export function deleteChatCopy(
   > & { mark: ChatMark | null; files?: number | null },
   missingWorktree = false,
 ): { title: string; description: string } {
-  const agent = chatAgentLabel(chat.provider);
+  const agent = providerLabel(chat.provider);
   const stop = chat.mark === null ? "" : `${agent} stops first. `;
   if (chat.worktree) {
     const keep = missingWorktree

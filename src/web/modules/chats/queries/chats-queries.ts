@@ -19,6 +19,7 @@ import {
   createChat,
   deleteChat,
   getChat,
+  getProviderModels,
   getChatScratch,
   getChatRepository,
   getChatWorktree,
@@ -242,4 +243,32 @@ export function chatWorktreeQueryOptions(id: string | null) {
 
 export function useChatWorktreeQuery(id: string | null) {
   return useQuery(chatWorktreeQueryOptions(id));
+}
+
+export function providerModelsQueryOptions(load: boolean) {
+  return queryOptions({
+    queryKey: ["providers", "models"],
+    queryFn: getProviderModels,
+    enabled: load,
+    retry: false,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+    refetchInterval: false,
+  });
+}
+export function useProviderModels(load: boolean) {
+  const query = useQuery(providerModelsQueryOptions(load));
+  return {
+    catalog: query.isError ? undefined : query.data,
+    listMessage: query.isFetching
+      ? "Loading models…"
+      : query.isError
+        ? "Could not load models. Reopen to try again."
+        : undefined,
+    loading: query.isFetching,
+    refresh: () =>
+      query
+        .refetch()
+        .then((result) => (result.isError ? undefined : result.data)),
+  };
 }

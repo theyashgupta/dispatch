@@ -777,6 +777,7 @@ void test("review steers share one cost and retain lost text", async (t) => {
   await stream.startStream(ownerId, sessionId, launch, "start");
   const status = () => stream.streamStatus(ownerId, sessionId);
   assert.equal(status().canSteer, true);
+  assert.equal(status().provider, "codex");
   const send = (id: string) =>
     streamSendInput(
       { ownerId, sessionId, provider: "codex", root: env.root },

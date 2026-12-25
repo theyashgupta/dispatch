@@ -9,11 +9,10 @@ import {
 } from "./session-model.js";
 
 export const NEXT_TURN_NOTE = "Applies to the next turn";
-export const DEFAULT_MODEL_LABEL = "Default model";
-
-function runningReason(agent = CLAUDE_AGENT_LABEL) {
+function runningReason(agent: string = CLAUDE_AGENT_LABEL) {
   return `${agent} is working. Change the model after this turn.`;
 }
+export const DEFAULT_MODEL_LABEL = "Default model";
 
 const EFFORT_LABELS: Record<SessionEffort, string> = {
   low: "Low",
@@ -44,10 +43,10 @@ export function modelEfforts(
  * @remarks The composer reason comes first, because a session that takes no message takes no model change either.
  */
 export function modelDisabledReason(input: {
+  agentLabel?: string;
   composer: { enabled: true } | { enabled: false; reason: string };
   turnRunning: boolean;
   busy: boolean;
-  agentLabel?: string;
 }): string | null {
   if (!input.composer.enabled) return input.composer.reason;
   return input.turnRunning || input.busy
@@ -64,9 +63,16 @@ export function modelLockNote(reason: string | null): string | null {
   return reason === REQUEST_OPEN_REASON ? null : reason;
 }
 
+export function effortChoices(values: readonly string[]) {
+  return values.map((value) => ({
+    value,
+    label: isSessionEffort(value) ? EFFORT_LABELS[value] : value,
+  }));
+}
+
 export function modelResultCopy(
   result: SessionModelResult,
-  agent = CLAUDE_AGENT_LABEL,
+  agent: string = CLAUDE_AGENT_LABEL,
 ): string {
   switch (result) {
     case "applied":
@@ -86,7 +92,7 @@ export function modelFailureCopy(
     error: string | null;
     message?: string;
   },
-  agent = CLAUDE_AGENT_LABEL,
+  agent: string = CLAUDE_AGENT_LABEL,
 ): string {
   switch (failure.error) {
     case "turn-running":
