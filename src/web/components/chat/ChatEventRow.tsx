@@ -47,7 +47,7 @@ function UserBubble({
   return (
     <Card className="max-w-full min-w-0 gap-0 rounded-2xl border-0 p-(--space-md) text-base shadow-none">
       {attachments?.length ? (
-        <ChatAttachments files={attachments} pending={id === "pending-send"} />
+        <ChatAttachments files={attachments} eventId={id} />
       ) : null}
       <div
         id={bodyId}

@@ -1,6 +1,7 @@
 import { finalAnswerIds } from "../../../shared/chat-answers.js";
 import {
   useCallback,
+  useContext,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -36,6 +37,9 @@ import {
   followState,
 } from "../../../shared/chat-motion.js";
 import { subagentSummary } from "../../../shared/subagents.js";
+import { ChatAttachmentContext } from "./ChatAttachments";
+import { ChatPictureDialog } from "./ChatPictureDialog";
+import { chatPictures, type GalleryItem } from "./picture-gallery";
 import { ActivityRow } from "./ActivityRow";
 import { ChatSubagents } from "./ChatSubagentRow";
 import { ChatItemRow } from "./ChatWorkGroup";
@@ -101,6 +105,11 @@ export function ChatMessageList({
   const lastTop = useRef(0);
   const anchor = useRef<{ id: string; top: number } | null>(null);
   const events = useMemo(() => hideNoReplyTurns(allEvents), [allEvents]);
+  const sources = useContext(ChatAttachmentContext);
+  const [picture, setPicture] = useState<{
+    initial: GalleryItem;
+    opener: HTMLButtonElement;
+  } | null>(null);
   const active = working || requestOpen;
   const answers = useMemo(
     () => finalAnswerIds(events, active),
@@ -234,7 +243,7 @@ export function ChatMessageList({
     follow(scroller, true);
   };
 
-  return (
+  const list = (
     <div className="relative flex min-h-0 flex-1 flex-col">
       <div
         ref={scrollRef}
@@ -380,5 +389,47 @@ export function ChatMessageList({
         </div>
       )}
     </div>
+  );
+  return (
+    <ChatAttachmentContext.Provider
+      value={{
+        ...sources,
+        openPicture: (key, opener) => {
+          const initial = chatPictures(events, sources).find(
+            (item) => item.key === key,
+          );
+          if (initial) setPicture({ initial, opener });
+        },
+      }}
+    >
+      {list}
+      {picture && (
+        <ChatPictureDialog
+          pictures={chatPictures(events, sources)}
+          initial={picture.initial}
+          onClose={() => setPicture(null)}
+          restoreFocus={(key) => {
+            const target = picture.opener.isConnected
+              ? picture.opener
+              : contentRef.current?.querySelector<HTMLButtonElement>(
+                  `[data-picture-key="${CSS.escape(key)}"]`,
+                );
+            if (target) {
+              target.focus({ preventScroll: true });
+              return;
+            }
+            const content = contentRef.current;
+            if (!content) return;
+            content.tabIndex = -1;
+            content.addEventListener(
+              "blur",
+              () => content.removeAttribute("tabindex"),
+              { once: true },
+            );
+            content.focus({ preventScroll: true });
+          }}
+        />
+      )}
+    </ChatAttachmentContext.Provider>
   );
 }
