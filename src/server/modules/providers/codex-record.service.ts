@@ -32,7 +32,7 @@ import {
 const maxBytes = 64 * 1024 * 1024;
 const writers = new Set<string>();
 
-function location(threadId: string) {
+export function codexRecordPath(threadId: string) {
   const path = codexLogPath(threadId);
   if (!path) throw new Error("Invalid Codex thread id.");
   if (writers.has(path)) throw new Error("The Codex log is open.");
@@ -45,10 +45,10 @@ function location(threadId: string) {
 
 export const codexRecord: NonNullable<Provider["record"]> = {
   delete(threadId) {
-    rmSync(location(threadId), { force: true });
+    rmSync(codexRecordPath(threadId), { force: true });
   },
   open(threadId, emit) {
-    const path = location(threadId);
+    const path = codexRecordPath(threadId);
     const dir = dirname(path);
     mkdirSync(dir, { recursive: true, mode: 0o700 });
     chmodSync(dir, 0o700);

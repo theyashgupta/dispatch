@@ -1,3 +1,4 @@
+export { codexRecordPath } from "./codex-record.service.js";
 import { NO_SESSION_PROVIDER_ID, getProvider } from "./providers.service.js";
 export const {
   promptIsInputRow,

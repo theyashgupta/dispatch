@@ -40,6 +40,7 @@ setBoardRepository(
   fakeBoardRepository({
     messageQueue: () => queue,
     ...table,
+    deleteChat: (id) => table.deleteChat(id),
     listBoards: () => [],
     getWorkspaceFolders: () => ({ folders: [], lastUsed: null }),
   }),
@@ -61,7 +62,8 @@ const {
 const { stopStream } =
   await import("../../services/orchestration/stream-session.js");
 const { chatsRouter } = await import("./chats.controller.js");
-const { queueRouter } = await import("../chat-queue/index.js");
+const { queueRouter, HELD_MAX, HELD_BYTES_MAX } =
+  await import("../chat-queue/index.js");
 const { hiddenOf, transcriptLimits } =
   await import("../../services/orchestration/session-transcript.js");
 const project = projectsDirOf(CLAUDE_HOME_DIR, fs.realpathSync(env.root));
@@ -547,9 +549,18 @@ function clearLine(id: string) {
   );
 }
 function post(router: Router, url: string, body: object, userFetch = true) {
+  return requestRoute(router, "POST", url, body, userFetch);
+}
+function requestRoute(
+  router: Router,
+  method: "DELETE" | "POST",
+  url: string,
+  body: object,
+  userFetch = true,
+) {
   return new Promise<{ status: number; body?: unknown }>((resolve, reject) => {
     const request = {
-      method: "POST",
+      method,
       url,
       body,
       headers: userFetch ? { "sec-fetch-site": "same-origin" } : {},
@@ -778,49 +789,204 @@ test("a lost Claude file recovers without a preceding queue release", async () =
   assert.match(prompts.at(-1) ?? "", /full[\s\S]*older[\s\S]*direct/);
 });
 
-test("deleting a Claude chat removes all Codex records and its handoff", async () => {
-  const { id, file, state } = chat("codex");
-  fs.writeFileSync(file, codexLine("start"));
-  await turn(id, "claude", "first");
-  fs.rmSync(file);
-  await turn(id, "codex", "second");
-  const second = path.join(codex, nativeOf(id) + ".jsonl");
-  assert.notEqual(file, second);
-  await turn(id, "claude", "last");
-  fs.writeFileSync(file, codexLine("saved"));
-  await removeChat(id);
-  for (const log of [file, second, state])
-    assert.equal(fs.existsSync(log), false);
+test("chat deletion retains the handoff on failure and cleans every Codex log on success", async (t) => {
+  const record = lookupProvider("codex").record;
+  assert.ok(record);
+  const cases = [
+    "second log failure",
+    "row failure",
+    "current log failure",
+    "earlier log failure",
+    "switch running",
+    "clean",
+    "damaged",
+    "uncommitted",
+    "several",
+  ] as const;
+  for (const scenario of cases) {
+    const { id, file, state, native } = chat(
+      scenario === "uncommitted" ? "claude" : "codex",
+    );
+    const logs: string[] = [];
+    if (scenario === "uncommitted") {
+      const next = randomUUID();
+      const log = path.join(codex, next + ".jsonl");
+      fs.writeFileSync(log, codexLine("uncommitted"));
+      logs.push(log);
+      fs.writeFileSync(file, user("first", "start"));
+      fs.mkdirSync(path.dirname(state), { recursive: true });
+      fs.writeFileSync(
+        state,
+        JSON.stringify({
+          segments: [
+            {
+              provider: "codex",
+              nativeId: next,
+              start: 0,
+              lastDelivered: null,
+            },
+          ],
+          deliveries: [],
+        }),
+      );
+    } else {
+      logs.push(file);
+      fs.writeFileSync(file, codexLine("start"));
+      await turn(id, "claude", "first");
+      const multiple =
+        scenario === "several" || scenario === "second log failure";
+      if (multiple) fs.rmSync(file);
+      if (scenario !== "earlier log failure" && scenario !== "switch running")
+        await turn(id, "codex", "second");
+      if (multiple) {
+        const second = path.join(codex, nativeOf(id) + ".jsonl");
+        assert.notEqual(second, file);
+        logs.push(second);
+        await turn(id, "claude", "last");
+        fs.writeFileSync(file, codexLine("saved"));
+      }
+      if (scenario === "damaged") fs.writeFileSync(state, "{");
+    }
+    const before = fs.readFileSync(state, "utf8");
+    if (
+      scenario === "current log failure" ||
+      scenario === "earlier log failure" ||
+      scenario === "second log failure" ||
+      scenario === "row failure"
+    ) {
+      const contents = logs.map((file) => fs.readFileSync(file, "utf8"));
+      const original = record.delete.bind(record);
+      const fault =
+        scenario === "row failure"
+          ? t.mock.method(table, "deleteChat", () =>
+              Promise.reject(new Error("delete failed")),
+            )
+          : t.mock.method(record, "delete", (thread: string) => {
+              if (scenario === "second log failure" && thread === native)
+                return original(thread);
+              throw new Error("delete failed");
+            });
+      await assert.rejects(removeChat(id), /delete failed/);
+      fault.mock.restore();
+      assert.equal(fs.readFileSync(state, "utf8"), before);
+      assert.ok(table.rows.has(id));
+      assert.deepEqual(
+        logs.map((file) => fs.readFileSync(file, "utf8")),
+        contents,
+        scenario,
+      );
+    }
+    if (scenario === "switch running") {
+      await pickChatProvider(id, { provider: "codex" });
+      const sending = sendChatInput(id, "switch", []);
+      await assert.rejects(removeChat(id), { code: "chat-delete-failed" });
+      assert.ok(table.rows.has(id));
+      assert.equal(fs.readFileSync(state, "utf8"), before);
+      assert.ok(fs.existsSync(file));
+      await sending;
+      await finish(id);
+    }
+    await removeChat(id);
+    assert.equal(table.rows.has(id), false, scenario);
+    for (const log of [...logs, state])
+      assert.equal(fs.existsSync(log), false, scenario);
+  }
 });
 
-test("delete cleans a damaged handoff and the current Codex record", async () => {
-  const { id, file, state, row } = chat("codex");
-  row.handoffSegments = 2;
-  fs.writeFileSync(file, codexLine("current"));
-  fs.mkdirSync(path.dirname(state), { recursive: true });
-  fs.writeFileSync(state, "{");
-  await removeChat(id);
-  for (const log of [file, state]) assert.equal(fs.existsSync(log), false);
-  assert.equal(table.rows.has(id), false);
-});
-
-test("delete cleans the Codex record of a first switch interrupted before row commit", async () => {
-  const { id, state } = chat();
-  const nativeId = randomUUID();
-  const file = path.join(codex, nativeId + ".jsonl");
-  fs.writeFileSync(file, codexLine("uncommitted"));
-  fs.mkdirSync(path.dirname(state), { recursive: true });
-  fs.writeFileSync(
-    state,
-    JSON.stringify({
-      segments: [
-        { provider: "codex", nativeId, start: 0, lastDelivered: null },
-      ],
-      deliveries: [],
-    }),
+test("recovery and provider changes check queued rows before opening and allow a retry after removal", async (t) => {
+  const blocked = "Send or delete the held messages first.";
+  const full = "The queue is full. Remove a message first.";
+  const cases = [
+    ["same", "count", full],
+    ["same", "bytes", full],
+    ["same", "upload", full],
+    ["same", "empty", null],
+    ["same", "held", null],
+    ["same", "waiting", null],
+    ["same", "failed", null],
+    ["other", "count", blocked],
+    ["other", "bytes", blocked],
+    ["other", "empty", null],
+    ["other", "held", blocked],
+    ["other", "waiting", blocked],
+    ["other", "failed", null],
+  ] as const;
+  const records = queue.records;
+  assert.ok(records);
+  t.mock.method(records, "waiting", (key: string) =>
+    records.list(key).filter((r) => r.state === "waiting"),
   );
-  await removeChat(id);
-  for (const log of [file, state]) assert.equal(fs.existsSync(log), false);
+  for (const [pick, kind, reason] of cases) {
+    const label = pick + " " + kind;
+    const { id, file, state } = chat("codex");
+    fs.writeFileSync(file, codexLine("history"));
+    await turn(id, "claude", "old");
+    const old = nativeOf(id);
+    if (pick === "same") fs.rmSync(path.join(project, old + ".jsonl"));
+    else await pickChatProvider(id, { provider: "codex" });
+    const count = kind === "empty" ? 0 : kind === "count" ? HELD_MAX : 1;
+    const pending = Array.from({ length: count }, () => held(id));
+    if (kind === "waiting" || kind === "failed") {
+      pending[0].state = kind;
+      pending[0].holdId = null;
+    }
+    if (kind === "bytes" || kind === "upload") {
+      pending[0].files = [
+        {
+          name: "image.png",
+          kind: "image",
+          size:
+            HELD_BYTES_MAX -
+            pending[0].text.length -
+            (kind === "upload" ? 4 : 2),
+        },
+      ];
+    }
+    const before = fs.readFileSync(state, "utf8");
+    const segments = table.rows.get(id)?.handoffSegments;
+    assert.ok(segments);
+    const opened = opens.length;
+    const message = randomUUID();
+    const uploads =
+      kind === "upload" ? [{ name: "note.txt", data: "aGVsbG8=" }] : [];
+    const send = () =>
+      sendChatInput(id, "new", uploads, false, { id: message });
+    if (reason) {
+      await assert.rejects(
+        send(),
+        {
+          status: 409,
+          code: reason === full ? "queue-full" : "chat-busy",
+          details: { reason, message: reason },
+        },
+        label,
+      );
+      assert.equal(opens.length, opened, label);
+      assert.equal(nativeOf(id), old, label);
+      assert.equal(table.rows.get(id)?.handoffSegments, segments, label);
+      assert.equal(fs.readFileSync(state, "utf8"), before, label);
+      assert.equal(rows.has(message), false, label);
+      for (const row of pick === "same" ? pending.slice(0, 1) : pending) {
+        const removed = await requestRoute(
+          queueRouter,
+          "DELETE",
+          "/queue/" + row.id,
+          {},
+        );
+        assert.equal(removed.status, 200, label);
+      }
+    }
+    assert.equal(await send(), "waiting", label);
+    assert.equal(opens.length, opened + 1, label);
+    assert.equal(table.rows.get(id)?.handoffSegments, segments + 1, label);
+    assert.equal(
+      table.rows.get(id)?.provider,
+      pick === "same" ? "claude" : "codex",
+      label,
+    );
+    assert.notEqual(nativeOf(id), old, label);
+    await finish(id);
+  }
 });
 
 test("a resumed segment anchors before trailing positional events and keeps them on the original page", async () => {

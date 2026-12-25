@@ -306,17 +306,25 @@ function checkRev(row: QueueRow, rev: number) {
 function size(row: QueueMessage | QueueRow) {
   return row.text.length + row.files.reduce((n, f) => n + (f.size ?? 0), 0);
 }
-function capacity(rows: QueueRow[], input: QueueRow | QueueMessage) {
+export function queueFull(
+  rows: QueueRow[],
+  incomingSize: number,
+  except?: string,
+) {
   const other = rows.filter(
     (r) =>
-      r.id !== input.id &&
+      r.id !== except &&
       !r.system &&
       (r.state === "waiting" || r.state === "held"),
   );
-  if (
+  return (
     other.length >= HELD_MAX ||
-    other.reduce((n, r) => n + size(r), size(input)) > HELD_BYTES_MAX
-  )
+    other.reduce((n, r) => n + size(r), incomingSize) > HELD_BYTES_MAX
+  );
+}
+
+function capacity(rows: QueueRow[], input: QueueRow | QueueMessage) {
+  if (queueFull(rows, size(input), input.id))
     throw new ConflictError("queue-full");
 }
 function releaseHeld(rows: QueueRow[], except?: string) {

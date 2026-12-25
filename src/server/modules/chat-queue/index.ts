@@ -16,6 +16,7 @@ export {
   deleteQueue,
   waitingRows,
   sessionRows,
+  queueFull,
   holdUnreadQueue,
   queuedCount,
   finishTracked,

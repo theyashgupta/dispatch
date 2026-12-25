@@ -31,7 +31,11 @@ import {
   composerCommands,
 } from "../../modules/providers/index.js";
 import { isStreamCard } from "../../../shared/stream-session.js";
-import { saveUploads, UploadsRefusedError } from "../infra/session-uploads.js";
+import {
+  plannedUploadPaths,
+  saveUploads,
+  UploadsRefusedError,
+} from "../infra/session-uploads.js";
 import { ConflictError, ValidationError } from "../../shared/errors/index.js";
 import type {
   UserContent,
@@ -219,6 +223,26 @@ export function decodeAttachments(
     out.push({ name, bytes, type });
   }
   return out;
+}
+
+function queuedFileSize(file: Attachment, path: string) {
+  return file.type.kind === "image"
+    ? Math.ceil(file.bytes.length / 3) * 4
+    : path.length;
+}
+
+export async function queuedInputSize(
+  root: string,
+  text: string,
+  uploads: SessionAttachmentUpload[],
+) {
+  if (!uploads.length) return text.length;
+  const files = decodeAttachments(uploads);
+  const paths = await plannedUploadPaths(root, files);
+  return files.reduce(
+    (n, file, i) => n + queuedFileSize(file, paths[i]),
+    text.length,
+  );
 }
 
 async function saveAll(root: string, files: Attachment[]): Promise<string[]> {
@@ -426,15 +450,12 @@ export async function streamSendInput(
               text,
               state: "waiting",
               system: false,
-              files: files.map(({ name, bytes, type }, i) => ({
-                name,
-                kind: type.kind,
+              files: files.map((file, i) => ({
+                name: file.name,
+                kind: file.type.kind,
                 path: paths[i],
-                sha256: hash("sha256", bytes),
-                size:
-                  type.kind === "image"
-                    ? Math.ceil(bytes.length / 3) * 4
-                    : paths[i].length,
+                sha256: hash("sha256", file.bytes),
+                size: queuedFileSize(file, paths[i]),
               })),
             },
             arrival,

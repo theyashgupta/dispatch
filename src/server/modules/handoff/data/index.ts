@@ -1,5 +1,5 @@
 export {
-  deleteHandoffFile,
+  deleteHandoffFiles,
   getChatRow,
   readHandoff,
   writeHandoff,

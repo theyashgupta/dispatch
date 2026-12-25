@@ -103,8 +103,39 @@ export function readHandoff(chatId: string): State {
   }
 }
 
-export function deleteHandoffFile(chatId: string) {
-  fs.rmSync(location(chatId), { force: true });
+/** Open descriptors keep unlinked logs available until the chat row deletion commits. */
+export async function deleteHandoffFiles(
+  chatId: string,
+  logs: string[],
+  removeRecords: () => void,
+  deleteRow: () => Promise<void>,
+) {
+  const handoff = location(chatId);
+  const retained = new Map<string, number>();
+  try {
+    for (const file of [...logs, handoff]) {
+      if (fs.lstatSync(file, { throwIfNoEntry: false })?.isFile()) {
+        retained.set(
+          file,
+          fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW),
+        );
+      }
+    }
+    removeRecords();
+    fs.rmSync(handoff, { force: true });
+    await deleteRow();
+  } catch (error) {
+    for (const [file, fd] of retained) {
+      if (!fs.lstatSync(file, { throwIfNoEntry: false }))
+        fs.writeFileSync(file, fs.readFileSync(fd), {
+          flag: "wx",
+          mode: 0o600,
+        });
+    }
+    throw error;
+  } finally {
+    for (const fd of retained.values()) fs.closeSync(fd);
+  }
 }
 
 export function writeHandoff(chatId: string, state: State) {

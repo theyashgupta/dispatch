@@ -9,9 +9,13 @@ import { DISPATCH_DIR } from "../../shared/config/index.js";
 import { configDirOf } from "../../services/orchestration/supervisor-transcript.js";
 import { hiddenOf } from "../../services/orchestration/session-transcript.js";
 
-import { getHistory, clearedFrom } from "../providers/index.js";
 import {
-  deleteHandoffFile,
+  getHistory,
+  clearedFrom,
+  codexRecordPath,
+} from "../providers/index.js";
+import {
+  deleteHandoffFiles,
   getChatRow,
   readHandoff,
   writeHandoff,
@@ -47,21 +51,28 @@ function owner(chatId: string) {
   return chat;
 }
 
-export function deleteHandoff(chat: Chat, remove: (nativeId: string) => void) {
+export function deleteHandoff(
+  chat: Chat,
+  remove: (nativeId: string) => void,
+  deleteRow: () => Promise<void>,
+) {
   const ids = new Set<string>();
+  const current = agentSessionId(chat);
+  if (current && sessionProvider(chat) === "codex") ids.add(current);
   try {
     for (const segment of readHandoff(chat.id).segments)
       if (segment.provider === "codex") ids.add(segment.nativeId);
   } catch {
     console.warn("[handoff] Could not read segment ids during chat deletion.");
   }
-  const current = agentSessionId(chat);
-  if (current && sessionProvider(chat) === "codex") ids.add(current);
-  try {
-    for (const id of ids) remove(id);
-  } finally {
-    deleteHandoffFile(chat.id);
-  }
+  return deleteHandoffFiles(
+    chat.id,
+    [...ids].map(codexRecordPath),
+    () => {
+      for (const id of ids) remove(id);
+    },
+    deleteRow,
+  );
 }
 
 export function recordHandoffSegment(

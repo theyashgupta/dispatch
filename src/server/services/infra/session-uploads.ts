@@ -36,6 +36,26 @@ async function uploadsFolder(worktree: string): Promise<string> {
   return dir;
 }
 
+function uploadPath(dir: string, file: UploadFile) {
+  const hash = createHash("sha256")
+    .update(file.bytes)
+    .digest("hex")
+    .slice(0, 12);
+  return path.resolve(
+    dir,
+    `${hash}-${safeAttachmentName(file.name, file.type)}`,
+  );
+}
+
+/** Queue admission needs the eventual path length before the upload folder exists. */
+export async function plannedUploadPaths(
+  worktree: string,
+  files: UploadFile[],
+) {
+  const dir = path.join(await fsp.realpath(worktree), SESSION_UPLOADS_DIR);
+  return files.map((file) => uploadPath(dir, file));
+}
+
 /**
  * Write uploaded files into `<worktree>/.dispatch-uploads/`.
  *
@@ -51,14 +71,7 @@ export async function saveUploads(
   const dir = await uploadsFolder(worktree);
   const out: string[] = [];
   for (const file of files) {
-    const hash = createHash("sha256")
-      .update(file.bytes)
-      .digest("hex")
-      .slice(0, 12);
-    const target = path.resolve(
-      dir,
-      `${hash}-${safeAttachmentName(file.name, file.type)}`,
-    );
+    const target = uploadPath(dir, file);
     if (path.dirname(target) !== dir) {
       throw new UploadsRefusedError("an upload path leaves the uploads folder");
     }

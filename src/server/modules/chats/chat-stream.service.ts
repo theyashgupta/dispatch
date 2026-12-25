@@ -9,6 +9,7 @@ import {
 import {
   storeFailedFirst,
   sessionRows,
+  queueFull,
   deleteQueue,
   knownMessage,
   storing,
@@ -95,6 +96,7 @@ import {
 } from "../../services/orchestration/memory-governor.js";
 import {
   streamSendInput,
+  queuedInputSize,
   type InputResult,
 } from "../../services/orchestration/session-input.js";
 import {
@@ -275,6 +277,8 @@ export async function removeChat(
   afterStop?: () => Promise<void>,
 ): Promise<ChatRow> {
   const chat = { ...requireChat(id) };
+  if (switching.has(id) || (chat.pendingSwitch && sending.has(id)))
+    throw new InternalError("chat-delete-failed");
   const key = chatKey(id);
   deleted.add(id);
   try {
@@ -291,12 +295,14 @@ export async function removeChat(
     if (afterStop) await afterStop();
     const current = records.get(id) ?? chat;
     const thread = agentSessionId(current);
-    deleteHandoff(current, (nativeId) => {
-      if (sessionProvider(current) !== "codex" || nativeId !== thread)
-        chatStreamTools.lookupProvider("codex").record?.delete(nativeId);
-    });
-    if (thread) provider.record?.delete(thread);
-    await deleteChatRow(id);
+    if (thread && sessionProvider(current) !== "codex")
+      provider.record?.delete(thread);
+    await deleteHandoff(
+      current,
+      (nativeId) =>
+        chatStreamTools.lookupProvider("codex").record?.delete(nativeId),
+      () => deleteChatRow(id),
+    );
   } catch (err) {
     deleted.delete(id);
     await writeChat(id, () => {}).catch((writeErr: unknown) => {
@@ -911,6 +917,7 @@ async function sendAdmitted(
     if (switching.has(id))
       throw refusal("chat-busy", "Wait for the provider switch to finish.");
     const missing = chat.handoffSegments && (await lostHandoffFile(chat));
+    if (deleted.has(id)) throw new NotFoundError("unknown-chat");
     const pick: PendingSwitch | undefined =
       chat.pendingSwitch ??
       (missing || needsFreshThread(chat)
@@ -926,6 +933,14 @@ async function sendAdmitted(
       switchingNow = true;
       switching.add(id);
       if (chat.worktree) await assertChatWorktreePresent(chat);
+      if (pick.provider === sessionProvider(chat)) {
+        const size = await queuedInputSize(chat.folder, text, uploads);
+        if (queueFull(sessionRows(key), size, options.id))
+          throw refusal(
+            "queue-full",
+            "The queue is full. Remove a message first.",
+          );
+      }
       await switchChat(chat, key, pick, text, uploads, {
         lookupProvider: chatStreamTools.lookupProvider,
         async validate() {
