@@ -299,4 +299,3 @@ Line form: `- Area: limit (ticket or pull request; release)`. A mark of `(not ch
 - Other: `npm audit` still reports a moderate `semver` advisory (GHSA-rfgr-cjwv-66j6). (no reference; 4.28.6) (not checked again)
 - Other: The picture tests now also run when the long check fails. That run uses CI minutes. (no reference; 4.28.6)
 - Other: A tmux server and a terminal view process that run during the update keep `NODE_ENV=production` until they restart. Dispatch does not change the environment of a tmux server that runs. (LOCAL-450, #649; 4.29.1)
-- Chat provider switch: a `/clear` that locked on a Codex chat can stay locked after the user picks Claude, until a reload or a pick of Codex again. (LOCAL-475; next)
