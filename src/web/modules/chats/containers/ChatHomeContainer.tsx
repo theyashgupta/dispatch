@@ -109,16 +109,34 @@ export function ChatHomeContainer({
   const [picked, setPicked] = useState(() => {
     try {
       const raw = window.sessionStorage.getItem(pickKey);
-      return raw ? readMemory(JSON.parse(raw)) : null;
+      if (!raw) return null;
+      const stored: unknown = JSON.parse(raw);
+      if (
+        window.sessionStorage.getItem("dsp.draft." + draftKey)?.trim() &&
+        stored &&
+        typeof stored === "object" &&
+        "pick" in stored &&
+        ("model" in stored ? stored.model : undefined) === start?.model &&
+        ("effort" in stored ? stored.effort : undefined) === start?.effort
+      )
+        return readMemory(stored.pick);
+      window.sessionStorage.removeItem(pickKey);
     } catch {
       return null;
     }
+    return null;
   });
   function savePick(next: typeof picked) {
     setPicked(next);
     try {
-      if (next) window.sessionStorage.setItem(pickKey, JSON.stringify(next));
-      else window.sessionStorage.removeItem(pickKey);
+      if (next) {
+        const stored = {
+          pick: next,
+          model: start?.model,
+          effort: start?.effort,
+        };
+        window.sessionStorage.setItem(pickKey, JSON.stringify(stored));
+      } else window.sessionStorage.removeItem(pickKey);
     } catch {
       return;
     }
@@ -278,7 +296,6 @@ export function ChatHomeContainer({
         <ChatComposer
           runtime="stream"
           draftKey={draftKey}
-          onDraftClear={() => savePick(null)}
           state={ENABLED}
           commands={codex ? MODEL_COMMANDS : BUILTIN_COMMANDS}
           pending={

@@ -226,10 +226,12 @@ async function leaveHome(
   let send!: ComponentProps<typeof ChatComposer>["onSend"];
   let props!: ComponentProps<typeof ChatComposer>;
   let open = false;
+  let draftLink: { model?: string; effort?: string } = {};
   function Probe() {
     const home = ChatHomeContainer({
       start: {
         folder: "/repo",
+        ...draftLink,
         ...(scenario === "effort" ? { effort: "high" } : {}),
         ...(scenario === "url" || scenario === "urlFailed"
           ? { model: "custom", effort: "high" }
@@ -354,30 +356,57 @@ async function leaveHome(
     };
     if (scenario === "draft") {
       t.mock.method(router, "navigate", () => Promise.resolve());
-      const request = {
-        text: "hello",
-        folder: "/repo",
-        permissionMode: "ask",
-        modelChoice: { model: "a" },
-      };
-      assert.equal(await submit("/model a"), true);
-      drafts.set("dsp.draft.new", "hello");
-      act(() => render(1));
-      assert.equal(await submit("hello"), false);
-      assert.deepEqual(body, { ...request, provider: "claude" });
-      act(() => render(2));
-      succeed = true;
-      assert.equal(await submit("hello"), true);
-      assert.deepEqual(body, { ...request, provider: "claude" });
-      succeed = false;
-      act(() => render(3));
-      await submit("hello");
-      assert.deepEqual(body, request);
-      assert.equal(await submit("/model a"), true);
-      act(() => props.onDraftClear?.());
-      act(() => render(4));
-      await submit("hello");
-      assert.deepEqual(body, request);
+      let key = 0;
+      const remount = () =>
+        act(async () => {
+          render(++key);
+          await Promise.resolve();
+        });
+      for (const [row, kept] of [
+        ["remount with text", true],
+        ["remount without text", false],
+        ["different model", false],
+        ["different effort", false],
+        ["clear and retype", true],
+        ["successful send", false],
+        ["refused send", true],
+      ] as const) {
+        drafts.clear();
+        saved = null;
+        draftLink = row === "remount with text" ? { model: "custom" } : {};
+        await remount();
+        assert.equal(await submit("/model a"), true, row);
+        if (row !== "remount without text")
+          drafts.set("dsp.draft.new", "hello");
+        if (row === "different model") draftLink = { model: "custom" };
+        if (row === "different effort") draftLink = { effort: "low" };
+        if (row === "clear and retype") {
+          drafts.delete("dsp.draft.new");
+          act(() => render(key));
+          drafts.set("dsp.draft.new", "hello");
+          act(() => render(key));
+        } else if (row === "successful send" || row === "refused send") {
+          succeed = row === "successful send";
+          assert.equal(await submit("hello"), succeed, row);
+          succeed = false;
+        } else await remount();
+        assert.equal(drafts.has("dsp.draft.model.new"), kept, row);
+        body = undefined;
+        await submit("hello");
+        assert.deepEqual(
+          body,
+          {
+            text: "hello",
+            folder: "/repo",
+            permissionMode: "ask",
+            ...(kept || draftLink.model || draftLink.effort
+              ? { provider: "claude" }
+              : {}),
+            modelChoice: kept ? { model: "a" } : { model: "a", ...draftLink },
+          },
+          row,
+        );
+      }
       return;
     }
     if (scenario === "failed" || scenario === "fallback") {

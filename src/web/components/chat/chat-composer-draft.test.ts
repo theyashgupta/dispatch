@@ -1788,16 +1788,3 @@ test("a file-only refusal reaches a draft that reopened during send", async (t) 
   assert.ok(c.field()["data-has-attachments"]);
   assert.equal(c.visibleFiles(), 1);
 });
-
-test("only clearing the draft drops its pick across reload and a refused send", async (t) => {
-  const c = composer(t);
-  const clear = t.mock.fn();
-  c.render({ onDraftClear: clear });
-  c.type("draft");
-  c.reload();
-  await c.key("Enter");
-  await c.finish(false);
-  assert.equal(clear.mock.callCount(), 0);
-  c.type("");
-  assert.equal(clear.mock.callCount(), 1);
-});
