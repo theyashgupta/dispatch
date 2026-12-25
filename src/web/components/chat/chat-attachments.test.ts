@@ -19,7 +19,14 @@ function bubble(attachments: SessionAttachment[], text = "") {
       ChatAttachmentContext.Provider,
       { value: { sessionId: "chat:one" } },
       createElement(ChatEventRow, {
-        event: { id: "u", type: "user", text, seq: 1, attachments },
+        event: {
+          id: "u",
+          type: "user",
+          text,
+          seq: 1,
+          attachments,
+          at: "2025-03-05T12:31:00Z",
+        },
       }),
     ),
   );
@@ -30,6 +37,11 @@ test("one fitted thumbnail loads by session and opaque id without placeholder te
   assert.match(html, /Loading picture/);
   assert.match(html, /src="\/api\/chat-attachments\/chat%3Aone\/a"/);
   assert.doesNotMatch(html, /\[image\]|Attached files:/);
+});
+test("an attachment without a caption shows the time without a copy action", () => {
+  const html = bubble([pic]);
+  assert.match(html, /<time /);
+  assert.doesNotMatch(html, /Copy message/);
 });
 test("mixed uploads share a grid and caption with non-interactive chips, including SVG", () => {
   const name = "a".repeat(100) + ".txt";
@@ -49,5 +61,7 @@ test("mixed uploads share a grid and caption with non-interactive chips, includi
   assert.ok(html.includes(name));
   assert.match(html, /My caption/);
   assert.ok(html.includes("mt-(--space-sm)"));
-  assert.doesNotMatch(html, /href=|download|<button/);
+  assert.doesNotMatch(html, /href=|download/);
+  assert.equal(html.match(/<button/g)?.length, 1);
+  assert.match(html, /aria-label="Copy message"/);
 });

@@ -30,3 +30,19 @@ test("only the polite status contains copy feedback", () => {
     );
   }
 });
+
+test("message controls keep failure feedback in the row", () => {
+  for (const label of ["Copy answer", "Copy message"] as const) {
+    const html = renderToStaticMarkup(
+      createElement(CopyButtonControl, {
+        label,
+        status: "Copy failed",
+        onCopy: () => {},
+      }),
+    );
+    assert.ok(html.includes('aria-label="' + label + '"'));
+    assert.match(html, /<button [^>]*class="[^"]*\bsize-6\b/);
+    assert.match(html, /Copy failed/);
+    assert.doesNotMatch(html, /absolute/);
+  }
+});

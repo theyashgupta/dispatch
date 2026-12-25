@@ -1,17 +1,17 @@
 /**
- * Local ESLint flat-config plugin enforcing the repo comment standard
+ * Local oxlint plugin enforcing the repo comment standard
  * (docs/standards/comments.md): the only permitted comment form is a JSDoc
  * block immediately above a declaration; line and plain-block comments are
  * violations, and components must carry zero comments.
  *
  * @remarks JSDoc shape alone is not enough — a block passes only when it
  * immediately precedes a declaration node outside any function body (rules 2,
- * 3, and 5). Directive comments (eslint/global pragmas and TypeScript
+ * 3, and 5). Directive comments (ESLint, oxlint and global pragmas and TypeScript
  * triple-slash references) are exempted so the tooling stays usable; drop the
  * pragma exemption if the standard later forbids inline disables. Rule 9's
  * narrow escape hatch is honored: a single-line comment carrying a URL,
  * issue number, or ticket key (an external, code-irreducible fact) passes. The
- * rule is configured at `error` severity in eslint.config.ts and gates the build.
+ * rule is configured at `error` severity in oxlint.config.ts and gates the build.
  */
 const ATTACHABLE_TYPES = new Set([
   "FunctionDeclaration",
@@ -83,7 +83,13 @@ const rule = {
       "Program:exit"() {
         for (const c of sc.getAllComments()) {
           if (c.type === "Hashbang" || c.type === "Shebang") continue;
-          if (/^\s*eslint\b|^\s*global\b/.test(c.value)) continue;
+          if (/^\s*(?:eslint|global)\b/.test(c.value)) continue;
+          if (
+            /^\s*oxlint-(?:enable|disable(?:-next-line|-line)?)(?:\s|$)/.test(
+              c.value,
+            )
+          )
+            continue;
           if (c.type === "Line" && /^\/\s*<reference\b/.test(c.value)) continue;
           if (c.type === "Line" && EXTERNAL_FACT_TOKEN.test(c.value)) continue;
           const isJsdoc = c.type === "Block" && c.value.startsWith("*");

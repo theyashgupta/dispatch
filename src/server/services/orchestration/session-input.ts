@@ -21,19 +21,14 @@ import {
   type SessionAttachmentUpload,
   type SniffedType,
 } from "../../../shared/session-attachments.js";
-import {
-  resolveCommand,
-  TERMINAL_ONLY_REASON,
-} from "../../../shared/chat-commands.js";
-import {
-  KEYLESS_STATES,
-  MODE_CHARACTERS,
-} from "../../../shared/session-input-rules.js";
+import { KEYLESS_STATES } from "../../../shared/session-input-rules.js";
 import { questionOpen, permissionHeld } from "../../modules/questions/index.js";
 import {
+  assertTypable,
   NO_SESSION_PROVIDER_ID,
   getProvider,
   chatCommands,
+  composerCommands,
 } from "../../modules/providers/index.js";
 import { isStreamCard } from "../../../shared/stream-session.js";
 import { saveUploads, UploadsRefusedError } from "../infra/session-uploads.js";
@@ -158,55 +153,6 @@ export function assertKeysAllowed(
   ) {
     throw new ConflictError("session-state-refused", {
       reason: `session is at ${session.state}`,
-    });
-  }
-}
-
-/**
- * Throw the typed 400 when a text cannot be typed as one line of input.
- *
- * @remarks
- * Claude Code reads a first `!`, `#`, `&` or `@` as an input mode (a shell command, a memory write),
- * so such a text is refused before the send. A first `/` is a command: it passes only when the list
- * of `cwd` names it and the web does not run it as a client action, because the CLI sends an unknown
- * command to the model as plain text. The check runs on the line that is typed, so a leading control
- * character cannot hide the mode key.
- */
-async function assertTypable(
-  text: string,
-  cwd: string,
-  runtime: "stream" | "tmux",
-  providerId: string,
-): Promise<void> {
-  if (providerId === "codex") {
-    if (!text.trim()) throw new ValidationError("invalid-text");
-    return;
-  }
-  const line = getProvider(providerId).pane.typedLine(text);
-  if (line === "") {
-    throw new ValidationError("invalid-text", {
-      reason: "text is empty after control characters are removed",
-    });
-  }
-  if (line.startsWith("/")) {
-    const resolved = resolveCommand(
-      line,
-      await chatCommands(cwd, undefined, runtime),
-    );
-    if (
-      resolved.kind === "unsupported" ||
-      (resolved.kind === "run" && resolved.item.run === "client")
-    ) {
-      throw new ValidationError("command-unsupported", {
-        reason: TERMINAL_ONLY_REASON,
-        message: TERMINAL_ONLY_REASON,
-      });
-    }
-    return;
-  }
-  if (MODE_CHARACTERS.has(line.charAt(0))) {
-    throw new ValidationError("invalid-text", {
-      reason: "text starts with a mode character",
     });
   }
 }
@@ -399,6 +345,13 @@ export async function cardCommands(card: Card) {
     undefined,
     isStreamCard(card) ? "stream" : "tmux",
   );
+}
+
+export async function cardCommandList(card: Card) {
+  const active = card.sessions?.find(
+    (session) => session.id === card.activeSessionId,
+  );
+  return composerCommands(active, await cardCommands(card));
 }
 
 export interface StreamInputTarget {

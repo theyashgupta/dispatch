@@ -1,3 +1,4 @@
+import { fileSearchHandlers } from "../modules/file-search/index.js";
 import { stopCount, holdBody } from "../modules/chat-queue/index.js";
 import { holdStream } from "../services/orchestration/stream-session.js";
 import type { InterruptResult } from "../../shared/stream-session.js";
@@ -35,7 +36,7 @@ import {
   recheckFinding,
   reReview,
   reviewChatKey,
-  reviewCommands,
+  reviewCommandList,
   reviewModelState,
   reviewView,
   runAgain,
@@ -494,10 +495,15 @@ prReviewsRouter.post("/pr-reviews/:id/input", async (req, res) => {
   });
 });
 
+prReviewsRouter.get(
+  "/pr-reviews/:id/files",
+  ...fileSearchHandlers(
+    async (params) => (await getReview(reviewId(params))).worktreePath,
+  ),
+);
+
 prReviewsRouter.get("/pr-reviews/:id/commands", async (req, res) => {
-  res
-    .status(200)
-    .json({ commands: await reviewCommands(reviewId(req.params)) });
+  res.status(200).json(await reviewCommandList(reviewId(req.params)));
 });
 
 prReviewsRouter.get("/pr-reviews/:id/model", async (req, res) => {

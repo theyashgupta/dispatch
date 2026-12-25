@@ -8,6 +8,13 @@ Line form: `- Area: limit (ticket or pull request; release)`. A mark of `(not ch
 2. The card whose change corrects a limit removes its line, in the same pull request.
 3. The release card replaces `next` with the version.
 
+## File mentions
+
+- Chat: File search stops after 25,000 entries. Files and folders past that limit do not appear in suggestions. (LOCAL-460; next)
+- Chat: A tmux chat refuses a message that starts with an @ mention. Put text before the mention. (LOCAL-460; next)
+- Chat: Outside Git repositories, file search does not apply .gitignore rules. (LOCAL-460; next)
+- Chat: File search can show some sensitive file names: `keys/service.json`, `api-keys/prod.txt`, `credentials.json_old`, `credentials.sql` and `secrets.zsh`. It does not show file content. (LOCAL-460; next)
+
 ## Queue
 
 - Queue: The box can lose a refused short message. This occurs when the text typed during the send contains it, for example "ok" in "look". (LOCAL-436, #645; 4.29.0)

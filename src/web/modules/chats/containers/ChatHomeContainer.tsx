@@ -198,6 +198,7 @@ export function ChatHomeContainer({
       note={note}
       composer={
         <ChatComposer
+          runtime="stream"
           draftKey={fromCardId ? `new:${fromCardId}` : "new"}
           state={ENABLED}
           pending={

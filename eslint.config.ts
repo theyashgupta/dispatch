@@ -3,7 +3,6 @@ import reactHooks from "eslint-plugin-react-hooks";
 import jsdoc from "eslint-plugin-jsdoc";
 import boundaries from "eslint-plugin-boundaries";
 import checkFile from "eslint-plugin-check-file";
-import commentsJsdocOnly from "./eslint-local/comments-jsdoc-only.js";
 
 const importResolver = {
   typescript: {
@@ -580,42 +579,21 @@ export default tseslint.config(
   },
 
   {
-    files: ["src/server/**/*.ts", "src/shared/**/*.ts"],
-    plugins: { jsdoc, local: commentsJsdocOnly },
+    files: ["src/server/**/*.ts", "src/shared/**/*.ts", "src/web/**/*.ts"],
+    plugins: { jsdoc },
     settings: { jsdoc: { mode: "typescript" } },
-    rules: {
-      ...jsdocRules,
-      "local/comments-jsdoc-only": "error",
-    },
+    rules: jsdocRules,
   },
 
   {
     files: ["src/web/**/*.{ts,tsx}"],
-    ...reactHooks.configs.flat.recommended,
-    plugins: {
-      ...reactHooks.configs.flat.recommended.plugins,
-      local: commentsJsdocOnly,
-    },
+    plugins: { "react-hooks": reactHooks },
     rules: {
-      ...reactHooks.configs.flat.recommended.rules,
-      "react-hooks/set-state-in-effect": "warn",
-    },
-  },
-
-  {
-    files: ["src/web/**/*.tsx"],
-    rules: {
-      "local/comments-jsdoc-only": ["error", { allowJsdoc: false }],
-    },
-  },
-
-  {
-    files: ["src/web/**/*.ts"],
-    plugins: { jsdoc },
-    settings: { jsdoc: { mode: "typescript" } },
-    rules: {
-      ...jsdocRules,
-      "local/comments-jsdoc-only": "error",
+      "react-hooks/purity": "error",
+      "react-hooks/globals": "error",
+      "react-hooks/immutability": "error",
+      "react-hooks/config": "error",
+      "react-hooks/gating": "error",
     },
   },
 
@@ -717,7 +695,6 @@ export default tseslint.config(
         { "src/web/components/ui/**/*.{ts,tsx}": "KEBAB_CASE" },
         { ignoreMiddleExtensions: false },
       ],
-      "local/comments-jsdoc-only": "off",
     },
   },
   {

@@ -51,7 +51,7 @@ Before you do one of these tasks, invoke the skill.
 | Gate | Command | Runs in |
 |---|---|---|
 | Format | `npm run format:check` | Stop hook, `npm run check`, CI |
-| Lint (oxlint zones, ESLint boundaries and naming) | `npm run lint` | Stop hook, `npm run check`, CI |
+| Lint (oxlint and ESLint) | `npm run lint` | Stop hook, `npm run check`, CI |
 | Typed lint | `npm run lint:typed` | Stop hook, CI |
 | Types | `npm run typecheck` | Stop hook, `npm run check`, CI |
 | Import rules | `npm run depcruise` | Stop hook, `npm run check`, CI |
@@ -61,6 +61,8 @@ Before you do one of these tasks, invoke the skill.
 | Server layout | `scripts/server-layout.test.mjs` | `npm run check`, CI |
 | Hook decisions | `npm run check-hooks` | `npm run check`, CI |
 | Dead code, invariants, doc drift, token gates, tmux socket | `npm run check` | `npm run check`, CI |
+
+Oxlint checks zones, comment form and 11 React rules. ESLint checks boundaries, naming, JSDoc shape and five React rules (`purity`, `globals`, `immutability`, `config` and `gating`).
 
 The exemptions of the script gates and the oxlint gates are in `scripts/gate-exemptions.mjs`. Each entry has a reason.
 The `PreToolUse` hook also denies some edits before they happen. `scripts/check-hooks.mjs` has a fixture for each deny.
