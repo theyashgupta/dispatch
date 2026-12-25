@@ -10,6 +10,7 @@ const credentials = [
   /\bBearer\s+\S|\bAuthorization["']?\s*:\s*["']?(?:Basic|token)\s+\S/i,
   /--(?:(?:access-|auth-)?token|api[-_]?key|password|secret|client-secret)(?:\s+|["']\s*,\s*["'])\S|(?:^|\s)(?:-u|--user)\s+[^\s:]*:\S/i,
   /BEGIN [A-Z0-9 ]{0,64}PRIVATE KEY(?: BLOCK)?/i,
+  /:\/\/[^:/?#\s]*:(?!\d{1,5}(?:[/?#\s]|$)).{1,200}@/,
 ];
 
 const assignment =
@@ -35,10 +36,7 @@ function hasCredential(text: string) {
   )) {
     if (assignment.test(key)) return true;
   }
-  const scheme = text.indexOf("://");
-  if (scheme < 0) return false;
-  const separator = text.indexOf(":", scheme + 3);
-  return separator >= 0 && text.lastIndexOf("@") > separator + 1;
+  return false;
 }
 
 export function containsSecret(text: string) {

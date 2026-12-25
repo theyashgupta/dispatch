@@ -136,3 +136,28 @@ test("missing cursor on one source restores full history across sources", () => 
     ["prior", "replaced"],
   );
 });
+
+test("sequence-derived ids never replace a stable cursor or match an older one", () => {
+  const rows = [
+    "stable",
+    "unknown:1",
+    "entry:2",
+    "entry:3:0",
+    "entry:4:1:2",
+  ].map((id, seq) => ({ id, seq, type: "assistant" as const, text: "row" }));
+  const logs = [{ nativeId: "a", events: rows }];
+  assert.deepEqual(historyItems(logs, "b", null).end, { a: "stable" });
+  assert.equal(historyItems(logs, "b", { a: "unknown:1" }).strategy, "full");
+});
+test("unanchored source requests full history on the next delivery", () => {
+  const logs = [
+    {
+      nativeId: "a",
+      events: [{ id: "entry:0:0", seq: 0, type: "user" as const, text: "new" }],
+    },
+  ];
+  const first = historyItems(logs, "b", null);
+  const next = historyItems(logs, "b", first.end);
+  assert.equal(next.strategy, "full");
+  assert.deepEqual(next.items, first.items);
+});

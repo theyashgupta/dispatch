@@ -285,3 +285,52 @@ test("restart restores a withdrawn row without resending the answer", async () =
   assert.match(sent[1], /fresh/);
   assert.doesNotMatch(sent[1], /answer|withdrawn/);
 });
+
+test("Claude restart cannot move an invalid JSON row cursor before a delivered answer", async () => {
+  const { CLAUDE_HOME_DIR } = await import("../../shared/config/index.js");
+  const { projectsDirOf } = await import("../providers/index.js");
+  const { hiddenOf, retractTranscriptLine } =
+    await import("../../services/orchestration/session-transcript.js");
+  const { chatKey } = await import("../chats/index.js");
+  const key = chatKey(chatId);
+  const project = projectsDirOf(CLAUDE_HOME_DIR, fs.realpathSync(env.root));
+  fs.mkdirSync(project, { recursive: true });
+  const transcript = path.join(project, a + ".jsonl");
+  const user = (uuid: string) =>
+    JSON.stringify({ type: "user", uuid, message: { content: uuid } });
+  const answer = (uuid: string) =>
+    JSON.stringify({
+      type: "assistant",
+      uuid,
+      message: { content: [{ type: "text", text: uuid }] },
+    });
+  const lines = [
+    user("w1"),
+    user("w2"),
+    user("prompt"),
+    "{",
+    answer("answer"),
+    "{",
+  ];
+  fs.writeFileSync(transcript, lines.join("\n") + "\n");
+  const source = { ...segment(a), provider: "claude" as const };
+  writeHandoff(chatId, { segments: [source, segment(b)], deliveries: [] });
+  retractTranscriptLine(key, "w1");
+  retractTranscriptLine(key, "w2");
+  const sent: string[] = [];
+  const send = ({ context }: { context: string }) => {
+    sent.push(context);
+    return Promise.resolve();
+  };
+  assert.equal(await deliverHandoff(input, send), "delivered");
+  assert.match(sent[0], /prompt[\s\S]*answer/);
+  assert.doesNotMatch(sent[0], /w1|w2/);
+  hiddenOf(key).clear();
+  recordHandoffSegment(chatId, { ...source, start: 4 });
+  recordHandoffSegment(chatId, segment(b));
+  fs.appendFileSync(transcript, answer("fresh") + "\n");
+  assert.equal(await deliverHandoff(input, send), "delivered");
+  assert.match(sent[1], /delta[\s\S]*fresh/);
+  assert.doesNotMatch(sent[1], /answer|prompt|w1|w2/);
+  assert.equal(readHandoff(chatId).segments[1].lastDelivered?.[a], "answer:0");
+});

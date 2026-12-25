@@ -101,7 +101,11 @@ function historicalMessage(
   }
 }
 
-/** Resolve stored row IDs on every read because a restart can renumber withdrawn rows. */
+/** Exclude Claude IDs derived from positions that shift when withdrawn prompts reappear. */
+function isStableId(id: string) {
+  return id.length > 0 && !/^(?:unknown|entry):\d+(?::|$)/.test(id);
+}
+
 export function historyItems(
   logs: readonly {
     nativeId: string;
@@ -109,22 +113,26 @@ export function historyItems(
     stopped?: ReadonlySet<string>;
   }[],
   target: string,
-  lastDelivered: Record<string, string> | null,
+  lastDelivered: Record<string, string | null> | null,
 ) {
-  const end = new Map<string, string>();
+  const end = new Map<string, string | null>();
   const cursors = new Map<string, number>();
   const rows = [];
   let boundary = -1;
   for (const { nativeId, events, stopped } of logs) {
     for (const event of events) {
       if (event.parent !== undefined) continue;
-      end.set(nativeId, event.id);
-      if (
-        lastDelivered &&
-        Object.hasOwn(lastDelivered, nativeId) &&
-        lastDelivered[nativeId] === event.id
-      )
-        cursors.set(nativeId, rows.length);
+      if (isStableId(event.id)) {
+        end.set(nativeId, event.id);
+        if (
+          lastDelivered &&
+          Object.hasOwn(lastDelivered, nativeId) &&
+          lastDelivered[nativeId] === event.id
+        )
+          cursors.set(nativeId, rows.length);
+      } else if (!end.has(nativeId)) {
+        end.set(nativeId, null);
+      }
       if (event.type === "context_cleared") boundary = rows.length;
       rows.push({ event, nativeId, stopped });
     }

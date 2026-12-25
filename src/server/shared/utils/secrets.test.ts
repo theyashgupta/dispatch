@@ -137,3 +137,30 @@ test("escaped and embedded credentials refuse without changing the mask", () => 
     [],
   );
 });
+
+test("URL authority and port checks ignore later references", () => {
+  const value = "v".repeat(12);
+  const url = "https://" + value;
+  const port = url + ":4710";
+  const scope = "@" + value + "/pkg";
+  const contact = value + "@" + value + "." + "co";
+  const cases = [
+    "Docs: " + url + "/a. Note: run npm i " + scope,
+    port + " works, mail me at " + contact,
+    "see " + port + "/x\n[Historical user; item=abc:0]\n" + scope,
+    "see " + port + "/x\n[Historical user; item=abc:0]\n" + contact,
+    ...["/", "?", "#", " "].flatMap((separator) => [
+      url + separator + "item=abc:0 " + scope,
+      port + separator + "item=abc:0 " + scope,
+    ]),
+    url + ":" + value + "\n" + scope,
+    url + ":" + value + " ".repeat(210) + scope,
+    ("https://" + value + "/").repeat(3200) + " note: " + scope,
+  ];
+  assert.deepEqual(
+    cases.flatMap((text, i) => (containsSecret(text) ? [i] : [])),
+    [],
+  );
+  const password = "1".repeat(5);
+  assert.ok(containsSecret(port + "/x " + url + ":" + password + "@" + value));
+});

@@ -61,3 +61,25 @@ test("private atomic replacement validates file names and native ownership", () 
   );
   assert.throws(() => readHandoff("chat"));
 });
+
+test("a missing stable row id survives storage separately from a pending segment", () => {
+  const state = {
+    segments: [
+      {
+        provider: "claude" as const,
+        nativeId: "a",
+        start: 0,
+        lastDelivered: null,
+      },
+      {
+        provider: "claude" as const,
+        nativeId: "b",
+        start: 0,
+        lastDelivered: { a: null },
+      },
+    ],
+    deliveries: [{ nativeId: "b", status: "delivered" as const }],
+  };
+  writeHandoff("no-cursor", state);
+  assert.deepEqual(readHandoff("no-cursor"), state);
+});
