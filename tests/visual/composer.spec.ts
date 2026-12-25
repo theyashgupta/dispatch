@@ -4,7 +4,7 @@ import { expect, test, type Page } from "@playwright/test";
 import type { SessionModelState } from "../../src/shared/session-model.js";
 import type { TranscriptPage } from "../../src/shared/transcript-events.js";
 import { accountsBody } from "./accounts-fixture.js";
-import { expectShot } from "./shot.js";
+import { expectShot, startScreenGone } from "./shot.js";
 
 const base = `http://127.0.0.1:${process.env.DISPATCH_VISUAL_PORT}`;
 const now = Date.parse(process.env.DISPATCH_VISUAL_NOW ?? "");
@@ -817,9 +817,7 @@ for (const theme of ["light", "dark"] as const) {
             { ...page0, events },
             running,
           );
-          await expect(
-            page.locator("div.z-9999, div[aria-hidden=true][class*='splash-']"),
-          ).toHaveCount(0);
+          await startScreenGone(page);
           if (running) {
             await page.route(
               (url) =>
@@ -862,10 +860,7 @@ for (const theme of ["light", "dark"] as const) {
               page.getByRole("alert").getByRole("button", { name: "Dismiss" }),
             ).toBeVisible();
           }
-          await page.evaluate(() => document.fonts.ready);
-          await expect(page).toHaveScreenshot(
-            `composer-${state}-${theme}-${width}.png`,
-          );
+          await expectShot(page, `composer-${state}-${theme}-${width}.png`);
         });
       }
     });
