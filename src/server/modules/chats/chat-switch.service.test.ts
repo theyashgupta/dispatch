@@ -1,3 +1,5 @@
+import type { Request, Response, Router } from "express";
+import type { QueueRow } from "../chat-queue/index.js";
 import { ConflictError } from "../../shared/errors/index.js";
 import { agentSessionId } from "../../../shared/active-session.js";
 import assert from "node:assert/strict";
@@ -16,18 +18,37 @@ import type { ChatRow } from "./data/index.js";
 const env = isolateEnv();
 const { setBoardRepository } = await import("../../store/board-repository.js");
 const table = fakeChatTable();
+const rows = new Map<string, QueueRow>();
+const queue = fakeBoardRepository({}).messageQueue();
+queue.records = {
+  transaction: (step) => step(),
+  find: (id) => rows.get(id),
+  list: (key) => [...rows.values()].filter((r) => r.sessionId === key),
+  waiting: () => [],
+  queued: () => 0,
+  save: (r) => {
+    rows.set(r.id, r);
+  },
+  delete: (key) => {
+    for (const [id, row] of rows) if (row.sessionId === key) rows.delete(id);
+  },
+};
 setBoardRepository(
   fakeBoardRepository({
+    messageQueue: () => queue,
     ...table,
     listBoards: () => [],
     getWorkspaceFolders: () => ({ folders: [], lastUsed: null }),
   }),
 );
-const { CLAUDE_HOME_DIR } = await import("../../shared/config/index.js");
+const { setOrchestrationConfig, CLAUDE_HOME_DIR } =
+  await import("../../shared/config/index.js");
 const { projectsDirOf, lookupProvider, CodexClient } =
   await import("../providers/index.js");
 const {
   startChats,
+  removeChat,
+  admitChat,
   chatStreamTools,
   sendChatInput,
   pickChatProvider,
@@ -36,7 +57,9 @@ const {
 } = await import("./chat-stream.service.js");
 const { stopStream } =
   await import("../../services/orchestration/stream-session.js");
-const { transcriptLimits } =
+const { chatsRouter } = await import("./chats.controller.js");
+const { queueRouter } = await import("../chat-queue/index.js");
+const { hiddenOf, transcriptLimits } =
   await import("../../services/orchestration/session-transcript.js");
 const project = projectsDirOf(CLAUDE_HOME_DIR, fs.realpathSync(env.root));
 const codex = path.join(env.dispatchDir, "codex-events");
@@ -67,6 +90,7 @@ function chat(provider = "claude") {
   table.rows.set(id, row);
   return {
     id,
+    row,
     native,
     file: path.join(provider === "claude" ? project : codex, native + ".jsonl"),
     state: path.join(env.dispatchDir, "handoff", id + ".json"),
@@ -79,12 +103,28 @@ let ready = true,
   fails = false,
   inject = true;
 const calls: string[] = [];
+const stopped: string[] = [];
+const resolved: string[] = [];
+const trustChecks: string[] = [];
+let stopFails = false,
+  injectFails = false,
+  inlineFails = false,
+  gap = false;
+let clear: (id: string) => void;
+const codexLine = (text: string) =>
+  JSON.stringify({
+    chat: { op: "new", type: "user", id: randomUUID(), text },
+  }) + "\n";
 const prompts: string[] = [];
 const packets: string[] = [];
 const opens: string[][] = [];
 function fakeProvider(provider: string): ReturnType<typeof lookupProvider> {
   return {
     ...lookupProvider(provider),
+    stop(key) {
+      stopped.push(provider + ":" + key);
+      return stopFails ? Promise.reject(new Error("stop")) : Promise.resolve();
+    },
     detect: () => {
       calls.push("detect");
       return Promise.resolve({
@@ -98,6 +138,19 @@ function fakeProvider(provider: string): ReturnType<typeof lookupProvider> {
       if (fails) return Promise.reject(new Error("open failed"));
       const nativeId = input.nativeId ?? randomUUID();
       opens.push(input.claude?.argv ?? []);
+      if (gap && provider === "codex" && input.nativeId)
+        fs.appendFileSync(
+          path.join(codex, nativeId + ".jsonl"),
+          codexLine("late item"),
+        );
+      clear = (id) =>
+        input.onEvent?.({
+          type: "session",
+          sessionId: input.sessionId,
+          nativeId: id,
+          seq: 1,
+          at: "",
+        });
       const child: ProviderSession = {
         nativeId,
         events: {
@@ -116,6 +169,8 @@ function fakeProvider(provider: string): ReturnType<typeof lookupProvider> {
         },
         injectItems(context) {
           packets.push(context);
+          if (injectFails)
+            return Promise.reject(new Error("private failure detail"));
           return Promise.resolve(inject);
         },
         send(content) {
@@ -135,6 +190,7 @@ function fakeProvider(provider: string): ReturnType<typeof lookupProvider> {
                   chat: { op: "new", type: "user", id, text: content },
                 }) + "\n",
           );
+          if (inlineFails) return Promise.reject(new Error("send failed"));
           return Promise.resolve({ turnId: id });
         },
       };
@@ -152,11 +208,20 @@ function fakeProvider(provider: string): ReturnType<typeof lookupProvider> {
 }
 Object.assign(chatStreamTools, {
   lookupProvider: fakeProvider,
-  resolveAccount: () => Promise.resolve({ id: "default" }),
+  resolveAccount: (id: string) => {
+    resolved.push(id);
+    return Promise.resolve({ id: "default" });
+  },
+  chosenAccountRefusal: () => Promise.resolve(null),
+  assertUsableAccount: () => Promise.resolve(),
+  accountLabel: () => Promise.resolve("test"),
   resolveClaude: () => Promise.resolve("stub"),
   prepareAccountDir: () => Promise.resolve(),
   memoryCheck: () => Promise.resolve({ ok: true }),
-  claudeTrusts: () => Promise.resolve(trusted),
+  claudeTrusts: (folder: string) => {
+    trustChecks.push(folder);
+    return Promise.resolve(trusted);
+  },
 });
 async function finish(id: string) {
   await stopStream(chatKey(id));
@@ -164,21 +229,45 @@ async function finish(id: string) {
 }
 test("a recorded Claude chat keeps its original events and a pick only changes the pending row", async () => {
   const { id, file, state } = chat();
-  fs.writeFileSync(
-    file,
-    user("first", "hello") +
-      JSON.stringify({
+  const fixture = (name: string) =>
+    fs
+      .readFileSync(
+        new URL(
+          "../../test-support/fixtures/transcripts/" + name + ".jsonl",
+          import.meta.url,
+        ),
+        "utf8",
+      )
+      .split("\n")[0] + "\n";
+  fs.writeFileSync(path.join(project, "before.jsonl"), fixture("user"));
+  fs.writeFileSync(file, clearLine("before") + fixture("assistant-text"));
+  const page = await chatTranscriptPage(id, { limit: 2 });
+  assert.equal(page.hasOlder, true);
+  const older = await chatTranscriptPage(id, {
+    before: page.events[0].seq,
+    limit: 2,
+  });
+  assert.equal(older.hasOlder, false);
+  assert.deepEqual(
+    [...older.events, ...page.events],
+    [
+      {
+        type: "user",
+        text: "Please fix the failing test in src/a.ts",
+        id: "00000000-0000-4000-8000-000000000001:0",
+        seq: 0,
+        at: "2026-12-01T10:00:01.000Z",
+      },
+      { type: "context_cleared", id: "cleared:before", seq: 1 },
+      {
         type: "assistant",
-        uuid: "second",
-        message: { content: [{ type: "text", text: "hello back" }] },
-      }) +
-      "\n",
+        text: "I will **fix** the test.",
+        id: "00000000-0000-4000-8000-000000000009:0",
+        seq: 2,
+        at: "2026-12-01T10:00:09.000Z",
+      },
+    ],
   );
-  const page = await chatTranscriptPage(id, { limit: 10 });
-  assert.deepEqual(page.events, [
-    { id: "first:0", seq: 0, type: "user", text: "hello" },
-    { id: "second:0", seq: 1, type: "assistant", text: "hello back" },
-  ]);
   await pickChatProvider(id, { provider: "codex" });
   assert.deepEqual(table.rows.get(id)?.pendingSwitch, { provider: "codex" });
   await pickChatProvider(id, { provider: "claude" });
@@ -242,6 +331,7 @@ test("round trip resumes both ids, pages across dividers and strips only recorde
   assert.equal(agentSessionId(table.rows.get(id) ?? {}), thread);
   assert.match(prompts[2], /delta[\s\S]*third[\s\S]*fourth/);
   assert.doesNotMatch(prompts[2], /original|second/);
+  const originalWindow = transcriptLimits.windowEvents;
   transcriptLimits.windowEvents = 2;
   const page = await chatTranscriptPage(id, { limit: 2 });
   assert.deepEqual(
@@ -252,6 +342,7 @@ test("round trip resumes both ids, pages across dividers and strips only recorde
     limit: 10,
     before: page.events[0].seq,
   });
+  transcriptLimits.windowEvents = originalWindow;
   assert.deepEqual(
     [...older.events, ...page.events].map((e) =>
       e.type === "user" ? e.text : e.type,
@@ -290,8 +381,8 @@ test("a Codex born chat gets a new Claude id only after trust", async () => {
   );
 });
 
-test("Codex injection accepts a reply, falls back on -32601 and propagates other errors", async () => {
-  for (const code of [0, -32601, -32600]) {
+test("Codex injection accepts a reply, falls back on both missing method codes and propagates other errors", async () => {
+  for (const code of [0, -32601, -32600, -32001]) {
     const client = new CodexClient("", {}, (_, receive) =>
       Promise.resolve({
         close() {},
@@ -329,7 +420,7 @@ test("Codex injection accepts a reply, falls back on -32601 and propagates other
     );
     await client.connect();
     const sent = client.injectItems("thread", "past");
-    if (code === -32600) await assert.rejects(sent);
+    if (code === -32001) await assert.rejects(sent);
     else assert.equal(await sent, code === 0);
     client.close();
   }
@@ -442,4 +533,353 @@ test("the picker refuses an open request or queued message with a reason", async
     );
     stub.mock.restore();
   }
+});
+
+function clearLine(id: string) {
+  return (
+    JSON.stringify({
+      type: "derived-from",
+      sessions: [{ type: "claude_code_session", via: "clear", id }],
+    }) + "\n"
+  );
+}
+function post(router: Router, url: string, body: object, userFetch = true) {
+  return new Promise<{ status: number; body?: unknown }>((resolve, reject) => {
+    const request = {
+      method: "POST",
+      url,
+      body,
+      headers: userFetch ? { "sec-fetch-site": "same-origin" } : {},
+    } as Request;
+    let status = 200;
+    const response = {
+      status(code: number) {
+        status = code;
+        return this;
+      },
+      end() {
+        resolve({ status });
+      },
+      json(value: unknown) {
+        resolve({ status, body: value });
+      },
+    };
+    router(request, response as unknown as Response, reject);
+  });
+}
+function held(id: string, image = false) {
+  const row: QueueRow = {
+    id: randomUUID(),
+    sessionId: chatKey(id),
+    ownerId: id,
+    state: "held",
+    system: false,
+    holdId: randomUUID(),
+    text: "held",
+    position: 0,
+    rev: 1,
+    reason: "stopped",
+    files: image ? [{ kind: "image", name: "test.png" }] : [],
+  };
+  rows.set(row.id, row);
+  return row;
+}
+function nativeOf(id: string) {
+  const native = agentSessionId(table.rows.get(id) ?? {});
+  assert.ok(native);
+  return native;
+}
+async function turn(id: string, provider: "codex" | "claude", text: string) {
+  await pickChatProvider(id, { provider });
+  await sendChatInput(id, text, []);
+  await finish(id);
+}
+async function timeline(id: string) {
+  return (await chatTranscriptPage(id, { limit: 100 })).events.map((e) =>
+    e.type === "user" ? e.text : e.type,
+  );
+}
+
+test("the provider route requires a user fetch and rejects held and waiting user rows", async () => {
+  const { id } = chat();
+  const url = "/chats/" + id + "/provider";
+  const pick = { provider: "codex" };
+  assert.equal((await post(chatsRouter, url, pick, false)).status, 403);
+  assert.equal((await post(chatsRouter, url, pick)).status, 204);
+  const row = held(id);
+  for (const state of ["waiting", "held"] as const) {
+    row.state = state;
+    const result = await post(chatsRouter, url, pick);
+    assert.equal(result.status, 409);
+    assert.match(JSON.stringify(result.body), /reason.*queue/i);
+    await assert.rejects(sendChatInput(id, "blocked", []), { status: 409 });
+  }
+  row.system = true;
+  assert.equal(
+    (await post(chatsRouter, url, { provider: "claude" })).status,
+    204,
+  );
+  rows.clear();
+});
+
+test("after restart a saved pick still checks held messages before opening", async () => {
+  const { id, row } = chat();
+  row.pendingSwitch = { provider: "codex" };
+  held(id, true);
+  const count = opens.length;
+  await assert.rejects(sendChatInput(id, "go", []), { status: 409 });
+  assert.equal(opens.length, count);
+  assert.equal(table.rows.get(id)?.provider, "claude");
+  rows.clear();
+});
+test("Codex rejects an image in a held row on explicit release", async () => {
+  const { id } = chat("codex");
+  const row = held(id, true);
+  const response = await post(queueRouter, "/queue/release", {
+    sessionId: row.sessionId,
+    holdId: row.holdId,
+  });
+  assert.equal(response.status, 400);
+  assert.match(JSON.stringify(response.body), /image/i);
+  assert.equal(rows.get(row.id)?.state, "held");
+  rows.clear();
+});
+
+test("trust follows scratch, worktree repository and confirmed picked folder", async () => {
+  trusted = false;
+  const scratch = chat("codex");
+  scratch.row.scratch = true;
+  const count = trustChecks.length;
+  await turn(scratch.id, "claude", "scratch");
+  assert.equal(trustChecks.length, count);
+  const work = chat("codex");
+  work.row.worktree = { repo: path.join(env.root, "source"), branch: "topic" };
+  await pickChatProvider(work.id, { provider: "claude" });
+  await assert.rejects(sendChatInput(work.id, "work", []), /folder-untrusted/);
+  assert.equal(trustChecks.at(-1), work.row.worktree.repo);
+  trusted = true;
+  await sendChatInput(work.id, "work", []);
+  await finish(work.id);
+  trusted = false;
+  const picked = chat("codex");
+  await pickChatProvider(picked.id, { provider: "claude" });
+  await assert.rejects(sendChatInput(picked.id, "go", []), /folder-untrusted/);
+  assert.equal(
+    (
+      await post(chatsRouter, "/chats/" + picked.id + "/provider", {
+        provider: "claude",
+        trustFolder: true,
+      })
+    ).status,
+    204,
+  );
+  await sendChatInput(picked.id, "go", []);
+  await finish(picked.id);
+  trusted = true;
+});
+
+test("a scratch chat returns on the new active selection and a queued pick takes precedence", async () => {
+  const scratch = chat();
+  scratch.row.scratch = true;
+  fs.writeFileSync(scratch.file, user("x", "start"));
+  await turn(scratch.id, "codex", "other");
+  const active = randomUUID();
+  setOrchestrationConfig({ linearApiKey: "", activeClaudeAccountId: active });
+  trusted = false;
+  await turn(scratch.id, "claude", "back");
+  assert.equal(resolved.at(-1), active);
+  trusted = true;
+  const queued = chat("codex");
+  queued.row.pendingClaudeAccountId = randomUUID();
+  await turn(queued.id, "claude", "queued");
+  assert.equal(resolved.at(-1), queued.row.pendingClaudeAccountId);
+  assert.equal(table.rows.get(queued.id)?.pendingClaudeAccountId, undefined);
+  setOrchestrationConfig({ linearApiKey: "" });
+});
+
+test("a detached old Codex process must stop even when the stream is gone", async () => {
+  const { id, state } = chat("codex");
+  await pickChatProvider(id, { provider: "claude" });
+  stopFails = true;
+  const count = opens.length;
+  await assert.rejects(sendChatInput(id, "switch", []), { status: 409 });
+  stopFails = false;
+  assert.equal(stopped.at(-1), "codex:" + chatKey(id));
+  assert.equal(opens.length, count);
+  assert.equal(fs.existsSync(state), false);
+  assert.equal(table.rows.get(id)?.pendingSwitch?.provider, "claude");
+});
+
+test("a lost Claude file blocks queue retries and the next user send gets a fresh full packet", async () => {
+  const { id, file } = chat("codex");
+  fs.writeFileSync(file, codexLine("earlier"));
+  await turn(id, "claude", "lost");
+  const old = nativeOf(id);
+  fs.rmSync(path.join(project, old + ".jsonl"));
+  const row = held(id);
+  const result = await post(queueRouter, "/queue/release", {
+    sessionId: row.sessionId,
+    holdId: row.holdId,
+  });
+  assert.equal(result.status, 409);
+  rows.clear();
+  await sendChatInput(id, "retry", []);
+  await finish(id);
+  assert.notEqual(nativeOf(id), old);
+  assert.match(prompts.at(-1) ?? "", /full[\s\S]*earlier[\s\S]*retry/);
+  const direct = chat("codex");
+  fs.writeFileSync(direct.file, codexLine("older"));
+  await turn(direct.id, "claude", "lost");
+  fs.rmSync(path.join(project, nativeOf(direct.id) + ".jsonl"));
+  await sendChatInput(direct.id, "direct", []);
+  await finish(direct.id);
+  assert.match(prompts.at(-1) ?? "", /full[\s\S]*older[\s\S]*direct/);
+});
+
+test("deleting a Claude chat removes all Codex records and its handoff", async () => {
+  const { id, file, state } = chat("codex");
+  fs.writeFileSync(file, codexLine("start"));
+  await turn(id, "claude", "first");
+  fs.rmSync(file);
+  await turn(id, "codex", "second");
+  const second = path.join(codex, nativeOf(id) + ".jsonl");
+  assert.notEqual(file, second);
+  await turn(id, "claude", "last");
+  fs.writeFileSync(file, codexLine("saved"));
+  await removeChat(id);
+  for (const log of [file, second, state])
+    assert.equal(fs.existsSync(log), false);
+});
+
+test("a restored Claude line shifts a boundary without revealing or retransmitting the inline block", async () => {
+  const { id, file } = chat();
+  fs.writeFileSync(file, user("hidden", "restored") + user("stable", "anchor"));
+  hiddenOf(chatKey(id)).add("hidden");
+  await turn(id, "codex", "other");
+  await turn(id, "claude", "resumed");
+  hiddenOf(chatKey(id)).clear();
+  assert.deepEqual(await timeline(id), [
+    "restored",
+    "anchor",
+    "provider_switch",
+    "other",
+    "provider_switch",
+    "resumed",
+  ]);
+  await turn(id, "codex", "again");
+  assert.doesNotMatch(
+    packets.at(-1) ?? "",
+    /restored|anchor|other|dispatch-handoff/,
+  );
+  assert.match(packets.at(-1) ?? "", /resumed/);
+});
+
+test("Codex gap fill belongs before the switch and does not expose inline history", async () => {
+  const { id, file } = chat("codex");
+  fs.writeFileSync(file, codexLine("start"));
+  await turn(id, "claude", "middle");
+  gap = true;
+  inject = false;
+  await turn(id, "codex", "end");
+  gap = false;
+  assert.deepEqual(await timeline(id), [
+    "start",
+    "late item",
+    "provider_switch",
+    "middle",
+    "provider_switch",
+    "end",
+  ]);
+});
+
+test("failed injection and failed inline sends leave an error and let the old provider resume with only the delta", async () => {
+  for (const mode of ["inject", "inline"]) {
+    inject = false;
+    const { id, file, native } = chat();
+    fs.writeFileSync(file, user("x", "original"));
+    await pickChatProvider(id, { provider: "codex" });
+    injectFails = mode === "inject";
+    inlineFails = !injectFails;
+    if (injectFails)
+      await assert.rejects(sendChatInput(id, "attempt", []), /handoff/);
+    else await sendChatInput(id, "attempt", []);
+    await finish(id);
+    injectFails = false;
+    inlineFails = false;
+    assert.equal(table.rows.get(id)?.provider, "codex");
+    const error = (await chatTranscriptPage(id, { limit: 10 })).events.find(
+      (e) => e.type === "error",
+    );
+    assert.ok(error && error.type === "error" && error.text.length);
+    assert.doesNotMatch(error.text, /private failure detail/);
+    fs.appendFileSync(
+      path.join(codex, nativeOf(id) + ".jsonl"),
+      codexLine("delta item"),
+    );
+    await turn(id, "claude", "back");
+    assert.equal(nativeOf(id), native);
+    assert.match(prompts.at(-1) ?? "", /delta[\s\S]*delta item/);
+    assert.doesNotMatch(
+      prompts.at(-1) ?? "",
+      /original|dispatch-handoff [^\]]+\][\s\S]*dispatch-handoff [^\]]+\]/,
+    );
+  }
+});
+
+test("a clear after a switch cuts off old context while keeping older pages", async () => {
+  const { id, file } = chat("codex");
+  fs.writeFileSync(file, codexLine("old"));
+  await pickChatProvider(id, { provider: "claude" });
+  await sendChatInput(id, "before", []);
+  const next = randomUUID();
+  fs.writeFileSync(
+    path.join(project, next + ".jsonl"),
+    clearLine(nativeOf(id)) + user("new", "fresh"),
+  );
+  clear(next);
+  await finish(id);
+  assert.deepEqual(await timeline(id), [
+    "old",
+    "provider_switch",
+    "before",
+    "context_cleared",
+    "fresh",
+  ]);
+  await turn(id, "codex", "continue");
+  assert.match(packets.at(-1) ?? "", /fresh/);
+  assert.doesNotMatch(packets.at(-1) ?? "", /old|before/);
+});
+
+test("joined pages cross native marks, the window and two dividers", async () => {
+  const { id, file } = chat();
+  const expected = Array.from({ length: 1250 }, (_, i) => "line " + i);
+  fs.writeFileSync(
+    file,
+    expected.map((text, i) => user("id" + i, text)).join(""),
+  );
+  await turn(id, "codex", "middle");
+  await turn(id, "claude", "last");
+  expected.push("provider_switch", "middle", "provider_switch", "last");
+  let before: number | undefined;
+  const actual: string[] = [];
+  for (;;) {
+    const page = await chatTranscriptPage(id, { before, limit: 157 });
+    assert.ok(page.events.length);
+    actual.unshift(
+      ...page.events.map((e) => (e.type === "user" ? e.text : e.type)),
+    );
+    if (!page.hasOlder) break;
+    before = page.events[0].seq;
+  }
+  assert.deepEqual(actual, expected);
+});
+
+test("a provider switch reserves its process slot before the new child opens", async () => {
+  setOrchestrationConfig({ linearApiKey: "", chatProcessCap: 1 });
+  const { id } = chat();
+  await pickChatProvider(id, { provider: "codex" });
+  const sending = sendChatInput(id, "go", []);
+  await assert.rejects(admitChat(randomUUID(), "claude"), /chat-cap-reached/);
+  await sending;
+  await finish(id);
 });

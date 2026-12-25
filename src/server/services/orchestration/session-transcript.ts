@@ -87,6 +87,8 @@ interface AgentReader {
 }
 
 interface TimelineSegment {
+  afterEventId?: string;
+  deliveryFailed?: boolean;
   blockId?: string;
   provider: string;
   nativeId: string;
@@ -103,8 +105,10 @@ interface Range {
   offset: number;
   end: number;
   divider?: ChatEvent;
+  failure?: ChatEvent;
 }
 interface Cache {
+  boundaries?: Map<string, number | undefined>;
   userText?: TimelineSegment["userText"];
   ranges?: Range[];
   next?: number;
@@ -392,9 +396,18 @@ async function load(
 
 async function joinedEvents(ranges: Range[], start: number, end: number) {
   const events: ChatEvent[] = [];
-  for (const { reader, segment, divider, offset, end: limit } of ranges) {
+  for (const {
+    reader,
+    segment,
+    divider,
+    failure,
+    offset,
+    end: limit,
+  } of ranges) {
     if (divider && divider.seq >= start && divider.seq < end)
       events.push(divider);
+    if (failure && failure.seq >= start && failure.seq < end)
+      events.push(failure);
     const lower = Math.max(start - offset, segment.start);
     const upper = Math.min(end - offset, limit);
     if (lower >= upper) continue;
@@ -426,16 +439,8 @@ async function loadJoined(
   const ranges: Range[] = [];
   let next = 0;
   for (const [index, segment] of segments.entries()) {
-    const {
-      nativeId,
-      provider,
-      path,
-      root,
-      start,
-      fromModel,
-      toModel,
-      userText,
-    } = segment;
+    const { nativeId, provider, path, root, fromModel, toModel, userText } =
+      segment;
     let reader = readers.get(nativeId);
     if (!reader) {
       const previous = cache.ranges?.find(
@@ -461,6 +466,15 @@ async function loadJoined(
               poll: null,
               timer: undefined,
             };
+      reader.boundaries ??= new Map<string, number | undefined>();
+      for (const row of segments) {
+        if (
+          row.nativeId === nativeId &&
+          row.afterEventId &&
+          !reader.boundaries.has(row.afterEventId)
+        )
+          reader.boundaries.set(row.afterEventId, undefined);
+      }
       readers.set(nativeId, reader);
       if (path) {
         await assertInside(reader, path);
@@ -480,11 +494,35 @@ async function loadJoined(
             seq: next++,
           }
         : undefined;
-    const limit = segments
+    const failure: ChatEvent | undefined = segment.deliveryFailed
+      ? {
+          type: "error",
+          id: "handoff-error:" + index,
+          text: "The provider could not receive the chat history. Send a new message to try again.",
+          seq: next++,
+        }
+      : undefined;
+    const boundaries = reader.boundaries;
+    const boundary = (row: TimelineSegment) =>
+      row.afterEventId
+        ? (boundaries?.get(row.afterEventId) ?? row.start)
+        : row.start;
+    const start = boundary(segment);
+    const following = segments
       .slice(index + 1)
-      .find((s) => s.nativeId === nativeId)?.start;
-    const end = Math.min(limit ?? Infinity, reader.mapper.state().seq);
-    ranges.push({ reader, segment, divider, offset: next - start, end });
+      .find((s) => s.nativeId === nativeId);
+    const end = Math.min(
+      following ? boundary(following) : Infinity,
+      reader.mapper.state().seq,
+    );
+    ranges.push({
+      reader,
+      segment: { ...segment, start },
+      divider,
+      failure,
+      offset: next - start,
+      end,
+    });
     next += Math.max(0, end - start);
   }
   const current = ranges[ranges.length - 1].reader;
@@ -555,6 +593,8 @@ function pushLines(cache: Cache, file: string, chunk: TranscriptChunk): void {
     if (!last || state.seq - last.state.seq >= transcriptLimits.markEvery)
       addMark(cache, { file, offset: chunk.starts[i], state });
     for (const event of cache.mapper.push(line)) {
+      if (cache.boundaries?.has(event.id))
+        cache.boundaries.set(event.id, event.seq + 1);
       if (event.seq < cache.floor) continue;
       if (!cache.revs.has(event.id)) cache.events.push(event);
       cache.revs.set(event.id, ++cache.rev);

@@ -19,6 +19,8 @@ const stateSchema = z
         provider: z.enum(["claude", "codex"]),
         nativeId: z.string().regex(CLAUDE_SESSION_ID),
         start: z.int().nonnegative(),
+        afterEventId: z.string().min(1).optional(),
+        deliveryFailed: z.boolean().optional(),
         fromModel: z.string().optional(),
         toModel: z.string().optional(),
         block: z
@@ -98,6 +100,10 @@ export function readHandoff(chatId: string): State {
   } catch {
     throw new Error("Invalid handoff records");
   }
+}
+
+export function deleteHandoffFile(chatId: string) {
+  fs.rmSync(location(chatId), { force: true });
 }
 
 export function writeHandoff(chatId: string, state: State) {

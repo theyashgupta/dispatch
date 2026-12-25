@@ -1,12 +1,14 @@
 import { switchChat } from "./chat-switch.service.js";
 import fsp from "node:fs/promises";
 import {
+  deleteHandoff,
   handoffTimeline,
   needsFreshThread,
   recordHandoffSegment,
 } from "../handoff/index.js";
 import {
   storeFailedFirst,
+  sessionRows,
   deleteQueue,
   knownMessage,
   storing,
@@ -165,6 +167,9 @@ async function claudeTrusts(
 }
 
 export const chatStreamTools = {
+  chosenAccountRefusal,
+  assertUsableAccount,
+  accountLabel,
   status: (id: string, key: string) => streamStatus(id, key, false),
   lookupProvider,
   resolveClaude: () => resolveBinaryPath("claude"),
@@ -277,7 +282,7 @@ export async function removeChat(
     if (streamStatus(id, key).alive || streamLaunching(key)) {
       throw new InternalError("chat-delete-failed");
     }
-    const provider = lookupProvider(sessionProvider(chat));
+    const provider = chatStreamTools.lookupProvider(sessionProvider(chat));
     try {
       await provider.stop?.(key);
     } catch {
@@ -285,7 +290,10 @@ export async function removeChat(
     }
     if (afterStop) await afterStop();
     const thread = agentSessionId(records.get(id) ?? chat);
-    if (thread) provider.record?.delete(thread);
+    if (chat.handoffSegments) {
+      const codex = chatStreamTools.lookupProvider("codex");
+      deleteHandoff(chat, (nativeId) => codex.record?.delete(nativeId));
+    } else if (thread) provider.record?.delete(thread);
     await deleteChatRow(id);
   } catch (err) {
     deleted.delete(id);
@@ -333,7 +341,7 @@ function liveChats(exclude?: string): LiveChat[] {
     if (id === exclude) continue;
     const key = chatKey(id);
     const status = streamStatus(id, key);
-    if (!status.alive && !streamLaunching(key)) continue;
+    if (!status.alive && !streamLaunching(key) && !switching.has(id)) continue;
     live.push({
       id,
       busy: streamBusy(key) || status.queued > 0 || (sending.get(id) ?? 0) > 0,
@@ -406,8 +414,17 @@ function chatBusy(id: string): boolean {
   );
 }
 
+function assertQueueEmpty(key: string) {
+  if (
+    sessionRows(key).some(
+      (r) => !r.system && (r.state === "waiting" || r.state === "held"),
+    )
+  )
+    throw refusal("chat-busy", "Wait for the message queue to empty.");
+}
 function assertSwitchIdle(id: string, ownSend = false) {
   const key = chatKey(id);
+  assertQueueEmpty(key);
   const status = chatStreamTools.status(id, key);
   const reason = status.requests.length
     ? "Answer the open request first."
@@ -556,13 +573,13 @@ function applyQueuedPick(id: string): Promise<void> {
 async function applyPendingAtLaunch(id: string): Promise<void> {
   const pending = chatRecord(id)?.pendingClaudeAccountId;
   if (pending === undefined) return;
-  if ((await chosenAccountRefusal(pending)) !== null) {
+  if ((await chatStreamTools.chosenAccountRefusal(pending)) !== null) {
     await writeChat(id, (c) => {
       delete c.pendingClaudeAccountId;
     });
     return;
   }
-  await writePick(id, pending, await accountLabel(pending));
+  await writePick(id, pending, await chatStreamTools.accountLabel(pending));
 }
 
 /** Apply a header account switch to the chats with a pick. See docs/adr/chat-account-switch.md. */
@@ -653,7 +670,7 @@ async function chatLaunch(
   if (!target) await applyPendingAtLaunch(id);
   const chat = target ?? requireChat(id);
   if (chat.pickedAccountId !== undefined) {
-    await assertUsableAccount(chat.pickedAccountId, true);
+    await chatStreamTools.assertUsableAccount(chat.pickedAccountId, true);
   }
   const account = await chatStreamTools.resolveAccount(
     chat.pickedAccountId ?? getActiveAccountId(),
@@ -709,16 +726,63 @@ async function chatLaunch(
   };
 }
 
+function rejectQueuedImages(chat: ChatRow) {
+  if (sessionProvider(chat) !== "codex") return;
+  if (
+    sessionRows(chatKey(chat.id)).some(
+      (row) =>
+        !row.system &&
+        (row.state === "held" || row.state === "waiting") &&
+        row.files.some((file) => file.kind === "image"),
+    )
+  ) {
+    throw new ValidationError("invalid-attachment", {
+      rule: "type",
+      reason: "Codex chats do not accept images.",
+    });
+  }
+}
+
+async function lostHandoffFile(chat: ChatRow) {
+  const key = chatKey(chat.id);
+  if (streamLaunching(key) || chatStreamTools.status(chat.id, key).alive)
+    return false;
+  return !agentSessionId(chat) || (await chatTranscriptFile(chat)) === null;
+}
+
 const chatStreamPort: StreamOwnerPort = {
-  async prepareQueue(id) {
+  checkQueue(id, _key, retry) {
     const chat = requireChat(id);
-    if (chat.pendingSwitch || needsFreshThread(chat) || switching.has(id))
+    if (
+      retry &&
+      (switching.has(id) || chat.pendingSwitch || needsFreshThread(chat))
+    )
       throw refusal(
         "chat-busy",
         "Send a new message to finish the provider switch.",
       );
+    rejectQueuedImages(chat);
+  },
+  async prepareQueue(id) {
+    const chat = requireChat(id);
+    const missing = chat.handoffSegments && (await lostHandoffFile(chat));
+    if (
+      missing ||
+      chat.pendingSwitch ||
+      needsFreshThread(chat) ||
+      switching.has(id)
+    )
+      throw refusal(
+        "chat-busy",
+        "Send a new message to finish the provider switch.",
+      );
+    rejectQueuedImages(chat);
     if (chat.worktree) await assertChatWorktreePresent(chat);
-    if (!streamStatus(id, chatKey(id)).alive && !streamLaunching(chatKey(id)))
+    if (
+      !chat.handoffSegments &&
+      !streamStatus(id, chatKey(id)).alive &&
+      !streamLaunching(chatKey(id))
+    )
       await checkResume(chat);
   },
   commandRoot: (id) => requireChat(id).folder,
@@ -843,9 +907,10 @@ async function sendAdmitted(
     const chat = requireChat(id);
     if (switching.has(id))
       throw refusal("chat-busy", "Wait for the provider switch to finish.");
+    const missing = chat.handoffSegments && (await lostHandoffFile(chat));
     const pick: PendingSwitch | undefined =
       chat.pendingSwitch ??
-      (needsFreshThread(chat)
+      (missing || needsFreshThread(chat)
         ? {
             provider: sessionProvider(chat) === "codex" ? "codex" : "claude",
             modelChoice: chat.modelChoice,
@@ -861,10 +926,18 @@ async function sendAdmitted(
       await switchChat(chat, key, pick, text, uploads, {
         lookupProvider: chatStreamTools.lookupProvider,
         async validate() {
-          if (pick.provider === "claude")
-            await assertFolderTrusted(chat.folder, false, chat.pickedAccountId);
+          if (pick.provider === "claude") {
+            await applyPendingAtLaunch(id);
+            if (!chat.scratch)
+              await assertFolderTrusted(
+                chat.worktree?.repo ?? chat.folder,
+                pick.trustFolder === true,
+                chat.pickedAccountId,
+              );
+          }
           if (pick.modelChoice)
             await assertNewChatModel(id, pick.modelChoice, pick.provider);
+          assertQueueEmpty(key);
         },
         stop: () => chatStreamTools.stopStream(key),
         launch: (target, resume, newId) =>
@@ -905,9 +978,14 @@ async function sendAdmitted(
         c.resumeLost = false;
       });
     }
-    if (!streamStatus(id, key).alive && !streamLaunching(key)) {
+    if (
+      !chat.handoffSegments &&
+      !streamStatus(id, key).alive &&
+      !streamLaunching(key)
+    ) {
       await checkResume(chat);
     }
+    if (sessionProvider(chat) === "codex") rejectQueuedImages(chat);
     const result = await streamSendInput(
       {
         ownerId: id,

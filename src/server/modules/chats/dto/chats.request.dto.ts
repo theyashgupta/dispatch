@@ -90,6 +90,7 @@ export const chatSwitchSchema = z
     {
       provider: z.enum(["claude", "codex"], "invalid-provider"),
       modelChoice: chatModelSchema.optional(),
+      trustFolder: z.boolean("invalid-trust-folder").optional(),
     },
     { error: "invalid-provider" },
   )

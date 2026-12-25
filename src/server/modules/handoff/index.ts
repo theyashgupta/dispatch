@@ -1,4 +1,5 @@
 export {
+  deleteHandoff,
   deliverHandoff,
   prepareHandoff,
   handoffTimeline,

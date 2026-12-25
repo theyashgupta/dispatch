@@ -85,6 +85,7 @@ export interface UpdateChatRequest {
 }
 
 export interface PendingSwitch {
+  trustFolder?: boolean;
   provider: "claude" | "codex";
   modelChoice?: SessionModelChoice;
 }

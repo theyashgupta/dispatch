@@ -359,3 +359,18 @@ test("a missing return file gets full history on a new id and an abandoned claim
     ["unknown", "unknown"],
   );
 });
+
+test("a clear discards an uncommitted replacement and its delivery claim", () => {
+  const row = table.rows.get(chatId);
+  assert.ok(row);
+  row.handoffSegments = 1;
+  writeHandoff(chatId, {
+    segments: [segment(a), segment(b)],
+    deliveries: [{ nativeId: b, status: "pending" }],
+  });
+  recordHandoffSegment(chatId, { provider: "claude", nativeId: c, start: 0 });
+  assert.deepEqual(readHandoff(chatId), {
+    segments: [segment(a), { ...segment(c), provider: "claude" }],
+    deliveries: [],
+  });
+});

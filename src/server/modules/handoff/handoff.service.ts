@@ -10,7 +10,12 @@ import { configDirOf } from "../../services/orchestration/supervisor-transcript.
 import { hiddenOf } from "../../services/orchestration/session-transcript.js";
 
 import { getHistory, clearedFrom } from "../providers/index.js";
-import { getChatRow, readHandoff, writeHandoff } from "./data/index.js";
+import {
+  deleteHandoffFile,
+  getChatRow,
+  readHandoff,
+  writeHandoff,
+} from "./data/index.js";
 import { check, buildPacket, historyItems } from "./utils/index.js";
 
 type Segment = ReturnType<typeof readHandoff>["segments"][number];
@@ -42,12 +47,25 @@ function owner(chatId: string) {
   return chat;
 }
 
+export function deleteHandoff(chat: Chat, remove: (nativeId: string) => void) {
+  const ids = new Set(
+    readHandoff(chat.id)
+      .segments.filter((s) => s.provider === "codex")
+      .map((s) => s.nativeId),
+  );
+  const current = agentSessionId(chat);
+  if (current && sessionProvider(chat) === "codex") ids.add(current);
+  for (const id of ids) remove(id);
+  deleteHandoffFile(chat.id);
+}
+
 export function recordHandoffSegment(
   chatId: string,
   segment: Omit<Segment, "lastDelivered">,
 ) {
   const chat = owner(chatId);
-  const state = readHandoff(chat.id);
+  const state =
+    chat.handoffSegments === undefined ? readHandoff(chat.id) : committed(chat);
   const { provider, nativeId, start } = segment;
   const last = state.segments.at(-1);
   if (
@@ -128,7 +146,7 @@ async function readSegments(
   const transcripts = new Map<string, Awaited<ReturnType<typeof transcript>>>();
   const logs = [];
   for (const [index, segment] of segments.entries()) {
-    const { nativeId, start } = segment;
+    const { nativeId } = segment;
     const log =
       transcripts.get(nativeId) ??
       (await transcript(segment, chat, target, segments));
@@ -136,13 +154,21 @@ async function readSegments(
     const next = segments
       .slice(index + 1)
       .find((row) => row.nativeId === nativeId);
+    const boundary = (row: Segment) => {
+      const anchor =
+        row.afterEventId && log.events.find((e) => e.id === row.afterEventId);
+      return anchor ? anchor.seq + 1 : row.start;
+    };
+    const start = boundary(segment);
+    const end = next ? boundary(next) : Infinity;
     logs.push({
       nativeId,
+      afterEventId: log.events.at(-1)?.id,
       stopped: log.stopped,
       found: log.found,
       next: log.next,
       events: log.events.filter(
-        (event) => event.seq >= start && (!next || event.seq < next.start),
+        (event) => event.seq >= start && event.seq < end,
       ),
     });
   }
@@ -220,12 +246,8 @@ function blockReader(segments: Segment[], nativeId: string, scan: boolean) {
   return (text: string, seq: number) => {
     if (!text.startsWith("[dispatch-handoff ")) return text;
     if (scan) check(text, "user_message", seq);
-    for (const { block, start } of blocks) {
-      if (
-        !block ||
-        seq !== start ||
-        !text.startsWith(`[dispatch-handoff ${block.id}]\n`)
-      )
+    for (const { block } of blocks) {
+      if (!block || !text.startsWith(`[dispatch-handoff ${block.id}]\n`))
         continue;
       if (hash("sha256", text.slice(0, block.size)) === block.digest)
         return text.slice(block.size);
@@ -275,20 +297,32 @@ export async function handoffTimeline(chat: Chat) {
       );
   }
   return Promise.all(
-    segments.map(async ({ nativeId, provider, start, fromModel, toModel }) => ({
-      nativeId,
-      provider,
-      start,
-      fromModel,
-      toModel,
-      path: (await files.get(nativeId)) ?? null,
-      root:
-        provider === "codex"
-          ? path.join(DISPATCH_DIR, "codex-events")
-          : path.join(configDir, "projects"),
-      blockId: blocks.get(nativeId),
-      userText: blockReader(segments, nativeId, false),
-    })),
+    segments.map(
+      async ({
+        nativeId,
+        provider,
+        start,
+        afterEventId,
+        deliveryFailed,
+        fromModel,
+        toModel,
+      }) => ({
+        afterEventId,
+        deliveryFailed,
+        nativeId,
+        provider,
+        start,
+        fromModel,
+        toModel,
+        path: (await files.get(nativeId)) ?? null,
+        root:
+          provider === "codex"
+            ? path.join(DISPATCH_DIR, "codex-events")
+            : path.join(configDir, "projects"),
+        blockId: blocks.get(nativeId),
+        userText: blockReader(segments, nativeId, false),
+      }),
+    ),
   );
 }
 
@@ -359,7 +393,9 @@ export async function prepareHandoff(
     )
       ? prior.nativeId
       : undefined;
-  const start = logs.find((l) => l.nativeId === resumeId)?.next ?? 0;
+  const previous = logs.find((l) => l.nativeId === resumeId);
+  let start = previous?.next ?? 0;
+  let afterEventId = previous?.afterEventId;
   const cursor = [...segments]
     .reverse()
     .find(
@@ -374,6 +410,12 @@ export async function prepareHandoff(
   const packet = buildPacket(history, { message, fromModel, toModel });
   return {
     resumeId,
+    async includeGapFill() {
+      if (!resumeId || !prior || provider !== "codex") return;
+      const current = await transcript(prior, chat, resumeId, segments);
+      start = current.next;
+      afterEventId = current.events.at(-1)?.id;
+    },
     record(nativeId: string, openedModel?: string) {
       if (
         !nativeId ||
@@ -385,6 +427,7 @@ export async function prepareHandoff(
         provider,
         nativeId,
         start,
+        afterEventId,
         lastDelivered: packet ? null : history.end,
         optionalFile: true,
         ...(from !== provider && {
@@ -411,6 +454,7 @@ export async function prepareHandoff(
           throw new Error("Handoff changed");
         claim.status = status;
         if (block) row.block = block;
+        if (status === "unknown") row.deliveryFailed = true;
         if (status === "delivered") row.lastDelivered = history.end;
         writeHandoff(chat.id, latest);
       }

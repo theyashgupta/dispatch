@@ -1,3 +1,4 @@
+import { sessionProvider } from "../../../shared/active-session.js";
 import { randomUUID } from "node:crypto";
 import type { PendingSwitch } from "../../../shared/chats.js";
 import type { SessionAttachmentUpload } from "../../../shared/session-attachments.js";
@@ -73,7 +74,16 @@ export async function switchChat(
     modelChoice,
     claudeSessionId: resumeId ?? freshId,
   };
-  await tools.stop();
+  try {
+    await tools.stop();
+    await tools.lookupProvider(sessionProvider(chat)).stop?.(key);
+  } catch {
+    const reason = "Dispatch could not stop the previous provider. Try again.";
+    throw new ConflictError("provider-stop-failed", {
+      reason,
+      message: reason,
+    });
+  }
   const launch = await tools.launch(target, resumeId, freshId);
   try {
     const stream = await openSwitchStream(
@@ -92,6 +102,7 @@ export async function switchChat(
       !!resumeId,
     );
     const nativeId = stream.child.nativeId || freshId || "";
+    await prepared.includeGapFill();
     const delivery = prepared.record(
       nativeId,
       streamModelState(key)?.model ?? undefined,
@@ -107,12 +118,12 @@ export async function switchChat(
     }
     if (
       provider === "codex" &&
-      (await stream.child
-        .injectItems?.(context, delivery.items)
-        .catch((error: unknown) => {
-          delivery.finish(false);
-          throw error;
-        }))
+      (await stream.child.injectItems?.(context, delivery.items).catch(() => {
+        delivery.finish(false);
+        const reason =
+          "Codex could not receive the chat history. Send a new message to try again.";
+        throw new ConflictError("handoff-failed", { reason, message: reason });
+      }))
     ) {
       delivery.finish(true);
       stream.activate();

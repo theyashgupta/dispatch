@@ -165,10 +165,15 @@ export class CodexClient {
     } else if (id !== undefined) {
       const call = this.#pending.get(id);
       this.#pending.delete(id);
-      if (call?.method === "thread/inject_items" && error?.code === -32601)
-        call.resolve(false);
-      else if (error) call?.reject(rpcFailure(error));
-      else if (call) {
+      if (error) {
+        const failure = rpcFailure(error);
+        if (
+          call?.method === "thread/inject_items" &&
+          failure.code === "method-missing"
+        )
+          call.resolve(false);
+        else call?.reject(failure);
+      } else if (call) {
         if (
           ["thread/start", "thread/resume", "turn/start"].includes(call.method)
         )
