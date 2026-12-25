@@ -33,7 +33,9 @@ after(env.cleanup);
 test("version middleware runs before parsers can reject API requests", (t) => {
   const app = express();
   const use = t.mock.method(app, "use");
+  const post = t.mock.method(app, "post");
   mountApi(app, express.Router());
+  assert.equal(post.mock.calls[0]?.arguments[0], "/api/chat-uploads");
   assert.equal(use.mock.calls[0]?.arguments[0], serverVersionHeader);
   assert.equal(use.mock.calls[1]?.arguments[0], remoteAuthRouter);
 });

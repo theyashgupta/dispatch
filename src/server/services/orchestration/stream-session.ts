@@ -2,7 +2,10 @@ import { issueChatTools } from "../../modules/tool-server/index.js";
 import path from "node:path";
 import { setViewSweep } from "../../adapters/markers/watcher.js";
 import { hasSession } from "../../shared/tmux/index.js";
-import { uploadLocation } from "../../modules/chat-attachments/index.js";
+import {
+  inlineImageBudget,
+  uploadLocation,
+} from "../../modules/chat-attachments/index.js";
 import { showsQueue } from "../../../shared/chat-queue.js";
 import {
   agentSessionId,
@@ -33,10 +36,12 @@ import {
   HELD_BYTES_MAX,
   type QueueRow,
 } from "../../modules/chat-queue/index.js";
-import { readFileSync, lstatSync } from "node:fs";
+import { constants } from "node:fs";
+import { open } from "node:fs/promises";
 import {
   sniffAttachment,
   SESSION_ATTACHMENT_MAX_BYTES,
+  SESSION_FILES_MAX_BYTES,
 } from "../../../shared/session-attachments.js";
 import { hash, randomUUID } from "node:crypto";
 import {
@@ -206,6 +211,7 @@ export interface StreamInterrupt {
 }
 
 interface LiveStream {
+  readingFiles?: boolean;
   revokeTools?: () => void;
   viewOpening?: Promise<void>;
   view?: { name: string };
@@ -456,7 +462,8 @@ function syncRequestState(entry: LiveStream): void {
     if (entry.turn === "running") setState(entry, "working");
     else if (!entry.stopping) {
       pump(entry.cardId, entry.sessionId);
-      if (deferred && entry.turn === "idle") setState(entry, "idle");
+      if (deferred && entry.turn === "idle" && !entry.readingFiles)
+        setState(entry, "idle");
     }
   }
 }
@@ -686,7 +693,8 @@ function endTurn(
   entry.heldStop = false;
   if (next) sendMessage(entry, next);
   else if (handoff) pump(entry.cardId, entry.sessionId, previous);
-  if (entry.turn === "idle" && !entry.requests.size) setState(entry, state);
+  if (entry.turn === "idle" && !entry.requests.size && !entry.readingFiles)
+    setState(entry, state);
   entry.interrupted = false;
   entry.limited = false;
   entry.firstRejectionAt = undefined;
@@ -1232,7 +1240,8 @@ function storeMessage(
     files: attachments,
     system: system || continuation,
     clearHeld: !system && !showsQueue(entry.sessionId),
-    state: entry.turn === "running" ? "waiting" : "sending",
+    state:
+      entry.turn === "running" || entry.readingFiles ? "waiting" : "sending",
   });
   return id;
 }
@@ -1264,7 +1273,7 @@ function writeMessage(
   attachments: { name: string; kind: string }[] = [],
   continuation = false,
 ): "sent" | "queued" {
-  if (entry.turn === "running") {
+  if (entry.turn === "running" || entry.readingFiles) {
     if (
       entry.held.length >= HELD_MAX ||
       [...entry.held.map((h) => h.content), content].reduce(
@@ -1283,7 +1292,7 @@ function writeMessage(
     continuation,
   );
   const message = { id, content, typed, files };
-  if (entry.turn === "running") {
+  if (entry.turn === "running" || entry.readingFiles) {
     entry.held.push(message);
     return "queued";
   }
@@ -1603,13 +1612,17 @@ function interruptNow(
   keep: boolean,
 ): StreamInterrupt | null {
   const entry = streams.get(sessionId);
-  if (entry?.cardId !== cardId || entry.turn !== "running") return null;
+  if (entry?.cardId !== cardId) return null;
+  const preparing = entry.turn !== "running";
+  if (preparing && !entry.readingFiles) return null;
+  const pending = preparing ? reconcileWaiting(entry) : undefined;
+  if (pending && (holdAfterReadFailure(entry) || !pending.length)) return null;
   if (!keep && entry.interrupted) return null;
   if (entry.provider.id === "codex") recordStop(sessionId);
-  markInterrupted(entry);
-  const trackedId = finishInterrupted(entry);
-  entry.heldStop = !keep;
-  const extra = reconcileWaiting(entry).filter(
+  if (!preparing) markInterrupted(entry);
+  const trackedId = preparing ? undefined : finishInterrupted(entry);
+  if (!preparing) entry.heldStop = !keep;
+  const extra = (pending ?? reconcileWaiting(entry)).filter(
     (r) => !entry.held.some((h) => h.id === r.id),
   );
   holdAfterReadFailure(entry);
@@ -1622,6 +1635,7 @@ function interruptNow(
     );
   const queue = dropHeld(entry, STOP_REASON, keep);
   if (!keep) for (const r of extra) if (r.text) queue.dropped.push(r.text);
+  if (preparing) return { turnText: null, files: null, ...queue };
   void entry.child.cancel();
   settleRequests(entry);
   const stopped = {
@@ -1758,7 +1772,9 @@ export function streamBusy(sessionId: string): boolean {
     stoppingIds.has(sessionId) ||
     launching.has(sessionId) ||
     (entry !== undefined &&
-      (entry.turn === "running" || entry.requests.size > 0))
+      (entry.turn === "running" ||
+        !!entry.readingFiles ||
+        entry.requests.size > 0))
   );
 }
 
@@ -1942,22 +1958,38 @@ export function holdStream(owner: string, key: string, id: string) {
   return { stopped: receipt.stopped, restoreText: null };
 }
 
-function checkedContent(
+export async function checkedContent(
   row: Pick<QueueRow, "sessionId" | "files" | "text">,
-): UserContent {
+): Promise<UserContent> {
+  let total = 0;
   const paths: string[] = [];
+  const fits = inlineImageBudget();
   const images: Exclude<UserContent, string> = [];
   for (const ref of row.files) {
     const file = ref.id ? uploadLocation(row.sessionId, ref.id) : ref;
     if (!file?.path || !file.sha256) throw new Error("Missing upload");
-    const stat = lstatSync(file.path);
-    if (!stat.isFile() || stat.size > SESSION_ATTACHMENT_MAX_BYTES)
-      throw new Error("Invalid upload");
-    const bytes = readFileSync(file.path);
+    const handle = await open(
+      file.path,
+      constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
+    );
+    let bytes: Buffer;
+    try {
+      const stat = await handle.stat();
+      total += stat.size;
+      if (
+        !stat.isFile() ||
+        stat.size > SESSION_ATTACHMENT_MAX_BYTES ||
+        total > SESSION_FILES_MAX_BYTES
+      )
+        throw new Error("Invalid upload");
+      bytes = await handle.readFile();
+    } finally {
+      await handle.close();
+    }
     if (hash("sha256", bytes) !== file.sha256)
       throw new Error("Changed upload");
-    const type = sniffAttachment(bytes);
-    if (type?.kind === "image")
+    const type = sniffAttachment(bytes.subarray(0, 12));
+    if (type?.kind === "image" && fits(bytes.length))
       images.push({
         type: "image",
         source: {
@@ -2009,16 +2041,40 @@ function checkStreamTarget(owner: string, key: string, retry: boolean) {
   return record;
 }
 
-function writeStored(entry: LiveStream, row: QueueRow, completed?: string) {
+async function writeStored(
+  entry: LiveStream,
+  row: QueueRow,
+  completed?: string,
+) {
   const key = row.sessionId;
-  let content: UserContent;
-  try {
-    content = checkedContent(row);
-  } catch {
+  let content: UserContent | null = row.text;
+  if (row.files.length) {
     if (completed) recordResult(completed, true);
-    recordFailure(key, row.id, "file-missing");
-    entry.held = [];
-    return;
+    entry.readingFiles = true;
+    try {
+      content = await checkedContent(row);
+    } catch {
+      content = null;
+    } finally {
+      entry.readingFiles = false;
+    }
+    if (streams.get(key) !== entry || blocked(entry)) return;
+    const waiting = reconcileWaiting(entry);
+    if (holdAfterReadFailure(entry)) return;
+    const head = waiting[0];
+    if (head?.id !== row.id || head.rev !== row.rev) {
+      pump(row.ownerId, key, completed);
+      return;
+    }
+    checkStreamTarget(row.ownerId, key, false);
+    if (content === null) {
+      failQueue(key, row.id, "file-missing");
+      entry.held = entry.held.filter((item) =>
+        waiting.some((r) => r.system && r.id === item.id),
+      );
+      if (entry.held.length) pump(row.ownerId, key);
+      return;
+    }
   }
   if (!claimMessage(row.id, completed)) return;
   const tracked: NonNullable<LiveStream["tracked"]> = {
@@ -2088,7 +2144,8 @@ function pump(owner: string, key: string, completed?: string) {
         return;
       }
     }
-    if (blocked(entry) || streams.get(key) !== entry) return;
+    if (blocked(entry) || streams.get(key) !== entry || entry.readingFiles)
+      return;
     const row = reconcileWaiting(entry, live ? rows : undefined)[0];
     if (holdAfterReadFailure(entry) || !row) {
       if (completed) recordResult(completed, true);
@@ -2109,7 +2166,19 @@ function pump(owner: string, key: string, completed?: string) {
         entry.held = entry.held.filter((h) => h !== legacy);
         sendMessage(entry, legacy);
       } else dropHeld(entry, "Dispatch could not save the queue");
-    } else writeStored(entry, row, completed);
+    } else {
+      try {
+        await writeStored(entry, row, completed);
+      } finally {
+        if (
+          row.files.length &&
+          streams.get(key) === entry &&
+          !entry.readingFiles &&
+          !blocked(entry)
+        )
+          setState(entry, "idle");
+      }
+    }
   }).catch((error: unknown) => {
     console.warn("[stream] queue claim failed");
     try {
@@ -2140,7 +2209,7 @@ export function queueTextTarget(owner: string, key: string) {
 }
 
 setQueuePort({
-  steer(input) {
+  steer(input, checkedText) {
     const entry = streams.get(input.sessionId);
     if (
       !entry?.child.steer ||
@@ -2155,7 +2224,7 @@ setQueuePort({
       !entry.child.canSteer
     )
       return;
-    const text = checkedContent(input);
+    const text = input.files.length ? checkedText : input.text;
     if (typeof text !== "string") return;
     return (finish) => entry.child.steer!(input.id, text, finish);
   },

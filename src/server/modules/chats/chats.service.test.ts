@@ -270,7 +270,7 @@ test("a first message with a broken attachment is refused before a record exists
     svc.createChat({
       permissionMode: "ask",
       text: "see the file",
-      attachments: [{ name: "a.bin", data: "AAECAw==" }],
+      attachments: [{ name: "a.bin", uploadId: "missing" }],
     }),
     { code: "invalid-attachment" },
   );

@@ -1,1 +1,5 @@
-export { attachmentParams } from "./chat-attachments.request.dto.js";
+export {
+  attachmentParams,
+  uploadQuery,
+  uploadParams,
+} from "./chat-attachments.request.dto.js";

@@ -1,4 +1,5 @@
-import { createHash } from "node:crypto";
+import { constants } from "node:fs";
+import { createHash, randomUUID } from "node:crypto";
 import fsp from "node:fs/promises";
 import path from "node:path";
 import {
@@ -9,7 +10,7 @@ import {
 
 export interface UploadFile {
   name: string;
-  bytes: Buffer;
+  bytes: Buffer | (() => Promise<Buffer>);
   type?: SniffedType;
 }
 
@@ -39,7 +40,7 @@ async function uploadsFolder(worktree: string): Promise<string> {
 /**
  * Write uploaded files into `<worktree>/.dispatch-uploads/`.
  *
- * @remarks A file is named `<sha256 first 12 hex>-<safe name>`, so the same bytes under the same name land on one path, and an existing plain file there is the same upload. The write never follows a link at the target, and no file is read.
+ * @remarks A file is named `<sha256 first 12 hex>-<safe name>`, so the same bytes under the same name land on one path, and a hard link publishes the completed file and a rename repairs a damaged plain file.
  */
 export async function saveUploads(
   worktree: string,
@@ -51,10 +52,9 @@ export async function saveUploads(
   const dir = await uploadsFolder(worktree);
   const out: string[] = [];
   for (const file of files) {
-    const hash = createHash("sha256")
-      .update(file.bytes)
-      .digest("hex")
-      .slice(0, 12);
+    const bytes =
+      typeof file.bytes === "function" ? await file.bytes() : file.bytes;
+    const hash = createHash("sha256").update(bytes).digest("hex").slice(0, 12);
     const target = path.resolve(
       dir,
       `${hash}-${safeAttachmentName(file.name, file.type)}`,
@@ -62,14 +62,50 @@ export async function saveUploads(
     if (path.dirname(target) !== dir) {
       throw new UploadsRefusedError("an upload path leaves the uploads folder");
     }
-    await fsp
-      .writeFile(target, file.bytes, { flag: "wx", mode: 0o600 })
-      .catch(async (err: NodeJS.ErrnoException) => {
-        if (err.code !== "EEXIST") throw err;
-        if (!(await fsp.lstat(target)).isFile()) {
+    const temporary = path.join(dir, ".partial-" + randomUUID());
+    let repaired = false;
+    const handle = await fsp.open(temporary, "wx", 0o600);
+    try {
+      try {
+        await handle.writeFile(bytes);
+      } finally {
+        await handle.close();
+      }
+      try {
+        await fsp.link(temporary, target);
+      } catch (error) {
+        if (
+          !(
+            error instanceof Error &&
+            "code" in error &&
+            error.code === "EEXIST"
+          )
+        )
+          throw error;
+        if (!(await fsp.lstat(target)).isFile())
           throw new UploadsRefusedError("an upload path is not a plain file");
+        const existing = await fsp.open(
+          target,
+          constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
+        );
+        try {
+          const info = await existing.stat();
+          if (!info.isFile())
+            throw new UploadsRefusedError("an upload path is not a plain file");
+          if (
+            info.size !== bytes.length ||
+            !(await existing.readFile()).equals(bytes)
+          ) {
+            await fsp.rename(temporary, target);
+            repaired = true;
+          }
+        } finally {
+          await existing.close();
         }
-      });
+      }
+    } finally {
+      if (!repaired) await fsp.unlink(temporary);
+    }
     out.push(target);
   }
   return out;

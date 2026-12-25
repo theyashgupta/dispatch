@@ -277,35 +277,31 @@ void test("each attachment rule refuses with invalid-attachment, its rule and th
   sends.length = 0;
   const root = workspace("refused");
   const card = cardWith({ workspacePath: root });
-  const big = "A".repeat(Math.ceil((5 * 1024 * 1024) / 3) * 4 + 4);
-  const four = b64(Buffer.alloc(4 * 1024 * 1024, 0x61));
-  const cases: [unknown[], string, string | undefined][] = [
+  const big = Buffer.alloc(10 * 1024 * 1024 + 1);
+  PNG.copy(big);
+  const image = b64(big.subarray(0, -1));
+  const cases: [
+    { name: string; data: string }[],
+    string,
+    string | undefined,
+  ][] = [
     [
-      Array.from({ length: 6 }, () => ({ name: "a.txt", data: "YQ==" })),
+      Array.from({ length: 101 }, () => ({ name: "a.txt", data: "YQ==" })),
       "count",
       undefined,
     ],
-    [[{ name: "huge.txt", data: big }], "size", "huge.txt"],
+    [[{ name: "huge.txt", data: b64(big) }], "size", "huge.txt"],
     [[{ name: "bad.txt", data: "not base64!" }], "encoding", "bad.txt"],
     [
-      [
-        { name: "one.txt", data: four },
-        { name: "two.txt", data: four },
-        { name: "three.txt", data: four },
-      ],
+      Array.from({ length: 9 }, () => ({ name: "many", data: image })),
       "total",
-      "three.txt",
-    ],
-    [
-      [{ name: "evil.png", data: b64(Buffer.from([0, 1, 2, 3])) }],
-      "type",
-      "evil.png",
+      "many",
     ],
     [[{ name: "empty.txt", data: "" }], "type", "empty.txt"],
   ];
   for (const [files, rule, file] of cases) {
     await assert.rejects(
-      userSendInput(card, "x", files as { name: string; data: string }[]),
+      userSendInput(card, "x", files),
       (err: { code?: string; details?: Record<string, unknown> }) =>
         err.code === "invalid-attachment" &&
         err.details?.rule === rule &&
@@ -1034,4 +1030,20 @@ void test("chat steers share one cost and retain lost text", async (t) => {
     assert.equal(status().queued, 2);
     assert.equal(calls.length, 4);
   });
+});
+
+test("a stream names images outside either inline limit by path", async () => {
+  const root = workspace("inline");
+  const image = Buffer.alloc(5 * 1024 * 1024 + 1);
+  PNG.copy(image);
+  const data = b64(image.subarray(0, -1));
+  await userSendInput(streamCard({ workspacePath: root }), "", [
+    { name: "large.png", data: b64(image) },
+    { name: "a.png", data },
+    { name: "b.png", data },
+    { name: "extra.png", data: b64(PNG) },
+  ]);
+  assert.ok(Array.isArray(streamContent));
+  assert.equal(streamContent.length, 3);
+  assert.match(JSON.stringify(streamContent[0]), /large.png.*extra.png/);
 });

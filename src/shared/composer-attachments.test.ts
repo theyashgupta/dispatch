@@ -10,7 +10,6 @@ import {
   formatBytes,
   hasSendableContent,
   pasteTakesFiles,
-  toBase64,
   unreadableRefusal,
 } from "./composer-attachments.js";
 
@@ -48,53 +47,36 @@ test("the type comes from the bytes, never the name", () => {
   );
   assert.deepEqual(
     accepted.map((a) => a.kind),
-    ["image"],
+    ["file", "image"],
   );
-  assert.equal(refusals.length, 1);
-  assert.match(refusals[0] ?? "", /^notes\.txt was not added: only images/);
+  assert.deepEqual(refusals, []);
 });
 
-test("a file over the per file limit is refused with its name and the limit", () => {
-  const { accepted, refusals } = admitAttachments(
-    [],
-    [file("big.png", PNG, SESSION_ATTACHMENT_MAX_BYTES + 1)],
-  );
-  assert.equal(accepted.length, 0);
-  assert.deepEqual(refusals, [
-    "big.png was not added: each file can be at most 5 MB.",
-  ]);
-});
-
-test("the count limit counts held files and files accepted in the same batch", () => {
-  const held = Array.from({ length: SESSION_ATTACHMENTS_MAX - 1 }, () => ({
-    size: 1,
-  }));
-  const { accepted, refusals } = admitAttachments(held, [
-    file("one.txt", TEXT),
-    file("two.txt", TEXT),
+test("only images count toward the combined image limit", () => {
+  const image = 10 * 1024 * 1024;
+  const held = [
+    { size: SESSION_ATTACHMENTS_TOTAL_BYTES - image, kind: "image" as const },
+  ];
+  const result = admitAttachments(held, [
+    file("notes", BINARY, SESSION_ATTACHMENT_MAX_BYTES),
+    file("last", PNG, image),
+    file("extra", PNG),
+    file("large", PNG, image + 1),
+    file("binary", BINARY, SESSION_ATTACHMENT_MAX_BYTES + 1),
+    file("empty", new Uint8Array()),
   ]);
   assert.deepEqual(
-    accepted.map((a) => a.name),
-    ["one.txt"],
+    result.accepted.map((a) => a.name),
+    ["notes", "last"],
   );
-  assert.deepEqual(refusals, [
-    "two.txt was not added: a message can carry at most 5 files.",
-  ]);
+  assert.match(result.refusals.join(" "), /80 MiB.*10 MiB.*50 MiB.*empty/);
 });
 
-test("the total limit counts held files and earlier files of the batch", () => {
-  const half = SESSION_ATTACHMENTS_TOTAL_BYTES / 2;
-  const { accepted, refusals } = admitAttachments(
-    [{ size: half }],
-    [file("a.txt", TEXT, half), file("b.txt", TEXT, 1)],
-  );
-  assert.deepEqual(
-    accepted.map((a) => a.name),
-    ["a.txt"],
-  );
-  assert.deepEqual(refusals, [
-    "b.txt was not added: the files of one message can be at most 10 MB together.",
-  ]);
+test("100 files fit and the next one is refused", () => {
+  const files = Array.from({ length: 101 }, () => file("note", TEXT));
+  const result = admitAttachments([], files);
+  assert.equal(result.accepted.length, SESSION_ATTACHMENTS_MAX);
+  assert.equal(result.refusals.length, 1);
 });
 
 test("formatBytes reads as B, KB and MB", () => {
@@ -103,14 +85,6 @@ test("formatBytes reads as B, KB and MB", () => {
   assert.equal(formatBytes(1.5 * 1024 * 1024), "1.5 MB");
   assert.equal(formatBytes(5 * 1024 * 1024), "5 MB");
   assert.equal(formatBytes(12 * 1024 * 1024), "12 MB");
-});
-
-test("toBase64 matches Buffer for small and multi chunk input", () => {
-  assert.equal(toBase64(TEXT), "aGVsbG8=");
-  const big = new Uint8Array(SESSION_ATTACHMENT_MAX_BYTES).map(
-    (_, i) => i % 251,
-  );
-  assert.equal(toBase64(big), Buffer.from(big).toString("base64"));
 });
 
 test("a draft sends with text, or with attachments and no text", () => {
@@ -123,7 +97,7 @@ test("a draft sends with text, or with attachments and no text", () => {
 test("an unreadable file names the file", () => {
   assert.equal(
     unreadableRefusal("folder"),
-    "folder was not added: it could not be read.",
+    "folder was not added: it could not be read. Choose another file.",
   );
 });
 

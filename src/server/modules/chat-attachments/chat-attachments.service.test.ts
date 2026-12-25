@@ -19,7 +19,8 @@ test("only unchanged regular raster uploads under the real uploads folder are re
   const dir = path.join(root, ".dispatch-uploads");
   fs.mkdirSync(dir);
   const target = path.join(dir, "one");
-  const bytes = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+  const bytes = Buffer.alloc(10 * 1024 * 1024);
+  bytes.set([137, 80, 78, 71, 13, 10, 26, 10]);
   const file = {
     id: "one",
     name: "one",

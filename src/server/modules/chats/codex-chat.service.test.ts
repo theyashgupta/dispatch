@@ -371,6 +371,10 @@ for (const outcome of [
       const id = await storedChat(t);
       const key = randomUUID();
       const turnId = randomUUID();
+      let started!: () => void;
+      const sent = new Promise<void>((resolve) => {
+        started = resolve;
+      });
       const late = outcome.endsWith("after stop");
       const rejected = outcome.startsWith("rejected");
       let reply!: () => void;
@@ -431,6 +435,7 @@ for (const outcome of [
                   });
                 reject(new Error("refused"));
               };
+              started();
               if (!late) reply();
             });
           },
@@ -461,6 +466,7 @@ for (const outcome of [
         false,
         { id: key },
       );
+      await sent;
       await setImmediate();
       const row = () => store.messageQueue().records?.find(key);
       if (late || !rejected) {

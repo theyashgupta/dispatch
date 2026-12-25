@@ -19,7 +19,10 @@ import {
   boundedText,
   unknownFieldError,
 } from "../../../shared/http/index.js";
-import { SESSION_ATTACHMENTS_MAX } from "../../../../shared/session-attachments.js";
+import {
+  SESSION_ATTACHMENTS_MAX,
+  SESSION_UPLOAD_ID_MAX,
+} from "../../../../shared/session-attachments.js";
 import {
   MODEL_VALUE,
   isSessionEffort,
@@ -49,7 +52,7 @@ export const chatParamsSchema = z.object(
   "unknown-chat",
 );
 
-const attachmentSchema = z.strictObject(
+const inlineAttachment = z.strictObject(
   {
     name: z
       .string("invalid-attachment")
@@ -58,6 +61,24 @@ const attachmentSchema = z.strictObject(
     data: z.string("invalid-attachment"),
   },
   { error: "invalid-attachment" },
+);
+const attachmentSchema = z.union(
+  [
+    inlineAttachment,
+    z.strictObject(
+      {
+        name: inlineAttachment.shape.name,
+        uploadId: z
+          .string("invalid-attachment")
+          .refine(
+            (id) => id.length <= SESSION_UPLOAD_ID_MAX,
+            "invalid-attachment",
+          ),
+      },
+      "invalid-attachment",
+    ),
+  ],
+  "invalid-attachment",
 );
 
 const EFFORT_MAX = 64;

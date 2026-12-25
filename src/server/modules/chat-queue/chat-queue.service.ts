@@ -1,4 +1,7 @@
-import { uploadLocation } from "../chat-attachments/index.js";
+import {
+  inlineImageBudget,
+  uploadLocation,
+} from "../chat-attachments/index.js";
 import { randomUUID } from "node:crypto";
 import {
   showsQueue,
@@ -153,6 +156,7 @@ export const HELD_BYTES_MAX = 20 * 1024 * 1024;
 interface QueuePort {
   steer?(
     input: QueueMessage,
+    checkedText?: string,
   ): ((finish: (result: SteerResult) => void) => void) | undefined;
   running(sessionId: string): boolean;
   check(owner: string, session: string, retry: boolean): void;
@@ -327,11 +331,13 @@ function checkRev(row: QueueRow, rev: number) {
   if (row.rev !== rev) throw new ConflictError("row-changed");
 }
 function size(row: QueueMessage | QueueRow) {
+  const fits = inlineImageBudget();
   return (
     row.text.length +
     row.files.reduce((n, file) => {
       if (!file.id) return n + (file.size ?? 0);
-      if (file.kind === "image") return n + Math.ceil((file.size ?? 0) / 3) * 4;
+      if (file.kind === "image" && fits(file.size ?? 0))
+        return n + Math.ceil((file.size ?? 0) / 3) * 4;
       return n + (uploadLocation(row.sessionId, file.id)?.path.length ?? 0);
     }, 0)
   );
@@ -440,13 +446,15 @@ export function enqueueMessage(
   input: QueueMessage,
   arrival = stopCount(),
   delivery?: Delivery,
+  checkedText?: string,
 ) {
   const { sessionId: key, id, ownerId } = input;
   const known = knownMessage(id, key);
   if (known) return known;
   const stop = stopSince(key, arrival);
   if (stop && delivery === "steer") throw new ConflictError("steer-refused");
-  const steer = delivery === "steer" ? port.steer?.(input) : undefined;
+  const steer =
+    delivery === "steer" ? port.steer?.(input, checkedText) : undefined;
   port.check(ownerId, key, false);
   const db = records();
   flush(key);
@@ -654,6 +662,7 @@ export function failQueue(key: string, id: string | undefined, reason: string) {
         });
       else if (
         holding &&
+        !(r.system && reason === "file-missing") &&
         (r.state === "waiting" || (!r.system && r.state === "held"))
       )
         change(r, { state: "held", reason, holdId });

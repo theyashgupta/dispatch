@@ -236,3 +236,12 @@ test("discard only accepts a positive safe integer in decimal notation", async (
     );
   }
 });
+
+test("a new chat accepts upload references without inline data", () => {
+  const file = { name: "x.zip", uploadId: crypto.randomUUID() };
+  assert.equal(
+    codeOf({ ...OK, attachments: [{ ...file, data: "AA==" }] }),
+    "invalid-attachment",
+  );
+  assert.equal(codeOf({ ...OK, attachments: [file] }), codeOf(OK));
+});

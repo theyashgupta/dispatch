@@ -3,7 +3,7 @@ import { constants } from "node:fs";
 import { open, realpath } from "node:fs/promises";
 import path from "node:path";
 import {
-  SESSION_ATTACHMENT_MAX_BYTES,
+  SESSION_IMAGE_MAX_BYTES,
   SESSION_UPLOADS_DIR,
   sniffAttachment,
   type SessionAttachment,
@@ -29,17 +29,17 @@ function reference({
 export function registerAttachments(
   sessionId: string,
   ownerId: string,
-  files: { name: string; type: SniffedType; bytes: Buffer }[],
+  files: { name: string; type: SniffedType; size: number; sha256: string }[],
   paths: string[],
 ) {
   if (!files.length) return [];
-  const rows = files.map(({ name, type, bytes }, index) => ({
+  const rows = files.map(({ name, type, size, sha256 }, index) => ({
     id: randomUUID(),
     name: name.split(/[\\/]/).pop() || "file",
     kind: type.kind,
     mime: type.mime,
-    size: bytes.length,
-    sha256: hash("sha256", bytes),
+    size,
+    sha256,
     path: paths[index],
   }));
   saveAttachments(sessionId, ownerId, rows);
@@ -96,7 +96,7 @@ export async function readPicture(file: StoredAttachment) {
   if (
     file.kind !== "image" ||
     file.size <= 0 ||
-    file.size > SESSION_ATTACHMENT_MAX_BYTES ||
+    file.size > SESSION_IMAGE_MAX_BYTES ||
     path.basename(dir) !== SESSION_UPLOADS_DIR ||
     path.resolve(file.path) !== file.path
   )

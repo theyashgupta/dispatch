@@ -505,3 +505,21 @@ test("queued attachment references omit private storage fields", () => {
     [file],
   );
 });
+
+test("removing a queued binary clears its file references", () => {
+  const id = "remove-binary";
+  queue.addMessage({
+    ...message("binary", id),
+    files: [
+      {
+        id: "stored",
+        kind: "file",
+        name: "one.zip",
+        mime: "application/octet-stream",
+        size: 2,
+      },
+    ],
+  });
+  assert.equal(queue.removeMessage(id), "removed");
+  assert.equal(row(id)?.files, "[]");
+});

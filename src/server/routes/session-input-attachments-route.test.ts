@@ -118,7 +118,7 @@ void test("bad attachment bodies are 400 invalid-attachment, with the rule and r
   typed.length = 0;
   const many = await post("C-term", {
     text: "x",
-    attachments: Array.from({ length: 6 }, () => ({
+    attachments: Array.from({ length: 101 }, () => ({
       name: "a.txt",
       data: TEXT,
     })),
@@ -128,9 +128,7 @@ void test("bad attachment bodies are 400 invalid-attachment, with the rule and r
   assert.equal(many.body.rule, undefined, "the schema refuses the count");
   const binary = await post("C-term", {
     text: "x",
-    attachments: [
-      { name: "x.txt", data: Buffer.from([0, 1]).toString("base64") },
-    ],
+    attachments: [{ name: "x.txt", data: "" }],
   });
   assert.deepEqual(
     [binary.status, binary.body.error, binary.body.rule, binary.body.file],
@@ -139,6 +137,7 @@ void test("bad attachment bodies are 400 invalid-attachment, with the rule and r
   for (const attachments of [
     "x",
     [{ name: "a.txt" }],
+    [{ name: "a", data: TEXT, uploadId: "one" }],
     [{ name: "", data: TEXT }],
     [{ name: "a.txt", data: TEXT, mime: "text/plain" }],
   ]) {
@@ -257,4 +256,89 @@ test("Stop checks the session and accepts a bodyless request", async (t) => {
   const idle = { status: 200, body: { stopped: false, restoreText: null } };
   assert.deepEqual(await stop({ sessionId: "a" }), idle);
   assert.deepEqual(await stop(), idle);
+});
+
+test("a staged file from an earlier process can be sent twice until expiry", async () => {
+  const uploadId = "a".repeat(32);
+  const dir = path.join(env.dispatchDir, "chat-uploads");
+  fs.mkdirSync(dir, { recursive: true });
+  const file = path.join(dir, uploadId);
+  fs.writeFileSync(file, Buffer.from([0, 1]), { mode: 0o600 });
+  const body = { text: "", attachments: [{ name: "archive.zip", uploadId }] };
+  for (let i = 0; i < 2; i++) {
+    assert.equal((await post("C-term", body)).status, 200);
+    assert.match(typed.at(-1) ?? "", /archive\.zip$/);
+  }
+  for (const [name, clean] of [
+    ["../bad", "bad"],
+    ["a..b", "a.b"],
+    ["a\tb", "ab"],
+    ["wait...what.txt", "wait.what.txt"],
+  ]) {
+    const unsafe = await post("C-term", {
+      text: "",
+      attachments: [{ name, uploadId }],
+    });
+    assert.equal(unsafe.status, 200);
+    assert.ok(typed.at(-1)?.endsWith("-" + clean));
+  }
+  for (const id of ["../bad", "c".repeat(32)]) {
+    const unknown = await post("C-term", {
+      text: "",
+      attachments: [{ name: "file", uploadId: id }],
+    });
+    assert.equal(unknown.status, 400);
+    assert.match(
+      typeof unknown.body.reason === "string" ? unknown.body.reason : "",
+      /retry the upload/i,
+    );
+  }
+  fs.utimesSync(file, 1, 1);
+  const failed = await post("C-term", body);
+  assert.equal(failed.status, 400);
+  assert.match(
+    typeof failed.body.reason === "string" ? failed.body.reason : "",
+    /retry the upload/i,
+  );
+});
+
+test("F1 rejects repeated ids and a combined size above 500 MiB", async (t) => {
+  const dir = path.join(env.dispatchDir, "chat-uploads");
+  fs.mkdirSync(dir, { recursive: true });
+  const attachments = Array.from({ length: 11 }, () => ({
+    name: "data",
+    uploadId: crypto.randomUUID().replaceAll("-", ""),
+  }));
+  for (const ref of attachments) {
+    const file = path.join(dir, ref.uploadId);
+    fs.writeFileSync(file, "x");
+    t.after(() => fs.rmSync(file, { force: true }));
+  }
+  const repeated = await post("C-term", {
+    text: "",
+    attachments: [attachments[0], attachments[0]],
+  });
+  assert.equal(repeated.status, 400);
+  assert.match(
+    typeof repeated.body.reason === "string" ? repeated.body.reason : "",
+    /duplicate/i,
+  );
+  for (const ref of attachments)
+    fs.truncateSync(path.join(dir, ref.uploadId), 50 * 1024 * 1024);
+  const large = await post("C-term", { text: "", attachments });
+  assert.equal(large.status, 400);
+  assert.match(
+    typeof large.body.reason === "string" ? large.body.reason : "",
+    /500 MiB/,
+  );
+});
+
+test("F7 reports every unavailable id in one response", async () => {
+  const ids = ["3".repeat(32), "4".repeat(32)];
+  const result = await post("C-term", {
+    text: "",
+    attachments: ids.map((uploadId) => ({ uploadId, name: "x" })),
+  });
+  assert.equal(result.status, 400);
+  assert.deepEqual(result.body.expiredUploadIds, ids);
 });

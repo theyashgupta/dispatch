@@ -21,6 +21,22 @@ function row(id: string) {
   return db.prepare("SELECT * FROM queued_messages WHERE id=?").get(id);
 }
 
+function nextDelivery(t: TestContext, id: string) {
+  const records = store.messageQueue().records;
+  assert.ok(records);
+  const save = records.save.bind(records);
+  return new Promise<void>((resolve) => {
+    t.mock.method(records, "save", (item: Parameters<typeof save>[0]) => {
+      save(item);
+      if (
+        item.id === id &&
+        (item.state === "sending" || item.state === "failed")
+      )
+        resolve();
+    });
+  });
+}
+
 async function fakeStream(
   t: TestContext,
   key: string,
@@ -306,7 +322,9 @@ void test("stored images and documents are checked again at claim", async (t) =>
     assert.fail("Missing upload");
   assert.equal(stored.sha256.length, 64);
   rmSync(stored.path);
+  const delivered = nextDelivery(t, id);
   s.result();
+  await delivered;
   assert.equal(row(id)?.state, "failed");
   assert.deepEqual(s.sent, ["running"]);
 });
@@ -754,14 +772,17 @@ void test("returning the running text to the composer removes its tracked row", 
 void test("an image alone emits no blank text block", async (t) => {
   const key = "review:blank",
     s = await fakeStream(t, key);
+  const id = randomUUID();
   await input.streamSendInput(
     { provider: "claude", ownerId: "owner", root: env.root, sessionId: key },
     "   ",
     [{ name: "a.gif", data: Buffer.from("GIF89a").toString("base64") }],
     () => {},
-    { id: randomUUID() },
+    { id },
   );
+  const delivered = nextDelivery(t, id);
   s.result();
+  await delivered;
   const blocks = s.sent[1];
   assert.ok(Array.isArray(blocks));
   assert.deepEqual(
@@ -1027,18 +1048,22 @@ void test("Stop holds an upload that arrived before the receipt", async (t) => {
   const ready = new Promise<void>((resolve) => {
     resume = resolve;
   });
-  const write = fsp.writeFile;
-  t.mock.method(fsp, "writeFile", async (...args: Parameters<typeof write>) => {
-    if (typeof args[0] === "string" && args[0].endsWith("-saving.gif")) {
+  const write = fsp.link;
+  t.mock.method(fsp, "link", async (...args: Parameters<typeof write>) => {
+    if (typeof args[1] === "string" && args[1].endsWith("-saving.gif")) {
       enter();
       await ready;
     }
     return write(...args);
   });
+  const uploadId = randomUUID().replaceAll("-", "");
+  const dir = env.dispatchDir + "/chat-uploads";
+  await fsp.mkdir(dir, { recursive: true });
+  await fsp.writeFile(dir + "/" + uploadId, "GIF89a");
   const saving = input.streamSendInput(
     { ownerId: "owner", sessionId: key, provider: "claude", root: env.root },
     c,
-    [{ name: "saving.gif", data: Buffer.from("GIF89a").toString("base64") }],
+    [{ name: "saving.gif", uploadId }],
     () => {},
     { id: c },
   );
@@ -1054,7 +1079,9 @@ void test("Stop holds an upload that arrived before the receipt", async (t) => {
   assert.deepEqual(s.sent, ["running"]);
   await queue.release(key, h);
   s.result();
+  const delivered = nextDelivery(t, c);
   s.result();
+  await delivered;
   assert.deepEqual(s.sent.slice(0, 3), ["running", a, b]);
   assert.equal(s.sent.length, 4);
   assert.equal(row(c)?.state, "sending");
@@ -1332,4 +1359,140 @@ void test("a late send reunites rows held under another id", async (t) => {
     assert.equal(row(id)?.state, "held");
     assert.equal(row(id)?.hold_id, h);
   }
+});
+
+test("a queued image goes by worktree path even after staging expires", async (t) => {
+  const key = "review:large-image";
+  const s = await fakeStream(t, key);
+  const id = randomUUID();
+  const uploadId = randomUUID().replaceAll("-", "");
+  const dir = env.dispatchDir + "/chat-uploads";
+  await fsp.mkdir(dir, { recursive: true });
+  const bytes = Buffer.alloc(10 * 1024 * 1024);
+  bytes.write("GIF89a");
+  await fsp.writeFile(dir + "/" + uploadId, bytes);
+  const other = randomUUID().replaceAll("-", "");
+  await fsp.writeFile(dir + "/" + other, bytes);
+  await input.streamSendInput(
+    { provider: "claude", ownerId: "owner", root: env.root, sessionId: key },
+    "read",
+    [
+      { name: "queued.gif", uploadId },
+      { name: "another.gif", uploadId: other },
+    ],
+    () => {},
+    { id },
+  );
+  await fsp.unlink(dir + "/" + uploadId);
+  await fsp.unlink(dir + "/" + other);
+  const delivered = nextDelivery(t, id);
+  s.result();
+  assert.equal(row(id)?.state, "waiting");
+  await delivered;
+  assert.equal(row(id)?.state, "sending");
+  assert.match(
+    JSON.stringify(s.sent[1]),
+    /dispatch-uploads.*queued.gif.*another.gif/,
+  );
+  s.result();
+});
+
+test("F1 removing the head during an async read delivers only the next row", async (t) => {
+  const key = "review:remove-reading";
+  const s = await fakeStream(t, key);
+  const id = randomUUID();
+  const tail = randomUUID();
+  await input.streamSendInput(
+    { provider: "claude", ownerId: "owner", root: env.root, sessionId: key },
+    "read",
+    [{ name: "remove.txt", data: "SGk=" }],
+    () => {},
+    { id },
+  );
+  await s.add(tail);
+  const delivered = nextDelivery(t, tail);
+  s.result();
+  queue.removeMessage(id);
+  await delivered;
+  assert.equal(row(id)?.state, "removed");
+  assert.deepEqual(s.sent, ["running", tail]);
+  s.result();
+});
+
+test("F1 direct sends wait for file validation and Stop can withdraw the unread head", async (t) => {
+  const key = "review:stop-reading";
+  const s = await fakeStream(t, key);
+  const id = randomUUID();
+  await input.streamSendInput(
+    { provider: "claude", ownerId: "owner", root: env.root, sessionId: key },
+    "withdraw",
+    [{ name: "note.txt", data: "SGk=" }],
+    () => {},
+    { id },
+  );
+  s.result();
+  assert.equal(await s.legacy("later"), "queued");
+  const stopped = await s.interrupt();
+  assert.ok(stopped?.dropped.includes("withdraw"));
+  assert.equal(row(id)?.state, "removed");
+  const tail = randomUUID();
+  const delivered = nextDelivery(t, tail);
+  await s.add(tail);
+  await delivered;
+  assert.deepEqual(s.sent, ["running", tail]);
+  s.result();
+});
+
+for (const scenario of ["G3 avoids idle", "G4 records completion"]) {
+  test(scenario + " before reading the next file", async (t) => {
+    const key = "review:" + scenario.slice(0, 2);
+    const s = await fakeStream(t, key);
+    const previous = randomUUID(),
+      id = randomUUID();
+    await s.add(previous);
+    s.result();
+    await input.streamSendInput(
+      { provider: "claude", ownerId: "owner", root: env.root, sessionId: key },
+      "read",
+      [{ name: "next.txt", data: "SGk=" }],
+      () => {},
+      { id },
+    );
+    const sent = nextDelivery(t, id);
+    s.states.length = 0;
+    s.result();
+    const states = s.states.slice();
+    const state = row(previous)?.state;
+    await sent;
+    s.result();
+    if (scenario.startsWith("G3")) assert.ok(!states.includes("idle"));
+    else assert.equal(state, "delivered");
+  });
+}
+
+test("G5 a system message survives a failed read while the user tail stays held", async (t) => {
+  const key = "review:missing-system";
+  const s = await fakeStream(t, key);
+  const id = randomUUID(),
+    tail = randomUUID();
+  await input.streamSendInput(
+    { provider: "claude", ownerId: "owner", root: env.root, sessionId: key },
+    "read",
+    [{ name: "missing.txt", data: "SGk=" }],
+    () => {},
+    { id },
+  );
+  await s.add(tail);
+  const file = db
+    .prepare("SELECT path FROM chat_attachments WHERE session_id=?")
+    .get(key);
+  if (typeof file?.path !== "string") assert.fail("missing path");
+  await fsp.unlink(file.path);
+  const failed = nextDelivery(t, id);
+  s.result();
+  assert.equal(await s.system(), "queued");
+  await failed;
+  assert.equal(row(tail)?.state, "held");
+  assert.deepEqual(s.sent, ["running", "Continue"]);
+  s.result();
 });

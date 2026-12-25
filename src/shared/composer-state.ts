@@ -1,4 +1,7 @@
-import type { SessionAttachmentUpload } from "./session-attachments.js";
+import {
+  UPLOAD_EXPIRED,
+  type SessionAttachmentUpload,
+} from "./session-attachments.js";
 import { RENEWAL_STUCK_CODE, RENEWAL_STUCK_MESSAGE } from "./account-chain.js";
 import { agentSessionId } from "./active-session.js";
 import {
@@ -42,6 +45,7 @@ export type SendFailure = {
   error: string | null;
   reason: string | null;
   message?: string;
+  file?: string;
 };
 
 export const FINISHED_REASON =
@@ -203,8 +207,21 @@ export function sendFailureCopy(
       return `This text can't be sent${why}.`;
     case "command-unsupported":
       return TERMINAL_ONLY_REASON;
-    case "invalid-attachment":
-      return `An attached file can't be sent${why}.`;
+    case "invalid-attachment": {
+      const subject = failure.file
+        ? "“" + failure.file + "”"
+        : "An attached file";
+      const reason = failure.reason?.trim();
+      if (reason === UPLOAD_EXPIRED && !failure.file) return UPLOAD_EXPIRED;
+      if (!reason) return subject + " can't be sent. Attach the file again.";
+      if (reason.endsWith(".")) return subject + " can't be sent. " + reason;
+      return (
+        subject +
+        " can't be sent" +
+        why +
+        ". Choose another file and try again."
+      );
+    }
     case "cap-reached":
       return (
         failure.message ?? "This run reached its spend cap. Raise the cap."

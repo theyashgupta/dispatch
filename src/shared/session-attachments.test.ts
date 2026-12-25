@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  cleanUploadName,
   pendingAttachments,
   attachmentDraft,
   safeAttachmentName,
@@ -28,10 +29,13 @@ test("sniffAttachment reads the type from the bytes", () => {
   assert.equal(sniffAttachment(bytes("hello\nworld"))?.kind, "text");
 });
 
-test("sniffAttachment refuses binary, empty and invalid UTF-8 bytes", () => {
+test("sniffAttachment refuses empty files and preserves binary extensions", () => {
   assert.equal(sniffAttachment(new Uint8Array()), null);
-  assert.equal(sniffAttachment(bytes("MZ", [0x90, 0, 3])), null);
-  assert.equal(sniffAttachment(bytes([0xc3, 0x28])), null);
+  const binary = sniffAttachment(bytes("MZ", [0x90, 0, 3]));
+  assert.ok(binary);
+  assert.equal(safeAttachmentName("a.zip", binary), "a.zip");
+  assert.equal(binary.mime, "application/octet-stream");
+  assert.equal(sniffAttachment(bytes([0xc3, 0x28]))?.kind, "file");
 });
 
 test("safeAttachmentName keeps the base name and never a folder", () => {
@@ -85,4 +89,15 @@ test("only pictures have separate composer previews", () => {
     "pending-1": "data:image/gif;base64,R0lGODlh",
   });
   assert.ok(!JSON.stringify(draft.attachments).includes("R0lGODlh"));
+});
+
+test("F3 keeps the basename and removes controls and repeated dots", () => {
+  assert.equal(
+    cleanUploadName("../Invoice Acme Inc..pdf"),
+    "Invoice Acme Inc.pdf",
+  );
+  assert.equal(
+    cleanUploadName("one\\wait...\u000fwhat\u008f.txt"),
+    "wait.what.txt",
+  );
 });

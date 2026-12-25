@@ -84,3 +84,52 @@ void test("a symlink planted at an upload's target is refused and never followed
   assert.equal(again, saved);
   assert.equal(fs.readFileSync(saved, "utf8"), "payload\n");
 });
+
+test("a lazy upload reads one file at a time and keeps binary extensions", async () => {
+  const root = worktree("binary");
+  const type = {
+    kind: "file" as const,
+    mime: "application/octet-stream",
+    ext: "",
+  };
+  const paths = await saveUploads(root, [
+    {
+      name: "first.zip",
+      type,
+      bytes: () => Promise.resolve(Buffer.from([1, 0])),
+    },
+    {
+      name: "second.BIN",
+      type,
+      bytes: () => {
+        assert.ok(
+          fs
+            .readdirSync(path.join(root, ".dispatch-uploads"))
+            .some((name) => name.endsWith("first.zip")),
+        );
+        return Promise.resolve(Buffer.from([2, 0]));
+      },
+    },
+  ]);
+  assert.ok(paths[1].endsWith("second.BIN"));
+});
+
+test("G1 concurrent saves publish complete files and repair damaged targets", async () => {
+  const root = worktree("concurrent");
+  const files = [{ name: "same", bytes: Buffer.from("complete") }];
+  const [[target], [other]] = await Promise.all([
+    saveUploads(root, files),
+    saveUploads(root, files),
+  ]);
+  assert.equal(target, other);
+  fs.truncateSync(target, 1);
+  assert.deepEqual(await saveUploads(root, files), [target]);
+  assert.equal(fs.readFileSync(target, "utf8"), "complete");
+  fs.writeFileSync(target, "mistaken");
+  assert.deepEqual(await saveUploads(root, files), [target]);
+  assert.equal(fs.readFileSync(target, "utf8"), "complete");
+  assert.deepEqual(fs.readdirSync(path.dirname(target)).sort(), [
+    ".gitignore",
+    path.basename(target),
+  ]);
+});

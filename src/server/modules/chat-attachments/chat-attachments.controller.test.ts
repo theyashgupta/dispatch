@@ -59,3 +59,27 @@ test("GET scopes IDs by session, rejects changed data and sets nosniff", async (
   fs.writeFileSync(target, "GIF87a");
   assert.equal((await get("chat:a")).statusCode, 404);
 });
+
+test("a sessionless upload checks the name and bytes", async () => {
+  function post(name: string, body: Buffer) {
+    const req = new IncomingMessage(new Socket());
+    req.method = "POST";
+    req.url = "/api/chat-uploads?name=" + encodeURIComponent(name);
+    Object.assign(req, { body });
+    const res = new ServerResponse(req);
+    return new Promise<number>((resolve) => {
+      res.end = () => {
+        resolve(res.statusCode);
+        return res;
+      };
+      app(req, res);
+    });
+  }
+  assert.equal(await post("a", Buffer.from("ok")), 200);
+  assert.equal(await post("../a", Buffer.from("ok")), 200);
+  assert.equal(await post("a", Buffer.alloc(0)), 400);
+  assert.equal(await post("a", Buffer.alloc(50 * 1024 * 1024 + 1)), 413);
+  const image = Buffer.alloc(10 * 1024 * 1024 + 1);
+  image.write("GIF89a");
+  assert.equal(await post("a.txt", image), 413);
+});

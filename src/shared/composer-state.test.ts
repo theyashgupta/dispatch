@@ -132,13 +132,17 @@ test("each send failure has copy, with the server reason when given", () => {
     sendFailureCopy({ status: 400, error: "invalid-text", reason: "x" }),
     "This text can't be sent (x).",
   );
+  assert.match(
+    sendFailureCopy({ status: 400, error: "invalid-attachment", reason: null }),
+    /Attach the file again/,
+  );
   assert.equal(
     sendFailureCopy({
       status: 400,
       error: "invalid-attachment",
       reason: "type",
     }),
-    "An attached file can't be sent (type).",
+    "An attached file can't be sent (type). Choose another file and try again.",
   );
   assert.equal(
     sendFailureCopy({
@@ -343,4 +347,24 @@ test("a leading mention is refused only for tmux", () => {
   );
   assert.equal(draftRefusal("see @src", BUILTIN_COMMANDS, "tmux"), null);
   assert.ok(draftRefusal("!x", BUILTIN_COMMANDS, "stream"));
+});
+
+test("F8 expiry uses the chip retry copy without extra punctuation", () => {
+  const reason = "Upload expired. Retry the upload.";
+  assert.equal(
+    sendFailureCopy({ status: 400, error: "invalid-attachment", reason }),
+    reason,
+  );
+});
+
+test("G6 attachment refusals name the file and tell the user what to do", () => {
+  assert.equal(
+    sendFailureCopy({
+      status: 400,
+      error: "invalid-attachment",
+      file: "scan.png",
+      reason: "Choose an image up to 10 MiB.",
+    }),
+    "“scan.png” can't be sent. Choose an image up to 10 MiB.",
+  );
 });

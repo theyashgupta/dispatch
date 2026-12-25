@@ -1,5 +1,6 @@
 import {
   SESSION_ATTACHMENT_MAX_BYTES,
+  SESSION_IMAGE_MAX_BYTES,
   SESSION_ATTACHMENTS_MAX,
   SESSION_ATTACHMENTS_TOTAL_BYTES,
   sniffAttachment,
@@ -17,8 +18,6 @@ export interface AttachmentAdmission<T extends AttachmentCandidate> {
   refusals: string[];
 }
 
-const CHUNK = 0x8000;
-
 export function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${String(bytes)} B`;
   if (bytes < 1024 * 1024) return `${String(Math.round(bytes / 1024))} KB`;
@@ -29,54 +28,49 @@ export function formatBytes(bytes: number): string {
 /**
  * Admit the candidate files that fit beside the held ones, in order.
  *
- * @remarks The type comes only from the file bytes through `sniffAttachment`, so a renamed binary is refused, and it is read only for a file inside the size limits. Each accepted file counts toward the limits of the files after it.
+ * @remarks Adapted from T3 Code chatAttachment.ts and useComposerAttachmentIntake.ts. Only images share a byte budget.
  */
 export function admitAttachments<T extends AttachmentCandidate>(
-  held: readonly { size: number }[],
+  held: readonly { size: number; kind: SessionAttachmentKind }[],
   candidates: readonly T[],
 ): AttachmentAdmission<T> {
   const accepted: AttachmentAdmission<T>["accepted"] = [];
   const refusals: string[] = [];
   let count = held.length;
-  let total = held.reduce((sum, a) => sum + a.size, 0);
+  let total = held.reduce(
+    (sum, a) => sum + (a.kind === "image" ? a.size : 0),
+    0,
+  );
   for (const file of candidates) {
-    const refusal =
-      count >= SESSION_ATTACHMENTS_MAX
-        ? `${file.name} was not added: a message can carry at most ${String(SESSION_ATTACHMENTS_MAX)} files.`
-        : file.size > SESSION_ATTACHMENT_MAX_BYTES
-          ? `${file.name} was not added: each file can be at most ${formatBytes(SESSION_ATTACHMENT_MAX_BYTES)}.`
-          : total + file.size > SESSION_ATTACHMENTS_TOTAL_BYTES
-            ? `${file.name} was not added: the files of one message can be at most ${formatBytes(SESSION_ATTACHMENTS_TOTAL_BYTES)} together.`
-            : null;
-    if (refusal !== null) {
-      refusals.push(refusal);
-      continue;
-    }
     const type = sniffAttachment(file.bytes);
-    if (type === null) {
-      refusals.push(
-        `${file.name} was not added: only images (PNG, JPEG, GIF, WebP), PDF and UTF-8 text files can be sent.`,
-      );
+    const image = type?.kind === "image";
+    const limit = image
+      ? SESSION_IMAGE_MAX_BYTES
+      : SESSION_ATTACHMENT_MAX_BYTES;
+    let reason = "";
+    if (count >= SESSION_ATTACHMENTS_MAX)
+      reason = "Send up to 100 files at a time.";
+    else if (file.size > limit)
+      reason = image
+        ? "Choose an image up to 10 MiB."
+        : "Choose a file up to 50 MiB.";
+    else if (!type || !file.size)
+      reason = "The file is empty. Choose another file.";
+    else if (image && total + file.size > SESSION_ATTACHMENTS_TOTAL_BYTES)
+      reason = "Images can total up to 80 MiB. Send fewer images at once.";
+    if (reason || !type) {
+      refusals.push(file.name + " was not added. " + reason);
       continue;
     }
     accepted.push({ ...file, kind: type.kind });
     count += 1;
-    total += file.size;
+    if (type.kind === "image") total += file.size;
   }
   return { accepted, refusals };
 }
 
 export function unreadableRefusal(name: string): string {
-  return `${name} was not added: it could not be read.`;
-}
-
-/** The bytes go to `btoa` in chunks, because one spread of a 5 MiB array overflows the call stack. */
-export function toBase64(bytes: Uint8Array): string {
-  let binary = "";
-  for (let i = 0; i < bytes.length; i += CHUNK) {
-    binary += String.fromCharCode(...bytes.subarray(i, i + CHUNK));
-  }
-  return btoa(binary);
+  return `${name} was not added: it could not be read. Choose another file.`;
 }
 
 export function hasSendableContent(text: string, attachments: number): boolean {

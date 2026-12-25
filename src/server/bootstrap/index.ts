@@ -40,7 +40,7 @@ import { disableTunnel } from "../services/orchestration/tunnel.js";
 import { stopChildren } from "./shutdown.js";
 import { terminalProxyRouter } from "../routes/terminal-proxy.route.js";
 import { viewerPageRouter } from "../routes/viewer-page.route.js";
-import { httpErrorHandler } from "../shared/http/index.js";
+import { httpErrorHandler, requireUserFetch } from "../shared/http/index.js";
 import {
   rejectUpgrade,
   terminalProxyUpgrade,
@@ -161,14 +161,14 @@ import {
   MAX_ATTACHMENTS,
   MAX_ATTACHMENT_BYTES,
 } from "../../shared/types.js";
-import { SESSION_ATTACHMENTS_TOTAL_BYTES } from "../../shared/session-attachments.js";
+import { parseChatUpload } from "../modules/chat-attachments/index.js";
 
 const DEFAULT_PORT = 4700;
 const ATTACHMENT_BODY_LIMIT = Math.ceil(
   MAX_ATTACHMENTS * MAX_ATTACHMENT_BYTES * 1.4,
 );
 const SESSION_INPUT_BODY_LIMIT =
-  Math.ceil((SESSION_ATTACHMENTS_TOTAL_BYTES * 4) / 3) + 64 * 1024;
+  Math.ceil((10 * 1024 * 1024 * 4) / 3) + 64 * 1024;
 const BODY_TOO_LARGE = "The request is too large. Send fewer or smaller files.";
 
 const webRoot = fileURLToPath(new URL("../../web", import.meta.url));
@@ -321,6 +321,7 @@ export async function shutdown(
 export function mountApi(app: express.Express, router: express.Router): void {
   app.use(serverVersionHeader);
   app.use(remoteAuthRouter);
+  app.post("/api/chat-uploads", requireUserFetch, parseChatUpload);
   app.post(
     ["/api/cards", "/api/cards/draft"],
     express.json({ limit: ATTACHMENT_BODY_LIMIT }),

@@ -1,6 +1,11 @@
 import type { Delivery } from "../../../shared/chat-queue.js";
-import { randomUUID } from "node:crypto";
-import { registerAttachments } from "../../modules/chat-attachments/index.js";
+import { hash, randomUUID } from "node:crypto";
+import {
+  registerAttachments,
+  inlineImageBudget,
+  readUpload,
+  uploadSize,
+} from "../../modules/chat-attachments/index.js";
 import {
   enqueueMessage,
   stopCount,
@@ -16,10 +21,13 @@ import {
 import type { Card, Session } from "../../../shared/types.js";
 import {
   SESSION_ATTACHMENT_MAX_BYTES,
-  SESSION_ATTACHMENT_NAME_MAX,
+  SESSION_IMAGE_MAX_BYTES,
   SESSION_ATTACHMENTS_MAX,
   SESSION_ATTACHMENTS_TOTAL_BYTES,
   sniffAttachment,
+  cleanUploadName,
+  UPLOAD_EXPIRED,
+  SESSION_FILES_MAX_BYTES,
   type SessionAttachmentUpload,
   type SniffedType,
 } from "../../../shared/session-attachments.js";
@@ -50,6 +58,7 @@ import { currentTranscriptPath } from "./session-transcript.js";
 import { rootOf } from "./supervisor-record.js";
 import {
   queueTextTarget,
+  checkedContent,
   sendStream,
   streamStatus,
   supportsSteer,
@@ -61,12 +70,13 @@ export type AttachmentRule = "count" | "encoding" | "size" | "total" | "type";
 
 interface Attachment {
   name: string;
-  bytes: Buffer;
+  bytes: Buffer | (() => Promise<Buffer>);
+  size: number;
+  sha256: string;
   type: SniffedType;
 }
 
 const BASE64 = /^[A-Za-z0-9+/]*={0,2}$/;
-const MIB = 1024 * 1024;
 
 export const sessionTools: {
   send: typeof sendConfirmed;
@@ -176,56 +186,127 @@ function refuseAttachment(
   });
 }
 
+function checkTotal(size: number) {
+  if (size > SESSION_FILES_MAX_BYTES)
+    refuseAttachment(
+      "total",
+      "Files can total up to 500 MiB. Send fewer at once.",
+    );
+}
+
+async function checkUploads(uploads: SessionAttachmentUpload[]) {
+  const ids = new Set<string>();
+  let size = 0;
+  for (const upload of uploads) {
+    if ("data" in upload) {
+      size += Buffer.byteLength(upload.data, "base64");
+      continue;
+    }
+    if (ids.has(upload.uploadId))
+      refuseAttachment(
+        "count",
+        "Remove the duplicate attachment or upload another copy.",
+      );
+    ids.add(upload.uploadId);
+  }
+  const expiredUploadIds: string[] = [];
+  for (const id of ids) {
+    try {
+      size += await uploadSize(id);
+    } catch (error) {
+      if (!(error instanceof ValidationError)) throw error;
+      expiredUploadIds.push(id);
+    }
+  }
+  if (expiredUploadIds.length)
+    throw new ValidationError("invalid-attachment", {
+      expiredUploadIds,
+      expiredUploadId: expiredUploadIds[0],
+      reason: UPLOAD_EXPIRED,
+    });
+  checkTotal(size);
+}
+
 /**
  * Decode and type the uploaded attachments, or throw `invalid-attachment` for the first broken rule.
  *
  * @remarks The base64 length is checked before decoding, so an oversize file is never decoded. The
  * type comes from the bytes only.
  */
-export function decodeAttachments(
+async function decodeAttachments(
   uploads: SessionAttachmentUpload[],
-): Attachment[] {
+): Promise<Attachment[]> {
   if (uploads.length > SESSION_ATTACHMENTS_MAX) {
     refuseAttachment(
       "count",
       `${String(uploads.length)} files is more than ${String(SESSION_ATTACHMENTS_MAX)}`,
     );
   }
+  if (uploads.length) await checkUploads(uploads);
+  let fileBytes = 0;
   const out: Attachment[] = [];
   let total = 0;
   for (const upload of uploads) {
-    const name = upload.name.slice(0, SESSION_ATTACHMENT_NAME_MAX);
-    const tooLarge = () =>
+    const name = cleanUploadName(upload.name);
+    if (!name) refuseAttachment("type", "Rename the file and attach it again.");
+    let bytes: Buffer;
+    if ("data" in upload) {
+      if (upload.data.length > Math.ceil(SESSION_ATTACHMENT_MAX_BYTES / 3) * 4)
+        refuseAttachment("size", "Choose a file up to 50 MiB.", name);
+      if (!BASE64.test(upload.data))
+        refuseAttachment(
+          "encoding",
+          "The file could not be read. Attach it again.",
+          name,
+        );
+      bytes = Buffer.from(upload.data, "base64");
+    } else {
+      bytes = await readUpload(upload.uploadId);
+    }
+    fileBytes += bytes.length;
+    checkTotal(fileBytes);
+    const type = sniffAttachment(bytes);
+    if (!type)
+      refuseAttachment("type", "The file is empty. Choose another file.", name);
+    const image = type.kind === "image";
+    if (
+      bytes.length > SESSION_ATTACHMENT_MAX_BYTES ||
+      (image && bytes.length > SESSION_IMAGE_MAX_BYTES)
+    )
       refuseAttachment(
         "size",
-        `${name} is larger than ${String(SESSION_ATTACHMENT_MAX_BYTES / MIB)} MiB`,
+        image ? "Choose an image up to 10 MiB." : "Choose a file up to 50 MiB.",
         name,
       );
-    if (upload.data.length > Math.ceil(SESSION_ATTACHMENT_MAX_BYTES / 3) * 4)
-      tooLarge();
-    if (!BASE64.test(upload.data))
-      refuseAttachment("encoding", `${name} is not base64`, name);
-    const bytes = Buffer.from(upload.data, "base64");
-    if (bytes.length > SESSION_ATTACHMENT_MAX_BYTES) tooLarge();
-    total += bytes.length;
-    if (total > SESSION_ATTACHMENTS_TOTAL_BYTES) {
+    if (image) total += bytes.length;
+    if (total > SESSION_ATTACHMENTS_TOTAL_BYTES)
       refuseAttachment(
         "total",
-        `the files are larger than ${String(SESSION_ATTACHMENTS_TOTAL_BYTES / MIB)} MiB together`,
+        "Images can total up to 80 MiB. Send fewer at once.",
         name,
       );
-    }
-    const type = sniffAttachment(bytes);
-    if (type === null) {
-      refuseAttachment(
-        "type",
-        `${name} is not a PNG, JPEG, GIF, WebP, PDF or UTF-8 text file`,
-        name,
-      );
-    }
-    out.push({ name, bytes, type });
+    const sha256 = hash("sha256", bytes);
+    out.push({
+      name,
+      type,
+      size: bytes.length,
+      sha256,
+      bytes:
+        !image && "uploadId" in upload
+          ? stagedBytes(upload.uploadId, sha256)
+          : bytes,
+    });
   }
   return out;
+}
+
+function stagedBytes(id: string, digest: string) {
+  return async () => {
+    const bytes = await readUpload(id);
+    if (hash("sha256", bytes) !== digest)
+      refuseAttachment("type", "The file changed. Attach it again.");
+    return bytes;
+  };
 }
 
 async function saveAll(root: string, files: Attachment[]): Promise<string[]> {
@@ -247,7 +328,7 @@ function withPaths(text: string, paths: string[], gap: string): string {
 }
 
 /**
- * The stream message: images as image blocks, other files saved and named in the text.
+ * Keep images within the inline budget and name all other files by path.
  *
  * @remarks With no image the message stays a plain string, and an empty text block is never sent.
  */
@@ -256,8 +337,18 @@ function streamContent(
   text: string,
   files: Attachment[],
 ): UserContent {
-  const images = files.filter((f) => f.type.kind === "image");
-  const paths = saved.filter((_, i) => files[i].type.kind !== "image");
+  const fits = inlineImageBudget();
+  const paths: string[] = [];
+  const images = files.flatMap((file, i) => {
+    if (
+      file.type.kind === "image" &&
+      Buffer.isBuffer(file.bytes) &&
+      fits(file.size)
+    )
+      return [{ type: file.type, bytes: file.bytes }];
+    paths.push(saved[i]);
+    return [];
+  });
   const body = withPaths(text.trim(), paths, "\n\n");
   if (images.length === 0) return body;
   const blocks: UserContentBlock[] = images.map((f) => ({
@@ -325,10 +416,13 @@ export async function checkedInput(
   runtime: "stream" | "tmux" = "stream",
   providerId: string = NO_SESSION_PROVIDER_ID,
 ): Promise<Attachment[]> {
-  const files = decodeAttachments(uploads);
+  const files = await decodeAttachments(uploads);
   if (providerId === "codex") {
     if (files.some((file) => file.type.kind === "image"))
-      refuseAttachment("type", "Codex chats do not accept images.");
+      refuseAttachment(
+        "type",
+        "Codex chats do not accept images. Remove the images and send again.",
+      );
     if (files.length) return files;
   }
   if (
@@ -433,6 +527,19 @@ export async function streamSendInput(
         target.provider,
       );
       const paths = await saveAll(target.root, files);
+      const steerContent =
+        delivery === "steer" && files.length
+          ? await checkedContent({
+              sessionId: target.sessionId,
+              text,
+              files: files.map((file, index) => ({
+                name: file.name,
+                kind: file.type.kind,
+                sha256: file.sha256,
+                path: paths[index],
+              })),
+            })
+          : undefined;
       return withCardBusy(target.ownerId, () => {
         const duplicate = knownMessage(id, target.sessionId);
         if (duplicate) return Promise.resolve(duplicate);
@@ -456,6 +563,7 @@ export async function streamSendInput(
             },
             arrival,
             delivery,
+            typeof steerContent === "string" ? steerContent : undefined,
           ),
         );
       });

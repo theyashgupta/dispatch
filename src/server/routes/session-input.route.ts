@@ -7,7 +7,10 @@ import {
   CARD_ID_MAX,
   SESSION_INPUT_MAX,
 } from "../../shared/orchestrator-limits.js";
-import { SESSION_ATTACHMENTS_MAX } from "../../shared/session-attachments.js";
+import {
+  SESSION_ATTACHMENTS_MAX,
+  SESSION_UPLOAD_ID_MAX,
+} from "../../shared/session-attachments.js";
 import { ConflictError, NotFoundError } from "../shared/errors/index.js";
 import { settleCardMove } from "../services/orchestration/session-account-apply.js";
 import {
@@ -36,7 +39,7 @@ const sessionCardParamsSchema = z.object({
     .max(CARD_ID_MAX, "invalid-card-id"),
 });
 
-const attachmentSchema = z.strictObject(
+const inlineAttachment = z.strictObject(
   {
     name: z
       .string("invalid-attachment")
@@ -45,6 +48,24 @@ const attachmentSchema = z.strictObject(
     data: z.string("invalid-attachment"),
   },
   { error: "invalid-attachment" },
+);
+const attachmentSchema = z.union(
+  [
+    inlineAttachment,
+    z.strictObject(
+      {
+        name: inlineAttachment.shape.name,
+        uploadId: z
+          .string("invalid-attachment")
+          .refine(
+            (id) => id.length <= SESSION_UPLOAD_ID_MAX,
+            "invalid-attachment",
+          ),
+      },
+      "invalid-attachment",
+    ),
+  ],
+  "invalid-attachment",
 );
 
 export const inputBodySchema = z
