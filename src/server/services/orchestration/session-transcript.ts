@@ -157,6 +157,7 @@ export interface TranscriptLocation {
 }
 
 export interface TranscriptOwner {
+  terminal?: boolean;
   provider: string;
   live: boolean;
   locate(): Promise<TranscriptLocation>;
@@ -208,7 +209,9 @@ export async function currentTranscriptPath(
   card: Card,
   session: Session,
 ): Promise<string | null> {
-  getProvider(sessionProvider(session));
+  if (session.runtime !== "stream") getProvider(sessionProvider(session));
+  if (sessionProvider(session) === "codex")
+    return sessionTranscriptPath(card, session);
   return sessionTranscriptPath(card, await followClear(session));
 }
 
@@ -219,6 +222,7 @@ function cardOwner(
   const session = card.sessions?.find((s) => s.id === sessionId);
   return {
     provider: session ? sessionProvider(session) : NO_SESSION_PROVIDER_ID,
+    terminal: session?.runtime !== "stream",
     live: hasLiveSession(card),
     async locate() {
       return {
@@ -887,8 +891,7 @@ async function tick(cardId: string, cache: Cache, poll: object): Promise<void> {
 export function assertTranscriptProvider(key: string): void {
   const owner = ownerOf(key);
   if (!owner) return;
-  if (!key.includes(":") || key.startsWith("review:"))
-    getProvider(owner.provider);
+  if (owner.terminal || key.startsWith("review:")) getProvider(owner.provider);
   else getHistory(owner.provider);
 }
 

@@ -1,3 +1,4 @@
+import path from "node:path";
 import { uploadLocation } from "../../modules/chat-attachments/index.js";
 import { showsQueue } from "../../../shared/chat-queue.js";
 import {
@@ -72,6 +73,8 @@ import {
   publishActivity,
 } from "../../shared/session-activity.js";
 import {
+  turnStarted,
+  turnEnded,
   closePermissionWait,
   settleCard,
   openPermissionWait,
@@ -93,6 +96,8 @@ import { locateTranscript } from "./session-transcript.js";
 import { cardLocked } from "./card-lock.js";
 
 export interface StreamLaunch {
+  /** A rejected kickoff can arrive before the saga moves the card to In Progress. */
+  startFinished?: Promise<void>;
   argv: string[];
   env: Record<string, string>;
   cwd: string;
@@ -194,6 +199,7 @@ export interface StreamInterrupt {
 }
 
 interface LiveStream {
+  startFinished?: Promise<void>;
   provider: ReturnType<typeof lookupProvider>;
   permissionPolicy: TurnOptions["permissionPolicy"];
   spawnedAt: number;
@@ -275,6 +281,16 @@ let launcher: StreamLauncher | null = null;
 
 export function setStreamLauncher(fn: StreamLauncher): void {
   launcher = fn;
+}
+
+type CardDone = (
+  cardId: string,
+  sessionId: string,
+  text: string,
+) => Promise<void>;
+let cardDone: CardDone | undefined;
+export function setCardDone(listener: CardDone): void {
+  cardDone = listener;
 }
 
 type CardTurnEnd = (cardId: string, sessionId: string) => void;
@@ -662,16 +678,59 @@ function endTurn(
   entry.workedAfterRejection = false;
 }
 
+async function endCodexCardTurn(
+  entry: LiveStream,
+  event?: Extract<TurnEvent, { type: "turn.ended" }>,
+  exitReason?: string,
+) {
+  const ref = { cardId: entry.cardId, sessionId: entry.sessionId };
+  const text = event?.status === "completed" ? event.lastAnswer : undefined;
+  const marker = await turnEnded(ref, {
+    text,
+    promptId: event?.turnId,
+    claudeSessionId: undefined,
+    tasks: undefined,
+    wakes: undefined,
+  });
+  if (!marker) {
+    await entry.startFinished;
+    await settleCard(
+      ref.cardId,
+      event?.failure?.message ??
+        exitReason ??
+        "Turn ended with no known status",
+    );
+  } else if (marker.kind === "DONE" && text !== undefined) {
+    await cardDone?.(ref.cardId, ref.sessionId, text);
+  }
+}
+
 function onEvent(entry: LiveStream, event: TurnEvent): void {
   if (entry.stopping || streams.get(entry.sessionId) !== entry) return;
+  const codexCard = entry.port === cardPort && entry.provider.id === "codex";
+  if (codexCard && event.type === "turn.started") {
+    if (entry.turn === "idle") beginTurn(entry, null, null, null);
+    logWrite(
+      "turn start",
+      turnStarted(
+        { cardId: entry.cardId, sessionId: entry.sessionId },
+        entry.current ?? undefined,
+      ),
+    );
+  }
   const tracked = entry.tracked;
   if (event.type === "turn.started" && event.source === "chat" && tracked)
     tracked.turnId = event.turnId;
   if (event.type === "turn.ended" && event.undelivered && entry.currentId)
     recordResult(entry.currentId, false);
-  if (event.type === "turn.ended" && event.code !== undefined) {
+  if (event.type === "turn.ended") {
     const current = tracked ?? entry.answered;
     if (current && current.turnId !== event.turnId) return;
+    if (event.code === undefined) return;
+    if (codexCard) {
+      logWrite("turn end", endCodexCardTurn(entry, event));
+      if (event.failure?.kind === "limit") entry.limited = true;
+    }
     const delivered =
       !event.undelivered &&
       (entry.answered !== undefined ||
@@ -946,6 +1005,15 @@ function onExit(entry: LiveStream, exit: StreamExit): void {
     );
   }
   setState(entry, "idle");
+  if (midTurn && entry.port === cardPort && entry.provider.id === "codex")
+    logWrite(
+      "turn exit",
+      endCodexCardTurn(
+        entry,
+        undefined,
+        exit.reason ?? "Codex exited during the turn.",
+      ),
+    );
 }
 
 /**
@@ -984,6 +1052,7 @@ async function spawnLive(
       provider,
       accountId,
       cwd: launch.cwd,
+      startFinished: launch.startFinished,
       account,
       port: portOf(sessionId),
       spawnedAt: performance.now(),
@@ -1007,7 +1076,17 @@ async function spawnLive(
     };
     let entry!: LiveStream;
     let current = state;
+    const card =
+      provider.id === "codex" && state.port === cardPort
+        ? store.getCard(cardId)
+        : undefined;
+    const workspace =
+      card?.sessions?.find((s) => s.id === sessionId)?.workspace ??
+      card?.workspace;
     const opening = provider.open({
+      ...(card && {
+        cardRepos: (workspace?.repos ?? []).map((r) => path.basename(r.path)),
+      }),
       cwd: launch.cwd,
       claude: claude ? { argv: launch.argv, env: launch.env } : undefined,
       sessionId,
@@ -1566,13 +1645,18 @@ export function streamBusy(sessionId: string): boolean {
 export async function stopStream(
   sessionId: string,
   why?: string,
+  persistedProvider?: string,
 ): Promise<void> {
   stoppingIds.add(sessionId);
   try {
     const entry =
       streams.get(sessionId) ??
       (await launching.get(sessionId)?.catch(() => undefined));
-    if (!entry) return;
+    if (!entry) {
+      if (persistedProvider === "codex")
+        await lookupProvider(persistedProvider).stop?.(sessionId);
+      return;
+    }
     entry.stopping = true;
     abandon(entry, why ?? "stopped");
     entry.answerStream.stop();
