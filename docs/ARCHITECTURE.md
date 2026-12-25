@@ -5386,6 +5386,9 @@ question; none of them read prose for truth.
   step take more than 30 seconds, the timeout occurs first, and the hook lets the stop continue
   with no report.
 
+  In a card session, the check slot refuses `typecheck`, `lint:typed`, `check` and `test`
+  unless `DISPATCH_ALLOW_HEAVY_CHECKS=1` or `CI=true`.
+
   Waiters take a slot in queue order (LOCAL-210). Each waiting gate writes the entry
   `check-queue/<pid>.json` in the lock directory, with `pid`, `class`, `size`, `card` and `arrivedAt`, and
   writes it again on each poll. The class is `ship` when `DISPATCH_CHECK_CLASS=ship`, else `loop`;
