@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { maskSecrets, containsSecret } from "./secrets.js";
+import { maskHistorySecrets, maskSecrets, containsSecret } from "./secrets.js";
 
 test("refusal covers credentials repeatedly without widening the protocol mask", () => {
   const value = "v".repeat(32);
@@ -371,4 +371,26 @@ test("handoff scan refuses credentials and accepts ordinary references", () => {
     }
   }
   assert.deepEqual(mismatches, []);
+});
+
+test("history masks random runs and keeps hashes, paths, URLs and names", () => {
+  const token = "aB3_Xy9+".repeat(4);
+  const other = "q7R/t6B-".repeat(4) + "==";
+  const mixed = "ghJK34MN".repeat(4);
+  assert.equal(maskHistorySecrets(mixed), "[masked]");
+  assert.equal(maskHistorySecrets("\\n" + token), "\\n[masked]");
+  assert.equal(maskHistorySecrets(token + " " + other), "[masked] [masked]");
+  assert.equal(maskHistorySecrets(other + "."), "[masked].");
+  assert.equal(maskSecrets(token), token);
+  assert.equal(containsSecret(token), false);
+  for (const value of [
+    token.slice(1),
+    "aB3cD4eF".repeat(5),
+    ["aB3cD4eF", "1234", "4567", "8910", "aB3cD4eF1234"].join("-"),
+    "src/lib/" + token + ".ts",
+    "https://127.0.0.1/" + token,
+    "readChatHistoryForTheLast" + "123Sessions",
+    "collectRecentMessagesFor" + "Provider42History",
+  ])
+    assert.equal(maskHistorySecrets(value), value);
 });

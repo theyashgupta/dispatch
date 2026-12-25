@@ -1,1 +1,5 @@
-export { issueChatTools, startToolServer } from "./tool-server.controller.js";
+export {
+  issueChatTools,
+  revokeChatTools,
+  startToolServer,
+} from "./tool-server.controller.js";

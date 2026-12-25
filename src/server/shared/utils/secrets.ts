@@ -78,3 +78,33 @@ export function containsSecret(text: string) {
   const joined = text.replace(/[\r\n\u2028\u2029]/g, "");
   return joined !== text && scanEscaped(joined);
 }
+
+function randomRun(value: string) {
+  if (
+    /^[a-f\d-]+$/i.test(value) ||
+    !/[A-Z]/.test(value) ||
+    !/[a-z]/.test(value) ||
+    !/\d/.test(value)
+  )
+    return false;
+  const classes = value.match(/[A-Z]+|[a-z]+|\d+|[+/=_-]+/g);
+  const changes = (classes?.length ?? 0) - 1;
+  return changes * 5 >= value.length * 2;
+}
+
+export function maskHistorySecrets(text: string) {
+  return text.replace(
+    /\\n|\b[a-z][a-z\d+.-]{0,31}:\/\/[^\s"'<>]+|[\w+/=-]{32,}/gi,
+    (value, offset: number) => {
+      const end = offset + value.length;
+      if (
+        value.includes("://") ||
+        (value.includes("/") &&
+          (/^\.\w/.test(text.slice(end, end + 2)) ||
+            /^(?:\/|[a-z]+\/)[\w-]+\//i.test(value)))
+      )
+        return value;
+      return randomRun(value) ? "[masked]" : value;
+    },
+  );
+}
