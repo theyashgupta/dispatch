@@ -44,31 +44,46 @@ export function resolvePicture(
   pictures: GalleryItem[],
   selected: GalleryItem,
   knownKeys: ReadonlySet<string>,
+  previousKeys = knownKeys,
 ) {
   const current = pictures.find((item) => item.key === selected.key);
   if (current || !selected.src) return current;
-  const added = pictures.filter((item) => !knownKeys.has(item.key));
-  const matches = added.filter((item) => item.src === selected.src);
-  const sameSource =
-    matches.find((item) => item.position === selected.position) ?? matches[0];
-  if (sameSource) return sameSource;
   const preview = selected.src.startsWith("data:");
-  if (!preview && !selected.key.startsWith("queue-")) return undefined;
-  const samePositionAndSize = (item: GalleryItem) =>
-    item.position === selected.position && item.size === selected.size;
-  const candidates = added.filter(samePositionAndSize);
-  const match = candidates.find((item) => item.name === selected.name);
-  if (match) return match;
-  if (candidates.length === 1) return candidates[0];
-  for (let i = pictures.length - 1; i >= 0; i--) {
-    const item = pictures[i];
-    if (
-      item.src === selected.src ||
-      (samePositionAndSize(item) && item.name === selected.name)
-    )
-      return item;
+  const queued = selected.key.startsWith("queue-");
+  const live = preview || queued;
+  const baseline = live ? knownKeys : previousKeys;
+  const added: GalleryItem[] = [];
+  let overlap: GalleryItem | undefined;
+  const sameSource = (item: GalleryItem) => item.src === selected.src;
+  const samePosition = (item: GalleryItem) =>
+    item.position === selected.position;
+  const sameFile = (item: GalleryItem) =>
+    samePosition(item) && item.size === selected.size;
+  for (const item of pictures) {
+    if (item.key.startsWith("pending-send:")) continue;
+    const inQueue = item.key.startsWith("queue-");
+    if (queued && inQueue) continue;
+    if (!baseline.has(item.key)) {
+      added.push(item);
+    } else if (live && !inQueue) {
+      added.length = 0;
+      if (queued && !preview && samePosition(item) && sameSource(item))
+        overlap = item;
+    }
   }
-  return preview ? selected : undefined;
+  let candidates = added.filter(sameSource);
+  if (candidates.length) {
+    const aligned = candidates.filter(samePosition);
+    if (aligned.length) candidates = aligned;
+  } else if (live) {
+    candidates = added.filter(sameFile);
+    const named = candidates.filter((item) => item.name === selected.name);
+    if (named.length) candidates = named;
+  }
+  const fresh = candidates.find((item) => !previousKeys.has(item.key));
+  return (
+    fresh ?? candidates.at(-1) ?? overlap ?? (preview ? selected : undefined)
+  );
 }
 
 /**
