@@ -492,6 +492,7 @@ export interface TerminalError {
 }
 
 export interface StartError {
+  sessionId?: string;
   provider?: "codex";
   step: string;
   stderr: string;

@@ -128,10 +128,7 @@ export const startBodySchema = z
         .unknown()
         .optional()
         .transform((v) => v === true),
-      provider: z
-        .enum(["codex", "claude"], "invalid provider")
-        .optional()
-        .transform((value) => (value === "claude" ? undefined : value)),
+      provider: z.enum(["codex", "claude"], "invalid provider").optional(),
       inheritFrom: optionalString,
       accountId: accountOrDefaultIdSchema.optional(),
     }),
