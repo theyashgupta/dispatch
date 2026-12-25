@@ -467,49 +467,23 @@ void test("a stream with no steer capability keeps the message waiting", () => {
   );
 });
 
-void test("a declined card steer stays visible if its queued start fails", () => {
-  const key = "card-session";
-  const input = message(key, "declined-card");
-  let sends = 0;
-  queue.setQueuePort({
-    running: () => true,
-    check() {},
-    pump() {},
-    prepare: () => Promise.resolve(),
-    steer: () => (finish) => {
-      sends++;
-      finish("declined");
-    },
-  });
-  assert.equal(queue.enqueueMessage(input, 0, "steer"), "waiting");
-  assert.equal(queue.claimMessage(input.id), true);
-  queue.finishTracked(input.id, false);
-  assert.match(queue.steerNotice(key) ?? "", /declined-card/);
-  queue.sweepQueue();
-  assert.equal(queue.enqueueMessage(input, 0, "steer"), "failed");
-  assert.equal(sends, 1);
-  queue.deleteQueue(key);
-  assert.equal(queue.steerNotice(key), null);
-});
-
-void test("a card steer cannot replay returned text or disappear on restart", () => {
-  const key = "card-restart";
+void test("a send releases held messages on cards and reviews", () => {
   queue.setQueuePort({
     running: () => false,
     check() {},
     pump() {},
     prepare: () => Promise.resolve(),
   });
-  queue.addMessage(message(key, "returned"));
-  queue.settleMessages(key, ["returned"], true);
-  queue.enqueueMessage(message(key, "card-first"), 0, "steer");
-  assert.equal(queue.claimMessage("card-first"), true);
-  queue.enqueueMessage(message(key, "card-second"), 0, "steer");
-  assert.deepEqual(
-    queue.waitingRows(key)?.map((r) => r.id),
-    ["card-second"],
-  );
-  queue.sweepQueue();
-  assert.match(queue.steerNotice(key) ?? "", /card-first.*card-second/s);
-  assert.deepEqual(queue.waitingRows(key), []);
+  for (const key of ["card", "review:held"]) {
+    const held = key + "-returned";
+    const next = key + "-next";
+    queue.addMessage(message(key, held));
+    queue.settleMessages(key, [held], true);
+    queue.enqueueMessage(message(key, next), queue.stopCount(), "queue");
+    assert.deepEqual(
+      queue.waitingRows(key)?.map((r) => r.id),
+      [next, held],
+    );
+    assert.equal(queue.unsentText(key), null);
+  }
 });

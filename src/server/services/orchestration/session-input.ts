@@ -47,7 +47,12 @@ import {
 import { boardRepository } from "../../store/board-repository.js";
 import { currentTranscriptPath } from "./session-transcript.js";
 import { rootOf } from "./supervisor-record.js";
-import { queueTextTarget, sendStream, streamStatus } from "./stream-session.js";
+import {
+  queueTextTarget,
+  sendStream,
+  streamStatus,
+  supportsSteer,
+} from "./stream-session.js";
 
 export type InputResult = SendResult | "queued" | QueueState;
 
@@ -405,11 +410,10 @@ export async function streamSendInput(
     delivery?: Delivery;
   } = {},
 ): Promise<InputResult> {
-  if (
-    !options.id &&
-    target.provider === "codex" &&
-    options.delivery === "steer"
-  )
+  const delivery = supportsSteer(target.sessionId, target.provider)
+    ? options.delivery
+    : undefined;
+  if (!options.id && delivery === "steer")
     options = { ...options, id: randomUUID() };
   if (options.id) {
     const arrival = options.arrival ?? stopCount();
@@ -450,7 +454,7 @@ export async function streamSendInput(
               })),
             },
             arrival,
-            target.provider === "codex" ? options.delivery : undefined,
+            delivery,
           ),
         );
       });
@@ -490,13 +494,6 @@ export async function userSendInput(
 ): Promise<InputResult> {
   if (sessionId !== undefined && sessionId !== card.activeSessionId)
     throw new ConflictError("session-changed");
-  if (
-    !id &&
-    delivery === "steer" &&
-    isStreamCard(card) &&
-    sessionProvider(liveSession(card)) === "codex"
-  )
-    id = randomUUID();
   if (id && isStreamCard(card)) {
     const session = liveSession(card);
     return streamSendInput(

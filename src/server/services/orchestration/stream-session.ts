@@ -367,6 +367,10 @@ export function setStreamOwner(prefix: string, port: StreamOwnerPort): void {
   ports.set(prefix, port);
 }
 
+export function supportsSteer(sessionId: string, provider: string) {
+  return provider === "codex" && sessionId.startsWith("chat:");
+}
+
 function portOf(sessionId: string): StreamOwnerPort {
   const colon = sessionId.indexOf(":");
   return (colon > 0 && ports.get(sessionId.slice(0, colon))) || cardPort;
@@ -1555,6 +1559,7 @@ export function streamStatus(cardId: string, sessionId: string): StreamStatus {
     ...(session?.provider === "codex" && {
       provider: session.provider,
       canSteer:
+        supportsSteer(sessionId, session.provider) &&
         !!entry?.child.canSteer &&
         !entry.interrupted &&
         !entry.stopping &&
@@ -2011,7 +2016,11 @@ export function queueTextTarget(owner: string, key: string) {
 setQueuePort({
   steer(input) {
     const entry = streams.get(input.sessionId);
-    if (!entry?.child.steer) return;
+    if (
+      !entry?.child.steer ||
+      !supportsSteer(input.sessionId, entry.provider.id)
+    )
+      return;
     if (entry.interrupted || entry.stopping)
       throw new ConflictError("steer-refused");
     if (

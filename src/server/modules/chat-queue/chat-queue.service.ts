@@ -406,7 +406,7 @@ function storeSteer(
       if (stopSince(key, arrival)) return;
       change(saved, {
         state: "waiting",
-        reason: showsQueue(key) ? null : "steer-unknown",
+        reason: null,
         position: last(db.list(key)),
       });
       port.pump(ownerId, key);
@@ -424,15 +424,6 @@ function storeSteer(
   return messageState(id);
 }
 
-function clearReturned(key: string, rows: QueueRow[]) {
-  const held = rows.filter((row) => row.state === "held");
-  dropMessages(
-    key,
-    held.map((row) => row.id),
-    false,
-  );
-}
-
 export function enqueueMessage(
   input: QueueMessage,
   arrival = stopCount(),
@@ -448,19 +439,11 @@ export function enqueueMessage(
   const db = records();
   flush(key);
   const holdId = stop?.holdId ?? null;
-  const clearHeld = !showsQueue(key) && !input.system && !holdId;
-  if (steer) {
-    const result = storeSteer(input, steer, arrival);
-    if (clearHeld) clearReturned(key, db.list(key));
-    return result;
-  }
-  const hiddenSteer = delivery === "steer" && !showsQueue(key);
+  if (steer) return storeSteer(input, steer, arrival);
   db.transaction(() => {
     const rows = db.list(key);
-    if (clearHeld) clearReturned(key, rows);
-    capacity(clearHeld ? rows.filter((r) => r.state !== "held") : rows, input);
+    capacity(rows, input);
     const releasing =
-      showsQueue(key) &&
       holdId === null &&
       input.text.trim() !== "/clear" &&
       rows.some((r) => !r.system && r.state === "held");
@@ -469,7 +452,7 @@ export function enqueueMessage(
       rev: 1,
       state: holdId ? "held" : input.state,
       holdId,
-      reason: holdId ? "stopped" : hiddenSteer ? "steer-unknown" : null,
+      reason: holdId ? "stopped" : null,
       position: port.running(key) || !releasing ? last(rows) : first(rows),
     });
     if (releasing) releaseHeld(rows);
