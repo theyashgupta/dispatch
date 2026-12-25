@@ -65,6 +65,7 @@ const {
   chatStreamTools,
   requireChat,
   sendChatInput,
+  interruptChat,
   pickChatProvider,
   chatTranscriptPage,
   chatKey,
@@ -128,6 +129,7 @@ let stopFails = false,
   gap = false;
 let clear: (id: string) => void;
 let completeTurn: () => void;
+let declineSteer: () => void;
 const codexLine = (text: string) =>
   JSON.stringify({
     chat: { op: "new", type: "user", id: randomUUID(), text },
@@ -172,6 +174,10 @@ function fakeProvider(
           at: "",
         });
       const child: ProviderSession = {
+        canSteer: provider === "codex",
+        steer(_id, _text, finishSteer) {
+          declineSteer = () => finishSteer("declined");
+        },
         nativeId,
         events: {
           [Symbol.asyncIterator]: () => ({
@@ -1019,7 +1025,7 @@ test("an unreadable queue blocks the pick, the switch and the last check before 
         prompts.length,
         table.writes.length,
       ];
-      const stop = t.mock.method(chatStreamTools, "stopStream", () =>
+      const stop = t.mock.method(chatStreamTools, "closeSwitchStream", () =>
         Promise.resolve(),
       );
       const fail = () => {
@@ -1121,6 +1127,102 @@ test("send now refuses an image on the selected failed Codex row", async () => {
   assert.match(JSON.stringify(response.body), /image/i);
   assert.equal(rows.get(row.id)?.state, "failed");
   rows.delete(row.id);
+});
+
+test("steer and queue refuse secrets and commands before a provider change", async () => {
+  for (const provider of ["claude", "codex"] as const) {
+    const { id, file } = chat(provider === "codex" ? "claude" : "codex");
+    fs.writeFileSync(
+      file,
+      provider === "codex" ? user("before", "safe") : codexLine("safe"),
+    );
+    await pickChatProvider(id, { provider });
+    const before = [calls.length, prompts.length, stopped.length];
+    for (const delivery of ["steer", "queue"]) {
+      for (const [text, error] of [
+        ["  \u0001/clear", "handoff-command"],
+        ["npm_" + "x".repeat(40), "handoff-secret"],
+      ] as const) {
+        const message = randomUUID();
+        const response = await post(chatsRouter, "/chats/" + id + "/input", {
+          id: message,
+          delivery,
+          text,
+        });
+        assert.equal(response.status, 409);
+        assert.ok(response.body && typeof response.body === "object");
+        assert.ok("error" in response.body);
+        assert.equal(response.body.error, error);
+        assert.equal(rows.has(message), false);
+      }
+    }
+    assert.deepEqual([calls.length, prompts.length, stopped.length], before);
+    assert.deepEqual(requireChat(id).pendingSwitch, { provider });
+  }
+});
+
+test("an earlier Codex Stop does not hold the first message after switching to Claude", async (t) => {
+  const { id, file } = chat();
+  fs.writeFileSync(file, user("before", "history"));
+  const records = queue.records;
+  assert.ok(records);
+  t.mock.method(records, "waiting", (key: string) =>
+    records.list(key).filter((row) => row.state === "waiting"),
+  );
+  t.after(() => finish(id));
+  await pickChatProvider(id, { provider: "codex" });
+  await sendChatInput(id, "start", []);
+  assert.equal((await interruptChat(id, randomUUID())).stopped, true);
+  completeTurn();
+
+  await pickChatProvider(id, { provider: "claude" });
+  const message = randomUUID();
+  const count = prompts.length;
+  await sendChatInput(id, "continue in Claude", [], false, { id: message });
+  assert.equal(prompts.length, count + 1);
+  assert.match(prompts[count], /continue in Claude/);
+  assert.equal(rows.get(message)?.state, "sending");
+  assert.equal(rows.get(message)?.holdId, null);
+});
+
+test("a late steer decline cannot queue work for a pending provider pick", async () => {
+  const { id, file } = chat();
+  fs.writeFileSync(file, user("before", "safe"));
+  await pickChatProvider(id, { provider: "codex" });
+  await sendChatInput(id, "start", []);
+  const message = randomUUID();
+  assert.equal(
+    await sendChatInput(id, "follow", [], false, {
+      id: message,
+      delivery: "steer",
+    }),
+    "sending",
+  );
+  completeTurn();
+  await pickChatProvider(id, { provider: "claude" });
+  declineSteer();
+  assert.equal(rows.get(message)?.state, "failed");
+  assert.deepEqual(requireChat(id).pendingSwitch, { provider: "claude" });
+  await finish(id);
+});
+
+test("send now cannot retry a failed command across a provider switch", async () => {
+  const { id, file } = chat();
+  fs.writeFileSync(file, user("before", "safe"));
+  const row = held(id);
+  row.state = "failed";
+  row.holdId = null;
+  row.text = "  \u0001/clear";
+  await pickChatProvider(id, { provider: "codex" });
+  await sendChatInput(id, "start", []);
+  completeTurn();
+  const response = await post(queueRouter, "/queue/" + row.id + "/send", {
+    rev: row.rev,
+  });
+  assert.equal(response.status, 409);
+  assert.match(JSON.stringify(response.body), /handoff-command/);
+  assert.equal(rows.get(row.id)?.state, "failed");
+  await finish(id);
 });
 
 test("after switching, only failed retries are scanned for secrets in text and attachment names", async (t) => {

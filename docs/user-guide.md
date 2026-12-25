@@ -512,7 +512,7 @@ Dispatch no longer seeds the PRD + Ralph Loop and Roadmap Loop playbooks (LOCAL-
 - **File:** `release.md`
 - **When to use:** a release card that you write and start yourself.
 - **Inputs:** the extra direction.
-- **What it does:** it tells Claude to read the release card, bump the version in `package.json`, run the check command and commit the bump. Then it tells Claude to draft the release notes and record the demo. Claude never pushes, tags or opens a pull request. Claude never publishes by hand. It asks you to publish.
+- **What it does:** it tells Claude to read the release card, bump the version in `package.json` and run checks. If the repository limits checks in a card session, Claude runs only the permitted checks and the changed test files. Otherwise, Claude runs the check command. Claude then commits the bump, drafts the release notes and records the demo. Claude never pushes, tags or opens a pull request. Claude never publishes by hand. It asks you to publish.
 
 ### The tags key
 

@@ -15,9 +15,6 @@ const OPTIONS = [
   { value: "haiku", label: "Haiku 5.5", efforts: [] },
 ];
 
-const TURN_RUNNING_REASON =
-  "Claude is working. Change the model after this turn.";
-
 test("modelEfforts keeps only levels the CLI accepts", () => {
   assert.deepEqual(
     modelEfforts({ model: "opus", options: OPTIONS }).map((e) => e.value),
@@ -51,7 +48,7 @@ test("modelDisabledReason puts the composer reason before a running turn", () =>
   );
   assert.equal(
     modelDisabledReason({ composer: { enabled: true }, ...idle, busy: true }),
-    TURN_RUNNING_REASON,
+    "Claude is working. Change the model after this turn.",
   );
   assert.equal(
     modelDisabledReason({
@@ -59,13 +56,32 @@ test("modelDisabledReason puts the composer reason before a running turn", () =>
       ...idle,
       turnRunning: true,
     }),
-    TURN_RUNNING_REASON,
+    "Claude is working. Change the model after this turn.",
   );
+});
+
+test("model feedback names the session agent", () => {
+  const failure = (error: string) =>
+    modelFailureCopy({ status: 409, error }, "Codex");
+  assert.equal(
+    failure("turn-running"),
+    "Codex is working. Change the model after this turn.",
+  );
+  assert.equal(
+    failure("session-state-refused"),
+    "Codex can't change the model in its current state.",
+  );
+  assert.equal(
+    modelResultCopy("sent", "Codex"),
+    "Sent to Codex. Applies to the next turn.",
+  );
+  assert.match(modelResultCopy("unconfirmed", "Codex"), /Codex/);
 });
 
 test("modelLockNote drops only the open request reason", () => {
   assert.equal(modelLockNote(REQUEST_OPEN_REASON), null);
-  assert.equal(modelLockNote(TURN_RUNNING_REASON), TURN_RUNNING_REASON);
+  const reason = "Claude is working. Change the model after this turn.";
+  assert.equal(modelLockNote(reason), reason);
   assert.equal(modelLockNote(PAUSED_REASON), PAUSED_REASON);
   assert.equal(modelLockNote(null), null);
 });
@@ -83,7 +99,7 @@ test("modelResultCopy names each result", () => {
 test("modelFailureCopy covers each error code and an unreachable server", () => {
   assert.equal(
     modelFailureCopy({ status: 409, error: "turn-running" }),
-    TURN_RUNNING_REASON,
+    "Claude is working. Change the model after this turn.",
   );
   assert.match(
     modelFailureCopy({ status: 409, error: "session-state-refused" }),

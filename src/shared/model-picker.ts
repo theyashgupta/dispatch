@@ -48,7 +48,7 @@ export interface SessionPicker {
   onOpen: () => void;
   onApplied?: (choice: SessionModelChoice) => void;
 }
-export function providerLabel(id: string) {
+export function providerLabel(id: string = DEFAULT_PROVIDER.id) {
   return id === DEFAULT_PROVIDER.id
     ? DEFAULT_PROVIDER.label
     : id.charAt(0).toUpperCase() + id.slice(1);
@@ -211,8 +211,10 @@ export function sessionPicker(
   state: SessionModelState,
   picker?: SessionPicker,
   blocked?: string,
+  streamProvider?: string,
 ) {
-  if (!picker)
+  const id = picker?.id ?? streamProvider;
+  if (!id)
     return {
       switchPick: undefined,
       agentLabel: undefined,
@@ -221,7 +223,6 @@ export function sessionPicker(
       selection: pickerSelection(state),
       choice: (pick: PickerPick) => pickToChoice(pick, state),
     };
-  const { id } = picker;
   const models = [...state.options];
   if (
     id === DEFAULT_PROVIDER.id &&
@@ -240,11 +241,11 @@ export function sessionPicker(
     state: "ready",
     models,
   };
-  const catalog = (picker.catalog ?? []).map((p) =>
+  const catalog = (picker?.catalog ?? []).map((p) =>
     p.id === id ? provider : p,
   );
   if (!catalog.includes(provider)) catalog.push(provider);
-  if (picker.switchable && picker.listMessage) {
+  if (picker?.switchable && picker.listMessage) {
     const other = id === "codex" ? DEFAULT_PROVIDER.id : "codex";
     if (!catalog.some((p) => p.id === other))
       catalog.push({
@@ -254,7 +255,7 @@ export function sessionPicker(
         models: [],
       });
   }
-  const pending = picker.switchable ? picker.pendingSwitch : undefined;
+  const pending = picker?.switchable ? picker.pendingSwitch : undefined;
   const selection = {
     providerId: pending?.provider ?? id,
     modelId: pending ? (pending.modelChoice?.model ?? null) : state.model,
@@ -264,9 +265,9 @@ export function sessionPicker(
     catalog,
     selection,
     pending ? (pending.modelChoice?.effort ?? null) : state.effort,
-    picker.switchable ? undefined : id,
+    picker?.switchable ? undefined : id,
   );
-  if (picker.switchable) {
+  if (picker?.switchable) {
     for (const row of providers) {
       if (row.id === id) continue;
       if (picker.listMessage) {
@@ -316,7 +317,7 @@ export function sessionPicker(
     providers,
     onApplied(pick: PickerPick) {
       const selected = selectedChoice(pick);
-      if (selected) picker.onApplied?.(selected);
+      if (selected) picker?.onApplied?.(selected);
     },
     choice(pick: PickerPick): SessionModelChoice | null {
       if (pending) return null;

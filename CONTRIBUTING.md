@@ -116,7 +116,9 @@ publishes as public through `publishConfig.access` in `package.json` and `--acce
 
 **Per release.**
 
-1. Verify before tagging (local): `npm run check` green, then `npm run build && npm pack --dry-run`. The
+1. Verify locally before tagging. Outside a card session, `npm run check` must pass.
+   In a card session, follow `docs/standards/card-checks.md`.
+   Then run `npm run build && npm pack --dry-run`. The
    tarball must be `dist/**` + `README.md` + `LICENSE` + `package.json` and nothing from `src/`,
    `.planning/`, or `docs/`. Optionally clean-room smoke it: `npm i <tgz> --omit=dev` in a temp dir and run
    `dispatch --version`.

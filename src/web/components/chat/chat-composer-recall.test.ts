@@ -510,6 +510,28 @@ test("inserting a trigger before existing text preserves that text", async (t) =
   assert.equal(c.box.value, "@abc hello.txt");
 });
 
+test("a steer sends a leading @ literally without a file search", async (t) => {
+  const c = composer(t);
+  const sent: unknown[] = [];
+  c.render({
+    runtime: "stream",
+    state: { enabled: true, canSteer: true },
+    stop: { pending: false, onStop() {} },
+    capabilities: { readsFileMentions: false },
+    searchFiles: () => assert.fail("unexpected file search"),
+    onSend: (text, files, delivery) => {
+      sent.push({ text, files, delivery });
+      return Promise.resolve(true);
+    },
+  });
+  c.type("@src/example.ts");
+  assert.equal(c.menuOpen, false);
+  await c.key("Enter");
+  assert.deepEqual(sent, [
+    { text: "@src/example.ts", files: [], delivery: "steer" },
+  ]);
+});
+
 test("a provider without file mentions opens only the slash menu and sends no file search", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const c = composer(t);

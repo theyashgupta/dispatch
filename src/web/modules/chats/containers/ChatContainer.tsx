@@ -56,8 +56,9 @@ export function ChatContainer({ chat }: ChatContainerProps) {
   };
   const moveAccount = useMoveChatAccountMutation();
   const sessionId = chatSessionId(chat.id);
-  const queue = useChatQueue(chat.id, sessionId);
   const provider = chat.provider ?? DEFAULT_PROVIDER.id;
+  const fallbackAgentLabel = providerLabel(provider);
+  const queue = useChatQueue(chat.id, sessionId, fallbackAgentLabel);
   const [memory, store] = useLocalStorage(MODEL_MEMORY_KEY, readMemory);
   const pending = chat.pendingSwitch;
   const selected = pending?.provider ?? provider;
@@ -169,6 +170,7 @@ export function ChatContainer({ chat }: ChatContainerProps) {
     },
   });
 
+  const agentLabel = status?.agentLabel ?? fallbackAgentLabel;
   const lastTurn = useRef(status?.turn);
   useEffect(() => {
     if (lastTurn.current !== undefined && lastTurn.current !== status?.turn) {
@@ -227,11 +229,12 @@ export function ChatContainer({ chat }: ChatContainerProps) {
     <SessionChat
       {...session}
       firstPreviews={first.pending ? firstSend.previews : undefined}
-      agentLabel={session.model?.agentLabel}
+      agentLabel={agentLabel}
       notes={
         <>
           {queue && (
             <QueuedMessages
+              agentLabel={agentLabel}
               rows={timeline.rows}
               running={running}
               onSend={(row) => queue.mutate({ action: "send", row })}

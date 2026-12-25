@@ -26,6 +26,24 @@ function presentation(state: QueueRow["state"], reason: string | null = null) {
   return queuePreview([row(1, state, reason)], false).visible[0]?.presentation;
 }
 
+test("queue warnings name the session agent", () => {
+  const rows = [
+    row(1, "failed", "unknown"),
+    row(2, "failed", "memory-pressure"),
+    row(3, "held", "claude-missing"),
+  ];
+  const { visible } = queuePreview(rows, true, false, "Codex");
+  assert.equal(
+    visible[0].presentation.label,
+    "Codex possibly has this message",
+  );
+  assert.equal(
+    visible[1].presentation.detail,
+    "there is not enough free memory to start Codex",
+  );
+  assert.equal(visible[2].presentation.detail, "Dispatch could not find Codex");
+});
+
 test("waiting and held rows offer different send actions", () => {
   assert.deepEqual(presentation("waiting"), {
     label: "Sends after this turn",
@@ -136,4 +154,12 @@ test("leaving the preview without removal does not move focus", () => {
   assert.equal(focusAfterRemove(0, 1, "sending"), undefined);
   assert.equal(focusAfterRemove(0, 0, "delivered"), undefined);
   assert.equal(focusAfterRemove(1, 2, "waiting"), undefined);
+});
+
+test("unconfirmed steers retain text and offer a manual retry", () => {
+  assert.match(
+    presentation("failed", "steer-unknown").label,
+    /may not have been delivered/,
+  );
+  assert.equal(presentation("failed", "steer-unknown")?.copy, true);
 });

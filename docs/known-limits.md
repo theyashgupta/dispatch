@@ -17,6 +17,8 @@ Line form: `- Area: limit (ticket or pull request; release)`. A mark of `(not ch
 
 ## Queue
 
+- Queue: On a card or PR review, a message that still uploads when you press Stop can run after the Stop. (LOCAL-497; next)
+- Queue: On a card or PR review, a message whose text came back to the composer can be sent 2 times when you send it again. (LOCAL-497; next)
 - Queue: The box can lose a refused short message. This occurs when the text typed during the send contains it, for example "ok" in "look". (LOCAL-436, #645; 4.29.0)
 - Queue: An edit inside the sent text during a send, then a refusal, leaves both versions in the box. (LOCAL-436, #645; 4.29.0)
 - Queue: A double send is possible in a narrow case. After a reload or a chat change, "not found" can arrive before the server reads the first try. (LOCAL-436, #645; 4.29.0)
@@ -261,7 +263,11 @@ Line form: `- Area: limit (ticket or pull request; release)`. A mark of `(not ch
 ## Codex
 
 - Codex: Only the fake app-server has verified `thread/inject_items` for chat provider switches. (LOCAL-475; next)
+- Codex: In a chat that has switched providers before, a declined steer stays failed and is not queued if its text starts with `/`, looks like a secret, or the chat has an open request. (LOCAL-475; next)
 
+- Codex: On a Codex card or PR review, a file with no text that Stop cancels before the turn starts is shown nowhere. (LOCAL-497; next)
+- Codex: It is not checked against a real Codex turn that Codex marks a taken steer with the message id. Without that mark, Dispatch shows that the steer may not have been delivered. (LOCAL-457; next)
+- Codex: It is not checked against a real Codex turn that Stop drops a steer that Codex did not take yet. (LOCAL-457; next)
 - Codex: Codex chats do not accept images. (LOCAL-456; next)
 - Codex: Stop returns queued texts to the composer. It does not return the text of the running turn. (LOCAL-456; next)
 - Codex: After Dispatch crashes, the Codex server and its turn keep running until the chat opens again or is deleted. (LOCAL-456; next)
@@ -284,7 +290,7 @@ Line form: `- Area: limit (ticket or pull request; release)`. A mark of `(not ch
 
 ## Other
 
-- Other: The repository Stop hook still runs `typecheck`, `lint:typed` and `depcruise` where the repository hooks load. This conflicts with the new card check rule. (no reference; 4.28.4)
+- Other: In a card session, the heavy check refusal catches only the scripts `typecheck`, `lint:typed`, `check` and `test`, also when a different script starts them through npm. It does not catch a direct call of a tool such as `tsc`, `tsgo` or `oxlint --type-aware`, or a different heavy script, for example `typecheck:tsgo`, `typecheck:tsc`, `deadcode`, `comment-ratchet`, `test:timing` or `test:visual`. (LOCAL-499; next)
 - Other: The test guard does not catch a shell string, a wrapper such as `env`, `sandbox-exec` or `ttyd`, a child Node process, a direct path with a different file name, `process.kill`, or a test that skips the runner. A caller that catches spawn errors can hide the refusal. (no reference; 4.28.4) (not checked again)
 - Other: In a card session, a test case that needs real tmux now fails. CI runs it. (no reference; 4.28.4)
 - Other: A session that has a shell in its worktree can defeat the base check of `repoHooks`. This is the same as in 4.22.0. (no reference; 4.22.0)

@@ -34,6 +34,9 @@ for (const key of [
   "DISPATCH_CHECK_SLOT_HELD",
   "DISPATCH_CHECK_CLASS",
   "DISPATCH_CARD_ID",
+  "CI",
+  "npm_lifecycle_event",
+  "DISPATCH_ALLOW_HEAVY_CHECKS",
 ]) {
   delete baseEnv[key];
 }
@@ -94,6 +97,25 @@ async function waitFor(check, timeoutMs = 10000) {
     await sleep(50);
   }
 }
+
+const cardTypecheck = {
+  DISPATCH_CARD_ID: "LOCAL-1",
+  npm_lifecycle_event: "typecheck",
+};
+
+test("refuses a card typecheck before creating the lock directory", async () => {
+  const lockDir = join(scratchDir(), "locks");
+  const { code, stderr } = await startGate(lockDir, cardTypecheck, "true").done;
+  assert.equal(code, 1);
+  assert.match(stderr, /docs\/standards\/card-checks\.md/);
+  assert.equal(existsSync(lockDir), false);
+});
+
+test("runs a card typecheck in CI", async () => {
+  const env = { ...cardTypecheck, CI: "true" };
+  const { done } = startGate(scratchDir(), env, "true");
+  assert.equal((await done).code, 0);
+});
 
 test("passes the exit code through and releases the slot", async () => {
   for (const code of [0, 3]) {
@@ -704,7 +726,11 @@ test("two repositories on one machine share one queue order", async () => {
   const copies = ["repo-a", "repo-b"].map((name) => {
     const dir = join(scratchDir(), name, "scripts");
     mkdirSync(dir, { recursive: true });
-    for (const file of ["with-check-slot.mjs", "check-slot-holder.mjs"]) {
+    for (const file of [
+      "with-check-slot.mjs",
+      "check-slot-holder.mjs",
+      "card-check-gate.mjs",
+    ]) {
       copyFileSync(join(dirname(script), file), join(dir, file));
     }
     return join(dir, "with-check-slot.mjs");

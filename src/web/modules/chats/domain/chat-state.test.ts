@@ -55,6 +55,54 @@ test("chatCard marks a lost turn so the chat shows the lost turn notice", () => 
   );
 });
 
+test("a refused chat send names the session agent", () => {
+  assert.equal(
+    chatSendFailureCopy(
+      { status: 409, error: "session-state-refused", reason: null },
+      "Codex",
+    ),
+    "Codex can't take input right now.",
+  );
+});
+
+test("chatSendFailureCopy shows the server message first", () => {
+  assert.equal(
+    chatSendFailureCopy({
+      status: 409,
+      error: "chat-cap",
+      reason: null,
+      message: "2 chats are working.",
+    }),
+    "2 chats are working.",
+  );
+});
+
+test("chatSendFailureCopy shows the reason of an unknown refusal", () => {
+  assert.equal(
+    chatSendFailureCopy({
+      status: 409,
+      error: "memory-pressure",
+      reason: "free memory 812 MB is below the 1024 MB floor",
+    }),
+    "free memory 812 MB is below the 1024 MB floor",
+  );
+});
+
+test("chatSendFailureCopy keeps the shared copy of a known refusal", () => {
+  assert.equal(
+    chatSendFailureCopy({
+      status: 409,
+      error: "session-busy",
+      reason: "typing",
+    }),
+    "Another message is still being typed. Try again in a moment.",
+  );
+  assert.equal(
+    chatSendFailureCopy({ status: 0, error: null, reason: null }),
+    "Couldn't reach Dispatch. Try again.",
+  );
+});
+
 test("firstSendPending shows the first message until a user event arrives", () => {
   const assistant: ChatEvent = {
     id: "a",

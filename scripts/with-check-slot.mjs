@@ -15,6 +15,7 @@ import {
 import { constants, homedir, totalmem } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import { cardCheckGate } from "./card-check-gate.mjs";
 import {
   byArrival,
   byTakeOrder,
@@ -25,10 +26,16 @@ import {
   shouldRelease,
 } from "./check-slot-holder.mjs";
 
+const env = process.env;
+const refusal = cardCheckGate(env);
+if (refusal) {
+  console.error(refusal);
+  process.exit(1);
+}
+
 const argv = process.argv.slice(2);
 const short = argv[0] === "--short";
 const [command, ...args] = short ? argv.slice(1) : argv;
-const env = process.env;
 const slots = positiveInt(
   env.DISPATCH_CHECK_SLOTS,
   Math.max(1, Math.floor(totalmem() / 2 ** 30 / 8)),

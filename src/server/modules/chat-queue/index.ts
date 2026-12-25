@@ -1,5 +1,7 @@
 export {
+  steerNotice,
   stopCount,
+  recordStop,
   addMessage,
   endMessage,
   settleMessages,

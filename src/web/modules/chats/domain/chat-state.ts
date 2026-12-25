@@ -11,7 +11,10 @@ import {
   providerUnavailable,
   providerSendRefusal,
 } from "../../../../shared/model-picker.js";
-import { sendFailureCopy } from "../../../../shared/composer-state.js";
+import {
+  sendFailureCopy,
+  type SendFailure,
+} from "../../../../shared/composer-state.js";
 import type { ChatEvent } from "../../../../shared/transcript-events.js";
 import type { Card, SupervisorState } from "../../../../shared/types.js";
 
@@ -99,12 +102,7 @@ export function firstSendPending(
  * @remarks The server message comes first, because the cap and memory refusals carry their own text.
  */
 export function chatSendFailureCopy(
-  failure: {
-    status: number;
-    error: string | null;
-    reason: string | null;
-    message?: string;
-  },
+  failure: SendFailure,
   agentLabel = "Agent",
   currentProvider?: string,
 ): string {
@@ -138,12 +136,12 @@ export function chatSendFailureCopy(
   if (failure.error === "provider-not-ready")
     return providerUnavailable(agentLabel, failure.reason);
   if (failure.error === "session-state-refused")
-    return failure.reason || `${agentLabel} cannot take input right now.`;
+    return failure.reason || sendFailureCopy(failure, agentLabel);
   if (failure.error === "invalid-model")
     return "This model is unavailable. Choose another model and send again.";
   if (failure.error === "invalid-effort")
     return "This effort is unavailable. Choose another effort and send again.";
-  const copy = sendFailureCopy(failure);
+  const copy = sendFailureCopy(failure, agentLabel);
   const unknown =
     copy ===
     sendFailureCopy({ status: failure.status, error: null, reason: null });

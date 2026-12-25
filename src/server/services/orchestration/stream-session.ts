@@ -17,8 +17,10 @@ import {
   endMessage,
   settleMessages,
   heldText,
+  steerNotice,
   setQueuePort,
   holdMessages,
+  recordStop,
   waitingRows,
   holdUnreadQueue,
   queuedCount,
@@ -384,6 +386,10 @@ export function setStreamOwner(prefix: string, port: StreamOwnerPort): void {
   ports.set(prefix, port);
 }
 
+export function supportsSteer(sessionId: string, provider: string) {
+  return provider === "codex" && sessionId.startsWith("chat:");
+}
+
 function portOf(sessionId: string): StreamOwnerPort {
   const colon = sessionId.indexOf(":");
   return (colon > 0 && ports.get(sessionId.slice(0, colon))) || cardPort;
@@ -739,9 +745,13 @@ function onEvent(entry: LiveStream, event: TurnEvent): void {
   const tracked = entry.tracked;
   if (event.type === "turn.started" && event.source === "chat" && tracked)
     tracked.turnId = event.turnId;
-  if (event.type === "turn.ended" && event.undelivered && entry.currentId)
-    recordResult(entry.currentId, false);
   if (event.type === "turn.ended") {
+    const cancelled =
+      entry.provider.id === "codex" &&
+      event.status === "cancelled" &&
+      event.undelivered;
+    if (event.undelivered && entry.currentId)
+      recordResult(entry.currentId, false, cancelled);
     const current = tracked ?? entry.answered;
     if (current && current.turnId !== event.turnId) return;
     if (event.code === undefined) return;
@@ -756,7 +766,7 @@ function onEvent(entry: LiveStream, event: TurnEvent): void {
         (!entry.interrupted && event.status !== "cancelled"));
     entry.tracked = undefined;
     entry.answered = undefined;
-    if (current && !delivered) recordResult(current.id, false);
+    if (current && !delivered) recordResult(current.id, false, cancelled);
     entry.endedOnLine = true;
     const isError = event.status !== "completed";
     if (event.settlesEffort && entry.pendingEffort !== undefined) {
@@ -1659,6 +1669,7 @@ function interruptNow(
   const entry = streams.get(sessionId);
   if (entry?.cardId !== cardId || entry.turn !== "running") return null;
   if (!keep && entry.interrupted) return null;
+  if (entry.provider.id === "codex") recordStop(sessionId);
   markInterrupted(entry);
   const trackedId = finishInterrupted(entry);
   entry.heldStop = !keep;
@@ -1716,6 +1727,8 @@ export function streamStatus(
   const entry = streams.get(sessionId);
   const contextMax = entry?.contextMax ?? session?.contextMax;
   const stored = notices.get(sessionId);
+  const uncertain =
+    session?.provider === "codex" ? steerNotice(sessionId) : null;
   const notice =
     entry === undefined &&
     stored !== undefined &&
@@ -1723,6 +1736,16 @@ export function streamStatus(
       ? (session?.endedNotice ?? stored)
       : stored;
   return {
+    ...(session?.provider === "codex" && {
+      provider: session.provider,
+      canSteer:
+        supportsSteer(sessionId, session.provider) &&
+        !!entry?.child.canSteer &&
+        !entry.interrupted &&
+        !entry.stopping &&
+        entry.turn === "running",
+      agentLabel: lookupProvider(session.provider).label,
+    }),
     alive: entry !== undefined,
     ...(contextMax === undefined ? {} : { contextMax }),
     turn: entry?.turn ?? "idle",
@@ -1735,8 +1758,9 @@ export function streamStatus(
         )
       : [],
     terminal: session?.terminal ?? false,
-    notice:
-      notice === undefined
+    notice: uncertain
+      ? [notice, uncertain].filter(Boolean).join("\n")
+      : notice === undefined
         ? session?.turnLost
           ? TURN_LOST_NOTICE.replace(
               "Claude",
@@ -1813,8 +1837,22 @@ export function streamBusy(sessionId: string): boolean {
  * @remarks A stop with a reason also drops the message the turn runs on, because the caller
  * stops the child before Claude answers it.
  */
-export async function stopStream(
+export function stopStream(
   sessionId: string,
+  why?: string,
+  persistedProvider?: string,
+): Promise<void> {
+  return closeStream(sessionId, "stop", why, persistedProvider);
+}
+
+/** Replacing a stream during a send must preserve the queue stop count for that send. */
+export function closeSwitchStream(sessionId: string): Promise<void> {
+  return closeStream(sessionId, "switch");
+}
+
+async function closeStream(
+  sessionId: string,
+  purpose: "stop" | "switch",
   why?: string,
   persistedProvider?: string,
 ): Promise<void> {
@@ -1829,6 +1867,8 @@ export async function stopStream(
         await lookupProvider(persistedProvider).stop?.(sessionId);
       return;
     }
+    if (purpose === "stop" && entry.provider.id === "codex")
+      recordStop(sessionId);
     entry.stopping = true;
     abandon(entry, why ?? "stopped");
     entry.answerStream.stop();
@@ -1883,9 +1923,9 @@ export function streamsBusy(): boolean {
 }
 
 /** A storage error must not prevent the stream from cancelling or closing a turn. */
-function recordResult(id: string, delivered: boolean) {
+function recordResult(id: string, delivered: boolean, cancelled = false) {
   try {
-    finishTracked(id, delivered);
+    finishTracked(id, delivered, cancelled);
   } catch {
     console.warn("[stream] queue result write failed");
   }
@@ -1985,7 +2025,9 @@ export function holdStream(owner: string, key: string, id: string) {
   return { stopped: receipt.stopped, restoreText: null };
 }
 
-function checkedContent(row: QueueRow): UserContent {
+function checkedContent(
+  row: Pick<QueueRow, "sessionId" | "files" | "text">,
+): UserContent {
   const paths: string[] = [];
   const images: Exclude<UserContent, string> = [];
   for (const ref of row.files) {
@@ -2181,6 +2223,25 @@ export function queueTextTarget(owner: string, key: string) {
 }
 
 setQueuePort({
+  steer(input) {
+    const entry = streams.get(input.sessionId);
+    if (
+      !entry?.child.steer ||
+      !supportsSteer(input.sessionId, entry.provider.id)
+    )
+      return;
+    if (entry.interrupted || entry.stopping)
+      throw new ConflictError("steer-refused");
+    if (
+      entry.turn !== "running" ||
+      entry.requests.size ||
+      !entry.child.canSteer
+    )
+      return;
+    const text = checkedContent(input);
+    if (typeof text !== "string") return;
+    return (finish) => entry.child.steer!(input.id, text, finish);
+  },
   prepare(owner, key) {
     return portOf(key).prepareQueue?.(owner, key) ?? Promise.resolve();
   },
