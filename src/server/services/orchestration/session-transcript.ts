@@ -116,18 +116,6 @@ interface Cache {
 
 const caches = new Map<string, Cache>();
 
-export function transcriptHasBackgroundWork(key: string): boolean {
-  return (
-    caches
-      .get(key)
-      ?.events.some(
-        (event) =>
-          event.type === "tool" &&
-          event.detail.kind === "task" &&
-          event.detail.agent?.state === "running",
-      ) ?? false
-  );
-}
 const retracted = new Map<string, Set<string>>();
 
 /** The retracted user line ids of a transcript key; the same set each time, so mappers see later additions. */

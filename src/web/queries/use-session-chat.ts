@@ -689,6 +689,7 @@ export function useSessionChat({
         };
   const statusBar: SessionStatusBar = {
     ...statusBarView({
+      chat: typeof owner !== "string" && "chatId" in owner,
       usage,
       live: sessionId !== undefined,
       hasModelControl: model !== null && !composerHidden,

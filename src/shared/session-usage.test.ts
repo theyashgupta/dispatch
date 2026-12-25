@@ -158,3 +158,22 @@ test("budget spend replaces an identical cost but keeps a different session cost
 test("automatic permissions have a readable label", () => {
   assert.equal(permissionText("auto"), "Auto");
 });
+
+test("chat usage names match the composer and cards keep their labels", () => {
+  for (const [permissionMode, chatLabel, cardLabel] of [
+    ["ask", "Supervised", "Ask"],
+    ["acceptEdits", "Auto-accept edits", "Accept edits"],
+    ["auto", "Auto", "Auto"],
+    ["skip", "Full access", "Skip permissions"],
+  ] as const) {
+    const usage = { ...emptySessionUsage(), permissionMode };
+    for (const chat of [true, false]) {
+      assert.equal(
+        statusBarView({ usage, live: true, chat }).items.find(
+          (item) => item.kind === "permission",
+        )?.text,
+        chat ? chatLabel : cardLabel,
+      );
+    }
+  }
+});

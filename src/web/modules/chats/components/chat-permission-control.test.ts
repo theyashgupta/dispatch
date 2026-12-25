@@ -24,10 +24,23 @@ test("the mode control explains a disabled or failed change", () => {
   const busy = render({ reason: "Finish the turn." });
   assert.match(busy, /disabled/);
   assert.match(busy, /Finish the turn/);
+  assert.match(
+    render({ failed: true, errorCode: "messages-waiting" }),
+    /Wait for the messages/,
+  );
+  assert.match(
+    render({ failed: true, errorCode: "turn-running" }),
+    /Stop the current turn/,
+  );
+  assert.match(
+    render({ failed: true, errorCode: "model-pending" }),
+    /model change/,
+  );
+  assert.match(render({ failed: true, errorCode: "other" }), /Try again/);
   assert.match(render({ saving: true }), /Saving/);
   assert.match(render({ failed: true }), /Try again/);
   assert.match(
-    render({ failed: true, conflict: true, background: true }),
+    render({ failed: true, errorCode: "background-work" }),
     /Wait for background work to finish/,
   );
 });

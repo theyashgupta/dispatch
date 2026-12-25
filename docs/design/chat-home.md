@@ -97,24 +97,24 @@ Other facts:
 
 One row for each chat in a new table `chats` in the board database. The row has an id column and a JSON data column, the same as `cards`.
 
-| Field                                     | Type                  | Note                                                           |
-| :---------------------------------------- | :-------------------- | :------------------------------------------------------------- |
-| `id`                                      | string                | `randomUUID()`. The stream session id is `chat:<id>`.          |
-| `title`                                   | string                | From the first message (first line, at most 80 characters).    |
-| `titleSet`                                | boolean               | True after a rename. The automatic title then does not change. |
-| `folder`                                  | string                | The real path of the folder. Fixed after the first message.    |
-| `scratch`                                 | boolean               | True when Dispatch made the folder.                            |
-| `permissionMode`                          | `"ask"` or `"skip"`   | See D2.                                                        |
-| `modelChoice`                             | `{ model?, effort? }` | The same shape as a session.                                   |
-| `claudeAccountId`                         | string, optional      | LOCAL-294 owns the logic. This design only stores it.          |
-| `claudeSessionId`                         | string, optional      | From the `init` frame. The resume id.                          |
-| `state`                                   | `SupervisorState`     | The last state, for the sidebar mark.                          |
-| `turnLost`                                | boolean               | True when a restart cut a turn.                                |
-| `cost`                                    | number                | The sum of the turn costs.                                     |
-| `pinnedAt`                                | string, optional      | Pinned chats sort first.                                       |
-| `fromCardId`                              | string, optional      | Set by "Open a chat" from a ticket.                            |
-| `ticketIds`                               | string[]              | The cards made with "Make a ticket".                           |
-| `createdAt`, `updatedAt`, `lastMessageAt` | string                | ISO times. History sorts on `lastMessageAt`.                   |
+| Field                                     | Type                                 | Note                                                           |
+| :---------------------------------------- | :----------------------------------- | :------------------------------------------------------------- |
+| `id`                                      | string                               | `randomUUID()`. The stream session id is `chat:<id>`.          |
+| `title`                                   | string                               | From the first message (first line, at most 80 characters).    |
+| `titleSet`                                | boolean                              | True after a rename. The automatic title then does not change. |
+| `folder`                                  | string                               | The real path of the folder. Fixed after the first message.    |
+| `scratch`                                 | boolean                              | True when Dispatch made the folder.                            |
+| `permissionMode`                          | `ask`, `acceptEdits`, `auto`, `skip` | See D2.                                                        |
+| `modelChoice`                             | `{ model?, effort? }`                | The same shape as a session.                                   |
+| `claudeAccountId`                         | string, optional                     | LOCAL-294 owns the logic. This design only stores it.          |
+| `claudeSessionId`                         | string, optional                     | From the `init` frame. The resume id.                          |
+| `state`                                   | `SupervisorState`                    | The last state, for the sidebar mark.                          |
+| `turnLost`                                | boolean                              | True when a restart cut a turn.                                |
+| `cost`                                    | number                               | The sum of the turn costs.                                     |
+| `pinnedAt`                                | string, optional                     | Pinned chats sort first.                                       |
+| `fromCardId`                              | string, optional                     | Set by "Open a chat" from a ticket.                            |
+| `ticketIds`                               | string[]                             | The cards made with "Make a ticket".                           |
+| `createdAt`, `updatedAt`, `lastMessageAt` | string                               | ISO times. History sorts on `lastMessageAt`.                   |
 
 The link fields are on the chat only. The card record does not change. The card detail finds its chats with a query on `fromCardId` and `ticketIds`.
 
@@ -138,7 +138,7 @@ Delete: the row goes, and the scratch folder goes when `scratch` is true. The Cl
 3. Picked folder: the control lists the workspaces of Dispatch and the recent chat folders first, then "Choose a folder" opens `FolderBrowserDialog`.
 4. The folder does not change after the first message, because Claude keys a conversation by folder. To change it, the user starts a new chat. The control shows the folder as text after the first message.
 5. A chat uses the picked folder by default. At the top of a git repository, the user can select "New worktree for this chat". Dispatch uses the session start code to create a worktree and a branch named `chat/<first 8 characters of the chat id>` from the default branch. The chat runs in that worktree. A folder change turns the option off. Deleting the chat keeps the worktree by default. Removing a worktree with changes requires a separate confirmation. The branch stays in both cases.
-6. The permission control has two values: "Ask before edits" and "Skip permission prompts". The default is "Ask before edits" (D2).
+6. The permission control offers Supervised (default), Auto-accept edits, Auto and Full access (D2).
 
 ### Navigation
 
@@ -226,6 +226,7 @@ Routes:
 | Method and path                                                                              | Use                                                                                                                              |
 | :------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------- |
 | `GET /chats`                                                                                 | The history list. Query `cardId` filters by link.                                                                                |
+| `PUT /chats/:id/permission-mode`                                                             | Save the selected mode for the next launch and return the updated chat.                                                          |
 | `POST /chats`                                                                                | Make a chat and send the first message. Body: folder or scratch, permission mode, model choice, text, attachments, `fromCardId`. |
 | `GET /chats/:id`                                                                             | One chat.                                                                                                                        |
 | `PATCH /chats/:id`                                                                           | Title, pin.                                                                                                                      |
@@ -324,8 +325,9 @@ Yash approved option A of each decision. The text "(recommended)" below marks th
 
 The configured Claude args (`DEFAULT_CLAUDE_ARGS`) hold the skip-permissions flag, and card sessions use them. The flag is not limited to the chat folder. With the flag, Claude can edit any file and run any command without a prompt, also from a scratch folder. A chat can run in a real checkout with no worktree.
 
-- **A (recommended): "Ask before edits" is the default for every chat.** "Ask" removes the skip-permissions flag from the chat launch. The chat view already shows the approval requests. The user can select "Skip permission prompts" for one chat in the composer.
-- B: skip permission prompts always, the same as cards.
+Supervised is the default. The composer lists Supervised, Auto-accept edits, Auto and Full access in order of increasing access. Codex chats stay Supervised. A change stops the idle process and applies on the next launch. A running turn, open request, queued message or pending model change blocks the change. Live background work blocks increases in access. Lowering access stops that work and records the stop in the chat.
+
+The user-fetch guard checks `Sec-Fetch-Site: same-origin` for permission changes and for creating chats with wider access. It blocks supported agent paths only. A local process running as the same OS user can forge the same-origin header.
 
 ### D3. What the app opens on
 

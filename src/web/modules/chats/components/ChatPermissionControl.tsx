@@ -7,6 +7,8 @@ import {
 } from "lucide-react";
 import {
   CHAT_PERMISSION_BUSY,
+  CHAT_PERMISSION_WAIT,
+  CHAT_PERMISSION_MODEL,
   CHAT_PERMISSION_BACKGROUND,
   chatPermissionMode,
   CHAT_PERMISSION_MODES,
@@ -45,40 +47,49 @@ interface ChatPermissionControlProps {
   reason?: string;
   saving?: boolean;
   failed?: boolean;
-  conflict?: boolean;
-  background?: boolean;
+  errorCode?: string | null;
+  onOpen?: () => void;
   onChange: (mode: ChatPermissionMode) => void;
 }
 
-/**
- * Show the permissions the current chat supports.
- *
- * @remarks Adapted from T3 Code ComposerContextPermissions and runtimeModeConfig. The descriptions distinguish automatic edits from broader access.
- */
+function failureText(code?: string | null) {
+  switch (code) {
+    case "background-work":
+      return CHAT_PERMISSION_BACKGROUND;
+    case "turn-running":
+      return CHAT_PERMISSION_BUSY;
+    case "messages-waiting":
+      return CHAT_PERMISSION_WAIT;
+    case "model-pending":
+      return CHAT_PERMISSION_MODEL;
+    default:
+      return "Could not save permissions. Try again.";
+  }
+}
+
 export function ChatPermissionControl({
   mode,
   askOnly,
   onChange,
   saving,
   failed,
-  conflict,
-  background,
+  errorCode,
+  onOpen,
   reason,
 }: ChatPermissionControlProps) {
   const current = askOnly ? "ask" : chatPermissionMode(mode);
   const Icon = options[current].icon;
   const disabled = askOnly || saving || !!reason;
-  const failure = background
-    ? CHAT_PERMISSION_BACKGROUND
-    : conflict
-      ? CHAT_PERMISSION_BUSY
-      : "Could not save permissions. Try again.";
   const message = saving
     ? "Saving permissions…"
-    : (reason ?? (failed ? failure : null));
+    : (reason ?? (failed ? failureText(errorCode) : null));
   return (
     <>
-      <DropdownMenu>
+      <DropdownMenu
+        onOpenChange={(open) => {
+          if (open) onOpen?.();
+        }}
+      >
         <DropdownMenuTrigger asChild disabled={disabled}>
           <Button
             variant="ghost"

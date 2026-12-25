@@ -2298,3 +2298,40 @@ for (const theme of ["dark", "light"] as const) {
     });
   }
 }
+
+test("the permission menu refreshes on open and refusal and clears stale errors after a queue change", async ({
+  page,
+}) => {
+  const base = "/api/chats/" + CHAT_ID;
+  const detail: ChatDetail = {
+    ...DETAIL,
+    state: "idle",
+    permissionMode: "ask",
+  };
+  const status: StreamStatus = { ...STATUS, turn: "idle", requests: [] };
+  await chatRoutes(page, [detail]);
+  await page.route("**" + base, (route) => route.fulfill({ json: detail }));
+  await page.route("**" + base + "/stream", (route) =>
+    route.fulfill({ json: status }),
+  );
+  await page.route("**" + base + "/permission-mode", (route) => {
+    detail.permissionMode = "acceptEdits";
+    return route.fulfill({ status: 409, json: { error: "messages-waiting" } });
+  });
+  await page.goto(seeded + "/#/chat/" + CHAT_ID);
+  await expect(page.locator("div.z-9999")).toHaveCount(0);
+  const button = page.getByRole("button", { name: /^Permissions:/ });
+  await expect(button).toHaveText("Supervised");
+  detail.permissionMode = "auto";
+  await button.click();
+  await expect(button).toHaveText("Auto");
+  await page.getByRole("menuitemradio", { name: /Full access/ }).click();
+  await expect(button).toHaveText("Auto-accept edits");
+  const message = page.getByText(/Wait for the messages to finish/);
+  await expect(message).toBeVisible();
+  status.queued = 1;
+  await expect(button).toBeDisabled();
+  status.queued = 0;
+  await expect(button).toBeEnabled();
+  await expect(message).toHaveCount(0);
+});

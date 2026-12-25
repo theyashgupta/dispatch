@@ -71,6 +71,7 @@ test("the chat composer uses the stored mode and explains the turn lock", () => 
     render("running"),
     /Stop the current turn to change the permission mode/,
   );
+  assert.doesNotMatch(render("running", true), /Stop the current turn/);
   const html = render("idle", true);
   assert.match(html, /Supervised/);
   assert.equal(html.includes(DEFAULT_PROVIDER.label), false);

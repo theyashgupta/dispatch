@@ -12,7 +12,6 @@ const { setBoardRepository } = await import("../../store/board-repository.js");
 const { fakeBoardRepository } =
   await import("../../test-support/fake-board-repository.js");
 const {
-  transcriptHasBackgroundWork,
   ownedTranscriptPage,
   setTranscriptOwner,
   subscribeTranscript,
@@ -452,7 +451,6 @@ void test("a running subagent's steps arrive in deltas with the parent set, and 
   t.steps("live01", STEPS.slice(0, 3));
   const c = card("sub-live", t.file);
   const page = await transcriptPage(c, { limit: 10 });
-  assert.equal(transcriptHasBackgroundWork(c.id), true);
   const parent = toolIn(page.events, "toolu_live");
   assert.deepEqual(parent.detail.agent, { id: "live01", state: "running" });
   assert.deepEqual(
@@ -485,7 +483,6 @@ void test("a running subagent's steps arrive in deltas with the parent set, and 
 
   t.meta("live01", { toolUseId: "toolu_live", finished: true });
   const done = await transcriptDelta(c, steps.generation, steps.rev);
-  assert.equal(transcriptHasBackgroundWork(c.id), false);
   assert.ok(done !== "reset");
   assert.deepEqual(
     done.events.map((e) => e.id),

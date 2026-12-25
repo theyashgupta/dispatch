@@ -126,12 +126,18 @@ export function readBackgroundWork(
     row.task_id &&
     (row.subtype === "task_started" ||
       row.subtype === "task_progress" ||
-      row.subtype === "task_notification")
+      row.subtype === "task_notification" ||
+      (row.subtype === "task_updated" &&
+        isObject(row.patch) &&
+        (row.patch.status === "killed" ||
+          row.patch.status === "completed" ||
+          row.patch.status === "failed")))
   ) {
     return [
       {
         id: "task:" + row.task_id,
-        running: row.subtype !== "task_notification",
+        running:
+          row.subtype === "task_started" || row.subtype === "task_progress",
       },
     ];
   }

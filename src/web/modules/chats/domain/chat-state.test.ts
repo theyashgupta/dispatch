@@ -221,3 +221,39 @@ test("permission notices stay between messages and keep repeated changes distinc
   assert.equal(new Set(events.map((e) => e.id)).size, 4);
   assert.equal(withPermissionChanges(messages, undefined), messages);
 });
+
+test("permission lines respect loaded history and precede queued copies", () => {
+  const changes = [
+    {
+      at: "2026-01-01T01:00:00Z",
+      from: "skip",
+      to: "ask",
+      stoppedBackgroundWork: true,
+    },
+  ] as const;
+  const messages: ChatEvent[] = [
+    {
+      id: "first",
+      seq: 1,
+      type: "user",
+      text: "first",
+      at: "2026-01-01T02:00:00Z",
+    },
+  ];
+  assert.deepEqual(
+    withPermissionChanges(messages, [...changes], true),
+    messages,
+  );
+  const queued: ChatEvent = {
+    id: "queue-one",
+    seq: 2,
+    type: "user",
+    text: "later",
+  };
+  const events = withPermissionChanges([queued], [...changes]);
+  assert.equal(events[1], queued);
+  assert.equal(
+    events[0].type === "notice" && events[0].text,
+    "Permissions changed from Full access to Supervised. Background work was stopped.",
+  );
+});

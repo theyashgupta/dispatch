@@ -226,6 +226,7 @@ interface LiveStream {
   answerStream: ReturnType<typeof streamAnswer>;
   messageIds: Set<string>;
   background: Set<string>;
+  pendingModels: number;
   held: HeldMessage[];
   currentId: string | null;
   tracked?: { id: string; turnId?: string; accepted?: boolean };
@@ -948,6 +949,7 @@ function applyModelResult(
   model: string,
   error: string | null,
 ): void {
+  if (entry.pendingModels > 0) entry.pendingModels--;
   if (entry.stopping) return;
   if (error !== null) {
     notices.set(
@@ -1089,6 +1091,7 @@ async function spawnLive(
       answerStream: streamAnswer(sessionId),
       messageIds: new Set(),
       background: new Set(),
+      pendingModels: 0,
       held: [],
       currentId: null,
       turnText: null,
@@ -1534,6 +1537,7 @@ export async function setStreamModel(
       return;
     }
     if (choice.model !== undefined && choice.model !== entry.model) {
+      entry.pendingModels++;
       persist = choice.effort === undefined ? {} : { effort: choice.effort };
     }
     void entry.child
@@ -1747,6 +1751,11 @@ export function watchStreamStop(sessionId: string) {
       stopWatches.delete(sessionId);
     },
   };
+}
+
+/** The child must stay alive until it acknowledges the selected model. */
+export function streamModelPending(key: string): boolean {
+  return (streams.get(key)?.pendingModels ?? 0) > 0;
 }
 
 export function streamHasBackgroundWork(key: string): boolean {

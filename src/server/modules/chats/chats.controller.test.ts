@@ -2,7 +2,7 @@ import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import type { Server } from "node:http";
+import { request, type Server } from "node:http";
 import { chatCapRefusal } from "../../../shared/chats.js";
 import type { Board, BoardKey, Card } from "../../../shared/types.js";
 import { isolateEnv, waitFor } from "../../test-support/fixtures.js";
@@ -897,3 +897,76 @@ for (const [source, header, value] of [
     }
   });
 }
+
+async function supervisedChat(id: string) {
+  const now = new Date().toISOString();
+  await streamSvc.insertChat({
+    id,
+    title: "chat",
+    folder: env.root,
+    scratch: false,
+    state: "idle",
+    turnLost: false,
+    cost: 0,
+    permissionMode: "ask",
+    createdAt: now,
+    updatedAt: now,
+    lastMessageAt: now,
+  });
+  return "/chats/" + id;
+}
+
+test("other chat routes cannot raise permissions", async () => {
+  const id = "11111111-1111-4111-8111-111111111181";
+  const route = await supervisedChat(id);
+  try {
+    for (const [method, url] of [
+      ["POST", route + "/model"],
+      ["POST", route + "/account"],
+      ["POST", route + "/ticket"],
+      ["POST", route + "/stream/interrupt"],
+      ["PUT", "/config/chats"],
+    ] as const) {
+      const result = await call(method, url, { permissionMode: "skip" });
+      assert.notEqual(result.status, 404, url);
+      assert.equal(table.rows.get(id)?.permissionMode, "ask", url);
+    }
+  } finally {
+    await streamSvc.removeChat(id);
+  }
+});
+
+test("a WebSocket upgrade cannot set chat permissions", async () => {
+  const id = "11111111-1111-4111-8111-111111111182";
+  const route = await supervisedChat(id);
+  try {
+    const status = await new Promise<number | undefined>((resolve, reject) => {
+      const req = request(
+        base + route + "/permission-mode?permissionMode=skip",
+        {
+          headers: {
+            Connection: "Upgrade",
+            Upgrade: "websocket",
+            "Sec-WebSocket-Version": "13",
+            "Sec-WebSocket-Key": "dGhlIHNhbXBsZSBub25jZQ==",
+            "Sec-Fetch-Site": "same-origin",
+          },
+        },
+        (res) => {
+          res.resume();
+          resolve(res.statusCode);
+        },
+      );
+      req.on("upgrade", (_, socket) => {
+        socket.end();
+        resolve(101);
+      });
+      req.on("error", reject);
+      req.end();
+    });
+    assert.equal(status, 404);
+    assert.equal(table.rows.get(id)?.permissionMode, "ask");
+  } finally {
+    await streamSvc.removeChat(id);
+  }
+});

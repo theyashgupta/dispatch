@@ -703,12 +703,14 @@ void test("a refused set_model keeps the old model, sets a notice and persists n
   await stream.setStreamModel(s.cardId, s.sessionId, {
     model: "claude-sonnet-5-5",
   });
+  assert.equal(stream.streamModelPending(s.sessionId), true);
   assert.equal(stream.streamModelState(s.sessionId)?.model, "fake-model");
   await waitFor(
     () => Promise.resolve(s.status().notice !== null),
     5_000,
     "model notice",
   );
+  assert.equal(stream.streamModelPending(s.sessionId), false);
   assert.match(s.status().notice ?? "", /claude-sonnet-5-5.*unknown model/);
   assert.equal(stream.streamModelState(s.sessionId)?.model, "fake-model");
   assert.equal(s.session().modelChoice?.model, undefined);

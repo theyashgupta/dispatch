@@ -172,12 +172,7 @@ export function untrustedFolder(result: {
 
 export const RECENT_FOLDERS_MAX = 5;
 
-export const PERMISSION_LABELS: Record<ChatPermissionMode, string> = {
-  ask: "Supervised",
-  acceptEdits: "Auto-accept edits",
-  auto: "Auto",
-  skip: "Full access",
-};
+export { PERMISSION_LABELS } from "../../../../shared/chats.js";
 
 export function folderLabel(folder: string | null): string {
   return folder === null ? SCRATCH_FOLDER_LABEL : shortFolderName(folder);

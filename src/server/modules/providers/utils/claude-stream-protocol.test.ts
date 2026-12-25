@@ -982,3 +982,26 @@ void test("background changes distinguish native jobs from tool replies", () => 
     [],
   );
 });
+
+test("only terminal task updates retire live work", () => {
+  for (const status of [
+    "killed",
+    "completed",
+    "failed",
+    "running",
+    undefined,
+  ]) {
+    const frame = {
+      type: "system",
+      subtype: "task_updated",
+      task_id: "job",
+      patch: { status },
+    };
+    assert.deepEqual(
+      readBackgroundWork(JSON.stringify(frame)),
+      status === "running" || status === undefined
+        ? []
+        : [{ id: "task:job", running: false }],
+    );
+  }
+});

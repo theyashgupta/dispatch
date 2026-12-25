@@ -199,6 +199,7 @@ void test("a waiting message blocks a permission change without a live turn", as
   });
   try {
     await assert.rejects(chats.setChatPermissionMode(id, "auto"), {
+      code: "messages-waiting",
       status: 409,
     });
     assert.equal(chats.requireChat(id).permissionMode, "ask");

@@ -539,7 +539,7 @@ test("a delete that fails keeps the writes of the process made during the stop",
   }
 });
 
-function seedTranscript(id: string): void {
+function seedTranscript(id: string): string {
   const chat = svc.chatRecord(id);
   const dir = projectsDirOf(
     accounts.accountDir(chat?.claudeAccountId ?? ""),
@@ -547,6 +547,7 @@ function seedTranscript(id: string): void {
   );
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, `${SID}.jsonl`), "");
+  return dir;
 }
 
 function stopped(id: string): Promise<void> {
@@ -1226,6 +1227,7 @@ test("a running turn, queued send and open request keep the child and mode", asy
     const id = await newChat();
     await svc.sendChatInput(id, "start", []);
     await running(id, ask ? 1 : 0);
+    await svc.setChatPermissionMode(id, "ask");
     await assert.rejects(svc.setChatPermissionMode(id, "auto"), {
       status: 409,
     });
@@ -1389,10 +1391,15 @@ test("Codex only accepts supervised mode", async () => {
 
 test("a write that did not reach storage leaves the previous mode in memory", async (t) => {
   const id = await newChat();
-  t.mock.method(table, "putChat", () => Promise.resolve());
+  const writes: string[] = [];
+  t.mock.method(table, "putChat", (row: ChatRow) => {
+    writes.push(row.permissionMode);
+    return Promise.resolve();
+  });
   await assert.rejects(svc.setChatPermissionMode(id, "skip"), {
     code: "chat-permission-save-failed",
   });
+  assert.deepEqual(writes, ["skip", "ask"]);
   assert.equal(svc.requireChat(id).permissionChanges, undefined);
   assert.equal(svc.requireChat(id).permissionMode, "ask");
 });
@@ -1500,4 +1507,110 @@ test("the idle child keeps a helper or a background shell until it finishes", as
     await svc.setChatPermissionMode(id, "auto");
     assert.equal(svc.chatStreamStatus(id).alive, false);
   }
+});
+
+test("an agent from a stopped child cannot block a resumed chat", async () => {
+  scenario([[{ type: "subagent", open: true }, { type: "result" }]]);
+  const id = await newChat();
+  await svc.sendChatInput(id, "start", []);
+  await idleAlive(id);
+  await assert.rejects(svc.setChatPermissionMode(id, "auto"), {
+    code: "background-work",
+  });
+  await realStop(svc.chatKey(id));
+  const dir = seedTranscript(id);
+  const agents = path.join(dir, SID, "subagents");
+  fs.mkdirSync(agents, { recursive: true });
+  const toolUseId = "toolu_task_1";
+  fs.writeFileSync(
+    path.join(dir, SID + ".jsonl"),
+    JSON.stringify({
+      type: "assistant",
+      uuid: "a-" + toolUseId,
+      timestamp: "2026-12-09T09:00:00.000Z",
+      message: {
+        role: "assistant",
+        content: [
+          {
+            type: "tool_use",
+            id: toolUseId,
+            name: "Agent",
+            input: { description: "Find the loader", prompt: "Look" },
+          },
+        ],
+      },
+    }) + "\n",
+  );
+  fs.writeFileSync(
+    path.join(agents, "agent-live01.meta.json"),
+    JSON.stringify({ toolUseId }),
+  );
+  fs.writeFileSync(path.join(agents, "agent-live01.jsonl"), "");
+  scenario([[{ type: "result" }]]);
+  await svc.sendChatInput(id, "resume", []);
+  await idleAlive(id);
+  assert.ok(launches().at(-1)?.includes("--resume"));
+  const page = await svc.chatTranscriptPage(id, { limit: 10 });
+  assert.ok(
+    page.events.some(
+      (event) =>
+        event.type === "tool" &&
+        event.detail.kind === "task" &&
+        event.detail.agent?.state === "running",
+    ),
+  );
+  await svc.setChatPermissionMode(id, "auto");
+  assert.equal(svc.requireChat(id).permissionMode, "auto");
+});
+
+test("lowering access stops a live job and records it, a killed job permits more access", async () => {
+  for (const killed of [false, true]) {
+    const start = {
+      type: "raw",
+      frame: { type: "system", subtype: "task_started", task_id: "job" },
+    };
+    const end = {
+      type: "raw",
+      frame: {
+        type: "system",
+        subtype: "task_updated",
+        task_id: "job",
+        patch: { status: "killed" },
+      },
+    };
+    scenario([[start, ...(killed ? [end] : []), { type: "result" }]]);
+    const id = await newChat({ permissionMode: killed ? "ask" : "skip" });
+    await svc.sendChatInput(id, "start", []);
+    await idleAlive(id);
+    await svc.setChatPermissionMode(id, killed ? "skip" : "ask");
+    assert.equal(svc.chatStreamStatus(id).alive, false);
+    assert.equal(
+      svc.requireChat(id).permissionChanges?.[0].stoppedBackgroundWork,
+      killed ? undefined : true,
+    );
+  }
+});
+
+test("permission changes wait for the model reply before stopping the child", async () => {
+  scenario([[{ type: "result" }]], {
+    models: [{ value: "claude-sonnet-5-5", displayName: "Next" }],
+  });
+  const id = await newChat();
+  await svc.sendChatInput(id, "start", []);
+  await idleAlive(id);
+  await svc.setChatModel(id, { model: "claude-sonnet-5-5" });
+  await assert.rejects(svc.setChatPermissionMode(id, "auto"), {
+    code: "model-pending",
+    status: 409,
+  });
+  await waitFor(
+    () =>
+      Promise.resolve(
+        svc.requireChat(id).modelChoice?.model === "claude-sonnet-5-5",
+      ),
+    5000,
+    "model reply",
+  );
+  await svc.setChatPermissionMode(id, "auto");
+  assert.equal(table.rows.get(id)?.modelChoice?.model, "claude-sonnet-5-5");
 });

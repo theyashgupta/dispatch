@@ -865,7 +865,7 @@ test("the stored chat permission takes precedence over older transcript metadata
     );
     assert.equal(
       chat.statusBar.items.find((item) => item.kind === "permission")?.text,
-      permissionMode === "ask" ? "Ask" : "Skip permissions",
+      permissionMode === "ask" ? "Supervised" : "Full access",
     );
   }
 });

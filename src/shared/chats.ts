@@ -11,18 +11,31 @@ export const CHAT_PERMISSION_MODES: readonly ChatPermissionMode[] = [
   "skip",
 ];
 
+export const PERMISSION_LABELS: Record<ChatPermissionMode, string> = {
+  ask: "Supervised",
+  acceptEdits: "Auto-accept edits",
+  auto: "Auto",
+  skip: "Full access",
+};
+
 export function chatPermissionMode(value: unknown): ChatPermissionMode {
   return CHAT_PERMISSION_MODES.find((mode) => mode === value) ?? "ask";
 }
 
 export interface ChatPermissionChange {
+  stoppedBackgroundWork?: boolean;
   from: ChatPermissionMode;
   to: ChatPermissionMode;
   at: string;
 }
 
 export const CHAT_PERMISSION_BACKGROUND =
-  "Wait for background work to finish before changing permissions.";
+  "Wait for background work to finish before you choose a mode with more access.";
+
+export const CHAT_PERMISSION_WAIT =
+  "Wait for the messages to finish before changing permissions.";
+export const CHAT_PERMISSION_MODEL =
+  "Wait for the model change to finish before changing permissions.";
 
 export const CHAT_PERMISSION_BUSY =
   "Stop the current turn to change the permission mode.";

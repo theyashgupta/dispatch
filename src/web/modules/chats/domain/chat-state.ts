@@ -22,17 +22,24 @@ export const CHAT_EMPTY = {
 export function withPermissionChanges(
   events: ChatEvent[],
   changes: ChatDetail["permissionChanges"],
+  hasOlder = false,
 ): ChatEvent[] {
   if (!changes?.length) return events;
+  const first = hasOlder ? events.find((event) => event.at)?.at : undefined;
   const merged: ChatEvent[] = [];
   let index = 0;
-  for (const [i, { at, from, to }] of changes.entries()) {
+  for (const [
+    i,
+    { at, from, to, stoppedBackgroundWork },
+  ] of changes.entries()) {
     const time = Date.parse(at);
+    if (first && time < Date.parse(first)) continue;
     while (index < events.length) {
       const event = events[index];
       if (
         !event.parent &&
         (event.id === "pending-send" ||
+          event.id.startsWith("queue-") ||
           (event.at && Date.parse(event.at) > time))
       )
         break;
@@ -44,7 +51,9 @@ export function withPermissionChanges(
       id: "permission-change-" + i,
       seq: merged.at(-1)?.seq ?? 0,
       at,
-      text: `Permissions changed from ${PERMISSION_LABELS[chatPermissionMode(from)]} to ${PERMISSION_LABELS[chatPermissionMode(to)]}.`,
+      text:
+        `Permissions changed from ${PERMISSION_LABELS[chatPermissionMode(from)]} to ${PERMISSION_LABELS[chatPermissionMode(to)]}.` +
+        (stoppedBackgroundWork ? " Background work was stopped." : ""),
     });
   }
   return merged.concat(events.slice(index));

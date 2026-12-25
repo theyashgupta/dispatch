@@ -10,7 +10,7 @@ function renderHeader(branch?: string) {
       title: "Check the link",
       folder: "/work/app",
       branch,
-      permission: "Ask before edits",
+      permission: "Supervised",
       pinned: false,
       renaming: false,
       links: [],

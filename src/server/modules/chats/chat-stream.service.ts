@@ -31,6 +31,8 @@ import {
   chatPermissionMode,
   CHAT_PERMISSION_BACKGROUND,
   CHAT_PERMISSION_BUSY,
+  CHAT_PERMISSION_WAIT,
+  CHAT_PERMISSION_MODEL,
   type ChatPermissionMode,
   CHAT_IDLE_STOP_MINUTES_DEFAULT,
   CHAT_PROCESS_CAP_DEFAULT,
@@ -102,7 +104,6 @@ import {
 import { interruptStreamOwner } from "../interrupt/index.js";
 import {
   ownedTranscriptPage,
-  transcriptHasBackgroundWork,
   setTranscriptOwner,
 } from "../../services/orchestration/session-transcript.js";
 import {
@@ -113,6 +114,7 @@ import {
   streamBusy,
   streamLaunching,
   streamHasBackgroundWork,
+  streamModelPending,
   streamStatus,
   type StreamLaunch,
   type StreamOwnerPort,
@@ -473,15 +475,23 @@ export function setChatPermissionMode(
       (sessionProvider(chat) === "codex" && mode !== "ask")
     )
       throw new ValidationError("invalid-permission-mode");
-    if (chatBusy(id)) throw refusal("turn-running", CHAT_PERMISSION_BUSY);
     if (chat.permissionMode === mode) return;
     const key = chatKey(id);
+    const status = streamStatus(id, key);
+    if (status.turn === "running" || status.requests.length)
+      throw refusal("turn-running", CHAT_PERMISSION_BUSY);
+    if (status.queued > 0 || (sending.get(id) ?? 0) > 0 || streamBusy(key))
+      throw refusal("messages-waiting", CHAT_PERMISSION_WAIT);
+    if (streamModelPending(key))
+      throw refusal("model-pending", CHAT_PERMISSION_MODEL);
+    const background = streamHasBackgroundWork(key);
     if (
-      streamHasBackgroundWork(key) ||
-      (streamStatus(id, key).alive && transcriptHasBackgroundWork(key))
+      background &&
+      CHAT_PERMISSION_MODES.indexOf(mode) >
+        CHAT_PERMISSION_MODES.indexOf(chat.permissionMode)
     )
       throw refusal("background-work", CHAT_PERMISSION_BACKGROUND);
-    const change = savePermissionMode(id, mode);
+    const change = savePermissionMode(id, mode, background);
     stopping.set(
       id,
       change.catch(() => {}),
@@ -497,6 +507,7 @@ export function setChatPermissionMode(
 async function savePermissionMode(
   id: string,
   mode: ChatPermissionMode,
+  stoppedBackgroundWork: boolean,
 ): Promise<void> {
   const key = chatKey(id);
   if (streamStatus(id, key).alive) {
@@ -518,6 +529,7 @@ async function savePermissionMode(
         ...(history ?? []),
         {
           from: previous,
+          ...(stoppedBackgroundWork && { stoppedBackgroundWork }),
           to: mode,
           at: new Date(chatStreamTools.now()).toISOString(),
         },
@@ -526,8 +538,10 @@ async function savePermissionMode(
     if (getChatRow(id)?.permissionMode !== mode)
       throw new InternalError("chat-permission-save-failed");
   } catch (error) {
-    chat.permissionMode = previous;
-    chat.permissionChanges = history;
+    await writeChat(id, (row) => {
+      row.permissionMode = previous;
+      row.permissionChanges = history;
+    }).catch(() => {});
     throw error;
   }
   requireChat(id);
@@ -992,18 +1006,20 @@ export async function setChatModel(
   id: string,
   choice: SessionModelChoice,
 ): Promise<SessionModelResult> {
-  for (let p = stopping.get(id); p; p = stopping.get(id)) await p;
-  const state = await chatModelState(id);
-  const provider = sessionProvider(requireChat(id));
-  assertOffered(state, choice);
-  assertChatEffort(provider, state, choice);
-  if (
-    provider === "codex" &&
-    choice.model !== state.model &&
-    choice.effort === undefined
-  )
-    choice = { ...choice, effort: undefined };
-  return setOwnerStreamModel(id, chatKey(id), state, choice);
+  return serialMove(id, async () => {
+    for (let p = stopping.get(id); p; p = stopping.get(id)) await p;
+    const state = await chatModelState(id);
+    const provider = sessionProvider(requireChat(id));
+    assertOffered(state, choice);
+    assertChatEffort(provider, state, choice);
+    if (
+      provider === "codex" &&
+      choice.model !== state.model &&
+      choice.effort === undefined
+    )
+      choice = { ...choice, effort: undefined };
+    return setOwnerStreamModel(id, chatKey(id), state, choice);
+  });
 }
 
 export function chatTranscriptKey(id: string): string {

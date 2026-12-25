@@ -395,7 +395,7 @@ function WorktreeGallery() {
   const close = () => setCheck(null);
   const header = {
     title: "Check the share link expiry",
-    permission: "Ask before edits",
+    permission: "Supervised",
     pinned: false,
     renaming: false,
     onRename: noop,

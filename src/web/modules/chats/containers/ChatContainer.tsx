@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { useLocalStorage } from "@/components/ui/hooks/use-local-storage";
 import {
   MODEL_MEMORY_KEY,
@@ -13,6 +13,7 @@ import type { QueueRow } from "../../../../shared/chat-queue.js";
 import { ChatPermissionControl } from "@/modules/chats/components/ChatPermissionControl";
 import {
   CHAT_PERMISSION_BUSY,
+  CHAT_PERMISSION_WAIT,
   chatPermissionMode,
   type ChatDetail,
 } from "../../../../shared/chats.js";
@@ -151,15 +152,37 @@ export function ChatContainer({ chat }: ChatContainerProps) {
     if (firstLanded) forgetFirst();
   }, [firstLanded, forgetFirst]);
 
+  const waiting =
+    session.sendPending ||
+    timeline.starting ||
+    first.pending ||
+    (status?.queued ?? 0) > 0;
+  const busy =
+    running ||
+    session.requestOpen ||
+    (!status && chatMark(chat.state) !== null);
   const reason =
-    running || session.requestOpen || (!status && chatMark(chat.state) !== null)
-      ? CHAT_PERMISSION_BUSY
-      : session.sendPending ||
-          timeline.starting ||
-          first.pending ||
-          (status?.queued ?? 0) > 0
-        ? "Wait for the messages to finish before changing permissions."
-        : undefined;
+    provider === "codex"
+      ? undefined
+      : busy
+        ? CHAT_PERMISSION_BUSY
+        : waiting
+          ? CHAT_PERMISSION_WAIT
+          : undefined;
+  const failed = permission.isError || permission.data?.ok === false;
+  const clearRefusal = useEffectEvent(() => {
+    if (failed) permission.reset();
+  });
+  useEffect(() => {
+    clearRefusal();
+  }, [
+    chat.id,
+    status?.turn,
+    status?.queued,
+    busy,
+    waiting,
+    session.requestOpen,
+  ]);
   return (
     <SessionChat
       {...session}
@@ -169,16 +192,21 @@ export function ChatContainer({ chat }: ChatContainerProps) {
           askOnly={provider === "codex"}
           saving={permission.isPending}
           reason={reason}
-          background={
-            permission.data?.ok === false &&
-            permission.data.error === "background-work"
+          onOpen={refresh}
+          errorCode={
+            permission.data?.ok === false ? permission.data.error : null
           }
-          conflict={
-            permission.data?.ok === false && permission.data.status === 409
-          }
-          failed={permission.isError || permission.data?.ok === false}
+          failed={failed}
           onChange={(permissionMode) =>
-            permission.mutate({ id: chat.id, permissionMode })
+            permission.mutate(
+              { id: chat.id, permissionMode },
+              {
+                onSuccess: (result) => {
+                  if (!result.ok) refresh();
+                },
+                onError: refresh,
+              },
+            )
           }
         />
       }
@@ -215,6 +243,7 @@ export function ChatContainer({ chat }: ChatContainerProps) {
           ? [...first.events, ...timeline.events.slice(transcriptEvents.length)]
           : timeline.events,
         chat.permissionChanges,
+        hasOlder,
       )}
       live
       empty={CHAT_EMPTY}

@@ -1,3 +1,4 @@
+import { PERMISSION_LABELS } from "./chats.js";
 import { shortDuration } from "./chat-view.js";
 import type { ClaudeUsageWindow, SessionUsage } from "./types.js";
 import { dollars, spentOfBudget } from "./cost-text.js";
@@ -118,6 +119,7 @@ interface StatusItem {
 export function statusBarView({
   usage,
   live,
+  chat = false,
   hasModelControl = false,
   panePercent = null,
   budget,
@@ -126,6 +128,7 @@ export function statusBarView({
   usage?: SessionUsage | null;
   live: boolean;
   now?: number;
+  chat?: boolean;
   hasModelControl?: boolean;
   panePercent?: number | null;
   budget?: { spent: number; limit: number } | null;
@@ -182,7 +185,13 @@ export function statusBarView({
     items.push({ kind: "folder", text: name, title: folder });
   }
   if (permissionMode)
-    items.push({ kind: "permission", text: permissionText(permissionMode) });
+    items.push({
+      kind: "permission",
+      text:
+        chat && permissionMode !== "plan"
+          ? PERMISSION_LABELS[permissionMode]
+          : permissionText(permissionMode),
+    });
   return { reserved: live || items.length > 0, items };
 }
 
