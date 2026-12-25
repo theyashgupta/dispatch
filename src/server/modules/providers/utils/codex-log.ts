@@ -116,7 +116,7 @@ export function createCodexLogMapper({
       for (const key of ["partial", "ended", "parent"])
         Reflect.deleteProperty(body, key);
       if (
-        body.type === "turn" &&
+        (body.type === "turn" || body.type === "error") &&
         row.event?.type === "turn.ended" &&
         (row.event.status === "cancelled" || row.event.code === "interrupted")
       )

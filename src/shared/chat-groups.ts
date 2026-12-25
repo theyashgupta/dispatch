@@ -265,6 +265,12 @@ function flowItems(
     });
     calls = [];
   };
+  let trailingStart = events.length;
+  while (trailingStart > 0) {
+    const previous = events[trailingStart - 1];
+    if (!isWorkEvent(previous) || isSubagentCall(previous)) break;
+    trailingStart--;
+  }
   events.forEach((event, i) => {
     if (isSubagentCall(event)) {
       if (run.length > 0) flush(false);
@@ -272,7 +278,7 @@ function flowItems(
       return;
     }
     if (separateFailures && event.type === "tool" && event.result?.isError) {
-      flush(false);
+      flush(i >= trailingStart);
       items.push(single(event, false));
       return;
     }
@@ -441,21 +447,17 @@ type FileEdit = Extract<ToolDetail, { kind: "edit" }>;
 interface TurnFold {
   label: string;
   hidden: string[];
-  files: FileEdit[];
+  key: string;
+  added: number;
+  removed: number;
+  files?: () => FileEdit[];
   footer?: string;
   cost?: number;
 }
 
-function turnFiles(events: ChatEvent[]) {
+function turnFiles(edits: FileEdit[]) {
   const files = new Map<string, FileEdit>();
-  for (const event of events) {
-    if (
-      event.type !== "tool" ||
-      event.detail.kind !== "edit" ||
-      event.result?.isError
-    )
-      continue;
-    const edit = event.detail;
+  for (const edit of edits) {
     const previous = files.get(edit.path);
     if (!previous) files.set(edit.path, { ...edit, hunks: [...edit.hunks] });
     else {
@@ -496,12 +498,16 @@ export function deriveTurnFolds(
   live: boolean,
 ) {
   const folds = new Map<string, TurnFold>();
-  const latest = events
-    .filter(
-      (e) =>
-        e.parent === undefined && e.type === "user" && e.id !== "pending-send",
-    )
-    .at(-1);
+  const top = events.filter(
+    (event) =>
+      event.parent === undefined &&
+      event.id !== "pending-send" &&
+      !event.id.startsWith("queue-"),
+  );
+  let remainingUsers = top.reduce(
+    (count, event) => (event.type === "user" ? count + 1 : count),
+    0,
+  );
   const children = new Map<string, ChatEvent[]>();
   for (const event of events) {
     if (event.parent === undefined) continue;
@@ -510,19 +516,30 @@ export function deriveTurnFolds(
     children.set(event.parent, steps);
   }
   let turn: ChatEvent[] = [];
-  function finish(closed: boolean) {
+  function finish(reason: "boundary" | "user" | "tail") {
     const first = turn[0];
-    if (
-      !first ||
-      (!closed && (active || (live && awaitingResult(turn[turn.length - 1]))))
-    )
-      return;
-    const stopped = turn.some(isStoppedTurn);
-    if (stopped && first === latest) return;
-    if (turn.some((e) => e.type === "assistant" && e.partial && !e.ended))
-      return;
+    const last = turn.at(-1);
+    if (!first || !last) return;
+    const stopped = isStoppedTurn(last);
+    if (stopped && remainingUsers === 0) return;
     const visible = hideNoReplyTurns(turn);
     const answer = visible.filter((e) => e.type === "assistant").at(-1);
+    const streaming = turn.some(
+      (e) => e.type === "assistant" && e.partial && !e.ended,
+    );
+    const complete =
+      !streaming &&
+      answer === visible.at(-1) &&
+      !!answer?.text.trim() &&
+      !turn.some(awaitingResult);
+    const settled = reason === "boundary" || complete;
+    if (!settled) {
+      if (active) return;
+      if (reason === "tail" && (streaming || (live && awaitingResult(last))))
+        return;
+      if (reason === "tail" && first.type !== "user" && first === top[0])
+        return;
+    }
     const hidden = visible
       .filter((e) => {
         if (e.type === "assistant") return e !== answer;
@@ -549,10 +566,25 @@ export function deriveTurnFolds(
         return true;
       })
       .map((e) => e.id);
-    const files = turnFiles(
-      turn.flatMap((e) => [e, ...(children.get(e.id) ?? [])]),
-    );
-    if (!hidden.length && !files.length) return;
+    const edits: FileEdit[] = [];
+    let added = 0;
+    let removed = 0;
+    function collect(event: ChatEvent) {
+      if (
+        event.type !== "tool" ||
+        event.detail.kind !== "edit" ||
+        event.result?.isError
+      )
+        return;
+      edits.push(event.detail);
+      added += event.detail.added;
+      removed += event.detail.removed;
+    }
+    for (const event of turn) {
+      collect(event);
+      children.get(event.id)?.forEach(collect);
+    }
+    if (!hidden.length && !edits.length) return;
     const start = Date.parse(first.at ?? "");
     let end = -Infinity;
     for (const event of turn.slice(1)) {
@@ -565,7 +597,13 @@ export function deriveTurnFolds(
         if (time >= start) end = Math.max(time, end);
       }
     }
-    const duration = Number.isFinite(end) ? foldDuration(end - start) : null;
+    const footer = last.type === "turn" ? last : undefined;
+    const duration =
+      footer?.durationMs !== undefined
+        ? foldDuration(footer.durationMs)
+        : Number.isFinite(end)
+          ? foldDuration(end - start)
+          : null;
     const label = stopped
       ? duration
         ? `You stopped after ${duration}`
@@ -573,28 +611,33 @@ export function deriveTurnFolds(
       : duration
         ? `Worked for ${duration}`
         : "Worked";
-    const footer = turn.find((e) => e.type === "turn");
-    folds.set(first.id, {
+    folds.set(visible[0]?.id ?? first.id, {
       label,
       hidden,
-      files,
+      key: "fold:" + last.id,
+      added,
+      removed,
+      files: edits.length ? () => turnFiles(edits) : undefined,
       footer: footer?.id,
       cost: footer?.costUsd,
     });
   }
-  for (const event of events) {
-    if (event.parent !== undefined || event.id === "pending-send") continue;
+  for (const event of top) {
     if (event.type === "user") {
-      finish(true);
-      turn = [event];
-    } else if (turn.length) {
-      turn.push(event);
-      if (event.type === "turn" || event.type === "context_cleared") {
-        finish(true);
-        turn = [];
-      }
+      finish("user");
+      remainingUsers--;
+      turn = [];
+    }
+    turn.push(event);
+    if (
+      event.type === "turn" ||
+      event.type === "context_cleared" ||
+      isStoppedTurn(event)
+    ) {
+      finish("boundary");
+      turn = [];
     }
   }
-  finish(false);
+  finish("tail");
   return folds;
 }

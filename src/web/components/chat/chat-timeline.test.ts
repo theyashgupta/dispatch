@@ -9,7 +9,7 @@ import type {
   ToolResult,
 } from "../../../shared/transcript-events.js";
 import { groupChatEvents } from "../../../shared/chat-groups.js";
-import { ChatDiff } from "./ChatDiff.js";
+import { ChatDiff, TurnChanges } from "./ChatDiff.js";
 import { ChatEventRow } from "./ChatEventRow.js";
 import { ChatMessageList } from "./ChatMessageList.js";
 import { ChatSubagents } from "./ChatSubagentRow.js";
@@ -86,13 +86,16 @@ test("every event kind renders a row", () => {
 });
 
 test("the list folds the tool run into one group and tags every row with its ids", () => {
-  const html = render(EVERY_KIND.slice(1));
+  const html = render(EVERY_KIND.slice(1, 9), { working: true });
   assert.match(html, /data-event-ids="t b e r"/);
   assert.match(render([EVERY_KIND[0]]), /data-event-ids="u"/);
   assert.match(html, /Ran 1 command, edited 1 file, 1 other action/);
-  assert.match(html, /Worked for 12s · \$0\.03/);
+  assert.match(render(EVERY_KIND.slice(10)), /Worked for 12s · \$0\.03/);
   assert.match(html, /Context compacted from 151k tokens/);
-  assert.match(html, /Unrecognized transcript entry: mystery/);
+  assert.match(
+    render(EVERY_KIND.slice(10)),
+    /Unrecognized transcript entry: mystery/,
+  );
   assert.match(html, /max-w-184/);
   assert.match(html, /@5xl\/chat:max-w-6xl/);
   assert.doesNotMatch(html, /npm test<\/pre>/);
@@ -613,7 +616,7 @@ test("failed calls remain individual rows after a retry and a fold keeps the tur
   assert.match(html, /data-event-id="first"/);
   assert.match(html, /data-event-id="second"/);
   assert.match(html, /\$0\.03/);
-  assert.doesNotMatch(html, /Worked for 12s/);
+  assert.equal(html.match(/Worked for 12s/g)?.length, 1);
 });
 
 test("the timeline gallery includes a single file and a long turn", () => {
@@ -624,4 +627,83 @@ test("the timeline gallery includes a single file and a long turn", () => {
   assert.match(gallery, /#chat-timeline/);
   assert.match(gallery, /function ChatTimeline\(/);
   assert.match(gallery, /mode === "Many"/);
+});
+
+test("a paged turn can fold without its user and a wake has its own row", () => {
+  const html = render([
+    completed,
+    ev("boundary", { type: "turn", durationMs: 2000 }),
+    ev("wake", { type: "thinking", text: "Working" }),
+    ev("response", { type: "assistant", text: "Finished" }),
+  ]);
+  assert.match(html, /Worked for 2s/);
+  assert.equal(html.match(/Worked/g)?.length, 2);
+  assert.doesNotMatch(html, /data-event-id="(?:end|wake)"/);
+  assert.match(html, /Finished/);
+});
+
+test("the same diff hunk reuses colors with a fresh array and keeps languages separate", () => {
+  let reads = 0;
+  const hunk = {
+    oldStart: 1,
+    newStart: 1,
+    get lines() {
+      reads++;
+      return ["+const result = 1;"];
+    },
+  };
+  const draw = (path: string) =>
+    renderToStaticMarkup(
+      createElement(ChatDiff, {
+        path,
+        hunks: [hunk],
+        added: 1,
+        removed: 0,
+        truncated: false,
+      }),
+    );
+  assert.match(draw("index.ts"), /hljs-keyword/);
+  const before = reads;
+  assert.match(draw("index.ts"), /hljs-keyword/);
+  assert.equal(reads, before);
+  assert.doesNotMatch(draw("index.unknown"), /hljs-keyword/);
+});
+
+test("the diff transformer needs no file assertion and timeline components have no declaration comments", () => {
+  const diff = readFileSync(new URL("./ChatDiff.tsx", import.meta.url), "utf8");
+  const list = readFileSync(
+    new URL("./ChatMessageList.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.doesNotMatch(diff, /as (?:Parameters<typeof highlight>|VFile)/);
+  for (const source of [diff, list])
+    assert.doesNotMatch(
+      source,
+      /\*\/\s*export function (?:TurnChanges|ChatMessageList)\(/,
+    );
+});
+
+test("the paged gallery loads the prompt before the same turn boundary", () => {
+  const gallery = readFileSync(
+    new URL("../../gallery-main.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.match(gallery, /paged-work/);
+  assert.match(gallery, /paged-end/);
+});
+
+test("the changes button shows totals without building files", () => {
+  let builds = 0;
+  const html = renderToStaticMarkup(
+    createElement(TurnChanges, {
+      added: 3,
+      removed: 2,
+      files: () => {
+        builds++;
+        return [];
+      },
+    }),
+  );
+  assert.match(html, /3 added, 2 removed/);
+  assert.equal(builds, 0);
 });

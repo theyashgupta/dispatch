@@ -229,3 +229,16 @@ test("a cancelled turn retains its boundary and stop status on replay", () => {
   );
   assert.ok(event.type === "turn" && event.stopped);
 });
+
+test("a cancelled socket error is a stop even without a turn record", () => {
+  const [event] = createCodexLogMapper({ cwd: "" }).push(
+    JSON.stringify({
+      n: 1,
+      at,
+      turnId: "one",
+      event: { type: "turn.ended", status: "cancelled", code: "interrupted" },
+      chat: { op: "new", id: "error", type: "error", text: "Lost" },
+    }),
+  );
+  assert.ok(event.type === "error" && event.stopped && event.text === "Lost");
+});

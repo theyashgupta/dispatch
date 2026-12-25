@@ -194,19 +194,35 @@ for (const colorScheme of ["light", "dark"] as const) {
         await expect(changes).toBeFocused();
         await fold.click();
         await expect(log.locator('[data-event-id="edit"]')).toHaveCount(0);
-        await log.evaluate((el) => {
-          el.scrollTop = 240;
+        const row = log.locator('[data-event-id="12"]');
+        await row.evaluate((el) => {
+          el.scrollIntoView({ block: "start" });
+          el.closest('[role="log"]')?.scrollBy(0, 9);
         });
+        const offset = () =>
+          row.evaluate(
+            (el) =>
+              el.getBoundingClientRect().top -
+              (el.closest('[role="log"]')?.getBoundingClientRect().top ?? 0),
+          );
         await expect(
           page.getByRole("button", { name: /Jump to latest/ }),
         ).toBeVisible();
-        const before = await log.evaluate((el) => el.scrollTop);
+        const before = await offset();
         await button("Switch").click();
+        const resized = await page.addStyleTag({
+          content: '[data-event-id="0"] { min-height: 450px }',
+        });
+        await button("Stream").click();
         await button("Switch").click();
         await expect
-          .poll(() => log.evaluate((el) => el.scrollTop))
-          .toBe(before);
+          .poll(async () => Math.abs((await offset()) - before))
+          .toBeLessThanOrEqual(1);
+        await expect(
+          page.getByRole("button", { name: /Jump to latest.*1 new/ }),
+        ).toBeVisible();
         await shot("restored");
+        await resized.evaluate((style) => style.remove());
         for (const state of [
           "Empty",
           "Loading",
@@ -300,7 +316,23 @@ test("loading older turns preserves the first visible message and reload resets 
   await expect
     .poll(() => first.evaluate((el) => el.getBoundingClientRect().top))
     .toBe(before);
-  await page.getByRole("button", { name: "Worked", exact: true }).click();
+  const fold = page.getByRole("button", { name: "Worked", exact: true });
+  await fold.click();
+  await log.evaluate((el) => {
+    el.style.overflowAnchor = "none";
+  });
+  const row = log.locator('[data-event-id="10"]');
+  await row.evaluate((el) => el.scrollIntoView({ block: "start" }));
+  await expect(
+    page.getByRole("button", { name: /Jump to latest/ }),
+  ).toBeVisible();
+  const top = () => row.evaluate((el) => el.getBoundingClientRect().top);
+  const expanded = await top();
+  await fold.dispatchEvent("click");
+  await expect(fold).toHaveAttribute("aria-expanded", "false");
+  await expect
+    .poll(async () => Math.abs((await top()) - expanded))
+    .toBeLessThanOrEqual(1);
   await page.reload();
   await expect(
     page.getByRole("button", { name: "Worked for 7s" }),
@@ -310,4 +342,22 @@ test("loading older turns preserves the first visible message and reload resets 
       log.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight),
     )
     .toBeLessThan(2);
+});
+
+test("an open turn keeps its disclosure when the prompt loads", async ({
+  page,
+}) => {
+  await page.goto(timeline.replace("#chat-timeline", "?paged=1#chat-timeline"));
+  const fold = page.getByRole("button", { name: "Worked for 2s", exact: true });
+  await expect(fold).toHaveAttribute("aria-expanded", "false");
+  await fold.dispatchEvent("click");
+  await expect(fold).toHaveAttribute("aria-expanded", "true");
+  await page
+    .getByRole("button", { name: "Load earlier" })
+    .dispatchEvent("click");
+  await expect(
+    page.getByText("Check the previous result.", { exact: true }),
+  ).toHaveCount(1);
+  await expect(fold).toHaveAttribute("aria-expanded", "true");
+  await expect(page.locator('[data-event-id="paged-work"]')).toHaveCount(1);
 });

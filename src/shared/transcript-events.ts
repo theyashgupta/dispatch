@@ -87,7 +87,7 @@ export type ChatEventBody =
       detail: ToolDetail;
       result?: ToolResult;
     }
-  | { type: "error"; text: string }
+  | { type: "error"; text: string; stopped?: boolean }
   | { type: "notice"; text: string }
   | {
       type: "compaction";
@@ -132,7 +132,8 @@ export interface TranscriptDelta {
 
 export function isStoppedTurn(event: ChatEventBody): boolean {
   return (
-    (event.type === "turn" && event.stopped === true) ||
+    ((event.type === "turn" || event.type === "error") &&
+      event.stopped === true) ||
     (event.type === "notice" && event.text === "Stopped by you")
   );
 }

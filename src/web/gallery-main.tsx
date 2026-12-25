@@ -1738,7 +1738,19 @@ function ChatTimeline() {
         edit(50 + i, "report" + i + ".ts"),
       ),
     );
-  if (older)
+  if (new URLSearchParams(location.search).has("paged")) {
+    events.unshift(
+      { type: "thinking", id: "paged-work", seq: -2, text: "Checking." },
+      { type: "turn", id: "paged-end", seq: -1, durationMs: 2000 },
+    );
+    if (older)
+      events.unshift({
+        type: "user",
+        id: "paged-user",
+        seq: -3,
+        text: "Check the previous result.",
+      });
+  } else if (older)
     events.unshift(
       { type: "user", id: "older", seq: -3, text: "Check the start." },
       {

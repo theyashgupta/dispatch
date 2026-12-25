@@ -11,3 +11,8 @@ test("only a stop notice or a cancelled boundary marks a stopped turn", () => {
     false,
   );
 });
+
+test("stopped errors and ordinary errors remain distinct", () => {
+  assert.ok(isStoppedTurn({ type: "error", text: "Lost", stopped: true }));
+  assert.equal(isStoppedTurn({ type: "error", text: "Lost" }), false);
+});

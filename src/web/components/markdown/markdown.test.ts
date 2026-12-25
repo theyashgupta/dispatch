@@ -119,3 +119,11 @@ test("an arriving answer exposes its block container without changing Markdown s
   assert.doesNotMatch(html(source), /data-arriving/);
   assert.equal(out.match(/<p /g)?.length, 2);
 });
+
+test("the Markdown component has no declaration comment", () => {
+  const source = readFileSync(
+    new URL("./Markdown.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.doesNotMatch(source, /\*\/\s*export function Markdown\(/);
+});

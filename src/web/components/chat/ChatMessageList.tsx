@@ -47,10 +47,19 @@ import { ChatItemRow } from "./ChatWorkGroup";
 import { MarkdownArrival } from "@/components/markdown/Markdown";
 import { TurnChanges } from "./ChatDiff";
 
-const scrollPositions = new Map<
-  string,
-  { top: number | null; choices: ReadonlyMap<string, boolean> }
->();
+interface ScrollAnchor {
+  id: string;
+  top: number;
+}
+
+interface ReadingPosition {
+  pinned: boolean;
+  anchor: ScrollAnchor | null;
+  awaySeq: number | null;
+  choices: ReadonlyMap<string, boolean>;
+}
+
+const scrollPositions = new Map<string, ReadingPosition>();
 
 const BOTTOM_SLACK_PX = 48;
 const TOP_FETCH_PX = 64;
@@ -69,10 +78,15 @@ function rowOf(content: HTMLElement, id: string): HTMLElement | null {
   );
 }
 
-function itemGap(item: ChatItem): string {
-  return item.kind === "event" && item.event.type === "user"
-    ? "pb-(--space-lg)"
-    : "pb-(--space-sm)";
+type TimelineRow =
+  | ChatItem
+  | { kind: "fold"; id: string; ids: string[]; start: string };
+
+function itemGap(item: TimelineRow, hasFold: boolean) {
+  if (item.kind === "fold") return "pb-(--space-lg)";
+  if (item.kind === "event" && item.event.type === "user")
+    return hasFold ? undefined : "pb-(--space-lg)";
+  return "pb-(--space-sm)";
 }
 
 interface ChatMessageListProps {
@@ -92,10 +106,45 @@ interface ChatMessageListProps {
 }
 
 /**
- * Each tab remembers the reader's place and the turns they expanded.
+ * Offscreen rows can have different estimated heights when the session reopens.
  *
  * @remarks Adapted from T3 Code apps/web/src/components/chat/MessagesTimeline.tsx (MIT).
  */
+function visibleAnchor(
+  scroller: HTMLElement,
+  content: HTMLElement,
+): ScrollAnchor | null {
+  const bounds = scroller.getBoundingClientRect();
+  const rows = content.children;
+  let start = 0;
+  let end = rows.length;
+  while (start < end) {
+    const mid = Math.floor((start + end) / 2);
+    if (rows[mid].getBoundingClientRect().bottom <= bounds.top) start = mid + 1;
+    else end = mid;
+  }
+  for (let i = start; i < rows.length; i++) {
+    const row = rows[i];
+    const id = row.getAttribute("data-event-id");
+    if (id === null) continue;
+    const top = row.getBoundingClientRect().top;
+    return top < bounds.bottom ? { id, top: top - bounds.top } : null;
+  }
+  return null;
+}
+
+function restoreAnchor(
+  scroller: HTMLElement,
+  content: HTMLElement,
+  anchor: ScrollAnchor | null,
+) {
+  if (!anchor) return;
+  const row = rowOf(content, anchor.id);
+  if (!row) return;
+  const delta = offsetInView(scroller, row) - anchor.top;
+  if (Math.abs(delta) >= 0.5) scroller.scrollTop += delta;
+}
+
 export function ChatMessageList({
   sessionId,
   history,
@@ -116,13 +165,12 @@ export function ChatMessageList({
   const [saved] = useState(() =>
     sessionId ? scrollPositions.get(sessionId) : undefined,
   );
-  const restoreTop = useRef(saved?.top);
-  const atBottom = useRef(saved?.top == null);
+  const atBottom = useRef(saved?.pinned ?? true);
   const jumping = useRef(false);
   const smoothTarget = useRef<number | null>(null);
   const target = useRef(0);
   const lastTop = useRef(0);
-  const anchor = useRef<{ id: string; top: number } | null>(null);
+  const anchor = useRef<ScrollAnchor | null>(saved?.anchor ?? null);
   const events = useMemo(() => hideNoReplyTurns(allEvents), [allEvents]);
   const sources = useContext(ChatAttachmentContext);
   const [picture, setPicture] = useState<{
@@ -141,18 +189,37 @@ export function ChatMessageList({
     () => deriveTurnFolds(allEvents, active, live),
     [allEvents, active, live],
   );
-  const items = useMemo(() => {
+  const { items, rows } = useMemo(() => {
     const hidden = new Set<string>();
-    for (const [id, fold] of folds) {
-      if (!choices.get(id)) for (const key of fold.hidden) hidden.add(key);
-      if (fold.footer) hidden.add(fold.footer);
+    const footers = new Set<string>();
+    for (const fold of folds.values()) {
+      if (!choices.get(fold.key))
+        for (const key of fold.hidden) hidden.add(key);
+      if (fold.footer) footers.add(fold.footer);
     }
-    return groupChatEvents(
+    const items = groupChatEvents(
       events.filter((event) => !hidden.has(event.id)),
       active,
       live,
       true,
     );
+    const byId = new Map(items.map((item) => [item.id, item]));
+    const rows: TimelineRow[] = [];
+    for (const event of events) {
+      if (footers.has(event.id)) continue;
+      const item = byId.get(event.id);
+      const fold = folds.get(event.id);
+      if (item && event.type === "user") rows.push(item);
+      if (fold)
+        rows.push({
+          kind: "fold",
+          id: fold.key,
+          ids: [fold.key],
+          start: event.id,
+        });
+      if (item && event.type !== "user") rows.push(item);
+    }
+    return { items, rows };
   }, [events, active, live, folds, choices]);
   const reduced = useMediaQuery("(prefers-reduced-motion: reduce)");
   const [batch, setBatch] = useState(() =>
@@ -171,24 +238,24 @@ export function ChatMessageList({
     });
   }
   const { arrival } = batch;
-  const firstId = items[0]?.id;
+  const firstId = rows[0]?.id;
   const summary = useMemo(
     () => subagentSummary(events, live)?.label ?? null,
     [events, live],
   );
-  const [awaySeq, setAwaySeq] = useState<number | null>(() =>
-    saved?.top == null ? null : (newestTopSeq(events) ?? -1),
-  );
+  const [awaySeq, setAwaySeq] = useState<number | null>(saved?.awaySeq ?? null);
+  const readThrough = awaySeq ?? newestTopSeq(events) ?? -1;
   useLayoutEffect(() => {
-    const el = scrollRef.current;
-    if (!sessionId || !el || !firstId) return;
+    if (!sessionId || !firstId) return;
     return () => {
       scrollPositions.set(sessionId, {
-        top: atBottom.current ? null : el.scrollTop,
+        pinned: atBottom.current,
+        anchor: atBottom.current ? null : anchor.current,
+        awaySeq: atBottom.current ? null : readThrough,
         choices,
       });
     };
-  }, [sessionId, choices, firstId]);
+  }, [sessionId, choices, firstId, readThrough]);
   const newCount = awaySeq === null ? 0 : newMessageCount(events, awaySeq);
   const openIds = useMemo(
     () => openGroupIds(items, active, choices, live),
@@ -253,36 +320,22 @@ export function ChatMessageList({
   useLayoutEffect(() => {
     const scroller = scrollRef.current;
     const content = contentRef.current;
-    if (scroller == null || content == null) return;
-    if (firstId !== undefined && restoreTop.current != null) {
-      scroller.scrollTop = restoreTop.current;
-      restoreTop.current = null;
+    if (!scroller || !content || !firstId) return;
+    if (atBottom.current) follow(scroller, arrival);
+    else {
+      restoreAnchor(scroller, content, anchor.current);
       lastTop.current = scroller.scrollTop;
-      atBottom.current = isAtBottom(scroller);
+      anchor.current = visibleAnchor(scroller, content);
     }
-    const previous = anchor.current;
-    const row =
-      previous == null || previous.id === firstId
-        ? null
-        : rowOf(content, previous.id);
-    if (previous != null && row != null) {
-      scroller.scrollTop += offsetInView(scroller, row) - previous.top;
-      atBottom.current = isAtBottom(scroller);
-    } else {
-      follow(scroller, arrival);
-    }
-    const first = content.querySelector<HTMLElement>("[data-event-ids]");
-    anchor.current =
-      firstId === undefined || first == null
-        ? null
-        : { id: firstId, top: offsetInView(scroller, first) };
-  }, [items, firstId, arrival, follow]);
+  }, [rows, firstId, arrival, follow]);
 
   useEffect(() => {
     const scroller = scrollRef.current;
     const content = contentRef.current;
     if (scroller == null || content == null) return;
     const observer = new ResizeObserver(() => {
+      if (!atBottom.current && scroller.scrollTop === lastTop.current)
+        restoreAnchor(scroller, content, anchor.current);
       const next = scrollTopAfterResize(
         atBottom.current,
         scroller.scrollTop,
@@ -337,13 +390,10 @@ export function ChatMessageList({
           } else if (awaySeq === null && !jumping.current) {
             setAwaySeq(newestTopSeq(events) ?? -1);
           }
-          const row =
-            anchor.current == null || contentRef.current == null
+          anchor.current =
+            state.pinned || !contentRef.current
               ? null
-              : rowOf(contentRef.current, anchor.current.id);
-          if (anchor.current != null && row != null) {
-            anchor.current.top = offsetInView(el, row);
-          }
+              : visibleAnchor(el, contentRef.current);
           if (
             !jumping.current &&
             el.scrollTop < TOP_FETCH_PX &&
@@ -382,9 +432,11 @@ export function ChatMessageList({
               Load earlier
             </Button>
           )}
-          {items.map((item) => {
-            const fold = folds.get(item.id);
-            const expanded = choices.get(item.id) === true;
+          {rows.map((item) => {
+            const fold =
+              item.kind === "fold" ? folds.get(item.start) : undefined;
+            const expanded =
+              item.kind === "fold" && choices.get(item.id) === true;
             const arriving =
               !history &&
               !reduced &&
@@ -413,10 +465,10 @@ export function ChatMessageList({
                 className={cn(
                   "-mx-(--space-sm) flex min-w-0 flex-col px-(--space-sm) [contain-intrinsic-size:auto_2.5rem] [content-visibility:auto]",
                   "data-enter:animate-chat-rise",
-                  itemGap(item),
+                  itemGap(item, folds.has(item.id)),
                 )}
               >
-                {item.kind === "subagents" ? (
+                {item.kind === "fold" ? null : item.kind === "subagents" ? (
                   <ChatSubagents
                     item={item}
                     live={live}
@@ -453,6 +505,11 @@ export function ChatMessageList({
                         onClick={() => {
                           const el = scrollRef.current;
                           if (el) {
+                            if (contentRef.current)
+                              anchor.current = visibleAnchor(
+                                el,
+                                contentRef.current,
+                              );
                             jumping.current = false;
                             smoothTarget.current = null;
                             el.scrollTo({
@@ -475,8 +532,12 @@ export function ChatMessageList({
                         {"$" + fold.cost.toFixed(2)}
                       </span>
                     )}
-                    {fold.files.length > 0 && (
-                      <TurnChanges files={fold.files} />
+                    {fold.files && (
+                      <TurnChanges
+                        files={fold.files}
+                        added={fold.added}
+                        removed={fold.removed}
+                      />
                     )}
                   </div>
                 )}

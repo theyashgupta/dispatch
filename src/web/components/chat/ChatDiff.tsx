@@ -85,11 +85,12 @@ function colorLines(path: string, lines: string[]): ReactNode[] {
   const suffix = path.split("/").at(-1)?.split(".").at(-1)?.toLowerCase() ?? "";
   if (!suffix || !lines.length) return lines;
   const language = Object.hasOwn(aliases, suffix) ? aliases[suffix] : suffix;
+  const source = lines.join("\n");
   const code: Element = {
     type: "element",
     tagName: "code",
     properties: { className: ["language-" + language] },
-    children: [{ type: "text", value: lines.join("\n") }],
+    children: [{ type: "text", value: source }],
   };
   const pre: Element = {
     type: "element",
@@ -97,12 +98,31 @@ function colorLines(path: string, lines: string[]): ReactNode[] {
     properties: {},
     children: [code],
   };
+  const unsupported = (): never => {
+    throw new Error("Unsupported language");
+  };
   try {
-    highlight({ type: "root", children: [pre] }, {
-      message: () => {
-        throw new Error("Unsupported language");
+    highlight(
+      { type: "root", children: [pre] },
+      {
+        path,
+        basename: path,
+        dirname: "",
+        extname: "." + suffix,
+        stem: path,
+        cwd: "",
+        history: [path],
+        data: {},
+        messages: [],
+        value: source,
+        map: undefined,
+        result: undefined,
+        stored: false,
+        message: unsupported,
+        fail: unsupported,
+        info: unsupported,
       },
-    } as Parameters<typeof highlight>[1]);
+    );
   } catch {
     return lines;
   }
@@ -133,7 +153,20 @@ function colorLines(path: string, lines: string[]): ReactNode[] {
   return rows.length === lines.length ? rows : lines;
 }
 
+const colors = new WeakMap<
+  DiffHunk,
+  { path: string; rows: ReturnType<typeof colorHunk> }
+>();
+
 function coloredHunk(path: string, hunk: DiffHunk) {
+  const cached = colors.get(hunk);
+  if (cached?.path === path) return cached.rows;
+  const rows = colorHunk(path, hunk);
+  colors.set(hunk, { path, rows });
+  return rows;
+}
+
+function colorHunk(path: string, hunk: DiffHunk) {
   const rows = unifiedRows(hunk);
   const left = colorLines(
     path,
@@ -312,17 +345,22 @@ export function ChatDiff({
   );
 }
 
-/**
- * One layout choice applies to all the files in a turn.
- *
- * @remarks Adapted from T3 Code apps/web/src/components/DiffPanel.tsx (MIT).
- */
-export function TurnChanges({ files }: { files: ChatDiffProps[] }) {
+interface TurnChangesProps {
+  files: () => ChatDiffProps[];
+  added: number;
+  removed: number;
+}
+
+export function TurnChanges({
+  files: buildFiles,
+  added,
+  removed,
+}: TurnChangesProps) {
   const [view, setView] = useState<Layout>("unified");
-  const added = files.reduce((sum, file) => sum + file.added, 0);
-  const removed = files.reduce((sum, file) => sum + file.removed, 0);
+  const [open, setOpen] = useState(false);
+  const files = useMemo(() => (open ? buildFiles() : []), [open, buildFiles]);
   return (
-    <Dialog>
+    <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
         <Button variant="ghost" size="sm" aria-label="View changes">
           View changes <ChatDiffStat added={added} removed={removed} />

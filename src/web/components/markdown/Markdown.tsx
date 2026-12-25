@@ -214,11 +214,6 @@ export const MarkdownArrival = createContext<"new" | "update" | "history">(
   "history",
 );
 
-/**
- * Track the high water mark because reparsing a streaming block can replace its element.
- *
- * @remarks Adapted from T3 Code apps/web/src/index.css (MIT).
- */
 export function Markdown({
   source,
   attachmentBase,
