@@ -145,7 +145,7 @@ interface QueuePort {
     owner: string,
     session: string,
     retry: boolean,
-    outgoing: readonly QueueRow[],
+    selected?: QueueRow,
   ): void;
   pump(owner: string, session: string): void;
   prepare(owner: string, key: string): Promise<void>;
@@ -357,7 +357,7 @@ export function enqueueMessage(input: QueueMessage, arrival = stopCount()) {
     const rows = db.list(key);
     const releasing =
       holdId === null && input.text.trim() !== "/clear" ? heldRows(rows) : [];
-    port.check(ownerId, key, false, releasing);
+    port.check(ownerId, key, false);
     capacity(rows, input);
     db.save({
       ...input,
@@ -495,7 +495,7 @@ export async function sendNow(id: string, rev: number) {
       const rows = db.list(key);
       const running = port.running(key);
       const releasing = running ? [] : heldRows(rows, id);
-      port.check(ownerId, key, true, [latest, ...releasing]);
+      port.check(ownerId, key, true, latest);
       if (latest.state === "failed") capacity(rows, latest);
       releaseHeld(releasing);
       if (
@@ -533,7 +533,7 @@ export async function release(key: string, holdId: string) {
     if (!current.length) return;
     if (current.some((r) => r.holdId !== holdId))
       throw new ConflictError("hold-changed");
-    port.check(head.ownerId, key, true, current);
+    port.check(head.ownerId, key, true);
     records().transaction(() => releaseHeld(current));
     port.pump(head.ownerId, key);
   });

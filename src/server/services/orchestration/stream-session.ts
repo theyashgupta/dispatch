@@ -128,7 +128,7 @@ export interface StreamOwnerPort {
     owner: string,
     key: string,
     retry: boolean,
-    outgoing: readonly QueueRow[],
+    selected?: QueueRow,
   ): void;
   find(ownerId: string, sessionId: string): StreamRecord | undefined;
   isStarting(ownerId: string): boolean;
@@ -2076,9 +2076,9 @@ setQueuePort({
   prepare(owner, key) {
     return portOf(key).prepareQueue?.(owner, key) ?? Promise.resolve();
   },
-  check(owner, key, retry, outgoing) {
+  check(owner, key, retry, selected) {
     checkStreamTarget(owner, key, retry);
-    portOf(key).checkQueue?.(owner, key, retry, outgoing);
+    portOf(key).checkQueue?.(owner, key, retry, selected);
   },
   pump,
   running(key) {

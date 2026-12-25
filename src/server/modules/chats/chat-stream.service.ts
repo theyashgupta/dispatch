@@ -736,6 +736,17 @@ async function chatLaunch(
   };
 }
 
+function checkHandoffMessage(
+  files: readonly { name: string }[],
+  text?: string,
+) {
+  if (
+    (text !== undefined && containsSecret(text)) ||
+    files.some((file) => containsSecret(file.name))
+  )
+    throw refusal("handoff-secret", "Secret in message 0");
+}
+
 function rejectQueuedImages(chat: ChatRow, rowId?: string) {
   if (sessionProvider(chat) !== "codex") return;
   if (
@@ -761,7 +772,7 @@ async function lostHandoffFile(chat: ChatRow) {
 }
 
 const chatStreamPort: StreamOwnerPort = {
-  checkQueue(id, _key, retry, outgoing) {
+  checkQueue(id, _key, retry, selected) {
     const chat = requireChat(id);
     if (
       retry &&
@@ -771,16 +782,9 @@ const chatStreamPort: StreamOwnerPort = {
         "chat-busy",
         "Send a new message to finish the provider switch.",
       );
-    if (chat.handoffSegments) {
-      for (const [index, row] of outgoing.entries()) {
-        if (
-          containsSecret(row.text) ||
-          row.files.some((file) => containsSecret(file.name))
-        )
-          throw refusal("handoff-secret", "Secret in message " + index);
-      }
-    }
-    rejectQueuedImages(chat, outgoing[0]?.id);
+    if (retry && chat.handoffSegments && selected?.state === "failed")
+      checkHandoffMessage(selected.files, selected.text);
+    rejectQueuedImages(chat, selected?.id);
   },
   async prepareQueue(id) {
     const chat = requireChat(id);
@@ -940,6 +944,7 @@ async function sendAdmitted(
       if (options.continuation)
         throw refusal("chat-busy", "Send a message to switch providers.");
       assertSwitchIdle(chat, pick, true);
+      checkHandoffMessage(uploads);
       switchingNow = true;
       switching.add(id);
       if (chat.worktree) await assertChatWorktreePresent(chat);

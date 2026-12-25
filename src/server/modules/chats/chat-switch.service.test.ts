@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import fs from "node:fs";
 import path from "node:path";
-import { randomUUID } from "node:crypto";
+import { hash, randomUUID } from "node:crypto";
 import { isolateEnv } from "../../test-support/fixtures.js";
 import {
   fakeBoardRepository,
@@ -484,23 +484,41 @@ test("a queued handoff scans both directions before storing a message or contact
     const count = calls.length;
     const writes = table.writes.length;
     const secret = "npm_" + "x".repeat(40);
-    for (const kind of ["message", "user_message"]) {
-      const prior = kind === "message" ? "safe" : secret;
+    const stops = stopped.length;
+    for (const kind of ["message", "user_message", "file"]) {
+      const prior = kind === "user_message" ? secret : "safe";
+      const uploads =
+        kind === "file"
+          ? [
+              { name: "safe.txt", data: "aGVsbG8=" },
+              { name: secret + ".txt", data: "aGVsbG8=" },
+            ]
+          : [];
       fs.writeFileSync(
         file,
         provider === "codex" ? user("before", prior) : codexLine(prior),
       );
       const message = randomUUID();
-      const reason = "Secret in " + kind + " 0";
+      const reason =
+        kind === "user_message"
+          ? "Secret in user_message 0"
+          : "Secret in message 0";
       await assert.rejects(
-        sendChatInput(id, kind === "message" ? secret : "next", [], false, {
-          id: message,
-        }),
+        sendChatInput(
+          id,
+          kind === "message" ? secret : "next",
+          uploads,
+          false,
+          {
+            id: message,
+          },
+        ),
         {
           code: "handoff-secret",
           details: { reason, message: reason },
         },
       );
+      assert.equal(stopped.length, stops);
       assert.equal(rows.has(message), false);
       assert.equal(calls.length, count);
       assert.equal(table.writes.length, writes);
@@ -795,13 +813,15 @@ test("send now refuses an image on the selected failed Codex row", async () => {
   rows.delete(row.id);
 });
 
-test("after switching, retries and releases scan only the messages going out, including attachment names", async (t) => {
+test("after switching, only failed retries are scanned for secrets in text and attachment names", async (t) => {
   const records = queue.records;
   assert.ok(records);
   t.mock.method(records, "waiting", (key: string) =>
     records.list(key).filter((row) => row.state === "waiting"),
   );
   const secret = "npm_" + "x".repeat(40);
+  const attachment = path.join(env.root, "attachment.txt");
+  fs.writeFileSync(attachment, "example");
   const cases = [
     ["failed", "text"],
     ["failed", "file"],
@@ -829,7 +849,14 @@ test("after switching, retries and releases scan only the messages going out, in
       const addSecret = (row: QueueRow) => {
         if (value === "text") row.text = secret;
         if (value === "file")
-          row.files = [{ kind: "text", name: secret + ".txt" }];
+          row.files = [
+            {
+              kind: "text",
+              name: secret + ".txt",
+              path: attachment,
+              sha256: hash("sha256", "example"),
+            },
+          ];
       };
       if (action === "failed") addSecret(failed);
       if (value === "clean") {
@@ -849,16 +876,11 @@ test("after switching, retries and releases scan only the messages going out, in
         if (action === "batch") extra.holdId = row.holdId;
         addSecret(extra);
       } else if (action !== "failed") addSecret(row);
-      const reason = extra ? "Secret in message 1" : "Secret in message 0";
       const count = prompts.length;
       if (action === "implicit") {
-        await assert.rejects(
-          sendChatInput(id, "continue", [], false, { id: randomUUID() }),
-          {
-            code: "handoff-secret",
-            details: { reason, message: reason },
-          },
-        );
+        await sendChatInput(id, "continue", [], false, { id: randomUUID() });
+        assert.deepEqual(prompts.slice(count), ["continue"], label);
+        assert.equal(rows.get(row.id)?.state, "waiting", label);
       } else {
         const response =
           action === "release" || action === "batch"
@@ -869,22 +891,24 @@ test("after switching, retries and releases scan only the messages going out, in
             : await post(queueRouter, "/queue/" + row.id + "/send", {
                 rev: row.rev,
               });
-        if (value === "clean") {
-          assert.equal(response.status, 200, label);
-          assert.deepEqual(prompts.slice(count), ["retry this"], label);
-        } else {
+        if (action === "failed" && value !== "clean") {
+          const reason = "Secret in message 0";
           assert.equal(response.status, 409, label);
           assert.deepEqual(
             response.body,
             { error: "handoff-secret", reason, message: reason },
             label,
           );
+          assert.equal(prompts.length, count, label);
+          assert.deepEqual(rows.get(row.id), row, label);
+        } else {
+          assert.equal(response.status, 200, label);
+          assert.equal(rows.get(row.id)?.state, "sending", label);
+          assert.equal(prompts.length, count + 1, label);
+          if (extra) assert.equal(rows.get(extra.id)?.state, "waiting", label);
+          if (value === "clean")
+            assert.equal(prompts[count], "retry this", label);
         }
-      }
-      if (value !== "clean") {
-        assert.equal(prompts.length, count, label);
-        assert.deepEqual(rows.get(row.id), row, label);
-        if (extra) assert.deepEqual(rows.get(extra.id), extra, label);
       }
       await finish(id);
     }
