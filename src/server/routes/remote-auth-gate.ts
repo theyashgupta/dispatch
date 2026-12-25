@@ -10,6 +10,7 @@ import {
   isLocalRequest,
   originMatchesHostHeader,
 } from "../shared/http/index.js";
+import { TUNNEL_HOST_SENTINEL } from "../adapters/cloudflared.js";
 import { getKnownPublicHost } from "../services/orchestration/tunnel.js";
 import {
   COOKIE_NAME,
@@ -29,67 +30,33 @@ const VERIFY_PATH = "/__remote/verify";
 const GENERIC_ERROR = "That code didn't match. Try again.";
 const RATE_LIMITED_ERROR = "Too many attempts. Wait a moment and try again.";
 
-/** Whether a request may proceed without a code prompt. See docs/adr/remote-entry.md. */
-export function isRequestAllowed(req: IncomingMessage): boolean {
-  return isLocalRequest(req) || hasValidSession(req);
+function remoteOriginMatches(req: IncomingMessage): boolean {
+  const host = getKnownPublicHost();
+  if (!host) return false;
+  const target = req.headers.host?.toLowerCase();
+  return (
+    (target === TUNNEL_HOST_SENTINEL || target === host) &&
+    req.headers.origin === "https://" + host
+  );
 }
 
-/**
- * A same-request-Host cross-check, not a stored allowlist: a legitimate top-level POST from the
- * code-entry page carries an Origin (or, failing that, a Referer) matching the request's EXPECTED
- * Host — loopback's own `req.headers.host` when local, or the tunnel manager's real known public
- * host when remote; a cross-site forged POST carries the attacker's own origin, which never
- * matches either.
- *
- * @remarks A GENUINE `Origin` (a real `https://…` value) is always enforced, for every method. The
- * literal string `"null"` is treated as NO usable Origin, not as an unparseable foreign one: the
- * code-entry page sets `Referrer-Policy: no-referrer`, and per the Fetch spec a same-origin non-GET
- * navigation under that policy serializes its Origin as the opaque string `"null"` — so the page's
- * OWN correct-code POST arrives with `Origin: null` and must fall through to the method/Referer
- * branch rather than be URL-parsed and rejected (which 403'd every real browser submission). The
- * `Referer` fallback is applied ONLY to state-changing (non-GET) submissions: the GET `?code=`
- * magic-link is a top-level navigation from a QR scan / chat / email link, which legitimately
- * carries a FOREIGN or absent Referer (and never an Origin), so failing it on Referer alone would
- * break the very own-phone flow the feature exists to serve. CSRF stays meaningful where it matters:
- * a cross-site forger still cannot supply a real matching `Origin`, and forging the same-origin
- * no-referrer submit already requires knowing the secret code. The consumed code is still exchanged
- * for a cookie and stripped from the URL via a 302 redirect with `Referrer-Policy: no-referrer`, so
- * the token never lingers or leaks.
- *
- * SECURITY: for a non-loopback request, `req.headers.host` is NEVER the expected value — cloudflared's
- * `--http-host-header` sentinel unconditionally rewrites it before the origin ever sees it, so a
- * legitimate remote Origin (`https://<random>.trycloudflare.com`) would never match the rewritten
- * Host. `getKnownPublicHost()` (the hostname tunnel.ts actually parsed from cloudflared's output) is
- * the only value a remote Origin can ever match; skipping this branch would 403 every legitimate
- * remote code submission the moment the sentinel is live. When a non-loopback request arrives with
- * no known public host (before the first enable, or during/after a disable), the check FAILS CLOSED
- * by construction rather than relying on the coincidence that `verifyCode` also rejects a null
- * token — nothing can legitimately match an unknown host, so a remote submission is rejected here.
- * @remarks T-74-02.
- * @see docs/ARCHITECTURE.md#security-threat-model
- */
+export function isRequestAllowed(req: IncomingMessage): boolean {
+  return (
+    isLocalRequest(req) ||
+    (hasValidSession(req) &&
+      (req.headers.upgrade === undefined || remoteOriginMatches(req)))
+  );
+}
+
+/** QR navigation can arrive without Origin. A form submission must carry it. */
 function originMatchesHost(req: Request): boolean {
-  let expectedHost: string | undefined;
-  if (isLocalRequest(req)) {
-    expectedHost = req.headers.host;
-    if (!expectedHost) return true;
-  } else {
-    const knownHost = getKnownPublicHost();
-    if (!knownHost) return false;
-    expectedHost = knownHost;
+  if (!isLocalRequest(req)) {
+    if (req.method === "GET" && req.headers.origin === undefined)
+      return getKnownPublicHost() !== null;
+    return remoteOriginMatches(req);
   }
-  const origin = req.headers.origin;
-  if (typeof origin === "string" && origin !== "null") {
-    return originMatchesHostHeader(origin, expectedHost);
-  }
-  if (req.method === "GET") return true;
-  const referer = req.headers.referer;
-  if (typeof referer !== "string") return true;
-  try {
-    return new URL(referer).host === expectedHost;
-  } catch {
-    return false;
-  }
+  const { host, origin } = req.headers;
+  return !host || !origin || originMatchesHostHeader(origin, host);
 }
 
 type CodeAttemptResult =
@@ -139,7 +106,7 @@ function codeEntryPageHtml(errorMessage?: string): string {
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<meta name="referrer" content="no-referrer" />
+<meta name="referrer" content="origin" />
 <title>Dispatch: Enter access code</title>
 <style>
   :root {
@@ -288,7 +255,7 @@ function verifyHandler(req: Request, res: Response): void {
     res
       .status(200)
       .type("html")
-      .set("Referrer-Policy", "no-referrer")
+      .set("Referrer-Policy", "origin")
       .send(codeEntryPageHtml(GENERIC_ERROR));
     return;
   }
@@ -304,7 +271,7 @@ function verifyHandler(req: Request, res: Response): void {
     res
       .status(200)
       .type("html")
-      .set("Referrer-Policy", "no-referrer")
+      .set("Referrer-Policy", "origin")
       .send(codeEntryPageHtml(message));
     return;
   }
@@ -351,6 +318,13 @@ function remoteAuthMiddleware(
     return;
   }
   if (hasValidSession(req)) {
+    if (
+      !["GET", "HEAD", "OPTIONS"].includes(req.method) &&
+      !remoteOriginMatches(req)
+    ) {
+      next(new HttpError(403, "forbidden"));
+      return;
+    }
     next();
     return;
   }
@@ -377,7 +351,7 @@ function remoteAuthMiddleware(
   res
     .status(200)
     .type("html")
-    .set("Referrer-Policy", "no-referrer")
+    .set("Referrer-Policy", "origin")
     .send(codeEntryPageHtml());
 }
 

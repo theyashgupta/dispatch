@@ -8,6 +8,8 @@ import {
   randomBytes,
   sign,
 } from "node:crypto";
+import { remoteSessions } from "../../services/infra/remote-auth.js";
+import { pushEndpointSchema } from "./dto/index.js";
 import type { Card } from "../../../shared/types.js";
 import { loadOrCreateVapidKeys } from "./utils/index.js";
 import {
@@ -144,6 +146,17 @@ function schemeFor(host: string): "http" | "https" {
     : "https";
 }
 
+remoteSessions.on("revoke", () => {
+  try {
+    for (const sub of listSubscriptions()) {
+      if (schemeFor(sub.origin.toLowerCase()) === "https")
+        removeSubscription(sub.endpoint);
+    }
+  } catch {
+    console.warn("[push] could not remove remote subscriptions");
+  }
+});
+
 /** Build the deep-link URL a notification's click handler opens. See docs/adr/push-origin.md. */
 function deepLinkUrl(
   origin: string,
@@ -181,6 +194,7 @@ async function postOnce(
     try {
       return await fetch(endpoint, {
         method: "POST",
+        redirect: "manual",
         headers,
         body: new Uint8Array(body),
         signal: AbortSignal.timeout(SEND_TIMEOUT_MS),
@@ -207,6 +221,7 @@ export async function sendPush(message: {
 
   await Promise.allSettled(
     subs.map(async (sub) => {
+      if (!pushEndpointSchema.safeParse(sub.endpoint).success) return;
       const endpointPrefix = sub.endpoint.slice(0, ENDPOINT_LOG_PREFIX_LEN);
       try {
         const jwt = signVapidJwt(sub.endpoint, vapid.privateKeyJwk);
@@ -258,6 +273,7 @@ export function subscribe(
   keys: { endpoint: string; p256dh: string; auth: string },
   origin: string,
 ): boolean {
+  if (!pushEndpointSchema.safeParse(keys.endpoint).success) return false;
   return addSubscription({
     ...keys,
     origin,

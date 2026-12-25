@@ -2,20 +2,35 @@
 
 ## Threat model (read this first)
 
-Dispatch is one user, one machine, localhost only. Everything binds to `127.0.0.1`, and there is no
-authentication layer, on purpose. ttyd hands out a shell attached to a live agent session, so the
-security boundary is your machine's loopback interface, not a login.
+Dispatch runs for one user and binds to loopback. Local access has no login. **A local
+process can still make unauthenticated requests**, including requests to read vault values
+or use a terminal. Browser checks cannot authenticate a process on the machine.
 
-This shapes what is and isn't a vulnerability:
+### Optional remote access
 
-- **Out of scope (by design):** "there's no auth," "the terminal is unauthenticated," "anyone on the
-  network can connect." Dispatch is not meant to be reachable from a network. Don't expose it, and don't
-  report the absence of auth as a bug. It's documented behavior.
-- **In scope:** anything that lets code escape the loopback assumption or exceed the intended trust
-  boundary. For example: a binding that isn't actually loopback-only, agent or ticket content that can
-  execute outside its session or read files it shouldn't, config/secret leakage (e.g. your Linear API
-  key ending up somewhere unexpected), or a path that lets a crafted Linear payload run commands you
-  didn't intend.
+Enabling Remote starts a temporary Cloudflare tunnel. Treat the access code, QR link and
+session cookie as secrets. Anyone with access to a remote session can operate the board
+and use live terminals with the privileges of the local user. Only share access with
+someone you trust with a shell.
+
+- The tunnel must replace Host with the configured non-loopback sentinel. Dispatch
+  checks remote writes and terminal WebSocket upgrades against the HTTPS origin of the
+  live public tunnel. Missing, opaque and different origins fail. Forwarded headers do
+  not establish trust. A QR link can still open as a GET without Origin.
+- Never expose Dispatch through a proxy that rewrites Host to localhost. A public Origin
+  with that Host fails the remote write and upgrade checks. With no Origin or a matching
+  local Origin, a loopback Host can qualify for unauthenticated local access.
+- The remote status response and tunnel events omit the code. Remote vault listings
+  include names and filled state. Direct reads of current and previous values return 403. These limits do not isolate secrets from someone with terminal access.
+- Web Push accepts supported Google, Mozilla, Apple and Microsoft service hosts over
+  HTTPS. Delivery rechecks stored destinations and does not follow redirects. Disabling
+  the tunnel, losing the tunnel or revoking its token invalidates session cookies and
+  removes remote push subscriptions. Local subscriptions remain. Revocation cannot
+  recall a notification already sent.
+
+Please report failures of these boundaries, including unintended network exposure,
+secret disclosure or actions triggered by untrusted content. The lack of a local login
+is intentional.
 
 If you're unsure which bucket something falls in, report it privately and we'll sort it out.
 

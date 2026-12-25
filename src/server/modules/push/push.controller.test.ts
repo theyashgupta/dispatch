@@ -1,44 +1,39 @@
+import { PUSH_HOSTS } from "./dto/index.js";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import http from "node:http";
-import type { Server } from "node:http";
-import { after, test } from "node:test";
-import { isolateEnv } from "../../test-support/fixtures.js";
+import type { Request, Response } from "express";
+import { test } from "node:test";
+import { setBoardRepository } from "../../store/board-repository.js";
+import { fakeBoardRepository } from "../../test-support/fake-board-repository.js";
+import { pushRouter } from "./push.controller.js";
 
-const env = isolateEnv();
-const { VAPID_KEYS_PATH } = await import("../../shared/config/index.js");
-const { store } = await import("../../store/board.store.js");
-const express = (await import("express")).default;
-const { pushRouter } = await import("./push.controller.js");
-const { httpErrorHandler } = await import("../../shared/http/index.js");
-
-const app = express();
-app.use("/api", express.json(), pushRouter);
-app.use(httpErrorHandler);
-const server: Server = await new Promise((resolve) => {
-  const s = app.listen(0, "127.0.0.1", () => resolve(s));
-});
-const port = (server.address() as { port: number }).port;
-const base = `http://127.0.0.1:${port}/api`;
-
-after(() => {
-  server.close();
-  env.cleanup();
-});
-
-const ENDPOINT = "https://push.example.com/abc";
+const ENDPOINT = `https://${PUSH_HOSTS[0]}/abc`;
 const KEYS = { p256dh: "p", auth: "a" };
 
-async function post(
-  route: string,
+function post(
+  url: string,
   body: unknown,
+  host = "127.0.0.1",
 ): Promise<{ status: number; text: string }> {
-  const res = await fetch(base + route, {
-    method: "POST",
-    headers: body === undefined ? {} : { "Content-Type": "application/json" },
-    body: body === undefined ? undefined : JSON.stringify(body),
+  return new Promise((resolve, reject) => {
+    const req = {
+      method: url === "/push/public-key" ? "GET" : "POST",
+      url,
+      headers: { host },
+      body,
+    };
+    const res = {
+      statusCode: 200,
+      status(n: number) {
+        this.statusCode = n;
+        return this;
+      },
+      json(value: unknown) {
+        resolve({ status: this.statusCode, text: JSON.stringify(value) });
+      },
+    };
+    pushRouter(req as Request, res as unknown as Response, reject);
   });
-  return { status: res.status, text: await res.text() };
 }
 
 async function expectError(
@@ -54,11 +49,11 @@ async function expectError(
 
 test("GET /push/public-key answers 500 push-key-read-failed when the key file is corrupt", async (t) => {
   t.mock.method(console, "error", () => undefined);
-  fs.writeFileSync(VAPID_KEYS_PATH, "not json");
-  const res = await fetch(`${base}/push/public-key`);
+  t.mock.method(fs, "existsSync", () => true);
+  t.mock.method(fs, "readFileSync", () => "not json");
+  const res = await post("/push/public-key", undefined);
   assert.equal(res.status, 500);
-  assert.equal(await res.text(), '{"error":"push-key-read-failed"}');
-  fs.rmSync(VAPID_KEYS_PATH);
+  assert.equal(res.text, '{"error":"push-key-read-failed"}');
 });
 
 for (const route of ["/push/subscribe", "/push/unsubscribe"]) {
@@ -75,9 +70,9 @@ for (const route of ["/push/subscribe", "/push/unsubscribe"]) {
       undefined,
       5,
       "",
-      "http://push.example.com/abc",
+      "http://192.0.2.1/abc",
       "https://",
-      "https://exa mple.com/x",
+      "https:// /x",
       `https://${"a".repeat(2041)}`,
     ];
     for (const endpoint of bad) {
@@ -135,32 +130,12 @@ test("POST /push/subscribe reports the endpoint failure before the keys failure"
   );
 });
 
-function postWithHost(
-  host: string,
-  body: unknown,
-): Promise<{ status: number; text: string }> {
-  return new Promise((resolve, reject) => {
-    const req = http.request(
-      {
-        host: "127.0.0.1",
-        port,
-        path: "/api/push/subscribe",
-        method: "POST",
-        headers: { "Content-Type": "application/json", Host: host },
-      },
-      (res) => {
-        let text = "";
-        res.on("data", (c: Buffer) => (text += c.toString()));
-        res.on("end", () => resolve({ status: res.statusCode ?? 0, text }));
-      },
-    );
-    req.on("error", reject);
-    req.end(JSON.stringify(body));
-  });
+function postWithHost(host: string, body: unknown) {
+  return post("/push/subscribe", body, host);
 }
 
 test("POST /push/subscribe from a non-loopback host with no known public host answers 400 unknown-origin", async () => {
-  const res = await postWithHost("evil.example", {
+  const res = await postWithHost("192.0.2.1", {
     endpoint: ENDPOINT,
     keys: KEYS,
   });
@@ -169,7 +144,7 @@ test("POST /push/subscribe from a non-loopback host with no known public host an
 });
 
 test("POST /push/subscribe reports the keys failure before the origin failure", async () => {
-  const res = await postWithHost("evil.example", { endpoint: ENDPOINT });
+  const res = await postWithHost("192.0.2.1", { endpoint: ENDPOINT });
   assert.equal(res.status, 400);
   assert.equal(res.text, '{"error":"invalid-keys"}');
 });
@@ -194,9 +169,8 @@ test("POST /push/unsubscribe answers 500 push-unsubscribe-failed when the store 
   );
 });
 
-test("POST /push/subscribe answers 400 too-many-subscriptions when the store refuses the row", async (t) => {
-  await store.load();
-  t.mock.method(store, "addPushSubscription", () => false);
+test("POST /push/subscribe answers 400 too-many-subscriptions when the store refuses the row", async () => {
+  setBoardRepository(fakeBoardRepository({ addPushSubscription: () => false }));
   await expectError(
     "/push/subscribe",
     { endpoint: ENDPOINT, keys: KEYS },

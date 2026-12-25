@@ -11,7 +11,7 @@ export function assertUserFetch(req: IncomingMessage): void {
   const site = req.headers["sec-fetch-site"];
   if (site === "same-origin") return;
   console.warn(
-    `[user-fetch] refused ${req.method} ${req.url} sec-fetch-site=${JSON.stringify(site ?? null)}`,
+    `[user-fetch] refused ${req.method} ${req.url?.split("?", 1)[0]} sec-fetch-site=${JSON.stringify(site ?? null)}`,
   );
   throw new HttpError(403, "answer-needs-user");
 }

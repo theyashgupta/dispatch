@@ -1,22 +1,48 @@
+import { PUSH_HOSTS } from "./dto/index.js";
+import { mintToken, clearToken } from "../../services/infra/remote-auth.js";
 import assert from "node:assert/strict";
 import {
   createDecipheriv,
   createECDH,
+  generateKeyPairSync,
   hkdfSync,
   randomBytes,
 } from "node:crypto";
 import { after, beforeEach, mock, test } from "node:test";
 import type { Card } from "../../../shared/types.js";
-import { isolateEnv } from "../../test-support/fixtures.js";
+import fs from "node:fs";
+import { VAPID_KEYS_PATH } from "../../shared/config/index.js";
+import { setBoardRepository } from "../../store/board-repository.js";
+import { fakeBoardRepository } from "../../test-support/fake-board-repository.js";
+import type { PushSubscriptionRow } from "./data/index.js";
+import { sendPush, sendPushForCard } from "./push.service.js";
 
-const env = isolateEnv();
-const { store } = await import("../../store/board.store.js");
-const { sendPush, sendPushForCard } = await import("./push.service.js");
-await store.load();
-
-after(() => env.cleanup());
+const rows: PushSubscriptionRow[] = [];
+setBoardRepository(
+  fakeBoardRepository({
+    listPushSubscriptions: () => [...rows],
+    removePushSubscription: (endpoint) => {
+      const i = rows.findIndex((row) => row.endpoint === endpoint);
+      if (i < 0) return false;
+      rows.splice(i, 1);
+      return true;
+    },
+  }),
+);
+const pair = generateKeyPairSync("ec", { namedCurve: "prime256v1" });
+const fakeKeys = JSON.stringify({
+  publicKeyJwk: pair.publicKey.export({ format: "jwk" }),
+  privateKeyJwk: pair.privateKey.export({ format: "jwk" }),
+});
+mock.method(fs, "existsSync", (file: unknown) => file === VAPID_KEYS_PATH);
+mock.method(fs, "readFileSync", (file: unknown) => {
+  assert.equal(file, VAPID_KEYS_PATH);
+  return fakeKeys;
+});
+after(() => mock.restoreAll());
 
 interface Sent {
+  redirect?: RequestRedirect;
   endpoint: string;
   payload: Record<string, unknown>;
 }
@@ -32,7 +58,7 @@ function subscribe(endpoint: string, origin: string): void {
   ua.generateKeys();
   const auth = randomBytes(16);
   subscribers.set(endpoint, { ua, auth });
-  store.addPushSubscription({
+  rows.push({
     endpoint,
     p256dh: ua.getPublicKey().toString("base64url"),
     auth: auth.toString("base64url"),
@@ -77,14 +103,13 @@ function decrypt(endpoint: string, body: Buffer): Record<string, unknown> {
   >;
 }
 
-beforeEach(() => {
+beforeEach((t) => {
   sent.length = 0;
-  for (const sub of store.listPushSubscriptions()) {
-    store.removePushSubscription(sub.endpoint);
-  }
-  mock.method(globalThis, "fetch", (endpoint: string, init: RequestInit) => {
+  rows.length = 0;
+  t.mock.method(globalThis, "fetch", (endpoint: string, init: RequestInit) => {
     sent.push({
       endpoint,
+      redirect: init.redirect,
       payload: decrypt(endpoint, Buffer.from(init.body as Uint8Array)),
     });
     return Promise.resolve(new Response(null, { status: 201 }));
@@ -92,46 +117,43 @@ beforeEach(() => {
 });
 
 test("sendPush sends the title and body to every subscription", async () => {
-  subscribe("https://push.example.com/one", "127.0.0.1:4700");
-  subscribe("https://push.example.com/two", "dispatch.example.com");
-  await sendPush({ title: "Claude account moved", body: "Work to Personal" });
+  subscribe(`https://${PUSH_HOSTS[0]}/one`, "127.0.0.1:4700");
+  subscribe(`https://${PUSH_HOSTS[0]}/two`, "192.0.2.2");
+  await sendPush({ title: "Claude account moved", body: "Updated" });
   assert.deepEqual(sent.map((s) => s.endpoint).sort(), [
-    "https://push.example.com/one",
-    "https://push.example.com/two",
+    `https://${PUSH_HOSTS[0]}/one`,
+    `https://${PUSH_HOSTS[0]}/two`,
   ]);
   for (const { payload } of sent) {
     assert.equal(payload.title, "Claude account moved");
-    assert.equal(payload.body, "Work to Personal");
+    assert.equal(payload.body, "Updated");
     assert.equal(payload.cardId, undefined);
   }
 });
 
 test("sendPush turns a url path into a link on each row's own origin", async () => {
-  subscribe("https://push.example.com/one", "127.0.0.1:4700");
-  subscribe("https://push.example.com/two", "dispatch.example.com");
+  subscribe(`https://${PUSH_HOSTS[0]}/one`, "127.0.0.1:4700");
+  subscribe(`https://${PUSH_HOSTS[0]}/two`, "192.0.2.2");
   await sendPush({ title: "t", body: "b", url: "/#/accounts" });
   const urls = Object.fromEntries(sent.map((s) => [s.endpoint, s.payload.url]));
   assert.equal(
-    urls["https://push.example.com/one"],
+    urls[`https://${PUSH_HOSTS[0]}/one`],
     "http://127.0.0.1:4700/#/accounts",
   );
   assert.equal(
-    urls["https://push.example.com/two"],
-    "https://dispatch.example.com/#/accounts",
+    urls[`https://${PUSH_HOSTS[0]}/two`],
+    "https://192.0.2.2/#/accounts",
   );
 });
 
 test("sendPush drops the link of a row whose origin smuggles userinfo", async () => {
-  subscribe(
-    "https://push.example.com/bad",
-    "evil.example.com@good.example.com",
-  );
+  subscribe(`https://${PUSH_HOSTS[0]}/bad`, "192.0.2.1@192.0.2.2");
   await sendPush({ title: "t", body: "b", url: "/#/accounts" });
   assert.equal(sent[0]?.payload.url, undefined);
 });
 
 test("sendPushForCard keeps its card title, fallback body and card link", async () => {
-  subscribe("https://push.example.com/one", "127.0.0.1:4700");
+  subscribe(`https://${PUSH_HOSTS[0]}/one`, "127.0.0.1:4700");
   const card = { id: "card-1", identifier: "LOCAL-7" } as Card;
   await sendPushForCard(card, undefined);
   await sendPushForCard(card, "  Pick a file  ");
@@ -143,7 +165,7 @@ test("sendPushForCard keeps its card title, fallback body and card link", async 
 });
 
 test("sendPushForCard sends nothing for a repeated notice", async () => {
-  subscribe("https://push.example.com/one", "127.0.0.1:4700");
+  subscribe(`https://${PUSH_HOSTS[0]}/one`, "127.0.0.1:4700");
   const card = { id: "card-1", identifier: "LOCAL-7" } as Card;
   await sendPushForCard(
     { ...card, notice: { key: "turn_ended", repeat: true } },
@@ -155,10 +177,32 @@ test("sendPushForCard sends nothing for a repeated notice", async () => {
 });
 
 test("sendPushForCard caps a long reason at 500 characters", async () => {
-  subscribe("https://push.example.com/one", "127.0.0.1:4700");
+  subscribe(`https://${PUSH_HOSTS[0]}/one`, "127.0.0.1:4700");
   await sendPushForCard(
     { id: "c", identifier: "L-1" } as Card,
     "x".repeat(900),
   );
   assert.equal((sent[0].payload.body as string).length, 500);
+});
+
+test("stored push requests never follow redirects", async () => {
+  subscribe(`https://${PUSH_HOSTS[0]}/one`, "127.0.0.1");
+  await sendPush({ title: "t", body: "b" });
+  assert.equal(sent[0]?.redirect, "manual");
+});
+test("unknown stored push services receive nothing", async () => {
+  subscribe("https://192.0.2.1/p", "127.0.0.1");
+  await sendPush({ title: "t", body: "b" });
+  assert.equal(sent.length, 0);
+});
+
+test("revoking the remote token removes only remote subscriptions", () => {
+  subscribe("https://192.0.2.1/p", "192.0.2.1");
+  subscribe("https://192.0.2.1/l", "127.0.0.1");
+  mintToken();
+  clearToken();
+  assert.deepEqual(
+    rows.map((row) => row.origin),
+    ["127.0.0.1"],
+  );
 });

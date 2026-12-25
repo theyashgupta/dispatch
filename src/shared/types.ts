@@ -690,7 +690,7 @@ export type ConnectionStatus = "connecting" | "connected" | "disconnected";
 export type TunnelState =
   | { status: "off" }
   | { status: "starting" }
-  | { status: "on"; url: string; code: string }
+  | { status: "on"; url: string; code?: string }
   | { status: "error"; message: string }
   | { status: "binary-missing"; installHint: string };
 

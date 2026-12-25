@@ -107,24 +107,30 @@ export function RemoteSection({
             copyLabel="Copy public URL"
           />
         </Field>
-        <Collapsible>
-          <CollapsibleTrigger className="group/qr flex w-full cursor-pointer items-center gap-1 rounded-md py-1 text-left text-sm font-semibold text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
-            <ChevronRight
-              aria-hidden="true"
-              className="size-3.5 shrink-0 transition-transform group-data-[state=open]/qr:rotate-90"
-            />
-            QR code
-          </CollapsibleTrigger>
-          <CollapsibleContent>
-            <QrCode
-              value={`${tunnelState.url}?code=${encodeURIComponent(tunnelState.code)}`}
-            />
-          </CollapsibleContent>
-        </Collapsible>
-        <Field className="gap-1">
-          <Caption>Access code: enter this on a device without the QR</Caption>
-          <CopyRow value={tunnelState.code} copyLabel="Copy access code" />
-        </Field>
+        {tunnelState.code && (
+          <>
+            <Collapsible>
+              <CollapsibleTrigger className="group/qr flex w-full cursor-pointer items-center gap-1 rounded-md py-1 text-left text-sm font-semibold text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
+                <ChevronRight
+                  aria-hidden="true"
+                  className="size-3.5 shrink-0 transition-transform group-data-[state=open]/qr:rotate-90"
+                />
+                QR code
+              </CollapsibleTrigger>
+              <CollapsibleContent>
+                <QrCode
+                  value={`${tunnelState.url}?code=${encodeURIComponent(tunnelState.code)}`}
+                />
+              </CollapsibleContent>
+            </Collapsible>
+            <Field className="gap-1">
+              <Caption>
+                Access code: enter this on a device without the QR
+              </Caption>
+              <CopyRow value={tunnelState.code} copyLabel="Copy access code" />
+            </Field>
+          </>
+        )}
         <div>
           <LoadingButton
             variant="secondary"

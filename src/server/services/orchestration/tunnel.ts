@@ -10,7 +10,16 @@ import { clearToken, mintToken } from "../infra/remote-auth.js";
 
 let status: TunnelState = { status: "off" };
 
-let publicHost: string | null = null;
+export function visibleTunnelState(
+  state: TunnelState,
+  local: boolean,
+): TunnelState {
+  if (local) return state;
+  if (state.status === "on") return { status: "on", url: state.url };
+  if (state.status === "error")
+    return { status: "error", message: "Tunnel unavailable" };
+  return state;
+}
 
 /**
  * Monotonic enable epoch. Captured at the start of every {@link enableTunnel} and bumped by both a
@@ -41,7 +50,7 @@ export function getTunnelState(): TunnelState {
  * instead.
  */
 export function getKnownPublicHost(): string | null {
-  return publicHost;
+  return status.status === "on" ? new URL(status.url).host : null;
 }
 
 /**
@@ -78,20 +87,19 @@ export async function enableTunnel(localPort: number): Promise<void> {
       killTunnel();
       return;
     }
-    publicHost = new URL(url).hostname;
     const code = mintToken();
     setStatus({ status: "on", url, code });
     onTunnelDrop(() => {
-      publicHost = null;
+      clearToken();
       setStatus({
         status: "error",
         message: "cloudflared exited unexpectedly",
       });
     });
-  } catch (err) {
+  } catch {
     if (myEpoch !== epoch) return;
-    publicHost = null;
-    setStatus({ status: "error", message: (err as Error).message });
+    clearToken();
+    setStatus({ status: "error", message: "Tunnel start failed" });
   }
 }
 
@@ -108,6 +116,5 @@ export function disableTunnel(): void {
   onTunnelDrop(null);
   killTunnel();
   clearToken();
-  publicHost = null;
   setStatus({ status: "off" });
 }

@@ -1,4 +1,9 @@
-export { subscribeSchema, unsubscribeSchema } from "./push.request.dto.js";
+export {
+  PUSH_HOSTS,
+  pushEndpointSchema,
+  subscribeSchema,
+  unsubscribeSchema,
+} from "./push.request.dto.js";
 export type {
   PublicKeyResponse,
   SubscribeResponse,

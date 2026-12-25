@@ -11,6 +11,7 @@ import type {
 import { DONE_PAGE_SIZE, parseDoneLimit } from "../../shared/done-limit.js";
 import {
   getTunnelState,
+  visibleTunnelState,
   tunnelEmitter,
 } from "../services/orchestration/tunnel.js";
 import {
@@ -19,8 +20,10 @@ import {
 } from "../services/orchestration/memory-governor.js";
 import { DEFAULT_BOARD_KEY } from "../../shared/board-key.js";
 import { boardParamSchema } from "./boards-schemas.js";
+import { isLocalRequest } from "../shared/http/index.js";
 
 interface ClientWindow {
+  local: boolean;
   board: BoardKey;
   doneLimit: number;
 }
@@ -46,8 +49,8 @@ function activityFrame(event: ActivityEvent): string {
   return `event: activity\ndata: ${JSON.stringify(event)}\n\n`;
 }
 
-function tunnelFrame(state: TunnelState): string {
-  return `event: tunnel\ndata: ${JSON.stringify(state)}\n\n`;
+function tunnelFrame(state: TunnelState, local: boolean): string {
+  return `event: tunnel\ndata: ${JSON.stringify(visibleTunnelState(state, local))}\n\n`;
 }
 
 function memoryFrame(memory: SystemMemory): string {
@@ -95,9 +98,10 @@ export function sseHandler(req: Request, res: Response): void {
   const board = streamBoard(req.query);
   safeWrite(res, frame(store.snapshot(board, { doneLimit })));
   safeWrite(res, `event: version\ndata: ${readCurrentVersion()}\n\n`);
-  safeWrite(res, tunnelFrame(getTunnelState()));
+  const local = req.headers?.host !== undefined && isLocalRequest(req);
+  safeWrite(res, tunnelFrame(getTunnelState(), local));
   safeWrite(res, memoryFrame(systemMemory()));
-  clients.set(res, { board, doneLimit });
+  clients.set(res, { board, doneLimit, local });
 
   const keepAlive = setInterval(() => {
     if (!safeWrite(res, "event: ping\ndata: 1\n\n")) {
@@ -158,7 +162,9 @@ function broadcastAll(payload: string): void {
 }
 
 tunnelEmitter.on("change", (state: TunnelState) => {
-  broadcastAll(tunnelFrame(state));
+  for (const [client, { local }] of clients) {
+    if (!safeWrite(client, tunnelFrame(state, local))) clients.delete(client);
+  }
 });
 
 memoryEmitter.on("change", (memory: SystemMemory) => {

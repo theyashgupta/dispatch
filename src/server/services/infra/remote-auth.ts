@@ -1,3 +1,4 @@
+import { EventEmitter } from "node:events";
 import { createHmac, randomInt, timingSafeEqual } from "node:crypto";
 import type { IncomingMessage } from "node:http";
 import { WORDS } from "./remote-wordlist.js";
@@ -23,6 +24,7 @@ const DECAY_WINDOW_MS = 15 * 60_000;
  * @see docs/ARCHITECTURE.md#security-threat-model
  */
 let currentToken: string | null = null;
+export const remoteSessions = new EventEmitter();
 
 let failureCount = 0;
 let lastFailureAt = 0;
@@ -39,6 +41,7 @@ export function mintPassphrase(): string {
 
 /** Mint a fresh passphrase. See docs/adr/remote-entry.md. */
 export function mintToken(): string {
+  if (currentToken !== null) clearToken();
   currentToken = mintPassphrase();
   return currentToken;
 }
@@ -50,6 +53,7 @@ export function getCurrentToken(): string | null {
 /** Invalidate the live credential. See docs/adr/remote-entry.md. */
 export function clearToken(): void {
   currentToken = null;
+  remoteSessions.emit("revoke");
 }
 
 /** Deterministic HMAC-SHA256 of a fixed label keyed by the live token. See docs/adr/remote-entry.md. */

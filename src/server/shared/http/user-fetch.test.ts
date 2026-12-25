@@ -85,3 +85,11 @@ test("the middleware calls next only for a fetch of the page", (t) => {
   );
   assert.equal(passed, 1);
 });
+
+test("refusal logs omit the access code query", (t) => {
+  const warn = t.mock.method(console, "warn", () => undefined);
+  const req = request({});
+  req.url = ROUTE + "?code=sample";
+  assert.throws(() => assertUserFetch(req), refused);
+  assert.doesNotMatch(JSON.stringify(warn.mock.calls[0].arguments), /sample/);
+});

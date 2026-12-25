@@ -19,6 +19,7 @@ import {
 } from "../../shared/errors/index.js";
 import {
   httpErrorHandler,
+  isLocalRequest,
   orFail as orFailAny,
   parseOrThrow,
 } from "../../shared/http/index.js";
@@ -127,6 +128,7 @@ vaultRouter.put("/vault/:name/value", async (req, res) => {
 
 function readValueRoute(read: typeof readPrevious) {
   return async (req: Request, res: Response) => {
+    if (!isLocalRequest(req)) throw new HttpError(403, "forbidden");
     const name = parseOrThrow(nameSchema, req.params.name);
     const result = await orFail("vault-read-failed", () => read(name));
     if (!result.ok) throw new NotFoundError(result.error, { name });

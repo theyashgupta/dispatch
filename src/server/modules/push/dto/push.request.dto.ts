@@ -14,6 +14,24 @@ export const endpointSchema = z
     "invalid-endpoint",
   );
 
+export const PUSH_HOSTS = [
+  "fcm.googleapis.com",
+  "updates.push.services.mozilla.com",
+  "web.push.apple.com",
+  "wns.windows.com",
+  "notify.windows.com",
+];
+
+export const pushEndpointSchema = endpointSchema.refine((raw) => {
+  const url = URL.parse(raw);
+  if (!url || url.port || url.username || url.password || url.hash)
+    return false;
+  return (
+    PUSH_HOSTS.includes(url.hostname) ||
+    /^[a-z0-9-]+\.(?:wns|notify)\.windows\.com$/.test(url.hostname)
+  );
+}, "invalid-endpoint");
+
 const keySchema = z
   .string("invalid-keys")
   .refine((raw) => raw.length > 0 && raw.length <= MAX_KEY_LEN, "invalid-keys");
@@ -25,7 +43,7 @@ export const keysSchema = z.object(
 
 /** The endpoint is checked before the keys. */
 export const subscribeSchema = z.object(
-  { endpoint: endpointSchema, keys: keysSchema },
+  { endpoint: pushEndpointSchema, keys: keysSchema },
   "invalid-endpoint",
 );
 
