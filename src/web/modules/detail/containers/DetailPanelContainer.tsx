@@ -87,12 +87,15 @@ import {
   PanelReference,
   PanelRow,
 } from "@/modules/detail/components/PanelFrame";
+import { runFailureCopy } from "@/modules/detail/domain/run-failure";
 import {
+  cardAgentLabel,
   frozenNote,
   pauseTitle,
   pauseAction,
   pauseFailureCopy,
   pausedNote,
+  sessionSwitcherState,
 } from "@/modules/detail/domain/pause-copy";
 import {
   resumeLine as buildResumeLine,
@@ -606,21 +609,23 @@ export function DetailPanelContainer() {
         }}
       />
     ) : undefined;
-  const hasSwitcher = c != null && (c.sessionSummaries?.length ?? 0) >= 2;
+  const switcherState = c != null ? sessionSwitcherState(c) : null;
   const showRunClaude =
     terminalOpen &&
     !hydrating &&
     pinFetchError == null &&
     c != null &&
     canRunInTerminal(c);
-  const switcher = hasSwitcher ? (
-    <SessionSwitcher
-      card={c}
-      onSwitch={(cardId, sessionId) => {
-        switchSession({ cardId, sessionId }).catch(console.error);
-      }}
-    />
-  ) : null;
+  const switcher =
+    c != null && switcherState != null ? (
+      <SessionSwitcher
+        blockedTitle={switcherState.blockedTitle}
+        card={c}
+        onSwitch={(cardId, sessionId) => {
+          switchSession({ cardId, sessionId }).catch(console.error);
+        }}
+      />
+    ) : null;
   const doneSession = c != null ? doneSessionKind(c) : null;
   const showStop =
     c != null &&
@@ -678,9 +683,7 @@ export function DetailPanelContainer() {
             iconOnly={narrowPanel}
             onRunClaude={(id) => {
               void runClaude(id).catch((err: unknown) => {
-                toast.error(
-                  err instanceof Error ? err.message : "Could not run agent.",
-                );
+                toast.error(runFailureCopy(err, cardAgentLabel(c)));
               });
             }}
           />

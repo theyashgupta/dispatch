@@ -11,6 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { parseSeedArgs } from "./seed-args.mjs";
+import { seedUpdateCache } from "./update-cache.mjs";
 
 const STRIPPED_PREFIXES = ["DISPATCH_", "CLAUDE_", "ANTHROPIC_"];
 const STRIPPED_NAMES = new Set(["TMUX", "TMUX_PANE", "NODE_ENV"]);
@@ -67,24 +68,6 @@ function boot(dir, stdio) {
     },
     stdio,
   });
-}
-
-/**
- * Write a fresh update-check cache that names this version as the latest.
- *
- * @remarks `GET /api/update` reads the npm registry when the cache is absent, so a release would put the update notice into the screenshots.
- */
-function seedUpdateCache(dir) {
-  const { version } = JSON.parse(
-    readFileSync(join(import.meta.dirname, "../../package.json"), "utf8"),
-  );
-  writeFileSync(
-    join(dir, "update-check.json"),
-    JSON.stringify({
-      lastCheckedAt: new Date().toISOString(),
-      latestSeen: version,
-    }),
-  );
 }
 
 async function waitReady() {

@@ -4652,6 +4652,7 @@ class BoardStore extends EventEmitter {
           member.column !== "todo" ||
           member.groupId != null ||
           member.source === "group" ||
+          this.isStarting(id) ||
           blocksGrouping(member)
         );
       });
