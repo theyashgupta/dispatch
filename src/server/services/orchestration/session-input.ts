@@ -322,6 +322,11 @@ export async function checkedInput(
   providerId: string = NO_SESSION_PROVIDER_ID,
 ): Promise<Attachment[]> {
   const files = decodeAttachments(uploads);
+  if (providerId === "codex") {
+    if (files.some((file) => file.type.kind === "image"))
+      refuseAttachment("type", "Codex chats do not accept images.");
+    if (files.length) return files;
+  }
   if (
     files.length === 0 ||
     getProvider(providerId).pane.typedLine(text) !== ""

@@ -16,3 +16,9 @@ test("tmux input still refuses a leading mention", async () => {
     { code: "invalid-text" },
   );
 });
+
+test("a Codex chat reads a leading mention as plain text", async () => {
+  await assert.doesNotReject(
+    assertTypable("@src/a.ts explain", "/nonexistent", "stream", "codex"),
+  );
+});

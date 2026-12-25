@@ -18,6 +18,7 @@ import {
   keepLastFile,
   getHistory,
   getProvider,
+  lookupProvider,
   modelChoiceArgs,
   chatCommands,
   composerCommands,
@@ -32,10 +33,11 @@ import {
   type ChatSettings,
 } from "../../../shared/chats.js";
 import type { SessionAttachmentUpload } from "../../../shared/session-attachments.js";
-import type {
-  SessionModelChoice,
-  SessionModelResult,
-  SessionModelState,
+import {
+  isSessionEffort,
+  type SessionModelChoice,
+  type SessionModelResult,
+  type SessionModelState,
 } from "../../../shared/session-model.js";
 import type { TranscriptPage } from "../../../shared/transcript-events.js";
 import type {
@@ -67,6 +69,7 @@ import {
   ConflictError,
   InternalError,
   NotFoundError,
+  ValidationError,
 } from "../../shared/errors/index.js";
 import {
   accountLabel,
@@ -125,7 +128,6 @@ import {
 const PREFIX = "chat";
 const IDLE_TICK_MS = 30_000;
 const ASKING = new Set<SupervisorState>(["needs_input", "permission_prompt"]);
-const QUESTION_OPEN = "Claude asked a question. Answer it first.";
 const CLAUDE_MISSING = "Claude Code is not installed or not on PATH";
 
 export function chatKey(id: string): string {
@@ -151,6 +153,7 @@ async function claudeTrusts(
 }
 
 export const chatStreamTools = {
+  lookupProvider,
   resolveClaude: () => resolveBinaryPath("claude"),
   resolveAccount: resolveLaunchAccount,
   claudeTrusts,
@@ -236,7 +239,15 @@ export async function removeChat(
     if (streamStatus(id, key).alive || streamLaunching(key)) {
       throw new InternalError("chat-delete-failed");
     }
+    const provider = lookupProvider(sessionProvider(chat));
+    try {
+      await provider.stop?.(key);
+    } catch {
+      console.warn("[chats] provider stop failed");
+    }
     if (afterStop) await afterStop();
+    const thread = agentSessionId(records.get(id) ?? chat);
+    if (thread) provider.record?.delete(thread);
     await deleteChatRow(id);
   } catch (err) {
     deleted.delete(id);
@@ -265,7 +276,7 @@ export function chatTranscriptFile(
   const claudeSessionId = agentSessionId(chat);
   if (claudeSessionId === undefined) return Promise.resolve(null);
   return getHistory(sessionProvider(chat)).resolvePath({
-    configDir: configDirOf(chat),
+    configDir: sessionProvider(chat) === "codex" ? "" : configDirOf(chat),
     cwd: chat.folder,
     claudeSessionId,
     exact: true,
@@ -314,12 +325,12 @@ function refusal(code: string, text: string): ConflictError {
   return new ConflictError(code, { reason: text, message: text });
 }
 
-function memoryRefusal(reason: string): string {
-  return `Dispatch did not start Claude: ${reason}. Stop a session or close an app, then send again.`;
+function memoryRefusal(reason: string, provider: string): string {
+  return `Dispatch did not start ${lookupProvider(provider).label}: ${reason}. Stop a session or close an app, then send again.`;
 }
 
 /** Stop idle chats, the oldest first. See docs/adr/chat-admission.md. */
-async function admitNow(selfId: string): Promise<void> {
+async function admitNow(selfId: string, provider: string): Promise<void> {
   const tried = new Set<string>();
   const candidates = () => liveChats(selfId).filter((c) => !tried.has(c.id));
   const stopOldest = async (refusal: ConflictError): Promise<void> => {
@@ -334,14 +345,16 @@ async function admitNow(selfId: string): Promise<void> {
   }
   let check = await chatStreamTools.memoryCheck(false);
   while (!check.ok) {
-    await stopOldest(refusal("memory-pressure", memoryRefusal(check.reason)));
+    await stopOldest(
+      refusal("memory-pressure", memoryRefusal(check.reason, provider)),
+    );
     check = await chatStreamTools.memoryCheck(true);
   }
 }
 
 /** Make room for a new chat process. See docs/adr/chat-admission.md. */
-export function admitChat(selfId: string): Promise<void> {
-  const run = admission.then(() => admitNow(selfId));
+export function admitChat(selfId: string, provider: string): Promise<void> {
+  const run = admission.then(() => admitNow(selfId, provider));
   admission = run.catch(() => {});
   return run;
 }
@@ -368,6 +381,7 @@ export function chatAccountView(
   ChatDetail,
   "claudeAccountId" | "pendingClaudeAccountId" | "accountPinned"
 > {
+  if (sessionProvider(chat) === "codex") return {};
   return {
     claudeAccountId: effectiveAccount(chat),
     ...(chat.pendingClaudeAccountId === undefined
@@ -433,7 +447,8 @@ export function moveChatAccount(
   id: string,
   accountId: string,
 ): Promise<ChatMoveOutcome> {
-  requireChat(id);
+  if (sessionProvider(requireChat(id)) === "codex")
+    return Promise.reject(new ValidationError("invalid-account"));
   return serialMove(id, async () => {
     await assertUsableAccount(accountId);
     const target = canonicalAccountId(accountId);
@@ -456,7 +471,9 @@ export function moveChatAccount(
 
 function applyQueuedPick(id: string): Promise<void> {
   return serialMove(id, async () => {
-    const pending = chatRecord(id)?.pendingClaudeAccountId;
+    const chat = chatRecord(id);
+    if (!chat || sessionProvider(chat) === "codex") return;
+    const pending = chat.pendingClaudeAccountId;
     if (pending === undefined || chatBusy(id)) return;
     if ((await chosenAccountRefusal(pending)) !== null) {
       await writeChat(id, (c) => {
@@ -495,7 +512,7 @@ export async function applyChatAccountChoice(
   const name = await accountLabel(target);
   for (const row of listChatRows()) {
     const chat = chatRecord(row.id);
-    if (!chat) continue;
+    if (!chat || sessionProvider(chat) === "codex") continue;
     const pending = chat.pendingClaudeAccountId;
     if (pending !== undefined && canonicalAccountId(pending) !== target) {
       await writeChat(chat.id, (c) => {
@@ -551,8 +568,19 @@ async function chatLaunch(
   id: string,
   resumeId: string | undefined,
 ): Promise<StreamLaunch> {
-  requireChat(id);
-  await admitChat(id);
+  const providerId = sessionProvider(requireChat(id));
+  if (providerId === "codex") {
+    const provider = lookupProvider(providerId);
+    const { state } = await provider.detect();
+    if (state !== "ready")
+      throw refusal(
+        "provider-not-ready",
+        `${provider.label} is not ready (${state}).`,
+      );
+    await admitChat(id, providerId);
+    return { argv: [], env: {}, cwd: requireChat(id).folder };
+  }
+  await admitChat(id, providerId);
   await applyPendingAtLaunch(id);
   const chat = requireChat(id);
   if (chat.pickedAccountId !== undefined) {
@@ -675,6 +703,7 @@ const chatStreamPort: StreamOwnerPort = {
  * @remarks The id must go before the launch: a launch with a resume id counts the cost from the old total.
  */
 async function checkResume(chat: ChatRow): Promise<void> {
+  if (sessionProvider(chat) === "codex") return;
   getProvider(sessionProvider(chat));
   if (agentSessionId(chat) === undefined) return;
   if ((await chatTranscriptFile(chat)) !== null) return;
@@ -741,7 +770,7 @@ async function sendAdmitted(
       () => {
         if (streamStatus(id, key).requests.length > 0) {
           throw new ConflictError("session-state-refused", {
-            reason: QUESTION_OPEN,
+            reason: `${lookupProvider(sessionProvider(chat)).label} asked a question. Answer it first.`,
           });
         }
       },
@@ -788,7 +817,21 @@ export function interruptChat(
   });
 }
 
-export function chatModelState(id: string): SessionModelState {
+export function chatModelState(
+  id: string,
+): SessionModelState | Promise<SessionModelState> {
+  const provider = sessionProvider(requireChat(id));
+  return provider === "codex"
+    ? lookupProvider(provider)
+        .models()
+        .then((options) => modelState(id, options))
+    : modelState(id);
+}
+
+function modelState(
+  id: string,
+  options?: SessionModelState["options"],
+): SessionModelState {
   const chat = requireChat(id);
   const note = modelNote(chatKey(id));
   return {
@@ -798,26 +841,44 @@ export function chatModelState(id: string): SessionModelState {
         model: chat.modelChoice?.model ?? null,
         effort: chat.modelChoice?.effort ?? null,
       },
-      undefined,
+      options,
       sessionProvider(chat),
     ),
     ...(note === undefined ? {} : { note }),
   };
 }
 
-/**
- * Refuse a model choice for a new chat with the check of the model route of a chat.
- *
- * @remarks A new chat has no process, so the offered list is the Settings list, as on the model route of a chat with no process.
- */
-export function assertNewChatModel(
+export async function assertNewChatModel(
   id: string,
   choice: SessionModelChoice,
-): void {
-  assertOffered(
-    streamSessionModelState(chatKey(id), { model: null, effort: null }),
-    choice,
+  provider: string,
+): Promise<void> {
+  const options =
+    provider === "codex" ? await lookupProvider(provider).models() : undefined;
+  const state = streamSessionModelState(
+    chatKey(id),
+    { model: null, effort: null },
+    options,
+    provider,
   );
+  assertOffered(state, choice);
+  assertChatEffort(provider, state, choice);
+}
+
+function assertChatEffort(
+  provider: string,
+  state: SessionModelState,
+  choice: SessionModelChoice,
+) {
+  if (choice.effort === undefined) return;
+  const model = choice.model ?? state.model;
+  const valid =
+    provider === "codex"
+      ? state.options
+          .find((option) => option.value === model)
+          ?.efforts.includes(choice.effort)
+      : isSessionEffort(choice.effort);
+  if (!valid) throw new ValidationError("invalid-effort");
 }
 
 export async function setChatModel(
@@ -825,7 +886,17 @@ export async function setChatModel(
   choice: SessionModelChoice,
 ): Promise<SessionModelResult> {
   for (let p = stopping.get(id); p; p = stopping.get(id)) await p;
-  return setOwnerStreamModel(id, chatKey(id), chatModelState(id), choice);
+  const state = await chatModelState(id);
+  const provider = sessionProvider(requireChat(id));
+  assertOffered(state, choice);
+  assertChatEffort(provider, state, choice);
+  if (
+    provider === "codex" &&
+    choice.model !== state.model &&
+    choice.effort === undefined
+  )
+    choice = { ...choice, effort: undefined };
+  return setOwnerStreamModel(id, chatKey(id), state, choice);
 }
 
 export function chatTranscriptKey(id: string): string {
@@ -901,5 +972,8 @@ export async function startChats(): Promise<() => void> {
 
 export async function chatCommandList(id: string) {
   const chat = requireChat(id);
-  return composerCommands(chat, await chatCommands(chat.folder));
+  return composerCommands(
+    chat,
+    sessionProvider(chat) === "codex" ? [] : await chatCommands(chat.folder),
+  );
 }

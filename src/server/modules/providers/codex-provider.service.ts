@@ -219,6 +219,8 @@ export function createCodexProvider(options: Options = {}): Provider & {
   }
   return {
     record: codexRecord,
+    stop: (sessionId) =>
+      (options.server ?? new CodexServer(options.root)).stop(sessionId),
     snapshot: load,
     async shutdown() {
       shutdown.abort(failure("transport", "shutdown", "Dispatch is stopping."));

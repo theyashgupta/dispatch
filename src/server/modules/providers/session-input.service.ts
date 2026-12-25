@@ -17,6 +17,10 @@ export async function assertTypable(
   runtime: "stream" | "tmux",
   providerId: string,
 ): Promise<void> {
+  if (providerId === "codex") {
+    if (!text.trim()) throw new ValidationError("invalid-text");
+    return;
+  }
   const line = getProvider(providerId).pane.typedLine(text);
   if (line === "") {
     throw new ValidationError("invalid-text", {
