@@ -2154,6 +2154,9 @@ for (const theme of ["light", "dark"] as const) {
         const log = page.getByRole("log", { name: "Session conversation" });
         await expect(log.getByText(text, { exact: true })).toBeInViewport();
         await expectNoSideScroll(page);
+        await expect(
+          page.locator("div.z-9999, div[aria-hidden=true][class*='splash-']"),
+        ).toHaveCount(0);
         await page.evaluate(() => document.fonts.ready);
         await expect(log).toHaveScreenshot(
           `codex-notice-${theme}-${width}.png`,
