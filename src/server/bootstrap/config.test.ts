@@ -472,3 +472,11 @@ test("automatic installs require explicit opt in", (t) => {
     1,
   );
 });
+
+test("only the explicit tool server switch enables chat tools", async () => {
+  const { readToolServerEnabled } = await import("./config.js");
+  assert.equal(readToolServerEnabled({}), false);
+  for (const value of ["0", "true", " 1", "1 ", ""])
+    assert.equal(readToolServerEnabled({ DISPATCH_TOOL_SERVER: value }), false);
+  assert.equal(readToolServerEnabled({ DISPATCH_TOOL_SERVER: "1" }), true);
+});
