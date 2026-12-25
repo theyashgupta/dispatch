@@ -121,6 +121,9 @@ function chatStreamFixture(t: TestContext, provider: "claude" | "codex") {
     launch: () => Promise.resolve({ argv: ["fake"], env: {}, cwd: env.root }),
   });
   let listener: Server | undefined;
+  const keep = (value: Server) => {
+    listener = value;
+  };
   function ping(authorization: string) {
     const req = Object.assign(
       Readable.from([
@@ -148,7 +151,7 @@ function chatStreamFixture(t: TestContext, provider: "claude" | "codex") {
   const send = () => stream.sendStream(owner, key, "hello", true);
 
   t.mock.method(Server.prototype, "listen", function (this: Server) {
-    listener = this;
+    keep(this);
     queueMicrotask(() => this.emit("listening"));
     return this;
   });

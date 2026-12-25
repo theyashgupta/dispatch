@@ -15,13 +15,16 @@ test("isolated MCP transport authenticates every call and never reports credenti
   for (const method of ["log", "info", "debug", "warn", "error"] as const)
     t.mock.method(console, method, (...args: unknown[]) => logs.push(args));
   let server: Server | undefined;
+  const keep = (value: Server) => {
+    server = value;
+  };
   t.mock.method(
     Server.prototype,
     "listen",
     function (this: Server, port: number, host: string) {
       assert.equal(port, 0);
       assert.equal(host, "127.0.0.1");
-      server = this;
+      keep(this);
       queueMicrotask(() => this.emit("listening"));
       return this;
     },
