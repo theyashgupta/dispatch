@@ -168,7 +168,7 @@ async function limitedTurn(
   async function moved(
     resume: boolean,
     hasResult = true,
-    stateAtStop = resume || !hasResult ? "usage_limit_wait" : "idle",
+    stateAtStop = resume ? "usage_limit_wait" : "idle",
   ) {
     assert.equal(session().claudeAccountId, target);
     assert.equal(session().pendingClaudeAccountId, undefined);

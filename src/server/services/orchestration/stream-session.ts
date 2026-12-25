@@ -262,6 +262,7 @@ const launching = new Map<string, Promise<LiveStream>>();
 const notices = new Map<string, string>();
 const exitNotices = new Map<string, string>();
 const accountModels = new Map<string, SessionModelOption[]>();
+const interruptedSessions = new Set<string>();
 const stoppingIds = new Set<string>();
 let shuttingDown = false;
 let launcher: StreamLauncher | null = null;
@@ -768,7 +769,8 @@ function onLine(
         if (entry.port === cardPort && entry.turn === "running")
           entry.firstRejectionAt ??= Date.now();
         entry.limited = true;
-        setState(entry, "usage_limit_wait");
+        if (!streamInterrupted(entry.sessionId))
+          setState(entry, "usage_limit_wait");
       }
       break;
     case "block_start":
@@ -1008,6 +1010,7 @@ function beginTurn(
   files: StreamInterrupt["files"],
   current: string | null,
 ): void {
+  interruptedSessions.delete(entry.sessionId);
   entry.answerStream.clear();
   entry.turn = "running";
   entry.turnText = typed;
@@ -1295,6 +1298,17 @@ export function interruptStreamTurn(
   return settle(() => interruptNow(cardId, sessionId, false));
 }
 
+/** A move can outlive the child, and a restart can precede the result that settles the card. */
+function markInterrupted(entry: LiveStream): void {
+  entry.interrupted = true;
+  interruptedSessions.add(entry.sessionId);
+  if (entry.port === cardPort && entry.limited)
+    logWrite(
+      "state",
+      entry.port.setState(entry.cardId, entry.sessionId, "idle", false),
+    );
+}
+
 function interruptNow(
   cardId: string,
   sessionId: string,
@@ -1303,7 +1317,7 @@ function interruptNow(
   const entry = streams.get(sessionId);
   if (entry?.cardId !== cardId || entry.turn !== "running") return null;
   if (!keep && entry.interrupted) return null;
-  entry.interrupted = true;
+  markInterrupted(entry);
   const trackedId = finishInterrupted(entry);
   entry.heldStop = !keep;
   const extra = reconcileWaiting(entry).filter(
@@ -1407,7 +1421,7 @@ export function streamLimitTurn(
 }
 
 export function streamInterrupted(sessionId: string): boolean {
-  return streams.get(sessionId)?.interrupted === true;
+  return interruptedSessions.has(sessionId);
 }
 
 export function streamLaunching(sessionId: string): boolean {
@@ -1570,7 +1584,7 @@ export function holdStream(owner: string, key: string, id: string) {
     entry.held = [];
     if (stopped) {
       entry.heldStop = true;
-      entry.interrupted = true;
+      markInterrupted(entry);
       finishInterrupted(entry);
       void entry.child.cancel();
       settleRequests(entry);

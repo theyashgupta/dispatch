@@ -188,8 +188,8 @@ async function moveStreamSession(
       if (!(await setMovedAccount(cardId, session, account.id, cause, free)))
         return pinned ? "pinned" : "busy";
     }
-    const interrupted = limited && streamTools.interrupted(sessionId);
     await streamTools.stop(sessionId);
+    const interrupted = limited && streamTools.interrupted(sessionId);
     if (interrupted) {
       await store.setSessionStateIfSession(cardId, sessionId, "idle");
       await settleCard(cardId, "Turn interrupted", "user");

@@ -1,0 +1,174 @@
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { resolve } from "node:path";
+import test, { after, type TestContext } from "node:test";
+import { DEFAULT_BOARD_KEY } from "../../shared/board-key.js";
+import { DEFAULT_CLAUDE_ACCOUNT_ID } from "../../shared/types.js";
+import type { StreamExit } from "../modules/providers/index.js";
+import { fakeBoardRepository } from "../test-support/fake-board-repository.js";
+
+const root = mkdtempSync(resolve(".test-stream-"));
+const previous = {
+  HOME: process.env.HOME,
+  DISPATCH_DIR: process.env.DISPATCH_DIR,
+};
+process.env.HOME = root;
+process.env.DISPATCH_DIR = root;
+after(() => {
+  for (const [key, value] of Object.entries(previous)) {
+    if (value === undefined) delete process.env[key];
+    else process.env[key] = value;
+  }
+  rmSync(root, { recursive: true, force: true });
+});
+
+const { store } = await import("../store/board.store.js");
+const { setBoardRepository } = await import("../store/board-repository.js");
+const moves =
+  await import("../services/orchestration/session-account-apply.js");
+const stream = await import("../services/orchestration/stream-session.js");
+const { getProvider } = await import("../modules/providers/index.js");
+const source = "11111111-1111-4111-8111-111111111111";
+const target = DEFAULT_CLAUDE_ACCOUNT_ID;
+await store.load();
+
+async function limitedTurn(t: TestContext, supervisor = stream) {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  const { id } = await store.createLocalCard(DEFAULT_BOARD_KEY, t.name, "");
+  await store.completeStart(id, undefined, {
+    workspacePath: root,
+    branch: "limit",
+    tmuxSession: undefined,
+    claudeAccountId: source,
+  });
+  const card = () => store.getCard(id)!;
+  const sid = card().activeSessionId!;
+  await store.setSessionRuntime(id, sid, "stream");
+  const session = () => card().sessions!.find((s) => s.id === sid)!;
+  let stateWrite: Promise<boolean> | undefined;
+  setBoardRepository(
+    fakeBoardRepository({
+      getCard: store.getCard.bind(store),
+      listCards: () => [card()],
+      sessionsWithTmux: () => [],
+      isStarting: () => false,
+      setSessionStateIfSession(...args) {
+        stateWrite = store.setSessionStateIfSession(...args);
+        return stateWrite;
+      },
+      flipBack: store.flipBack.bind(store),
+      clearLastMarker: store.clearLastMarker.bind(store),
+      setStatusReason: store.setStatusReason.bind(store),
+      applyMarker: store.applyMarker.bind(store),
+      getBoard: store.getBoard.bind(store),
+      setSessionAccount: store.setSessionAccount.bind(store),
+      recordAccountEvent: store.recordAccountEvent.bind(store),
+      clearPendingAccountsExcept: store.clearPendingAccountsExcept.bind(store),
+      setPendingAccount: store.setPendingAccount.bind(store),
+    }),
+  );
+
+  let receive!: (line: string) => void;
+  let onClose: (() => void) | undefined;
+  let sent = 0;
+  const adapter = getProvider("claude");
+  const spawn: typeof adapter.spawnStream = (_args, _opts, line) => {
+    receive = line;
+    let exit!: (value: StreamExit) => void;
+    const exited = new Promise<StreamExit>((done) => {
+      exit = done;
+    });
+    return {
+      exited,
+      write(value) {
+        const frame = JSON.parse(value) as {
+          type: string;
+          message: { content: string };
+        };
+        if (frame.type === "user" && frame.message.content === "Continue.")
+          sent++;
+      },
+      stop() {
+        onClose?.();
+        onClose = undefined;
+        exit({ code: 0, signal: null });
+        return exited;
+      },
+    };
+  };
+  t.mock.method(adapter, "spawnStream", spawn);
+  for (const instance of new Set([stream, supervisor])) {
+    instance.setStreamLauncher(() =>
+      Promise.resolve({
+        argv: [],
+        cwd: root,
+        env: {},
+        accountId: session().claudeAccountId,
+      }),
+    );
+  }
+  t.after(async () => {
+    await stream.stopStream(sid);
+    await supervisor.stopStream(sid);
+    setBoardRepository(store);
+  });
+  await supervisor.sendStream(id, sid, "start");
+  const reject = () =>
+    receive(
+      '{"type":"rate_limit_event","rate_limit_info":{"status":"rejected"}}',
+    );
+  reject();
+  assert.ok(await stateWrite);
+  assert.equal(session().state, "usage_limit_wait");
+  assert.equal(supervisor.streamBusy(sid), true);
+
+  return {
+    stop: () => supervisor.interruptStreamTurn(id, sid),
+    reject,
+    flush: () => stateWrite,
+    duringClose(callback: () => void) {
+      onClose = callback;
+    },
+    async move() {
+      const result = await moves.applyAccountChoice("all", target);
+      assert.deepEqual(result.moved, [{ cardId: id, sessionId: sid }]);
+      assert.equal(session().claudeAccountId, target);
+    },
+    count: () => sent,
+  };
+}
+
+void test("Stop suppresses Continue after a server restart", async (t) => {
+  const url = new URL(
+    "../services/orchestration/stream-session.ts?first",
+    import.meta.url,
+  );
+  const first: typeof stream = await import(url.href);
+  assert.notEqual(first.interruptStreamTurn, stream.interruptStreamTurn);
+  const turn = await limitedTurn(t, first);
+  assert.ok(await turn.stop());
+  turn.reject();
+  await turn.flush();
+  await first.stopAllStreams();
+  await turn.move();
+  assert.equal(turn.count(), 0);
+});
+
+void test("Stop suppresses Continue while the move closes the child", async (t) => {
+  const turn = await limitedTurn(t);
+  t.mock.timers.tick(60_000);
+  let stopped: ReturnType<typeof turn.stop> | undefined;
+  turn.duringClose(() => {
+    stopped = turn.stop();
+  });
+  await turn.move();
+  assert.ok(await stopped);
+  assert.equal(turn.count(), 0);
+});
+
+void test("a limited card moved without Stop gets Continue once", async (t) => {
+  const turn = await limitedTurn(t);
+  t.mock.timers.tick(60_000);
+  await turn.move();
+  assert.equal(turn.count(), 1);
+});
