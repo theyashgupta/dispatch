@@ -145,7 +145,7 @@ export class CodexServer {
   static readonly probeKey = "provider-status-" + process.pid;
   constructor(
     private readonly root = DISPATCH_DIR,
-    private readonly command: readonly [string, ...string[]] = ["codex"],
+    readonly command: readonly [string, ...string[]] = ["codex"],
     private readonly timeout = 10000,
   ) {}
   #paths(key: string) {

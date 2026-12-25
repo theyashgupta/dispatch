@@ -1,4 +1,6 @@
 import path from "node:path";
+import { setViewSweep } from "../../adapters/markers/watcher.js";
+import { hasSession } from "../../shared/tmux/index.js";
 import { showsQueue } from "../../../shared/chat-queue.js";
 import {
   agentSessionId,
@@ -201,7 +203,7 @@ export interface StreamInterrupt {
 
 interface LiveStream {
   viewOpening?: Promise<void>;
-  viewName?: string;
+  view?: { name: string };
   startFinished?: Promise<void>;
   provider: ReturnType<typeof lookupProvider>;
   permissionPolicy: TurnOptions["permissionPolicy"];
@@ -955,7 +957,7 @@ function preview(text: string): string {
  */
 function onExit(entry: LiveStream, exit: StreamExit): void {
   if (streams.get(entry.sessionId) === entry) streams.delete(entry.sessionId);
-  if (entry.viewOpening || entry.viewName)
+  if (entry.viewOpening || entry.view)
     logWrite("terminal", closeStreamView(entry));
   entry.answerStream.stop();
   const midTurn =
@@ -1318,15 +1320,31 @@ function ensureStream(
   return pending;
 }
 
+/** A reopened view can reuse the same tmux name while an earlier probe is still in flight. */
+export async function reapStreamViews(): Promise<void> {
+  for (const entry of streams.values()) {
+    const view = entry.view;
+    if (!view || entry.viewOpening || entry.stopping) continue;
+    if (
+      !(await hasSession("=" + view.name)) &&
+      entry.view === view &&
+      !entry.viewOpening
+    )
+      await closeStreamView(entry);
+  }
+}
+
+setViewSweep(() => reapStreamViews());
+
 function closeStreamView(entry: LiveStream) {
   const { cardId, sessionId } = entry;
   const pending = closingViews.get(sessionId);
   if (pending) return pending;
   const closing = (async () => {
     await entry.viewOpening?.catch(() => undefined);
-    if (!entry.viewName) return;
+    if (!entry.view) return;
     await closeCodexView(sessionId);
-    entry.viewName = undefined;
+    entry.view = undefined;
     await store.detachSessionTerminal(cardId, sessionId);
   })().finally(() => closingViews.delete(sessionId));
   closingViews.set(sessionId, closing);
@@ -1346,18 +1364,18 @@ async function attachStreamView(entry: LiveStream) {
       sessionId,
       cwd,
       child,
-      entry.viewName,
+      entry.view?.name,
     );
     if (
       !current() ||
       !(await store.setCodexView(cardId, sessionId, name, port))
     )
       throw new ConflictError("session-changed");
-    entry.viewName = name;
+    entry.view = { name };
   } catch (error) {
     await closeCodexView(sessionId);
-    if (entry.viewName) await store.detachSessionTerminal(cardId, sessionId);
-    entry.viewName = undefined;
+    if (entry.view) await store.detachSessionTerminal(cardId, sessionId);
+    entry.view = undefined;
     throw error;
   }
 }
@@ -1531,15 +1549,6 @@ export function interruptStreamTurn(
   cardId: string,
   sessionId: string,
 ): Promise<StreamInterrupt | null> {
-  const entry = streams.get(sessionId);
-  if (entry && (entry.viewOpening || entry.viewName)) {
-    return settle(() => interruptNow(cardId, sessionId, false)).then(
-      async (result) => {
-        if (result) await closeStreamView(entry);
-        return result;
-      },
-    );
-  }
   return settle(() => interruptNow(cardId, sessionId, false));
 }
 
@@ -1753,9 +1762,14 @@ export async function stopStream(
     }
     entry.requests.clear();
     permissionWait(entry, null);
-    try {
-      if (entry.viewName || entry.viewOpening) await closeStreamView(entry);
-    } finally {
+    if (entry.view || entry.viewOpening) {
+      const [child, view] = await Promise.allSettled([
+        entry.child.close(),
+        closeStreamView(entry),
+      ]);
+      if (child.status === "rejected") throw child.reason as Error;
+      if (view.status === "rejected") throw view.reason as Error;
+    } else {
       await entry.child.close();
     }
     endMessage(sessionId, entry.currentId);

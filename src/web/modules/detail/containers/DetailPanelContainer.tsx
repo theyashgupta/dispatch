@@ -134,6 +134,7 @@ import { heldPrItems } from "../../../../shared/pr-rows.js";
 import { groupCostLine } from "@/modules/detail/domain/group-cost-line";
 import {
   codexTerminal,
+  resetCodexTab,
   detailTerminalDisabledReason,
   needsTerminal,
   hasSessionFlow,
@@ -579,12 +580,15 @@ export function DetailPanelContainer() {
     setPrevForkOpen(forkOpen);
     if (forkOpen) setSessionTab("terminal");
   }
+  const codexSessionId = sharedTerminal ? c?.activeSessionId : undefined;
   const viewReady = sharedTerminal && c?.ttydPort != null;
-  const [previousViewReady, setPreviousViewReady] = useState(viewReady);
-  if (viewReady !== previousViewReady) {
-    setPreviousViewReady(viewReady);
-    if (previousViewReady && sharedTerminal && !c?.terminalError)
-      setSessionTab("chat");
+  const [previousView, setPreviousView] = useState({
+    id: codexSessionId,
+    ready: viewReady,
+  });
+  if (codexSessionId !== previousView.id || viewReady !== previousView.ready) {
+    setPreviousView({ id: codexSessionId, ready: viewReady });
+    if (c && resetCodexTab(c, previousView)) setSessionTab("chat");
   }
   if (!terminalOpen && !sharedTerminal && sessionTab === "terminal") {
     setSessionTab("chat");

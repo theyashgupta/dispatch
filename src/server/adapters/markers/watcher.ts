@@ -63,6 +63,13 @@ export function setPaneSink(sink: PaneSink | null): void {
   paneSink = sink;
 }
 
+let sweepViews: (() => Promise<void>) | null = null;
+
+/** The stream owns the view and its ttyd, so only it can detach them together. */
+export function setViewSweep(sweep: (() => Promise<void>) | null): void {
+  sweepViews = sweep;
+}
+
 export interface PaneStatusSink {
   markerSeen: (
     ref: { cardId: string; sessionId: string },
@@ -374,6 +381,7 @@ export function startMarkerWatcher(statusChannel: StatusChannel): void {
         await scanSession(card, session, statusChannel);
       }
       reapDeadSessions();
+      await sweepViews?.();
     } catch (err) {
       console.error(
         `[watcher] tick failed, continuing: ${(err as Error).message}`,

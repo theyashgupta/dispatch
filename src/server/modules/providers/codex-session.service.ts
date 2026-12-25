@@ -33,6 +33,7 @@ type Client = Pick<
   | "answer"
 >;
 interface Server {
+  readonly command?: readonly [string, ...string[]];
   start(key: string): Promise<{ socketPath: string }>;
   stop(key: string): Promise<void>;
 }
@@ -230,11 +231,11 @@ export async function openCodexSession(
         }),
       },
       terminal: () =>
-        input.cardRepos === undefined || closed || !nativeId
+        input.cardRepos === undefined || closed || !nativeId || !server.command
           ? null
           : {
               argv: [
-                "codex",
+                ...server.command,
                 "resume",
                 nativeId,
                 "--remote",

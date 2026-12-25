@@ -271,6 +271,18 @@ export function codexTerminal(card: TerminalCard): boolean {
   );
 }
 
+export function resetCodexTab(
+  card: TerminalCard,
+  previous: { id: string | undefined; ready: boolean },
+): boolean {
+  return (
+    isCodexCard(card) &&
+    card.ttydPort == null &&
+    (card.activeSessionId !== previous.id ||
+      (previous.ready && !card.terminalError))
+  );
+}
+
 export function needsTerminal(
   card: TerminalCard,
   tab: "chat" | "terminal",

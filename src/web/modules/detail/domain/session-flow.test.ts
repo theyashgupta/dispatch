@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   hasSessionFlow,
   codexTerminal,
+  resetCodexTab,
   needsTerminal,
   noConversationBody,
   showMoveToChat,
@@ -366,4 +367,41 @@ void test("only the selected Codex tab starts a shared view and Claude keeps its
       true,
     );
   }
+});
+
+void test("switching from a Claude terminal to a Codex sibling without a port selects chat", () => {
+  const summary = {
+    id: "second",
+    agentLabel: "Codex",
+    active: true,
+    ordinal: 2,
+    lost: false,
+    createdAt: "",
+    updatedAt: "",
+  };
+  const card = {
+    activeSessionId: "second",
+    sessionRuntime: "stream" as const,
+    sessionSummaries: [summary],
+    claudeSessionId: "thread",
+  };
+  const previous = { id: "first", ready: false };
+  assert.equal(resetCodexTab(card, previous), true);
+  assert.equal(resetCodexTab({ ...card, ttydPort: 3456 }, previous), false);
+  assert.equal(resetCodexTab(card, { id: "second", ready: false }), false);
+  assert.equal(resetCodexTab(card, { id: "second", ready: true }), true);
+  assert.equal(
+    resetCodexTab(
+      { ...card, terminalError: { variant: "died" } },
+      { id: "second", ready: true },
+    ),
+    false,
+  );
+  assert.equal(
+    resetCodexTab(
+      { ...card, sessionSummaries: [{ ...summary, agentLabel: "Claude" }] },
+      previous,
+    ),
+    false,
+  );
 });

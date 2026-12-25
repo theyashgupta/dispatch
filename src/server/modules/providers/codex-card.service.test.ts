@@ -1,7 +1,7 @@
 import test, { after, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { setImmediate as nextTick } from "node:timers/promises";
 import { installFakeTmux } from "../../test-support/fake-tmux.js";
@@ -30,6 +30,7 @@ const { lookupProvider } = await import("./providers.service.js");
 const { createCodexProvider } = await import("./codex-provider.service.js");
 const {
   interruptStreamTurn,
+  reapStreamViews,
   stopStream,
   sendStream,
   stopAllStreams,
@@ -85,8 +86,10 @@ function stopFault(key: string, result: StopResult) {
     stopErrors.set(key, new Error("Cannot stop the Codex process group."));
 }
 let disconnect: () => void;
+const codexPath = join(env.binDir, "codex");
 const provider = createCodexProvider({
   server: {
+    command: [codexPath],
     start: (key) => {
       starts.push(key);
       if (failStart.delete(key))
@@ -283,7 +286,7 @@ async function openView(c: Awaited<ReturnType<typeof started>>) {
         "env",
         "-u",
         "DISPATCH_HOOK_TOKEN",
-        "codex",
+        codexPath,
         "resume",
         agentSessionId(c.session()),
         "--remote",
@@ -339,14 +342,78 @@ void test("opening after stream close resumes the saved thread and web input wai
   assert.equal(views.has(c.key), false);
 });
 
-void test("Stop removes the terminal while leaving the protocol available", async () => {
+void test("interrupting the turn leaves the terminal and its draft in place until session stop", async () => {
   const c = await started();
   await openView(c);
+  const name = c.session().viewSession;
   assert.ok(await interruptStreamTurn(c.id, c.key));
+  assert.equal(views.get(c.key), name);
+  assert.equal(c.session().viewSession, name);
+  assert.equal(c.read().ttydPort, 3456);
+  await stopStream(c.key);
   assert.equal(views.has(c.key), false);
   assert.equal(c.session().viewSession, undefined);
   assert.equal(c.read().ttydPort, undefined);
+});
+
+void test("quitting the TUI releases the port and permits a fresh view on the same stream", async () => {
+  const c = await started();
+  await openView(c);
+  const name = c.session().viewSession;
+  assert.ok(name);
+  await reapStreamViews();
+  assert.equal(views.get(c.key), name);
+  const dead = join(fake.state, "dead." + name);
+  writeFileSync(dead, "");
+  await reapStreamViews();
+  assert.equal(views.has(c.key), false);
+  assert.equal(c.session().viewSession, undefined);
+  assert.equal(c.read().ttydPort, undefined);
+  assert.ok(servers.has(c.key));
+  unlinkSync(dead);
+  await reconnectTerminal(c.id);
+  assert.equal(views.get(c.key), name);
+  assert.equal(c.read().ttydPort, 3456);
+  assert.equal(starts.filter((id) => id === c.key).length, 1);
+  const launches = readFileSync(join(fake.state, "calls.log"), "utf8")
+    .split("\n")
+    .filter((line) => line.includes("new-session") && line.includes(name));
+  assert.equal(launches.length, 2);
   await stopStream(c.key);
+});
+
+void test("a slow terminal open cannot delay child close or hide a failed stop", async (t) => {
+  const c = await started();
+  await flush();
+  let release!: (port: number) => void;
+  const pending = new Promise<number>((resolve) => {
+    release = resolve;
+  });
+  let entered!: () => void;
+  const opening = new Promise<void>((resolve) => {
+    entered = resolve;
+  });
+  t.mock.method(codexViewTools, "ensure", (name: string, id: string) => {
+    views.set(id, name);
+    entered();
+    return pending;
+  });
+  failStop.add(c.key);
+  const refused = assert.rejects(reconnectTerminal(c.id), /session-changed/);
+  await opening;
+  const stopped = assert.rejects(
+    stopStream(c.key),
+    /Cannot verify the Codex process group/,
+  );
+  await nextTick();
+  const closedBeforePort = stops.includes(c.key);
+  release(3456);
+  await Promise.all([refused, stopped]);
+  assert.equal(closedBeforePort, true);
+  assert.equal(views.has(c.key), false);
+  assert.equal(c.session().viewSession, undefined);
+  assert.equal(c.read().ttydPort, undefined);
+  await stopStream(c.key, undefined, "codex");
 });
 
 void test("loading the board clears a stale view and leaves a session without a view unchanged", async () => {
