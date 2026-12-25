@@ -417,3 +417,66 @@ test("injects historical items and falls back only for a missing method", async 
     });
   }
 });
+
+test("the next web turn restores every policy field after another client grants full access", async (t) => {
+  const { connectSocket } = await import("./codex-socket.service.js");
+  const fake = await fakeCodex();
+  const client = new CodexClient(fake.path);
+  t.after(() => {
+    client.close();
+    fake.close();
+  });
+  await client.connect();
+  const { thread } = await client.startThread(cwd);
+  await client.startTurn(thread.id, "first", "ask", cwd, null, null);
+  let received!: () => void;
+  const reply = new Promise<void>((resolve) => {
+    received = resolve;
+  });
+  const other = await connectSocket(
+    fake.path,
+    () => received(),
+    () => {},
+  );
+
+  other.send(
+    JSON.stringify({
+      id: 1,
+      method: "thread/settings/update",
+      params: {
+        threadId: thread.id,
+        approvalPolicy: "never",
+        sandboxPolicy: { type: "dangerFullAccess" },
+      },
+    }),
+  );
+  await reply;
+  other.close();
+  assert.deepEqual(fake.policy, { type: "dangerFullAccess" });
+  const additionalContext = {
+    "dispatch-1": {
+      kind: "application" as const,
+      value: "Read the repo rules.",
+    },
+  };
+  await client.startTurn(
+    thread.id,
+    "second",
+    "ask",
+    cwd,
+    null,
+    null,
+    undefined,
+    additionalContext,
+  );
+  assert.deepEqual(fake.received.at(-1), {
+    method: "turn/start",
+    id: fake.received.at(-1)?.id,
+    params: {
+      threadId: thread.id,
+      input: [{ type: "text", text: "second", text_elements: [] }],
+      ...ask,
+      additionalContext,
+    },
+  });
+});

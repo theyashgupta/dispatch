@@ -38,6 +38,7 @@ import { setCardBlockedBy } from "../services/orchestration/card-blocked-by.js";
 import { unwindGroup } from "../modules/archive/index.js";
 import { resetCard } from "../services/orchestration/reset.js";
 import { runClaude } from "../services/orchestration/run-claude.js";
+import { assertClaudeAccount } from "../services/orchestration/session-model.js";
 import { moveOrQueue } from "../services/orchestration/session-account-apply.js";
 import { editorPath, launchEditor } from "../adapters/editors.js";
 import { hasDispatchMarker } from "../modules/playbooks/index.js";
@@ -348,6 +349,7 @@ cardsRouter.put("/cards/:id/session/account-pin", async (req, res) => {
   if (!card.sessions?.some((s) => s.id === sessionId)) {
     throw new ValidationError("invalid sessionId");
   }
+  assertClaudeAccount(card.sessions?.find((s) => s.id === sessionId));
   await store.setAccountPinned(card.id, sessionId, pinned);
   res.status(200).json({ pinned });
 });
