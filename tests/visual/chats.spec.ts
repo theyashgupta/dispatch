@@ -2139,9 +2139,7 @@ for (const theme of ["dark", "light"] as const) {
               await expect(composer).toHaveValue(draft + "\n\n" + sent);
             }
           }
-          await expect(page).toHaveScreenshot(
-            `chat-edit-${state}-${theme}-${width}.png`,
-          );
+          await expectShot(page, `chat-edit-${state}-${theme}-${width}.png`);
         });
       }
     });
