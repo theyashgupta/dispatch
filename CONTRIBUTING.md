@@ -133,6 +133,7 @@ publishes as public through `publishConfig.access` in `package.json` and `--acce
    The “Re-run failed jobs” option also runs `publish` again. npm rejects a version that already exists.
    For any other job result, check npm before you report a failure. Use
    `npm view @theyashgupta/dispatch@<version> version` to confirm the exact version.
+   Allow about 2 minutes for the version to appear.
    The publish failed only if npm does not have that version.
 
 The milestone number equals the public release tag.
