@@ -5338,7 +5338,7 @@ reads per hour is a follow-up.
 Dev tooling plus one small `node:test` suite. Each gate answers one narrow, mechanically-checkable
 question; none of them read prose for truth.
 
-The CI jobs in `.github/workflows/ci.yml` are `static`, `unit`, `timing` (4 shards) and `visual-shard` (3 shards), and the `check` and `visual` jobs pass only when their parts pass.
+The CI jobs in `.github/workflows/ci.yml` are `static`, `unit`, `timing` (4 shards) and `visual-shard` (3 shards). The `check` job passes only when `static`, `unit` and `timing` pass. The `visual` job passes only when `visual-shard` passes.
 
 - **`npm run check`** — the standing CI-shaped gate: `format:check`, `lint`, `typecheck`, `test`,
   `deadcode` (knip), `replay-gate`, `doc-drift`, `invariants`, `check-hooks` and `test:timing` (all below), run in sequence.

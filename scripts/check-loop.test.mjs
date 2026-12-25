@@ -135,19 +135,23 @@ test("CI runs each command of check:unlocked", () => {
     readFileSync(join(root, "package.json"), "utf8"),
   );
   const [, block] = ci.match(
-    /- name: static checks\n +run: \|\n((?: {10}.*\n)+)/,
+    /- name: static checks\n +run: \|\n((?: {10}.*\n|\n)+)/,
   );
   const inStatic = block
     .trim()
     .split("\n")
-    .map((line) => line.trim());
+    .map((line) => line.trim())
+    .filter(Boolean);
   const ownJob = ["npm run test", "npm run test:timing"];
   const expected = scripts["check:unlocked"]
     .split(" && ")
     .filter((command) => !ownJob.includes(command));
   assert.deepEqual(inStatic.sort(), expected.sort());
   assert.match(ci, /^\s*- run: npm run test\s*$/m);
-  assert.match(ci, /run-tests\.mjs timing \$files$/m);
+  assert.match(
+    ci,
+    /^\s*node scripts\/with-check-slot\.mjs node scripts\/run-tests\.mjs timing \$files$/m,
+  );
 });
 
 test("the ESLint rest pass enables only the five rule families", () => {
