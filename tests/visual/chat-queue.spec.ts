@@ -163,6 +163,15 @@ for (const theme of ["light", "dark"] as const) {
             input: "fixture.ts",
             canAllowSession: false,
             agent: "Codex",
+            options: [
+              {
+                id: "allow_once",
+                kind: "allow",
+                scope: "once",
+                label: "Allow once",
+              },
+              { id: "deny", kind: "deny", scope: "once", label: "Deny" },
+            ],
             at,
           };
           const model = "gpt-5.5";
@@ -227,8 +236,11 @@ for (const theme of ["light", "dark"] as const) {
           });
           const stop = page.getByRole("button", { name: "Stop", exact: true });
           if (running) await expect(stop).toBeVisible();
-          if (state === "permission")
-            await expect(page.locator("[data-request-panel]")).toBeVisible();
+          if (state === "permission") {
+            const panel = page.locator("[data-request-panel]");
+            for (const name of ["Allow once", "Deny"])
+              await expect(panel.getByRole("button", { name })).toBeVisible();
+          }
           if (state === "unknown")
             await expect(
               page.getByText(/may not have been delivered/),
