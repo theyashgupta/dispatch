@@ -1,3 +1,4 @@
+import type { LimitRecoveryUpdate } from "../../../../shared/limit-recovery.js";
 import type { ProviderModels } from "../../../../shared/model-picker.js";
 import type { WorktreeDelete } from "../domain/chat-worktree.js";
 import type {
@@ -195,4 +196,19 @@ export async function getProviderModels() {
   const result = await http<ProviderModels[]>("/api/providers/models");
   if (!result.ok) throw httpError("getProviderModels", result);
   return result.data;
+}
+
+export async function setChatRecovery(
+  id: string,
+  request: LimitRecoveryUpdate,
+): Promise<{ ok: true } | ChatRefusal> {
+  const result = await http<void>(
+    `/api/chats/${encodeURIComponent(id)}/limit-recovery`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(request),
+    },
+  );
+  return result.ok ? { ok: true } : refusalOf(result);
 }

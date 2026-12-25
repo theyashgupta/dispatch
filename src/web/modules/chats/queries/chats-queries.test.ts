@@ -13,6 +13,7 @@ import {
 } from "./chats-api.js";
 import {
   CHATS_POLL_MS,
+  chatRecoveryMutationOptions,
   providerModelsQueryOptions,
   chatQueryOptions,
   chatScratchQueryOptions,
@@ -527,4 +528,33 @@ test("the provider catalog uses one GET and does not poll or retry", async () =>
   await assert.rejects(client.fetchQuery(options));
   assert.equal(calls.length, 2);
   client.clear();
+});
+
+test("limited chat polls for a server continuation and refreshes both views after a change", async () => {
+  assert.equal(
+    intervalOf(chatQueryOptions("c1"))({
+      state: { data: { ...DETAIL, state: "usage_limit_wait" } },
+    }),
+    CHATS_POLL_MS,
+  );
+  const client = new QueryClient();
+  client.setQueryData(chatsKeys.detail("c1"), DETAIL);
+  client.setQueryData(chatsKeys.list, [DETAIL]);
+  const mutation = chatRecoveryMutationOptions(client);
+  const request = { resetAt: "2026-12-26T12:00:00.000Z", autoResume: false };
+  const vars = { id: "c1", request };
+  reply(204, null);
+  const result = await mutation.mutationFn(vars);
+  assert.equal(result.ok, true);
+  assert.equal(calls[0]?.url, "/api/chats/c1/limit-recovery");
+  assert.equal(calls[0]?.init?.method, "POST");
+  assert.equal(calls[0]?.init?.body, JSON.stringify(request));
+  await mutation.onSettled(result, null, vars);
+  for (const key of [chatsKeys.detail("c1"), chatsKeys.list])
+    assert.equal(client.getQueryState(key)?.isInvalidated, true);
+  const reason = "The reset changed. Refresh the chat and try again.";
+  reply(409, { error: "chat-reset-changed", reason });
+  const stale = await mutation.mutationFn(vars);
+  assert.equal(stale.ok, false);
+  if (!stale.ok) assert.equal(stale.reason, reason);
 });

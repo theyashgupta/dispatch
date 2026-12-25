@@ -1,3 +1,5 @@
+import { toast } from "sonner";
+import { UsageLimitRecoveryBanner } from "@/modules/chats/components/UsageLimitRecoveryBanner";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocalStorage } from "@/components/ui/hooks/use-local-storage";
 import {
@@ -26,6 +28,7 @@ import {
 } from "@/modules/chats/domain/chat-state";
 import {
   useChatFirstSend,
+  useChatRecoveryMutation,
   useProviderModels,
   useMoveChatAccountMutation,
   useRefreshChat,
@@ -42,6 +45,9 @@ export function ChatContainer({ chat }: ChatContainerProps) {
   const refresh = () => {
     void refreshChat(chat.id);
   };
+  const recovery = useChatRecoveryMutation();
+  const recoveryFailed =
+    "Could not save auto-resume. Refresh the chat and try again.";
   const moveAccount = useMoveChatAccountMutation();
   const sessionId = chatSessionId(chat.id);
   const provider = chat.provider ?? DEFAULT_PROVIDER.id;
@@ -148,22 +154,43 @@ export function ChatContainer({ chat }: ChatContainerProps) {
       firstPreviews={first.pending ? firstSend.previews : undefined}
       agentLabel={agentLabel}
       notes={
-        queue && (
-          <QueuedMessages
-            agentLabel={agentLabel}
-            rows={timeline.rows}
-            running={running}
-            onSend={(row) => queue.mutate({ action: "send", row })}
-            onSendQueue={(row) => queue.mutate({ action: "release", row })}
-            onRemove={(row) => queue.mutate({ action: "remove", row })}
-            onCopy={(text) => void navigator.clipboard.writeText(text)}
-            onFocusComposer={() =>
-              document
-                .querySelector<HTMLTextAreaElement>("[data-composer]")
-                ?.focus()
+        <>
+          <UsageLimitRecoveryBanner
+            limited={chat.state === "usage_limit_wait" && !running}
+            recovery={chat.limitRecovery}
+            saving={recovery.isPending}
+            onChange={(request) =>
+              recovery.mutate(
+                { id: chat.id, request },
+                {
+                  onSuccess: (result) => {
+                    if (!result.ok)
+                      toast.error(result.reason ?? recoveryFailed);
+                  },
+                  onError: () => {
+                    toast.error(recoveryFailed);
+                  },
+                },
+              )
             }
           />
-        )
+          {queue && (
+            <QueuedMessages
+              agentLabel={agentLabel}
+              rows={timeline.rows}
+              running={running}
+              onSend={(row) => queue.mutate({ action: "send", row })}
+              onSendQueue={(row) => queue.mutate({ action: "release", row })}
+              onRemove={(row) => queue.mutate({ action: "remove", row })}
+              onCopy={(text) => void navigator.clipboard.writeText(text)}
+              onFocusComposer={() =>
+                document
+                  .querySelector<HTMLTextAreaElement>("[data-composer]")
+                  ?.focus()
+              }
+            />
+          )}
+        </>
       }
       found={session.found || first.pending || timeline.pending}
       working={session.working || timeline.starting || first.pending}

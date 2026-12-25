@@ -2155,6 +2155,7 @@ void test("live tokens sum only running usage deltas and reset at the next turn"
 async function resultStream(
   t: TestContext,
   onUser?: (content: string) => void,
+  resets?: (string | undefined)[],
 ) {
   const { getProvider } = await import("../../modules/providers/index.js");
   const adapter = getProvider("claude");
@@ -2200,8 +2201,11 @@ async function resultStream(
       persistedEffort = choice.effort;
       return Promise.resolve();
     },
-    setState: (_, __, state, interrupted) =>
-      record("state", state, interrupted),
+    limitRecovery: resets ? { pending: () => false } : undefined,
+    setState: (_, __, state, interrupted, turn) => {
+      if (state === "usage_limit_wait") resets?.push(turn?.resetAt);
+      return record("state", state, interrupted);
+    },
     addCost: (_, __, delta, max) => record("cost", delta, max),
     setContextMax: (_, __, max) => record("context", max),
     budgetEnded: () => record("budget"),
@@ -2494,4 +2498,21 @@ void test("a held message result cannot confirm a later effort choice", async (t
   s.result();
   assert.equal(stream.streamModelState(s.key)?.effort, "low");
   assert.equal(s.persistedEffort(), "high");
+});
+
+void test("a reset survives the rejected frame and result but never a new turn", async (t) => {
+  const resets: (string | undefined)[] = [];
+  const s = await resultStream(t, undefined, resets);
+  const reject = (resetsAt?: number) =>
+    s.line({
+      type: "rate_limit_event",
+      rate_limit_info: { status: "rejected", resetsAt },
+    });
+  reject(1800000000);
+  s.result({ is_error: true });
+  await s.send("again");
+  reject();
+  s.result({ is_error: true });
+  const resetAt = "2027-01-15T08:00:00.000Z";
+  assert.deepEqual(resets, [resetAt, resetAt, undefined, undefined]);
 });

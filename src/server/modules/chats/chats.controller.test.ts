@@ -762,3 +762,53 @@ test("chat detail keeps the stored conversation id private", async () => {
     },
   });
 });
+
+test("a recovery change updates both views and refuses a stale reset", async () => {
+  const id = "12340000-0000-4000-8000-000000000001";
+  const resetAt = "2099-01-01T00:00:00.000Z";
+  await streamSvc.insertChat({
+    id,
+    title: "Paused",
+    folder: env.root,
+    scratch: false,
+    permissionMode: "ask",
+    state: "usage_limit_wait",
+    turnLost: false,
+    cost: 0,
+    createdAt: resetAt,
+    updatedAt: resetAt,
+    lastMessageAt: resetAt,
+    limitRecovery: { resetAt, autoResume: false },
+  });
+  try {
+    const url = "/chats/" + id + "/limit-recovery";
+    assert.equal((await call("POST", url, { resetAt })).status, 400);
+    const stale = await call("POST", url, {
+      resetAt: "2098-01-01T00:00:00.000Z",
+      autoResume: true,
+    });
+    assert.equal(stale.status, 409);
+    assert.ok(typeof stale.json?.reason === "string");
+    assert.match(stale.json.reason, /refresh/i);
+    for (const autoResume of [true, true, false]) {
+      assert.equal(
+        (await call("POST", url, { resetAt, autoResume })).status,
+        204,
+      );
+      assert.deepEqual(
+        (await call("GET", "/chats/" + id)).json?.limitRecovery,
+        { resetAt, autoResume },
+      );
+      const list = (await call("GET", "/chats")).json;
+      assert.ok(Array.isArray(list));
+      assert.ok(
+        list.some(
+          (row: { id: string; limitRecovery?: { autoResume: boolean } }) =>
+            row.id === id && row.limitRecovery?.autoResume === autoResume,
+        ),
+      );
+    }
+  } finally {
+    await streamSvc.removeChat(id);
+  }
+});

@@ -9,6 +9,7 @@ import {
 import { MARKER_ERROR } from "../../../shared/http/index.js";
 import {
   chatAccountSchema,
+  chatRecoverySchema,
   chatParamsSchema,
   chatSettingsSchema,
   createChatSchema,
@@ -234,5 +235,25 @@ test("discard only accepts a positive safe integer in decimal notation", async (
       () => deleteChatSchema.parse({ worktree: "remove", discard }),
       /invalid-discard/,
     );
+  }
+});
+
+test("recovery needs the exact reset and an explicit boolean", () => {
+  const resetAt = "2026-12-26T12:00:00.000Z";
+  for (const autoResume of [true, false])
+    assert.deepEqual(chatRecoverySchema.parse({ resetAt, autoResume }), {
+      resetAt,
+      autoResume,
+    });
+  for (const bad of [
+    { resetAt },
+    { resetAt, autoResume: 1 },
+    { resetAt, autoResume: true, retries: 3 },
+    { resetAt: "bad", autoResume: true },
+    { resetAt: "0".repeat(50), autoResume: true },
+  ]) {
+    const result = chatRecoverySchema.safeParse(bad);
+    assert.equal(result.success, false);
+    assert.equal(result.error?.issues[0]?.message, "invalid-recovery");
   }
 });

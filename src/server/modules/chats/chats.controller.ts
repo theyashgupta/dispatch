@@ -32,6 +32,7 @@ import {
   moveChatAccount,
   sendChatInput,
   setChatModel,
+  setChatRecovery,
 } from "./chat-stream.service.js";
 import {
   chatScratchFiles,
@@ -48,6 +49,7 @@ import {
 } from "./chats.service.js";
 import {
   chatAccountSchema,
+  chatRecoverySchema,
   chatModelSchema,
   chatParamsSchema,
   chatSettingsSchema,
@@ -144,6 +146,21 @@ chatsRouter.post("/chats/:id/ticket", async (req, res) => {
   const body: MakeTicketResponse = await makeChatTicket(id, input);
   res.status(201).json(body);
 });
+
+chatsRouter.post(
+  "/chats/:id/limit-recovery",
+  requireUserFetch,
+  async (req, res) => {
+    const id = chatId(req.params);
+    const update = parseOrThrow(chatRecoverySchema, req.body);
+    await orFail(
+      "chat-recovery-failed",
+      () => setChatRecovery(id, update),
+      "[chats] Could not save auto-resume:",
+    );
+    res.status(204).end();
+  },
+);
 
 chatsRouter.post("/chats/:id/input", async (req, res) => {
   const arrival = stopCount();

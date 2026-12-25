@@ -1,3 +1,4 @@
+import type { LimitRecovery } from "./limit-recovery.js";
 import type { SessionAttachmentUpload } from "./session-attachments.js";
 import type { SessionModelChoice } from "./session-model.js";
 import type { BoardKey, SupervisorState } from "./types.js";
@@ -59,6 +60,7 @@ export interface DeleteChatResponse {
 }
 
 export interface ChatSummary {
+  limitRecovery?: LimitRecovery;
   provider?: "claude" | "codex";
   id: string;
   title: string;

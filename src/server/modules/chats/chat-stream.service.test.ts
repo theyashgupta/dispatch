@@ -1213,3 +1213,355 @@ test("a refused Codex send preserves the thread when the log is missing", async 
     await svc.removeChat(id);
   }
 });
+
+function recoveryClock(t: import("node:test").TestContext, live = false) {
+  let now = Date.parse("2026-10-01T12:00:00Z");
+  const resetAt = new Date(now + 60000).toISOString();
+  const timers = new Set<() => Promise<void>>();
+  const sent: string[] = [];
+  let fail = false;
+  t.mock.method(svc.chatStreamTools, "now", () => now);
+  t.mock.method(svc.chatStreamTools, "setTimer", (run: () => Promise<void>) => {
+    timers.add(run);
+    return () => {
+      timers.delete(run);
+    };
+  });
+  if (!live)
+    t.mock.method(
+      svc.chatStreamTools,
+      "sendInput",
+      (
+        _target: unknown,
+        text: string,
+        _uploads: unknown,
+        _check: unknown,
+        options: { delivery?: string },
+      ) => {
+        sent.push(text);
+        if (fail) return Promise.reject(new Error("failed"));
+        return Promise.resolve(options.delivery ? "queued" : "confirmed");
+      },
+    );
+  return {
+    resetAt,
+    timers,
+    sent,
+    failSend: (value: boolean) => {
+      fail = value;
+    },
+    advance: (minutes = 1) => {
+      now += minutes * 60000;
+    },
+    fire: async () => {
+      for (const task of [...timers]) await task();
+    },
+  };
+}
+
+for (const passed of [false, true]) {
+  test(
+    "boot resumes a stored limit once " + (passed ? "after reset" : "at reset"),
+    async (t) => {
+      const c = recoveryClock(t);
+      const id = await newChat({
+        state: "usage_limit_wait",
+        limitRecovery: { resetAt: c.resetAt, autoResume: true },
+      });
+      if (passed) c.advance();
+      const close = await svc.startChats();
+      try {
+        assert.equal(c.timers.size, 1);
+        if (!passed) c.advance();
+        await c.fire();
+        await c.fire();
+        assert.deepEqual(c.sent, ["Continue."]);
+        assert.equal(svc.requireChat(id).limitRecovery?.autoResume, false);
+      } finally {
+        close();
+      }
+    },
+  );
+}
+
+for (const action of ["send", "queue", "stop", "delete", "cancel"]) {
+  test(action + " cancels the armed reset", async (t) => {
+    if (action === "queue") useStoredQueue(t);
+    const c = recoveryClock(t);
+    const id = await newChat({
+      state: "usage_limit_wait",
+      limitRecovery: { resetAt: c.resetAt, autoResume: false },
+    });
+    await svc.setChatRecovery(id, { resetAt: c.resetAt, autoResume: true });
+    const [late] = c.timers;
+    assert.ok(late);
+    if (action === "delete") await svc.removeChat(id);
+    else if (action === "stop") await svc.interruptChat(id);
+    else if (action === "cancel")
+      await svc.setChatRecovery(id, { resetAt: c.resetAt, autoResume: false });
+    else if (action === "queue")
+      assert.equal(
+        await svc.sendChatInput(id, "hello", [], false, {
+          id,
+          delivery: "queue",
+        }),
+        "queued",
+      );
+    else await svc.sendChatInput(id, "hello", []);
+    assert.equal(c.timers.size, 0);
+    c.advance();
+    await late();
+    assert.ok(!c.sent.includes("Continue."));
+    assert.equal(
+      svc.chatRecord(id)?.limitRecovery?.autoResume,
+      action === "stop" || action === "cancel" ? false : undefined,
+    );
+  });
+}
+
+test("two resume now requests dispatch once and a failed send can be retried by hand", async (t) => {
+  const c = recoveryClock(t);
+  const id = await newChat({
+    state: "usage_limit_wait",
+    limitRecovery: { resetAt: c.resetAt, autoResume: false },
+  });
+  c.advance();
+  const arm = () =>
+    svc.setChatRecovery(id, { resetAt: c.resetAt, autoResume: true });
+  c.failSend(true);
+  await Promise.all([arm(), arm()]);
+  await c.fire();
+  assert.deepEqual(c.sent, ["Continue."]);
+  c.failSend(false);
+  assert.deepEqual(svc.requireChat(id).limitRecovery, {
+    resetAt: c.resetAt,
+    autoResume: false,
+  });
+  assert.equal(c.timers.size, 0);
+  await Promise.all([arm(), arm()]);
+  await c.fire();
+  assert.deepEqual(c.sent, ["Continue.", "Continue."]);
+});
+
+test("a live move takes the armed continuation even if its timer wakes during the move", async (t) => {
+  const c = recoveryClock(t);
+  const id = await newChat();
+  const open = await openLimitedStream(t, id, c.sent);
+  open.onLine?.("", {
+    kind: "rate_limit",
+    status: "rejected",
+    resetAt: c.resetAt,
+  });
+  open.onLine?.("", {
+    kind: "result",
+    subtype: "error",
+    isError: true,
+    totalCostUsd: null,
+    text: "",
+  });
+  assert.deepEqual(svc.requireChat(id).limitRecovery, {
+    resetAt: c.resetAt,
+    autoResume: false,
+  });
+  await svc.setChatRecovery(id, { resetAt: c.resetAt, autoResume: true });
+  const move = svc.moveChatAccount(id, ACCOUNT_B);
+  c.advance();
+  await Promise.all([move, c.fire()]);
+  assert.deepEqual(c.sent, ["Continue."]);
+  assert.equal(svc.requireChat(id).limitRecovery, undefined);
+});
+
+async function openLimitedStream(
+  t: import("node:test").TestContext,
+  id: string,
+  sent: string[],
+) {
+  const provider = svc.chatStreamTools.lookupProvider(
+    svc.requireChat(id).provider ?? "claude",
+  );
+  const open: typeof provider.open = (args) => {
+    const session: Awaited<ReturnType<typeof provider.open>> = {
+      nativeId: "",
+      events: {
+        [Symbol.asyncIterator]: () => ({
+          next: () => Promise.resolve({ done: true, value: undefined }),
+        }),
+      },
+      terminal: () => null,
+      history: () => Promise.resolve({ events: [], cursor: null }),
+      configure: (options) => Promise.resolve(options),
+      answer: () => assert.fail("unexpected answer"),
+      cancel: () => Promise.resolve({ stopped: true, restoreText: null }),
+      send(content) {
+        if (typeof content === "string" && content !== "hello")
+          sent.push(content);
+        return Promise.resolve({ turnId: "turn" });
+      },
+      close() {
+        args.onExit?.({ code: 0, signal: null });
+        return Promise.resolve();
+      },
+    };
+    args.onOpen?.(session);
+    return Promise.resolve(session);
+  };
+  const mock = t.mock.method(provider, "open", open);
+  await stream.startStream(
+    id,
+    svc.chatKey(id),
+    { argv: [], env: {}, cwd: env.root },
+    "hello",
+  );
+  return mock.mock.calls[0].arguments[0];
+}
+
+test("Codex refusals rearm through the send path then a successful turn clears recovery", async (t) => {
+  const c = recoveryClock(t, true);
+  const id = await newChat({ provider: "codex" });
+  const open = await openLimitedStream(t, id, c.sent);
+  const base = {
+    sessionId: open.sessionId,
+    at: c.resetAt,
+    turnId: "turn",
+    seq: 1,
+  };
+  const reject = (retryAt?: string) =>
+    open.onEvent?.({
+      ...base,
+      type: "turn.ended",
+      status: "failed",
+      code: "limit",
+      failure: {
+        kind: "limit",
+        retry: "at",
+        code: "limit",
+        message: "Limit",
+        retryAt,
+      },
+    });
+  reject(c.resetAt);
+  assert.equal(svc.requireChat(id).state, "usage_limit_wait");
+  await svc.setChatRecovery(id, { resetAt: c.resetAt, autoResume: true });
+  c.advance();
+  await c.fire();
+  let elapsed = 0;
+  for (const delay of [2, 5, 15]) {
+    reject(c.resetAt);
+    elapsed += delay;
+    assert.equal(
+      svc.requireChat(id).limitRecovery?.resetAt,
+      new Date(Date.parse(c.resetAt) + elapsed * 60000).toISOString(),
+    );
+    c.advance(delay);
+    await c.fire();
+  }
+  assert.deepEqual(c.sent, Array<string>(4).fill("Continue."));
+  const later = new Date(
+    Date.parse(c.resetAt) + (elapsed + 1) * 60000,
+  ).toISOString();
+  reject(later);
+  assert.deepEqual(svc.requireChat(id).limitRecovery, {
+    resetAt: later,
+    autoResume: true,
+    retries: 0,
+  });
+  c.advance();
+  await c.fire();
+  open.onEvent?.({
+    ...base,
+    type: "turn.ended",
+    status: "completed",
+    code: "success",
+  });
+  assert.equal(svc.requireChat(id).limitRecovery, undefined);
+  assert.equal(c.timers.size, 0);
+  await assert.rejects(
+    svc.setChatRecovery(id, { resetAt: later, autoResume: true }),
+    { code: "chat-not-limited" },
+  );
+});
+
+test("an unanswered request refuses a change before checking the reset", async (t) => {
+  const c = recoveryClock(t);
+  const id = await newChat();
+  const open = await openLimitedStream(t, id, c.sent);
+  open.onEvent?.({
+    type: "request.opened",
+    sessionId: open.sessionId,
+    seq: 1,
+    at: c.resetAt,
+    requestId: "ask",
+    toolName: "Bash",
+    description: "check",
+    input: {},
+    suggestions: [],
+    toolUseId: "tool",
+  });
+  await assert.rejects(
+    svc.setChatRecovery(id, { resetAt: c.resetAt, autoResume: true }),
+    { code: "chat-request-pending" },
+  );
+  open.onEvent?.({
+    type: "request.resolved",
+    sessionId: open.sessionId,
+    seq: 2,
+    at: c.resetAt,
+    requestId: "ask",
+  });
+});
+
+test("Stop during the disarm write prevents delivery", async (t) => {
+  const c = recoveryClock(t);
+  const id = await newChat({
+    state: "usage_limit_wait",
+    limitRecovery: { resetAt: c.resetAt, autoResume: false },
+  });
+  await svc.setChatRecovery(id, { resetAt: c.resetAt, autoResume: true });
+  c.advance();
+  const fire = c.fire();
+  await Promise.resolve();
+  assert.equal(svc.requireChat(id).limitRecovery?.autoResume, false);
+  await svc.interruptChat(id);
+  await fire;
+  assert.deepEqual(c.sent, []);
+});
+
+test("a provider that cannot deliver Continue leaves Resume now available", async (t) => {
+  const c = recoveryClock(t, true);
+  const id = await newChat({ provider: "codex" });
+  const open = await openLimitedStream(t, id, c.sent);
+  const base = {
+    type: "turn.ended",
+    status: "failed",
+    turnId: "turn",
+    sessionId: open.sessionId,
+    seq: 1,
+    at: c.resetAt,
+  } as const;
+  open.onEvent?.({
+    ...base,
+    code: "limit",
+    failure: {
+      kind: "limit",
+      code: "limit",
+      retry: "at",
+      message: "Limit",
+      retryAt: c.resetAt,
+    },
+  });
+  await svc.setChatRecovery(id, { resetAt: c.resetAt, autoResume: true });
+  c.advance();
+  await c.fire();
+  open.onEvent?.({
+    ...base,
+    code: "busy",
+    undelivered: true,
+    failure: { kind: "busy", code: "busy", retry: "now", message: "Busy" },
+  });
+  assert.deepEqual(svc.requireChat(id).limitRecovery, {
+    resetAt: c.resetAt,
+    autoResume: false,
+  });
+  assert.equal(svc.requireChat(id).state, "usage_limit_wait");
+  assert.equal(c.timers.size, 0);
+});

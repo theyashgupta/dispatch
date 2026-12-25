@@ -467,7 +467,13 @@ void test("hand written from schema rate limit windows apply to one failed turn"
     turnId: "7",
     status: "failed",
     code: "other",
-    failure: { kind: "limit", code: "other", message: "Error", retry: "at" },
+    failure: {
+      kind: "limit",
+      code: "other",
+      message: "Error",
+      retry: "at",
+      retryAt: "1970-01-01T00:00:01.000Z",
+    },
   });
   assert.deepEqual(events[3], {
     type: "turn.ended",
@@ -918,3 +924,39 @@ for (const resume of [true, false]) {
     },
   );
 }
+
+void test("the exhausted window supplies the reset even when another window resets later", () => {
+  for (const resetsAt of [2, null, 1e20, undefined]) {
+    const { push, check } = run("thread");
+    const [first, error, end] = fixture("hand-from-schema-failures").slice(
+      21,
+      24,
+    );
+    push(first);
+    push({
+      method: "account/rateLimits/updated",
+      params: {
+        rateLimits: {
+          rateLimitReachedType: "rate_limit_reached",
+          primary: { windowDurationMins: 300, usedPercent: 20, resetsAt: 100 },
+          secondary: { windowDurationMins: 10080, usedPercent: 100, resetsAt },
+        },
+      },
+    });
+    push(error);
+    push(end);
+    assert.deepEqual(check([]).events[1], {
+      type: "turn.ended",
+      turnId: "7",
+      status: "failed",
+      code: "other",
+      failure: {
+        kind: "limit",
+        code: "other",
+        message: "Error",
+        retry: "at",
+        ...(resetsAt === 2 ? { retryAt: "1970-01-01T00:00:02.000Z" } : {}),
+      },
+    });
+  }
+});

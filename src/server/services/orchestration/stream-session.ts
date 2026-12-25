@@ -129,6 +129,7 @@ export interface StreamRecord {
 }
 
 export interface StreamOwnerPort {
+  limitRecovery?: { pending(ownerId: string): boolean };
   prepareQueue?(id: string, key: string): Promise<void>;
   commandRoot?(id: string): string;
   checkQueue?(owner: string, key: string, retry: boolean): void;
@@ -140,6 +141,12 @@ export interface StreamOwnerPort {
     sessionId: string,
     state: SupervisorState,
     interrupted?: boolean,
+    turn?: {
+      resetAt?: string;
+      running: boolean;
+      undelivered: boolean;
+      exited: boolean;
+    },
   ): Promise<unknown>;
   addCost(
     ownerId: string,
@@ -234,6 +241,7 @@ interface LiveStream {
   requests: Map<string, PendingRequest>;
   interrupted: boolean;
   limited: boolean;
+  limitResetAt?: string;
   firstRejectionAt?: number;
   workedAfterRejection?: boolean;
   endedOnLine: boolean;
@@ -415,7 +423,12 @@ function logWrite(what: string, write: Promise<unknown>): void {
 }
 
 /** Write a session state in frame order. A failed write is logged, never thrown. */
-function setState(entry: LiveStream, state: SupervisorState): void {
+function setState(
+  entry: LiveStream,
+  state: SupervisorState,
+  undelivered = false,
+  exited = false,
+): void {
   logWrite(
     "state",
     entry.port.setState(
@@ -423,6 +436,14 @@ function setState(entry: LiveStream, state: SupervisorState): void {
       entry.sessionId,
       state,
       entry.interrupted,
+      entry.port.limitRecovery
+        ? {
+            resetAt: entry.limitResetAt,
+            running: entry.turn === "running",
+            undelivered,
+            exited,
+          }
+        : undefined,
     ),
   );
 }
@@ -619,6 +640,7 @@ function endTurn(
   frame: Omit<Extract<StreamFrame, { kind: "result" }>, "kind">,
   contextMax: number | null,
   completed?: string,
+  undelivered = false,
 ): void {
   clearEffortWait(entry);
   entry.autoResultSeen = false;
@@ -684,9 +706,11 @@ function endTurn(
   entry.heldStop = false;
   if (next) sendMessage(entry, next);
   else if (handoff) pump(entry.cardId, entry.sessionId, previous);
-  if (entry.turn === "idle" && !entry.requests.size) setState(entry, state);
+  if (entry.turn === "idle" && !entry.requests.size)
+    setState(entry, state, undelivered);
   entry.interrupted = false;
   entry.limited = false;
+  entry.limitResetAt = undefined;
   entry.firstRejectionAt = undefined;
   entry.workedAfterRejection = false;
 }
@@ -747,6 +771,9 @@ function onEvent(entry: LiveStream, event: TurnEvent): void {
     if (codexCard) {
       logWrite("turn end", endCodexCardTurn(entry, event));
       if (event.failure?.kind === "limit") entry.limited = true;
+    } else if (entry.port.limitRecovery && event.failure?.kind === "limit") {
+      entry.limited = true;
+      entry.limitResetAt = event.failure.retryAt ?? entry.limitResetAt;
     }
     const delivered =
       !event.undelivered &&
@@ -772,6 +799,7 @@ function onEvent(entry: LiveStream, event: TurnEvent): void {
       },
       event.contextMax ?? null,
       delivered ? current?.id : undefined,
+      event.undelivered,
     );
   }
   if (event.type === "chat") {
@@ -907,6 +935,7 @@ function onLine(
         if (entry.port === cardPort && entry.turn === "running")
           entry.firstRejectionAt ??= Date.now();
         entry.limited = true;
+        entry.limitResetAt = frame.resetAt ?? entry.limitResetAt;
         if (!entry.interrupted) setState(entry, "usage_limit_wait");
       }
       break;
@@ -1023,7 +1052,7 @@ function onExit(entry: LiveStream, exit: StreamExit): void {
       entry.port.exited(entry.cardId, entry.sessionId, midTurn, how),
     );
   }
-  setState(entry, "idle");
+  setState(entry, "idle", false, true);
   if (midTurn && entry.port === cardPort && entry.provider.id === "codex")
     logWrite(
       "turn exit",
@@ -1228,7 +1257,32 @@ function sendMessage(
   entry.currentId = id;
   notices.delete(entry.sessionId);
   beginTurn(entry, typed, files, textParts(content).join(" "));
-  logWrite("message", entry.child.send(content, turnOptions(entry)));
+  const sent = entry.child.send(content, turnOptions(entry));
+  if (!entry.port.limitRecovery?.pending(entry.cardId))
+    return logWrite("message", sent);
+  logWrite(
+    "message",
+    sent.catch(() => {
+      if (
+        entry.stopping ||
+        streams.get(entry.sessionId) !== entry ||
+        entry.currentId !== id
+      )
+        return;
+      endTurn(
+        entry,
+        {
+          subtype: "not-sent",
+          isError: true,
+          totalCostUsd: null,
+          text: "Continue was not sent. Try again.",
+        },
+        null,
+        undefined,
+        true,
+      );
+    }),
+  );
 }
 
 /**

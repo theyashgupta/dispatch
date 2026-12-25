@@ -1,3 +1,4 @@
+import type { LimitRecovery } from "../../shared/limit-recovery.js";
 import type { SessionAttachment } from "../../shared/session-attachments.js";
 import { randomUUID } from "node:crypto";
 import { showsQueue } from "../../shared/chat-queue.js";
@@ -319,6 +320,7 @@ export interface PushSubscriptionRow {
 }
 
 export interface ChatRow {
+  limitRecovery?: LimitRecovery;
   provider?: string;
   id: string;
   title: string;

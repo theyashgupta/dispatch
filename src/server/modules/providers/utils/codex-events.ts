@@ -354,13 +354,30 @@ export function createCodexEvents(threadId: string) {
             retry: "now" as const,
           }
         : turnFailure(error.codexErrorInfo, text(error.message), limited);
+      const retryAt =
+        failure.kind === "limit"
+          ? previousWindows.reduce<string | undefined>((latest, window) => {
+              const reset = window.resetsAt;
+              return window.percent >= 100 &&
+                reset &&
+                (!latest || reset > latest)
+                ? reset
+                : latest;
+            }, undefined)
+          : undefined;
       const problem = chat(turnId + ":error", {
         type: "error",
         text: failure.message,
       });
       if (!socket) yield row(undefined, { turnId, chat: problem });
       yield row(
-        { type, turnId, status: "failed", code: failure.code, failure },
+        {
+          type,
+          turnId,
+          status: "failed",
+          code: failure.code,
+          failure: retryAt ? { ...failure, retryAt } : failure,
+        },
         socket ? { chat: problem } : data,
       );
     }

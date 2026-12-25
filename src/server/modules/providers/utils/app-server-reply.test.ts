@@ -212,3 +212,15 @@ test("a full meter alone cannot block usage", () => {
     },
   );
 });
+
+void test("an absent or invalid reset keeps the exhausted window", () => {
+  for (const resetsAt of [undefined, "bad", 1e20]) {
+    const usage = parseRateLimits({
+      ordinaryUsageAllowed: null,
+      rateLimits: {
+        primary: { usedPercent: 100, windowDurationMins: 300, resetsAt },
+      },
+    });
+    assert.equal(usage?.session?.resetsAt, null);
+  }
+});

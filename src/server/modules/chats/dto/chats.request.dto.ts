@@ -209,3 +209,15 @@ export const chatSettingsSchema = z.strictObject(
   },
   { error: CHAT_SETTINGS_CODE },
 );
+
+const RESET_LENGTH = 24;
+export const chatRecoverySchema = z.strictObject(
+  {
+    resetAt: z
+      .string("invalid-recovery")
+      .max(RESET_LENGTH, "invalid-recovery")
+      .pipe(z.iso.datetime("invalid-recovery")),
+    autoResume: z.boolean("invalid-recovery"),
+  },
+  { error: "invalid-recovery" },
+);

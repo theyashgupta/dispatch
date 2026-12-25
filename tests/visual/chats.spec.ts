@@ -2104,3 +2104,122 @@ test("a permission answer leaves the next request without a focused option", asy
     { choice: "deny", message: "Leave the file alone\nRead only" },
   ]);
 });
+
+for (const theme of ["light", "dark"] as const) {
+  for (const width of [1440, 390]) {
+    test.describe(`usage limit ${theme} ${width}`, () => {
+      test.use({ colorScheme: theme, viewport: { width, height: 900 } });
+      for (const state of ["unarmed", "armed", "passed", "unknown"]) {
+        test(state, async ({ page }) => {
+          await page.clock.install({ time: now });
+          await page.clock.setFixedTime(now);
+          await page.addInitScript(
+            (value) => localStorage.setItem("dsp.theme", value),
+            theme,
+          );
+          const detail: ChatDetail = {
+            ...DETAIL,
+            state: "usage_limit_wait",
+            limitRecovery:
+              state === "unknown"
+                ? undefined
+                : {
+                    autoResume: state === "armed",
+                    resetAt: at(state === "passed" ? 5 : -90),
+                  },
+          };
+          await chatRoutes(page, [detail]);
+          const base = "/api/chats/" + CHAT_ID;
+          await page.route(
+            (url) => url.pathname === base,
+            (route) => route.fulfill({ json: detail }),
+          );
+          await page.route(
+            (url) => url.pathname === base + "/stream",
+            (route) =>
+              route.fulfill({
+                json: { ...STATUS, turn: "idle", requests: [] },
+              }),
+          );
+          await page.goto(`${seeded}/#/chat/${CHAT_ID}`);
+          await expect(
+            page.locator("div.z-9999, div[aria-hidden=true][class*='splash-']"),
+          ).toHaveCount(0);
+          await expect(
+            page.getByText("Usage limit reached", { exact: true }),
+          ).toBeVisible();
+          await expect(page.locator("textarea[data-composer]")).toBeVisible();
+          await page.evaluate(() => document.fonts.ready);
+          await expect(page).toHaveScreenshot(
+            `chat-limit-${state}-${theme}-${width}.png`,
+            {
+              mask: [
+                page.getByRole("button", { name: /^Claude account/ }),
+                page.locator('[role="status"][aria-live="polite"]'),
+              ],
+            },
+          );
+        });
+      }
+    });
+  }
+}
+
+test("a refused reset shows the next step and leaves the composer open", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 900 });
+  await page.clock.install({ time: now });
+  await page.clock.setFixedTime(now);
+  const limitRecovery = { resetAt: at(-90), autoResume: false };
+  const detail: ChatDetail = {
+    ...DETAIL,
+    state: "usage_limit_wait",
+    limitRecovery,
+  };
+  await chatRoutes(page, [detail]);
+  const base = "/api/chats/" + CHAT_ID;
+  await page.route(
+    (url) => url.pathname === base,
+    (route) => route.fulfill({ json: detail }),
+  );
+  await page.route(
+    (url) => url.pathname === base + "/stream",
+    (route) =>
+      route.fulfill({ json: { ...STATUS, turn: "idle", requests: [] } }),
+  );
+  let release = () => {};
+  const pending = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const reason =
+    "The reset time changed while this chat was open in another tab. Refresh the chat and check the new reset time before you try again.";
+  await page.route(
+    (url) => url.pathname === base + "/limit-recovery",
+    async (route) => {
+      expect(route.request().postDataJSON()).toEqual({
+        ...limitRecovery,
+        autoResume: true,
+      });
+      await pending;
+      await route.fulfill({
+        status: 409,
+        json: { error: "chat-reset-changed", reason },
+      });
+    },
+  );
+  await page.goto(`${seeded}/#/chat/${CHAT_ID}`);
+  await expect(
+    page.locator("div.z-9999, div[aria-hidden=true][class*='splash-']"),
+  ).toHaveCount(0);
+  await page.getByRole("button", { name: "Resume at reset" }).click();
+  try {
+    await expect(
+      page.getByRole("button", { name: "Saving..." }),
+    ).toBeDisabled();
+  } finally {
+    release();
+  }
+  await expect(page.getByText(reason)).toBeVisible();
+  await expect(page.locator("textarea[data-composer]")).toBeEnabled();
+});

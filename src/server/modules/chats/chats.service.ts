@@ -85,6 +85,7 @@ function toSummary(chat: ChatRow): ChatSummary {
     scratch: chat.scratch,
     ...(chat.worktree ? { worktree: { ...chat.worktree } } : {}),
     state: chat.state,
+    ...(chat.limitRecovery && { limitRecovery: { ...chat.limitRecovery } }),
     lastMessageAt: chat.lastMessageAt,
     ...(chat.pinnedAt === undefined ? {} : { pinnedAt: chat.pinnedAt }),
     ...(chat.fromCardId === undefined ? {} : { fromCardId: chat.fromCardId }),

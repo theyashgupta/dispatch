@@ -937,3 +937,20 @@ void test("a message start identifies a main response even before token counts a
   });
   assert.deepEqual(parseStreamLine(line("task")), { kind: "other" });
 });
+
+void test("rejected limits carry only valid epoch seconds", () => {
+  const parse = (resetsAt: unknown) =>
+    parseStreamLine(
+      JSON.stringify({
+        type: "rate_limit_event",
+        rate_limit_info: { status: "rejected", resetsAt },
+      }),
+    );
+  const base = { kind: "rate_limit", status: "rejected" };
+  assert.deepEqual(parse(1800000000), {
+    ...base,
+    resetAt: "2027-01-15T08:00:00.000Z",
+  });
+  for (const bad of [undefined, null, "123", -4, 1.2, 1e20, 1800000000000])
+    assert.deepEqual(parse(bad), base);
+});

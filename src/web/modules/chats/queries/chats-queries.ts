@@ -1,3 +1,4 @@
+import type { LimitRecoveryUpdate } from "../../../../shared/limit-recovery.js";
 import {
   attachmentDraft,
   type SessionAttachment,
@@ -21,6 +22,7 @@ import { chatListKeys } from "@/queries/chat-list-queries";
 import { modelKeys } from "@/queries/stream-queries";
 import {
   createChat,
+  setChatRecovery,
   deleteChat,
   getChat,
   getProviderModels,
@@ -111,6 +113,7 @@ export function chatQueryOptions(id: string) {
     refetchOnWindowFocus: true,
     refetchInterval: (query) =>
       polls(query.state.data?.state) ||
+      query.state.data?.state === "usage_limit_wait" ||
       query.state.data?.pendingClaudeAccountId !== undefined
         ? CHATS_POLL_MS
         : false,
@@ -287,4 +290,25 @@ export function useProviderModels(load: boolean) {
         .refetch()
         .then((result) => (result.isError ? undefined : result.data)),
   };
+}
+
+export function chatRecoveryMutationOptions(client: QueryClient) {
+  return {
+    mutationFn: ({
+      id,
+      request,
+    }: {
+      id: string;
+      request: LimitRecoveryUpdate;
+    }) => setChatRecovery(id, request),
+    onSettled: (_data: unknown, _error: unknown, { id }: { id: string }) =>
+      Promise.all([
+        client.invalidateQueries({ queryKey: chatsKeys.detail(id) }),
+        client.invalidateQueries({ queryKey: chatsKeys.list }),
+      ]),
+  };
+}
+
+export function useChatRecoveryMutation() {
+  return useMutation(chatRecoveryMutationOptions(useQueryClient()));
 }

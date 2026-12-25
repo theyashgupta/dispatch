@@ -91,7 +91,13 @@ export function parseModelPage(
 const meter = z.object({
   usedPercent: z.number(),
   windowDurationMins: z.number().nullable(),
-  resetsAt: z.number().nullable(),
+  resetsAt: z
+    .number()
+    .int()
+    .nonnegative()
+    .max(9999999999)
+    .nullable()
+    .catch(null),
 });
 const limits = z.object({
   primary: meter.nullish(),

@@ -56,7 +56,7 @@ export type StreamFrame =
   | { kind: "unknown_request"; requestId: string; subtype: string }
   | { kind: "cancel"; requestId: string }
   | { kind: "control_result"; requestId: string; error: string | null }
-  | { kind: "rate_limit"; status: string }
+  | { kind: "rate_limit"; status: string; resetAt?: string }
   | {
       kind: "result";
       subtype: string;
@@ -232,7 +232,17 @@ export function parseStreamLine(
       return { kind: "cancel", requestId: str(raw.request_id) };
     case "rate_limit_event": {
       const info = isObject(raw.rate_limit_info) ? raw.rate_limit_info : {};
-      return { kind: "rate_limit", status: str(info.status) };
+      const seconds = info.resetsAt;
+      const valid =
+        typeof seconds === "number" &&
+        Number.isInteger(seconds) &&
+        seconds >= 0 &&
+        seconds <= 9999999999;
+      return {
+        kind: "rate_limit",
+        status: str(info.status),
+        ...(valid && { resetAt: new Date(seconds * 1000).toISOString() }),
+      };
     }
     case "result": {
       const isError = raw.is_error === true || raw.subtype !== "success";
