@@ -58,8 +58,11 @@ import { ChatRequestCard } from "./ChatRequestCard";
 import { ChatMessageList } from "./ChatMessageList";
 import { MoveToChatBar, type MoveToChatBarProps } from "./MoveToChatBar";
 import { PanelAlert, PanelMutedNotice } from "./PanelNotice";
+import type { FileSearch } from "../../../shared/file-mentions.js";
 
 interface SessionChatProps {
+  runtime?: "stream" | "tmux";
+  searchFiles?: FileSearch;
   agentLabel?: string;
   statusBar?: SessionStatusBar;
   sessionId?: string;
@@ -146,6 +149,8 @@ export function SessionChat({
   },
   escapeToLog = false,
   commands,
+  runtime,
+  searchFiles,
   clearConfirm = null,
 }: SessionChatProps) {
   const [sent, setSent] = useState<{
@@ -493,6 +498,8 @@ export function SessionChat({
               draftKey={draftKey}
               preset={preset}
               commands={commands}
+              runtime={runtime}
+              searchFiles={searchFiles}
               restore={restore}
             />
           </div>

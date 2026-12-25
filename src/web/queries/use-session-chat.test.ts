@@ -2217,3 +2217,19 @@ test("card Stop names the session and explains a switch", async (t) => {
     "This card changed session. Nothing was stopped.",
   );
 });
+
+test("file search and input mode follow the chat owner", async () => {
+  const urls: string[] = [];
+  globalThis.fetch = (url) => {
+    if (typeof url === "string") urls.push(url);
+    return Promise.resolve(Response.json([]));
+  };
+  const { chat } = read({ owner: { chatId: "one" } });
+  assert.equal(chat.runtime, "stream");
+  await chat.searchFiles("x", new AbortController().signal);
+  assert.deepEqual(urls, ["/api/chats/one/files?q=x"]);
+  assert.equal(
+    read({ cardOf: () => ({ id: "c", tmuxSession: "dsp" }) }).chat.runtime,
+    "tmux",
+  );
+});

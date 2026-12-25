@@ -4,6 +4,7 @@ import {
   useEffectEvent,
   useId,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type ReactNode,
@@ -59,7 +60,13 @@ import {
   type ComposerAttachment,
 } from "./ComposerAttachments";
 import type { ComposerAccount } from "../../../shared/composer-account.js";
-import { CommandMenu } from "./CommandMenu";
+import {
+  fileTrigger,
+  insertMention,
+  type FileMention,
+  type FileSearch,
+} from "../../../shared/file-mentions.js";
+import { CommandMenu, FileMenu } from "./CommandMenu";
 import { ComposerAccountControl } from "./ComposerAccountControl";
 import { ComposerModelControl } from "./ComposerModelControl";
 
@@ -100,6 +107,8 @@ interface ChatComposerProps {
   restore?: { id: number; text: string } | null;
   controls?: ReactNode;
   placeholder?: string;
+  runtime?: "stream" | "tmux";
+  searchFiles?: FileSearch;
   commands?: readonly CommandItem[];
 }
 
@@ -127,6 +136,8 @@ export function ChatComposer({
   restore = null,
   controls = null,
   placeholder,
+  runtime = "tmux",
+  searchFiles,
   commands = BUILTIN_COMMANDS,
 }: ChatComposerProps) {
   const paired = model !== null && status !== null;
@@ -420,9 +431,58 @@ export function ChatComposer({
   const [closedAt, setClosedAt] = useState<string | null>(null);
   const rows =
     state.enabled && !answer && !preview ? commandMenu(value, commands) : null;
-  const menuOpen =
+  const commandOpen =
     !lock && rows !== null && rows.length > 0 && closedAt !== value;
-  const activeRow = menuOpen ? Math.min(active, rows.length - 1) : 0;
+  const [dismissedPath, setDismissedPath] = useState(false);
+  const [caret, setCaret] = useState<number | null>(null);
+  const trigger =
+    state.enabled &&
+    !answer &&
+    !preview &&
+    !lock &&
+    searchFiles &&
+    caret !== null &&
+    caret <= value.length &&
+    !dismissedPath
+      ? fileTrigger(value, caret)
+      : null;
+  const query = trigger?.query;
+  const request = useMemo(
+    () => (query !== undefined && searchFiles ? { query, searchFiles } : null),
+    [query, searchFiles],
+  );
+  const [result, setResult] = useState<{
+    request: typeof request;
+    files: FileMention[] | null;
+  } | null>(null);
+  useEffect(() => {
+    if (!request) return;
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      const finish = (files: FileMention[] | null) => {
+        if (!controller.signal.aborted) setResult({ request, files });
+      };
+      void request
+        .searchFiles(request.query, controller.signal)
+        .then(finish, () => finish(null));
+    }, 200);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [request]);
+  const files = result?.request === request ? result.files : undefined;
+  const menuOpen = commandOpen || trigger !== null;
+  const count = commandOpen ? rows.length : (files?.length ?? 0);
+  const activeRow = count ? Math.min(active, count - 1) : 0;
+  const nextCaret = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    if (nextCaret.current === null) return;
+    const at = nextCaret.current;
+    nextCaret.current = null;
+    box.current?.focus();
+    box.current?.setSelectionRange(at, at);
+  });
   const edit = (text: string) => {
     enterGuard.current = null;
     saved.edit(
@@ -435,7 +495,16 @@ export function ChatComposer({
     setActive(0);
     box.current?.focus();
   };
-  const refusal = answer || menuOpen ? null : draftRefusal(value, commands);
+  const pickFile = (item: FileMention) => {
+    if (!trigger) return;
+    const next = insertMention(value, trigger, item);
+    nextCaret.current = next.caret;
+    setCaret(next.caret);
+    setActive(0);
+    edit(next.text);
+  };
+  const refusal =
+    answer || commandOpen ? null : draftRefusal(value, commands, runtime);
   const canSend =
     state.enabled &&
     !pending &&
@@ -549,7 +618,15 @@ export function ChatComposer({
 
   return (
     <div className="relative flex flex-col gap-(--space-sm)">
-      {menuOpen && (
+      {trigger && (
+        <FileMenu
+          id={menuId}
+          files={files}
+          activeIndex={activeRow}
+          onPick={pickFile}
+        />
+      )}
+      {commandOpen && (
         <CommandMenu
           id={menuId}
           items={rows}
@@ -621,9 +698,29 @@ export function ChatComposer({
           data-send-pending={submitting || undefined}
           value={value}
           readOnly={!!lock}
+          onSelect={(e) => {
+            if (!searchFiles) return;
+            const el = e.currentTarget;
+            const at =
+              el.selectionStart === el.selectionEnd ? el.selectionStart : null;
+            if (at !== caret) {
+              setCaret(at);
+              setActive(0);
+              setDismissedPath(false);
+            }
+          }}
+          onBlur={() => setCaret(null)}
           onChange={(e) => {
             if (lock) return;
             if (answer) return answer.onChange(e.target.value);
+            if (searchFiles) {
+              setCaret(
+                e.target.selectionStart === e.target.selectionEnd
+                  ? e.target.selectionStart
+                  : null,
+              );
+              setDismissedPath(false);
+            }
             edit(e.target.value);
             setActive(0);
           }}
@@ -639,27 +736,30 @@ export function ChatComposer({
               return;
             }
             if (menuOpen && !e.nativeEvent.isComposing) {
-              const last = rows.length - 1;
+              const last = count - 1;
               if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+                if (!count) return;
                 e.preventDefault();
                 const step = e.key === "ArrowDown" ? 1 : -1;
                 setActive(
-                  activeRow + step < 0
-                    ? last
-                    : (activeRow + step) % rows.length,
+                  activeRow + step < 0 ? last : (activeRow + step) % count,
                 );
                 return;
               }
-              if ((e.key === "Enter" && !e.shiftKey) || e.key === "Tab") {
+              if (
+                count > 0 &&
+                ((e.key === "Enter" && !e.shiftKey) || e.key === "Tab")
+              ) {
                 e.preventDefault();
-                const item = rows[activeRow];
-                if (item !== undefined) pickCommand(item);
+                if (commandOpen) pickCommand(rows[activeRow]);
+                else if (files) pickFile(files[activeRow]);
                 return;
               }
               if (e.key === "Escape") {
                 e.preventDefault();
                 e.stopPropagation();
-                setClosedAt(value);
+                if (commandOpen) setClosedAt(value);
+                else setDismissedPath(true);
                 return;
               }
             }
@@ -713,7 +813,9 @@ export function ChatComposer({
           aria-expanded={menuOpen ? true : undefined}
           aria-controls={menuOpen ? menuId : undefined}
           aria-activedescendant={
-            menuOpen ? commandOptionId(menuId, activeRow) : undefined
+            menuOpen && count > 0
+              ? commandOptionId(menuId, activeRow)
+              : undefined
           }
           placeholder={
             state.enabled ? (placeholder ?? labels.placeholder) : undefined

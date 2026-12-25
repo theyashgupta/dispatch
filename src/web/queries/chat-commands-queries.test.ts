@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 import { QueryClient } from "@tanstack/react-query";
 import { BUILTIN_COMMANDS } from "../../shared/chat-commands.js";
-import { getChatCommands } from "./chat-commands-api.js";
+import { getChatCommands, getChatFiles } from "./chat-commands-api.js";
 import {
   chatCommandsKeys,
   chatCommandsQueryOptions,
@@ -53,4 +53,19 @@ test("the query is keyed by owner path and stored for the shown owner", async ()
     client.getQueryData(chatCommandsKeys.list({ chatId: "h1" })),
     data,
   );
+});
+
+test("file lookups encode the query for each owner without a root", async () => {
+  reply(200, []);
+  for (const owner of ["c 1", { reviewId: "r1" }, { chatId: "h1" }]) {
+    assert.deepEqual(
+      await getChatFiles(owner, "a&b", new AbortController().signal),
+      [],
+    );
+  }
+  assert.deepEqual(urls, [
+    "/api/sessions/c%201/files?q=a%26b",
+    "/api/pr-reviews/r1/files?q=a%26b",
+    "/api/chats/h1/files?q=a%26b",
+  ]);
 });
