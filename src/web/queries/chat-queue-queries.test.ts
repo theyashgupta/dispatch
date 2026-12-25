@@ -73,10 +73,14 @@ test("queue actions send the revision or hold and reload on conflicts", async (t
       ["/api/queue?owner=a%20b", undefined, undefined],
     ]);
   }
+  error = "row-sent";
+  const fallback = queueMutation(client, "a b", "Codex");
+  const beforePoll = await fallback.mutationFn({ action: "remove", row });
+  await fallback.onSettled(beforePoll);
+  assert.equal(notes.pop(), "Codex already has this message.");
   client.setQueryData(streamKeys.status({ chatId: "a b" }, "chat:a b"), {
     agentLabel: "Codex",
   });
-  error = "row-sent";
   const result = await mutation.mutationFn({ action: "remove", row });
   await mutation.onSettled(result);
   assert.equal(notes.pop(), "Codex already has this message.");
@@ -85,26 +89,28 @@ test("queue actions send the revision or hold and reload on conflicts", async (t
 
 function plain(
   client: QueryClient,
-  turn: "running" | "idle" = "running",
+  turn: "running" | "idle" | null = "running",
   canSteer = false,
 ) {
   const owner = { chatId: "one" };
   const sessionId = "chat:one";
-  client.setQueryData(streamKeys.status(owner, sessionId), {
-    turn,
-    canSteer,
-    agentLabel: canSteer ? "Codex" : undefined,
-    alive: true,
-    requests: [],
-    queued: 1,
-    notice: null,
-    terminal: false,
-    unsent: null,
-  });
+  if (turn !== null)
+    client.setQueryData(streamKeys.status(owner, sessionId), {
+      turn,
+      canSteer,
+      agentLabel: canSteer ? "Codex" : undefined,
+      alive: true,
+      requests: [],
+      queued: 1,
+      notice: null,
+      terminal: false,
+      unsent: null,
+    });
   let chat!: ReturnType<typeof useSessionChat>["chat"];
   function Probe() {
     const queue = useChatQueue(owner.chatId, sessionId);
     chat = useSessionChat({
+      fallbackAgentLabel: turn === null ? "Codex" : undefined,
       owner,
       sessionId,
       queue,
@@ -438,6 +444,12 @@ test("a running chat names the session agent in the model control", (t) => {
     busy: false,
     source: "cli",
   });
+  const initial = plain(client, null);
+  assert.ok(initial.composer.enabled);
+  assert.equal(initial.composer.agentLabel, "Codex");
+  assert.equal(initial.composer.canSteer, false);
+  assert.equal(initial.model?.providers[0].label, "Codex");
+  assert.equal(initial.model?.providers[0].icon, "codex");
   const chat = plain(client, "running", true);
   assert.equal(chat.model?.providers[0].label, "Codex");
   assert.equal(

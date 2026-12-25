@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { CHAT_TITLE_MAX } from "../../../../shared/chats.js";
+import { CHAT_TITLE_MAX, chatAgentLabel } from "../../../../shared/chats.js";
+import { chatStatus } from "../../../../shared/chat-view.js";
+import { modelDisabledReason } from "../../../../shared/composer-model.js";
+import { pickerProviders } from "../../../../shared/model-picker.js";
+import { streamNotice } from "../../../../shared/stream-chat.js";
 import {
   chatGroups,
   deleteChatCopy,
@@ -9,7 +13,7 @@ import {
   sidebarChats,
   sidebarSections,
 } from "./chat-history.js";
-import type { ChatMark } from "./chat-state.js";
+import { chatSendFailureCopy, type ChatMark } from "./chat-state.js";
 
 const NOW = new Date(2026, 9, 10, 12, 0);
 const local = (day: number, hour = 12, minute = 0) =>
@@ -194,6 +198,59 @@ const scratchChat = (files?: number | null) => ({
   scratch: true,
   mark: null,
   ...(files === undefined ? {} : { files }),
+});
+
+test("Codex chat surfaces never name Claude before the first poll", () => {
+  const chat: Parameters<typeof deleteChatCopy>[0] = {
+    ...scratchChat(),
+    provider: "codex",
+  };
+  const agentLabel = chatAgentLabel(chat.provider);
+  const [picker] = pickerProviders(
+    { model: "gpt-5.5", effort: null, options: [], source: "cli", busy: true },
+    agentLabel,
+  );
+  const surfaces = {
+    picker: picker.label,
+    model: modelDisabledReason({
+      agentLabel,
+      composer: { enabled: true },
+      turnRunning: false,
+      busy: true,
+    }),
+    status: chatStatus(
+      { sessionRuntime: "stream", state: "shell_prompt" },
+      agentLabel,
+    )?.label,
+    notice: streamNotice({ stateReason: "turn_lost" }, undefined, agentLabel),
+    refusal: chatSendFailureCopy(
+      { status: 409, error: "session-state-refused", reason: null },
+      agentLabel,
+    ),
+    scratch: deleteChatCopy(chat).description,
+    folder: deleteChatCopy({ ...chat, scratch: false }).description,
+    worktree: deleteChatCopy({
+      ...chat,
+      mark: "working",
+      worktree: { repo: "/project", branch: "topic" },
+    }).description,
+  };
+  for (const [surface, text] of Object.entries(surfaces)) {
+    assert.match(text ?? "", /Codex/, surface);
+    assert.doesNotMatch(text ?? "", /Claude/, surface);
+  }
+  assert.equal(picker.icon, "codex");
+  assert.equal(chatAgentLabel("claude"), "Claude");
+  assert.equal(chatAgentLabel(undefined), "Claude");
+  assert.equal(
+    deleteChatCopy({
+      ...chat,
+      provider: "claude",
+      mark: "working",
+      worktree: { repo: "/project", branch: "topic" },
+    }).description,
+    'Claude stops first. Dispatch deletes the chat "Plan". This cannot be undone. The conversation file and the branch topic stay.',
+  );
 });
 
 test("the delete text of a scratch chat names the folder as deleted with its file count, and the conversation file as kept", () => {

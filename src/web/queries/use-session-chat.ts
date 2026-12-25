@@ -104,6 +104,7 @@ const TERMINAL_START_GRACE_MS = 3_000;
 const ATTACHED_COMMAND_NOTE = "Send the command without attachments";
 
 interface SessionChatInput {
+  fallbackAgentLabel?: string;
   queue?: ReturnType<typeof useChatQueue>;
   meters: SessionMetersInput;
   composerHidden?: boolean;
@@ -135,6 +136,7 @@ interface SessionChatInput {
  * @remarks `owner` must keep its identity across renders, or the transcript stream reopens.
  */
 export function useSessionChat({
+  fallbackAgentLabel,
   queue,
   onRestore,
   owner,
@@ -155,7 +157,7 @@ export function useSessionChat({
 }: SessionChatInput) {
   const poll = useStreamStatusQuery(cardOf(undefined), shown, owner);
   const status = poll.data;
-  const agentLabel = status?.agentLabel;
+  const agentLabel = status?.agentLabel ?? fallbackAgentLabel;
   const card = cardOf(status?.turn);
   const isStream = isStreamCard(card);
   const asks = terminalAsks(card);
@@ -194,6 +196,7 @@ export function useSessionChat({
   const commands = useChatCommands(owner, shown);
   const send = useSendInputMutation();
   const clear = useClearContext({
+    fallbackAgentLabel,
     owner,
     cardOf,
     shown,
@@ -281,11 +284,11 @@ export function useSessionChat({
     );
 
   const composer =
-    baseComposer.enabled && isStream && (status?.canSteer || status?.agentLabel)
+    baseComposer.enabled && isStream && (status?.canSteer || agentLabel)
       ? {
           ...baseComposer,
-          canSteer: status.canSteer && streamRunning,
-          agentLabel: status.agentLabel,
+          canSteer: status?.canSteer === true && streamRunning,
+          agentLabel,
         }
       : baseComposer;
   const modelState = useSessionModelQuery(
@@ -404,7 +407,7 @@ export function useSessionChat({
                 }));
               });
           },
-          notice: streamNotice(card, status),
+          notice: streamNotice(card, status, fallbackAgentLabel),
           stop: stopControl,
           hint: queue ? null : queuedHint(status?.queued ?? 0),
           terminalAction: null,

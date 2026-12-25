@@ -50,7 +50,11 @@ export function useUnsentCount(owner?: string) {
 
 type Result = StreamActionResult | ApiFailure;
 
-export function queueMutation(client: QueryClient, owner: string) {
+export function queueMutation(
+  client: QueryClient,
+  owner: string,
+  fallbackAgentLabel = DEFAULT_AGENT_LABEL,
+) {
   const options = queueOptions(owner);
   const refresh = async (result: Result | undefined, fallback?: string) => {
     if (
@@ -62,7 +66,7 @@ export function queueMutation(client: QueryClient, owner: string) {
       const status = client.getQueryData<StreamStatus>(
         streamKeys.status({ chatId: owner }, "chat:" + owner),
       );
-      const agent = status?.agentLabel ?? DEFAULT_AGENT_LABEL;
+      const agent = status?.agentLabel ?? fallbackAgentLabel;
       const message =
         "body" in result
           ? (result.body as { message?: string } | null)?.message
@@ -132,10 +136,14 @@ export function useRemovedCopies(ids: string[]) {
   );
 }
 
-export function useChatQueue(owner: string, sessionId: string) {
+export function useChatQueue(
+  owner: string,
+  sessionId: string,
+  fallbackAgentLabel?: string,
+) {
   const enabled = showsQueue(sessionId);
   const client = useQueryClient();
-  const options = queueMutation(client, owner);
+  const options = queueMutation(client, owner, fallbackAgentLabel);
   const { mutate } = useMutation(options);
   const { data } = useQuery({
     ...queueOptions(owner),

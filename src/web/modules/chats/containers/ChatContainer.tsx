@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { QueueRow } from "../../../../shared/chat-queue.js";
-import type { ChatDetail } from "../../../../shared/chats.js";
+import { chatAgentLabel, type ChatDetail } from "../../../../shared/chats.js";
 import { withPendingSend } from "../../../../shared/chat-groups.js";
 import { restoreDraft } from "@/components/chat/composer-draft";
 import { queueTimeline } from "@/components/chat/queued-messages";
@@ -33,8 +33,10 @@ export function ChatContainer({ chat }: ChatContainerProps) {
   };
   const moveAccount = useMoveChatAccountMutation();
   const sessionId = chatSessionId(chat.id);
-  const queue = useChatQueue(chat.id, sessionId);
+  const fallbackAgentLabel = chatAgentLabel(chat.provider);
+  const queue = useChatQueue(chat.id, sessionId, fallbackAgentLabel);
   const { chat: session, status } = useSessionChat({
+    fallbackAgentLabel,
     onRestore: restoreDraft,
     owner,
     sessionId,
@@ -63,6 +65,7 @@ export function ChatContainer({ chat }: ChatContainerProps) {
     },
   });
 
+  const agentLabel = status?.agentLabel ?? fallbackAgentLabel;
   const lastTurn = useRef(status?.turn);
   useEffect(() => {
     if (lastTurn.current !== undefined && lastTurn.current !== status?.turn) {
@@ -119,11 +122,11 @@ export function ChatContainer({ chat }: ChatContainerProps) {
   return (
     <SessionChat
       {...session}
-      agentLabel={status?.agentLabel}
+      agentLabel={agentLabel}
       notes={
         queue && (
           <QueuedMessages
-            agentLabel={status?.agentLabel}
+            agentLabel={agentLabel}
             rows={timeline.rows}
             running={running}
             onSend={(row) => queue.mutate({ action: "send", row })}

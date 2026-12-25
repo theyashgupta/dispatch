@@ -1,4 +1,8 @@
-import { CHAT_TITLE_MAX } from "../../../../shared/chats.js";
+import {
+  CHAT_TITLE_MAX,
+  chatAgentLabel,
+  type ChatSummary,
+} from "../../../../shared/chats.js";
 import type { ChatMark } from "./chat-state.js";
 
 export type ChatGroupName =
@@ -114,14 +118,24 @@ export function renameError(text: string): RenameError | null {
  *
  * @remarks `files` is 0 or absent until the server counts the scratch folder, so the text then names the folder with no count. A null count means the delete keeps the scratch folder, so the text keeps it as it keeps a picked folder.
  */
-export function deleteChatCopy(chat: {
-  title: string;
-  folder: string;
-  scratch: boolean;
-  mark: ChatMark | null;
-  files?: number | null;
-}): { title: string; description: string } {
-  const stop = chat.mark === null ? "" : "Claude stops first. ";
+export function deleteChatCopy(
+  chat: Pick<
+    ChatSummary,
+    "title" | "folder" | "scratch" | "provider" | "worktree"
+  > & { mark: ChatMark | null; files?: number | null },
+  missingWorktree = false,
+): { title: string; description: string } {
+  const agent = chatAgentLabel(chat.provider);
+  const stop = chat.mark === null ? "" : `${agent} stops first. `;
+  if (chat.worktree) {
+    const keep = missingWorktree
+      ? "The conversation file stays."
+      : `The conversation file and the branch ${chat.worktree.branch} stay.`;
+    return {
+      title: "Delete this chat?",
+      description: `${stop}Dispatch deletes the chat "${chat.title}". This cannot be undone. ${keep}`,
+    };
+  }
   const removesFolder = chat.scratch && chat.files !== null;
   const files = chat.files ?? 0;
   const count =
@@ -130,8 +144,8 @@ export function deleteChatCopy(chat: {
     ? `The chat "${chat.title}" in Dispatch and its scratch folder${count} are deleted.`
     : `The chat "${chat.title}" in Dispatch is deleted.`;
   const keep = removesFolder
-    ? "The Claude conversation file stays."
-    : `The Claude conversation file and the folder ${chat.folder} with its files stay.`;
+    ? `The ${agent} conversation file stays.`
+    : `The ${agent} conversation file and the folder ${chat.folder} with its files stay.`;
   return {
     title: "Delete this chat?",
     description: `${stop}${what} This cannot be undone. ${keep}`,

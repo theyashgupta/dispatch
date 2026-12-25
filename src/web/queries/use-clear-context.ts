@@ -40,11 +40,13 @@ export function clearNeedsConfirm(
  * request.
  */
 export function useClearContext({
+  fallbackAgentLabel,
   owner,
   sessionId,
   cardOf,
   shown,
 }: {
+  fallbackAgentLabel?: string;
   owner: ChatOwner;
   sessionId?: string;
   cardOf: (turn: "running" | "idle" | undefined) => ClearCard | null;
@@ -57,6 +59,7 @@ export function useClearContext({
     owner,
   );
   const status = poll.data;
+  const agentLabel = status?.agentLabel ?? fallbackAgentLabel;
   const card = cardOf(status?.turn);
   const send = useSendInputMutation();
   const refreshStream = useRefreshStreamStatus();
@@ -72,7 +75,7 @@ export function useClearContext({
     "chatId" in owner &&
     target &&
     showsQueue(target)
-      ? queueMutation(client, owner.chatId)
+      ? queueMutation(client, owner.chatId, agentLabel)
       : undefined;
   const run = () => {
     setConfirm(null);
@@ -86,8 +89,7 @@ export function useClearContext({
       .then(async (result) => {
         if (queue && (result.ok || result.status === 409))
           await queue.refresh(result);
-        else if (!result.ok)
-          toast.error(sendFailureCopy(result, status?.agentLabel));
+        else if (!result.ok) toast.error(sendFailureCopy(result, agentLabel));
         if (stream) void refreshStream(owner);
       })
       .catch(() => {

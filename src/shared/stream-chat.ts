@@ -173,11 +173,13 @@ export function terminalQuestion({
 export function streamNotice(
   card: Pick<Card, "stateReason">,
   status: Pick<StreamStatus, "notice" | "agentLabel"> | undefined,
+  fallbackAgentLabel?: string,
 ): string | null {
   if (status?.notice != null && status.notice !== "") return status.notice;
   if (card.stateReason !== "turn_lost") return null;
-  return status?.agentLabel
-    ? TURN_LOST_NOTICE.replace(DEFAULT_AGENT_LABEL, status.agentLabel)
+  const agentLabel = status?.agentLabel ?? fallbackAgentLabel;
+  return agentLabel
+    ? TURN_LOST_NOTICE.replace(DEFAULT_AGENT_LABEL, agentLabel)
     : TURN_LOST_NOTICE;
 }
 

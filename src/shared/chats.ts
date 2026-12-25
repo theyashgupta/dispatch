@@ -1,5 +1,6 @@
 import type { SessionAttachmentUpload } from "./session-attachments.js";
 import type { SessionModelChoice } from "./session-model.js";
+import { DEFAULT_AGENT_LABEL } from "./stream-session.js";
 import type { BoardKey, SupervisorState } from "./types.js";
 
 export type ChatPermissionMode = "ask" | "skip";
@@ -70,6 +71,10 @@ export interface ChatSummary {
   pinnedAt?: string;
   fromCardId?: string;
   ticketIds?: string[];
+}
+
+export function chatAgentLabel(provider: ChatSummary["provider"]): string {
+  return provider === "codex" ? "Codex" : DEFAULT_AGENT_LABEL;
 }
 
 export interface ChatCardLink {
