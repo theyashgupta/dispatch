@@ -279,10 +279,16 @@ export function pickChatProviderMutationOptions(client: QueryClient) {
     mutationFn: pickChatProvider,
     onSuccess: async (
       result: Awaited<ReturnType<typeof pickChatProvider>>,
-      { id }: Parameters<typeof pickChatProvider>[0],
+      { id, pick }: Parameters<typeof pickChatProvider>[0],
     ) => {
-      if (result.ok)
-        await client.invalidateQueries({ queryKey: chatsKeys.detail(id) });
+      if (!result.ok) return;
+      await Promise.all([
+        client.invalidateQueries({ queryKey: chatsKeys.detail(id) }),
+        pick.modelChoice &&
+          client.invalidateQueries({
+            queryKey: modelKeys.card({ chatId: id }),
+          }),
+      ]);
     },
   };
 }

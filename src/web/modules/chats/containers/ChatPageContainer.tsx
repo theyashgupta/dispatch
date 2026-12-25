@@ -1,3 +1,4 @@
+import { HANDOFF_COMMAND_REASON } from "../../../../shared/chats.js";
 import { useMemo } from "react";
 import { useRouteContext, useRouter } from "@tanstack/react-router";
 import { pageLocation } from "../../../../shared/route.js";
@@ -12,7 +13,7 @@ import {
 } from "@/modules/chats/domain/chat-home";
 import { chatHeaderLinks } from "@/modules/chats/domain/chat-links";
 import { ClearContextDialog } from "@/components/chat/ClearContextDialog";
-import { chatCard, chatPermission } from "@/modules/chats/domain/chat-state";
+import { chatCard } from "@/modules/chats/domain/chat-state";
 import { useClearContext } from "@/queries/use-clear-context";
 import { useChatQuery } from "@/modules/chats/queries/chats-queries";
 import { ChatContainer } from "./ChatContainer";
@@ -61,7 +62,7 @@ export function ChatPageContainer({ id }: ChatPageContainerProps) {
           title={chat.title}
           folder={chatFolderText(chat)}
           branch={chat.worktree?.branch}
-          permission={PERMISSION_LABELS[chatPermission(chat)]}
+          permission={PERMISSION_LABELS[chat.permissionMode]}
           pinned={chat.pinnedAt !== undefined}
           renaming={actions.renamingId === chat.id}
           onRename={() => actions.startRename(chat.id)}
@@ -73,7 +74,9 @@ export function ChatPageContainer({ id }: ChatPageContainerProps) {
           links={chatHeaderLinks(chat.links)}
           onOpenLink={appStore.openPushCard}
           onClearContext={clear.onRequest}
-          clearDisabledReason={clear.disabledReason}
+          clearDisabledReason={
+            chat.pendingSwitch ? HANDOFF_COMMAND_REASON : clear.disabledReason
+          }
           onNewChat={() =>
             void router.navigate({
               to: "/chat/{-$id}",

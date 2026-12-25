@@ -138,6 +138,9 @@ export interface CreateChatRequest {
   fromCardId?: string;
 }
 
+export const HANDOFF_COMMAND_REASON =
+  "Send a message or cancel the pending handoff before using a command.";
+
 export const CHAT_FOLDER_UNTRUSTED = "folder-untrusted";
 
 export const CHAT_FOLDER_UNTRUSTED_REASON =

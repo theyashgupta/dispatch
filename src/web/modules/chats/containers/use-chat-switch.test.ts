@@ -21,7 +21,7 @@ test("a pending provider is restored from chat detail before the catalog loads",
     cost: 0,
     links: [],
     turnLost: false,
-    permissionMode: "skip",
+    permissionMode: "ask",
     pendingSwitch: { provider: "codex", modelChoice: { model: "next" } },
   };
   const html = renderToStaticMarkup(

@@ -104,14 +104,6 @@ export function chatSendFailureCopy(
   return unknown && failure.reason !== null ? failure.reason : copy;
 }
 
-export function chatPermission(
-  chat: Pick<ChatDetail, "provider" | "pendingSwitch" | "permissionMode">,
-) {
-  return (chat.pendingSwitch?.provider ?? chat.provider) === "codex"
-    ? "ask"
-    : chat.permissionMode;
-}
-
 /**
  * Keep a saved handoff visible even if the catalog goes offline.
  * @remarks Adapted from T3 Code usePendingHandoffRow and modelFallbackBannerItem. Only an available alternative can resolve a limit.

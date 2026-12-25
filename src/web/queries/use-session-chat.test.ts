@@ -2351,7 +2351,7 @@ test("idle and paused command reads do not hold the composer", () => {
   }
 });
 
-test("a plain chat opens a disabled provider list with the live reason", () => {
+test("a plain chat keeps its normal turn and request locks and only blocks switching for a queue", () => {
   for (const [status, reason] of [
     [ASKING, /request/i],
     [{ ...ASKING, requests: [] }, /turn/i],
@@ -2373,7 +2373,18 @@ test("a plain chat opens a disabled provider list with the live reason", () => {
       PAGE,
       { ...status, requests: [...status.requests] },
     );
-    assert.equal(chat.model?.disabledReason, null);
+    assert.equal(
+      chat.model?.disabledReason,
+      status.requests.length
+        ? "Answer the request above"
+        : status.turn === "running"
+          ? "Claude is working. Change the model after this turn."
+          : null,
+    );
+    assert.equal(
+      chat.model?.providers.find((p) => p.id === "claude")?.disabledReason,
+      undefined,
+    );
     assert.match(
       chat.model?.providers.find((p) => p.id === "codex")?.disabledReason ?? "",
       reason,
@@ -2410,5 +2421,29 @@ test("selecting another provider only invokes the switch callback", (t) => {
   );
   chat.model?.onPick({ kind: "model", providerId: "codex", modelId: "m" });
   assert.deepEqual(picks, [{ provider: "codex", modelChoice: { model: "m" } }]);
+  assert.equal(fetch.mock.callCount(), 0);
+});
+
+test("the catalog message leaves the session list visible and a pending clear never sends", async (t) => {
+  const fetch = t.mock.method(globalThis, "fetch", () =>
+    Promise.resolve(Response.json({})),
+  );
+  const { chat } = read(
+    {
+      owner: { chatId: "one" },
+      picker: {
+        id: "codex",
+        switchable: true,
+        onOpen: () => {},
+        pendingSwitch: { provider: "claude" },
+        listMessage: "Loading models…",
+      },
+    },
+    undefined,
+    PAGE,
+    { ...NO_REQUEST, turn: "idle" },
+  );
+  assert.equal(chat.model?.listMessage, undefined);
+  assert.equal(await chat.onSend("/clear", []), false);
   assert.equal(fetch.mock.callCount(), 0);
 });

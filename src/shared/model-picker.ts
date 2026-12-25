@@ -239,6 +239,16 @@ export function sessionPicker(
     p.id === id ? provider : p,
   );
   if (!catalog.includes(provider)) catalog.push(provider);
+  if (picker.switchable && picker.listMessage) {
+    const other = id === "codex" ? DEFAULT_PROVIDER.id : "codex";
+    if (!catalog.some((p) => p.id === other))
+      catalog.push({
+        id: other,
+        label: providerLabel(other),
+        state: "error",
+        models: [],
+      });
+  }
   const pending = picker.switchable ? picker.pendingSwitch : undefined;
   const selection = {
     providerId: pending?.provider ?? id,
@@ -251,17 +261,27 @@ export function sessionPicker(
     pending ? (pending.modelChoice?.effort ?? null) : state.effort,
     picker.switchable ? undefined : id,
   );
-  if (picker.switchable && blocked) {
+  if (picker.switchable) {
     for (const row of providers) {
-      if (row.id !== id || !pending) row.disabledReason ??= blocked;
+      if (row.id === id) continue;
+      if (picker.listMessage) {
+        row.disabledReason = picker.listMessage;
+        row.settings = false;
+      } else row.disabledReason ??= blocked;
     }
   }
   function switchPick(pick: PickerPick): PendingSwitch | null {
     const provider = pick.providerId;
     if (!picker?.switchable || (provider !== "claude" && provider !== "codex"))
       return null;
-    if (provider === id) return pending ? { provider } : null;
-    if (blocked) return null;
+    if (provider === id) {
+      if (!pending) return null;
+      if (pick.kind === "model" && pick.modelId === state.model)
+        return { provider };
+      const modelChoice = selectedChoice(pick);
+      return modelChoice ? { provider, modelChoice } : null;
+    }
+    if (blocked || picker.listMessage) return null;
     const source =
       pending?.provider === provider
         ? pending.modelChoice
@@ -294,7 +314,7 @@ export function sessionPicker(
       if (selected) picker.onApplied?.(selected);
     },
     choice(pick: PickerPick): SessionModelChoice | null {
-      if (pending || blocked) return null;
+      if (pending) return null;
       if (
         pick.kind === "model"
           ? pick.modelId === state.model

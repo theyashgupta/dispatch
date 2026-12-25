@@ -37,6 +37,7 @@ import {
 import { DEFAULT_BOARD_KEY } from "../../../shared/board-key.js";
 import {
   chatCapRefusal,
+  HANDOFF_COMMAND_REASON,
   CHAT_FOLDER_UNTRUSTED,
   CHAT_FOLDER_UNTRUSTED_REASON,
   CHAT_IDLE_STOP_MINUTES_DEFAULT,
@@ -81,6 +82,7 @@ import {
 } from "../../shared/config/index.js";
 import {
   ConflictError,
+  HttpError,
   InternalError,
   NotFoundError,
   ValidationError,
@@ -457,6 +459,13 @@ function assertSwitchIdle(chat: ChatRow, pick: PendingSwitch, ownSend = false) {
 export async function pickChatProvider(id: string, pick: PendingSwitch) {
   const chat = requireChat(id);
   assertSwitchIdle(chat, pick);
+  if (
+    pick.provider === sessionProvider(chat) &&
+    chat.pendingSwitch &&
+    pick.modelChoice
+  ) {
+    await setChatModel(id, pick.modelChoice);
+  }
   await writeChat(id, (c) => {
     if (sessionProvider(chat) === pick.provider) delete c.pendingSwitch;
     else c.pendingSwitch = pick;
@@ -904,6 +913,8 @@ export function sendChatInput(
   first = false,
   options: { id?: string; continuation?: boolean; arrival?: number } = {},
 ): Promise<InputResult> {
+  if (text.trimStart().startsWith("/") && chatRecord(id)?.pendingSwitch)
+    return Promise.reject(refusal("handoff-command", HANDOFF_COMMAND_REASON));
   if (first) options = { ...options, id };
   const arrival = options.arrival ?? stopCount();
   if (options.id) {
@@ -937,6 +948,8 @@ async function sendAdmitted(
   let switchingNow = false;
   try {
     const chat = requireChat(id);
+    if (chat.pendingSwitch && text.trimStart().startsWith("/"))
+      throw refusal("handoff-command", HANDOFF_COMMAND_REASON);
     if (switching.has(id))
       throw refusal("chat-busy", "Wait for the provider switch to finish.");
     const missing =
@@ -1019,6 +1032,12 @@ async function sendAdmitted(
           shownFiles.delete(id);
           limited.delete(id);
         },
+      }).catch((error: unknown) => {
+        if (error instanceof HttpError) throw error;
+        throw refusal(
+          "handoff-failed",
+          "Dispatch could not hand off the chat. Try again or select the previous provider.",
+        );
       });
     }
     if (!pick && chat.worktree) await assertChatWorktreePresent(chat);

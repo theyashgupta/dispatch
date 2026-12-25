@@ -47,6 +47,7 @@ Line form: `- Area: limit (ticket or pull request; release)`. A mark of `(not ch
 
 ## Chat
 
+- Chat: While a provider switch is pending, send a message or cancel the switch before using Clear context or sending a command. (LOCAL-475; next)
 - Chat: After you confirm folder trust for a switch to Claude, send the draft again. Dispatch saves the choice and does not retry the message automatically. (LOCAL-475; next)
 - Chat: The handoff secret scan is pattern based and incomplete. It does not detect other Authorization and Bearer syntax, other key labels and key names, secrets split with extra characters or across three or more items, encoded or coloured text, URLs with no scheme or no password part, other command flags, and other vendor token formats. (LOCAL-474; next)
 - Chat: The handoff scan can miss a password in a web link if it starts with digits followed by `/`, `?` or `#`, or contains a space, quote or backtick. (LOCAL-474; next)

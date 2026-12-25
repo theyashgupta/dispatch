@@ -1,3 +1,4 @@
+import { HANDOFF_COMMAND_REASON } from "../../shared/chats.js";
 import type { SessionModelState } from "../../shared/session-model.js";
 import { toast } from "sonner";
 import { useEffect, useMemo, useState } from "react";
@@ -427,7 +428,7 @@ export function useSessionChat({
           onTerminalAction: () => {},
         };
 
-  const switchBlocked =
+  const busyReason =
     requests.length || !composer.enabled
       ? "Answer the open request first."
       : streamRunning ||
@@ -435,15 +436,16 @@ export function useSessionChat({
           send.isPending ||
           (!status && card.state === "working")
         ? "Wait for the current turn to finish."
-        : status?.queued ||
-            queue?.rows?.some(
-              (r) =>
-                r.state === "waiting" ||
-                r.state === "held" ||
-                r.state === "sending",
-            )
-          ? "Send or delete the queued messages first."
-          : undefined;
+        : undefined;
+  const switchBlocked =
+    busyReason ??
+    (status?.queued ||
+    queue?.rows?.some(
+      (r) =>
+        r.state === "waiting" || r.state === "held" || r.state === "sending",
+    )
+      ? "Send or delete the queued messages first."
+      : undefined);
   const control = modelState
     ? sessionPicker(
         modelState,
@@ -460,15 +462,13 @@ export function useSessionChat({
           agentLabel,
           providers: control.providers,
           selection: control.selection,
-          listMessage: picker?.listMessage,
-          disabledReason: picker?.switchable
-            ? null
-            : modelDisabledReason({
-                composer,
-                turnRunning: streamRunning,
-                busy: modelState.busy,
-                agentLabel,
-              }),
+          listMessage: picker?.switchable ? undefined : picker?.listMessage,
+          disabledReason: modelDisabledReason({
+            composer,
+            turnRunning: streamRunning,
+            busy: modelState.busy,
+            agentLabel,
+          }),
           pending: chooseModel.isPending || !!picker?.switching,
           note:
             (modelNote.sessionId === sessionId ? modelNote.note : null) ??
@@ -600,6 +600,10 @@ export function useSessionChat({
       setFeedback({ text: action.text, error: action.kind === "error" });
       return false;
     }
+    if (picker?.pendingSwitch && command.kind !== "plain") {
+      setFeedback({ text: HANDOFF_COMMAND_REASON, error: true });
+      return false;
+    }
     if (
       command.kind === "run" &&
       command.item.name === "clear" &&
@@ -640,6 +644,7 @@ export function useSessionChat({
       !result.ok &&
       result.status === 409 &&
       ([
+        "handoff-command",
         "handoff-secret",
         "queue-read-failed",
         "provider-not-ready",
@@ -784,7 +789,7 @@ export function useSessionChat({
   return {
     card,
     status,
-    switchBlocked,
+    switchBlocked: picker?.pendingSwitch ? busyReason : switchBlocked,
     clearFeedback: () => setFeedback(null),
     questionOpen: question !== null,
     chat: {

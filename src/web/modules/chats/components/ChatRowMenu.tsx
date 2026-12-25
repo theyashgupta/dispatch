@@ -64,7 +64,16 @@ export function ChatRowMenu({
             title={clearDisabledReason ?? undefined}
             onSelect={onClearContext}
           >
-            Clear context
+            {clearDisabledReason ? (
+              <span className="flex max-w-60 flex-col">
+                Clear context
+                <span className="text-xs whitespace-normal">
+                  {clearDisabledReason}
+                </span>
+              </span>
+            ) : (
+              "Clear context"
+            )}
           </DropdownMenuItem>
         )}
         {onNewChat && (

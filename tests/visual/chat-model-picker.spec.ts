@@ -11,6 +11,9 @@ async function mockModels(
   page: Page,
   state: (typeof states)[number] | (typeof switches)[number],
 ) {
+  const now = Date.parse(process.env.DISPATCH_VISUAL_NOW ?? "");
+  await page.clock.install({ time: now });
+  await page.clock.setFixedTime(now);
   const models = Array.from({ length: 20 }, (_, i) => ({
     value: `m${i}`,
     label:
@@ -178,6 +181,16 @@ test("a trust confirmation saves the pick without retrying the refused draft", a
   await pickClaude(page);
   const stay = page.getByRole("button", { name: "Stay on Codex" });
   await expect(stay).toBeEnabled();
+  await page.getByRole("button", { name: "Chat actions" }).click();
+  await expect(
+    page.getByRole("menuitem", { name: /Clear context/ }),
+  ).toBeDisabled();
+  await expect(
+    page.getByText(
+      "Send a message or cancel the pending handoff before using a command.",
+    ),
+  ).toBeVisible();
+  await page.keyboard.press("Escape");
   await draft.press("Enter");
   const dialog = page.getByRole("alertdialog", { name: "Trust this folder?" });
   await expect(dialog).toContainText("/repo");

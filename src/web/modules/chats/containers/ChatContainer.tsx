@@ -31,7 +31,6 @@ import { SessionChat } from "@/components/chat/SessionChat";
 import {
   CHAT_EMPTY,
   chatCard,
-  chatPermission,
   chatSendFailureCopy,
   chatSessionId,
   firstSendPending,
@@ -91,7 +90,8 @@ export function ChatContainer({ chat }: ChatContainerProps) {
         return;
       }
       const choice =
-        pick.provider === provider ? chat.modelChoice : pick.modelChoice;
+        pick.modelChoice ??
+        (pick.provider === provider ? chat.modelChoice : undefined);
       store(
         choice?.model
           ? rememberModel(memory, pick.provider, choice)
@@ -133,7 +133,7 @@ export function ChatContainer({ chat }: ChatContainerProps) {
       model: chat.modelChoice?.model,
       effort: chat.modelChoice?.effort,
       folder: chat.folder,
-      permissionMode: chatPermission(chat),
+      permissionMode: chat.permissionMode,
     },
     cardOf: (turn) => chatCard(chat, turn),
     shown: true,
@@ -244,7 +244,11 @@ export function ChatContainer({ chat }: ChatContainerProps) {
             pending={!!pending}
             limited={limited}
             ready={alternative?.state === "ready" && !models.loading}
-            disabled={mutation.isPending || !!switchBlocked}
+            disabledReason={
+              mutation.isPending
+                ? "Saving the provider selection…"
+                : switchBlocked
+            }
             onPick={() => {
               clearFeedback();
               if (pending) pickProvider({ provider });

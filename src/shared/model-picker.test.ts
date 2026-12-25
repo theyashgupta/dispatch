@@ -351,3 +351,51 @@ test("plain sessions defer provider and effort picks and can cancel after a relo
     null,
   );
 });
+
+test("the current provider keeps model and effort choices during queue and catalog problems", () => {
+  for (const listMessage of [
+    "Loading models…",
+    "Could not load models. Reopen to try again.",
+    undefined,
+  ]) {
+    const picker = {
+      id: "claude",
+      switchable: true,
+      onOpen: () => {},
+      listMessage,
+    };
+    const menu = sessionPicker(state, picker, "Queued messages");
+    assert.equal(
+      menu.providers.find((p) => p.id === "claude")?.disabledReason,
+      undefined,
+    );
+    assert.deepEqual(
+      menu.choice({
+        kind: "option",
+        providerId: "claude",
+        setId: "effort",
+        value: "low",
+      }),
+      { effort: "low" },
+    );
+    const change = {
+      kind: "model",
+      providerId: "claude",
+      modelId: state.options[1].value,
+    } as const;
+    assert.deepEqual(menu.choice(change), { model: change.modelId });
+    if (listMessage)
+      assert.equal(
+        menu.providers.find((p) => p.id === "codex")?.disabledReason,
+        listMessage,
+      );
+    const pending = sessionPicker(state, {
+      ...picker,
+      pendingSwitch: { provider: "codex" },
+    });
+    assert.deepEqual(pending.switchPick?.(change), {
+      provider: "claude",
+      modelChoice: { model: change.modelId },
+    });
+  }
+});

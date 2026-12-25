@@ -111,7 +111,9 @@ function toDetail(chat: ChatRow): ChatDetail {
     ...toSummary(chat),
     links: chatLinks(chat),
     permissionMode:
-      sessionProvider(chat) === "codex" ? "ask" : chat.permissionMode,
+      (chat.pendingSwitch?.provider ?? sessionProvider(chat)) === "codex"
+        ? "ask"
+        : chat.permissionMode,
     ...(chat.pendingSwitch && { pendingSwitch: chat.pendingSwitch }),
     ...(chat.modelChoice ? { modelChoice: chat.modelChoice } : {}),
     ...chatAccountView(chat),

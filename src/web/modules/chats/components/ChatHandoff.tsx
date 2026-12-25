@@ -8,7 +8,7 @@ interface ChatHandoffProps {
   pending: boolean;
   limited: boolean;
   ready: boolean;
-  disabled: boolean;
+  disabledReason?: string;
   onPick: () => void;
 }
 
@@ -18,7 +18,7 @@ export function ChatHandoff({
   pending,
   limited,
   ready,
-  disabled,
+  disabledReason,
   onPick,
 }: ChatHandoffProps) {
   const notice = handoffNotice(pending, limited, ready);
@@ -32,9 +32,15 @@ export function ChatHandoff({
         <span>
           {from} → {to}
         </span>
-        <Button size="sm" variant="ghost" disabled={disabled} onClick={onPick}>
+        <Button
+          size="sm"
+          variant="ghost"
+          disabled={!!disabledReason}
+          onClick={onPick}
+        >
           Stay on {from}
         </Button>
+        {disabledReason && <span>{disabledReason}</span>}
       </div>
     );
   if (!notice) return null;
@@ -43,9 +49,10 @@ export function ChatHandoff({
       <Button
         size="sm"
         variant="secondary"
-        disabled={disabled}
+        disabled={!!disabledReason}
         onClick={onPick}
       >{`Continue on ${to}`}</Button>
+      {disabledReason && <span className="block">{disabledReason}</span>}
     </PanelMutedNotice>
   );
 }

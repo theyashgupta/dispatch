@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
+import { modelKeys } from "@/queries/stream-queries";
 import { QueryClient } from "@tanstack/react-query";
 import type { ChatDetail, ChatSummary } from "../../../../shared/chats.js";
 import type { SupervisorState } from "../../../../shared/types.js";
@@ -485,6 +486,10 @@ test("a provider pick posts only the selection and preserves conflict text", asy
   assert.equal(calls[0].url, "/api/chats/a%20b/provider");
   assert.equal(calls[0].init?.method, "POST");
   assert.equal(calls[0].init?.body, JSON.stringify(pick));
+  const key = modelKeys.card({ chatId: input.id });
+  client.setQueryData(key, { model: "old" });
+  await mutation.onSuccess(result, input);
+  assert.equal(client.getQueryState(key)?.isInvalidated, true);
   reply(409, { error: "chat-busy", reason: "Answer first." });
   assert.deepEqual(await mutation.mutationFn(input), {
     ok: false,

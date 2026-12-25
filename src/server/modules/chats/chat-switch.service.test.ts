@@ -61,6 +61,7 @@ const {
 } = await import("./chat-stream.service.js");
 const { stopStream } =
   await import("../../services/orchestration/stream-session.js");
+const { getChat } = await import("./chats.service.js");
 const { chatsRouter } = await import("./chats.controller.js");
 const { queueRouter, HELD_MAX, HELD_BYTES_MAX, sweepQueue } =
   await import("../chat-queue/index.js");
@@ -314,7 +315,13 @@ test("secrets, unavailability and failed opens leave the old row pending", async
   await assert.rejects(sendChatInput(id, "next", []), /provider-not-ready/);
   ready = true;
   fails = true;
-  await assert.rejects(sendChatInput(id, "next", []), /open failed/);
+  const reason =
+    "Dispatch could not hand off the chat. Try again or select the previous provider.";
+  await assert.rejects(sendChatInput(id, "next", []), {
+    status: 409,
+    code: "handoff-failed",
+    details: { reason, message: reason },
+  });
   fails = false;
   assert.equal(fs.existsSync(state), false);
   assert.equal(table.rows.get(id)?.pendingSwitch?.provider, "codex");
@@ -328,10 +335,12 @@ test("round trip resumes both ids, pages across dividers and strips only recorde
     status: 409,
   });
   await finish(id);
+  assert.equal(getChat(id).permissionMode, "ask");
   const thread = agentSessionId(table.rows.get(id) ?? {});
   assert.match(packets[0], /original/);
   assert.equal(prompts[0], "second");
   await pickChatProvider(id, { provider: "claude" });
+  assert.equal(getChat(id).permissionMode, "skip");
   trusted = false;
   await assert.rejects(sendChatInput(id, "third", []), { status: 409 });
   trusted = true;
@@ -473,6 +482,79 @@ test("a queued switch claims once before injection, refuses concurrent sends and
   assert.equal(prompts.length, count + 1);
   assert.equal(claims.length, 1);
   assert.match(claims[0], /"status":"pending"/);
+});
+
+test("commands cannot send history or change a saved pick in either direction", async () => {
+  for (const provider of ["claude", "codex"] as const) {
+    const { id, file, state } = chat(provider === "codex" ? "claude" : "codex");
+    fs.writeFileSync(
+      file,
+      provider === "codex" ? user("before", "safe") : codexLine("safe"),
+    );
+    await pickChatProvider(id, { provider });
+    const before = [calls.length, stopped.length, table.writes.length];
+    for (const text of ["/clear", "  /compact now", "/custom:action"]) {
+      const message = randomUUID();
+      await assert.rejects(
+        sendChatInput(id, text, [], false, { id: message }),
+        {
+          status: 409,
+          code: "handoff-command",
+          details: {
+            reason:
+              "Send a message or cancel the pending handoff before using a command.",
+            message:
+              "Send a message or cancel the pending handoff before using a command.",
+          },
+        },
+      );
+      assert.equal(rows.has(message), false);
+      assert.deepEqual(
+        [calls.length, stopped.length, table.writes.length],
+        before,
+      );
+      assert.deepEqual(table.rows.get(id)?.pendingSwitch, { provider });
+      assert.equal(fs.existsSync(state), false);
+    }
+  }
+});
+
+test("a missing required transcript gives a safe conflict before contacting the provider", async () => {
+  const { id, row, state, native } = chat("codex");
+  row.handoffSegments = 1;
+  fs.mkdirSync(path.dirname(state), { recursive: true });
+  fs.writeFileSync(
+    state,
+    JSON.stringify({
+      segments: [
+        { provider: "codex", nativeId: native, start: 0, lastDelivered: null },
+      ],
+      deliveries: [],
+    }),
+  );
+  await pickChatProvider(id, { provider: "claude" });
+  const before = calls.length;
+  const reason =
+    "Dispatch could not hand off the chat. Try again or select the previous provider.";
+  await assert.rejects(sendChatInput(id, "next", []), {
+    code: "handoff-failed",
+    status: 409,
+    details: { message: reason, reason },
+  });
+  assert.equal(calls.length, before);
+  assert.equal(table.rows.get(id)?.pendingSwitch?.provider, "claude");
+});
+
+test("a current provider model pick cancels the handoff and saves the model", async () => {
+  const { id } = chat();
+  await pickChatProvider(id, { provider: "codex" });
+  assert.equal(getChat(id).permissionMode, "ask");
+  const modelChoice = { model: "claude-sonnet-5-5", effort: "high" };
+  await pickChatProvider(id, { provider: "claude", modelChoice });
+  const detail = getChat(id);
+  assert.equal(detail.pendingSwitch, undefined);
+  assert.equal(detail.permissionMode, "skip");
+  assert.deepEqual(detail.modelChoice, modelChoice);
 });
 
 test("a queued handoff scans both directions before storing a message or contacting a provider", async () => {
