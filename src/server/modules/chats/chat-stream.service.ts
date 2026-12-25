@@ -754,7 +754,12 @@ async function chatLaunch(
 }
 
 const chatStreamPort: StreamOwnerPort = {
-  limitRecovery: { pending: (id) => continuations.has(id) },
+  limitRecovery: {
+    pending: (id) => continuations.has(id),
+    advance(id) {
+      continuations.delete(id);
+    },
+  },
   async prepareQueue(id) {
     const chat = requireChat(id);
     if (chat.worktree) await assertChatWorktreePresent(chat);
@@ -928,6 +933,15 @@ async function sendAdmitted(
     if (!streamStatus(id, key).alive && !streamLaunching(key)) {
       await checkResume(chat);
     }
+    const recovery = options.recovery;
+    const checkRecovery = () => {
+      if (
+        chatRecord(id)?.limitRecovery !== recovery ||
+        chat.state !== "usage_limit_wait" ||
+        chatBusy(id, 1)
+      )
+        throw new ConflictError("chat-recovery-cancelled");
+    };
     const result = await chatStreamTools.sendInput(
       {
         ownerId: id,
@@ -938,14 +952,9 @@ async function sendAdmitted(
       text,
       uploads,
       () => {
-        if (options.recovery) {
-          if (
-            chatRecord(id)?.limitRecovery !== options.recovery ||
-            chat.state !== "usage_limit_wait" ||
-            chatBusy(id, 1)
-          )
-            throw new ConflictError("chat-recovery-cancelled");
-          continuations.set(id, options.recovery);
+        if (recovery) {
+          checkRecovery();
+          continuations.set(id, recovery);
         }
         if (streamStatus(id, key).requests.length > 0) {
           throw new ConflictError("session-state-refused", {
@@ -953,7 +962,7 @@ async function sendAdmitted(
           });
         }
       },
-      options,
+      recovery ? { ...options, beforeDelivery: checkRecovery } : options,
     );
     void writeChat(id, (c) => {
       c.lastMessageAt = new Date(chatStreamTools.now()).toISOString();
@@ -989,14 +998,17 @@ export async function interruptChat(
 ): Promise<InterruptResult> {
   const chat = requireChat(id);
   resets.cancel(id);
-  continuations.delete(id);
   const current = chat.limitRecovery;
+  const pendingDelivery =
+    current !== undefined && continuations.get(id) === current;
+  continuations.delete(id);
   if (current?.autoResume) {
     await writeChat(id, (c) => {
       c.limitRecovery = { ...current, autoResume: false };
     }).catch(() => console.warn("[chats] Could not save the cancelled reset."));
   }
   if (holdId) return holdStream(id, chatKey(id), holdId);
+  if (pendingDelivery) return { stopped: false, restoreText: null };
   return interruptStreamOwner({
     ownerId: id,
     sessionId: chatKey(id),

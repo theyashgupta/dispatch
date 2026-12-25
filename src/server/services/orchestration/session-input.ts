@@ -375,6 +375,7 @@ async function sendStreamInput(
   text: string,
   files: Attachment[],
   continuation = false,
+  beforeDelivery?: () => void,
 ): Promise<InputResult> {
   const paths = await saveAll(target.root, files);
   const references = registerAttachments(
@@ -391,7 +392,7 @@ async function sendStreamInput(
     false,
     text.trim(),
     references,
-    ...(continuation ? ([true] as const) : ([] as const)),
+    ...(continuation ? ([true, beforeDelivery] as const) : ([] as const)),
   );
   return sent === "sent" ? "confirmed" : "queued";
 }
@@ -410,6 +411,7 @@ export async function streamSendInput(
   options: {
     id?: string;
     continuation?: boolean;
+    beforeDelivery?: () => void;
     arrival?: number;
     delivery?: Delivery;
   } = {},
@@ -471,7 +473,13 @@ export async function streamSendInput(
     );
     return withCardBusy(target.ownerId, async () => {
       accepts();
-      return sendStreamInput(target, text, files, options.continuation);
+      return sendStreamInput(
+        target,
+        text,
+        files,
+        options.continuation,
+        options.beforeDelivery,
+      );
     });
   });
 }

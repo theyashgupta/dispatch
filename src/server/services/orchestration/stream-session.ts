@@ -129,7 +129,10 @@ export interface StreamRecord {
 }
 
 export interface StreamOwnerPort {
-  limitRecovery?: { pending(ownerId: string): boolean };
+  limitRecovery?: {
+    pending(ownerId: string): boolean;
+    advance(ownerId: string): void;
+  };
   prepareQueue?(id: string, key: string): Promise<void>;
   commandRoot?(id: string): string;
   checkQueue?(owner: string, key: string, retry: boolean): void;
@@ -722,6 +725,7 @@ function endTurn(
   publishStreamActivity(entry, null);
   entry.current = null;
   entry.heldStop = false;
+  if (advance) entry.port.limitRecovery?.advance(entry.cardId);
   if (next) sendMessage(entry, next);
   else if (handoff) pump(entry.cardId, entry.sessionId, previous);
   if (entry.turn === "idle" && !entry.requests.size) {
@@ -1524,6 +1528,7 @@ export async function sendStream(
   typed: string | null = null,
   attachments: { name: string; kind: string }[] = [],
   continuation = false,
+  beforeDelivery?: () => void,
 ): Promise<"sent" | "queued"> {
   return withTurnAdmission(async () => {
     const session = findSession(cardId, sessionId);
@@ -1546,6 +1551,7 @@ export async function sendStream(
       streams.get(sessionId) ??
       (await ensureStream(cardId, sessionId, agentSessionId(session)));
     assertSettled(cardId, sessionId);
+    beforeDelivery?.();
     return writeMessage(
       entry,
       content,

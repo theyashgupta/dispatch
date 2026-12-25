@@ -1597,6 +1597,9 @@ for (const [withId, outcome, initiallyArmed, stop, continues] of [
   [false, "accepted", false, false, 0],
   [false, "during Continue", true, false, 1],
   [true, "during Continue", true, false, 1],
+  [false, "accepted during Continue", true, false, 1],
+  [true, "accepted during Continue", true, false, 1],
+  [false, "Stop during launch", true, true, 0],
 ] as const) {
   const label = [
     withId ? "with id" : "without id",
@@ -1617,10 +1620,81 @@ for (const [withId, outcome, initiallyArmed, stop, continues] of [
     if (initiallyArmed)
       await svc.setChatRecovery(id, { ...initial, autoResume: true });
     c.advance();
-    const continuing = outcome === "during Continue";
-    if (continuing) await c.fire();
     const entered = gate();
     const release = gate();
+    if (outcome === "Stop during launch") {
+      t.mock.method(svc.chatStreamTools, "prepareAccountDir", () => {
+        entered.open();
+        return release.wait;
+      });
+      const launch = c.fire();
+      await entered.wait;
+      try {
+        await svc.interruptChat(id);
+      } finally {
+        release.open();
+        await launch;
+      }
+      await c.fire();
+      assert.deepEqual(svc.requireChat(id).limitRecovery, initial);
+      assert.deepEqual(table.getChat(id)?.limitRecovery, initial);
+      assert.equal(c.timers.size, 0);
+      assert.equal(c.sent.length, continues);
+      return;
+    }
+    if (outcome === "accepted during Continue") {
+      await c.fire();
+      const open = provider.mock.calls[0].arguments[0];
+      const result = await svc.sendChatInput(
+        id,
+        "try",
+        [],
+        false,
+        withId ? { id, delivery: "queue" } : {},
+      );
+      assert.equal(result, withId ? "waiting" : "queued");
+      assert.deepEqual(c.sent, ["Continue."]);
+      open.onLine?.("", {
+        kind: "result",
+        subtype: "success",
+        isError: false,
+        totalCostUsd: null,
+        text: "",
+      });
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      assert.deepEqual(c.sent, ["Continue.", "try"]);
+      const resetAt = new Date(Date.parse(c.resetAt) + 60000).toISOString();
+      open.onEvent?.({
+        type: "turn.ended",
+        sessionId: open.sessionId,
+        seq: 2,
+        at: c.resetAt,
+        turnId: "turn",
+        status: "failed",
+        code: "limit",
+        failure: {
+          kind: "limit",
+          code: "limit",
+          retry: "at",
+          message: "Limit",
+          retryAt: resetAt,
+        },
+      });
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      const expected = { resetAt, autoResume: false };
+      assert.deepEqual(svc.requireChat(id).limitRecovery, expected);
+      assert.deepEqual(table.getChat(id)?.limitRecovery, expected);
+      assert.equal(c.timers.size, 0);
+      c.advance();
+      await c.fire();
+      assert.equal(
+        c.sent.filter((text) => text === "Continue.").length,
+        continues,
+      );
+      return;
+    }
+    const continuing = outcome === "during Continue";
+    if (continuing) await c.fire();
     const refused = outcome === "refused" || continuing;
     if (refused) {
       t.mock.method(
