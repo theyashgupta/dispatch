@@ -39,7 +39,7 @@ function UserBubble({ text }: { text: string }) {
   const bodyId = useId();
   const folds = foldsUserMessage(text);
   return (
-    <Card className="max-w-4/5 gap-0 self-end rounded-2xl border-0 bg-muted p-(--space-md) text-base shadow-none">
+    <Card className="max-w-4/5 gap-0 self-end rounded-2xl border-0 p-(--space-md) text-base shadow-none">
       <div
         id={bodyId}
         className={cn(
