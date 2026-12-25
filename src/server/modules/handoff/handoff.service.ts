@@ -23,22 +23,8 @@ import {
 import { check, buildPacket, historyItems, isStableId } from "./utils/index.js";
 
 type Segment = ReturnType<typeof readHandoff>["segments"][number];
-type Request = Parameters<typeof buildPacket>[1] & {
-  chatId: string;
-  nativeId: string;
-};
-type Receiver = (
-  packet: NonNullable<ReturnType<typeof buildPacket>>,
-) => Promise<void>;
 
-export class HandoffUnsupported extends Error {
-  constructor() {
-    super("Receiver does not support handoff");
-    this.name = "HandoffUnsupported";
-  }
-}
-
-export class HandoffTranscriptMissing extends Error {
+class HandoffTranscriptMissing extends Error {
   constructor() {
     super("Missing handoff transcript");
     this.name = "HandoffTranscriptMissing";
@@ -200,72 +186,6 @@ async function readSegments(
     });
   }
   return logs;
-}
-
-const active = new Set<string>();
-
-/** Claim the chat before reading transcripts so another call cannot mistake a live send for a lost one. */
-export async function deliverHandoff(input: Request, send?: Receiver) {
-  const { chatId, nativeId } = input;
-  if (active.has(chatId)) return "busy";
-  active.add(chatId);
-  try {
-    const chat = owner(chatId);
-    const state = readHandoff(chat.id);
-    const index = state.segments.length - 1;
-    const target = state.segments[index];
-    if (!target || target.nativeId !== nativeId)
-      throw new Error("Unknown native target");
-    const pending = state.deliveries.filter((row) => row.status === "pending");
-    if (pending.length) {
-      for (const row of pending) row.status = "unknown";
-      writeHandoff(chat.id, state);
-    }
-    const record = state.deliveries.find((row) => row.nativeId === nativeId);
-    if (record?.status === "unknown") return "unknown";
-    if (record && target.lastDelivered !== null) return "delivered";
-    if (!send) throw new HandoffUnsupported();
-    const previous = state.segments
-      .slice(0, -1)
-      .reverse()
-      .find((row) => row.nativeId === nativeId && row.lastDelivered !== null);
-    const logs = await readSegments(state.segments, chat, nativeId);
-    const history = historyItems(
-      logs,
-      nativeId,
-      previous?.lastDelivered ?? null,
-    );
-    const packet = buildPacket(history, input);
-    if (!packet) return "empty";
-    const ready = readHandoff(owner(chatId).id);
-    if (
-      ready.segments.length !== state.segments.length ||
-      ready.segments[index]?.nativeId !== nativeId
-    )
-      return "busy";
-    const delivery = ready.deliveries.find((row) => row.nativeId === nativeId);
-    if (delivery) delivery.status = "pending";
-    else ready.deliveries.push({ nativeId, status: "pending" });
-    writeHandoff(chat.id, ready);
-    let status: "delivered" | "unknown";
-    try {
-      await send(packet);
-      status = "delivered";
-    } catch {
-      status = "unknown";
-    }
-    const current = readHandoff(owner(chatId).id);
-    const claim = current.deliveries.find((row) => row.nativeId === nativeId);
-    const segment = current.segments[index];
-    if (claim?.status !== "pending" || segment?.nativeId !== nativeId)
-      return "unknown";
-    claim.status = status;
-    if (status === "delivered") segment.lastDelivered = history.end;
-    writeHandoff(chat.id, current);
-    return status;
-  } finally {
-    active.delete(chatId);
-  }
 }
 
 function blockReader(segments: Segment[], nativeId: string, scan: boolean) {

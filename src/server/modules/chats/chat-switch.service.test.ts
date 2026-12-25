@@ -123,7 +123,10 @@ const codexLine = (text: string) =>
 const prompts: string[] = [];
 const packets: string[] = [];
 const opens: string[][] = [];
-function fakeProvider(provider: string): ReturnType<typeof lookupProvider> {
+function fakeProvider(
+  provider: string,
+  onInject?: () => void,
+): ReturnType<typeof lookupProvider> {
   return {
     ...lookupProvider(provider),
     stop(key) {
@@ -173,6 +176,7 @@ function fakeProvider(provider: string): ReturnType<typeof lookupProvider> {
           return Promise.resolve();
         },
         injectItems(context) {
+          onInject?.();
           packets.push(context);
           if (injectFails)
             return Promise.reject(new Error("private failure detail"));
@@ -429,6 +433,111 @@ test("Codex injection accepts a reply, falls back on both missing method codes a
     else assert.equal(await sent, code === 0);
     client.close();
   }
+});
+
+test("a queued switch claims once before injection, refuses concurrent sends and skips the delivered retry", async (t) => {
+  const { id, file, state } = chat();
+  fs.writeFileSync(file, user("before", "prior text"));
+  await pickChatProvider(id, { provider: "codex" });
+  const claims: string[] = [];
+  t.mock.method(chatStreamTools, "lookupProvider", (provider: string) =>
+    fakeProvider(provider, () => claims.push(fs.readFileSync(state, "utf8"))),
+  );
+  const records = queue.records;
+  assert.ok(records);
+  t.mock.method(records, "waiting", (key: string) =>
+    records.list(key).filter((row) => row.state === "waiting"),
+  );
+  const options = { id: randomUUID() };
+  const send = () => sendChatInput(id, "next", [], false, options);
+  const count = prompts.length;
+  const first = send();
+  await assert.rejects(sendChatInput(id, "concurrent", []), {
+    code: "chat-busy",
+  });
+  await first;
+  await finish(id);
+  assert.match(fs.readFileSync(state, "utf8"), /"status":"delivered"/);
+  await send();
+  assert.equal(prompts.length, count + 1);
+  assert.equal(claims.length, 1);
+  assert.match(claims[0], /"status":"pending"/);
+});
+
+test("a queued handoff scans both directions before storing a message or contacting a provider", async () => {
+  for (const provider of ["codex", "claude"] as const) {
+    const { id, file, state } = chat(
+      provider === "claude" ? "codex" : "claude",
+    );
+    await pickChatProvider(id, { provider });
+    const count = calls.length;
+    const writes = table.writes.length;
+    const secret = "npm_" + "x".repeat(40);
+    for (const kind of ["message", "user_message"]) {
+      const prior = kind === "message" ? "safe" : secret;
+      fs.writeFileSync(
+        file,
+        provider === "codex" ? user("before", prior) : codexLine(prior),
+      );
+      const message = randomUUID();
+      const reason = "Secret in " + kind + " 0";
+      await assert.rejects(
+        sendChatInput(id, kind === "message" ? secret : "next", [], false, {
+          id: message,
+        }),
+        {
+          code: "handoff-secret",
+          details: { reason, message: reason },
+        },
+      );
+      assert.equal(rows.has(message), false);
+      assert.equal(calls.length, count);
+      assert.equal(table.writes.length, writes);
+      assert.equal(fs.existsSync(state), false);
+    }
+  }
+});
+
+test("an unknown chat or unavailable receiver cannot claim delivery", async () => {
+  await assert.rejects(sendChatInput(randomUUID(), "message", []), {
+    code: "unknown-chat",
+  });
+  const { id, file, state } = chat();
+  fs.writeFileSync(file, user("before", "prior text"));
+  await pickChatProvider(id, { provider: "codex" });
+  ready = false;
+  try {
+    await assert.rejects(sendChatInput(id, "next", []), {
+      code: "provider-not-ready",
+    });
+    assert.equal(fs.existsSync(state), false);
+  } finally {
+    ready = true;
+  }
+});
+
+test("a receiver without an injection method gets one inline packet and leaves no pending claim", async (t) => {
+  const { id, file, state } = chat();
+  fs.writeFileSync(file, user("before", "prior text"));
+  const codexProvider = fakeProvider("codex");
+  const withoutInjection: ReturnType<typeof lookupProvider> = {
+    ...codexProvider,
+    async open(input) {
+      const session = await codexProvider.open(input);
+      delete session.injectItems;
+      return session;
+    },
+  };
+  t.mock.method(chatStreamTools, "lookupProvider", (provider: string) =>
+    provider === "codex" ? withoutInjection : fakeProvider(provider),
+  );
+  const count = prompts.length;
+  const injected = packets.length;
+  await turn(id, "codex", "next");
+  assert.equal(prompts.length, count + 1);
+  assert.equal(packets.length, injected);
+  assert.match(prompts[count], /full[\s\S]*prior text[\s\S]*next/);
+  assert.match(fs.readFileSync(state, "utf8"), /"status":"delivered"/);
 });
 
 test("restart during delivery replaces the uncertain thread on the next user send without a second divider", async () => {

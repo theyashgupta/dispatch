@@ -13,24 +13,22 @@ after(() => env.cleanup());
 const { setBoardRepository } = await import("../../store/board-repository.js");
 const table = fakeChatTable();
 setBoardRepository(fakeBoardRepository(table));
-const {
-  deliverHandoff,
-  HandoffUnsupported,
-  recordHandoffSegment,
-  HandoffTranscriptMissing,
-} = await import("./index.js");
+const { prepareHandoff, needsFreshThread, recordHandoffSegment } =
+  await import("./index.js");
+const { CLAUDE_HOME_DIR } = await import("../../shared/config/index.js");
+const { projectsDirOf, getHistory } = await import("../providers/index.js");
+const { hiddenOf, retractTranscriptLine } =
+  await import("../../services/orchestration/session-transcript.js");
+const { chatKey } = await import("../chats/index.js");
 const { writeHandoff, readHandoff } = await import("./data/index.js");
 const chatId = randomUUID();
 const a = randomUUID();
 const b = randomUUID();
 const c = randomUUID();
-const input = {
-  chatId,
-  nativeId: b,
-  fromModel: "one",
-  toModel: "two",
-  message: "now",
-};
+const key = chatKey(chatId);
+const project = projectsDirOf(CLAUDE_HOME_DIR, fs.realpathSync(env.root));
+fs.mkdirSync(project, { recursive: true });
+const claudeFile = path.join(project, b + ".jsonl");
 const dir = path.join(env.dispatchDir, "codex-events");
 fs.mkdirSync(dir, { recursive: true });
 const file = path.join(dir, a + ".jsonl");
@@ -48,6 +46,9 @@ function record(text: string, id = "1") {
 beforeEach(() => {
   table.rows.set(chatId, {
     id: chatId,
+    provider: "codex",
+    claudeSessionId: a,
+    handoffSegments: 1,
     title: "test",
     folder: env.root,
     scratch: true,
@@ -59,6 +60,8 @@ beforeEach(() => {
     updatedAt: "",
     lastMessageAt: "",
   });
+  hiddenOf(key).clear();
+  fs.rmSync(claudeFile, { force: true });
   fs.rmSync(file, { force: true });
   fs.rmSync(path.join(dir, b + ".jsonl"), { force: true });
   fs.writeFileSync(
@@ -67,98 +70,109 @@ beforeEach(() => {
       JSON.stringify({ chat: { op: "append", id: "1", text: " work" } }) +
       "\n",
   );
-  writeHandoff(chatId, { segments: [segment(a), segment(b)], deliveries: [] });
+  writeHandoff(chatId, { segments: [segment(a)], deliveries: [] });
 });
-test("claims before concurrent reads, persists before sending, skips retries and sends only missed history on return", async () => {
-  const sent: string[] = [];
-  const send = ({ context }: { context: string }) => {
-    sent.push(context);
-    assert.equal(readHandoff(chatId).deliveries.at(-1)?.status, "pending");
-    return Promise.resolve();
-  };
-  const results = await Promise.all([
-    deliverHandoff(input, send),
-    deliverHandoff(input, send),
-  ]);
-  assert.ok(results.includes("delivered"));
-  assert.equal(readHandoff(chatId).deliveries[0].status, "delivered");
-  await deliverHandoff(input, send);
-  assert.equal(sent.length, 1);
-  assert.match(sent[0], /full[\s\S]*past work/);
-  fs.writeFileSync(path.join(dir, b + ".jsonl"), record("own"));
-  fs.appendFileSync(file, record("missed", "2"));
-  const state = readHandoff(chatId);
-  state.segments.push(segment(a, 1), segment(b, 1));
-  writeHandoff(chatId, state);
-  await deliverHandoff(input, send);
-  assert.equal(sent.length, 2);
-  assert.match(sent[1], /delta[\s\S]*missed/);
-  assert.doesNotMatch(sent[1], /past|own/);
-});
-test("pending and thrown sends stay unknown, a fresh native id gets full context", async () => {
-  let calls = 0;
-  const fail = () => {
-    calls++;
-    throw new Error("lost");
-  };
-  assert.equal(await deliverHandoff(input, fail), "unknown");
-  assert.equal(readHandoff(chatId).deliveries[0].status, "unknown");
-  assert.equal(await deliverHandoff(input, fail), "unknown");
-  const state = readHandoff(chatId);
-  state.deliveries[0].status = "pending";
-  writeHandoff(chatId, state);
-  assert.equal(await deliverHandoff(input, fail), "unknown");
-  assert.equal(readHandoff(chatId).deliveries[0].status, "unknown");
-  assert.equal(calls, 1);
-  fs.writeFileSync(path.join(dir, b + ".jsonl"), "");
-  state.segments.push(segment(c));
-  writeHandoff(chatId, state);
-  let text = "";
-  await deliverHandoff({ ...input, nativeId: c }, (packet) => {
-    text = packet.context;
-    return Promise.resolve();
+
+function chat() {
+  const row = table.getChat(chatId);
+  assert.ok(row);
+  return row;
+}
+
+async function open(provider: "claude" | "codex", nativeId: string) {
+  const row = chat();
+  const next = await prepareHandoff(row, provider, "now", "two", "one");
+  await next.includeGapFill();
+  const delivery = next.record(nativeId);
+  await table.putChat({
+    ...row,
+    provider,
+    claudeSessionId: nativeId,
+    handoffSegments: delivery.count,
   });
-  assert.match(text, /full[\s\S]*past work/);
-});
-test("unsupported, secret and empty history leave no pending mark", async () => {
-  await assert.rejects(deliverHandoff(input), HandoffUnsupported);
-  let calls = 0;
-  const send = () => {
-    calls++;
-    return Promise.resolve();
-  };
-  await assert.rejects(
-    deliverHandoff({ ...input, message: "npm_" + "x".repeat(40) }, send),
-    /Secret in message/,
+  return delivery;
+}
+
+test("a claim precedes delivery and a return sends only missed history", async () => {
+  const first = await open("claude", b);
+  assert.equal(readHandoff(chatId).deliveries[0].status, "pending");
+  assert.match(first.context ?? "", /full[\s\S]*past work/);
+  first.finish(true);
+  assert.equal(readHandoff(chatId).deliveries[0].status, "delivered");
+  assert.equal(needsFreshThread(chat()), false);
+  assert.throws(() => first.finish(true), /Handoff changed/);
+  fs.writeFileSync(
+    claudeFile,
+    JSON.stringify({ type: "user", uuid: "own", message: { content: "own" } }) +
+      "\n",
   );
-  fs.writeFileSync(file, "");
-  assert.equal(await deliverHandoff(input, send), "empty");
-  assert.equal(calls, 0);
+  const back = await open("codex", a);
+  assert.match(back.context ?? "", /own/);
+  back.finish(true);
+  fs.appendFileSync(file, record("missed", "2"));
+  const returned = await open("claude", b);
+  assert.match(returned.context ?? "", /delta[\s\S]*missed/);
+  assert.doesNotMatch(returned.context ?? "", /past|own/);
+  returned.finish(true);
+});
+
+test("failed and interrupted sends cannot reuse the uncertain native id", async () => {
+  const failed = await open("claude", b);
+  failed.finish(false);
+  assert.equal(readHandoff(chatId).deliveries[0].status, "unknown");
+  fs.writeFileSync(claudeFile, "");
+  for (const status of ["unknown", "pending"] as const) {
+    const saved = readHandoff(chatId);
+    saved.deliveries[0].status = status;
+    writeHandoff(chatId, saved);
+    assert.ok(needsFreshThread(chat()));
+    const source = { ...chat(), provider: "codex", claudeSessionId: a };
+    const next = await prepareHandoff(source, "claude", "retry", "two");
+    assert.equal(next.resumeId, undefined);
+    assert.throws(() => next.record(b), /Unexpected native session/);
+    assert.deepEqual(readHandoff(chatId), saved);
+  }
+  const fresh = await open("claude", c);
+  assert.match(fresh.context ?? "", /full[\s\S]*past work/);
+  assert.equal(readHandoff(chatId).deliveries[0].status, "unknown");
+  fresh.finish(true);
+  assert.equal(needsFreshThread(chat()), false);
+});
+
+test("a secret message and empty history leave no pending claim", async () => {
+  await assert.rejects(
+    prepareHandoff(chat(), "claude", "npm_" + "x".repeat(40), "two"),
+    /^Error: Secret in message 0$/,
+  );
   assert.deepEqual(readHandoff(chatId).deliveries, []);
+  fs.writeFileSync(file, "");
+  const empty = await open("claude", b);
+  assert.equal(empty.context, undefined);
+  assert.equal(empty.items, undefined);
+  assert.deepEqual(readHandoff(chatId).deliveries, [
+    { nativeId: b, status: "delivered" },
+  ]);
 });
-test("rejects unknown owners, unregistered targets and transcript paths outside the root", async (t) => {
-  const send = () => Promise.resolve();
-  await assert.rejects(deliverHandoff({ ...input, chatId: c }, send), /chat/);
-  await assert.rejects(
-    deliverHandoff({ ...input, nativeId: c }, send),
-    /native/,
-  );
-  const { getHistory } = await import("../providers/index.js");
+
+test("a resume rejects a mismatched target and transcripts outside the root", async (t) => {
+  const first = await open("claude", b);
+  first.finish(true);
+  fs.writeFileSync(claudeFile, "");
+  const next = await prepareHandoff(chat(), "codex", "now", "two");
+  assert.equal(next.resumeId, a);
+  assert.throws(() => next.record(c), /Unexpected native session/);
   t.mock.method(getHistory("codex"), "isInsideRoot", () =>
     Promise.resolve(false),
   );
-  await assert.rejects(deliverHandoff(input, send), /transcript/);
+  await assert.rejects(
+    prepareHandoff(chat(), "codex", "now", "two"),
+    /Invalid handoff transcript/,
+  );
+  assert.equal(readHandoff(chatId).deliveries.length, 1);
 });
 
 test("Claude clear boundaries reset a returning native thread without replaying images", async () => {
-  const { CLAUDE_HOME_DIR } = await import("../../shared/config/index.js");
-  const { projectsDirOf } = await import("../providers/index.js");
-  const project = projectsDirOf(CLAUDE_HOME_DIR, fs.realpathSync(env.root));
-  fs.mkdirSync(project, { recursive: true });
-  const { retractTranscriptLine } =
-    await import("../../services/orchestration/session-transcript.js");
-  const { chatKey } = await import("../chats/index.js");
-  retractTranscriptLine(chatKey(chatId), "withdrawn");
+  retractTranscriptLine(key, "withdrawn");
   const entries = [
     {
       type: "derived-from",
@@ -186,47 +200,51 @@ test("Claude clear boundaries reset a returning native thread without replaying 
       segment(a),
       { ...segment(b), lastDelivered: { [a]: "1" } },
       { ...segment(c), provider: "claude" },
-      segment(b, 0),
     ],
     deliveries: [{ nativeId: b, status: "delivered" }],
   });
-  let text = "";
-  await deliverHandoff(input, (packet) => {
-    text = packet.context;
-    return Promise.resolve();
+  fs.writeFileSync(path.join(dir, b + ".jsonl"), "");
+  await table.putChat({
+    ...chat(),
+    provider: "claude",
+    claudeSessionId: c,
+    handoffSegments: 3,
   });
-  assert.match(text, /full[\s\S]*fresh/);
-  assert.doesNotMatch(text, /past|image|retracted/);
+  const delivery = await open("codex", b);
+  assert.match(delivery.context ?? "", /full[\s\S]*fresh/);
+  assert.doesNotMatch(delivery.context ?? "", /past|image|retracted/);
+  delivery.finish(true);
 });
 
 test("missing source transcripts fail before marking pending", async () => {
   fs.rmSync(file);
-  await assert.rejects(
-    deliverHandoff(input, () => Promise.resolve()),
-    HandoffTranscriptMissing,
-  );
+  await assert.rejects(prepareHandoff(chat(), "claude", "now", "two"), {
+    name: "HandoffTranscriptMissing",
+  });
   assert.deepEqual(readHandoff(chatId).deliveries, []);
 });
+
 test("segment registration validates ownership and survives a pending send", async () => {
   assert.throws(() => recordHandoffSegment(c, segment(a)), /chat/);
   assert.throws(() => recordHandoffSegment(chatId, segment("../bad")));
-  const result = await deliverHandoff(input, () => {
-    recordHandoffSegment(chatId, segment(c));
-    return Promise.resolve();
-  });
-  assert.equal(result, "delivered");
+  const delivery = await open("claude", b);
+  const cleared = { ...segment(c), provider: "claude" as const };
+  recordHandoffSegment(chatId, cleared);
+  delivery.finish(true);
   const state = readHandoff(chatId);
-  assert.deepEqual(state.segments.at(-1), segment(c));
+  assert.deepEqual(state.segments.at(-1), cleared);
   assert.equal(state.segments[1].lastDelivered?.[a], "1");
   assert.equal(state.deliveries[0].status, "delivered");
 });
+
 test("all blank history has no delivery", async () => {
   fs.writeFileSync(file, record("  ") + record("", "2"));
-  assert.equal(
-    await deliverHandoff(input, () => Promise.reject(new Error("unexpected"))),
-    "empty",
-  );
+  const empty = await open("claude", b);
+  assert.equal(empty.context, undefined);
+  assert.equal(empty.items, undefined);
+  assert.equal(needsFreshThread(chat()), false);
 });
+
 test("Codex stores stopped turn evidence separately from the answer", async () => {
   const turnId = "turn";
   fs.writeFileSync(
@@ -250,51 +268,33 @@ test("Codex stores stopped turn evidence separately from the answer", async () =
       .map((row) => JSON.stringify(row))
       .join("\n") + "\n",
   );
-  let context = "";
-  await deliverHandoff(input, (packet) => {
-    context = packet.context;
-    return Promise.resolve();
-  });
-  assert.match(context, /status=stopped\]\nunfinished/);
+  const delivery = await open("claude", b);
+  assert.match(delivery.context ?? "", /status=stopped\]\nunfinished/);
+  delivery.finish(true);
 });
 
 test("restart restores a withdrawn row without resending the answer", async () => {
-  const { hiddenOf, retractTranscriptLine } =
-    await import("../../services/orchestration/session-transcript.js");
-  const { chatKey } = await import("../chats/index.js");
-  const key = chatKey(chatId);
   const withdrawn =
     JSON.stringify({
       chat: { op: "new", id: "w", type: "user", text: "withdrawn" },
     }) + "\n";
   fs.writeFileSync(file, withdrawn + record("answer", "x"));
   retractTranscriptLine(key, "w");
-  const sent: string[] = [];
-  const send = ({ context }: { context: string }) => {
-    sent.push(context);
-    return Promise.resolve();
-  };
-  assert.equal(await deliverHandoff(input, send), "delivered");
-  assert.match(sent[0], /answer/);
-  assert.doesNotMatch(sent[0], /withdrawn/);
+  const first = await open("claude", b);
+  assert.match(first.context ?? "", /answer/);
+  assert.doesNotMatch(first.context ?? "", /withdrawn/);
+  first.finish(true);
+  fs.writeFileSync(claudeFile, "");
   hiddenOf(key).clear();
-  recordHandoffSegment(chatId, segment(a, 1));
-  recordHandoffSegment(chatId, segment(b));
+  await open("codex", a);
   fs.appendFileSync(file, record("fresh", "y"));
-  assert.equal(await deliverHandoff(input, send), "delivered");
-  assert.match(sent[1], /fresh/);
-  assert.doesNotMatch(sent[1], /answer|withdrawn/);
+  const returned = await open("claude", b);
+  assert.match(returned.context ?? "", /delta[\s\S]*fresh/);
+  assert.doesNotMatch(returned.context ?? "", /answer|withdrawn/);
+  returned.finish(true);
 });
 
 test("Claude restart cannot move an invalid JSON row cursor before a delivered answer", async () => {
-  const { CLAUDE_HOME_DIR } = await import("../../shared/config/index.js");
-  const { projectsDirOf } = await import("../providers/index.js");
-  const { hiddenOf, retractTranscriptLine } =
-    await import("../../services/orchestration/session-transcript.js");
-  const { chatKey } = await import("../chats/index.js");
-  const key = chatKey(chatId);
-  const project = projectsDirOf(CLAUDE_HOME_DIR, fs.realpathSync(env.root));
-  fs.mkdirSync(project, { recursive: true });
   const transcript = path.join(project, a + ".jsonl");
   const user = (uuid: string) =>
     JSON.stringify({ type: "user", uuid, message: { content: uuid } });
@@ -314,41 +314,37 @@ test("Claude restart cannot move an invalid JSON row cursor before a delivered a
   ];
   fs.writeFileSync(transcript, lines.join("\n") + "\n");
   const source = { ...segment(a), provider: "claude" as const };
-  writeHandoff(chatId, { segments: [source, segment(b)], deliveries: [] });
+  writeHandoff(chatId, { segments: [source], deliveries: [] });
+  await table.putChat({ ...chat(), provider: "claude" });
   retractTranscriptLine(key, "w1");
   retractTranscriptLine(key, "w2");
-  const sent: string[] = [];
-  const send = ({ context }: { context: string }) => {
-    sent.push(context);
-    return Promise.resolve();
-  };
-  assert.equal(await deliverHandoff(input, send), "delivered");
-  assert.match(sent[0], /prompt[\s\S]*answer/);
-  assert.doesNotMatch(sent[0], /w1|w2/);
+  const first = await open("codex", b);
+  assert.match(first.context ?? "", /prompt[\s\S]*answer/);
+  assert.doesNotMatch(first.context ?? "", /w1|w2/);
+  first.finish(true);
+  fs.writeFileSync(path.join(dir, b + ".jsonl"), "");
   hiddenOf(key).clear();
-  recordHandoffSegment(chatId, { ...source, start: 4 });
-  recordHandoffSegment(chatId, segment(b));
+  await open("claude", a);
   fs.appendFileSync(transcript, answer("fresh") + "\n");
-  assert.equal(await deliverHandoff(input, send), "delivered");
-  assert.match(sent[1], /delta[\s\S]*fresh/);
-  assert.doesNotMatch(sent[1], /answer|prompt|w1|w2/);
+  const returned = await open("codex", b);
+  assert.match(returned.context ?? "", /delta[\s\S]*fresh/);
+  assert.doesNotMatch(returned.context ?? "", /answer|prompt|w1|w2/);
+  returned.finish(true);
   assert.equal(readHandoff(chatId).segments[1].lastDelivered?.[a], "answer:0");
 });
 
 test("a missing return file gets full history on a new id and an abandoned claim stays unknown", async () => {
-  const { prepareHandoff } = await import("./index.js");
-  const row = table.getChat(chatId);
-  assert.ok(row);
-  const chat = {
-    ...row,
+  const returning = {
+    ...chat(),
     provider: "claude",
     claudeSessionId: randomUUID(),
     handoffSegments: 2,
   };
   const state = readHandoff(chatId);
+  state.segments.push(segment(b));
   state.deliveries.push({ nativeId: b, status: "pending" });
   writeHandoff(chatId, state);
-  const prepared = await prepareHandoff(chat, "codex", "send", "model");
+  const prepared = await prepareHandoff(returning, "codex", "send", "model");
   assert.equal(prepared.resumeId, undefined);
   assert.deepEqual(readHandoff(chatId), state);
   const delivery = prepared.record(randomUUID());
@@ -361,9 +357,6 @@ test("a missing return file gets full history on a new id and an abandoned claim
 });
 
 test("a clear discards an uncommitted replacement and its delivery claim", () => {
-  const row = table.rows.get(chatId);
-  assert.ok(row);
-  row.handoffSegments = 1;
   writeHandoff(chatId, {
     segments: [segment(a), segment(b)],
     deliveries: [{ nativeId: b, status: "pending" }],
