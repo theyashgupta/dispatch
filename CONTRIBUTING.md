@@ -128,7 +128,9 @@ publishes as public through `publishConfig.access` in `package.json` and `--acce
 4. The [`publish.yml`](.github/workflows/publish.yml) workflow fires on the `v*` tag. It runs
    `npm ci --ignore-scripts` and `npm run build`, checks that the calendar helper is in the build, and runs
    `npm publish --access public`. Pushing to `main` or creating the tag file alone does not publish. Only a
-   pushed tag does.
+   pushed tag does. If the `publish` job returns `success`, the publish succeeded even if the run is red,
+   but any other result for that job means the publish failed. Confirm the new version with
+   `npm view @theyashgupta/dispatch version`.
 
 The milestone number equals the public release tag.
 
