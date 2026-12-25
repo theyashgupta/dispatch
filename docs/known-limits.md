@@ -75,7 +75,7 @@ Line form: `- Area: limit (ticket or pull request; release)`. A mark of `(not ch
 - Chat: In a card chat or a review chat: A move from a stream session to a terminal and back can show old text. (no reference; 4.28.3) (not checked again)
 - Chat: A composer notice hides the composer and its text until the notice goes away. The server keeps the text. (no reference; 4.28.3) (not checked again)
 - Chat: From a reading of the code, not from a run: a usage limit inside a card turn, with an account change queued, can stop the turn before its result. The cost of that turn is then not counted. (LOCAL-410; 4.28.0)
-- Chat: From a reading of the code: while an /effort command waits in the queue, the result of an automatic turn and of the command can be read in the wrong order. (LOCAL-414; 4.28.0)
+- Chat: From a reading of the code, not from a run: while an /effort command waits in the queue, a Claude CLI that does not state the queued message on an automatic result ends the turn early, and the next message is sent before the command result. (LOCAL-414; next)
 - Chat: If an error is thrown at the end of a turn, Dispatch logs it and the turn can stay on "working". A review of the code found no way to cause this error. (no reference; 4.28.1) (not checked again)
 - Chat: From a reading of the code: when a stream card moves to a different account, some orders of events can send the Continue message when it is not correct, or lose it. (LOCAL-427; 4.28.2)
 - Chat: If you edit a recalled prompt, the text that you typed before the recall is dropped. (no reference; 4.26.0) (not checked again)

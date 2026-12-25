@@ -93,6 +93,7 @@ async function effortInAutomaticTurn(t: TestContext) {
     s.result({
       origin: { kind: "task-notification" },
       num_turns: 1,
+      queued_turn_count: 1,
       total_cost_usd: 2,
       ...fields,
     });
@@ -117,7 +118,8 @@ void test("the automatic result before the /effort result keeps the turn open, t
   assert.deepEqual(s.sent(), []);
   s.effortResult();
   assert.deepEqual(s.calls, [
-    ["cost", 1, undefined],
+    ["cost", 1],
+    ["cost", 0],
     ["state", "working"],
     ["send", "held"],
   ]);
@@ -129,7 +131,7 @@ void test("the automatic result before the /effort result keeps the turn open, t
 void test("one result for the automatic turn and /effort leaves no session on working", async (t) => {
   const s = await effortInAutomaticTurn(t);
   assert.equal(await s.send("held"), "queued");
-  s.automaticResult();
+  s.automaticResult({ queued_turn_count: 0 });
   assert.deepEqual(s.sent(), ["held"]);
   s.result({ total_cost_usd: 3 });
   assert.equal(s.status().turn, "idle");
@@ -155,4 +157,27 @@ void test("a spend cap on the automatic result is counted when the child exits n
   const kinds = s.calls.map((call) => (call as string[])[0]);
   assert.ok(kinds.includes("budget"), "the review budget ends");
   assert.ok(kinds.includes("cost"), "the cost is written");
+});
+
+void test("2 held messages go out one at a time after the /effort result", async (t) => {
+  const s = await effortInAutomaticTurn(t);
+  assert.equal(await s.send("one"), "queued");
+  assert.equal(await s.send("two"), "queued");
+  s.automaticResult();
+  assert.deepEqual(s.sent(), []);
+  s.effortResult();
+  assert.deepEqual(s.sent(), ["one"]);
+  assert.equal(s.status().turn, "running");
+  s.result({ total_cost_usd: 3 });
+  assert.deepEqual(s.sent(), ["one", "two"]);
+  assert.equal(s.status().turn, "running");
+  s.result({ total_cost_usd: 4 });
+  assert.equal(s.status().turn, "idle");
+});
+
+void test("an automatic result with no origin ends the turn as before", async (t) => {
+  const s = await effortInAutomaticTurn(t);
+  assert.equal(await s.send("held"), "queued");
+  s.automaticResult({ origin: undefined });
+  assert.deepEqual(s.sent(), ["held"]);
 });

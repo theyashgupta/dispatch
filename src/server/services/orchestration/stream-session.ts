@@ -502,6 +502,35 @@ export function streamRestoreText(
   return [first, ...stop.dropped].join("\n");
 }
 
+/** Write what a result says about cost and context, and return the cost write if there is one. */
+function recordUsage(
+  entry: LiveStream,
+  totalCostUsd: number | null,
+  contextMax: number | null,
+): Promise<unknown> | undefined {
+  entry.contextMax = contextMax ?? entry.contextMax;
+  if (totalCostUsd !== null) {
+    const delta = turnCost(entry.lastTotalCost, totalCostUsd);
+    entry.lastTotalCost = totalCostUsd;
+    const costWrite = entry.port.addCost(
+      entry.cardId,
+      entry.sessionId,
+      delta,
+      entry.contextMax,
+      totalCostUsd,
+    );
+    logWrite("cost", costWrite);
+    return costWrite;
+  }
+  if (contextMax !== null) {
+    logWrite(
+      "context window",
+      entry.port.setContextMax(entry.cardId, entry.sessionId, contextMax),
+    );
+  }
+  return undefined;
+}
+
 /**
  * End the turn a provider result closes, then write the next held message after a clean turn.
  *
@@ -525,25 +554,7 @@ function endTurn(
   if (!stored || !advance) entry.requests.clear();
   entry.deferredIdle = entry.requests.size > 0;
   if (!entry.requests.size) permissionWait(entry, null);
-  entry.contextMax = contextMax ?? entry.contextMax;
-  let costWrite: Promise<unknown> | undefined;
-  if (frame.totalCostUsd !== null) {
-    const delta = turnCost(entry.lastTotalCost, frame.totalCostUsd);
-    entry.lastTotalCost = frame.totalCostUsd;
-    costWrite = entry.port.addCost(
-      entry.cardId,
-      entry.sessionId,
-      delta,
-      entry.contextMax,
-      frame.totalCostUsd,
-    );
-    logWrite("cost", costWrite);
-  } else if (contextMax !== null) {
-    logWrite(
-      "context window",
-      entry.port.setContextMax(entry.cardId, entry.sessionId, contextMax),
-    );
-  }
+  const costWrite = recordUsage(entry, frame.totalCostUsd, contextMax);
   const handoff = stored && advance && !entry.requests.size;
   if (!handoff && completed) recordResult(completed, true);
   const candidate =
@@ -741,10 +752,18 @@ function onLine(
         publishLive(entry);
       }
       break;
-    case "result":
-      if (!ended && !entry.tracked && !entry.answered)
-        endTurn(entry, frame, readContextWindow(line, entry.assistantModel));
+    case "result": {
+      if (ended || entry.tracked || entry.answered) break;
+      const contextMax = readContextWindow(line, entry.assistantModel);
+      if (
+        frame.turnFollows &&
+        entry.pendingEffort !== undefined &&
+        !entry.interrupted
+      )
+        void recordUsage(entry, frame.totalCostUsd, contextMax);
+      else endTurn(entry, frame, contextMax);
       break;
+    }
   }
 }
 
