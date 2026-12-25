@@ -1993,7 +1993,7 @@ either default with one of these three values. Outside tests, boot logs the valu
 The test runner strips inherited `DISPATCH_DIR`. Direct test runs ignore an override that resolves
 to the account’s default `.dispatch` folder but honor other explicit paths, including a fake home.
 
-**tmux servers are scoped per Dispatch instance too.** Every tmux call goes through one wrapper in `shared/tmux/tmux.ts` that prepends `TMUX_SERVER_ARGS`, and the ttyd attach argv carries the same prefix. The home instance (`~/.dispatch`) keeps tmux's default server, so its existing sessions survive an upgrade. Every `DISPATCH_DIR` override instance runs on its own server, `-L dsp-<instance id>`, so a test instance can never capture, resume, or kill the real instance's sessions even when both instances name a session `dsp-LOCAL-9`. To inspect a test instance by hand, pass the same label: `tmux -L dsp-<id> ls`.
+**tmux servers are scoped per Dispatch instance too.** The wrapper in `shared/tmux/tmux.ts` and the ttyd attach command both prepend `TMUX_SERVER_ARGS`. Outside tests, the home instance (`~/.dispatch`) keeps tmux's default server so existing sessions survive upgrades. Other data directories and all test processes use `-L dsp-<instance id>`. This includes tests that select `.dispatch` under a fake `HOME`, because changing `HOME` does not isolate the default tmux socket. To inspect a test instance, run `tmux -L dsp-<id> ls`.
 
 **Phase 92 re-keyed the base path from the card to the session (`PROXY-01`), and
 `TTYD_RUNTIME_REVISION` bumped to 6 in the same commit.** `resolveLiveTtydPort`

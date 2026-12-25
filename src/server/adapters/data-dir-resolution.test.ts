@@ -137,6 +137,15 @@ void test("a test targeting the live default gets the throwaway tmux label", asy
   assert.deepEqual(value, ["-L", labelFor(throwaway(pid))]);
 });
 
+void test("a test targeting a fake home default gets a private tmux label", async () => {
+  const override = path.join(fakeHome, ".dispatch");
+  const { value } = await serverArgs({
+    NODE_TEST_CONTEXT: "child-v8",
+    DISPATCH_DIR: override,
+  });
+  assert.deepEqual(value, ["-L", labelFor(override)]);
+});
+
 void test("a process outside the test runner with no DISPATCH_DIR uses the default tmux server", async () => {
   assert.deepEqual((await serverArgs({})).value, []);
 });
