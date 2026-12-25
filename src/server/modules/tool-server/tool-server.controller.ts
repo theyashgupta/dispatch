@@ -5,7 +5,7 @@ import {
 } from "node:http";
 import { once } from "node:events";
 import { ToolRegistry, clearToolFiles } from "./registry.service.js";
-import { callTool } from "./tools.service.js";
+import { callTool, type HistoryReader } from "./tools.service.js";
 
 const limit = 64 * 1024;
 const tools = [
@@ -19,6 +19,11 @@ const tools = [
   },
 ].map((tool) => ({
   ...tool,
+  annotations: {
+    readOnlyHint: true,
+    destructiveHint: false,
+    openWorldHint: false,
+  },
   inputSchema: { type: "object", properties: {}, additionalProperties: false },
 }));
 
@@ -45,7 +50,7 @@ async function handle(
   req: IncomingMessage,
   res: ServerResponse,
   registry: ToolRegistry,
-  call: typeof callTool,
+  readHistory: HistoryReader,
 ) {
   function finish(status: number, body?: unknown) {
     res.statusCode = status;
@@ -132,7 +137,7 @@ async function handle(
       )
         return error(-32602, "Invalid tool or arguments");
       try {
-        const text = await call(params.name, chatId);
+        const text = await callTool(params.name, chatId, readHistory);
         if (registry.resolve(header) !== chatId) return finish(401);
         return result({ content: [{ type: "text", text }] });
       } catch {
@@ -147,7 +152,10 @@ async function handle(
   }
 }
 
-export async function startToolServer(enabled = false, call = callTool) {
+export async function startToolServer(
+  enabled: boolean,
+  readHistory: HistoryReader,
+) {
   active?.stop();
   try {
     clearToolFiles();
@@ -164,7 +172,7 @@ export async function startToolServer(enabled = false, call = callTool) {
       res.end();
       return;
     }
-    void handle(req, res, registry, call).catch(() => {
+    void handle(req, res, registry, readHistory).catch(() => {
       res.statusCode = 500;
       res.end();
     });

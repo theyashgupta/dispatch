@@ -22,14 +22,14 @@ export async function capabilities(
   return ready.flat();
 }
 
+export type HistoryReader = (chatId: string) => Promise<string>;
+
 export async function callTool(
   name: "capabilities" | "read_history",
   chatId: string,
+  readHistory: HistoryReader,
 ) {
-  if (name === "read_history") {
-    const { readChatHistory } = await import("../handoff/index.js");
-    return readChatHistory(chatId);
-  }
+  if (name === "read_history") return readHistory(chatId);
   const { providerIds, lookupProvider } = await import("../providers/index.js");
   return JSON.stringify(await capabilities(providerIds(), lookupProvider));
 }

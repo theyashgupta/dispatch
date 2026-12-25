@@ -8,6 +8,7 @@ import { isolateEnv } from "../../test-support/fixtures.js";
 const env = isolateEnv();
 after(() => env.cleanup());
 const { issueChatTools, startToolServer } = await import("./index.js");
+const emptyHistory = () => Promise.resolve("");
 
 test("isolated MCP transport authenticates every call and never reports credentials", async (t) => {
   const logs: unknown[][] = [];
@@ -28,9 +29,9 @@ test("isolated MCP transport authenticates every call and never reports credenti
   t.mock.method(Server.prototype, "address", () => ({ port: 12345 }));
   let deleted = false;
   let header = "";
-  const stop = await startToolServer(true, (name, id) => {
+  const stop = await startToolServer(true, (id) => {
     if (deleted) throw new Error(header);
-    return Promise.resolve(name === "read_history" ? id : "[]");
+    return Promise.resolve(id);
   });
   t.after(stop);
   assert.ok(server);
@@ -105,7 +106,19 @@ test("isolated MCP transport authenticates every call and never reports credenti
   assert.match((await post("initialize")).body, /protocolVersion/);
   assert.equal((await post("notifications/initialized")).status, 202);
   assert.match((await post("ping")).body, /"result":\{\}/);
-  assert.match((await post("tools/list")).body, /capabilities.*read_history/);
+  const { result } = JSON.parse((await post("tools/list")).body) as {
+    result: { tools: { name: string; annotations: unknown }[] };
+  };
+  assert.deepEqual(
+    result.tools.map((tool) => tool.name),
+    ["capabilities", "read_history"],
+  );
+  for (const tool of result.tools)
+    assert.deepEqual(tool.annotations, {
+      readOnlyHint: true,
+      destructiveHint: false,
+      openWorldHint: false,
+    });
   assert.match((await post("missing")).body, /-32601/);
   assert.match((await post("tools/call", { name: "missing" })).body, /-32602/);
   const params = { name: "read_history" };
@@ -132,7 +145,7 @@ test("isolated MCP transport authenticates every call and never reports credenti
   stop();
   fs.mkdirSync(folder, { recursive: true });
   fs.writeFileSync(join(folder, "stale.json"), "stale");
-  const restarted = await startToolServer(true);
+  const restarted = await startToolServer(true, emptyHistory);
   t.after(restarted);
   assert.equal(fs.existsSync(folder), false);
   assert.equal((await post("ping", {}, foreign)).status, 401);
@@ -146,7 +159,7 @@ test("a bind failure leaves chats without tool options", async (t) => {
     queueMicrotask(() => this.emit("error", new Error("bind")));
     return this;
   });
-  const stop = await startToolServer(true);
+  const stop = await startToolServer(true, emptyHistory);
   assert.equal(issueChatTools("a", "chat:a", "codex"), undefined);
   stop();
 });
@@ -158,7 +171,7 @@ test("disabled startup removes crash files and never listens or issues", async (
   const listen = t.mock.method(Server.prototype, "listen", () =>
     assert.fail("unexpected listen"),
   );
-  const stop = await startToolServer();
+  const stop = await startToolServer(false, emptyHistory);
   t.after(stop);
   assert.equal(listen.mock.calls.length, 0);
   for (const provider of ["codex", "claude"])

@@ -4,9 +4,12 @@ import fs from "node:fs";
 import { Server } from "node:http";
 import { fakeBoardRepository } from "../test-support/fake-board-repository.js";
 import type { QueueRow } from "../modules/chat-queue/index.js";
-import type { StreamExit } from "../modules/providers/index.js";
+import type {
+  ProviderSession,
+  StreamExit,
+} from "../modules/providers/index.js";
 
-import test, { after } from "node:test";
+import test, { after, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { isolateEnv } from "../test-support/fixtures.js";
 
@@ -17,7 +20,9 @@ const { remoteAuthRouter } = await import("../routes/remote-auth-gate.js");
 const express = (await import("express")).default;
 
 const { setBoardRepository } = await import("../store/board-repository.js");
-const { getProvider } = await import("../modules/providers/index.js");
+const { readChatHistory } = await import("../modules/handoff/index.js");
+const { getProvider, lookupProvider } =
+  await import("../modules/providers/index.js");
 const { readToolServerEnabled } = await import("./config.js");
 const { startToolServer } = await import("../modules/tool-server/index.js");
 const { enqueueMessage } = await import("../modules/chat-queue/index.js");
@@ -87,7 +92,8 @@ function deferred<T>() {
   });
   return { promise, resolve };
 }
-test("concurrent chat opens, a failed open, exit, close and queued relaunch own separate files", async (t) => {
+
+function chatStreamFixture(t: TestContext, provider: "claude" | "codex") {
   const repo = fakeBoardRepository({});
   const rows = new Map<string, QueueRow>();
   const list = (key: string) =>
@@ -106,7 +112,7 @@ test("concurrent chat opens, a failed open, exit, close and queued relaunch own 
   const key = "chat:a";
   const done = () => Promise.resolve();
   stream.setStreamOwner("chat", {
-    find: () => ({ provider: "claude", terminal: false, turnLost: false }),
+    find: () => ({ provider, terminal: false, turnLost: false }),
     isStarting: () => false,
     setState: done,
     addCost: done,
@@ -114,9 +120,6 @@ test("concurrent chat opens, a failed open, exit, close and queued relaunch own 
     setModelChoice: done,
     launch: () => Promise.resolve({ argv: ["fake"], env: {}, cwd: env.root }),
   });
-  const paths: string[] = [];
-  const headers: string[] = [];
-  const folder = join(env.dispatchDir, "mcp-tools");
   let listener: Server | undefined;
   function ping(authorization: string) {
     const req = Object.assign(
@@ -142,6 +145,22 @@ test("concurrent chat opens, a failed open, exit, close and queued relaunch own 
       listener?.emit("request", req, res);
     });
   }
+  const send = () => stream.sendStream(owner, key, "hello", true);
+
+  t.mock.method(Server.prototype, "listen", function (this: Server) {
+    listener = this;
+    queueMicrotask(() => this.emit("listening"));
+    return this;
+  });
+  t.mock.method(Server.prototype, "address", () => ({ port: 12345 }));
+  return { owner, key, send, ping };
+}
+
+test("concurrent chat opens, a failed open, exit, close and queued relaunch own separate files", async (t) => {
+  const { owner, key, send, ping } = chatStreamFixture(t, "claude");
+  const paths: string[] = [];
+  const headers: string[] = [];
+  const folder = join(env.dispatchDir, "mcp-tools");
   let fail = false;
   let exit: (value: StreamExit) => void = () => assert.fail();
   const sent = deferred<void>();
@@ -179,15 +198,7 @@ test("concurrent chat opens, a failed open, exit, close and queued relaunch own 
       };
     },
   );
-  const send = () => stream.sendStream(owner, key, "hello", true);
-
-  t.mock.method(Server.prototype, "listen", function (this: Server) {
-    listener = this;
-    queueMicrotask(() => this.emit("listening"));
-    return this;
-  });
-  t.mock.method(Server.prototype, "address", () => ({ port: 12345 }));
-  const off = await startToolServer(readToolServerEnabled({}));
+  const off = await startToolServer(readToolServerEnabled({}), readChatHistory);
   await send();
   assert.deepEqual(paths, []);
   assert.equal(fs.existsSync(folder), false);
@@ -195,6 +206,7 @@ test("concurrent chat opens, a failed open, exit, close and queued relaunch own 
   off();
   const stop = await startToolServer(
     readToolServerEnabled({ DISPATCH_TOOL_SERVER: "1" }),
+    readChatHistory,
   );
   t.after(stop);
   fs.mkdirSync(env.dispatchDir, { recursive: true, mode: 0o700 });
@@ -241,4 +253,49 @@ test("concurrent chat opens, a failed open, exit, close and queued relaunch own 
   await stream.stopStream(key);
   assert.equal(fs.existsSync(paths[2]), false);
   assert.equal(await ping(headers[2]), 401);
+});
+
+test("Codex receives chat tools only when enabled and stop revokes the token", async (t) => {
+  const { key, send, ping } = chatStreamFixture(t, "codex");
+  const provider = lookupProvider("codex");
+  const inputs: Parameters<typeof provider.open>[0][] = [];
+  const open: typeof provider.open = (input) => {
+    inputs.push(input);
+    const unused = () => assert.fail("Unexpected session call");
+    const child: ProviderSession = {
+      nativeId: "thread",
+      events: { [Symbol.asyncIterator]: unused },
+      send: () => Promise.resolve({ turnId: "turn" }),
+      configure: unused,
+      answer: unused,
+      cancel: unused,
+      history: unused,
+      terminal: () => null,
+      close() {
+        input.onExit?.({ code: 0, signal: null });
+        return Promise.resolve();
+      },
+    };
+    input.onOpen?.(child);
+    return Promise.resolve(child);
+  };
+  t.mock.method(provider, "open", open);
+  const off = await startToolServer(readToolServerEnabled({}), readChatHistory);
+  await send();
+  assert.equal(Object.hasOwn(inputs[0], "mcp"), false);
+  await stream.stopStream(key);
+  off();
+  const stop = await startToolServer(
+    readToolServerEnabled({ DISPATCH_TOOL_SERVER: "1" }),
+    readChatHistory,
+  );
+  t.after(stop);
+  await send();
+  const { mcp } = inputs[1];
+  assert.ok(mcp);
+  assert.equal(mcp.url, "http://127.0.0.1:12345/mcp");
+  const header = mcp.http_headers.Authorization;
+  assert.equal(await ping(header), 200);
+  await stream.stopStream(key);
+  assert.equal(await ping(header), 401);
 });

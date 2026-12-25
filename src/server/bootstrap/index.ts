@@ -72,6 +72,7 @@ import {
   startCardStatus,
   startCardWatchdog,
 } from "../modules/card-status/index.js";
+import { readChatHistory } from "../modules/handoff/index.js";
 import { startToolServer } from "../modules/tool-server/index.js";
 import { startChats } from "../modules/chats/index.js";
 import {
@@ -539,7 +540,10 @@ export async function main(opts: MainOptions = {}): Promise<{ port: number }> {
 
   const desiredPort = opts.desiredPort ?? config.port ?? DEFAULT_PORT;
   const { server, port } = await listenWithFallback(app, desiredPort);
-  stopToolServer = await startToolServer(readToolServerEnabled());
+  stopToolServer = await startToolServer(
+    readToolServerEnabled(),
+    readChatHistory,
+  );
   markBooted();
   startServiceUpdates();
   console.log(
