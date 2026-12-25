@@ -184,7 +184,7 @@ test("Claude clear boundaries reset a returning native thread without replaying 
   writeHandoff(chatId, {
     segments: [
       segment(a),
-      { ...segment(b), lastDelivered: { [a]: 1 } },
+      { ...segment(b), lastDelivered: { [a]: "1" } },
       { ...segment(c), provider: "claude" },
       segment(b, 0),
     ],
@@ -217,7 +217,7 @@ test("segment registration validates ownership and survives a pending send", asy
   assert.equal(result, "delivered");
   const state = readHandoff(chatId);
   assert.deepEqual(state.segments.at(-1), segment(c));
-  assert.equal(state.segments[1].lastDelivered?.[a], 1);
+  assert.equal(state.segments[1].lastDelivered?.[a], "1");
   assert.equal(state.deliveries[0].status, "delivered");
 });
 test("all blank history has no delivery", async () => {
@@ -256,4 +256,32 @@ test("Codex stores stopped turn evidence separately from the answer", async () =
     return Promise.resolve();
   });
   assert.match(context, /status=stopped\]\nunfinished/);
+});
+
+test("restart restores a withdrawn row without resending the answer", async () => {
+  const { hiddenOf, retractTranscriptLine } =
+    await import("../../services/orchestration/session-transcript.js");
+  const { chatKey } = await import("../chats/index.js");
+  const key = chatKey(chatId);
+  const withdrawn =
+    JSON.stringify({
+      chat: { op: "new", id: "w", type: "user", text: "withdrawn" },
+    }) + "\n";
+  fs.writeFileSync(file, withdrawn + record("answer", "x"));
+  retractTranscriptLine(key, "w");
+  const sent: string[] = [];
+  const send = ({ context }: { context: string }) => {
+    sent.push(context);
+    return Promise.resolve();
+  };
+  assert.equal(await deliverHandoff(input, send), "delivered");
+  assert.match(sent[0], /answer/);
+  assert.doesNotMatch(sent[0], /withdrawn/);
+  hiddenOf(key).clear();
+  recordHandoffSegment(chatId, segment(a, 1));
+  recordHandoffSegment(chatId, segment(b));
+  fs.appendFileSync(file, record("fresh", "y"));
+  assert.equal(await deliverHandoff(input, send), "delivered");
+  assert.match(sent[1], /fresh/);
+  assert.doesNotMatch(sent[1], /answer|withdrawn/);
 });

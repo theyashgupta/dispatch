@@ -33,11 +33,21 @@ export function buildPacket(
     check(renderHistoricalMessage(item), item.kind, index);
     if (item.kind === "proposed_plan") lastPlan = index;
   }
+  for (const [index, item] of history.items.entries()) {
+    const next = history.items[index + 1]?.text ?? input.message;
+    check(item.text + next, item.kind, index);
+    check(item.text + " " + next, item.kind, index);
+  }
   const omitted: string[] = [];
   const messages = history.items.flatMap((item, index) => {
     if (item.kind === "proposed_plan" && index !== lastPlan) return [];
     const itemId = quoteSlashCommands(item.itemId);
-    if (item.text.includes("\n[truncated]")) {
+    if (
+      item.text.includes("\n[truncated]") ||
+      ((item.kind === "error" || item.kind === "run_interrupt_result") &&
+        item.text.length === 501 &&
+        item.text.endsWith("…"))
+    ) {
       omitted.push(itemId);
       return [];
     }

@@ -15,7 +15,7 @@ test("private atomic replacement validates file names and native ownership", () 
         provider: "claude" as const,
         nativeId: "a",
         start: 0,
-        lastDelivered: { a: 3 },
+        lastDelivered: { a: "row" },
       },
     ],
     deliveries: [],
@@ -49,7 +49,7 @@ test("private atomic replacement validates file names and native ownership", () 
   assert.throws(() =>
     writeHandoff("chat", {
       ...state,
-      segments: [{ ...state.segments[0], lastDelivered: { other: 1 } }],
+      segments: [{ ...state.segments[0], lastDelivered: { other: "row" } }],
     }),
   );
   fs.writeFileSync(

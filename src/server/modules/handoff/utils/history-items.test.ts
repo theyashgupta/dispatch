@@ -84,19 +84,19 @@ test("a clear invalidates an older cursor and a delta skips the target's own his
     { nativeId: "b", events: events({ type: "assistant", text: "own" }) },
     { nativeId: "c", events: events({ type: "assistant", text: "recent" }) },
   ];
-  const full = historyItems(logs, "b", { a: 1 });
+  const full = historyItems(logs, "b", { a: "0" });
   assert.equal(full.strategy, "full");
   assert.deepEqual(
     full.items.map((i) => i.text),
     ["new", "recent"],
   );
-  const delta = historyItems(logs, "b", { a: 3 });
+  const delta = historyItems(logs, "b", { a: "2" });
   assert.equal(delta.strategy, "delta");
   assert.deepEqual(
     delta.items.map((i) => i.text),
     ["recent"],
   );
-  assert.deepEqual(delta.end, { a: 3, b: 1, c: 1 });
+  assert.deepEqual(delta.end, { a: "2", b: "0", c: "0" });
 });
 
 test("late rows on an earlier native id cannot displace another source's cursor", () => {
@@ -116,10 +116,23 @@ test("late rows on an earlier native id cannot displace another source's cursor"
       ),
     },
   ];
-  const delta = historyItems(logs, "b", { a: 1, c: 1 });
+  const delta = historyItems(logs, "b", { a: "0", c: "0" });
   assert.deepEqual(
     delta.items.map((i) => i.text),
     ["late", "new"],
   );
-  assert.deepEqual(delta.end, { a: 2, c: 2 });
+  assert.deepEqual(delta.end, { a: "1", c: "1" });
+});
+
+test("missing cursor on one source restores full history across sources", () => {
+  const logs = [
+    { nativeId: "a", events: events({ type: "assistant", text: "prior" }) },
+    { nativeId: "c", events: events({ type: "user", text: "replaced" }) },
+  ];
+  const result = historyItems(logs, "b", { a: "0", c: "missing" });
+  assert.equal(result.strategy, "full");
+  assert.deepEqual(
+    result.items.map((item) => item.text),
+    ["prior", "replaced"],
+  );
 });

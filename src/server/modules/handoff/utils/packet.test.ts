@@ -178,3 +178,55 @@ test("scan before dropping attachment lines and excluding mapper truncations", (
     null,
   );
 });
+
+test("adjacent candidates refuse split credentials before selection", () => {
+  const value = "v".repeat(32);
+  const pairs = [
+    ...["ghp_", "sk-", "npm_", "AKIA", "xoxb-", "eyJ"].map((prefix) => [
+      prefix,
+      value,
+    ]),
+    ["postgres://" + value + ":" + value, "@" + value + "/db"],
+    ["-----BEGIN RSA", "PRIVATE KEY-----"],
+  ];
+  for (const [left, right] of pairs) {
+    const rows = history(
+      { type: "assistant", text: "x".repeat(65000) + " " + left },
+      { type: "user", text: right },
+    );
+    assert.throws(
+      () => buildPacket(rows, input),
+      (error: unknown) =>
+        error instanceof Error &&
+        /^Secret in \w+ \d+$/.test(error.message) &&
+        error.cause === undefined,
+    );
+  }
+});
+test("adjacent history and current message refuse a split assignment", () => {
+  assert.throws(
+    () =>
+      buildPacket(history({ type: "user", text: "token:" }), {
+        ...input,
+        message: "v".repeat(32),
+      }),
+    /^Error: Secret in \w+ \d+$/,
+  );
+});
+test("clipped notices and errors count as omissions while intact ellipses survive", () => {
+  const clipped = "Stopped ".padEnd(500, "x") + "…";
+  const packet = buildPacket(
+    history(
+      { type: "error", text: clipped },
+      { type: "notice", text: clipped },
+      { type: "error", text: "short…" },
+    ),
+    input,
+  );
+  assert.match(
+    packet?.context ?? "",
+    /Selected 1 intact item; omitted 2 items/,
+  );
+  assert.match(packet?.context ?? "", /short…/);
+  assert.doesNotMatch(packet?.context ?? "", /xxxxx/);
+});

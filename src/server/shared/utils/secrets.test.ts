@@ -113,3 +113,27 @@ test("only MySQL's attached lowercase password flag refuses the command", () => 
   ])
     assert.equal(containsSecret(text), false);
 });
+
+test("escaped and embedded credentials refuse without changing the mask", () => {
+  const value = "v".repeat(32);
+  const url = "postgres://" + value + ":" + value;
+  const cases = [
+    "logs/openai_sk-proj-" + value + ".txt",
+    "key_sk-" + value,
+    String.raw`printf 'A\nsk-` + value + "'",
+    String.raw`'X: 1\nBearer ` + value + "'",
+    JSON.stringify({ url: url + "@" + value }).replaceAll("/", String.raw`\/`),
+    url + " x@" + value + "/db",
+    JSON.stringify({ Authorization: "Basic " + value }),
+    "curl --user " + value + ":" + value,
+    "--access-token " + value,
+    "--auth-token " + value,
+    JSON.stringify(["--token", value]),
+    'os.environ["DB_PASSWORD"] = "' + value + '"',
+    JSON.stringify(JSON.stringify(JSON.stringify({ password: value }))),
+  ];
+  assert.deepEqual(
+    cases.flatMap((text, index) => (containsSecret(text) ? [] : [index])),
+    [],
+  );
+});

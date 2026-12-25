@@ -15,7 +15,7 @@ const stateSchema = z
         nativeId: z.string().regex(CLAUDE_SESSION_ID),
         start: z.int().nonnegative(),
         lastDelivered: z
-          .record(z.string().regex(CLAUDE_SESSION_ID), z.int().nonnegative())
+          .record(z.string().regex(CLAUDE_SESSION_ID), z.string().min(1))
           .nullable(),
       }),
     ),

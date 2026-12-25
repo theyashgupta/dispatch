@@ -101,7 +101,7 @@ function historicalMessage(
   }
 }
 
-/** Track each transcript independently because an earlier source can gain rows after delivery. */
+/** Resolve stored row IDs on every read because a restart can renumber withdrawn rows. */
 export function historyItems(
   logs: readonly {
     nativeId: string;
@@ -109,30 +109,38 @@ export function historyItems(
     stopped?: ReadonlySet<string>;
   }[],
   target: string,
-  lastDelivered: Record<string, number> | null,
+  lastDelivered: Record<string, string> | null,
 ) {
-  const end = new Map<string, number>();
-  let delta = lastDelivered !== null;
+  const end = new Map<string, string>();
+  const cursors = new Map<string, number>();
   const rows = [];
-  let boundary = 0;
+  let boundary = -1;
   for (const { nativeId, events, stopped } of logs) {
-    const cursor =
-      lastDelivered && Object.hasOwn(lastDelivered, nativeId)
-        ? lastDelivered[nativeId]
-        : 0;
     for (const event of events) {
       if (event.parent !== undefined) continue;
-      end.set(nativeId, Math.max(end.get(nativeId) ?? 0, event.seq + 1));
-      if (event.type === "context_cleared") {
-        boundary = rows.length;
-        delta = lastDelivered !== null && event.seq < cursor;
-      } else if (nativeId !== target)
-        rows.push({ event, nativeId, cursor, stopped });
+      end.set(nativeId, event.id);
+      if (
+        lastDelivered &&
+        Object.hasOwn(lastDelivered, nativeId) &&
+        lastDelivered[nativeId] === event.id
+      )
+        cursors.set(nativeId, rows.length);
+      if (event.type === "context_cleared") boundary = rows.length;
+      rows.push({ event, nativeId, stopped });
     }
   }
+  const delta =
+    lastDelivered !== null &&
+    Object.keys(lastDelivered).every((id) => cursors.has(id)) &&
+    (boundary < 0 || (cursors.get(rows[boundary].nativeId) ?? -1) >= boundary);
   const items: HistoryItem[] = [];
-  for (const { event, nativeId, cursor, stopped } of rows.slice(boundary)) {
-    if (delta && event.seq < cursor) continue;
+  for (let index = boundary + 1; index < rows.length; index++) {
+    const { event, nativeId, stopped } = rows[index];
+    if (
+      nativeId === target ||
+      (delta && index <= (cursors.get(nativeId) ?? -1))
+    )
+      continue;
     const message = historicalMessage(event, nativeId);
     if (!message) continue;
     if (event.type === "assistant" && stopped?.has(event.id))

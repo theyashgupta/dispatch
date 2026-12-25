@@ -40,6 +40,7 @@ Line form: `- Area: limit (ticket or pull request; release)`. A mark of `(not ch
 
 ## Chat
 
+- Chat: A withdrawn prompt can reappear in the chat view and in handoff history after a server restart because the server keeps withdrawn message IDs in memory. (LOCAL-474; next)
 - Chat: A second browser tab can still get a refusal (409) during a chat fork. A page refresh corrects this. (no reference; 4.28.5) (not checked again)
 - Chat: Resume, Restart and Run Claude stay disabled if a start step stays set. A review found no path to that state. (no reference; 4.28.5) (not checked again)
 - Chat: Card send and Stop: After a downgrade to 4.28.2 or earlier, a new page in an open tab gets an error (400). The text stays in the box. A reload corrects this. (no reference; 4.28.3) (not checked again)
