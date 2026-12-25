@@ -107,7 +107,7 @@ async function shown(cardId: string): Promise<string[]> {
   );
 }
 
-async function streamCard(title: string, turns: unknown[][]) {
+async function createStreamCard(title: string) {
   const card = await store.createLocalCard(SBX, title, "");
   await store.completeStart(card.id, undefined, {
     workspacePath: env.root,
@@ -117,6 +117,12 @@ async function streamCard(title: string, turns: unknown[][]) {
   const sessionId = store.getCard(card.id)!.activeSessionId!;
   await store.setSessionRuntime(card.id, sessionId, "stream");
   await store.detachSessionTerminal(card.id, sessionId);
+  return { id: card.id, sessionId };
+}
+
+async function streamCard(title: string, turns: unknown[][]) {
+  const card = await createStreamCard(title);
+  const { sessionId } = card;
   const dir = fs.mkdtempSync(path.join(env.root, `${title}-`));
   const scenario = path.join(dir, "scenario.json");
   fs.writeFileSync(scenario, JSON.stringify({ turns }));
@@ -894,8 +900,37 @@ for (const scenario of [
   });
 }
 
-void test("stream: a previous identical upload stays visible when the stopped turn wrote no user line", async () => {
-  const c = await streamCard("files-older", [WAIT, [{ type: "wait" }]]);
+void test("stream: a previous identical upload stays visible when the stopped turn wrote no user line", async (t) => {
+  const { getProvider } = await import("../providers/index.js");
+  const adapter = getProvider("claude");
+  const c = await createStreamCard("files-older");
+  let finish!: () => void;
+  const exited = new Promise<{ code: number; signal: null }>((resolve) => {
+    finish = () => resolve({ code: 0, signal: null });
+  });
+  let complete!: () => void;
+  const spawn: typeof adapter.spawnStream = (_argv, _options, receive) => {
+    complete = () => receive(line({ type: "result", subtype: "success" }));
+    return {
+      exited,
+      stop() {
+        finish();
+        return exited;
+      },
+      write(frame) {
+        if (frame.includes('"interrupt"')) queueMicrotask(complete);
+      },
+    };
+  };
+  t.mock.method(adapter, "spawnStream", spawn);
+  await startStream(
+    c.id,
+    c.sessionId,
+    { argv: [], env: {}, cwd: env.root },
+    "ticket prompt",
+  );
+  complete();
+  assert.equal(streamStatus(c.id, c.sessionId).turn, "idle");
   const data = PNG.toString("base64");
   await transcript(c.id, [
     user("old", [
@@ -908,12 +943,27 @@ void test("stream: a previous identical upload stays visible when the stopped tu
   ]);
   const card = store.getCard(c.id)!;
   await userSendInput(card, "", [{ name: "again.png", data }]);
-  await settle();
   assert.deepEqual(await interruptCard(card, card.sessions![0]), {
     stopped: true,
     restoreText: null,
   });
-  assert.deepEqual(await shown(c.id), ["[image]", "Stopped by you"]);
+  const { events } = await transcriptPage(card, { limit: 50 });
+  assert.equal(events.length, 2);
+  const [previous, stop] = events;
+  assert.equal(previous.type, "user");
+  assert.equal(previous.id, "old:0");
+  assert.equal(previous.text, "");
+  assert.deepEqual(
+    previous.attachments?.map(({ name, kind, mime, size }) => ({
+      name,
+      kind,
+      mime,
+      size,
+    })),
+    [{ name: "again.png", kind: "image", mime: "image/png", size: PNG.length }],
+  );
+  assert.equal(stop.type, "notice");
+  assert.equal(stop.text, "Stopped by you");
 });
 
 for (const worked of [false, true]) {

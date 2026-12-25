@@ -321,7 +321,12 @@ export function mountApi(app: express.Express, router: express.Router): void {
     express.json({ limit: ATTACHMENT_BODY_LIMIT }),
   );
   app.post(
-    ["/api/sessions/:cardId/input", "/api/chats", "/api/chats/:id/input"],
+    [
+      "/api/sessions/:cardId/input",
+      "/api/chats",
+      "/api/chats/:id/input",
+      "/api/pr-reviews/:id/input",
+    ],
     express.json({ limit: SESSION_INPUT_BODY_LIMIT }),
   );
   app.post("/api/hook/question", express.json({ limit: "300kb" }));

@@ -1,3 +1,4 @@
+import { chatAttachmentsRouter } from "../modules/chat-attachments/index.js";
 import { providersRouter } from "../modules/provider-status/index.js";
 import { Router } from "express";
 import { boardRouter } from "./board.route.js";
@@ -73,6 +74,7 @@ apiRouter.use(archiveRouter);
 apiRouter.use(pushRouter);
 apiRouter.use(sessionsRouter);
 apiRouter.use(chatsRouter);
+apiRouter.use(chatAttachmentsRouter);
 apiRouter.use(queueRouter);
 apiRouter.use(viewerRouter);
 apiRouter.use(accountsRouter);

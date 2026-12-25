@@ -384,3 +384,21 @@ void test("boot retries recover only pre-boot user rows of existing listed chats
   assert.equal(row("later")?.state, "waiting");
   assert.equal(row("later-review")?.state, "waiting");
 });
+
+test("queued attachment references omit private storage fields", () => {
+  const file = {
+    id: "pic",
+    kind: "image",
+    name: "one.png",
+    mime: "image/png",
+    size: 8,
+  };
+  queue.addMessage({
+    ...message("photos", "photos-1"),
+    files: [{ ...file, path: "/private", sha256: "digest" }],
+  });
+  assert.deepEqual(
+    queue.listQueue("owner").find((item) => item.id === "photos-1")?.files,
+    [file],
+  );
+});

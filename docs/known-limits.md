@@ -27,7 +27,7 @@ Line form: `- Area: limit (ticket or pull request; release)`. A mark of `(not ch
 - Queue: The first message of a new chat has no retry id. A lost reply can create a second chat. (LOCAL-436, #645; 4.29.0)
 - Queue: A 409 that stored nothing keeps the box locked. (LOCAL-436, #645; 4.29.0)
 - Queue: A 500 with a reason shows only the lock line. (LOCAL-436, #645; 4.29.0)
-- Queue: File contents stay in memory only. (LOCAL-436, #645; 4.29.0)
+- Queue: The browser keeps unsent file contents in memory only. (LOCAL-436, #645; 4.29.0)
 - Queue: The server forgets an id after 50 later messages. (LOCAL-436, #645; 4.29.0)
 - Queue: A duplicated tab or blocked browser storage loses the lock protection. (LOCAL-436, #645; 4.29.0)
 - Queue: A final refusal can lose its reason after you leave the chat. A recalled prompt then stays only in the history. (LOCAL-436, #645; 4.29.0)
@@ -46,6 +46,11 @@ Line form: `- Area: limit (ticket or pull request; release)`. A mark of `(not ch
 - Queue: A waiting or sent message of the plain chat queue can be missing from the screen or show as a false copy (also after `/clear` or `/compact`). You cannot edit a held row, and after **Remove** the focus goes to the next row. The focus, **Show all** and the live region of the rows are not verified in a browser. (no reference; 4.28.5) (not checked again)
 
 ## Chat
+
+- Chat: File chips show the name only. T3 Code also offers a download. (LOCAL-458; next)
+- Chat: When you send the same picture under two names, both messages show the name that was first used last. (LOCAL-458; next)
+- Chat: A picture becomes unavailable when its workspace or review worktree is removed. (LOCAL-458; next)
+- Chat: Old messages without attachment records keep their original placeholders and file paths. (LOCAL-458; next)
 
 - Chat: The handoff secret scan is pattern based and incomplete. It does not detect other Authorization and Bearer syntax, other key labels and key names, secrets split with extra characters or across three or more items, encoded or coloured text, URLs with no scheme or no password part, other command flags, and other vendor token formats. (LOCAL-474; next)
 - Chat: The handoff scan can miss a password in a web link if it starts with digits followed by `/`, `?` or `#`, or contains a space, quote or backtick. (LOCAL-474; next)

@@ -190,3 +190,28 @@ test("withdrawn prompts stay hidden during replay", () => {
     [],
   );
 });
+
+test("only matched upload paths can supply file chips", () => {
+  const file = {
+    id: "one",
+    name: "note",
+    kind: "text" as const,
+    mime: "text/plain",
+    size: 1,
+  };
+  const mapper = createCodexLogMapper({
+    cwd: "",
+    matchAttachments: () => ({ text: "", attachments: [file] }),
+  });
+  assert.deepEqual(
+    mapper.push(
+      line({
+        op: "new",
+        type: "user",
+        id: "u",
+        text: "Attached files: /work/note",
+      }),
+    ),
+    [{ type: "user", id: "u", at, seq: 0, text: "", attachments: [file] }],
+  );
+});

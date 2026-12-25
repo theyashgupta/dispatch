@@ -1,3 +1,5 @@
+import { hash } from "node:crypto";
+import type { SessionAttachment } from "../../../../shared/session-attachments.js";
 import {
   TRANSCRIPT_TEXT_MAX,
   type ChatEvent,
@@ -255,11 +257,15 @@ function taskNotices(text: string): ChatEventBody[] {
   });
 }
 
+function unwrapPasted(raw: string) {
+  const unwrapped = raw.replace(PASTED, "$2");
+  return unwrapped === raw ? raw : unwrapped.trim();
+}
+
 /** Map one user text to its event bodies. See docs/adr/transcript-events.md. */
 function userTextBodies(raw: string, origin: string): ChatEventBody[] {
   if (origin === "task-notification") return taskNotices(raw.trimStart());
-  const unwrapped = raw.replace(PASTED, "$2");
-  const text = unwrapped === raw ? raw : unwrapped.trim();
+  const text = unwrapPasted(raw);
   if (text !== raw && /^\s*<pasted_content[ >]/.test(raw))
     return [{ type: "user", text: cap(text) }];
   const trimmed = text.trimStart();
@@ -309,6 +315,10 @@ export function createTranscriptMapper(opts: {
   clearedFrom?: (entry: object) => string | null;
   hidden?: ReadonlySet<string>;
   userText?: (text: string, seq: number) => string;
+  matchAttachments?: (
+    text: string,
+    digests: readonly string[],
+  ) => { text: string; attachments: SessionAttachment[] } | undefined;
 }): TranscriptMapper {
   const prefix = opts.cwd === "" ? null : opts.cwd.replace(/\/+$/, "") + "/";
   const ids = new Set<string>();
@@ -333,7 +343,12 @@ export function createTranscriptMapper(opts: {
     body: ChatEventBody,
     at: unknown,
   ): ChatEvent | null {
-    if (ids.has(id) || (body.type === "user" && body.text.trim() === ""))
+    if (
+      ids.has(id) ||
+      (body.type === "user" &&
+        !body.attachments?.length &&
+        body.text.trim() === "")
+    )
       return null;
     ids.add(id);
     if (ids.size > IDS_MAX) ids.delete(ids.values().next().value as string);
@@ -532,11 +547,52 @@ export function createTranscriptMapper(opts: {
     return tool;
   }
 
+  function attachedUser(content: unknown) {
+    if (!opts.matchAttachments || opts.sidechain) return;
+    const parts: unknown[] =
+      typeof content === "string"
+        ? [{ type: "text", text: content }]
+        : Array.isArray(content)
+          ? content
+          : [];
+    const texts: string[] = [];
+    const digests: string[] = [];
+    for (const part of parts) {
+      if (!isObject(part)) return;
+      if (part.type === "text") texts.push(str(part.text));
+      else if (
+        part.type === "image" &&
+        isObject(part.source) &&
+        part.source.type === "base64" &&
+        typeof part.source.data === "string"
+      ) {
+        digests.push(hash("sha256", Buffer.from(part.source.data, "base64")));
+      } else return;
+    }
+    const text = unwrapPasted(texts.join("\n"));
+    if (!digests.length && !text.includes("Attached files: ")) return;
+    return opts.matchAttachments(text, digests);
+  }
+
   function user(entry: Json): ChatEvent[] {
     const uuid = str(entry.uuid) || `entry:${seq}`;
     const at = entry.timestamp;
     const content = isObject(entry.message) ? entry.message.content : undefined;
     const origin = isObject(entry.origin) ? str(entry.origin.kind) : "";
+    const matched =
+      origin === "task-notification" ? undefined : attachedUser(content);
+    if (matched) {
+      const event = make(
+        uuid + ":0",
+        {
+          type: "user",
+          text: cap(opts.userText?.(matched.text, seq) ?? matched.text),
+          attachments: matched.attachments,
+        },
+        at,
+      );
+      return event ? [event] : [];
+    }
     const texts = (i: number, text: string): ChatEvent[] =>
       userTextBodies(opts.userText?.(text, seq) ?? text, origin).flatMap(
         (body, k) => {

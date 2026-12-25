@@ -27,11 +27,13 @@ export function MessageMeta({ at, text, user }: MessageMetaProps) {
           "opacity-0 group-focus-within/message:opacity-100 group-hover/message:opacity-100 pointer-coarse:opacity-100",
       )}
     >
-      <CopyButtonControl
-        label={user ? "Copy message" : "Copy answer"}
-        status={status}
-        onCopy={() => void copy(text)}
-      />
+      {(!user || text.length > 0) && (
+        <CopyButtonControl
+          label={user ? "Copy message" : "Copy answer"}
+          status={status}
+          onCopy={() => void copy(text)}
+        />
+      )}
       {time && (
         <TooltipProvider>
           <Tooltip>

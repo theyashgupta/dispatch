@@ -17,6 +17,7 @@ export interface HistoryItem {
   itemId: string;
   status: string;
   compactionCommand?: boolean;
+  attachmentNames?: string[];
 }
 
 function historicalMessage(
@@ -37,9 +38,10 @@ function historicalMessage(
   });
   switch (event.type) {
     case "user":
-      if (event.text === "[image]") return null;
+      if (event.text === "[image]" && !event.attachments?.length) return null;
       return {
         ...item("user_message", event.text),
+        attachmentNames: event.attachments?.map((file) => file.name),
         compactionCommand: event.text.trim().toLowerCase() === "/compact",
       };
     case "assistant":

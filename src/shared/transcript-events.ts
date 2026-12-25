@@ -1,3 +1,4 @@
+import type { SessionAttachment } from "./session-attachments.js";
 import type { SessionUsage } from "./types.js";
 
 export const TRANSCRIPT_TEXT_MAX = 64 * 1024;
@@ -73,7 +74,11 @@ export interface ToolResult {
 
 export type ChatEventBody =
   | { type: "provider_switch"; fromModel: string; toModel: string }
-  | { type: "user"; text: string }
+  | {
+      type: "user";
+      text: string;
+      attachments?: SessionAttachment[];
+    }
   | { type: "assistant"; text: string; partial?: boolean; ended?: boolean }
   | { type: "thinking"; text: string; durationMs?: number }
   | {

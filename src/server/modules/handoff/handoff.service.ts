@@ -7,6 +7,7 @@ import path from "node:path";
 import type { ChatEvent } from "../../../shared/transcript-events.js";
 import { DISPATCH_DIR } from "../../shared/config/index.js";
 import { configDirOf } from "../../services/orchestration/supervisor-transcript.js";
+import { matchAttachments } from "../chat-attachments/index.js";
 import { hiddenOf } from "../../services/orchestration/session-transcript.js";
 
 import {
@@ -111,11 +112,13 @@ async function transcript(
     !(await history.isInsideRoot(file, root))
   )
     throw new Error("Invalid handoff transcript");
+  const key = "chat:" + chat.id;
   const mapper = history.mapper({
     cwd,
     clearedFrom,
     userText: blockReader(segments, nativeId, true),
-    hidden: hiddenOf("chat:" + chat.id),
+    hidden: hiddenOf(key),
+    matchAttachments: (text, digests) => matchAttachments(key, text, digests),
     onStoppedAnswer: (id) => {
       stopped.add(id);
     },

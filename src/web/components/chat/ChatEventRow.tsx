@@ -1,3 +1,4 @@
+import { ChatAttachments } from "./ChatAttachments";
 import { MessageMeta } from "./MessageMeta";
 import {
   REVEAL_INTERVAL_MS,
@@ -35,16 +36,24 @@ function Divider({ text }: { text: string }) {
   );
 }
 
-function UserBubble({ text }: { text: string }) {
+function UserBubble({
+  text,
+  attachments,
+  id,
+}: Extract<ChatEvent, { type: "user" }>) {
   const [expanded, setExpanded] = useState(false);
   const bodyId = useId();
   const folds = foldsUserMessage(text);
   return (
-    <Card className="max-w-full gap-0 rounded-2xl border-0 p-(--space-md) text-base shadow-none">
+    <Card className="max-w-full min-w-0 gap-0 rounded-2xl border-0 p-(--space-md) text-base shadow-none">
+      {attachments?.length ? (
+        <ChatAttachments files={attachments} pending={id === "pending-send"} />
+      ) : null}
       <div
         id={bodyId}
         className={cn(
           "wrap-anywhere whitespace-pre-wrap",
+          !!attachments?.length && !!text && "mt-(--space-sm)",
           folds && !expanded && "line-clamp-6",
         )}
       >
@@ -138,7 +147,7 @@ function EventRow({
     case "user":
       return (
         <div className="group/message flex max-w-4/5 min-w-0 flex-col items-end self-end">
-          <UserBubble text={event.text} />
+          <UserBubble {...event} />
           <MessageMeta user text={event.text} at={event.at} />
         </div>
       );

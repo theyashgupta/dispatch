@@ -1,3 +1,4 @@
+import type { SessionAttachment } from "./session-attachments.js";
 import type { ToolWork } from "./session-activity.js";
 import type {
   ChatEvent,
@@ -317,12 +318,21 @@ export function hideNoReplyTurns(events: ChatEvent[]): ChatEvent[] {
  */
 export function withPendingSend(
   events: ChatEvent[],
-  pending: { text: string; after: number } | null,
+  pending: {
+    text: string;
+    after: number;
+    attachments?: SessionAttachment[];
+  } | null,
 ): ChatEvent[] {
   if (pending === null) return events;
   const text = pending.text.trim();
   const landed = events.some(
-    (e) => e.type === "user" && e.seq > pending.after && e.text.trim() === text,
+    (e) =>
+      e.type === "user" &&
+      e.seq > pending.after &&
+      e.text.trim() === text &&
+      (!pending.attachments?.length ||
+        pending.attachments.length === e.attachments?.length),
   );
   if (landed) return events;
   return [
@@ -332,6 +342,7 @@ export function withPendingSend(
       seq: (events.at(-1)?.seq ?? 0) + 1,
       type: "user",
       text: pending.text,
+      ...(pending.attachments?.length && { attachments: pending.attachments }),
     },
   ];
 }

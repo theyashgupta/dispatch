@@ -131,6 +131,23 @@ test("firstSendPending drops the row at once when the process ended with a notic
   assert.equal(firstSendPending("Fix it", [], false, true), null);
 });
 
+test("the first chat message can contain only an attachment", () => {
+  const files = [
+    {
+      id: "a",
+      name: "note",
+      kind: "text" as const,
+      mime: "text/plain",
+      size: 1,
+    },
+  ];
+  assert.deepEqual(firstSendPending("", [], false, false, files), {
+    text: "",
+    after: 0,
+    attachments: files,
+  });
+});
+
 test("model and effort refusals explain which choice to change without a server message", () => {
   for (const field of ["model", "effort"]) {
     const text = chatSendFailureCopy({
