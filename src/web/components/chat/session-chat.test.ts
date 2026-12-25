@@ -429,7 +429,10 @@ test("sending a file through the working composer keeps Copy answer hidden durin
   });
   const root = createRoot(container as unknown as Element);
   t.after(async () => {
-    await act(() => root.unmount());
+    await act(() => {
+      root.unmount();
+      return Promise.resolve();
+    });
     for (const key of ["window", "document", "IS_REACT_ACT_ENVIRONMENT"])
       Reflect.deleteProperty(globalThis, key);
   });
@@ -499,7 +502,10 @@ test("sending a file through the working composer keeps Copy answer hidden durin
     });
     return null;
   }
-  await act(() => root.render(createElement(Probe)));
+  await act(() => {
+    root.render(createElement(Probe));
+    return Promise.resolve();
+  });
   await act(async () => {
     assert.ok(view.drop);
     view.drop({
@@ -514,6 +520,7 @@ test("sending a file through the working composer keeps Copy answer hidden durin
   await act(() => {
     assert.ok(view.click);
     view.click({ ctrlKey: false, metaKey: false });
+    return Promise.resolve();
   });
   assert.deepEqual(upload.names, ["note.txt"]);
   assert.ok(upload.finish);
@@ -521,7 +528,10 @@ test("sending a file through the working composer keeps Copy answer hidden durin
   const html = renderToStaticMarkup(view.list);
   assert.match(html, /Checking.*data-event-id="pending-send"/s);
   assert.doesNotMatch(html, /aria-label="Copy answer"/);
-  await act(upload.finish);
+  await act(() => {
+    upload.finish?.();
+    return Promise.resolve();
+  });
 });
 
 test("a pending upload keeps the running answer uncopyable until the turn ends", () => {
