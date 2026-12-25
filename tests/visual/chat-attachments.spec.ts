@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import type { SessionAttachment } from "../../src/shared/session-attachments.js";
 import type { ChatDetail } from "../../src/shared/chats.js";
 import { settingsModelOptions } from "../../src/shared/session-model.js";
+import { expectShot } from "./shot.js";
 const now = process.env.DISPATCH_VISUAL_NOW ?? "2026-10-01T12:00:00.000Z";
 const id = "33333333-3333-4333-8333-333333333333";
 const chat: ChatDetail = {
@@ -158,9 +159,8 @@ for (const theme of ["light", "dark"] as const) {
                 ).toBeVisible();
             }
           await expect(page.getByText("Loading picture…")).toHaveCount(0);
-          await expect(page.locator("div.z-9999")).toHaveCount(0);
-          await page.evaluate(() => document.fonts.ready);
-          await expect(page).toHaveScreenshot(
+          await expectShot(
+            page,
             `chat-attachments-${state}-${theme}-${width}.png`,
           );
           if (state === "long-name") return;
@@ -181,12 +181,14 @@ for (const theme of ["light", "dark"] as const) {
               name: "icon.png, zoomable picture",
             });
             await expect(viewport.getByRole("img")).toBeVisible();
-            await expect(page).toHaveScreenshot(
+            await expectShot(
+              page,
               `chat-attachments-large-${theme}-${width}.png`,
             );
             await viewport.click();
             await expect(dialog.getByText("200% zoom")).toBeAttached();
-            await expect(page).toHaveScreenshot(
+            await expectShot(
+              page,
               `chat-attachments-zoomed-${theme}-${width}.png`,
             );
             await viewport.press("0");

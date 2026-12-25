@@ -6,6 +6,7 @@ import {
   mockCodex,
   okUsage,
 } from "./accounts-fixture.js";
+import { expectShot } from "./shot.js";
 
 const url = `http://127.0.0.1:${process.env.DISPATCH_VISUAL_PORT}/#/boards/LOCAL`;
 const now = Date.parse(process.env.DISPATCH_VISUAL_NOW ?? "");
@@ -392,7 +393,8 @@ for (const rail of RAIL_STATES) {
       "title",
       new RegExp(`^Default: ${rail.percent}% used`),
     );
-    await expect(page.locator("[data-slot=sidebar-footer]")).toHaveScreenshot(
+    await expectShot(
+      page.locator("[data-slot=sidebar-footer]"),
       `collapsed-rail-${rail.name}.png`,
     );
   });
