@@ -259,7 +259,10 @@ Read the extra direction first: it names the next version, or the bump (patch, m
 4. Never push, tag or open a pull request yourself. End with the NEEDS_INPUT status line and ask the user to ship the bump pull request.
 5. When the user tells you that the bump pull request merged and asks you to publish, create the draft GitHub release, upload the GIF and the MP4, add the inline player and publish the release. Else end with the NEEDS_INPUT status line and ask the user to publish.
 6. Find the run for the tag push with gh run list -w Publish -b <tag> -e push -L 1. If the list is empty or the command fails, retry for about 5 minutes. If there is still no run, go to step 7. Wait up to about 30 minutes for the run to finish. If it times out, go to step 7. Use gh run view <run-id> to read the result of the job named publish. If that job is missing, go to step 7. If the publish job succeeds, the publish succeeded even if the run shows failure. Do not rerun the workflow.
-7. Read the package name from package.json and run npm view <package>@<version> version. Allow about 2 minutes for the version to appear. End with the DONE status line only when npm has that exact version. If the version is still missing, report a publish failure only if the publish job did not succeed. If the job succeeded, report that npm does not show the version yet. In both cases, end with the NEEDS_INPUT status line.
+7. Read the package name from package.json and run npm view <package>@<version> version. Allow about 2 minutes for the version to appear. End with the DONE status line only when npm has that exact version. If the version is still missing, end with the NEEDS_INPUT status line.
+   - Report a publish failure only if the publish job finished without success.
+   - If the job succeeded, report that npm does not show the version yet.
+   - Otherwise, report that the result is unknown and say why (no run, the wait timed out, or the publish job was missing).
 Never publish by hand and never use a token. When a skill asks for the approval of a person, end with the NEEDS_INPUT status line.
 Never read an env file or a vault.`;
 

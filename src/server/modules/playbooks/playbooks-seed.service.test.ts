@@ -124,7 +124,7 @@ void test("the Release seed has a when line and the release steps", () => {
   }
 });
 
-void test("Release checks the publish job and confirms the exact npm version before DONE", () => {
+void test("Release checks the tag push and the publish job before npm", () => {
   assert.doesNotMatch(releaseSeed, /When the Publish workflow fails/);
   assert.match(releaseSeed, /gh run list -w Publish -b <tag> -e push -L 1/);
   assert.match(
@@ -146,17 +146,44 @@ void test("Release checks the publish job and confirms the exact npm version bef
   assert.match(releaseSeed, /package name from package\.json/);
   assert.match(
     releaseSeed,
-    /npm view <package>@<version> version.*about 2 minutes.*DONE status line only when npm has that exact version/,
-  );
-  assert.match(
-    releaseSeed,
-    /If the version is still missing, report a publish failure only if the publish job did not succeed\./,
-  );
-  assert.match(
-    releaseSeed,
-    /If the job succeeded, report that npm does not show the version yet\. In both cases, end with the NEEDS_INPUT status line\./,
+    /npm view <package>@<version> version.*about 2 minutes/,
   );
   assert.doesNotMatch(releaseSeed.split("npm view")[0], /DONE/);
+});
+
+void test("Release reports each publish outcome after checking npm", () => {
+  const [check, missing] = releaseSeed.split(
+    "If the version is still missing, end with the NEEDS_INPUT status line.",
+  );
+  assert.ok(missing);
+  const outcomes: [string, string, RegExp][] = [
+    [
+      "npm has the version for any job result",
+      check,
+      /End with the DONE status line only when npm has that exact version\./,
+    ],
+    [
+      "job finished without success",
+      missing,
+      /Report a publish failure only if the publish job finished without success\./,
+    ],
+    [
+      "job succeeded",
+      missing,
+      /If the job succeeded, report that npm does not show the version yet\./,
+    ],
+    ["no run", missing, /result is unknown and say why.*no run/],
+    ["timeout", missing, /result is unknown and say why.*the wait timed out/],
+    [
+      "missing job",
+      missing,
+      /result is unknown and say why.*the publish job was missing/,
+    ],
+  ];
+  for (const [outcome, text, rule] of outcomes) {
+    assert.match(text, rule, outcome);
+  }
+  assert.doesNotMatch(missing, /DONE/);
 });
 
 void test("the Release seed that stopped on workflow failure upgrades once", async () => {
