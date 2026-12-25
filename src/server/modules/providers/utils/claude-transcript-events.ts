@@ -569,7 +569,8 @@ export function createTranscriptMapper(opts: {
         digests.push(hash("sha256", Buffer.from(part.source.data, "base64")));
       } else return;
     }
-    const text = unwrapPasted(texts.join("\n"));
+    const raw = texts.join("\n");
+    const text = unwrapPasted(opts.userText?.(raw, seq) ?? raw);
     if (!digests.length && !text.includes("Attached files: ")) return;
     return opts.matchAttachments(text, digests);
   }
@@ -586,7 +587,7 @@ export function createTranscriptMapper(opts: {
         uuid + ":0",
         {
           type: "user",
-          text: cap(opts.userText?.(matched.text, seq) ?? matched.text),
+          text: cap(matched.text),
           attachments: matched.attachments,
         },
         at,

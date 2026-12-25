@@ -1539,6 +1539,27 @@ test("sent files survive a round trip and inline history stays hidden on attache
   );
 });
 
+test("pasted content in history stays hidden when the first Claude message has a file", async () => {
+  const { id, file } = chat("codex");
+  const history = "<pasted_content>prior text</pasted_content>";
+  fs.writeFileSync(file, codexLine(history));
+  await pickChatProvider(id, { provider: "claude" });
+  await sendChatInput(id, "read this", [
+    { name: "note.txt", data: Buffer.from("note").toString("base64") },
+  ]);
+  await finish(id);
+  assert.ok(prompts.at(-1)?.includes(history));
+  const page = await chatTranscriptPage(id, { limit: 10 });
+  const message = page.events.at(-1);
+  assert.ok(message?.type === "user");
+  assert.equal(message.text, "read this");
+  assert.equal(message.attachments?.[0].name, "note.txt");
+  await turn(id, "codex", "continue");
+  const packet = packets.at(-1) ?? "";
+  assert.match(packet, /read this/);
+  assert.doesNotMatch(packet, /prior text|dispatch-handoff/);
+});
+
 test("an image-only history entry is scanned by its registered name before switching", async () => {
   const { id, file } = chat();
   const data = "iVBORw0KGgo=";
