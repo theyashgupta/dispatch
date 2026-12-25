@@ -111,7 +111,7 @@ export const moveBodySchema = z.object(
 /**
  * The `POST /cards/:id/start` body. Every field is optional and a wrong type reads as absent.
  *
- * @remarks The exceptions are `crossSessionInbound` and `accountId`. A value outside the known list or a malformed account id answers 400, because a start must never run on another account than the one the user chose.
+ * @remarks The exceptions are `provider`, `crossSessionInbound` and `accountId`. A value outside the known list or a malformed account id answers 400, because a start must never run on another account than the one the user chose.
  */
 export const startBodySchema = z
   .preprocess(
@@ -128,6 +128,7 @@ export const startBodySchema = z
         .unknown()
         .optional()
         .transform((v) => v === true),
+      provider: z.literal("codex", "invalid provider").optional(),
       inheritFrom: optionalString,
       accountId: accountOrDefaultIdSchema.optional(),
     }),
@@ -167,6 +168,7 @@ export const sessionPinBodySchema = sessionBodySchema.extend({
 
 export const blockedByBodySchema = z.object(
   {
+    provider: z.never("A blocked start cannot select a provider.").optional(),
     blockedBy: z
       .array(
         z
@@ -198,6 +200,7 @@ export const createGroupBodySchema = z
         MARKER_ERROR,
       ),
       memberIds: distinctIds(Infinity, MEMBER_IDS_CODE),
+      provider: z.never("A group cannot select a provider.").optional(),
       folder: z.unknown().optional(),
       repos: z.unknown().optional(),
       playbook: optionalString,

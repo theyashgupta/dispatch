@@ -1975,6 +1975,36 @@ class BoardStore extends EventEmitter {
     });
   }
 
+  prepareCodexSession(id: string, sessionId: string): Promise<void> {
+    return this.enqueue(() => {
+      const card = this.cards.get(id);
+      const session = card?.sessions?.find((s) => s.id === sessionId);
+      if (!card || !session) return [];
+      this.clearHookToken(card, sessionId);
+      this.setActiveSession(
+        card,
+        {
+          provider: "codex",
+          runtime: "stream",
+          agentLabel: "Codex",
+          claudeAccountStale: undefined,
+          terminalMove: undefined,
+          transcriptPath: undefined,
+          claudeAccountId: undefined,
+          pendingClaudeAccountId: undefined,
+          accountPinned: undefined,
+          ...(session.provider !== "codex" && {
+            modelChoice: undefined,
+            launchModel: undefined,
+          }),
+        },
+        sessionId,
+      );
+      if (session.state === "stopped") writeSessionState(session, "idle");
+      return [];
+    });
+  }
+
   setSessionRuntime(
     id: string,
     sessionId: string,

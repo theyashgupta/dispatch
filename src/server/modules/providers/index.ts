@@ -113,6 +113,7 @@ export {
 } from "./utils/index.js";
 export { syncRepoHooks } from "./repo-hooks.service.js";
 export { encodeFrame, decodeFrames } from "./utils/index.js";
+export { codexStart, assertSingleCodexSession } from "./codex-card.service.js";
 export { CodexClient } from "./codex-client.service.js";
 export { CodexServer } from "./codex-server.service.js";
 export type {

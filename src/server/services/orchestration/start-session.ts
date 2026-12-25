@@ -1,3 +1,4 @@
+import { codexStart } from "../../modules/providers/index.js";
 import { launchGuard as guard } from "../../modules/launch-guard/index.js";
 import {
   RENEWAL_STUCK_CODE,
@@ -224,6 +225,7 @@ export async function startSession(
     newSession?: boolean;
     inheritFrom?: string;
     account?: string;
+    provider?: "codex";
   },
 ): Promise<void> {
   const hold = backgroundTurn();
@@ -244,6 +246,13 @@ export async function startSession(
     const playbookName = opts?.playbook ?? card.startIntent?.playbook;
 
     const { activeRecord, name } = startTarget(card);
+    const codex = codexStart(
+      card,
+      opts?.provider,
+      wantsNewSession,
+      opts?.inheritFrom,
+      opts?.account,
+    );
     let sessionName = name;
     if (wantsNewSession) {
       reserved = await store.reserveNewSession(
@@ -284,7 +293,7 @@ export async function startSession(
       return;
     }
 
-    if (reserved == null && (await hasSession(`=${session}`))) {
+    if (!codex && reserved == null && (await hasSession(`=${session}`))) {
       if (card.hookToken && card.activeSessionId) {
         registerHookToken(card.hookToken, cardId, card.activeSessionId);
       }
@@ -358,6 +367,7 @@ export async function startSession(
       warnings,
       inheritBaseRef: reserved?.parentBranch,
       launchIntent,
+      codex,
       requestedAccountId: opts?.account,
     };
 
@@ -372,7 +382,12 @@ export async function startSession(
         throw new StartStepError(MEMORY_STEP, memory.reason, "config");
       for (const step of steps) {
         currentStep = step;
-        await store.setProvisioning(cardId, step.statusText);
+        await store.setProvisioning(
+          cardId,
+          codex && step.name === "starting claude"
+            ? "Starting Codex…"
+            : step.statusText,
+        );
         await step.run(ctx);
         done.push(step);
       }
@@ -441,6 +456,7 @@ export async function startSession(
 }
 
 export interface CardStartInput {
+  provider?: "codex" | undefined;
   extraDirection: string;
   playbook?: string | undefined;
   crossSessionInbound?: CrossSessionInbound | undefined;
@@ -507,6 +523,7 @@ export async function prepareCardStart(
   const { playbook, newSession, inheritFrom, workspace } = input;
   const card = actionableCard(id);
 
+  codexStart(card, input.provider, newSession, inheritFrom, input.accountId);
   if (card.paused) throw new ConflictError("card-paused");
 
   if (card.column === "done") {
@@ -638,17 +655,31 @@ export async function commitCardStart(
   if (store.isStarting(id)) {
     throw new ConflictError("a session start is already in progress");
   }
-  assertBoardNotDeleting(store.getCard(id)?.boardKey);
+  const current = store.getCard(id);
+  assertBoardNotDeleting(current?.boardKey);
+  if (current)
+    codexStart(
+      current,
+      input.provider,
+      input.newSession,
+      input.inheritFrom,
+      input.accountId,
+    );
   if (input.workspace) await store.setCardWorkspace(id, input.workspace);
   await beforeStart?.();
   assertBoardNotDeleting(store.getCard(id)?.boardKey);
-  void sessionStarter.start(id, input.extraDirection, config, {
-    playbook: input.playbook,
-    crossSessionInbound: input.crossSessionInbound,
-    newSession: input.newSession,
-    inheritFrom: input.inheritFrom,
-    account: input.accountId,
-  });
+  void sessionStarter
+    .start(id, input.extraDirection, config, {
+      playbook: input.playbook,
+      crossSessionInbound: input.crossSessionInbound,
+      newSession: input.newSession,
+      inheritFrom: input.inheritFrom,
+      ...(input.provider && { provider: input.provider }),
+      account: input.accountId,
+    })
+    .catch((err: unknown) =>
+      console.warn("[start-session] start refused:", err),
+    );
 }
 
 /**

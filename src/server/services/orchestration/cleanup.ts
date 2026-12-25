@@ -1,4 +1,5 @@
 import path from "node:path";
+import type { Session } from "../../../shared/types.js";
 import fsp from "node:fs/promises";
 import { boardRepository as store } from "../../store/board-repository.js";
 import { killTtyd } from "../../adapters/ttyd.js";
@@ -29,6 +30,13 @@ export const streamTools = {
   interrupted: streamInterrupted,
   watchStop: watchStreamStop,
 };
+
+/** A Codex server can survive a crash before Dispatch opens its stream again. */
+export function stopCardStream(session: Session) {
+  return session.provider === "codex"
+    ? streamTools.stop(session.id, undefined, session.provider)
+    : streamTools.stop(session.id);
+}
 
 export async function killSessionProcesses(
   tmuxSession: string | undefined,
@@ -222,7 +230,7 @@ export async function cleanupWorkspace(
 
   const killT0 = perfCleanup ? performance.now() : 0;
   await killSessionProcesses(session);
-  if (target?.runtime === "stream") await streamTools.stop(target.id);
+  if (target?.runtime === "stream") await stopCardStream(target);
   const killMs = perfCleanup ? performance.now() - killT0 : 0;
 
   let worktreeRemoveMs = 0;

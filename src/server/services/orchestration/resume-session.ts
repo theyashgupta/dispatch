@@ -66,6 +66,7 @@ import { waitForMemory } from "./memory-wait.js";
 import { DEFAULT_CLAUDE_ACCOUNT_ID } from "../../../shared/types.js";
 import {
   NO_SESSION_PROVIDER_ID,
+  assertSingleCodexSession,
   getProvider,
   readParkActivity,
 } from "../../modules/providers/index.js";
@@ -136,7 +137,13 @@ async function forgetLostTurn(cardId: string, session: Session): Promise<void> {
     await store.setSessionStateIfSession(cardId, session.id, "idle");
 }
 
+function checkCodexResume(card: Card) {
+  const active = card.sessions?.find((s) => s.id === card.activeSessionId);
+  if (active?.provider === "codex") assertSingleCodexSession(card, active.id);
+}
+
 export function beginResume(card: Card): void {
+  checkCodexResume(card);
   void resumeSession(card.id);
 }
 
@@ -255,6 +262,7 @@ export async function resumeSession(
   if (hold) await hold;
   const parked = origin === "parked";
   const current = store.getCard(cardId);
+  if (current) checkCodexResume(current);
   if (current && !parked && activeSessionParked(current)) {
     if (origin === "supervisor") return;
     return resumeParkedSession(current.id);

@@ -6,7 +6,7 @@ import { branchDelete, branchExists } from "../../shared/git/index.js";
 import {
   killSessionProcesses,
   removeWorkspaceFiles,
-  streamTools,
+  stopCardStream,
 } from "./cleanup.js";
 
 export type ResetOutcome =
@@ -53,7 +53,7 @@ export async function resetCard(cardId: string): Promise<ResetOutcome> {
   try {
     const sessions = card.sessions?.length ? card.sessions : [card];
     for (const s of card.sessions ?? []) {
-      if (s.runtime === "stream") await streamTools.stop(s.id);
+      if (s.runtime === "stream") await stopCardStream(s);
     }
     for (const s of sessions) await killSessionProcesses(s.tmuxSession);
 

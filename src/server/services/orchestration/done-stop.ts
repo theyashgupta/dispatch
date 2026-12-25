@@ -8,7 +8,7 @@ import {
 import { hasSession } from "../../shared/tmux/index.js";
 import { ConflictError } from "../../shared/errors/index.js";
 import { actionableCard } from "./card-target.js";
-import { killSessionProcesses, streamTools } from "./cleanup.js";
+import { killSessionProcesses, stopCardStream } from "./cleanup.js";
 
 interface DoneStopDeps {
   find: typeof findWorktreeProcesses;
@@ -52,7 +52,7 @@ export async function stopDoneCard(cardId: string): Promise<void> {
       if (card?.column !== "done" || !session || !live(session)) continue;
       if (session.tmuxSession == null) {
         if (await store.markSessionStopped(cardId, id)) {
-          await streamTools.stop(id);
+          await stopCardStream(session);
         }
         continue;
       }
@@ -64,7 +64,7 @@ export async function stopDoneCard(cardId: string): Promise<void> {
       if (!(await store.markSessionStopped(cardId, id, tmuxSession))) continue;
       await doneStopTools.kill(tmuxSession);
       await doneStopTools.terminate(pids);
-      if (session.runtime === "stream") await streamTools.stop(id);
+      if (session.runtime === "stream") await stopCardStream(session);
     } catch (err) {
       failure ??= err instanceof Error ? err : new Error(String(err));
     }

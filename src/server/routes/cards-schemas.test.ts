@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { z } from "zod";
 import {
+  blockedByBodySchema,
   attachmentParamsSchema,
   commentBodySchema,
   createCardBodySchema,
@@ -327,4 +328,26 @@ test("syncBodySchema forms the direct target only from a non-empty teamId", () =
     teamId: "t",
     stateId: "s",
   });
+});
+
+test("card starts preserve an explicit Codex choice and reject unknown providers", () => {
+  assert.equal(startBodySchema.parse({ provider: "codex" }).provider, "codex");
+  assert.equal(startBodySchema.parse({}).provider, undefined);
+  assert.match(
+    firstCode(createGroupBodySchema, {
+      title: "group",
+      memberIds: ["a", "b"],
+      provider: "codex",
+    }) ?? "",
+    /group/,
+  );
+  assert.match(
+    firstCode(blockedByBodySchema, { blockedBy: ["a"], provider: "codex" }) ??
+      "",
+    /blocked/,
+  );
+  assert.equal(
+    firstCode(startBodySchema, { provider: "unknown" }),
+    "invalid provider",
+  );
 });

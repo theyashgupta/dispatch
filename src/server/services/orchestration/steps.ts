@@ -58,6 +58,7 @@ import {
 } from "../../modules/accounts/index.js";
 import {
   NO_SESSION_PROVIDER_ID,
+  assertSingleCodexSession,
   getProvider,
   groupLaunchArgs,
   launchModelOf,
@@ -132,6 +133,7 @@ export interface SagaContext {
   createdWorktrees: { repoPath: string; worktreePath: string }[];
   createdBranches: { repoPath: string; branch: string }[];
   tmuxSessionCreated: boolean;
+  codex?: boolean;
   requestedAccountId?: string;
   claudeAccountId?: string;
   accountPinned?: true;
@@ -879,6 +881,10 @@ export async function relaunchStream(
   if (!card || !session || !cwd) {
     throw new Error(`no stream session ${sessionId} on card ${cardId}`);
   }
+  if (sessionProvider(session) === "codex") {
+    assertSingleCodexSession(card, sessionId);
+    return { cwd, argv: [], env: {} };
+  }
   const account = await resolveLaunchAccount(
     await applyPendingAtLaunch(cardId, sessionId),
   );
@@ -986,6 +992,22 @@ const startClaude: SagaStep = {
   name: "starting claude",
   statusText: "Starting Claude…",
   async run(ctx) {
+    if (ctx.codex) {
+      const sessionId =
+        ctx.sessionId ?? store.getCard(ctx.card.id)?.activeSessionId;
+      if (!sessionId) throw new Error("Missing Codex workspace.");
+      await store.prepareCodexSession(ctx.card.id, sessionId);
+      const prepared = store
+        .getCard(ctx.card.id)
+        ?.sessions?.find((s) => s.id === sessionId);
+      if (prepared?.provider !== "codex")
+        throw new Error("Missing Codex session.");
+      ctx.stream = {
+        sessionId,
+        launch: { cwd: ctx.workspacePath, argv: [], env: {} },
+      };
+      return;
+    }
     const account = await resolveLaunchAccount(await startAccountOf(ctx));
     ctx.claudeAccountId = account.id;
     if (streamRuntimeWanted(ctx.card)) {
@@ -1024,9 +1046,11 @@ const startClaude: SagaStep = {
     if (ctx.stream) {
       const { sessionId } = ctx.stream;
       await streamTools.stop(sessionId).catch(() => {});
-      await store
-        .setSessionRuntime(ctx.card.id, sessionId, undefined)
-        .catch(() => {});
+      if (ctx.codex) await store.markSessionLost(ctx.card.id, sessionId);
+      else
+        await store
+          .setSessionRuntime(ctx.card.id, sessionId, undefined)
+          .catch(() => {});
     }
     if (ctx.tmuxSessionCreated) {
       await killSession(`=dsp-${ctx.sessionName}`).catch(() => {});

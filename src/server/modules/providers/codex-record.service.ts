@@ -47,7 +47,8 @@ export const codexRecord: NonNullable<Provider["record"]> = {
   delete(threadId) {
     rmSync(location(threadId), { force: true });
   },
-  open(threadId, emit) {
+  open(threadId, emit, card = false) {
+    let answer: { turnId: string; id: string; text: string } | undefined;
     const path = location(threadId);
     const dir = dirname(path);
     mkdirSync(dir, { recursive: true, mode: 0o700 });
@@ -158,6 +159,22 @@ export const codexRecord: NonNullable<Provider["record"]> = {
             warned = true;
           }
         } else write(row);
+        if (card) {
+          const { chat, event, turnId } = row;
+          if (event?.type === "turn.started") answer = undefined;
+          if (chat && turnId) {
+            if (chat.op === "append") {
+              if (answer?.turnId === turnId && answer.id === chat.id)
+                answer.text += chat.text;
+            } else if (chat.type === "assistant")
+              answer = { turnId, id: chat.id, text: chat.text };
+          }
+          if (event?.type === "turn.ended" && answer?.turnId === event.turnId) {
+            emit?.({ ...event, lastAnswer: answer.text });
+            answer = undefined;
+            continue;
+          }
+        }
         if (row.event) emit?.(row.event);
       }
     }

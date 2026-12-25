@@ -54,6 +54,11 @@ export const modelTools: {
 
 const modelNotes = new Map<string, string>();
 
+export function assertClaudeAccount(session: Session | undefined) {
+  if (session && sessionProvider(session) !== "claude")
+    throw new ConflictError("A Codex session cannot change Claude accounts.");
+}
+
 function activeSession(card: Card): Session | undefined {
   return card.sessions?.find((s) => s.id === card.activeSessionId);
 }
@@ -274,6 +279,7 @@ export async function setMovedAccount(
   free: () => boolean = () => true,
   copied = false,
 ): Promise<boolean> {
+  assertClaudeAccount(session);
   const fromId = session.claudeAccountId;
   const changed = canonicalAccountId(fromId) !== canonicalAccountId(toId);
   const to = await accountLabel(toId);
@@ -318,6 +324,7 @@ export async function applyPendingAtLaunch(
   const read = () =>
     store.getCard(cardId)?.sessions?.find((s) => s.id === sessionId);
   const session = read();
+  assertClaudeAccount(session);
   if (session?.terminalMove)
     await store.setTerminalMove(cardId, sessionId, undefined);
   const pending = session?.pendingClaudeAccountId;
