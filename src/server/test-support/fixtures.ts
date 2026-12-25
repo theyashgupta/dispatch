@@ -407,3 +407,9 @@ export async function waitFor(
   if (await probe()) return;
   throw new Error(`timed out after ${timeoutMs}ms waiting for: ${label}`);
 }
+
+export async function loadTestStore() {
+  const { store } = await import("../store/board.store.js");
+  await store.load();
+  return store;
+}

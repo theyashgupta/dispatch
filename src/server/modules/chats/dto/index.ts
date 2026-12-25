@@ -1,5 +1,6 @@
 export {
   chatAccountSchema,
+  chatModelSchema,
   chatParamsSchema,
   chatSettingsSchema,
   createChatSchema,

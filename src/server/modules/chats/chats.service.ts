@@ -1,5 +1,8 @@
 import { failedFirstText, storeFailedFirst } from "../chat-queue/index.js";
-import { DEFAULT_PROVIDER_ID } from "../../../shared/active-session.js";
+import {
+  DEFAULT_PROVIDER_ID,
+  sessionProvider,
+} from "../../../shared/active-session.js";
 import { pickedFolder } from "./chat-folder.service.js";
 import {
   requireChatRepository,
@@ -75,6 +78,7 @@ const TITLE_REFUSAL = `A chat title needs 1 to ${CHAT_TITLE_MAX} characters on o
 
 function toSummary(chat: ChatRow): ChatSummary {
   return {
+    ...(sessionProvider(chat) === "codex" && { provider: "codex" as const }),
     id: chat.id,
     title: chat.title,
     folder: chat.folder,
@@ -248,6 +252,7 @@ export async function chatTicketDraft(id: string): Promise<TicketDraft> {
       title: chat.title,
       folder: chat.folder,
       failedText: failedFirstText(id),
+      agent: chatStreamTools.lookupProvider(sessionProvider(chat)).label,
     },
     [...head.events, ...tail.events],
   );
@@ -327,6 +332,16 @@ export function createChat(input: CreateChatInput): Promise<ChatDetail> {
 }
 
 async function createAndSend(input: CreateChatInput): Promise<ChatDetail> {
+  const provider = input.provider ?? DEFAULT_PROVIDER_ID;
+  if (provider === "codex") {
+    if (input.permissionMode !== "ask")
+      throw new ValidationError("invalid-permission-mode");
+    if (input.accountId !== undefined)
+      throw new ValidationError("invalid-account");
+    const { state } = await chatStreamTools.lookupProvider(provider).detect();
+    if (state !== "ready")
+      throw new ConflictError("provider-not-ready", { reason: state });
+  }
   const picked = input.worktree
     ? await requireChatRepository(input.folder).catch((err: unknown) => {
         if (err instanceof ValidationError && err.code === "invalid-folder")
@@ -336,25 +351,32 @@ async function createAndSend(input: CreateChatInput): Promise<ChatDetail> {
     : input.folder === undefined
       ? undefined
       : await pickedFolder(input.folder);
-  if (picked !== undefined) {
+  if (picked !== undefined && provider === "claude") {
     await assertFolderTrusted(
       picked,
       input.trustFolder === true,
       input.accountId,
     );
   }
-  await checkedInput(input.text, input.attachments ?? [], picked ?? "");
+  await checkedInput(
+    input.text,
+    input.attachments ?? [],
+    picked ?? "",
+    "stream",
+    provider,
+  );
   if (input.fromCardId !== undefined && !getCardRow(input.fromCardId)) {
     throw new ValidationError("unknown-card");
   }
   const id = randomUUID();
-  if (input.modelChoice) assertNewChatModel(id, input.modelChoice);
+  if (input.modelChoice)
+    await assertNewChatModel(id, input.modelChoice, provider);
   if (input.accountId !== undefined) await assertUsableAccount(input.accountId);
-  await admitChat(id);
+  await admitChat(id, provider);
 
   const now = new Date().toISOString();
   const row: Omit<ChatRow, "folder"> = {
-    provider: DEFAULT_PROVIDER_ID,
+    provider,
     id,
     title: chatTitle(input.text),
     scratch: picked === undefined,

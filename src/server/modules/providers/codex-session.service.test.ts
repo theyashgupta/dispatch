@@ -237,7 +237,13 @@ for (const lost of [true, false]) {
       const end = events.at(-1);
       assert.ok(end?.type === "turn.ended");
       assert.equal("code" in end, false);
-      assert.deepEqual(d.exits, [{ code: null, signal: null }]);
+      assert.deepEqual(d.exits, [
+        {
+          code: null,
+          signal: null,
+          ...(lost ? { reason: "Socket lost." } : {}),
+        },
+      ]);
     },
   );
 }
@@ -297,7 +303,9 @@ void test("a turn start timeout ends the turn and stops the server", async () =>
   assert.equal(end.failure?.code, "timeout");
   assert.equal(end.failure?.kind, "transport");
   assert.deepEqual(d.host.stops, ["dispatch"]);
-  assert.deepEqual(d.exits, [{ code: null, signal: null }]);
+  assert.deepEqual(d.exits, [
+    { code: null, signal: null, reason: "Turn timed out." },
+  ]);
   await assert.rejects(d.session.send("late", turn), ConflictError);
 });
 
@@ -400,7 +408,9 @@ void test("send validates content and uses the current options", async () => {
   ]);
   await assert.rejects(d.session.send("busy", turn));
   await d.exit();
-  assert.deepEqual(d.exits, [{ code: null, signal: null }]);
+  assert.deepEqual(d.exits, [
+    { code: null, signal: null, reason: "Socket lost." },
+  ]);
 });
 void test("a failed open stops the server", async () => {
   const host = server();
