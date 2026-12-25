@@ -373,41 +373,42 @@ test("handoff scan refuses credentials and accepts ordinary references", () => {
   assert.deepEqual(mismatches, []);
 });
 
-test("history preserves assignment keys and short tool ids", () => {
-  const id = "toolu_" + "z8Qb3G".repeat(4);
-  const header = "item=" + id + "; status=ok";
-  assert.equal(maskHistorySecrets(header), header);
-  const token = "k8Wq5Z".repeat(6) + "==";
-  assert.equal(maskHistorySecrets("KEY=" + token), "KEY=[masked]");
-});
-
-test("history masks secrets after escaped whitespace following a URL", () => {
-  const url = "https://127.0.0.1/path";
-  const token = "x8Qp".repeat(8);
-  for (const escape of ["\\n", "\\r", "\\t"]) {
-    const prefix = url + escape;
-    assert.equal(maskHistorySecrets(prefix + token), prefix + "[masked]");
-  }
-});
-
-test("history masks random runs and keeps hashes, paths, URLs and names", () => {
+test("history masks random secrets and preserves identifiers and URLs", () => {
   const token = "aB3_Xy9+".repeat(4);
   const other = "q7R/t6B-".repeat(4) + "==";
   const mixed = "ghJK34MN".repeat(4);
-  assert.equal(maskHistorySecrets(mixed), "[masked]");
-  assert.equal(maskHistorySecrets("\\n" + token), "\\n[masked]");
-  assert.equal(maskHistorySecrets(token + " " + other), "[masked] [masked]");
-  assert.equal(maskHistorySecrets(other + "."), "[masked].");
+  const header = "item=toolu_" + "z8Qb3G".repeat(4) + "; status=ok";
+  const hash = "aB3cD4eF".repeat(5);
+  const uuid = ["aB3cD4eF", "1234", "4567", "8910", "aB3cD4eF1234"].join("-");
+  const path = "src/lib/" + token + ".ts";
+  const name = "readChatHistoryForTheLast" + "123Sessions";
+  const method = "collectRecentMessagesFor" + "Provider42History";
+  const url = "https://127.0.0.1/" + token;
+  const masked = "[masked]";
+  const cases = [
+    ["URL after tab", "\\t" + url, "\\t" + url],
+    ["URL after carriage return", "\\r" + url, "\\r" + url],
+    ["URL after newline", "\\n" + url, "\\n" + url],
+    ["double padding", token.slice(0, 30) + "==", masked],
+    ["single padding", token.slice(0, 31) + "=", masked],
+    ["tool id", header, header],
+    ["short run", token.slice(1), token.slice(1)],
+    ["assignment", "KEY=" + other, "KEY=" + masked],
+    ["after tab", url + "\\t" + token, url + "\\t" + masked],
+    ["after carriage return", url + "\\r" + token, url + "\\r" + masked],
+    ["after newline", url + "\\n" + token, url + "\\n" + masked],
+    ["class changes", mixed, masked],
+    ["two secrets", token + " " + other, masked + " " + masked],
+    ["trailing punctuation", other + ".", masked + "."],
+    ["commit hash", hash, hash],
+    ["UUID", uuid, uuid],
+    ["file path", path, path],
+    ["camelCase name", name, name],
+    ["camelCase method", method, method],
+    ["plain URL", url, url],
+  ];
+  for (const [label, input, expected] of cases)
+    assert.equal(maskHistorySecrets(input), expected, label);
   assert.equal(maskSecrets(token), token);
   assert.equal(containsSecret(token), false);
-  for (const value of [
-    token.slice(1),
-    "aB3cD4eF".repeat(5),
-    ["aB3cD4eF", "1234", "4567", "8910", "aB3cD4eF1234"].join("-"),
-    "src/lib/" + token + ".ts",
-    "https://127.0.0.1/" + token,
-    "readChatHistoryForTheLast" + "123Sessions",
-    "collectRecentMessagesFor" + "Provider42History",
-  ])
-    assert.equal(maskHistorySecrets(value), value);
 });

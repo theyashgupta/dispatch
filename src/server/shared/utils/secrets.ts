@@ -81,6 +81,7 @@ export function containsSecret(text: string) {
 
 function randomRun(value: string) {
   if (
+    value.length < 32 ||
     /^[a-f\d-]+$/i.test(value) ||
     !/[A-Z]/.test(value) ||
     !/[a-z]/.test(value) ||
@@ -94,7 +95,7 @@ function randomRun(value: string) {
 
 export function maskHistorySecrets(text: string) {
   return text.replace(
-    /\\[nrt]|\b[a-z][a-z\d+.-]{0,31}:\/\/[^\s"'<>\\]+|[\w+/-]{32,}={0,2}/gi,
+    /\\[nrt]|(?:\b|(?<=\\[nrt]))[a-z][a-z\d+.-]{0,31}:\/\/[^\s"'<>\\]+|[\w+/-]{30,}={0,2}/gi,
     (value, offset: number) => {
       const end = offset + value.length;
       if (
