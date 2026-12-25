@@ -38,11 +38,11 @@ export function MessageMeta({ at, text, user }: MessageMetaProps) {
             <TooltipTrigger asChild>
               <time
                 dateTime={at}
-                aria-label={time.tooltip}
                 tabIndex={0}
-                className="rounded-sm whitespace-nowrap tabular-nums focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                className="relative rounded-sm whitespace-nowrap tabular-nums focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
               >
-                {time.label}
+                <span aria-hidden="true">{time.label}</span>
+                <span className="sr-only">{time.tooltip}</span>
               </time>
             </TooltipTrigger>
             <TooltipContent>{time.tooltip}</TooltipContent>

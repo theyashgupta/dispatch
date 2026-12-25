@@ -29,7 +29,16 @@ test("both message types reserve one compact row and expose the full date to scr
     assert.match(row, /\bh-6\b/);
     assert.doesNotMatch(row, /\b(?:mt|mb|my|gap-y)-/);
     assert.match(row, /opacity-0/);
-    assert.match(html, /<time [^>]*aria-label="[^"]+, 5th March 2025"/);
-    assert.doesNotMatch(html, />[^<]*2025[^<]*<\/time>/);
+    assert.doesNotMatch(html, /<time [^>]*aria-label=/);
+    assert.match(html, /<time [^>]*class="[^"]*\brelative\b/);
+    const clock = new Intl.DateTimeFormat(undefined, {
+      hour: "numeric",
+      minute: "2-digit",
+    }).format(new Date(2025, 2, 5, 12, 31));
+    assert.ok(
+      html.includes(
+        `<span aria-hidden="true">${clock}</span><span class="sr-only">${clock}, 5th March 2025</span></time>`,
+      ),
+    );
   }
 });

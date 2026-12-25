@@ -28,8 +28,10 @@ for (const colorScheme of ["dark", "light"] as const) {
           await document.fonts.ready;
         });
         const timestamp = answer.locator("time");
-        await expect(timestamp).toHaveText("12:31 PM");
-        await expect(timestamp).toHaveAccessibleName(
+        await expect(timestamp.locator('span[aria-hidden="true"]')).toHaveText(
+          "12:31 PM",
+        );
+        await expect(timestamp.locator("span.sr-only")).toHaveText(
           "12:31 PM, 5th March 2025",
         );
         for (const time of await rows.locator("time").all()) {
