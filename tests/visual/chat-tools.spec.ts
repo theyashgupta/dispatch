@@ -132,6 +132,57 @@ test("typing and paste append outside fields, buttons retain focus", async ({
   await page.getByRole("button", { name: "Return message" }).press("b");
   await expect(box(page)).toHaveValue("notes");
 });
+test("Chat shortcuts follow the current send key", async ({ page }) => {
+  await open(page);
+  const dialog = page.getByRole("dialog", { name: "Keyboard shortcuts" });
+  const keys = (label: string) =>
+    dialog.getByRole("listitem").filter({ hasText: label }).locator("kbd");
+  const mod = /^(Ctrl|⌘)$/;
+  for (const option of [null, "Always", "for multiple lines"]) {
+    if (option) {
+      await page.getByRole("combobox", { name: "Send key" }).click();
+      await page.getByRole("option", { name: option }).click();
+    }
+    await page.getByRole("button", { name: "Keyboard shortcuts" }).click();
+    await expect(dialog.locator("h3")).toHaveText([
+      "Global",
+      "Chat",
+      "Board",
+      "Inbox",
+    ]);
+    await expect(keys("Find in chat")).toHaveText([mod, "F"]);
+    await expect(keys("Stash draft")).toHaveText([mod, "S"]);
+    if (option === "for multiple lines") {
+      await expect(keys("Send one line")).toHaveText(["Enter"]);
+      await expect(keys("Send multiple lines")).toHaveText([mod, "Enter"]);
+    } else {
+      await expect(keys("Send message")).toHaveText(
+        option ? [mod, "Enter"] : ["Enter"],
+      );
+    }
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+  }
+});
+
+test("the last Inbox shortcut scrolls into view on a phone", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 900 });
+  await open(page);
+  await page.getByRole("button", { name: "Keyboard shortcuts" }).click();
+  const dialog = page.getByRole("dialog", { name: "Keyboard shortcuts" });
+  const scroller = dialog.locator(".overflow-y-auto");
+  expect(
+    await scroller.evaluate((el) => el.scrollHeight > el.clientHeight),
+  ).toBe(true);
+  await scroller.evaluate((el) => el.scrollTo(0, el.scrollHeight));
+  const last = dialog.getByRole("listitem").last();
+  await expect(last).toContainText("Restore");
+  await expect(last).toBeVisible();
+  await expect(last).toBeInViewport({ ratio: 1 });
+});
+
 test("send key changes apply in the same and another tab", async ({
   page,
   context,

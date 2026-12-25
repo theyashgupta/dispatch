@@ -1,4 +1,14 @@
 import {
+  BOARD_SHORTCUTS,
+  GLOBAL_SHORTCUTS,
+  INBOX_SHORTCUTS,
+  type ShortcutEntry,
+} from "../../../../shared/shortcuts.js";
+import {
+  modifier as MOD_KEY,
+  useSendKey,
+} from "@/components/chat/composer-keys";
+import {
   Dialog,
   DialogContent,
   DialogHeader,
@@ -7,27 +17,31 @@ import {
 import { Kbd } from "@/components/ui/kbd";
 import { useReturnFocus } from "@/modules/shell/hooks/use-return-focus";
 
-export interface ShortcutRow {
-  key: string;
-  label: string;
-  meta?: boolean;
-  shift?: boolean;
-}
-
-export interface ShortcutGroup {
-  title: string;
-  rows: readonly ShortcutRow[];
-}
-
-interface CheatSheetProps {
-  groups: readonly ShortcutGroup[];
-  onClose: () => void;
-}
-
-const MOD_KEY = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl";
-
-export function CheatSheet({ groups, onClose }: CheatSheetProps) {
+export function CheatSheet({ onClose }: { onClose: () => void }) {
   const returnFocus = useReturnFocus();
+  const mode = useSendKey();
+  const chat: ShortcutEntry[] = [
+    { key: "f", meta: true, label: "Find in chat" },
+    { key: "s", meta: true, label: "Stash draft" },
+  ];
+  if (mode === "mod-enter-multiline") {
+    chat.push(
+      { key: "Enter", label: "Send one line" },
+      { key: "Enter", meta: true, label: "Send multiple lines" },
+    );
+  } else {
+    chat.push({
+      key: "Enter",
+      meta: mode === "mod-enter",
+      label: "Send message",
+    });
+  }
+  const groups = [
+    { title: "Global", rows: GLOBAL_SHORTCUTS },
+    { title: "Chat", rows: chat },
+    { title: "Board", rows: BOARD_SHORTCUTS },
+    { title: "Inbox", rows: INBOX_SHORTCUTS },
+  ];
   return (
     <Dialog
       open
@@ -52,7 +66,7 @@ export function CheatSheet({ groups, onClose }: CheatSheetProps) {
               <ul className="m-0 flex list-none flex-col gap-1 p-0">
                 {group.rows.map((row) => (
                   <li
-                    key={`${row.meta === true ? "meta+" : ""}${row.key}`}
+                    key={row.label}
                     className="flex min-h-6 items-center justify-between gap-2 text-base text-foreground"
                   >
                     <span>{row.label}</span>
@@ -60,7 +74,9 @@ export function CheatSheet({ groups, onClose }: CheatSheetProps) {
                       {row.meta === true && <Kbd>{MOD_KEY}</Kbd>}
                       {row.shift && <Kbd>Shift</Kbd>}
                       <Kbd>
-                        {row.meta === true ? row.key.toUpperCase() : row.key}
+                        {row.meta && row.key.length === 1
+                          ? row.key.toUpperCase()
+                          : row.key}
                       </Kbd>
                     </span>
                   </li>

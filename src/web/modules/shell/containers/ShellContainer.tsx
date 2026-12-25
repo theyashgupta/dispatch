@@ -44,9 +44,7 @@ import {
   type Route,
 } from "../../../../shared/route.js";
 import {
-  BOARD_SHORTCUTS,
   GLOBAL_SHORTCUTS,
-  INBOX_SHORTCUTS,
   bindShortcuts,
 } from "../../../../shared/shortcuts.js";
 import { startTarget } from "../../../../shared/start-request.js";
@@ -114,11 +112,6 @@ const TOAST_OFFSET = {
   bottom:
     "calc(var(--space-xl) + max(var(--bottom-bar-height, 0px), var(--toast-clearance, 0px)))",
 };
-
-const SHORTCUT_GROUPS_AFTER_GLOBAL = [
-  { title: "Board", rows: BOARD_SHORTCUTS },
-  { title: "Inbox", rows: INBOX_SHORTCUTS },
-];
 
 const PANEL_FREE_PAGES: ReadonlySet<Page> = new Set([
   "settings",
@@ -540,10 +533,6 @@ export function ShellContainer({
         {children}
         {shortcutsOpen && (
           <CheatSheet
-            groups={[
-              { title: "Global", rows: GLOBAL_SHORTCUTS },
-              ...SHORTCUT_GROUPS_AFTER_GLOBAL,
-            ]}
             onClose={() =>
               closeOverlay(appStore, () => setShortcutsOpen(false))
             }

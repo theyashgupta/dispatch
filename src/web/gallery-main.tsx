@@ -55,11 +55,6 @@ import { ChatMessageList } from "@/components/chat/ChatMessageList";
 import { ChatEventRow } from "@/components/chat/ChatEventRow";
 import { QueuedMessages } from "@/components/chat/QueuedMessages";
 import { CheatSheet } from "@/modules/shell/components/CheatSheet";
-import {
-  GLOBAL_SHORTCUTS,
-  BOARD_SHORTCUTS,
-  INBOX_SHORTCUTS,
-} from "../shared/shortcuts.js";
 import { SendKeySetting } from "@/components/chat/SendKeySetting";
 import { ChatComposer } from "@/components/chat/ChatComposer";
 import { useCssVars } from "@/components/ui/hooks/use-css-vars";
@@ -1526,16 +1521,7 @@ function ComposerRecall() {
             Stream reply
           </Button>
         )}
-        {shortcuts && (
-          <CheatSheet
-            groups={[
-              { title: "Global", rows: GLOBAL_SHORTCUTS },
-              { title: "Board", rows: BOARD_SHORTCUTS },
-              { title: "Inbox", rows: INBOX_SHORTCUTS },
-            ]}
-            onClose={() => setShortcuts(false)}
-          />
-        )}
+        {shortcuts && <CheatSheet onClose={() => setShortcuts(false)} />}
         <Button onClick={() => setPreset({ text: "Returned message" })}>
           Return message
         </Button>
