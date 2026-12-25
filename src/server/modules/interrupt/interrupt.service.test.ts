@@ -164,6 +164,39 @@ void test("stream: Stop restores the original turn when another session becomes 
   assert.deepEqual(await stopping, { stopped: true, restoreText: "keep this" });
 });
 
+void test("stream: Stop reads the replacement transcript when the path changes during the wait", async () => {
+  const c = await streamCard("stop-new-path", [WAIT, [{ type: "wait" }]]);
+  const old = path.join(env.root, "before-clear.jsonl");
+  fs.writeFileSync(old, user("old", "previous turn") + "\n");
+  await store.setTranscriptPath(c.id, c.sessionId, old);
+  const card = store.getCard(c.id)!;
+  await userSendInput(card, "new turn");
+  const stopping = interruptCard(card, card.sessions![0]);
+  await transcript(c.id, [user("new", "new turn"), STOP("m1")]);
+  assert.deepEqual(await stopping, { stopped: true, restoreText: "new turn" });
+});
+
+void test("stream: Stop without a transcript cannot take a matching line from a sibling", async () => {
+  const c = await streamCard("stop-no-path", [WAIT, [{ type: "wait" }]]);
+  const card = store.getCard(c.id)!;
+  const sibling = await store.reserveNewSession(c.id, card.identifier);
+  assert.ok(sibling);
+  const file = path.join(env.root, "sibling.jsonl");
+  fs.writeFileSync(
+    file,
+    [user("other", "same text"), STOP("m2")].join("\n") + "\n",
+  );
+  await store.setTranscriptPath(c.id, sibling.sessionId, file);
+  await userSendInput(card, "same text");
+  const stopping = interruptStreamOwner({
+    ownerId: c.id,
+    sessionId: c.sessionId,
+    transcriptKey: c.id,
+  });
+  await store.switchActiveSession(c.id, sibling.sessionId);
+  assert.deepEqual(await stopping, { stopped: true, restoreText: null });
+});
+
 void test("stream: a stop during a tool keeps the line and the stopped row, and gives nothing back", async () => {
   const c = await streamCard("stop-tool", [WAIT, [{ type: "wait" }]]);
   await userSendInput(store.getCard(c.id)!, "run it");

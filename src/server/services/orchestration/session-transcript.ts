@@ -139,8 +139,9 @@ export function retractTranscriptLine(key: string, lineId: string): void {
 
 export function locateTranscript(
   key: string,
+  sessionId?: string,
 ): Promise<TranscriptLocation & { provider: string }> | undefined {
-  const owner = ownerOf(key);
+  const owner = ownerOf(key, sessionId);
   return owner
     ?.locate()
     .then((location) => ({ ...location, provider: owner.provider }));
@@ -210,8 +211,11 @@ export async function currentTranscriptPath(
   return sessionTranscriptPath(card, await followClear(session));
 }
 
-function cardOwner(card: Card): TranscriptOwner {
-  const session = card.sessions?.find((s) => s.id === card.activeSessionId);
+function cardOwner(
+  card: Card,
+  sessionId = card.activeSessionId,
+): TranscriptOwner {
+  const session = card.sessions?.find((s) => s.id === sessionId);
   return {
     provider: session ? sessionProvider(session) : NO_SESSION_PROVIDER_ID,
     live: hasLiveSession(card),
@@ -232,13 +236,13 @@ function cardOwner(card: Card): TranscriptOwner {
  * @remarks The key comes from a request, so the registered prefixes are matched one by one and
  * never used to index the owner map with a name from the key.
  */
-function ownerOf(key: string): TranscriptOwner | undefined {
+function ownerOf(key: string, sessionId?: string): TranscriptOwner | undefined {
   for (const [prefix, resolve] of owners) {
     if (key.startsWith(`${prefix}:`)) return resolve(key);
   }
   if (key.includes(":")) return undefined;
   const card = boardRepository.getCard(key);
-  return card && cardOwner(card);
+  return card && cardOwner(card, sessionId);
 }
 
 /** Refuse a file of a rooted owner whose real path is outside the root. */

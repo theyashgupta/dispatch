@@ -65,15 +65,14 @@ async function once(
 }
 
 async function transcriptLines(
-  key: string,
-  initial: Awaited<ReturnType<typeof locateTranscript>>,
+  target: InterruptTarget,
   boundary: {
     path: string | null;
     offset: number;
     imageBytes?: number;
   } | null = null,
 ): Promise<string[]> {
-  const where = initial?.path ? initial : await locateTranscript(key);
+  const where = await locateTranscript(target.transcriptKey, target.sessionId);
   if (!where?.path) return [];
   const offset = boundary?.path === where.path ? boundary.offset : 0;
   const tail = await getProvider(where.provider).history.readLines(
@@ -121,9 +120,6 @@ export function interruptStreamOwner(
   return once(target.ownerId, () =>
     withCardBusy(target.ownerId, async () => {
       checkSession?.();
-      const initial = locateTranscript(target.transcriptKey)?.catch(
-        () => undefined,
-      );
       const stop = await interruptStreamTurn(target.ownerId, target.sessionId);
       if (stop === null) return NOTHING;
       const ended = await waitFor(
@@ -139,11 +135,7 @@ export function interruptStreamOwner(
         ended && !queuedAfterUpload
           ? givenBack(
               target,
-              await transcriptLines(
-                target.transcriptKey,
-                await initial,
-                stop.files,
-              ),
+              await transcriptLines(target, stop.files),
               stop.turnText,
               stop.files,
             )
@@ -209,8 +201,7 @@ function interruptPane(
       const last = lastChatSend(card.id);
       const send = last?.sessionId === session.id ? last : undefined;
       const hook = recordedTurnState(card.id, session.id);
-      const initial = await locateTranscript(card.id);
-      const path = initial?.path;
+      const path = (await locateTranscript(card.id, session.id))?.path;
       const boundary = path
         ? await getProvider(sessionProvider(session)).history.readFrom(
             path,
@@ -236,8 +227,7 @@ function interruptPane(
           if (path && !boundary) return false;
           return getProvider(sessionProvider(session)).history.turnEnded(
             await transcriptLines(
-              card.id,
-              initial,
+              target,
               path && boundary ? { path, offset: boundary.size } : null,
             ),
           );
@@ -259,7 +249,7 @@ function interruptPane(
       clearChatSend(card.id);
       let restoreText = draft;
       if (send && (draft === null || draft === send.text)) {
-        const lines = await transcriptLines(card.id, initial, send);
+        const lines = await transcriptLines(target, send);
         restoreText = givenBack(target, lines, send.text) ?? draft;
       }
       return { stopped: true, restoreText };
