@@ -1,7 +1,4 @@
-import {
-  CodexOrphanGroupError,
-  codexStart,
-} from "../../modules/providers/index.js";
+import { codexStart } from "../../modules/providers/index.js";
 import { launchGuard as guard } from "../../modules/launch-guard/index.js";
 import {
   RENEWAL_STUCK_CODE,
@@ -66,7 +63,8 @@ import {
 } from "./linear-outbound.js";
 import {
   steps,
-  streamTools,
+  stopPendingCodexSessions,
+  CODEX_STOP_FAILURE,
   StartStepError,
   cardSessionsRoot,
   recordLaunchModel,
@@ -162,22 +160,6 @@ export async function completeStartAndPush(
   void pushColumnChanges(
     columnChangesSince(before).filter((c) => c.fromCol === "todo"),
   );
-}
-
-/** A new server key cannot reuse a server still owned by an earlier attempt. */
-async function stopPendingCodexSessions(card: Card): Promise<boolean> {
-  let canStart = true;
-  for (const session of card.sessions ?? []) {
-    if (!session.codexStopPending) continue;
-    try {
-      await streamTools.stop(session.id, undefined, "codex");
-    } catch (error) {
-      if (!(error instanceof CodexOrphanGroupError)) canStart = false;
-      continue;
-    }
-    await store.clearCodexStopPending(card.id, session.id);
-  }
-  return canStart;
 }
 
 /**
@@ -279,20 +261,25 @@ export async function startSession(
       opts?.account,
     );
     let sessionName = name;
+    if (
+      codex &&
+      !(await stopPendingCodexSessions(
+        card,
+        wantsNewSession ? undefined : activeRecord?.id,
+      ))
+    ) {
+      const stderr = CODEX_STOP_FAILURE;
+      settleReason = "Start failed: " + stderr;
+      await store.setStartError(cardId, {
+        provider: "codex",
+        step: "stopping previous Codex session",
+        stderr,
+        variant: "generic",
+        newSession: wantsNewSession,
+      });
+      return;
+    }
     if (wantsNewSession) {
-      if (codex && !(await stopPendingCodexSessions(card))) {
-        const stderr =
-          "Could not stop the previous Codex app-server. Retry before starting another session.";
-        settleReason = "Start failed: " + stderr;
-        await store.setStartError(cardId, {
-          provider: "codex",
-          step: "stopping previous Codex session",
-          stderr,
-          variant: "generic",
-          newSession: true,
-        });
-        return;
-      }
       reserved = await store.reserveNewSession(
         cardId,
         card.identifier,
@@ -728,18 +715,19 @@ export async function commitCardStart(
   if (input.workspace) await store.setCardWorkspace(id, input.workspace);
   await beforeStart?.();
   assertBoardNotDeleting(store.getCard(id)?.boardKey);
-  void sessionStarter
-    .start(id, input.extraDirection, config, {
-      playbook: input.playbook,
-      crossSessionInbound: input.crossSessionInbound,
-      newSession: input.newSession,
-      inheritFrom: input.inheritFrom,
-      ...(codex && { provider: "codex" }),
-      account: input.accountId,
-    })
-    .catch((err: unknown) =>
+  const start = sessionStarter.start(id, input.extraDirection, config, {
+    playbook: input.playbook,
+    crossSessionInbound: input.crossSessionInbound,
+    newSession: input.newSession,
+    inheritFrom: input.inheritFrom,
+    ...(codex && { provider: "codex" }),
+    account: input.accountId,
+  });
+  if (codex)
+    void start.catch((err: unknown) =>
       console.warn("[start-session] start refused:", err),
     );
+  else void start;
 }
 
 /**

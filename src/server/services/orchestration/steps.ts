@@ -59,6 +59,7 @@ import {
 import {
   NO_SESSION_PROVIDER_ID,
   assertSingleCodexSession,
+  CodexOrphanGroupError,
   getProvider,
   groupLaunchArgs,
   launchModelOf,
@@ -864,6 +865,28 @@ async function buildStreamLaunch(
   };
 }
 
+export const CODEX_STOP_FAILURE =
+  "Could not stop the previous Codex app-server. Retry before starting another session.";
+
+/** A new server key cannot reuse a server still owned by an earlier attempt. */
+export async function stopPendingCodexSessions(
+  card: Card,
+  targetId: string | undefined,
+): Promise<boolean> {
+  let canStart = true;
+  for (const session of card.sessions ?? []) {
+    if (session.id === targetId || !session.codexStopPending) continue;
+    try {
+      await streamTools.stop(session.id, undefined, "codex");
+    } catch (error) {
+      if (!(error instanceof CodexOrphanGroupError)) canStart = false;
+      continue;
+    }
+    await store.clearCodexStopPending(card.id, session.id);
+  }
+  return canStart;
+}
+
 /**
  * Build the launch of a stream session that restarts after its process ended.
  *
@@ -885,6 +908,8 @@ export async function relaunchStream(
   }
   if (sessionProvider(session) === "codex") {
     assertSingleCodexSession(card, sessionId);
+    if (!(await stopPendingCodexSessions(card, sessionId)))
+      throw new Error(CODEX_STOP_FAILURE);
     return { cwd, argv: [], env: {} };
   }
   const account = await resolveLaunchAccount(
@@ -994,9 +1019,9 @@ const startClaude: SagaStep = {
   name: "starting claude",
   statusText: "Starting Claude…",
   async run(ctx) {
-    const current = store.getCard(ctx.card.id);
-    const sessionId = ctx.sessionId ?? current?.activeSessionId;
-    const target = current?.sessions?.find((s) => s.id === sessionId);
+    const initial = store.getCard(ctx.card.id);
+    const sessionId = ctx.sessionId ?? initial?.activeSessionId;
+    const target = initial?.sessions?.find((s) => s.id === sessionId);
     if (ctx.codex) {
       if (!sessionId) throw new Error("Missing Codex workspace.");
       ctx.beforeCodex = await store.prepareCodexSession(ctx.card.id, sessionId);
@@ -1026,8 +1051,13 @@ const startClaude: SagaStep = {
       await prepareStreamStart(ctx, account);
       return;
     }
-    if (target?.runtime === "stream") {
-      await store.setSessionRuntime(ctx.card.id, target.id, undefined);
+    const current = store.getCard(ctx.card.id);
+    const targetId = ctx.sessionId ?? current?.activeSessionId;
+    if (
+      targetId !== undefined &&
+      current?.sessions?.find((s) => s.id === targetId)?.runtime === "stream"
+    ) {
+      await store.setSessionRuntime(ctx.card.id, targetId, undefined);
     }
     ctx.releaseLogin = holdClaudeLogin(account.id);
     await launchClaude({

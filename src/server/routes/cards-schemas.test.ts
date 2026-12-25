@@ -333,19 +333,22 @@ test("syncBodySchema forms the direct target only from a non-empty teamId", () =
 test("card starts preserve an explicit Codex choice and reject unknown providers", () => {
   assert.equal(startBodySchema.parse({ provider: "codex" }).provider, "codex");
   assert.equal(startBodySchema.parse({}).provider, undefined);
-  assert.match(
-    firstCode(createGroupBodySchema, {
-      title: "group",
-      memberIds: ["a", "b"],
-      provider: "codex",
-    }) ?? "",
-    /group/,
+  assert.deepEqual(
+    defined(startBodySchema.parse({ provider: "claude" })),
+    defined(startBodySchema.parse({})),
   );
-  assert.match(
-    firstCode(blockedByBodySchema, { blockedBy: ["a"], provider: "codex" }) ??
-      "",
-    /blocked/,
-  );
+  const group = { title: "group", memberIds: ["a", "b"] };
+  const blocked = { blockedBy: ["a"] };
+  for (const provider of ["codex", "claude", "unknown"]) {
+    assert.deepEqual(
+      createGroupBodySchema.parse({ ...group, provider }),
+      createGroupBodySchema.parse(group),
+    );
+    assert.deepEqual(
+      blockedByBodySchema.parse({ ...blocked, provider }),
+      blockedByBodySchema.parse(blocked),
+    );
+  }
   assert.equal(
     firstCode(startBodySchema, { provider: "unknown" }),
     "invalid provider",

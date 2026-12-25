@@ -671,6 +671,114 @@ void test("a failed Codex start never blocks its Retry or leaves a second app-se
   }
 });
 
+void test("start, send and resume on session one must stop a pending second server", async () => {
+  for (const action of ["start", "send", "resume"]) {
+    const c = await started();
+    await flush();
+    await stopStream(c.key);
+    await store.setSessionStateIfSession(c.id, c.key, "stopped");
+    await flush();
+    rejectOpen = "other";
+    await startSession(c.id, "", config, { ...choice, newSession: true });
+    await flush();
+    const sibling = c.read().sessions!.at(-1)!;
+    assert.notEqual(sibling.id, c.key);
+    assert.ok(sibling.codexStopPending);
+    const count = starts.length;
+    if (action === "start") {
+      await startSession(c.id, "", config);
+      assert.match(c.read().startError?.stderr ?? "", /stop.*Codex/i);
+      assert.equal(c.read().startError?.newSession, false);
+    } else if (action === "send") {
+      await assert.rejects(sendStream(c.id, c.key, "again"), /stop.*Codex/i);
+    } else {
+      await resumeSession(c.id);
+      assert.ok(c.read().resumeError);
+    }
+    assert.equal(starts.length, count);
+    stopErrors.delete(sibling.id);
+    if (action === "start") await startSession(c.id, "", config);
+    else {
+      if (action === "resume") {
+        await resumeSession(c.id);
+        assert.ok(!sibling.codexStopPending);
+      }
+      await sendStream(c.id, c.key, "again");
+    }
+    assert.ok(!sibling.codexStopPending);
+    assert.ok(!servers.has(sibling.id));
+    assert.equal(starts.length, count + 1);
+    assert.equal(starts.at(-1), c.key);
+    await stopStream(c.key);
+  }
+});
+
+void test("Claude dialog starts leave rejection handling to the starter", async (t) => {
+  const c = await card();
+  await flush();
+  const pending = Promise.resolve();
+  const caught = t.mock.method(pending, "catch");
+  t.mock.method(sessionStarter, "start", () => pending);
+  await startCardFromDialog(c.id, { extraDirection: "" });
+  assert.equal(caught.mock.callCount(), 0);
+});
+
+void test("account moves recheck the active session after account validation", async (t) => {
+  const c = await card();
+  const first = c.read();
+  const second = { ...c.session(), id: randomUUID(), provider: "codex" };
+  const switched = {
+    ...first,
+    activeSessionId: second.id,
+    sessions: [c.session(), second],
+  };
+  await flush();
+  let current = first;
+  t.mock.method(store, "getCard", () => current);
+  const move = moveOrQueue(c.id, "default", undefined, { inTerminal: true });
+  current = switched;
+  await assert.rejects(move, /Codex/);
+});
+
+void test("Claude launch clears the stream runtime on the session active after account lookup", async (t) => {
+  const c = await card();
+  await store.setSessionRuntime(c.id, c.session().id, "stream");
+  const first = c.read();
+  const second = { ...c.session(), id: randomUUID() };
+  const switched = {
+    ...first,
+    activeSessionId: second.id,
+    sessions: [c.session(), second],
+  };
+  await flush();
+  let current = first;
+  t.mock.method(store, "getCard", () => current);
+  const clear = t.mock.method(store, "setSessionRuntime", () =>
+    Promise.reject(new Error("end before launch")),
+  );
+  const launch = steps
+    .find((step) => step.name === "starting claude")!
+    .run({
+      card: first,
+      identifier: c.id,
+      sessionName: c.id,
+      sessionId: undefined,
+      workspacePath: env.root,
+      extraDirection: "",
+      config,
+      requestedAccountId: "default",
+      createdWorkspaceDir: false,
+      createdWorktrees: [],
+      createdBranches: [],
+      tmuxSessionCreated: false,
+      restarted: false,
+      warnings: [],
+    });
+  current = switched;
+  await assert.rejects(launch, /end before launch/);
+  assert.deepEqual(clear.mock.calls[0].arguments, [c.id, second.id, undefined]);
+});
+
 void test("a failed first open restores the session and allows another Codex session", async () => {
   const c = await failedStart();
   assert.equal(c.session().provider, c.before.provider);

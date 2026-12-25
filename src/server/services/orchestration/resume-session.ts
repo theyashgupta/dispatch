@@ -42,6 +42,8 @@ import {
 import { applyPendingAtLaunch, terminalLaunchModel } from "./session-model.js";
 import {
   launchClaude,
+  stopPendingCodexSessions,
+  CODEX_STOP_FAILURE,
   awaitReplReady,
   buildLaunch,
   syncWorkspace,
@@ -308,6 +310,13 @@ export async function resumeSession(
         active.tmuxSession != null ||
         (card.sessionLost !== true && active.state !== "stopped")
       ) {
+        return;
+      }
+      if (
+        active.provider === "codex" &&
+        !(await stopPendingCodexSessions(card, sessionId))
+      ) {
+        await store.recordResumeFailure(cardId, sessionId, CODEX_STOP_FAILURE);
         return;
       }
       await forgetLostTurn(cardId, active);

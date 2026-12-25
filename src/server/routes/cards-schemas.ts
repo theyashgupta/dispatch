@@ -128,7 +128,10 @@ export const startBodySchema = z
         .unknown()
         .optional()
         .transform((v) => v === true),
-      provider: z.literal("codex", "invalid provider").optional(),
+      provider: z
+        .enum(["codex", "claude"], "invalid provider")
+        .optional()
+        .transform((value) => (value === "claude" ? undefined : value)),
       inheritFrom: optionalString,
       accountId: accountOrDefaultIdSchema.optional(),
     }),
@@ -168,7 +171,6 @@ export const sessionPinBodySchema = sessionBodySchema.extend({
 
 export const blockedByBodySchema = z.object(
   {
-    provider: z.never("A blocked start cannot select a provider.").optional(),
     blockedBy: z
       .array(
         z
@@ -200,7 +202,6 @@ export const createGroupBodySchema = z
         MARKER_ERROR,
       ),
       memberIds: distinctIds(Infinity, MEMBER_IDS_CODE),
-      provider: z.never("A group cannot select a provider.").optional(),
       folder: z.unknown().optional(),
       repos: z.unknown().optional(),
       playbook: optionalString,

@@ -563,11 +563,14 @@ export async function moveOrQueue(
   sessionId?: string,
   opts: { pin?: boolean; inTerminal?: boolean } = {},
 ): Promise<SessionMoveOutcome | "queued" | "recorded"> {
+  const initialId = sessionId ?? store.getCard(cardId)?.activeSessionId;
+  if (initialId !== undefined)
+    assertClaudeAccount(sessionOf(cardId, initialId));
+  const refusal = await chosenAccountRefusal(accountId);
   const targetId = sessionId ?? store.getCard(cardId)?.activeSessionId;
   const target =
     targetId === undefined ? undefined : sessionOf(cardId, targetId);
   assertClaudeAccount(target);
-  const refusal = await chosenAccountRefusal(accountId);
   if (
     refusal === "account-unknown" ||
     (refusal !== null && !onAccount(target, accountId))
