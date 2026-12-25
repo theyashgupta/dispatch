@@ -813,7 +813,7 @@ for (const theme of ["light", "dark"] as const) {
           await boot(
             page,
             model,
-            {},
+            running ? { state: "working" } : {},
             [],
             { ...page0, events },
             running,
