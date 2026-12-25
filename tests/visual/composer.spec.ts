@@ -787,9 +787,7 @@ for (const theme of ["light", "dark"] as const) {
             (value) => localStorage.setItem("dsp.theme", value),
             theme,
           );
-          const running = ["queue", "stopping", "force"].includes(
-            state,
-          );
+          const running = ["queue", "stopping", "force"].includes(state);
           const events = [...page0.events];
           if (!running) {
             if (state === "many")
