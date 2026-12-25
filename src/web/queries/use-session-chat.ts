@@ -365,7 +365,12 @@ export function useSessionChat({
               (r) => r.id === requestId,
             )?.toolUseId;
             void answer
-              .mutateAsync({ cardId: owner, requestId, answer: choice })
+              .mutateAsync({
+                cardId: owner,
+                sessionId,
+                requestId,
+                answer: choice,
+              })
               .then((result) => {
                 onAnswered?.();
                 if (!result.ok) {
@@ -424,7 +429,7 @@ export function useSessionChat({
             if (choice === null) return;
             setModelNote({ sessionId, note: null });
             void chooseModel
-              .mutateAsync({ cardId: owner, choice })
+              .mutateAsync({ cardId: owner, sessionId, choice })
               .then((result) => {
                 setModelNote({
                   sessionId,
