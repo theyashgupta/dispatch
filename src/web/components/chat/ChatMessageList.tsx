@@ -42,6 +42,7 @@ import { ChatPictureDialog } from "./ChatPictureDialog";
 import { chatPictures, type GalleryItem } from "./picture-gallery";
 import { ActivityRow } from "./ActivityRow";
 import { ChatSubagents } from "./ChatSubagentRow";
+import type { MessageEdit } from "./ChatEventRow";
 import { ChatItemRow } from "./ChatWorkGroup";
 
 const BOTTOM_SLACK_PX = 48;
@@ -68,6 +69,7 @@ function itemGap(item: ChatItem): string {
 }
 
 interface ChatMessageListProps {
+  edit?: MessageEdit;
   history: boolean;
   events: ChatEvent[];
   hasOlder: boolean;
@@ -83,6 +85,7 @@ interface ChatMessageListProps {
 }
 
 export function ChatMessageList({
+  edit,
   history,
   events: allEvents,
   hasOlder,
@@ -354,6 +357,7 @@ export function ChatMessageList({
                 />
               ) : (
                 <ChatItemRow
+                  edit={edit}
                   finalAnswer={answers.has(item.id)}
                   item={item}
                   openIds={openIds}

@@ -19,7 +19,10 @@ import {
   versionWarning,
 } from "./utils/index.js";
 
-type ThreadResult = { model: string; thread: { id: string } };
+type ThreadResult = {
+  model: string;
+  thread: { id: string; historyMode?: string };
+};
 type Pending = {
   method: string;
   threadId?: string;
@@ -185,10 +188,11 @@ export class CodexClient {
   }
   /**
    * Start each thread with read access only.
-   * @remarks A start with write access makes Codex trust the folder permanently.
+   * @remarks Adapted from T3 Code CodexAdapter. A start with write access makes Codex trust the folder permanently.
    */
   startThread(cwd: string, model?: string) {
     return this.#call<ThreadResult>("thread/start", {
+      historyMode: "paginated",
       cwd,
       model,
       sandbox: "read-only",
@@ -227,6 +231,13 @@ export class CodexClient {
     });
     await this.updatePolicy(threadId, mode, cwd, approval);
     return result;
+  }
+  /**
+   * Remove history from the selected turn.
+   * @remarks Adapted from T3 Code CodexThreadRevert.
+   */
+  revertThread(threadId: string, beforeTurnId: string) {
+    return this.#call("thread/revert", { threadId, beforeTurnId });
   }
   listTurns(threadId: string, cursor?: string) {
     return this.#call<{

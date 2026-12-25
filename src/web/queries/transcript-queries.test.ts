@@ -7,6 +7,7 @@ import type {
   TranscriptPage,
 } from "../../shared/transcript-events.js";
 import {
+  postRewind,
   getTranscriptPage,
   postSessionInput,
   transcriptStreamUrl,
@@ -709,4 +710,23 @@ test("a busy review shows the server message for a refused send", async () => {
     sendFailureCopy(fallback),
     "Another message is still being typed. Try again in a moment.",
   );
+});
+
+test("a rewind sends the owner and stable request id and returns a plain refusal", async () => {
+  serve(() => [409, { error: "rewind-stale", message: "Refresh the chat." }]);
+  const result = await postRewind({
+    owner: { reviewId: "r" },
+    sessionId: "review:r",
+    messageId: "m",
+    requestId: "a",
+  });
+  assert.equal(result.error, "Refresh the chat.");
+  const body = calls.at(-1)?.init?.body;
+  assert.ok(typeof body === "string");
+  assert.deepEqual(JSON.parse(body), {
+    ownerId: "r",
+    sessionId: "review:r",
+    messageId: "m",
+    requestId: "a",
+  });
 });

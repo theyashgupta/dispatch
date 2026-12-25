@@ -15,6 +15,7 @@ import {
   type TranscriptChunk,
   NO_SESSION_PROVIDER_ID,
   getProvider,
+  messageCursor,
   getHistory,
 } from "../../modules/providers/index.js";
 import { randomUUID } from "node:crypto";
@@ -88,6 +89,9 @@ interface AgentReader {
 }
 
 interface Cache {
+  revision?: string;
+  removed?: Set<string>;
+  allowEdit?: boolean;
   provider: string;
   usage: SessionUsage;
   key: string;
@@ -157,6 +161,8 @@ export interface TranscriptLocation {
 }
 
 export interface TranscriptOwner {
+  rewind?: Session["rewind"];
+  stream?: boolean;
   terminal?: boolean;
   provider: string;
   live: boolean;
@@ -222,6 +228,8 @@ function cardOwner(
   const session = card.sessions?.find((s) => s.id === sessionId);
   return {
     provider: session ? sessionProvider(session) : NO_SESSION_PROVIDER_ID,
+    rewind: session?.rewind,
+    stream: session?.runtime === "stream" && !session.tmuxSession,
     terminal: session?.runtime !== "stream",
     live: hasLiveSession(card),
     async locate() {
@@ -352,6 +360,17 @@ async function load(
     provider !== cache.provider
   )
     Object.assign(cache, fresh(provider, cache.key, path, sessionId, cwd));
+  const revision = owner?.rewind?.ranges.at(-1)?.requestId;
+  const allowEdit =
+    provider === "codex"
+      ? owner?.stream === true && owner.rewind?.paginated === true
+      : provider === "claude" && owner?.stream === true;
+  if (cache.revision !== revision || cache.allowEdit !== allowEdit) {
+    cache.revision = revision;
+    cache.allowEdit = allowEdit;
+    cache.removed = new Set(owner?.rewind?.ranges.flatMap((r) => r.ids));
+    cache.generation = randomUUID();
+  }
   cache.root = root ?? null;
   if (path !== null) {
     await assertInside(cache, path);
@@ -757,6 +776,23 @@ async function refresh(
   return cache;
 }
 
+function visibleRows(cache: Cache, events: ChatEvent[]) {
+  return events
+    .filter(
+      (e) =>
+        !cache.removed?.has(e.id) &&
+        !(e.parent && cache.removed?.has(e.parent)),
+    )
+    .map((e) =>
+      cache.allowEdit &&
+      !e.parent &&
+      e.type === "user" &&
+      (cache.provider === "codex" ? e.turnId : messageCursor(e.id))
+        ? { ...e, editable: true }
+        : e,
+    );
+}
+
 /** The delta of a cache after a cursor. See docs/adr/transcript-window.md. */
 function frameFor(
   cache: Cache,
@@ -771,8 +807,9 @@ function frameFor(
       usage: cache.usage,
       generation: cache.generation,
       rev: cache.rev,
-      events: cache.events.filter(
-        (e) => (cache.revs.get(e.id) ?? 0) > cursor.since,
+      events: visibleRows(
+        cache,
+        cache.events.filter((e) => (cache.revs.get(e.id) ?? 0) > cursor.since),
       ),
       format: cache.mapper.format(),
     },
@@ -809,17 +846,27 @@ async function pageOf(
   const { generation, rev, sessionId, floor } = cache;
   const next = cache.mapper.state().seq;
   const end = Math.min(opts.before ?? next, next);
-  const start = Math.max(0, end - opts.limit);
+  let start = end;
   const format = cache.mapper.format();
   const found = cache.path !== null;
-  const older =
-    start < floor ? await readOlder(cache, start, Math.min(end, floor)) : [];
-  const events = [
-    ...older,
-    ...cache.events.filter(
-      (e) => e.seq >= Math.max(start, floor) && e.seq < end,
-    ),
-  ];
+  const events: ChatEvent[] = [];
+  let remaining = opts.limit;
+  while (start > 0 && remaining > 0) {
+    const until = start;
+    start = Math.max(0, until - remaining);
+    const older =
+      start < floor
+        ? await readOlder(cache, start, Math.min(until, floor))
+        : [];
+    const rows = visibleRows(cache, [
+      ...older,
+      ...cache.events.filter(
+        (e) => e.seq >= Math.max(start, floor) && e.seq < until,
+      ),
+    ]);
+    events.unshift(...rows);
+    remaining -= rows.filter((row) => !row.parent).length;
+  }
   return {
     found,
     usage: cache.usage,

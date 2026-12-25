@@ -6,7 +6,11 @@ import {
   storing,
   stopCount,
 } from "../chat-queue/index.js";
-import { holdStream } from "../../services/orchestration/stream-session.js";
+import { restoreUploads } from "../chat-attachments/index.js";
+import {
+  rewindStream,
+  holdStream,
+} from "../../services/orchestration/stream-session.js";
 import { forgetChat } from "../../shared/session-activity.js";
 import { assertChatWorktreePresent } from "./chat-worktree.service.js";
 import {
@@ -15,6 +19,7 @@ import {
 } from "../../../shared/active-session.js";
 import { withTurnAdmission } from "../updates/index.js";
 import {
+  messageCursor,
   type KeptFile,
   keepLastFile,
   getHistory,
@@ -40,7 +45,11 @@ import {
   type SessionModelResult,
   type SessionModelState,
 } from "../../../shared/session-model.js";
-import type { TranscriptPage } from "../../../shared/transcript-events.js";
+import type {
+  RewindResult,
+  ChatEvent,
+  TranscriptPage,
+} from "../../../shared/transcript-events.js";
 import type {
   InterruptResult,
   StreamAnswer,
@@ -83,6 +92,7 @@ import {
   recordSample,
 } from "../../services/orchestration/memory-governor.js";
 import {
+  withCardBusy,
   streamSendInput,
   type InputResult,
 } from "../../services/orchestration/session-input.js";
@@ -648,6 +658,7 @@ const chatStreamPort: StreamOwnerPort = {
     const chat = key === chatKey(id) ? chatRecord(id) : undefined;
     return (
       chat && {
+        rewind: chat.rewind,
         provider: sessionProvider(chat),
         cost: chat.cost,
         contextMax: chat.contextMax,
@@ -690,6 +701,18 @@ const chatStreamPort: StreamOwnerPort = {
     writeChat(id, (c) => {
       c.modelChoice = { ...c.modelChoice, ...choice };
     }),
+  async setRewind(id, _key, rewind) {
+    const chat = requireChat(id);
+    const previous = chat.rewind;
+    try {
+      await writeChat(id, (c) => {
+        c.rewind = rewind;
+      });
+    } catch (error) {
+      if (chat.rewind === rewind) chat.rewind = previous;
+      throw error;
+    }
+  },
   setClaudeSessionId: (id, _key, claudeSessionId) => {
     return writeChat(id, (c) => {
       c.claudeSessionId = claudeSessionId;
@@ -951,6 +974,8 @@ export async function startChats(): Promise<() => void> {
     if (!chat) return undefined;
     return {
       provider: sessionProvider(chat),
+      rewind: chat.rewind,
+      stream: true,
       live: streamStatus(chat.id, key).alive || streamLaunching(key),
       locate: async () => ({
         contextMax: chat.contextMax,
@@ -987,4 +1012,91 @@ export async function chatCommandList(id: string) {
     chat,
     sessionProvider(chat) === "codex" ? [] : await chatCommands(chat.folder),
   );
+}
+
+/**
+ * Select the first discarded user turn and the last retained assistant response.
+ * @remarks Adapted from T3 Code rewindToMessage and ClaudeAdapter.
+ */
+export function rewindChat({
+  ownerId,
+  sessionId,
+  messageId,
+  requestId,
+}: {
+  ownerId: string;
+  sessionId: string;
+  messageId: string;
+  requestId: string;
+}): Promise<RewindResult> {
+  return withCardBusy(ownerId, async () => {
+    if (sending.has(ownerId)) throw new ConflictError("session-busy");
+    const key = sessionId.includes(":") ? sessionId : ownerId;
+    let files: RewindResult["files"] = [];
+    await rewindStream(ownerId, sessionId, async (current, provider) => {
+      const retry = current.ranges.find((r) => r.requestId === requestId);
+      if (retry) {
+        if (retry.messageId !== messageId)
+          throw new ConflictError("rewind-stale");
+        files = await restoreUploads(sessionId, retry.files);
+        return;
+      }
+      const ids: string[] = [];
+      let before: number | undefined;
+      let target: Extract<ChatEvent, { type: "user" }> | undefined;
+      let assistant: ChatEvent | undefined;
+      let earlier = false;
+      for (;;) {
+        const page = await ownedTranscriptPage(key, { before, limit: 500 });
+        for (const event of page.events.slice().reverse()) {
+          if (event.parent) continue;
+          if (!target) {
+            ids.push(event.id);
+            if (
+              event.id === messageId &&
+              event.type === "user" &&
+              event.editable
+            )
+              target = event;
+          } else if (event.type === "assistant") assistant ??= event;
+          else if (event.type === "user") earlier = true;
+          if (earlier && assistant) break;
+        }
+        if (
+          (earlier && assistant) ||
+          !page.hasOlder ||
+          !page.events.length ||
+          (target && provider === "codex")
+        )
+          break;
+        before = page.events[0].seq;
+      }
+      if (!target)
+        throw new ConflictError("rewind-stale", {
+          message:
+            "This message is no longer available. Refresh the chat and choose another message.",
+        });
+      const cursor = earlier && assistant ? messageCursor(assistant.id) : null;
+      if (provider !== "codex" && earlier && !cursor)
+        throw new ConflictError("rewind-no-cursor", {
+          message:
+            "There is no saved reply before this message. Choose an earlier message.",
+        });
+      const fileIds = target.attachments?.map((file) => file.id) ?? [];
+      files = await restoreUploads(sessionId, fileIds);
+      const range = { requestId, messageId, ids, files: fileIds };
+      const pending =
+        provider === "codex"
+          ? undefined
+          : {
+              cursor: cursor ?? null,
+              from: current.pending?.from ?? current.ranges.length,
+            };
+      return {
+        state: { ...current, ranges: [...current.ranges, range], pending },
+        turnId: target.turnId,
+      };
+    });
+    return { files };
+  });
 }

@@ -236,6 +236,11 @@ export interface BoardRepository {
     delta: number,
     contextMax?: number,
   ): Promise<void>;
+  setSessionRewind(
+    id: string,
+    sessionId: string,
+    state: NonNullable<Session["rewind"]>,
+  ): Promise<void>;
   setSessionModelChoice(
     id: string,
     sessionId: string,

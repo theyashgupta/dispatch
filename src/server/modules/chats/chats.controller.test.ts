@@ -1,3 +1,4 @@
+import { DEFAULT_BOARD_KEY } from "../../../shared/board-key.js";
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -761,4 +762,82 @@ test("chat detail keeps the stored conversation id private", async () => {
       accountPinned: false,
     },
   });
+});
+
+test("a rewind rejects an incomplete request", async () => {
+  const res = await fetch(base + "/chats/rewind", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: "{}",
+  });
+  assert.equal(res.status, 400);
+});
+
+test("the rewind route refuses a waiting message and a terminal card", async () => {
+  const ownerId = "card-terminal";
+  const sessionId = "session-terminal";
+  const request = {
+    ownerId,
+    sessionId,
+    messageId: "sent",
+    requestId: "request",
+  };
+  cards.set(ownerId, {
+    id: ownerId,
+    boardKey: DEFAULT_BOARD_KEY,
+    issueId: ownerId,
+    identifier: "LOCAL-1",
+    title: "terminal",
+    description: null,
+    priority: 0,
+    column: "in_progress",
+    updatedAt: "x",
+    activeSessionId: sessionId,
+    sessions: [
+      {
+        id: sessionId,
+        createdAt: "x",
+        updatedAt: "x",
+        tmuxSession: "terminal",
+      },
+    ],
+  });
+  const refused = await call("POST", "/chats/rewind", request);
+  assert.equal(refused.status, 409);
+  assert.equal(refused.json?.error, "terminal-open");
+  cards.delete(ownerId);
+  const id = crypto.randomUUID();
+  const key = streamSvc.chatKey(id);
+  const now = new Date().toISOString();
+  await streamSvc.insertChat({
+    id,
+    title: "waiting",
+    folder: env.root,
+    state: "idle",
+    turnLost: false,
+    createdAt: now,
+    updatedAt: now,
+    lastMessageAt: now,
+    cost: 0,
+    permissionMode: "ask",
+    scratch: false,
+    claudeSessionId: crypto.randomUUID(),
+  });
+  messageQueue().addMessage({
+    ownerId: id,
+    sessionId: key,
+    id: crypto.randomUUID(),
+    text: "queued",
+    files: [],
+    system: false,
+    state: "waiting",
+  });
+  const busy = await call("POST", "/chats/rewind", {
+    ...request,
+    ownerId: id,
+    sessionId: key,
+  });
+  assert.equal(busy.status, 409);
+  assert.equal(busy.json?.error, "session-busy");
+  await streamSvc.removeChat(id);
 });

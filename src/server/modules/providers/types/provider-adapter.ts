@@ -274,6 +274,8 @@ export interface OpenInput {
 }
 
 export interface ProviderSession {
+  paginated?: boolean;
+  revert?(beforeTurnId: string): Promise<void>;
   readonly canSteer?: boolean;
   steer?(id: string, text: string, finish: (result: SteerResult) => void): void;
   readonly nativeId: string;

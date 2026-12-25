@@ -31,7 +31,12 @@ export {
   MODE_ROW,
   TRUST_DIALOG,
 } from "./utils/index.js";
-export { chatCommands, clearedFrom } from "./utils/index.js";
+export {
+  messageCursor,
+  resumeAt,
+  chatCommands,
+  clearedFrom,
+} from "./utils/index.js";
 export {
   permissionCall,
   permissionOptions,

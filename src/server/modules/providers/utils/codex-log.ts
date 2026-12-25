@@ -113,9 +113,11 @@ export function createCodexLogMapper({
       const { op, id, ...body } = chat;
       if (!validBody(body) || (body.type === "user" && hidden?.has(id)))
         return [];
-      for (const key of ["partial", "ended", "parent"])
+      for (const key of ["partial", "ended", "parent", "editable", "turnId"])
         Reflect.deleteProperty(body, key);
       if (body.type === "user") {
+        if (typeof row.turnId === "string" && row.turnId)
+          Object.assign(body, { turnId: row.turnId });
         delete body.attachments;
         if (body.text.includes("Attached files: "))
           Object.assign(body, matchAttachments?.(body.text, []));

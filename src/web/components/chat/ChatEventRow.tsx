@@ -6,7 +6,7 @@ import {
 } from "../../../shared/chat-motion.js";
 import { useMediaQuery } from "@/components/ui/hooks/use-media-query";
 import { memo, useId, useState, useLayoutEffect, useRef } from "react";
-import { Brain, CircleHelp, Layers } from "lucide-react";
+import { Pencil, Brain, CircleHelp, Layers } from "lucide-react";
 import type { StreamAnswer } from "../../../shared/stream-session.js";
 import type { ChatEvent } from "../../../shared/transcript-events.js";
 import { Markdown } from "@/components/markdown/Markdown";
@@ -132,12 +132,23 @@ function StreamedAnswer({ text, streaming }: AssistantAnswerProps) {
   return <Markdown source={text.slice(0, end)} streaming />;
 }
 
+export interface MessageEdit {
+  disabled: boolean;
+  open: (event: Extract<ChatEvent, { type: "user" }>) => void;
+}
+
+/**
+ * Offer editing only for a sent message with a saved boundary.
+ * @remarks Adapted from T3 Code TimelineUserMessageRow.
+ */
 function EventRow({
+  edit,
   event,
   finalAnswer = false,
   running = false,
   localAnswer,
 }: {
+  edit?: MessageEdit;
   event: ChatEvent;
   finalAnswer?: boolean;
   running?: boolean;
@@ -148,7 +159,23 @@ function EventRow({
       return (
         <div className="group/message flex max-w-4/5 min-w-0 flex-col items-end self-end">
           <UserBubble {...event} />
-          <MessageMeta user text={event.text} at={event.at} />
+          <div className="flex max-w-full flex-wrap items-center justify-end gap-1">
+            {edit && event.editable && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                aria-label="Edit from here"
+                title="Edit from here"
+                className="text-muted-foreground"
+                disabled={edit.disabled}
+                onClick={() => edit.open(event)}
+              >
+                <Pencil aria-hidden="true" />
+              </Button>
+            )}
+            <MessageMeta user text={event.text} at={event.at} />
+          </div>
         </div>
       );
     case "assistant":

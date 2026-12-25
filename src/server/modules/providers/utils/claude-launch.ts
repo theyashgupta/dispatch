@@ -48,3 +48,27 @@ export function claudeResumeArgs(
   if (nativeId !== undefined) return ["--resume", nativeId];
   return opts?.continueLast ? ["--continue"] : [];
 }
+
+/**
+ * Find the native message boundary of a transcript part.
+ * @remarks Adapted from T3 Code ClaudeAdapter.
+ */
+export function messageCursor(id: string) {
+  const uuid = /^([^:]+):[0-9]+(?::[0-9]+)?$/.exec(id)?.[1];
+  return uuid === "entry" ? undefined : uuid;
+}
+
+/**
+ * Resume at the last retained assistant message.
+ * @remarks Adapted from T3 Code ClaudeAdapter.
+ */
+export function resumeAt(argv: string[], cursor: string) {
+  const at = argv.indexOf("--resume");
+  if (at < 0 || !argv[at + 1]) throw new Error("Missing session to resume.");
+  return [
+    ...argv.slice(0, at + 2),
+    "--resume-session-at",
+    cursor,
+    ...argv.slice(at + 2),
+  ];
+}

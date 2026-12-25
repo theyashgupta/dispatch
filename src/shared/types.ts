@@ -1,3 +1,4 @@
+import type { RewindState } from "./transcript-events.js";
 import type { PrMergeInfo } from "./pr-merge.js";
 import type { LimitSource, UsageThresholds } from "./usage-thresholds.js";
 
@@ -332,6 +333,7 @@ export interface Card {
  * @see docs/ARCHITECTURE.md#session-projection-chokepoint
  */
 export interface Session {
+  rewind?: RewindState;
   provider?: string;
   /** A failed stop still needs its session id to verify the app-server process group. */
   codexStopPending?: boolean;

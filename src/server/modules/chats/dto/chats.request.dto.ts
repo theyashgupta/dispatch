@@ -209,3 +209,19 @@ export const chatSettingsSchema = z.strictObject(
   },
   { error: CHAT_SETTINGS_CODE },
 );
+
+const REWIND_ID_MAX = 1024;
+const rewindError = { error: "invalid-rewind" };
+const rewindId = z
+  .string(rewindError)
+  .min(1, rewindError)
+  .refine((value) => value.length <= REWIND_ID_MAX, rewindError);
+export const rewindSchema = z.object(
+  {
+    ownerId: rewindId,
+    sessionId: rewindId,
+    messageId: rewindId,
+    requestId: rewindId,
+  },
+  rewindError,
+);

@@ -1,6 +1,6 @@
 import type { Delivery } from "../../shared/chat-queue.js";
 import { toast } from "sonner";
-import { useEffect, useMemo, useState } from "react";
+import { useRef, useEffect, useMemo, useState } from "react";
 import {
   MODEL_COMMANDS,
   clientCommandAction,
@@ -82,6 +82,7 @@ import {
 import { terminalTurn } from "./terminal-turn.js";
 import type { ChatOwner, SendInputResult } from "./transcript-api.js";
 import {
+  useRewindMutation,
   useSendInputMutation,
   useTranscriptQuery,
   useTranscriptActivity,
@@ -136,7 +137,7 @@ interface SessionChatInput {
 /**
  * Compose the state and handlers of one session chat.
  *
- * @remarks `owner` must keep its identity across renders, or the transcript stream reopens.
+ * @remarks The edit controls adapt T3 Code useTimelineRewind. `owner` must keep its identity across renders, or the transcript stream reopens.
  */
 export function useSessionChat({
   picker,
@@ -204,6 +205,19 @@ export function useSessionChat({
   } = useChatCommands(owner, shown, sessionId);
   const commands = picker?.id === "codex" ? MODEL_COMMANDS : availableCommands;
   const send = useSendInputMutation();
+  const rewind = useRewindMutation();
+  const lastInput = useRef<{
+    sessionId: string | undefined;
+    text: string;
+    previousFailure?: string;
+  } | null>(null);
+  const revision = useRef(status?.rewindRevision);
+  const { refetch } = transcript;
+  useEffect(() => {
+    if (revision.current === status?.rewindRevision) return;
+    revision.current = status?.rewindRevision;
+    if (readId) void refetch();
+  }, [readId, refetch, status?.rewindRevision]);
   const clear = useClearContext({
     fallbackAgentLabel,
     owner,
@@ -359,6 +373,23 @@ export function useSessionChat({
         },
       }
     : null;
+
+  useEffect(() => {
+    const failure = status?.rewindFailure;
+    const input = lastInput.current;
+    if (
+      !failure ||
+      !input ||
+      !sessionId ||
+      input.sessionId !== sessionId ||
+      input.previousFailure === failure.id ||
+      input.text.trim() !== failure.text.trim() ||
+      send.isPending
+    )
+      return;
+    lastInput.current = null;
+    onRestore(sessionId, input.text);
+  }, [status?.rewindFailure, onRestore, sessionId, send.isPending]);
 
   const requests =
     terminalRequests ??
@@ -605,6 +636,11 @@ export function useSessionChat({
       ...(delivery ? { delivery } : {}),
       ...(id ? { id } : {}),
     };
+    lastInput.current = {
+      sessionId,
+      text,
+      previousFailure: status?.rewindFailure?.id,
+    };
     const result = await send.mutateAsync(input);
     queue?.refuse(!result.ok && result.status >= 400 && result.status < 500);
     if (queue && id && (result.ok || result.status === 409)) {
@@ -765,7 +801,21 @@ export function useSessionChat({
         queue && composer.enabled
           ? { ...composer, ...queue.delivery, onStored: queue.stored }
           : composer,
-      sendPending: send.isPending,
+      rewind:
+        selected && isStream && !inTerminal && !composerHidden && sessionId
+          ? {
+              disabled:
+                streamRunning ||
+                requestOpen ||
+                submitting ||
+                send.isPending ||
+                (status?.queued ?? 0) > 0,
+              pending: rewind.isPending,
+              confirm: (messageId: string, requestId: string) =>
+                rewind.mutateAsync({ owner, sessionId, messageId, requestId }),
+            }
+          : undefined,
+      sendPending: send.isPending || rewind.isPending,
       sendFeedback: feedback,
       clearConfirm: clear.confirm,
       onLoadOlder: () => {

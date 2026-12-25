@@ -27,7 +27,7 @@ import { SessionLamp } from "@/components/badges/SessionLamp";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
-import { mergeReturn, openDraft } from "./composer-draft";
+import { mergeEdit, mergeReturn, openDraft } from "./composer-draft";
 import { stepHistory, type Prompt } from "./composer-history";
 import { StopButton } from "./StopButton";
 import { attachmentsToRestore, mergeRestore } from "./composer-stop";
@@ -319,11 +319,12 @@ export function ChatComposer({
   }, [saved, restoreFiles]);
 
   const receive = useCallback(
-    (text: string) => {
-      writeDraft((current) =>
-        mergeReturn(text, followServer ? serverDraft : current),
-      );
-      restoreFiles(attachmentsToRestore(text, lastSent.current));
+    (text: string, edit?: ComposerAttachment[]) => {
+      writeDraft((current) => {
+        const draft = followServer ? serverDraft : current;
+        return edit ? mergeEdit(draft, text) : mergeReturn(text, draft);
+      });
+      restoreFiles(edit ?? attachmentsToRestore(text, lastSent.current));
       setFocusTick((n) => n + 1);
     },
     [followServer, serverDraft, writeDraft, restoreFiles],

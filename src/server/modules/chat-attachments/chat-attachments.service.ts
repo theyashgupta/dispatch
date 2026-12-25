@@ -3,6 +3,8 @@ import { constants } from "node:fs";
 import { open, realpath } from "node:fs/promises";
 import path from "node:path";
 import {
+  SESSION_ATTACHMENTS_MAX,
+  SESSION_ATTACHMENTS_TOTAL_BYTES,
   SESSION_ATTACHMENT_MAX_BYTES,
   SESSION_UPLOADS_DIR,
   sniffAttachment,
@@ -91,10 +93,9 @@ export function matchAttachments(
 }
 
 /** Verify the same bytes that leave the server because a workspace can change after a send. */
-export async function readPicture(file: StoredAttachment) {
+async function readUpload(file: StoredAttachment) {
   const dir = path.dirname(file.path);
   if (
-    file.kind !== "image" ||
     file.size <= 0 ||
     file.size > SESSION_ATTACHMENT_MAX_BYTES ||
     path.basename(dir) !== SESSION_UPLOADS_DIR ||
@@ -115,7 +116,7 @@ export async function readPicture(file: StoredAttachment) {
       if (bytesRead !== file.size) return null;
       const data = bytes.subarray(0, bytesRead);
       const type = sniffAttachment(data);
-      return type?.kind === "image" &&
+      return type?.kind === file.kind &&
         type.mime === file.mime &&
         hash("sha256", data) === file.sha256
         ? data
@@ -126,6 +127,23 @@ export async function readPicture(file: StoredAttachment) {
   } catch {
     return null;
   }
+}
+
+export function readPicture(file: StoredAttachment) {
+  return file.kind === "image" ? readUpload(file) : Promise.resolve(null);
+}
+
+export async function restoreUploads(sessionId: string, ids: string[]) {
+  const files = [];
+  let total = 0;
+  for (const id of ids.slice(0, SESSION_ATTACHMENTS_MAX)) {
+    const file = findAttachment(sessionId, id);
+    if (!file || total + file.size > SESSION_ATTACHMENTS_TOTAL_BYTES) continue;
+    const data = await readUpload(file);
+    if (data) total += data.length;
+    if (data) files.push({ ...reference(file), data: data.toString("base64") });
+  }
+  return files;
 }
 
 export async function sessionPicture(sessionId: string, id: string) {

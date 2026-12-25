@@ -20,6 +20,7 @@ import {
   serveTranscriptStream,
 } from "../../routes/session-transcript.route.js";
 import {
+  rewindChat,
   answerChat,
   requireChat,
   chatCommandList,
@@ -47,6 +48,7 @@ import {
   updateChat,
 } from "./chats.service.js";
 import {
+  rewindSchema,
   chatAccountSchema,
   chatModelSchema,
   chatParamsSchema,
@@ -143,6 +145,17 @@ chatsRouter.post("/chats/:id/ticket", async (req, res) => {
   const input = parseOrThrow(makeTicketSchema, req.body);
   const body: MakeTicketResponse = await makeChatTicket(id, input);
   res.status(201).json(body);
+});
+
+chatsRouter.post("/chats/rewind", async (req, res) => {
+  const input = parseOrThrow(rewindSchema, req.body);
+  res.json(
+    await orFail(
+      "rewind-failed",
+      () => rewindChat(input),
+      "[chats] rewind failed:",
+    ),
+  );
 });
 
 chatsRouter.post("/chats/:id/input", async (req, res) => {

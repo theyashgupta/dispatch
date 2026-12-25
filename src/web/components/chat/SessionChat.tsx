@@ -29,7 +29,12 @@ import {
   DEFAULT_AGENT_LABEL,
   type StreamAnswer,
 } from "../../../shared/stream-session.js";
-import type { ChatEvent } from "../../../shared/transcript-events.js";
+import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { restoreEdit } from "./composer-draft";
+import type {
+  RewindResult,
+  ChatEvent,
+} from "../../../shared/transcript-events.js";
 import { Button } from "@/components/ui/button";
 import {
   Empty,
@@ -68,6 +73,14 @@ import { PanelAlert, PanelMutedNotice } from "./PanelNotice";
 import type { FileSearch } from "../../../shared/file-mentions.js";
 
 interface SessionChatProps {
+  rewind?: {
+    disabled: boolean;
+    pending: boolean;
+    confirm: (
+      messageId: string,
+      requestId: string,
+    ) => Promise<{ error: string } | (RewindResult & { error: null })>;
+  };
   runtime?: "stream" | "tmux";
   capabilities?: ComposerCapabilities;
   searchFiles?: FileSearch;
@@ -117,7 +130,12 @@ interface SessionChatProps {
   clearConfirm?: ClearContext["confirm"];
 }
 
+/**
+ * Confirm a rewind before restoring the selected message to the composer.
+ * @remarks Adapted from T3 Code ChatOverlayHosts and useTimelineRewind.
+ */
 export function SessionChat({
+  rewind,
   statusBar,
   sessionId,
   firstPreviews,
@@ -172,6 +190,58 @@ export function SessionChat({
     previews: Record<string, string>;
     sessionId?: string;
   } | null>(null);
+  const [choice, choose] = useState<{
+    session: string;
+    event: Extract<ChatEvent, { type: "user" }>;
+    requestId: string;
+    error?: string;
+  } | null>(null);
+  const [missing, setMissing] = useState<string>();
+  const disabled = !!(
+    working ||
+    sendPending ||
+    sent ||
+    rewind?.disabled ||
+    rewind?.pending
+  );
+  const edit =
+    rewind && sessionId && runtime === "stream"
+      ? {
+          disabled,
+          open: (event: Extract<ChatEvent, { type: "user" }>) =>
+            choose({
+              session: sessionId,
+              event,
+              requestId: crypto.randomUUID(),
+            }),
+        }
+      : undefined;
+  /**
+   * Restore a draft only after the server accepts the cut.
+   * @remarks Adapted from T3 Code rewindToMessage.
+   */
+  async function confirmEdit() {
+    if (!choice || !rewind || disabled || choice.session !== sessionId) return;
+    const { event, requestId, session } = choice;
+    const result = await rewind.confirm(event.id, requestId);
+    if (result.error !== null) {
+      choose({ ...choice, error: result.error });
+      return;
+    }
+    const files = result.files.map((file) => ({
+      id: crypto.randomUUID(),
+      kind: file.kind,
+      name: file.name,
+      size: file.size,
+      bytes: Uint8Array.from(atob(file.data), (ch) => ch.charCodeAt(0)),
+      url: null,
+    }));
+    restoreEdit(draftKey ?? session, event.text, files);
+    setMissing(
+      files.length < (event.attachments?.length ?? 0) ? session : undefined,
+    );
+    choose(null);
+  }
   const events = useMemo(
     () =>
       withPendingSend(
@@ -307,6 +377,7 @@ export function SessionChat({
       (delivery || (composer.enabled && composer.onStored))
     )
       return onSend(text, attachments, delivery);
+    setMissing(undefined);
     const { attachments: files, previews } = attachmentDraft(attachments);
     const mine = {
       text,
@@ -409,6 +480,7 @@ export function SessionChat({
           }}
         >
           <ChatMessageList
+            edit={edit}
             key={sessionId}
             history={history ?? !live}
             events={events}
@@ -460,6 +532,12 @@ export function SessionChat({
         {move !== null && <MoveToChatBar {...move} />}
         {notes}
         {notice}
+        {missing && missing === sessionId && (
+          <PanelAlert>
+            Some attachments could not be restored. Attach them again before
+            sending.
+          </PanelAlert>
+        )}
         {sendFeedback?.error &&
           sendFeedback.text === SESSION_CHANGED_NOTE &&
           (notice != null || (!composer.enabled && asking === null)) && (
@@ -541,6 +619,20 @@ export function SessionChat({
         )}
         {statusBar && <StatusBar view={statusBar} />}
       </div>
+      {choice && choice.session === sessionId && rewind && (
+        <ConfirmDialog
+          label="Edit from here?"
+          title="Edit from here?"
+          description="This message and all later messages will leave the chat. This message will return to your draft. Your files will keep all changes."
+          cancelLabel="Cancel"
+          confirmLabel="Revert and keep changes"
+          pending={rewind.pending}
+          confirmDisabled={disabled}
+          error={choice.error}
+          onClose={() => choose(null)}
+          onConfirm={() => void confirmEdit()}
+        />
+      )}
       <ClearContextDialog confirm={clearConfirm} />
     </div>
   );

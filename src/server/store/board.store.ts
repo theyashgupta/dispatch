@@ -2402,6 +2402,20 @@ class BoardStore extends EventEmitter {
     });
   }
 
+  setSessionRewind(
+    id: string,
+    sessionId: string,
+    state: NonNullable<Session["rewind"]>,
+  ): Promise<void> {
+    return this.enqueue(() => {
+      const card = this.cards.get(id);
+      const target = card?.sessions?.find((s) => s.id === sessionId);
+      if (!target) throw new Error("Session no longer exists.");
+      target.rewind = state;
+      return [];
+    });
+  }
+
   /**
    * Merge a model or effort choice into one session record.
    *

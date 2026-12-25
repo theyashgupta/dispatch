@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import {
+  mkdirSync,
+  writeFileSync,
+  existsSync,
+  mkdtempSync,
+  rmSync,
+} from "node:fs";
 import { setImmediate } from "node:timers/promises";
 import { join } from "node:path";
 import test, { after, type TestContext } from "node:test";
@@ -487,3 +493,71 @@ for (const outcome of [
     },
   );
 }
+
+test("a paginated chat reopens once and reverts the selected native turn only once", async (t) => {
+  const id = await storedChat(t);
+  const thread = stream.requireChat(id).claudeSessionId;
+  assert.ok(thread);
+  const dir = join(root, "codex-events");
+  mkdirSync(dir, { recursive: true });
+  const log = join(dir, thread + ".jsonl");
+  const rows = ["first", "second"].map((text, index) =>
+    JSON.stringify({
+      n: index + 1,
+      at: new Date().toISOString(),
+      turnId: "turn-" + text,
+      chat: { op: "new", type: "user", id: text, text },
+    }),
+  );
+  writeFileSync(log, rows.join("\n") + "\n");
+  const read = () => stream.chatTranscriptPage(id, { limit: 10 });
+  assert.equal((await read()).events[0].editable, undefined);
+  await stream.changeChat(id, (chat) => {
+    chat.rewind = { paginated: true, ranges: [] };
+  });
+  assert.equal((await read()).events[1].editable, true);
+  const reverted: string[] = [];
+  const open: typeof provider.open = (args) => {
+    assert.equal(args.nativeId, thread);
+    const session: TestSession = {
+      nativeId: thread,
+      paginated: true,
+      events: {
+        [Symbol.asyncIterator]: () => ({
+          next: () => Promise.resolve({ done: true, value: undefined }),
+        }),
+      },
+      revert: (before) => {
+        reverted.push(before);
+        return Promise.resolve();
+      },
+      send: () => Promise.reject(new Error("Unexpected send")),
+      terminal: () => null,
+      history: () => Promise.resolve({ events: [], cursor: null }),
+      configure: (choice) => Promise.resolve(choice),
+      answer: () => Promise.resolve(),
+      cancel: () => Promise.resolve({ stopped: false, restoreText: null }),
+      close: () => {
+        args.onExit?.({ code: null, signal: null });
+        return Promise.resolve();
+      },
+    };
+    args.onOpen?.(session);
+    return Promise.resolve(session);
+  };
+  t.mock.method(provider, "open", open);
+  const request = {
+    ownerId: id,
+    sessionId: stream.chatKey(id),
+    messageId: "second",
+    requestId: randomUUID(),
+  };
+  await stream.rewindChat(request);
+  await stream.rewindChat(request);
+  assert.deepEqual(reverted, ["turn-second"]);
+  assert.deepEqual(
+    (await read()).events.map((e) => e.id),
+    ["first"],
+  );
+  assert.ok(existsSync(log));
+});

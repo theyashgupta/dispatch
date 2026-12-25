@@ -8,6 +8,7 @@ import {
 } from "../../../../shared/orchestrator-limits.js";
 import { MARKER_ERROR } from "../../../shared/http/index.js";
 import {
+  rewindSchema,
   chatAccountSchema,
   chatParamsSchema,
   chatSettingsSchema,
@@ -235,4 +236,20 @@ test("discard only accepts a positive safe integer in decimal notation", async (
       /invalid-discard/,
     );
   }
+});
+
+test("a rewind needs bounded owner, session, message and request ids", () => {
+  const input = {
+    ownerId: "card",
+    sessionId: "session",
+    messageId: "msg",
+    requestId: "request",
+  };
+  assert.ok(rewindSchema.safeParse(input).success);
+  for (const key of Object.keys(input))
+    for (const value of ["", "x".repeat(1025), null])
+      assert.equal(
+        rewindSchema.safeParse({ ...input, [key]: value }).success,
+        false,
+      );
 });

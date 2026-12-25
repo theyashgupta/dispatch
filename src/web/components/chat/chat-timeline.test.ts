@@ -541,3 +541,21 @@ test("final answers and user bubbles leave no extra vertical spacing around meta
     assert.match(html, /aria-label="Copy (answer|message)"/);
   }
 });
+
+test("only eligible sent messages offer an edit and a busy chat disables it", () => {
+  const event = ev("a", { type: "user", text: "long ".repeat(300) });
+  function row(editable: boolean, disabled: boolean) {
+    return renderToStaticMarkup(
+      createElement(ChatEventRow, {
+        event: { ...event, editable },
+        edit: { disabled, open: () => {} },
+      }),
+    );
+  }
+  assert.doesNotMatch(row(false, false), /Edit from here/);
+  assert.match(row(true, false), /Edit from here/);
+  assert.match(
+    row(true, true),
+    /<button[^>]*disabled[^>]*Edit from here|<button[^>]*Edit from here[^>]*disabled/,
+  );
+});

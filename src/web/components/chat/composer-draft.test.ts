@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { openDraft, unsentPreset } from "./composer-draft.js";
+import { mergeEdit, openDraft, unsentPreset } from "./composer-draft.js";
 
 test("composers opened before either send share the window's pending sends", (t) => {
   Object.assign(globalThis, {
@@ -91,4 +91,10 @@ test("unsentPreset creates a preset only for returned text", () => {
 test("unsentPreset preserves the returned lines", () => {
   const text = "first\n\nsecond";
   assert.deepEqual(unsentPreset(text), { text, serverUnsent: true });
+});
+
+test("a rewind keeps the current draft first", () => {
+  assert.equal(mergeEdit("current", "sent"), "current\n\nsent");
+  assert.equal(mergeEdit("", "sent"), "sent");
+  assert.equal(mergeEdit("current", ""), "current");
 });

@@ -112,6 +112,7 @@ test(
       requestAttestation: false,
     });
     assert.deepEqual(fake.received[2].params, {
+      historyMode: "paginated",
       cwd,
       sandbox: "read-only",
       approvalPolicy: "on-request",
@@ -454,5 +455,23 @@ test("the next web turn restores every policy field after another client grants 
       ...ask,
       additionalContext,
     },
+  });
+});
+
+test("revert identifies the first removed turn", async (t) => {
+  const fake = await fakeCodex();
+  const client = new CodexClient(fake.path);
+  t.after(() => {
+    client.close();
+    fake.close();
+  });
+  await client.connect();
+  const { thread } = await client.startThread(cwd);
+  await client.revertThread(thread.id, "turn-2");
+  assert.ok(schema.clientRequests.includes("thread/revert"));
+  assert.equal(fake.received.at(-1)?.method, "thread/revert");
+  assert.deepEqual(fake.received.at(-1)?.params, {
+    threadId: thread.id,
+    beforeTurnId: "turn-2",
   });
 });

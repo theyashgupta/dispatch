@@ -1,5 +1,5 @@
 import type { ReviewEvent } from "./pr-review-payload.js";
-import type { DiffHunk } from "./transcript-events.js";
+import type { RewindState, DiffHunk } from "./transcript-events.js";
 import type {
   ReReviewThread,
   ThreadVerdict,
@@ -99,6 +99,7 @@ export interface ReReviewPostResult {
 export type ReviewSessionState = "starting" | "live" | "stopped";
 
 export interface PrReviewSession {
+  rewind?: RewindState;
   provider?: string;
   agentLabel?: string;
   id: string;

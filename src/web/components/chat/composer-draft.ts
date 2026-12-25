@@ -5,7 +5,31 @@ export function unsentPreset(text: string | null) {
   return text ? { text, serverUnsent: true } : null;
 }
 
-type Receiver = (text: string) => void;
+type Receiver = (text: string, edit?: ComposerAttachment[]) => void;
+
+/**
+ * Preserve any draft typed before the edit.
+ * @remarks Adapted from T3 Code rewindToMessage.
+ */
+export function mergeEdit(current: string, text: string) {
+  return current && text ? current + "\n\n" + text : current || text;
+}
+
+export function restoreEdit(
+  id: string,
+  text: string,
+  items: ComposerAttachment[],
+) {
+  const key = "dsp.draft." + id;
+  const tab = tabs.get(globalThis.window);
+  const receive = tab?.live.get(key);
+  if (receive) receive(text, items);
+  else {
+    write(key, mergeEdit(read(key), text));
+    if (items.length)
+      tab?.files.set(key, [...(tab.files.get(key) ?? []), ...items]);
+  }
+}
 type Flight = {
   done: Promise<string | null>;
   changed: boolean;
@@ -117,7 +141,13 @@ export function openDraft(id?: string) {
   let edits: ReturnType<typeof draftEdits> | undefined;
   let remainder: string | undefined;
   let notify: Receiver | undefined;
-  function restore(text: string) {
+  function restore(text: string, edit?: ComposerAttachment[]) {
+    if (edit) {
+      stored = mergeEdit(stored, text);
+      if (key) write(key, stored);
+      notify?.(text, edit);
+      return;
+    }
     if (key && text) {
       const flight = pending.get(key);
       stored = restoreStored(key, text, flight, flight === inherited);

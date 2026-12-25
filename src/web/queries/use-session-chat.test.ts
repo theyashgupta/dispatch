@@ -2350,3 +2350,27 @@ test("idle and paused command reads do not hold the composer", () => {
     );
   }
 });
+
+test("a streaming chat pauses editing during a turn or while a message waits", () => {
+  const idle = { ...NO_REQUEST, turn: "idle" as const };
+  for (const owner of ["card-1", { chatId: "c" }, { reviewId: "r" }]) {
+    assert.equal(
+      read({ owner }, undefined, PAGE, idle).chat.rewind?.disabled,
+      false,
+    );
+    assert.equal(
+      read({ owner }, undefined, PAGE, NO_REQUEST).chat.rewind?.disabled,
+      true,
+    );
+    assert.equal(
+      read({ owner }, undefined, PAGE, { ...idle, queued: 1 }).chat.rewind
+        ?.disabled,
+      true,
+    );
+  }
+  assert.equal(
+    read({ cardOf: () => ({ ...streamCard, tmuxSession: "terminal" }) }).chat
+      .rewind,
+    undefined,
+  );
+});

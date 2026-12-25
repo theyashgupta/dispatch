@@ -1213,3 +1213,129 @@ test("a refused Codex send preserves the thread when the log is missing", async 
     await svc.removeChat(id);
   }
 });
+
+const rewind = (id: string, messageId: string, requestId = messageId) =>
+  svc.rewindChat({
+    ownerId: id,
+    sessionId: svc.chatKey(id),
+    messageId,
+    requestId,
+  });
+
+async function conversation() {
+  const id = await newChat({ claudeSessionId: SID, claudeAccountId: active });
+  seedTranscript(id);
+  const dir = projectsDirOf(
+    accounts.accountDir(active),
+    svc.requireChat(id).folder,
+  );
+  const file = path.join(dir, SID + ".jsonl");
+  function append(i: number) {
+    for (const type of ["user", "assistant"]) {
+      const uuid = type + String(i);
+      fs.appendFileSync(
+        file,
+        JSON.stringify({
+          sessionId: SID,
+          uuid,
+          type,
+          message: { role: type, content: [{ type: "text", text: uuid }] },
+        }) + "\n",
+      );
+    }
+  }
+  for (const i of [1, 2, 3]) append(i);
+  return {
+    id,
+    append,
+    read: async () =>
+      (await svc.chatTranscriptPage(id, { limit: 10 })).events.map((e) => e.id),
+  };
+}
+
+test("cuts survive a reload, retries, stale tabs and later messages", async () => {
+  for (const [cuts, visible, cursor] of [
+    [[1], [], null],
+    [[2], [1], "assistant1"],
+    [[3], [1, 2], "assistant2"],
+    [[3, 2], [1], "assistant1"],
+    [[2, 4], [1], "assistant1"],
+  ] as const) {
+    const { id, read, append } = await conversation();
+    for (const i of cuts) {
+      if (i === 4) {
+        scenario([[{ type: "result" }]]);
+        await svc.sendChatInput(id, "new", []);
+        await idleAlive(id);
+        append(4);
+        assert.ok((await read()).includes("user4:0"));
+      }
+      const key = "user" + String(i) + ":0";
+      const result = await rewind(id, key);
+      assert.deepEqual(await rewind(id, key), result);
+      await assert.rejects(rewind(id, key, "stale"), /rewind-stale/);
+    }
+    assert.deepEqual(
+      await read(),
+      visible.flatMap((i) => [
+        "user" + String(i) + ":0",
+        "assistant" + String(i) + ":0",
+      ]),
+    );
+    assert.equal(table.rows.get(id)?.rewind?.pending?.cursor, cursor);
+    assert.equal(table.rows.get(id)?.rewind?.ranges.length, cuts.length);
+  }
+});
+
+test("a rejected resume cursor restores the hidden rows and returns the sent text", async () => {
+  for (const startupError of [
+    "unknown option --resume-session-at",
+    "message id not found",
+  ]) {
+    const { id, read } = await conversation();
+    const before = await read();
+    await rewind(id, "user2:0");
+    assert.equal((await read()).length, 2);
+    scenario([], { startupError });
+    await svc.sendChatInput(id, "edited", []);
+    await stopped(id);
+    await waitFor(
+      () => Promise.resolve(!table.rows.get(id)?.rewind?.pending),
+      5000,
+      "persisted refusal",
+    );
+    const argv = launches().at(-1) ?? [];
+    assert.equal(argv[argv.indexOf("--resume") + 1], SID);
+    assert.equal(argv[argv.indexOf("--resume-session-at") + 1], "assistant1");
+    assert.deepEqual(await read(), before);
+    assert.equal(table.rows.get(id)?.rewind?.pending, undefined);
+    assert.match(svc.chatStreamStatus(id).notice ?? "", /messages are back/);
+    assert.equal(svc.chatStreamStatus(id).rewindFailure?.text, "edited");
+  }
+});
+
+test("legacy Codex history refuses a cut", async () => {
+  const id = await newChat({ provider: "codex", claudeSessionId: SID });
+  await assert.rejects(rewind(id, "old"), /rewind-legacy/);
+});
+
+test("the first message starts a new session and deletion drops its cuts", async () => {
+  const { id } = await conversation();
+  await rewind(id, "user1:0");
+  scenario([[{ type: "result" }]], { sessionId: ACCOUNT_B });
+  await svc.sendChatInput(id, "replacement", []);
+  await idleAlive(id);
+  assert.equal(launches().at(-1)?.includes("--resume"), false);
+  assert.equal(svc.requireChat(id).claudeSessionId, ACCOUNT_B);
+  await svc.removeChat(id);
+  assert.equal(table.rows.get(id), undefined);
+});
+
+test("a live turn blocks a cut", async () => {
+  const { id } = await conversation();
+  scenario([[{ type: "wait" }]]);
+  await svc.sendChatInput(id, "working", []);
+  await running(id);
+  await assert.rejects(rewind(id, "user2:0"), /session-busy/);
+  assert.equal(svc.requireChat(id).rewind, undefined);
+});

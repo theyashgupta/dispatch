@@ -8,7 +8,7 @@ import { isolateEnv } from "../../test-support/fixtures.js";
 import { fakeBoardRepository } from "../../test-support/fake-board-repository.js";
 const env = isolateEnv();
 test.after(() => env.cleanup());
-const { readPicture, matchAttachments } =
+const { restoreUploads, readPicture, matchAttachments } =
   await import("./chat-attachments.service.js");
 
 test("only unchanged regular raster uploads under the real uploads folder are readable", async (t) => {
@@ -76,6 +76,28 @@ test("pictures with the same digest use the newest name in their session", async
     size: 8,
     path: "/work/.dispatch-uploads/" + name,
   });
+  const dir = path.join(fs.realpathSync(env.root), ".dispatch-uploads");
+  fs.mkdirSync(dir, { recursive: true });
+  const file = path.join(dir, "note.txt");
+  const bytes = Buffer.from("notes");
+  fs.writeFileSync(file, bytes);
+  queue.attachments?.save("draft", "owner", [
+    {
+      id: "note",
+      path: file,
+      name: "note.txt",
+      size: bytes.length,
+      sha256: hash("sha256", bytes),
+      mime: "text/plain",
+      kind: "text",
+    },
+  ]);
+  assert.equal(
+    (await restoreUploads("draft", ["note"]))[0].data,
+    bytes.toString("base64"),
+  );
+  fs.writeFileSync(file, "other");
+  assert.deepEqual(await restoreUploads("draft", ["note"]), []);
   const first = picture("z.png");
   queue.attachments?.save("one", "owner", [
     first,

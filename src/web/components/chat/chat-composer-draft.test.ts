@@ -23,7 +23,7 @@ import {
 } from "../../../shared/question-steps.js";
 import type { SessionChatStream } from "../../../shared/stream-chat.js";
 import type { StreamRequest } from "../../../shared/stream-session.js";
-import { restoreDraft, unsentPreset } from "./composer-draft.js";
+import { restoreEdit, restoreDraft, unsentPreset } from "./composer-draft.js";
 import { SessionChat } from "./SessionChat.js";
 import { ComposerAttachmentStrip } from "./ComposerAttachments.js";
 import { ChatComposer } from "./ChatComposer.js";
@@ -1787,4 +1787,25 @@ test("a file-only refusal reaches a draft that reopened during send", async (t) 
   await c.finish(false);
   assert.ok(c.field()["data-has-attachments"]);
   assert.equal(c.visibleFiles(), 1);
+});
+
+test("editing adds the selected prompt after the draft and restores files", (t) => {
+  const id = crypto.randomUUID();
+  const c = composer(t, false, id);
+  c.type("current");
+  act(() =>
+    restoreEdit(id, "sent", [
+      {
+        id: "file",
+        name: "note.txt",
+        size: 1,
+        kind: "text",
+        bytes: new Uint8Array([65]),
+        url: null,
+      },
+    ]),
+  );
+  assert.equal(c.box.value, "current\n\nsent");
+  assert.equal(c.stored(), c.box.value);
+  assert.ok(c.field()["data-has-attachments"]);
 });

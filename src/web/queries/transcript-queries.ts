@@ -25,6 +25,7 @@ import {
   mergeTranscriptDelta,
 } from "../../shared/chat-merge.js";
 import {
+  postRewind,
   getTranscriptPage,
   postSessionInput,
   transcriptStreamUrl,
@@ -315,5 +316,18 @@ export function useSendInputMutation() {
       delivery?: Delivery;
       attachments?: readonly SessionAttachmentUpload[];
     }) => postSessionInput(cardId, text, attachments, sessionId, id, delivery),
+  });
+}
+
+export function useRewindMutation() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: postRewind,
+    onSuccess: async (result, input) => {
+      if (result.error === null)
+        await client.invalidateQueries({
+          queryKey: transcriptKeys.pages(input.owner, input.sessionId),
+        });
+    },
   });
 }

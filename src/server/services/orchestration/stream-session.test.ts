@@ -2495,3 +2495,34 @@ void test("a held message result cannot confirm a later effort choice", async (t
   assert.equal(stream.streamModelState(s.key)?.effort, "low");
   assert.equal(s.persistedEffort(), "high");
 });
+
+test("a stored cut controls the first card launch after a reload", async () => {
+  const s = await streamCard("rewound", [[{ type: "result" }]]);
+  const native = "11111111-1111-4111-8111-111111111111";
+  await store.setClaudeSessionId(s.cardId, s.sessionId, native);
+  await store.setSessionRewind(s.cardId, s.sessionId, {
+    ranges: [{ requestId: "r", messageId: "u", ids: ["u"], files: [] }],
+    pending: { cursor: "previous", from: 0 },
+  });
+  await store.load();
+  assert.equal(s.session().rewind?.pending?.cursor, "previous");
+  stream.setStreamLauncher((_owner, _key, id) =>
+    Promise.resolve(s.launch(id ? ["--resume", id] : [])),
+  );
+  await stream.sendStream(s.cardId, s.sessionId, "edit");
+  await waitFor(
+    () =>
+      Promise.resolve(
+        s.status().turn === "idle" && !s.session().rewind?.pending,
+      ),
+    5000,
+    "cursor consumed",
+  );
+  assert.deepEqual(s.entries().find((e) => e.argv)?.argv, [
+    "--resume",
+    native,
+    "--resume-session-at",
+    "previous",
+  ]);
+  await stream.stopStream(s.sessionId);
+});

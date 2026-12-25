@@ -33,7 +33,8 @@ type Client = Pick<
   | "steerTurn"
   | "interruptTurn"
   | "answer"
->;
+> &
+  Partial<Pick<CodexClient, "revertThread">>;
 interface Server {
   readonly command?: readonly [string, ...string[]];
   start(key: string): Promise<{ socketPath: string }>;
@@ -61,6 +62,7 @@ export async function openCodexSession(
   if (transition === "reject")
     throw failure("other", "not-available", "Codex is unavailable.");
   const server = deps.server ?? (await makeServer());
+  let paginated: boolean | undefined;
   let nativeId = input.nativeId ?? "";
   let client: Client;
   let recorder: ReturnType<typeof codexRecord.open>;
@@ -240,6 +242,8 @@ export async function openCodexSession(
         input.cardRepos !== undefined,
       );
       const result = await client.resumeThread(nativeId, "ask", cwd);
+      if (result.thread.historyMode)
+        paginated = result.thread.historyMode === "paginated";
       if (result.thread.id !== nativeId)
         throw new Error("Codex resumed a different thread.");
       recorder.onReply?.("thread/resume", result);
@@ -263,6 +267,7 @@ export async function openCodexSession(
     } else {
       const result = await client.startThread(cwd, chosen ?? undefined);
       nativeId = result.thread.id;
+      paginated = result.thread.historyMode !== "legacy";
       recorder = codexRecord.open(
         nativeId,
         emit,
@@ -272,6 +277,21 @@ export async function openCodexSession(
     }
     if (lost) throw lost;
     const session: ProviderSession = {
+      paginated,
+      /**
+       * Use the loaded native thread for a turn boundary.
+       * @remarks Adapted from T3 Code CodexAdapter.
+       */
+      async revert(beforeTurnId) {
+        if (closed || active || pending)
+          throw new ConflictError("session-busy");
+        if (paginated === false || !client.revertThread)
+          throw new ConflictError("rewind-legacy", {
+            message:
+              "This thread uses older history. Start a new chat to edit sent messages.",
+          });
+        await client.revertThread(nativeId, beforeTurnId);
+      },
       nativeId,
       events: {
         [Symbol.asyncIterator]: () => ({

@@ -1,6 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildClaudeLaunch, claudeResumeArgs } from "./claude-launch.js";
+import {
+  messageCursor,
+  resumeAt,
+  buildClaudeLaunch,
+  claudeResumeArgs,
+} from "./claude-launch.js";
 
 const base = {
   claudePath: "/bin/claude",
@@ -113,4 +118,17 @@ void test("resume prefers a session id and continues the last session only on re
     "--continue",
   ]);
   assert.deepEqual(claudeResumeArgs(undefined), []);
+});
+
+test("a native assistant part is a cursor and a fallback is not", () => {
+  assert.equal(messageCursor("entry:5:0"), undefined);
+  assert.equal(messageCursor("msg:0"), "msg");
+  assert.deepEqual(resumeAt(["cmd", "--resume", "id", "-p"], "msg"), [
+    "cmd",
+    "--resume",
+    "id",
+    "--resume-session-at",
+    "msg",
+    "-p",
+  ]);
 });

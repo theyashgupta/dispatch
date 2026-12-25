@@ -215,3 +215,16 @@ test("only matched upload paths can supply file chips", () => {
     [{ type: "user", id: "u", at, seq: 0, text: "", attachments: [file] }],
   );
 });
+
+test("the native turn identifies a user message in paginated history", () => {
+  const mapper = createCodexLogMapper({ cwd: "." });
+  const [event] = mapper.push(
+    JSON.stringify({
+      n: 1,
+      at,
+      turnId: "turn",
+      chat: { op: "new", id: "item", type: "user", text: "question" },
+    }),
+  );
+  assert.equal(event.turnId, "turn");
+});

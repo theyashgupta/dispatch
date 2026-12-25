@@ -12,7 +12,7 @@ import type {
 } from "../../../shared/chat-groups.js";
 import { localAnswerFor } from "../../../shared/chat-resolved.js";
 import { ChatDisclosure } from "./ChatDisclosure";
-import { ChatEventRow } from "./ChatEventRow";
+import { type MessageEdit, ChatEventRow } from "./ChatEventRow";
 
 type LocalAnswers = Readonly<Record<string, StreamAnswer>>;
 
@@ -105,6 +105,7 @@ function WorkGroupRow({
 export const ChatWorkGroup = memo(WorkGroupRow);
 
 interface ChatItemRowProps {
+  edit?: MessageEdit;
   finalAnswer?: boolean;
   item: Exclude<ChatItem, { kind: "subagents" }>;
   openIds: ReadonlySet<string>;
@@ -113,6 +114,7 @@ interface ChatItemRowProps {
 }
 
 export function ChatItemRow({
+  edit,
   finalAnswer,
   item,
   openIds,
@@ -128,6 +130,7 @@ export function ChatItemRow({
     />
   ) : (
     <ChatEventRow
+      edit={edit}
       event={item.event}
       finalAnswer={finalAnswer}
       running={item.running}

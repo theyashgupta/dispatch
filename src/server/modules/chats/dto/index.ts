@@ -1,4 +1,5 @@
 export {
+  rewindSchema,
   chatAccountSchema,
   chatModelSchema,
   chatParamsSchema,

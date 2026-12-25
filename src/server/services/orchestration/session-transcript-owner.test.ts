@@ -212,3 +212,43 @@ void test("review keys still require a provider adapter", () => {
     UnknownProviderError,
   );
 });
+
+test("a second reader skips a hidden page and keeps new rows", async () => {
+  const file = path.join(root, "history.jsonl");
+  const row = (uuid?: string) =>
+    JSON.stringify({ type: "user", uuid, message: { content: "question" } }) +
+    "\n";
+  fs.writeFileSync(file, row() + row("a") + row("b") + row("c"));
+  const key = "history:shared";
+  let ranges: {
+    requestId: string;
+    messageId: string;
+    ids: string[];
+    files: string[];
+  }[] = [];
+  setTranscriptOwner("history", () => ({
+    provider: "claude",
+    stream: true,
+    live: true,
+    rewind: { ranges },
+    locate: () =>
+      Promise.resolve({ path: file, sessionId: key, cwd: root, root }),
+  }));
+  const first = await ownedTranscriptPage(key, { limit: 5 });
+  assert.equal(first.events[0].editable, undefined);
+  assert.equal(first.events[1].editable, true);
+  ranges = [
+    { requestId: "request", messageId: "b:0", ids: ["b:0", "c:0"], files: [] },
+  ];
+  const second = await ownedTranscriptPage(key, { limit: 1 });
+  assert.notEqual(second.generation, first.generation);
+  assert.deepEqual(
+    second.events.map((e) => e.id),
+    ["a:0"],
+  );
+  fs.appendFileSync(file, row("new"));
+  assert.deepEqual(
+    (await ownedTranscriptPage(key, { limit: 2 })).events.map((e) => e.id),
+    ["a:0", "new:0"],
+  );
+});

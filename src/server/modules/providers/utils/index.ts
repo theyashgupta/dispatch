@@ -69,6 +69,8 @@ export {
 } from "./claude-model-args.js";
 export {
   buildClaudeLaunch,
+  messageCursor,
+  resumeAt,
   claudeResumeArgs,
   type TuiLaunch,
   type TuiLaunchInput,

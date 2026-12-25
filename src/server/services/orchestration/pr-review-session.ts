@@ -1392,6 +1392,7 @@ export const reviewStreamPort: StreamOwnerPort = {
     if (s?.runtime !== "stream" || s.state === "stopped") return undefined;
     return {
       provider: sessionProvider(s),
+      rewind: s.rewind,
       cost: s.childTotal ?? s.cost,
       contextMax: s.contextMax,
       modelChoice: s.modelChoice,
@@ -1425,6 +1426,7 @@ export const reviewStreamPort: StreamOwnerPort = {
       ...s,
       modelChoice: { ...s.modelChoice, ...choice },
     })),
+  setRewind: (id, _key, rewind) => updateSession(id, (s) => ({ ...s, rewind })),
   setClaudeSessionId: (id, _key, claudeSessionId) =>
     updateSession(id, (s) => ({ ...s, claudeSessionId })),
   budgetEnded: (id) => capReview(id),
@@ -1447,6 +1449,8 @@ setTranscriptOwner("review", (key) => {
   const root = insideReviews(session.id, "claude-config");
   return {
     provider: sessionProvider(session),
+    rewind: session.rewind,
+    stream: session.state !== "stopped",
     live: session.state !== "stopped",
     locate: async () => ({
       contextMax: session.contextMax,

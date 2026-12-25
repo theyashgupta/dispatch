@@ -31,6 +31,8 @@ export interface StreamRequest {
 }
 
 export interface StreamStatus {
+  rewindRevision?: string;
+  rewindFailure?: { id: string; text: string };
   provider?: string;
   canSteer?: boolean;
   agentLabel?: string;

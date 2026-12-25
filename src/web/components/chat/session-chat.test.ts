@@ -439,3 +439,27 @@ test("queued pictures keep separate previews when their pending ids match", () =
   assert.ok(html.includes("data:image/gif;base64,R0lGODlh"));
   assert.ok(html.includes("data:image/gif;base64,R0lGODdh"));
 });
+
+test("the stream chat offers edits only for eligible messages", () => {
+  const events: ChatEvent[] = [
+    { id: "sent", type: "user", text: "sent", seq: 3, editable: true },
+  ];
+  const rewind = {
+    pending: false,
+    disabled: false,
+    confirm: () => Promise.resolve({ error: "failed" }),
+  };
+  const render = (runtime: "stream" | "tmux", sendPending = false) =>
+    renderChat(emptyStream, events, false, {
+      sessionId: "s",
+      runtime,
+      rewind,
+      sendPending,
+    });
+  assert.match(render("stream"), /Edit from here/);
+  assert.match(
+    render("stream", true),
+    /<button[^>]*disabled[^>]*Edit from here|<button[^>]*Edit from here[^>]*disabled/,
+  );
+  assert.doesNotMatch(render("tmux"), /Edit from here/);
+});

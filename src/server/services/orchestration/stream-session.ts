@@ -1,3 +1,4 @@
+import type { RewindState } from "../../../shared/transcript-events.js";
 import path from "node:path";
 import { setViewSweep } from "../../adapters/markers/watcher.js";
 import { hasSession } from "../../shared/tmux/index.js";
@@ -50,6 +51,7 @@ import type {
 import type { SessionActivity } from "../../../shared/session-activity.js";
 import type { SupervisorState } from "../../../shared/types.js";
 import {
+  resumeAt,
   openCodexView,
   closeCodexView,
   NO_SESSION_PROVIDER_ID,
@@ -117,6 +119,7 @@ export type StreamLauncher = (
 ) => Promise<StreamLaunch>;
 
 export interface StreamRecord {
+  rewind?: RewindState;
   provider: string;
   claudeAccountId?: string;
   contextMax?: number;
@@ -129,6 +132,7 @@ export interface StreamRecord {
 }
 
 export interface StreamOwnerPort {
+  setRewind?(owner: string, key: string, state: RewindState): Promise<unknown>;
   prepareQueue?(id: string, key: string): Promise<void>;
   commandRoot?(id: string): string;
   checkQueue?(owner: string, key: string, retry: boolean): void;
@@ -205,6 +209,7 @@ export interface StreamInterrupt {
 }
 
 interface LiveStream {
+  rewind?: RewindState;
   viewOpening?: Promise<void>;
   view?: { name: string };
   startFinished?: Promise<void>;
@@ -280,6 +285,8 @@ export function streamOwnsLogin(id: string): boolean {
 
 const closingViews = new Map<string, Promise<void>>();
 const launching = new Map<string, Promise<LiveStream>>();
+const failures = new Map<string, { id: string; text: string }>();
+const rewinding = new Set<string>();
 const notices = new Map<string, string>();
 const exitNotices = new Map<string, string>();
 const accountModels = new Map<string, SessionModelOption[]>();
@@ -319,6 +326,7 @@ const cardPort: StreamOwnerPort = {
     const s = store.getCard(cardId)?.sessions?.find((x) => x.id === sessionId);
     return (
       s && {
+        rewind: s.rewind,
         provider: sessionProvider(s),
         cost: s.cost,
         claudeAccountId: s.claudeAccountId,
@@ -339,6 +347,7 @@ const cardPort: StreamOwnerPort = {
   },
   addCost: (cardId, sessionId, delta, contextMax) =>
     store.addSessionCost(cardId, sessionId, delta, contextMax),
+  setRewind: (owner, key, state) => store.setSessionRewind(owner, key, state),
   setContextMax: (cardId, sessionId, contextMax) =>
     store.setSessionContextMax(cardId, sessionId, contextMax),
   setModelChoice: (cardId, sessionId, choice) =>
@@ -718,8 +727,52 @@ async function endCodexCardTurn(
   }
 }
 
+function settleRewind(entry: LiveStream, refused: boolean) {
+  const state = entry.rewind;
+  if (!state?.pending) return;
+  entry.rewind = undefined;
+  const { sessionId, cardId } = entry;
+  if (refused) {
+    failures.set(sessionId, { id: randomUUID(), text: entry.turnText ?? "" });
+    notices.set(
+      sessionId,
+      entry.provider.label +
+        " could not resume here. The messages are back. Check your draft and send it again.",
+    );
+  }
+  const ranges = refused
+    ? state.ranges.slice(0, state.pending.from)
+    : state.ranges;
+  if (entry.port.setRewind)
+    logWrite(
+      "rewind",
+      entry.port.setRewind(cardId, sessionId, {
+        ...state,
+        ranges,
+        pending: undefined,
+      }),
+    );
+}
+
 function onEvent(entry: LiveStream, event: TurnEvent): void {
   if (entry.stopping || streams.get(entry.sessionId) !== entry) return;
+  if (entry.rewind) {
+    if (event.type === "turn.ended" && event.status === "failed") {
+      if (event.code === undefined) return;
+      settleRewind(entry, true);
+      void stopStream(entry.sessionId).catch(() =>
+        console.warn("Could not close the session."),
+      );
+      setState(entry, "idle");
+      return;
+    }
+    if (
+      event.type === "chat" ||
+      event.type === "request.opened" ||
+      event.type === "turn.ended"
+    )
+      settleRewind(entry, false);
+  }
   const codexCard = entry.port === cardPort && entry.provider.id === "codex";
   if (codexCard && event.type === "turn.started") {
     if (entry.turn === "idle") beginTurn(entry, null, null, null);
@@ -1015,8 +1068,11 @@ function onExit(entry: LiveStream, exit: StreamExit): void {
       ? ""
       : ` Your last message got no answer: "${preview(entry.current)}".`;
   const exitNotice = `${exit.reason ?? `${entry.provider.label} ${how}.`}${unanswered}${lost} Send a message to start it again.`;
-  notices.set(entry.sessionId, exitNotice);
-  exitNotices.set(entry.sessionId, exitNotice);
+  if (entry.rewind) settleRewind(entry, true);
+  else {
+    notices.set(entry.sessionId, exitNotice);
+    exitNotices.set(entry.sessionId, exitNotice);
+  }
   if (entry.port.exited) {
     logWrite(
       "exit",
@@ -1063,6 +1119,7 @@ async function spawnLive(
     if (shuttingDown) throw new ConflictError("session-busy");
     if (streams.has(sessionId)) throw new ConflictError("stream-running");
     const state: Omit<LiveStream, "child"> = {
+      rewind: session?.rewind?.pending ? session.rewind : undefined,
       model: session?.modelChoice?.model ?? null,
       effort: session?.modelChoice?.effort ?? null,
       permissionPolicy: launch.argv,
@@ -1114,7 +1171,10 @@ async function spawnLive(
         effort: current.effort,
         permissionPolicy: current.permissionPolicy,
       }),
-      nativeId: session?.claudeSessionId,
+      nativeId:
+        session?.rewind?.pending?.cursor === null
+          ? undefined
+          : session?.claudeSessionId,
       lookup: (id) => entry.requests.get(id),
       onEvent: (event) => onEvent(entry, event),
       onLine: (line, frame) => onLine(entry, line, frame),
@@ -1144,7 +1204,17 @@ async function spawnLive(
         exitNotices.delete(sessionId);
       },
     });
-    await opening;
+    const child = await opening;
+    if (
+      child.paginated !== undefined &&
+      child.paginated !== session?.rewind?.paginated
+    ) {
+      await entry.port.setRewind?.(cardId, sessionId, {
+        ranges: [],
+        ...session?.rewind,
+        paginated: child.paginated,
+      });
+    }
     return entry;
   } finally {
     release?.();
@@ -1189,6 +1259,7 @@ function beginTurn(
   files: StreamInterrupt["files"],
   current: string | null,
 ): void {
+  failures.delete(entry.sessionId);
   entry.answerStream.clear();
   entry.turn = "running";
   entry.turnText = typed;
@@ -1327,11 +1398,15 @@ function ensureStream(
   let pending = launching.get(sessionId);
   if (!pending) {
     pending = (async () => {
+      const pendingCut = findSession(cardId, sessionId)?.rewind?.pending;
+      if (pendingCut?.cursor === null) resumeId = undefined;
       const launch = await portOf(sessionId).launch(
         cardId,
         sessionId,
         resumeId,
       );
+      if (pendingCut?.cursor)
+        launch.argv = resumeAt(launch.argv, pendingCut.cursor);
       return spawnLive(cardId, sessionId, launch, resumeId !== undefined);
     })().finally(() => launching.delete(sessionId));
     launching.set(sessionId, pending);
@@ -1423,7 +1498,7 @@ export async function ensureStreamView(cardId: string, sessionId: string) {
  * would otherwise kill the child right after the message was written and reported sent.
  */
 function assertSettled(cardId: string, sessionId: string): void {
-  if (shuttingDown || stoppingIds.has(sessionId)) {
+  if (rewinding.has(sessionId) || shuttingDown || stoppingIds.has(sessionId)) {
     throw new ConflictError("session-busy");
   }
   const port = portOf(sessionId);
@@ -1651,6 +1726,11 @@ export function streamStatus(cardId: string, sessionId: string): StreamStatus {
       ? (session?.endedNotice ?? stored)
       : stored;
   return {
+    ...(session?.rewind && {
+      rewindRevision: session.rewind.ranges.at(-1)?.requestId ?? "initial",
+    }),
+    ...(session &&
+      failures.has(sessionId) && { rewindFailure: failures.get(sessionId) }),
     ...(session?.provider === "codex" && {
       provider: session.provider,
       canSteer:
@@ -2155,3 +2235,66 @@ setQueuePort({
     return entry?.turn === "running" && !entry.interrupted;
   },
 });
+
+/**
+ * Close a live query before changing its cursor and resume an unloaded native thread before a revert.
+ * @remarks Adapted from T3 Code ClaudeAdapter and CodexAdapter.
+ */
+export async function rewindStream(
+  owner: string,
+  key: string,
+  prepare: (
+    current: RewindState,
+    provider: string,
+  ) => Promise<{ state: RewindState; turnId?: string } | undefined>,
+) {
+  const port = portOf(key);
+  if (
+    (key.includes(":") &&
+      key !== "chat:" + owner &&
+      key !== "review:" + owner) ||
+    !port.setRewind
+  )
+    throw new ConflictError("session-changed");
+  const session = checkStreamTarget(owner, key, false);
+  const current: RewindState = session.rewind ?? { ranges: [] };
+  if (session.provider === "codex" && !current.paginated)
+    throw new ConflictError("rewind-legacy", {
+      message:
+        "This thread uses older history. Start a new chat to edit sent messages.",
+    });
+  if (!agentSessionId(session)) throw new ConflictError("session-changed");
+  function idle() {
+    const waiting = waitingRows(key);
+    if (
+      streamBusy(key) ||
+      waiting === null ||
+      waiting?.length ||
+      streams.get(key)?.held.length
+    )
+      throw new ConflictError("session-busy");
+  }
+  idle();
+  rewinding.add(key);
+  try {
+    const change = await prepare(current, session.provider);
+    if (!change) return;
+    idle();
+    if (session.provider === "codex") {
+      const live =
+        streams.get(key) ??
+        (await ensureStream(owner, key, agentSessionId(session)));
+      idle();
+      if (!change.turnId || !live.child.revert)
+        throw new ConflictError("rewind-legacy");
+      await live.child.revert(change.turnId);
+    } else await stopStream(key);
+    if (port === cardPort && store.getCard(owner)?.activeSessionId !== key)
+      throw new ConflictError("session-changed");
+    await port.setRewind(owner, key, change.state);
+    failures.delete(key);
+    notices.delete(key);
+  } finally {
+    rewinding.delete(key);
+  }
+}

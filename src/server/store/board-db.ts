@@ -1,3 +1,4 @@
+import type { RewindState } from "../../shared/transcript-events.js";
 import type { SessionAttachment } from "../../shared/session-attachments.js";
 import { randomUUID } from "node:crypto";
 import { showsQueue } from "../../shared/chat-queue.js";
@@ -319,6 +320,7 @@ export interface PushSubscriptionRow {
 }
 
 export interface ChatRow {
+  rewind?: RewindState;
   provider?: string;
   id: string;
   title: string;

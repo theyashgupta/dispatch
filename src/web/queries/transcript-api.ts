@@ -1,6 +1,9 @@
 import type { Delivery, QueueRow } from "../../shared/chat-queue.js";
 import type { SessionAttachmentUpload } from "../../shared/session-attachments.js";
-import type { TranscriptPage } from "../../shared/transcript-events.js";
+import type {
+  RewindResult,
+  TranscriptPage,
+} from "../../shared/transcript-events.js";
 import { http, httpError } from "@/lib/http";
 
 type InputResult = "confirmed" | "unconfirmed" | "queued" | QueueRow["state"];
@@ -100,5 +103,46 @@ export async function postSessionInput(
     };
   } catch {
     return { ok: false, status: 0, error: null, reason: null };
+  }
+}
+
+export async function postRewind({
+  owner,
+  ...input
+}: {
+  owner: ChatOwner;
+  sessionId: string;
+  messageId: string;
+  requestId: string;
+}): Promise<{ error: string } | (RewindResult & { error: null })> {
+  const ownerId =
+    typeof owner === "string"
+      ? owner
+      : "chatId" in owner
+        ? owner.chatId
+        : owner.reviewId;
+  try {
+    const result = await http<RewindResult>("/api/chats/rewind", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ownerId, ...input }),
+    });
+    if (result.ok) return { ...result.data, error: null };
+    const body = result.body;
+    if (
+      body &&
+      typeof body === "object" &&
+      "message" in body &&
+      typeof body.message === "string"
+    )
+      return { error: body.message };
+    return {
+      error:
+        result.error === "session-busy"
+          ? "Wait for the turn and queued messages to finish, then try again."
+          : "Could not edit this message. Refresh the chat and try again.",
+    };
+  } catch {
+    return { error: "Could not reach Dispatch. Try again." };
   }
 }

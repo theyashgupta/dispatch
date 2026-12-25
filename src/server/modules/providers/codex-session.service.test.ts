@@ -714,3 +714,22 @@ void test("an early item records one user message", async (t) => {
     ["focus"],
   );
 });
+
+test("a new paginated session reverts the selected native turn", async (t) => {
+  const fake = await fakeCodex();
+  const session = await createCodexProvider({ server: server(fake.path) }).open(
+    input,
+  );
+  t.after(async () => {
+    await session.close();
+    fake.close();
+  });
+  assert.equal(session.paginated, true);
+  assert.ok(session.revert);
+  await session.revert("first-omitted");
+  assert.equal(fake.received.at(-1)?.method, "thread/revert");
+  assert.deepEqual(fake.received.at(-1)?.params, {
+    threadId: session.nativeId,
+    beforeTurnId: "first-omitted",
+  });
+});
