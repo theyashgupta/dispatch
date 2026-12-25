@@ -14,6 +14,7 @@ import type { StreamStatus } from "../../src/shared/stream-session.js";
 import { createTranscriptMapper } from "../../src/server/modules/providers/index.js";
 import { mockAccounts } from "./accounts-fixture.js";
 import { holdOpen } from "./pull-requests-fixture.js";
+import { expectShot } from "./shot.js";
 
 const seeded = `http://127.0.0.1:${process.env.DISPATCH_VISUAL_PORT}`;
 const now = Date.parse(process.env.DISPATCH_VISUAL_NOW ?? "");
@@ -529,16 +530,12 @@ for (const theme of ["dark", "light"] as const) {
         await expect(
           page.locator('[role="status"][aria-live="polite"]:empty'),
         ).toHaveCount(0);
-        await page.evaluate(() => document.fonts.ready);
-        await expect(page).toHaveScreenshot(
-          `chat-home-trust-${theme}-${width}.png`,
-          {
-            mask: [
-              page.getByRole("button", { name: /^Claude account/ }),
-              page.locator('[role="status"][aria-live="polite"]'),
-            ],
-          },
-        );
+        await expectShot(page, `chat-home-trust-${theme}-${width}.png`, {
+          mask: [
+            page.getByRole("button", { name: /^Claude account/ }),
+            page.locator('[role="status"][aria-live="polite"]'),
+          ],
+        });
       });
     });
   }
@@ -568,16 +565,12 @@ for (const theme of ["dark", "light"] as const) {
           await expect(
             page.locator('[role="status"][aria-live="polite"]:empty'),
           ).toHaveCount(0);
-          await page.evaluate(() => document.fonts.ready);
-          await expect(page).toHaveScreenshot(
-            `${screen.name}-${theme}-${width}.png`,
-            {
-              mask: [
-                page.getByRole("button", { name: /^Claude account/ }),
-                page.locator('[role="status"][aria-live="polite"]'),
-              ],
-            },
-          );
+          await expectShot(page, `${screen.name}-${theme}-${width}.png`, {
+            mask: [
+              page.getByRole("button", { name: /^Claude account/ }),
+              page.locator('[role="status"][aria-live="polite"]'),
+            ],
+          });
         });
       }
     });
@@ -606,15 +599,12 @@ for (const theme of ["dark", "light"] as const) {
           ).toHaveCount(0);
           await page.evaluate(() => document.fonts.ready);
           await expectNoSideScroll(page);
-          await expect(page).toHaveScreenshot(
-            `${screen.name}-${theme}-${width}.png`,
-            {
-              mask: [
-                page.getByRole("button", { name: /^Claude account/ }),
-                page.locator('[role="status"][aria-live="polite"]'),
-              ],
-            },
-          );
+          await expectShot(page, `${screen.name}-${theme}-${width}.png`, {
+            mask: [
+              page.getByRole("button", { name: /^Claude account/ }),
+              page.locator('[role="status"][aria-live="polite"]'),
+            ],
+          });
         });
       }
     });
@@ -1122,7 +1112,7 @@ for (const theme of ["dark", "light"] as const) {
         ).toHaveCount(0);
         await page.evaluate(() => document.fonts.ready);
         await expectNoSideScroll(page);
-        await expect(page).toHaveScreenshot(`${name}-${theme}-1440.png`, {
+        await expectShot(page, `${name}-${theme}-1440.png`, {
           mask: [
             page.getByRole("button", { name: /^Claude account/ }),
             page.locator('[role="status"][aria-live="polite"]'),
@@ -1457,15 +1447,12 @@ for (const theme of ["dark", "light"] as const) {
           ).toHaveCount(0);
           await page.evaluate(() => document.fonts.ready);
           await expectNoSideScroll(page);
-          await expect(page).toHaveScreenshot(
-            `${screen.name}-${theme}-${width}.png`,
-            {
-              mask: [
-                page.getByRole("button", { name: /^Claude account/ }),
-                page.locator('[role="status"][aria-live="polite"]'),
-              ],
-            },
-          );
+          await expectShot(page, `${screen.name}-${theme}-${width}.png`, {
+            mask: [
+              page.getByRole("button", { name: /^Claude account/ }),
+              page.locator('[role="status"][aria-live="polite"]'),
+            ],
+          });
         });
       }
     });
@@ -1687,16 +1674,12 @@ for (const theme of ["dark", "light"] as const) {
           await expect(
             page.getByText("Disconnected, reconnecting…"),
           ).toHaveCount(0);
-          await page.evaluate(() => document.fonts.ready);
-          await expect(page).toHaveScreenshot(
-            `${screen.name}-${theme}-${width}.png`,
-            {
-              mask: [
-                page.getByRole("button", { name: /^Claude account/ }),
-                page.locator('[role="status"][aria-live="polite"]'),
-              ],
-            },
-          );
+          await expectShot(page, `${screen.name}-${theme}-${width}.png`, {
+            mask: [
+              page.getByRole("button", { name: /^Claude account/ }),
+              page.locator('[role="status"][aria-live="polite"]'),
+            ],
+          });
         });
       }
     });
@@ -1778,9 +1761,7 @@ for (const [theme, width] of [
       await trigger.click();
       const panel = page.getByRole("dialog", { name: "Customize status bar" });
       await expect(panel.getByRole("button", { name: "Reset" })).toBeVisible();
-      await expect(page).toHaveScreenshot(
-        `chat-status-customize-${theme}-${width}.png`,
-      );
+      await expectShot(page, `chat-status-customize-${theme}-${width}.png`);
       const branch = panel.getByRole("checkbox", { name: "Branch" });
       await expect(branch).toBeChecked();
       await panel.getByRole("button", { name: "Move Branch up" }).click();
@@ -1814,9 +1795,7 @@ for (const [theme, width] of [
         const bar = page.getByTestId("session-status-bar");
         await expect(bar.getByText("feature/links")).toBeVisible();
         await expect(bar).toContainText("5h 31%");
-        await expect(page).toHaveScreenshot(
-          "chat-status-selection-light-1440.png",
-        );
+        await expectShot(page, "chat-status-selection-light-1440.png");
       });
   });
 }
@@ -1856,7 +1835,7 @@ test.describe("dark 320 status bar", () => {
       expect(box.y + box.height).toBeLessThanOrEqual(barBox.y + barBox.height);
     }
     expect(contextBox.x + contextBox.width).toBeLessThanOrEqual(moreBox.x);
-    await expect(page).toHaveScreenshot("chat-status-tokens-dark-320.png");
+    await expectShot(page, "chat-status-tokens-dark-320.png");
   });
 });
 
@@ -2042,10 +2021,9 @@ for (const theme of ["dark", "light"] as const) {
       for (const c of ACTIVITY_CASES) {
         test(c.name, async ({ page }) => {
           await openActivityChat(page, c, theme);
-          await expect(page).toHaveScreenshot(
-            `${c.name}-${theme}-${width}.png`,
-            { mask: [page.getByRole("button", { name: /^Claude account/ })] },
-          );
+          await expectShot(page, `${c.name}-${theme}-${width}.png`, {
+            mask: [page.getByRole("button", { name: /^Claude account/ })],
+          });
         });
       }
     });
@@ -2143,22 +2121,15 @@ for (const theme of ["light", "dark"] as const) {
           );
           await page.goto(`${seeded}/#/chat/${CHAT_ID}`);
           await expect(
-            page.locator("div.z-9999, div[aria-hidden=true][class*='splash-']"),
-          ).toHaveCount(0);
-          await expect(
             page.getByText("Usage limit reached", { exact: true }),
           ).toBeVisible();
           await expect(page.locator("textarea[data-composer]")).toBeVisible();
-          await page.evaluate(() => document.fonts.ready);
-          await expect(page).toHaveScreenshot(
-            `chat-limit-${state}-${theme}-${width}.png`,
-            {
-              mask: [
-                page.getByRole("button", { name: /^Claude account/ }),
-                page.locator('[role="status"][aria-live="polite"]'),
-              ],
-            },
-          );
+          await expectShot(page, `chat-limit-${state}-${theme}-${width}.png`, {
+            mask: [
+              page.getByRole("button", { name: /^Claude account/ }),
+              page.locator('[role="status"][aria-live="polite"]'),
+            ],
+          });
         });
       }
     });
@@ -2273,13 +2244,7 @@ for (const theme of ["light", "dark"] as const) {
         const log = page.getByRole("log", { name: "Session conversation" });
         await expect(log.getByText(text, { exact: true })).toBeInViewport();
         await expectNoSideScroll(page);
-        await expect(
-          page.locator("div.z-9999, div[aria-hidden=true][class*='splash-']"),
-        ).toHaveCount(0);
-        await page.evaluate(() => document.fonts.ready);
-        await expect(log).toHaveScreenshot(
-          `codex-notice-${theme}-${width}.png`,
-        );
+        await expectShot(log, `codex-notice-${theme}-${width}.png`);
       });
     });
   }

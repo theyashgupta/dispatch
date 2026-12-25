@@ -4,6 +4,7 @@ import { expect, test, type Page } from "@playwright/test";
 import type { SessionModelState } from "../../src/shared/session-model.js";
 import type { TranscriptPage } from "../../src/shared/transcript-events.js";
 import { accountsBody } from "./accounts-fixture.js";
+import { expectShot } from "./shot.js";
 
 const base = `http://127.0.0.1:${process.env.DISPATCH_VISUAL_PORT}`;
 const now = Date.parse(process.env.DISPATCH_VISUAL_NOW ?? "");
@@ -757,8 +758,8 @@ for (const theme of ["light", "dark"] as const) {
             expect(prevented).toBe(true);
             await expect(page.locator("textarea[data-composer]")).toBeFocused();
           }
-          await page.evaluate(() => document.fonts.ready);
-          await expect(page).toHaveScreenshot(
+          await expectShot(
+            page,
             `composer-files-${state}-${theme}-${width}.png`,
           );
         });
