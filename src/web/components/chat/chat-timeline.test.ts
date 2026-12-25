@@ -550,7 +550,9 @@ test("final answers and user bubbles leave no extra vertical spacing around meta
 
 test("closed turns unmount work and keep the error and final answer mounted", () => {
   const html = render([
-    ...EVERY_KIND.slice(0, 7),
+    ...EVERY_KIND.slice(0, 5),
+    completed,
+    EVERY_KIND[6],
     ev("final", { type: "assistant", text: "Done" }),
   ]);
   assert.match(html, /Worked/);

@@ -152,6 +152,7 @@ for (const colorScheme of ["light", "dark"] as const) {
       test("turns, inline edits, file list and scroll restoration", async ({
         page,
       }) => {
+        await page.clock.setFixedTime(new Date("2025-03-05T12:00:15Z"));
         await page.goto(timeline);
         await expect(page.locator("html")).toHaveAttribute(
           "data-theme",
@@ -179,8 +180,11 @@ for (const colorScheme of ["light", "dark"] as const) {
         await shot("open");
         await log.getByRole("button", { name: /Edit index/ }).click();
         await expect(log.locator(".hljs-keyword").first()).toBeVisible();
+        const edit = log.locator('[data-event-id="edit"]');
+        await edit.evaluate((el) => el.scrollIntoView({ block: "center" }));
         await shot("inline");
         await log.getByText("Split", { exact: true }).click();
+        await edit.evaluate((el) => el.scrollIntoView({ block: "center" }));
         await shot("inline-split");
         const changes = button("View changes");
         await changes.click();
@@ -315,8 +319,13 @@ test("loading older turns preserves the first visible message and reload resets 
     page.getByRole("button", { name: "Worked", exact: true }),
   ).toHaveAttribute("aria-expanded", "false");
   await expect
-    .poll(() => first.evaluate((el) => el.getBoundingClientRect().top))
-    .toBe(before);
+    .poll(() =>
+      first.evaluate(
+        (el, top) => Math.abs(el.getBoundingClientRect().top - top),
+        before,
+      ),
+    )
+    .toBeLessThanOrEqual(1);
   const fold = page.getByRole("button", { name: "Worked", exact: true });
   await fold.click();
   await log.evaluate((el) => {

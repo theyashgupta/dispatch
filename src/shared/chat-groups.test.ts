@@ -584,6 +584,12 @@ test("turn folds follow the loaded turn boundaries and current activity", () => 
     ["turn on an older page", [thinking("old"), end, ...work], false, ["old"]],
     ["idle stream", [...work, reply], false, ["start"]],
     [
+      "live session looks idle while a tool awaits its result",
+      [...work, tool("wait", { kind: "read", path: "a.ts" }, null), reply],
+      false,
+      [],
+    ],
+    [
       "background wake after idle stream",
       [...work, reply, thinking("wake")],
       true,
@@ -763,13 +769,14 @@ test("turn time includes the last tool result with short durations at full preci
   }
 });
 
-test("a trailing tool stays visible while the session works", () => {
+test("a trailing tool without a result folds only after the session ends", () => {
   const events = [
     user("start"),
     tool("wait", { kind: "read", path: "a.ts" }, null),
   ];
   assert.equal(deriveTurnFolds(events, true, true).size, 0);
-  assert.equal(deriveTurnFolds(events, false, true).size, 1);
+  assert.equal(deriveTurnFolds(events, false, true).size, 0);
+  assert.equal(deriveTurnFolds(events, false, false).size, 1);
 });
 
 test("a silent background response cannot hide the visible final answer", () => {

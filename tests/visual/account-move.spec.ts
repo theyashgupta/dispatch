@@ -429,6 +429,7 @@ async function sendAnswer(page: Page, base: string) {
   await expect(page.getByText(followUp, { exact: true })).toBeVisible();
   await expect(picker(page, "Team")).toBeVisible();
   await expect(pendingLine(page)).toHaveCount(0);
+  await page.getByRole("button", { name: /^Worked\b/ }).click();
   await expect(page.getByText(reply, { exact: true })).toBeVisible();
 }
 

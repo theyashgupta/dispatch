@@ -530,6 +530,7 @@ export function deriveTurnFolds(
     if (reason === "tail") {
       if (
         hasTurnEnds ||
+        (live && turn.some(awaitingResult)) ||
         turn.some((e) => e.type === "assistant" && e.partial && !e.ended)
       )
         return;
