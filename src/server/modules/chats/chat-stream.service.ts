@@ -821,7 +821,7 @@ const chatStreamPort: StreamOwnerPort = {
       if (typedLine(selected.text).startsWith("/"))
         throw refusal(
           "handoff-command",
-          "This command was not sent. Type it again as a new message.",
+          "Dispatch cannot send this command again after a provider switch. Type it as a new message.",
         );
       checkHandoffMessage(chat, selected.files, selected.text);
     }
