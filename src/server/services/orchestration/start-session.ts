@@ -252,6 +252,7 @@ export async function startSession(
     inheritFrom?: string;
     account?: string;
     provider?: "codex";
+    expectedCodex?: boolean;
   },
 ): Promise<void> {
   const hold = backgroundTurn();
@@ -274,13 +275,25 @@ export async function startSession(
 
     const target = retryTarget(card, opts?.provider, wantsNewSession);
     const { activeRecord, name } = startTarget(target);
-    const codex = codexStart(
-      target,
-      opts?.provider,
-      wantsNewSession,
-      opts?.inheritFrom,
-      opts?.account,
-    );
+    let codex: boolean;
+    try {
+      codex = codexStart(
+        target,
+        opts?.provider,
+        wantsNewSession,
+        opts?.inheritFrom,
+        opts?.account,
+      );
+      if (opts?.expectedCodex !== undefined && codex !== opts.expectedCodex)
+        throw new ConflictError(
+          "The active session uses a different provider. Try again.",
+        );
+    } catch (err) {
+      if (opts?.expectedCodex === undefined || !(err instanceof ConflictError))
+        throw err;
+      console.warn("[start-session] start refused:", err);
+      return;
+    }
     if (target !== card && activeRecord) {
       await store.switchActiveSession(cardId, activeRecord.id);
       if (card.activeSessionId !== activeRecord.id) return;
@@ -750,6 +763,7 @@ export async function commitCardStart(
     crossSessionInbound: input.crossSessionInbound,
     newSession: input.newSession,
     inheritFrom: input.inheritFrom,
+    expectedCodex: codex,
     ...(codex && input.provider === "codex" && { provider: "codex" }),
     account: input.accountId,
   });
