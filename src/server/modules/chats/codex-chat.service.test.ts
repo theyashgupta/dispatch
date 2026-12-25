@@ -225,9 +225,6 @@ void test("Codex opens, queues, accepts a user denial, stops and cleans up after
     stream.setChatModel(id, { model: "two", effort: "minimal" }),
     { code: "invalid-effort" },
   );
-  await assert.rejects(stream.setChatModel(id, { effort: "high" }), {
-    code: "invalid-effort",
-  });
   await assert.rejects(stream.setChatModel(id, { model: "missing" }), {
     code: "invalid-model",
   });
@@ -246,6 +243,22 @@ void test("Codex opens, queues, accepts a user denial, stops and cleans up after
   assert.deepEqual(await stream.interruptChat(id), {
     stopped: true,
     restoreText: null,
+  });
+  await stream.setChatModel(id, { model: "one" });
+  assert.equal(open.turn().effort, null);
+  assert.equal(
+    await stream.setChatModel(id, chatModelSchema.parse({ effort: "minimal" })),
+    "applied",
+  );
+  await assert.rejects(stream.setChatModel(id, { effort: "high" }), {
+    code: "invalid-effort",
+  });
+  await stream.sendChatInput(id, "next", []);
+  assert.equal(sent.at(-1), "next");
+  assert.deepEqual(turns.at(-1), {
+    model: "one",
+    effort: "minimal",
+    permissionPolicy: [],
   });
   open.onExit?.({ code: null, signal: null, reason: "Codex connection lost." });
   assert.match(
