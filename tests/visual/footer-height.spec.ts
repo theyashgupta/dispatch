@@ -8,6 +8,7 @@ import {
 import type { ChatSummary } from "../../src/shared/chats.js";
 import { mockAccounts } from "./accounts-fixture.js";
 import { at, holdOpen, now, seeded } from "./pull-requests-fixture.js";
+import { expectShot } from "./shot.js";
 
 const chats: ChatSummary[] = Array.from({ length: 30 }, (_, i) => ({
   id: `aaaaaaaa-0000-4000-8000-${String(i + 1).padStart(12, "0")}`,
@@ -166,7 +167,8 @@ for (const [width, theme, collapsed] of [
         localStorage.setItem("dsp.theme", value);
       }, theme);
       await disconnectSidebar(page, width, collapsed);
-      await expect(page).toHaveScreenshot(
+      await expectShot(
+        page,
         `footer-disconnected-${variant}${theme}-${width}.png`,
       );
     });

@@ -17,6 +17,7 @@ import {
   seeded,
   stubPullRequests,
 } from "./pull-requests-fixture.js";
+import { expectShot } from "./shot.js";
 
 const CARD_ID = "v-prog";
 const longName =
@@ -303,8 +304,8 @@ for (const theme of ["light", "dark"] as const) {
           }
           await page.mouse.move(0, 0);
           await footerSettled(page, accounts, width, review);
-          await page.evaluate(() => document.fonts.ready);
-          await expect(page).toHaveScreenshot(
+          await expectShot(
+            page,
             `subagent-strip-${scenario.name}-${theme}-${width}.png`,
           );
         });
