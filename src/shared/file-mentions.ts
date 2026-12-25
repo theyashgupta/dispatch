@@ -19,7 +19,11 @@ interface FileTrigger {
  * Keep a parenthesized mention open until its closing parenthesis.
  * @remarks Trigger and menu behavior adapted from T3 Code composerTrigger.ts, ComposerCommandMenu.tsx, useComposerMenuItems.ts and composerCommandKey.ts.
  */
-export function fileTrigger(text: string, caret: number): FileTrigger | null {
+export function fileTrigger(
+  text: string,
+  caret: number,
+  limit?: number,
+): FileTrigger | null {
   const before = text.slice(Math.max(0, caret - FILE_QUERY_MAX - 2), caret);
   const match = /(?:^|[\s(])@([^\s"']*)$/u.exec(before);
   if (!match) return null;
@@ -31,12 +35,26 @@ export function fileTrigger(text: string, caret: number): FileTrigger | null {
   const wrapped = text[start - 1] === "(";
   let depth = 0;
   let end = start + 1;
-  while (end < text.length && !/\s/u.test(text.charAt(end))) {
+  while (
+    end < (limit ?? text.length) &&
+    !/[\s,"'!?;:]/u.test(text.charAt(end))
+  ) {
     if (text[end] === "(") depth++;
-    if (text[end] === ")" && wrapped && --depth < 0) break;
+    if (text[end] === ")") {
+      if (!depth) break;
+      depth--;
+    }
     end++;
   }
-  return end < caret ? null : { start, end, query };
+  if (end < caret) return null;
+  while (end > caret && /[.\]}]/u.test(text.charAt(end - 1))) end--;
+  if (
+    limit === undefined &&
+    !wrapped &&
+    !/[./\\_-]/u.test(text.slice(start + 1, end))
+  )
+    end = caret;
+  return { start, end, query };
 }
 
 export function insertMention(

@@ -50,6 +50,7 @@ test("file menu reports loading, error and empty results", () => {
       }),
     );
     assert.ok(out.includes(message));
+    assert.doesNotMatch(out, /role="listbox"[^>]*>\s*<div role="status"/);
     assert.doesNotMatch(out, /role="option"/);
   }
 });
@@ -67,6 +68,8 @@ test("a folder has a slash and long file paths can truncate in a scrollable menu
   );
   assert.match(out, /src\//);
   assert.match(out, /truncate/);
+  assert.ok(out.includes('aria-label="' + "x".repeat(200) + '"'));
+  assert.ok(out.includes('title="src/"'));
   assert.match(out, /overflow-y-auto/);
   assert.match(out, /id="f-option-1"[^>]*aria-selected="true"/);
 });

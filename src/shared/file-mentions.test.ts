@@ -38,3 +38,19 @@ test("a pick replaces the token around the caret and keeps surrounding text", ()
     });
   }
 });
+
+for (const [text, caret, expected] of [
+  ["use @a, then", 6, "use @item , then"],
+  ["@alpha.ts!", 2, "@item !"],
+  ["@a/b.md.", 2, "@item ."],
+  ["@ahello", 2, "@item hello"],
+] as const) {
+  test(`keeps text outside the mention in ${text}`, () => {
+    const trigger = fileTrigger(text, caret);
+    assert.ok(trigger);
+    assert.equal(
+      insertMention(text, trigger, { path: "item", kind: "file" }).text,
+      expected,
+    );
+  });
+}

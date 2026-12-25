@@ -740,8 +740,23 @@ for (const theme of ["light", "dark"] as const) {
             .fill(state === "empty" ? "Check @unknown" : "Check @src");
           const menu = page.getByRole("listbox", { name: "Files and folders" });
           if (state === "empty")
-            await expect(menu).toContainText("No matching files or folders.");
-          else await expect(menu.getByRole("option")).toHaveCount(15);
+            await expect(
+              page.getByText("No matching files or folders.", { exact: true }),
+            ).toBeVisible();
+          else {
+            await expect(menu.getByRole("option")).toHaveCount(15);
+            const prevented = await menu.evaluate(
+              (el) =>
+                !el.dispatchEvent(
+                  new MouseEvent("mousedown", {
+                    bubbles: true,
+                    cancelable: true,
+                  }),
+                ),
+            );
+            expect(prevented).toBe(true);
+            await expect(page.locator("textarea[data-composer]")).toBeFocused();
+          }
           await page.evaluate(() => document.fonts.ready);
           await expect(page).toHaveScreenshot(
             `composer-files-${state}-${theme}-${width}.png`,

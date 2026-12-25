@@ -24,7 +24,12 @@ function broad(root: string, home: string) {
   );
 }
 
-async function repository(dir: string, ancestors: boolean) {
+async function repository(
+  dir: string,
+  ancestors: boolean,
+  git: typeof run,
+  signal: AbortSignal,
+) {
   for (let current = dir; ; current = dirname(current)) {
     const marker = await lstat(join(current, ".git")).catch(
       (error: NodeJS.ErrnoException) => {
@@ -35,13 +40,38 @@ async function repository(dir: string, ancestors: boolean) {
     if (marker) {
       if (marker.isSymbolicLink())
         throw new InternalError("file-search-failed");
+      if (current !== dir) {
+        try {
+          await git("git", ["check-ignore", "-q", END_OF_OPTIONS, "."], {
+            cwd: dir,
+            signal,
+            timeout: TIMEOUT,
+            env: GIT_ENV,
+          });
+          return false;
+        } catch (error) {
+          if ((error as { code?: unknown }).code !== 1) throw error;
+        }
+      }
       return true;
     }
     if (!ancestors || dirname(current) === current) return false;
   }
 }
 
-async function scan(root: string, git: typeof run, signal: AbortSignal) {
+const GIT_ENV = {
+  GIT_CONFIG_COUNT: "1",
+  GIT_CONFIG_KEY_0: "core.fsmonitor",
+  GIT_CONFIG_VALUE_0: "false",
+};
+type OpenFolder = (path: string) => ReturnType<typeof opendir>;
+
+async function scan(
+  root: string,
+  git: typeof run,
+  signal: AbortSignal,
+  openFolder: OpenFolder,
+) {
   const entries = new Map<string, FileMention>();
   const folders = [""];
   let remaining = MAX_LIST;
@@ -71,13 +101,25 @@ async function scan(root: string, git: typeof run, signal: AbortSignal) {
         signal,
         timeout: TIMEOUT,
         maxBuffer: 8 * 1024 * 1024,
-        env: {
-          GIT_CONFIG_COUNT: "1",
-          GIT_CONFIG_KEY_0: "core.fsmonitor",
-          GIT_CONFIG_VALUE_0: "false",
-        },
+        env: GIT_ENV,
       },
-    );
+    ).catch((error: unknown) => {
+      const failure = error as {
+        code?: unknown;
+        stdout?: unknown;
+        message?: unknown;
+      };
+      if (
+        failure.code !== "ERR_CHILD_PROCESS_STDIO_MAXBUFFER" ||
+        typeof failure.stdout !== "string" ||
+        (typeof failure.message === "string" &&
+          failure.message.startsWith("stderr"))
+      )
+        throw error;
+      return {
+        stdout: failure.stdout.slice(0, failure.stdout.lastIndexOf("\0") + 1),
+      };
+    });
     const paths = stdout.split("\0", remaining);
     for (
       let start = 0;
@@ -89,10 +131,12 @@ async function scan(root: string, git: typeof run, signal: AbortSignal) {
       remaining -= batch.length;
       const checked = await Promise.all(
         batch.map(async (name) => {
-          if (!allowedPath(name)) return null;
-          const path = prefix + name;
+          const nested = name.endsWith("/");
+          const relativeName = nested ? name.slice(0, -1) : name;
+          if (!allowedPath(relativeName, nested)) return null;
+          const path = prefix + relativeName;
           const kind = await inspect(path);
-          return kind ? { path, kind } : null;
+          return kind ? { path, kind, nested } : null;
         }),
       );
       for (const item of checked) {
@@ -104,9 +148,34 @@ async function scan(root: string, git: typeof run, signal: AbortSignal) {
         ) {
           add(item.path.slice(0, i), "directory");
         }
+        if (item.nested && item.kind === "directory" && !entries.has(item.path))
+          folders.push(item.path);
         add(item.path, item.kind);
       }
       await setImmediate();
+    }
+  }
+  async function visit(folder: string) {
+    const cwd = join(root, folder);
+    if (folder && (await realpath(cwd)) !== cwd) return;
+    const prefix = folder ? folder + "/" : "";
+    if (await repository(cwd, !folder, git, signal)) {
+      await listGit(cwd, prefix);
+      return;
+    }
+    for await (const entry of await openFolder(cwd)) {
+      signal.throwIfAborted();
+      if (remaining-- <= 0) break;
+      if (
+        entry.isSymbolicLink() ||
+        !allowedPath(entry.name, entry.isDirectory())
+      )
+        continue;
+      const path = prefix + entry.name;
+      const kind = await inspect(path);
+      if (!kind) continue;
+      add(path, kind);
+      if (kind === "directory") folders.push(path);
     }
   }
   for (
@@ -116,22 +185,10 @@ async function scan(root: string, git: typeof run, signal: AbortSignal) {
   ) {
     signal.throwIfAborted();
     const folder = folders[i];
-    const cwd = join(root, folder);
-    if (folder && (await realpath(cwd).catch(() => null)) !== cwd) continue;
-    const prefix = folder ? folder + "/" : "";
-    if (await repository(cwd, !folder)) {
-      await listGit(cwd, prefix);
-      continue;
-    }
-    for await (const entry of await opendir(cwd)) {
-      signal.throwIfAborted();
-      if (remaining-- <= 0) break;
-      if (entry.isSymbolicLink() || !allowedPath(entry.name)) continue;
-      const path = prefix + entry.name;
-      const kind = await inspect(path);
-      if (!kind) continue;
-      add(path, kind);
-      if (kind === "directory") folders.push(path);
+    try {
+      await visit(folder);
+    } catch (error) {
+      if (!folder || signal.aborted) throw error;
     }
   }
   return [...entries.values()];
@@ -142,62 +199,81 @@ async function rank(
   query: string,
   signal: AbortSignal,
 ) {
-  const best: { item: FileMention; score: number }[] = [];
-  const needle = query.toLowerCase();
+  const best: { item: FileMention; score: number; name: string }[] = [];
+  const needle = query.normalize("NFC").toLowerCase();
   for (let i = 0; i < entries.length; i++) {
     if (i % 128 === 0) {
       await setImmediate();
       signal.throwIfAborted();
     }
     const item = entries[i];
-    const score = scorePath(item.path.toLowerCase(), needle);
+    const name = item.path.normalize("NFC");
+    const score = scorePath(name.toLowerCase(), needle);
     if (score === null) continue;
     const index = best.findIndex(
       (other) =>
-        score < other.score ||
-        (score === other.score && item.path < other.item.path),
+        score < other.score || (score === other.score && name < other.name),
     );
     if (index < 0 && best.length === MAX_RESULTS) continue;
-    best.splice(index < 0 ? best.length : index, 0, { item, score });
+    best.splice(index < 0 ? best.length : index, 0, { item, score, name });
     if (best.length > MAX_RESULTS) best.pop();
   }
   return best.map((row) => row.item);
 }
 
-export function createFileSearch(git: typeof run) {
+export function createFileSearch(
+  git: typeof run,
+  openFolder: OpenFolder = opendir,
+) {
   const cache = new Map<
     string,
-    { expires: number; pending: Promise<FileMention[]> }
+    { expires: number; pending: Promise<FileMention[]>; signal: AbortSignal }
   >();
-  async function lookup(folder: string, query: string, signal: AbortSignal) {
+  async function lookup(
+    folder: string,
+    query: string,
+    signal: AbortSignal,
+  ): Promise<FileMention[]> {
     if (!isAbsolute(folder) || broad(folder, homedir())) return [];
     const root = await realpath(folder);
     const home = await realpath(homedir()).catch(() => homedir());
-    if (broad(root, home) || !allowedPath(root.slice(1))) return [];
+    const deniedRoot = /\/(?:\.git|node_modules|\.ssh|\.aws)(?:\/|$)/i;
+    if (broad(root, home) || deniedRoot.test(root) || deniedRoot.test(folder))
+      return [];
     signal.throwIfAborted();
     for (const [key, row] of cache)
       if (row.expires <= Date.now()) cache.delete(key);
     let row = cache.get(root);
-    if (!row) {
-      if (cache.size >= 8) {
-        const oldest = [...cache].find(([, entry]) =>
-          Number.isFinite(entry.expires),
-        );
-        if (!oldest) throw new InternalError("file-search-failed");
-        cache.delete(oldest[0]);
-      }
-      const pending = scan(root, git, signal);
-      row = { pending, expires: Infinity };
-      cache.set(root, row);
+    if (row) {
       try {
-        await pending;
-        row.expires = Date.now() + CACHE_MS;
+        return await rank(await row.pending, query, signal);
       } catch (error) {
-        cache.delete(root);
-        throw error;
+        if (!row.signal.aborted || signal.aborted) throw error;
+        return lookup(folder, query, signal);
       }
     }
-    return rank(await row.pending, query, signal);
+    if (cache.size >= 8) {
+      const oldest = [...cache].find(([, entry]) =>
+        Number.isFinite(entry.expires),
+      );
+      if (!oldest) throw new InternalError("file-search-failed");
+      cache.delete(oldest[0]);
+    }
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), TIMEOUT);
+    const pending = scan(root, git, controller.signal, openFolder).finally(() =>
+      clearTimeout(timer),
+    );
+    row = { pending, expires: Infinity, signal: controller.signal };
+    cache.set(root, row);
+    try {
+      await pending;
+      row.expires = Date.now() + CACHE_MS;
+    } catch (error) {
+      cache.delete(root);
+      throw error;
+    }
+    return rank(await pending, query, signal);
   }
   return async (folder: string, query: string): Promise<FileMention[]> => {
     if (query.length > FILE_QUERY_MAX)

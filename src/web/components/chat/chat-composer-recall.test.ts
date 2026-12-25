@@ -118,6 +118,7 @@ function composer(
       return input.onKeyDown;
     },
     async key(key: string, handler = input.onKeyDown) {
+      let prevented = false;
       const at = key === "ArrowUp" ? 0 : box.value.length;
       box.setSelectionRange(at, at);
       await act(() => {
@@ -125,11 +126,14 @@ function composer(
           key,
           nativeEvent: { key },
           currentTarget: box as HTMLTextAreaElement,
-          preventDefault() {},
+          preventDefault() {
+            prevented = true;
+          },
           stopPropagation() {},
         });
         return Promise.resolve();
       });
+      return prevented;
     },
   };
 }
@@ -417,4 +421,66 @@ test("a stale lookup cannot replace the single current result", async (t) => {
   });
   await c.key("Tab");
   assert.equal(c.box.value, "@new ");
+});
+
+test("pending file lookup holds Enter and Tab until Escape", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const c = composer(t);
+  c.render({ runtime: "stream", searchFiles: () => new Promise(() => {}) });
+  c.type("@x");
+  for (const advance of [0, 200]) {
+    t.mock.timers.tick(advance);
+    assert.equal(await c.key("Tab"), true);
+    assert.equal(await c.key("Enter"), true);
+    assert.deepEqual(c.sent, []);
+  }
+  await c.key("Escape");
+  await c.key("Enter");
+  assert.deepEqual(c.sent, ["@x"]);
+});
+test("the preceding list remains selectable while the next query loads", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const c = composer(t);
+  c.render({
+    runtime: "stream",
+    searchFiles: () => Promise.resolve([{ path: "abc", kind: "file" }]),
+  });
+  c.type("@a");
+  await act(async () => {
+    t.mock.timers.tick(200);
+    await Promise.resolve();
+  });
+  c.type("@ab");
+  await c.key("Enter");
+  assert.equal(c.box.value, "@abc ");
+  assert.deepEqual(c.sent, []);
+});
+test("Enter sends a settled empty query", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const c = composer(t);
+  c.render({ runtime: "stream", searchFiles: () => Promise.resolve([]) });
+  c.type("@none");
+  await act(async () => {
+    t.mock.timers.tick(200);
+    await Promise.resolve();
+  });
+  await c.key("Enter");
+  assert.deepEqual(c.sent, ["@none"]);
+});
+test("inserting a trigger before existing text preserves that text", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const c = composer(t);
+  c.render({
+    runtime: "stream",
+    searchFiles: () => Promise.resolve([{ path: "abc", kind: "file" }]),
+  });
+  c.type("hello.txt");
+  c.type("@hello.txt", 1);
+  c.type("@ahello.txt", 2);
+  await act(async () => {
+    t.mock.timers.tick(200);
+    await Promise.resolve();
+  });
+  await c.key("Tab");
+  assert.equal(c.box.value, "@abc hello.txt");
 });

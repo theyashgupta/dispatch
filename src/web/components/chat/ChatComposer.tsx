@@ -435,6 +435,7 @@ export function ChatComposer({
     !lock && rows !== null && rows.length > 0 && closedAt !== value;
   const [dismissedPath, setDismissedPath] = useState(false);
   const [caret, setCaret] = useState<number | null>(null);
+  const [suffixLength, setSuffixLength] = useState(0);
   const trigger =
     state.enabled &&
     !answer &&
@@ -444,15 +445,17 @@ export function ChatComposer({
     caret !== null &&
     caret <= value.length &&
     !dismissedPath
-      ? fileTrigger(value, caret)
+      ? fileTrigger(value, caret, Math.max(caret, value.length - suffixLength))
       : null;
   const query = trigger?.query;
+  const start = trigger?.start;
   const request = useMemo(
-    () => (query !== undefined && searchFiles ? { query, searchFiles } : null),
-    [query, searchFiles],
+    () =>
+      query !== undefined && searchFiles ? { query, searchFiles, start } : null,
+    [query, searchFiles, start],
   );
   const [result, setResult] = useState<{
-    request: typeof request;
+    request: NonNullable<typeof request>;
     files: FileMention[] | null;
   } | null>(null);
   useEffect(() => {
@@ -471,7 +474,17 @@ export function ChatComposer({
       controller.abort();
     };
   }, [request]);
-  const files = result?.request === request ? result.files : undefined;
+  if (!request && result) setResult(null);
+  const loading = request !== null && result?.request !== request;
+  const files =
+    result && result.request === request
+      ? result.files
+      : request &&
+          result?.request.searchFiles === request.searchFiles &&
+          result.request.start === start &&
+          result.files?.length
+        ? result.files
+        : undefined;
   const menuOpen = commandOpen || trigger !== null;
   const count = commandOpen ? rows.length : (files?.length ?? 0);
   const activeRow = count ? Math.min(active, count - 1) : 0;
@@ -500,6 +513,7 @@ export function ChatComposer({
     const next = insertMention(value, trigger, item);
     nextCaret.current = next.caret;
     setCaret(next.caret);
+    setSuffixLength(0);
     setActive(0);
     edit(next.text);
   };
@@ -622,6 +636,7 @@ export function ChatComposer({
         <FileMenu
           id={menuId}
           files={files}
+          loading={loading}
           activeIndex={activeRow}
           onPick={pickFile}
         />
@@ -714,6 +729,14 @@ export function ChatComposer({
             if (lock) return;
             if (answer) return answer.onChange(e.target.value);
             if (searchFiles) {
+              const { value: text, selectionStart: at } = e.target;
+              const token = fileTrigger(text, at, text.length);
+              const tail = text.slice(at);
+              if (!token) setSuffixLength(0);
+              else if (value[token.start] !== "@" && value.endsWith(tail))
+                setSuffixLength(tail.length);
+              else if (!trigger || trigger.start !== token.start)
+                setSuffixLength(0);
               setCaret(
                 e.target.selectionStart === e.target.selectionEnd
                   ? e.target.selectionStart
@@ -747,12 +770,12 @@ export function ChatComposer({
                 return;
               }
               if (
-                count > 0 &&
+                (count > 0 || loading) &&
                 ((e.key === "Enter" && !e.shiftKey) || e.key === "Tab")
               ) {
                 e.preventDefault();
                 if (commandOpen) pickCommand(rows[activeRow]);
-                else if (files) pickFile(files[activeRow]);
+                else if (files?.length) pickFile(files[activeRow]);
                 return;
               }
               if (e.key === "Escape") {

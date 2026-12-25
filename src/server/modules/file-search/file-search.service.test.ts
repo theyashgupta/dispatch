@@ -1,6 +1,13 @@
 import test, { type TestContext } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, mkdir, writeFile, rm, symlink } from "node:fs/promises";
+import {
+  opendir,
+  mkdtemp,
+  mkdir,
+  writeFile,
+  rm,
+  symlink,
+} from "node:fs/promises";
 import { join, dirname, parse } from "node:path";
 import { homedir, tmpdir } from "node:os";
 import { createFileSearch } from "./file-search.service.js";
@@ -99,4 +106,135 @@ test("a stalled scan expires after five seconds", async (t) => {
   const pending = createFileSearch(unexpected)(await fixture(t), "");
   t.mock.timers.tick(5000);
   await assert.rejects(pending, { code: "file-search-failed" });
+});
+
+const failedGit = () => Promise.reject(new Error("broken repository"));
+test("skips a failed child repository and keeps its siblings", async (t) => {
+  const root = await fixture(t);
+  await mkdir(join(root, "bad"));
+  await writeFile(join(root, "bad", ".git"), "broken");
+  await writeFile(join(root, "good"), "");
+  assert.deepEqual(await createFileSearch(failedGit)(root, "good"), [
+    { path: "good", kind: "file" },
+  ]);
+});
+test("a failure at the repository root still fails", async (t) => {
+  const root = await fixture(t);
+  await mkdir(join(root, ".git"));
+  await assert.rejects(createFileSearch(failedGit)(root, ""), {
+    code: "file-search-failed",
+  });
+});
+test("an unreadable child folder does not hide readable siblings", async (t) => {
+  const root = await fixture(t);
+  await mkdir(join(root, "closed"));
+  await writeFile(join(root, "good"), "");
+  const search = createFileSearch(unexpected, (dir) =>
+    dir.endsWith("/closed")
+      ? Promise.reject(new Error("unreadable"))
+      : opendir(dir),
+  );
+  assert.deepEqual(await search(root, "good"), [
+    { path: "good", kind: "file" },
+  ]);
+});
+for (const name of ["api-keys-service", "project's folder", "a\nb"]) {
+  test(`does not filter root ${JSON.stringify(name)}`, async (t) => {
+    const dir = join(await fixture(t), name);
+    await mkdir(dir);
+    await writeFile(join(dir, "notes"), "");
+    assert.deepEqual(await createFileSearch(unexpected)(dir, ""), [
+      { path: "notes", kind: "file" },
+    ]);
+  });
+}
+for (const name of [".git", "NODE_MODULES", ".ssh", ".aws"]) {
+  test(`refuses roots under ${name}`, async (t) => {
+    const dir = join(await fixture(t), name, "folder");
+    await mkdir(dir, { recursive: true });
+    await writeFile(join(dir, "notes"), "");
+    assert.deepEqual(await createFileSearch(unexpected)(dir, ""), []);
+  });
+}
+test("keeps only complete entries when git exceeds the output buffer", async (t) => {
+  const root = await fixture(t);
+  await mkdir(join(root, ".git"));
+  for (const file of ["one", "two"]) await writeFile(join(root, file), "");
+  const search = createFileSearch(() =>
+    Promise.reject(
+      Object.assign(new Error("stdout maxBuffer length exceeded"), {
+        code: "ERR_CHILD_PROCESS_STDIO_MAXBUFFER",
+        stdout: "one\0two",
+      }),
+    ),
+  );
+  assert.deepEqual(await search(root, ""), [{ path: "one", kind: "file" }]);
+});
+test("descends into an untracked nested repository", async (t) => {
+  const root = await fixture(t);
+  await mkdir(join(root, ".git"));
+  await mkdir(join(root, "inner", ".git"), { recursive: true });
+  await writeFile(join(root, "inner", "readme"), "");
+  const search = createFileSearch((_, _args, opts) =>
+    Promise.resolve({
+      stdout: opts?.cwd?.endsWith("/inner") ? "readme\0" : "inner/\0",
+      stderr: "",
+    }),
+  );
+  assert.deepEqual(await search(root, "readme"), [
+    { path: "inner/readme", kind: "file" },
+  ]);
+});
+test("walks a root ignored by an ancestor repository", async (t) => {
+  const root = await fixture(t);
+  await mkdir(join(root, ".git"));
+  const dir = join(root, "ignored");
+  await mkdir(dir);
+  await writeFile(join(dir, "readme"), "");
+  const search = createFileSearch((_, args) => {
+    assert.deepEqual(args, ["check-ignore", "-q", END_OF_OPTIONS, "."]);
+    return Promise.resolve({ stdout: "", stderr: "" });
+  });
+  assert.deepEqual(await search(dir, ""), [{ path: "readme", kind: "file" }]);
+});
+test("NFC queries find decomposed names without rewriting disk paths", async (t) => {
+  const root = await fixture(t);
+  const name = "cafe\u0301";
+  await writeFile(join(root, name), "");
+  const search = createFileSearch(unexpected);
+  for (const query of ["café", name]) {
+    const [item] = await search(root, query);
+    assert.equal(item.path.normalize("NFC"), "café");
+  }
+});
+test("a later request can finish after the first request times out", async (t) => {
+  const root = await fixture(t);
+  await mkdir(join(root, ".git"));
+  await writeFile(join(root, "file"), "");
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let ready = () => {};
+  const started = new Promise<void>((done) => {
+    ready = done;
+  });
+  let finish = () => {};
+  const search = createFileSearch(
+    (_, _args, opts) =>
+      new Promise((resolve, reject) => {
+        ready();
+        opts?.signal?.addEventListener("abort", () =>
+          reject(new Error("aborted")),
+        );
+        finish = () => resolve({ stdout: "file\0", stderr: "" });
+      }),
+  );
+  const first = search(root, "");
+  t.mock.timers.tick(1000);
+  await started;
+  t.mock.timers.tick(1000);
+  const second = search(root, "file");
+  const denied = assert.rejects(first, { code: "file-search-failed" });
+  t.mock.timers.tick(3000);
+  await denied;
+  finish();
+  assert.deepEqual(await second, [{ path: "file", kind: "file" }]);
 });

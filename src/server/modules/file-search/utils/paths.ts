@@ -1,22 +1,25 @@
 const privateName =
-  /^(?:\.git|node_modules|\.env.*|\.direnv|\.htpasswd|\.ssh|\.aws|\.gnupg|\.netrc|\.npmrc|\.pypirc|\.docker|\.kube|id_(?:rsa|dsa|ecdsa|ed25519).*|.*\.(?:pem|key|p8|p12|pfx|jks|keystore|ppk|kdbx|gpg|asc))$/i;
+  /^(?:\.git|node_modules|\.env.*|\.direnv|\.htpasswd|\.ssh|\.aws|\.gnupg|\.netrc|\.npmrc|\.pypirc|\.docker|\.kube|\.pgpass|.*_(?:rsa|dsa|ecdsa|ed25519)(?!\.pub$)(?:[.~].*)?|.*\.(?:envrc|tfvars|tfstate.*|keytab|p8|p12|pfx|jks|keystore|ppk|kdbx|gpg|asc)|.*\.(?:key|pem)(?:[.~].*)?)$/i;
 const sensitivePart =
   /(?:^|[._-])(?:env|credentials?|passwords?|secrets?|tokens?|(?:private|api|access|service[._-]?account)?[._-]?keys?|service[._-]?account)(?:$|[._-])/i;
+const dataExtension =
+  /\.(?:json|ya?ml|toml|txt|ini|cfg|conf|config|csv|xml|properties)$/i;
 
-export function allowedPath(path: string): boolean {
-  return (
-    !/^[a-z]:|["'\\\p{Cc}\uFFFD]/iu.test(path) &&
-    path
-      .split("/")
-      .every(
-        (name) =>
-          name !== "" &&
-          name !== "." &&
-          name !== ".." &&
-          !privateName.test(name) &&
-          !sensitivePart.test(name),
-      )
-  );
+export function allowedPath(path: string, directory = false): boolean {
+  if (/^[a-z]:|["'\\\p{Cc}\uFFFD]/iu.test(path)) return false;
+  const parts = path.split("/");
+  if (
+    parts.some(
+      (name) =>
+        !name || name === "." || name === ".." || privateName.test(name),
+    )
+  )
+    return false;
+  const file = parts[parts.length - 1];
+  if (directory) return true;
+  if (/\.env(?:~|$|\.(?![cm]?[jt]sx?$))/i.test(file)) return false;
+  const data = !file.slice(1).includes(".") || dataExtension.test(file);
+  return !data || !sensitivePart.test(file);
 }
 
 /**
