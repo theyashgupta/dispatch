@@ -73,7 +73,7 @@ const { stopStream } =
   await import("../../services/orchestration/stream-session.js");
 const { getChat } = await import("./chats.service.js");
 const { chatsRouter } = await import("./chats.controller.js");
-const { queueRouter, HELD_MAX, HELD_BYTES_MAX, sweepQueue } =
+const { queueRouter, HELD_MAX, HELD_BYTES_MAX, storing, sweepQueue } =
   await import("../chat-queue/index.js");
 const { hiddenOf, transcriptLimits } =
   await import("../../services/orchestration/session-transcript.js");
@@ -494,6 +494,37 @@ test("a queued switch claims once before injection, refuses concurrent sends and
   assert.match(claims[0], /"status":"pending"/);
 });
 
+test("a delivered command retry keeps its receipt after a provider pick", async () => {
+  const { id } = chat();
+  const message = held(id);
+  message.state = "delivered";
+  message.text = "";
+  await pickChatProvider(id, { provider: "codex" });
+  const before = [calls.length, stopped.length, table.writes.length];
+  assert.equal(
+    await sendChatInput(id, "/clear", [], false, { id: message.id }),
+    "delivered",
+  );
+  assert.deepEqual([calls.length, stopped.length, table.writes.length], before);
+  assert.deepEqual(requireChat(id).pendingSwitch, { provider: "codex" });
+});
+
+test("a command retry stays locked while the first POST is still storing", async () => {
+  const { id } = chat();
+  await pickChatProvider(id, { provider: "codex" });
+  const message = randomUUID();
+  storing.add(message);
+  try {
+    assert.throws(
+      () => sendChatInput(id, "/clear", [], false, { id: message }),
+      { code: "still-storing", status: 409 },
+    );
+    assert.ok(storing.has(message));
+  } finally {
+    storing.delete(message);
+  }
+});
+
 test("commands cannot send history or change a saved pick in either direction", async () => {
   for (const provider of ["claude", "codex"] as const) {
     const { id, file, state } = chat(provider === "codex" ? "claude" : "codex");
@@ -503,7 +534,12 @@ test("commands cannot send history or change a saved pick in either direction", 
     );
     await pickChatProvider(id, { provider });
     const before = [calls.length, stopped.length, table.writes.length];
-    for (const text of ["/clear", "  /compact now", "/custom:action"]) {
+    for (const text of [
+      "/clear",
+      "\u0001/clear",
+      "  /compact now",
+      "/custom:action",
+    ]) {
       const message = randomUUID();
       await assert.rejects(
         sendChatInput(id, text, [], false, { id: message }),
@@ -548,18 +584,20 @@ test("clear cannot resend history during recovery in either direction", async ()
         fs.unlinkSync(path.join(dir, nativeOf(id) + ".jsonl"));
       }
       fs.writeFileSync(state, contents);
-      const message = randomUUID();
       const reason = "Send a message first to restore the chat context.";
-      await assert.rejects(
-        sendChatInput(id, "  /clear", [], false, { id: message }),
-        {
-          code: "handoff-command",
-          status: 409,
-          details: { reason, message: reason },
-        },
-      );
-      assert.equal(rows.has(message), false);
-      assert.equal(fs.readFileSync(state, "utf8"), contents);
+      for (const text of ["  /clear", "  \u0001/clear"]) {
+        const message = randomUUID();
+        await assert.rejects(
+          sendChatInput(id, text, [], false, { id: message }),
+          {
+            code: "handoff-command",
+            status: 409,
+            details: { reason, message: reason },
+          },
+        );
+        assert.equal(fs.readFileSync(state, "utf8"), contents);
+        assert.equal(rows.has(message), false);
+      }
       assert.deepEqual(
         [calls.length, stopped.length, table.writes.length],
         before,
