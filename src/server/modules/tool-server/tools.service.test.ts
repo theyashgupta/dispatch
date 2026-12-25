@@ -19,3 +19,10 @@ test("history uses the supplied reader for the authenticated chat", async () => 
   );
   assert.equal(text, "history for a");
 });
+
+test("history masks bare secrets from the reader", async () => {
+  const text = await callTool("read_history", "a", () =>
+    Promise.resolve("value " + "Az9k".repeat(8)),
+  );
+  assert.equal(text, "value [masked]");
+});
