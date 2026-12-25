@@ -722,9 +722,13 @@ function onEvent(entry: LiveStream, event: TurnEvent): void {
   const tracked = entry.tracked;
   if (event.type === "turn.started" && event.source === "chat" && tracked)
     tracked.turnId = event.turnId;
-  if (event.type === "turn.ended" && event.undelivered && entry.currentId)
-    recordResult(entry.currentId, false);
   if (event.type === "turn.ended") {
+    const cancelled =
+      entry.provider.id === "codex" &&
+      event.status === "cancelled" &&
+      event.undelivered;
+    if (event.undelivered && entry.currentId)
+      recordResult(entry.currentId, false, cancelled);
     const current = tracked ?? entry.answered;
     if (current && current.turnId !== event.turnId) return;
     if (event.code === undefined) return;
@@ -739,7 +743,7 @@ function onEvent(entry: LiveStream, event: TurnEvent): void {
         (!entry.interrupted && event.status !== "cancelled"));
     entry.tracked = undefined;
     entry.answered = undefined;
-    if (current && !delivered) recordResult(current.id, false);
+    if (current && !delivered) recordResult(current.id, false, cancelled);
     entry.endedOnLine = true;
     const isError = event.status !== "completed";
     if (event.settlesEffort && entry.pendingEffort !== undefined) {
@@ -1708,9 +1712,9 @@ export function streamsBusy(): boolean {
 }
 
 /** A storage error must not prevent the stream from cancelling or closing a turn. */
-function recordResult(id: string, delivered: boolean) {
+function recordResult(id: string, delivered: boolean, cancelled = false) {
   try {
-    finishTracked(id, delivered);
+    finishTracked(id, delivered, cancelled);
   } catch {
     console.warn("[stream] queue result write failed");
   }

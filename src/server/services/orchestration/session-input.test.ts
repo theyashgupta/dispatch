@@ -1,4 +1,4 @@
-import test, { after } from "node:test";
+import test, { after, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
@@ -697,14 +697,13 @@ void test("a steer cannot bypass image refusal", async () => {
   );
 });
 
-void test("review steers share one cost and retain lost text", async (t) => {
+async function reviewStream(t: TestContext, sessionId: string) {
   const { store } = await import("../../store/board.store.js");
   const stream = await import("./stream-session.js");
   await store.load();
   setBoardRepository(
     fakeBoardRepository({ messageQueue: () => store.messageQueue() }),
   );
-  const sessionId = "review:steer";
   const ownerId = "owner";
   const provider = lookupProvider("codex");
   const done = () => Promise.resolve();
@@ -724,7 +723,7 @@ void test("review steers share one cost and retain lost text", async (t) => {
   });
   const calls: string[] = [];
   let opening: Promise<void> | undefined;
-  let end!: () => void;
+  let end!: (cancelled?: boolean) => void;
   const open: typeof provider.open = (input) => {
     const child: ProviderSession = {
       nativeId: "thread",
@@ -738,9 +737,12 @@ void test("review steers share one cost and retain lost text", async (t) => {
       },
       steer: (id, text, finish) => {
         calls.push(text);
-        finish(id === "seen" ? "delivered" : "unknown");
+        finish(id === "unread" ? "unknown" : "delivered");
       },
-      close: done,
+      close() {
+        input.onExit?.({ code: 0, signal: null });
+        return done();
+      },
       events: {
         [Symbol.asyncIterator]: () => ({
           next: () => Promise.resolve({ done: true, value: undefined }),
@@ -752,17 +754,28 @@ void test("review steers share one cost and retain lost text", async (t) => {
       history: () => Promise.resolve({ events: [], cursor: null }),
       cancel: () => Promise.resolve({ stopped: true, restoreText: null }),
     };
-    end = () =>
+    end = (cancelled) => {
+      if (cancelled)
+        input.onEvent?.({
+          type: "turn.started",
+          source: "chat",
+          turnId: "turn",
+          sessionId,
+          at: new Date().toISOString(),
+          seq: 0,
+        });
       input.onEvent?.({
         type: "turn.ended",
         turnId: "turn",
-        status: "completed",
-        code: "success",
+        status: cancelled ? "cancelled" : "completed",
+        undelivered: cancelled ? true : undefined,
+        code: cancelled ? "interrupted" : "success",
         costTotalUsd: 1,
         sessionId,
         at: new Date().toISOString(),
         seq: 1,
       });
+    };
     input.onOpen?.(child);
     return Promise.resolve(child);
   };
@@ -776,6 +789,110 @@ void test("review steers share one cost and retain lost text", async (t) => {
   });
   await stream.startStream(ownerId, sessionId, launch, "start");
   const status = () => stream.streamStatus(ownerId, sessionId);
+  return {
+    store,
+    stream,
+    ownerId,
+    status,
+    calls,
+    costs,
+    end,
+    pauseStart() {
+      let release!: () => void;
+      opening = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      return () => {
+        opening = undefined;
+        release();
+      };
+    },
+  };
+}
+
+void test("after Stop each unsent text is visible once and never sends itself", async (t) => {
+  const queue = await import("../../modules/chat-queue/index.js");
+  for (const scenario of [
+    "upload",
+    "queue",
+    "steer",
+    "live steer",
+    "cancelled start",
+    "cancelled queue",
+  ]) {
+    await t.test(scenario, async (sub) => {
+      const sessionId = "review:stop-" + scenario;
+      const { store, stream, ownerId, status, calls, end, pauseStart } =
+        await reviewStream(sub, sessionId);
+      const text = "follow up";
+      const arrival = queue.stopCount();
+      const target = { ownerId, sessionId, provider: "codex", root: env.root };
+      const send = (delivery: "queue" | "steer") =>
+        streamSendInput(target, text, [], () => {}, {
+          id: scenario,
+          delivery,
+          arrival,
+        });
+      if (scenario === "upload") {
+        const records = store.messageQueue().records;
+        assert.ok(records);
+        const save = sub.mock.method(records, "save", () => {
+          throw new Error("write failed");
+        });
+        assert.throws(
+          () => stream.holdStream(ownerId, sessionId, "hold", true),
+          /write failed/,
+        );
+        save.mock.restore();
+        end();
+        assert.equal(await send("queue"), "held");
+        assert.equal(records.find(scenario)?.holdId, "hold");
+      } else if (scenario.startsWith("cancelled")) {
+        end();
+        const release = pauseStart();
+        if (scenario === "cancelled start")
+          await stream.sendStream(ownerId, sessionId, text, false, text);
+        else await send("queue");
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        await stream.interruptStreamTurn(ownerId, sessionId);
+        end(true);
+        release();
+      } else {
+        queue.addMessage({
+          sessionId,
+          ownerId,
+          id: "held-" + scenario,
+          text,
+          files: [],
+          system: false,
+          state: "waiting",
+        });
+        queue.settleMessages(sessionId, ["held-" + scenario], true);
+        assert.equal(status().unsent, text);
+        if (scenario !== "live steer") end();
+        await send(scenario === "queue" ? "queue" : "steer");
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        end();
+      }
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      assert.equal(status().queued, 0);
+      assert.doesNotMatch(status().notice ?? "", /follow up/);
+      assert.equal(
+        status().unsent,
+        scenario === "upload" || scenario.startsWith("cancelled") ? text : null,
+      );
+      assert.deepEqual(
+        calls,
+        scenario === "upload" ? ["start"] : ["start", text],
+      );
+    });
+  }
+});
+
+void test("review steers share one cost and retain lost text", async (t) => {
+  const sessionId = "review:steer";
+  const { store, stream, ownerId, status, calls, costs, end, pauseStart } =
+    await reviewStream(t, sessionId);
   assert.equal(status().canSteer, true);
   assert.equal(status().provider, "codex");
   const send = (id: string) =>
@@ -818,10 +935,7 @@ void test("review steers share one cost and retain lost text", async (t) => {
   assert.match(status().notice ?? "", /unread/);
   assert.equal(await send("unread"), "failed");
 
-  let release!: () => void;
-  opening = new Promise<void>((resolve) => {
-    release = resolve;
-  });
+  const release = pauseStart();
   await t.test("a steer after turn end starts a normal turn", async () => {
     assert.equal(await send("next"), "waiting");
     await new Promise<void>((resolve) => setImmediate(resolve));
@@ -834,7 +948,6 @@ void test("review steers share one cost and retain lost text", async (t) => {
     assert.equal(calls.length, 4);
   });
   release();
-  opening = undefined;
   await new Promise<void>((resolve) => setImmediate(resolve));
   await t.test("missing delivery during a running turn queues", async () => {
     assert.equal(status().canSteer, true);

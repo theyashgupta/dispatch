@@ -32,7 +32,10 @@ function stopSince(key: string, arrival: number) {
   return stop && stop.count > arrival ? stop : null;
 }
 
-export function recordStop(sessionId: string, holdId: string | null = null) {
+export function recordStop(
+  sessionId: string,
+  holdId = lastStop.get(sessionId)?.holdId ?? null,
+) {
   lastStop.set(sessionId, { count: ++stops, holdId });
 }
 
@@ -421,6 +424,15 @@ function storeSteer(
   return messageState(id);
 }
 
+function clearReturned(key: string, rows: QueueRow[]) {
+  const held = rows.filter((row) => row.state === "held");
+  dropMessages(
+    key,
+    held.map((row) => row.id),
+    false,
+  );
+}
+
 export function enqueueMessage(
   input: QueueMessage,
   arrival = stopCount(),
@@ -435,14 +447,20 @@ export function enqueueMessage(
   port.check(ownerId, key, false);
   const db = records();
   flush(key);
-  if (steer) return storeSteer(input, steer, arrival);
   const holdId = stop?.holdId ?? null;
+  const clearHeld = !showsQueue(key) && !input.system && !holdId;
+  if (steer) {
+    const result = storeSteer(input, steer, arrival);
+    if (clearHeld) clearReturned(key, db.list(key));
+    return result;
+  }
   const hiddenSteer = delivery === "steer" && !showsQueue(key);
   db.transaction(() => {
     const rows = db.list(key);
-    capacity(rows, input);
+    if (clearHeld) clearReturned(key, rows);
+    capacity(clearHeld ? rows.filter((r) => r.state !== "held") : rows, input);
     const releasing =
-      !hiddenSteer &&
+      showsQueue(key) &&
       holdId === null &&
       input.text.trim() !== "/clear" &&
       rows.some((r) => !r.system && r.state === "held");
@@ -659,18 +677,26 @@ export function removeReturned(id: string, sessionId: string) {
     change(row, { state: "removed", reason: null });
 }
 
-export function finishTracked(id: string, delivered: boolean) {
+export function finishTracked(
+  id: string,
+  delivered: boolean,
+  cancelled = false,
+) {
   const row = records().find(id);
-  if (row?.state === "sending")
-    change(
-      row,
-      delivered
-        ? { state: "delivered", reason: null }
-        : {
-            state: "failed",
-            reason: row.reason === "steer-unknown" ? row.reason : "unknown",
-          },
-    );
+  if (row?.state !== "sending") return;
+  if (cancelled && !row.system && !showsQueue(row.sessionId)) {
+    change(row, { state: "held", reason: "stopped" });
+    return;
+  }
+  change(
+    row,
+    delivered
+      ? { state: "delivered", reason: null }
+      : {
+          state: "failed",
+          reason: row.reason === "steer-unknown" ? row.reason : "unknown",
+        },
+  );
 }
 /** The marker prevents a later legacy add from treating a lost result as delivery. */
 export function claimMessage(id: string, completed?: string, tracked = true) {
