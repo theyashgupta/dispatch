@@ -96,9 +96,10 @@ function allowed(file) {
 /**
  * Run the files and return the exit code.
  *
- * @remarks Only TypeScript files load tsx, so the `.mjs` script tests run under plain Node.
+ * @remarks Only TypeScript files load tsx, so the `.mjs` script tests run under plain Node. A card shell can inherit `NODE_ENV=production` from the service, which breaks React `act`, so that value becomes `test`.
  */
-function nodeTest(run, files, env = {}) {
+export function nodeTest(run, files, env = {}) {
+  const nodeEnv = process.env.NODE_ENV;
   const imports =
     inCard || files.some((file) => file.endsWith(".ts"))
       ? ["--import", "tsx"]
@@ -106,7 +107,11 @@ function nodeTest(run, files, env = {}) {
   if (inCard) imports.push("--import", guard.href);
   return run([...imports, "--test", ...files], {
     stdio: "inherit",
-    env: { ...process.env, ...env },
+    env: {
+      ...process.env,
+      NODE_ENV: !nodeEnv || nodeEnv === "production" ? "test" : nodeEnv,
+      ...env,
+    },
   });
 }
 
@@ -130,10 +135,14 @@ async function unit(run) {
  *
  * @remarks A timing file fails the run only when it fails twice in a row, because a single failure of a tmux or wall-clock test is most often load from another suite on the machine. A listed file that does not exist fails the run, so a rename never drops a test from both suites.
  */
-async function timing(run, files) {
+export async function timing(run, files) {
   const missing = files.filter((file) => !existsSync(file));
   if (missing.length > 0) {
-    console.error(`test:timing: listed files not found: ${missing.join(", ")}`);
+    const paths = missing.map((file) => JSON.stringify(file)).join(", ");
+    const hint = missing.some((file) => /\s/.test(file))
+      ? " One argument holds several paths. zsh does not split a variable by default. Use ${=VAR}."
+      : "";
+    console.error(`✖ 0 tests ran, no test file matches: ${paths}${hint}`);
     return 2;
   }
   const failed = [];
