@@ -1,3 +1,9 @@
+import { useQueryClient } from "@tanstack/react-query";
+import { DEFAULT_BOARD_KEY } from "../../shared/board-key.js";
+import {
+  boardSnapshotKeys,
+  newestBoardSnapshot,
+} from "./board-snapshot-queries.js";
 import type { Delivery } from "../../shared/chat-queue.js";
 import { toast } from "sonner";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -69,6 +75,7 @@ import type { useChatQueue } from "./chat-queue-queries.js";
 import { useChatCommands } from "./chat-commands-queries.js";
 import { useClearContext } from "./use-clear-context.js";
 import {
+  streamStatusQueryOptions,
   useRefreshSessionModel,
   useRefreshStreamStatus,
   useClearUnsentAfterSend,
@@ -101,7 +108,7 @@ type ChatCard = Pick<
   | "sessionSummaries"
   | "activeSessionId"
 > &
-  Partial<Pick<Card, "column">>;
+  Partial<Pick<Card, "column" | "boardKey">>;
 
 const TERMINAL_START_GRACE_MS = 3_000;
 const ATTACHED_COMMAND_NOTE = "Send the command without attachments";
@@ -142,26 +149,34 @@ function useStopPhase(key: string | null) {
   const [phase, setPhase] = useState<{ key: string; timedOut: boolean } | null>(
     null,
   );
-  const pending = useRef<string | null>(null);
+  const pending = useRef<typeof phase>(null);
   if (phase && phase.key !== key) setPhase(null);
   useEffect(() => {
     if (!phase || phase.timedOut) return;
     const timer = setTimeout(() => {
+      if (pending.current !== phase) return;
       pending.current = null;
       setPhase({ ...phase, timedOut: true });
     }, 10_000);
     return () => {
       clearTimeout(timer);
-      pending.current = null;
+      if (pending.current === phase) pending.current = null;
     };
   }, [phase]);
   return {
     pending: phase?.key === key && !phase.timedOut,
     timedOut: phase?.key === key && phase.timedOut,
     begin: () => {
-      if (key === null || pending.current === key) return false;
-      pending.current = key;
-      setPhase({ key, timedOut: false });
+      if (key === null || pending.current?.key === key) return null;
+      const attempt = { key, timedOut: false };
+      pending.current = attempt;
+      setPhase(attempt);
+      return attempt;
+    },
+    fail: (attempt: NonNullable<typeof phase>) => {
+      if (pending.current !== attempt) return false;
+      pending.current = null;
+      setPhase(phase?.timedOut ? phase : null);
       return true;
     },
   };
@@ -192,6 +207,7 @@ export function useSessionChat({
   meters,
   composerHidden = false,
 }: SessionChatInput) {
+  const client = useQueryClient();
   const poll = useStreamStatusQuery(cardOf(undefined), shown, owner);
   const status = poll.data;
   const fallbackAgentLabel = picker ? providerLabel(picker.id) : undefined;
@@ -378,45 +394,82 @@ export function useSessionChat({
     canStop ? JSON.stringify([card.id, sessionId, runId]) : null,
   );
   const stopFailure = `Could not stop ${agentLabel || "the agent"}. Try again.`;
+  const sameRunAfterRefresh = async () => {
+    if (isStream) {
+      const options = streamStatusQueryOptions(owner, sessionId ?? "");
+      await client.cancelQueries({ queryKey: options.queryKey, exact: true });
+      const fresh = await client.fetchQuery({
+        ...options,
+        retry: false,
+        networkMode: "always",
+      });
+      return fresh.turn === "running" && fresh.runId === runId;
+    }
+    const board = card.boardKey ?? DEFAULT_BOARD_KEY;
+    await client.invalidateQueries({
+      queryKey: boardSnapshotKeys.board(board),
+    });
+    const snapshot = newestBoardSnapshot(client, board);
+    const fresh = snapshot
+      ? snapshot.cards.find((item) => item.id === card.id)
+      : card;
+    if (!fresh) return false;
+    const session = (fresh.sessions ?? fresh.sessionSummaries)?.find(
+      (item) => item.id === sessionId,
+    );
+    return (
+      fresh.activeSessionId === sessionId &&
+      !!fresh.tmuxSession &&
+      (session?.turnStartedAt ?? session?.stateSince) === runId &&
+      (terminalTurn(fresh, events, denied).running ||
+        fresh.state === "permission_prompt")
+    );
+  };
+  const requestStop = async (forceRunId?: string) => {
+    const attempt = phase.begin();
+    if (!attempt) return;
+    const fail = (message = stopFailure) => {
+      if (phase.fail(attempt)) toast.error(message);
+    };
+    try {
+      const result = await interrupt.mutateAsync({
+        cardId: owner,
+        sessionId,
+        ...(forceRunId
+          ? { runId: forceRunId }
+          : queue
+            ? { holdId: crypto.randomUUID() }
+            : {}),
+      });
+      if (queue) void queue.refresh(result.ok ? result : undefined);
+      const text = result.ok ? result.restoreText : null;
+      if (!result.ok) {
+        fail(
+          result.error === "session-changed"
+            ? streamActionFailureCopy(result)
+            : stopFailure,
+        );
+        return;
+      }
+      if (!result.stopped) {
+        if (await sameRunAfterRefresh()) fail();
+        return;
+      }
+      if (queue || forceRunId) return;
+      if (text === null) return;
+      if (sessionId !== undefined) onRestore(sessionId, text);
+    } catch {
+      fail();
+    }
+  };
   const stopControl = canStop
     ? {
         pending: phase.pending,
         onForceStop:
           phase.timedOut && runId && sessionId
-            ? () => {
-                if (!phase.begin()) return Promise.resolve();
-                return interrupt
-                  .mutateAsync({ cardId: owner, sessionId, runId })
-                  .then((result) => {
-                    if (queue) void queue.refresh(result);
-                    if (!result.ok) toast.error(stopFailure);
-                  })
-                  .catch(() => {
-                    toast.error(stopFailure);
-                  });
-              }
+            ? () => requestStop(runId)
             : undefined,
-        onStop: () => {
-          if (!phase.begin()) return Promise.resolve();
-          return interrupt
-            .mutateAsync({
-              cardId: owner,
-              sessionId,
-              ...(queue ? { holdId: crypto.randomUUID() } : {}),
-            })
-            .then((result) => {
-              if (queue) {
-                void queue.refresh(result);
-                return;
-              }
-              if (!result.ok && result.error === "session-changed")
-                toast.error(streamActionFailureCopy(result));
-              const text = result.ok ? result.restoreText : null;
-              if (text === null) return;
-              if (sessionId !== undefined) onRestore(sessionId, text);
-            })
-            .catch(() => undefined);
-        },
+        onStop: () => requestStop(),
       }
     : null;
 

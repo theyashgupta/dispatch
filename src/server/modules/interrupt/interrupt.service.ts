@@ -204,7 +204,6 @@ function forcePane(
           live.tmuxSession !== name ||
           terminalMoveActive(live) ||
           (live.turnStartedAt ?? live.stateSince) !== runId ||
-          (live.state !== "working" && live.state !== "permission_prompt") ||
           recordedTurnState(card.id, session.id) === "idle"
         )
           return NOTHING;

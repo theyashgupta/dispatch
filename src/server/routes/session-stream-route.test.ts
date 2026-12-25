@@ -7,8 +7,15 @@ import {
   holdTestQuestion,
   holdTestPermission,
 } from "../test-support/held-question.js";
+import {
+  BUSY_PANE,
+  IDLE_PANE,
+  installFakeTmux,
+} from "../test-support/fake-tmux.js";
 
 const env = isolateEnv();
+const fake = installFakeTmux(env);
+const { sessionInputRouter } = await import("./session-input.route.js");
 const { store } = await import("../store/board.store.js");
 const express = (await import("express")).default;
 const { questionOpen } = await import("../modules/questions/index.js");
@@ -25,7 +32,7 @@ const { fakeStreamArgv, writeFakeClaudeStream } =
 await setupSupervisedBoard();
 const script = writeFakeClaudeStream(env.binDir);
 const app = express();
-app.use("/api", express.json(), sessionStreamRouter);
+app.use("/api", express.json(), sessionStreamRouter, sessionInputRouter);
 const server = await new Promise<import("node:http").Server>((resolve) => {
   const s = app.listen(0, "127.0.0.1", () => resolve(s));
 });
@@ -441,4 +448,52 @@ void test("force refuses a missing turn and ignores a replaced or ended session"
   });
   await switchToSibling(c.id);
   assert.equal((await call(route, "POST", stale)).status, 200);
+});
+
+void test("the first input after terminal force stop resumes the saved conversation", async (t) => {
+  const { resumeTools } =
+    await import("../services/orchestration/resume-session.js");
+  const { pauseTools } =
+    await import("../services/orchestration/pause-card.js");
+  const { sessionTools } =
+    await import("../services/orchestration/session-input.js");
+  t.mock.method(pauseTools, "panePids", () => Promise.resolve(new Map()));
+  const c = await tmuxCard("force-resume");
+  const name = "dsp-force-resume";
+  const runId = "2026-01-02T00:00:00.000Z";
+  await store.setClaudeSessionId(c.id, c.sessionId, "saved");
+  await store.setTurnStarted(c.id, c.sessionId, runId);
+  fake.reset({ [`pane.${name}`]: BUSY_PANE });
+  const stopped = await call(c.stream + "/interrupt", "POST", {
+    force: true,
+    sessionId: c.sessionId,
+    runId,
+  });
+  assert.deepEqual(stopped.body, { stopped: true, restoreText: null });
+  assert.equal(store.getCard(c.id)?.sessions?.[0].state, "released");
+  t.mock.method(resumeTools, "memoryCheck", () => ({ ok: true }));
+  t.mock.method(resumeTools, "runClaude", () => Promise.resolve("no-session"));
+  const resume = t.mock.method(resumeTools, "resumeSession", () => {
+    assert.equal(store.getCard(c.id)?.claudeSessionId, "saved");
+    fs.writeFileSync(path.join(fake.state, `pane.${name}`), IDLE_PANE);
+    return store.resumeSession(
+      c.id,
+      { session: name, preserveStatus: true },
+      c.sessionId,
+    );
+  });
+  const confirm: typeof sessionTools.send = (_card, session, text) => {
+    assert.equal(session.id, c.sessionId);
+    assert.equal(session.claudeSessionId, "saved");
+    assert.equal(text, "Continue");
+    return Promise.resolve("confirmed");
+  };
+  const send = t.mock.method(sessionTools, "send", confirm);
+  const reply = await call(`/sessions/${c.id}/input`, "POST", {
+    sessionId: c.sessionId,
+    text: "Continue",
+  });
+  assert.deepEqual(reply.body, { result: "confirmed" });
+  assert.deepEqual(resume.mock.calls[0].arguments, [c.id, "parked"]);
+  assert.equal(send.mock.callCount(), 1);
 });

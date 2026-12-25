@@ -262,7 +262,9 @@ for (const theme of ["light", "dark"] as const) {
           }
           if (state === "stopping") {
             await stop.click();
-            await expect(stop).toBeDisabled();
+            await expect(
+              page.getByRole("button", { name: "Stopping", exact: true }),
+            ).toBeDisabled();
           }
           if (state === "refused") {
             await send.click();

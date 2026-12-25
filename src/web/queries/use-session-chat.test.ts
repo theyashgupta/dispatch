@@ -1,3 +1,5 @@
+import { DEFAULT_BOARD_KEY } from "../../shared/board-key.js";
+import { boardSnapshotKeys } from "./board-snapshot-queries.js";
 import { groupChatEvents, openGroupIds } from "../../shared/chat-groups.js";
 import { PERMISSION_MARKER_PREFIX } from "../../shared/marker-key.js";
 import assert from "node:assert/strict";
@@ -2358,6 +2360,7 @@ for (const outcome of ["idle", "switch", "restart", "timeout", "new run"]) {
     view.client.setQueryData(key, { ...NO_REQUEST, runId: "one" });
     view.render();
     const requests: unknown[] = [];
+    t.mock.method(toast, "error", () => 1);
     globalThis.fetch = (_url, init) => {
       if (typeof init?.body === "string") requests.push(JSON.parse(init.body));
       if (outcome === "restart") return Promise.reject(new Error("offline"));
@@ -2373,7 +2376,7 @@ for (const outcome of ["idle", "switch", "restart", "timeout", "new run"]) {
       await Promise.all([stop.onStop(), stop.onStop()]);
     });
     assert.equal(requests.length, 1);
-    assert.equal(view.chat().stop?.pending, true);
+    assert.equal(view.chat().stop?.pending, outcome !== "restart");
     act(() => t.mock.timers.tick(9999));
     assert.equal(view.chat().stop?.onForceStop, undefined);
     if (outcome === "switch") {
@@ -2408,6 +2411,170 @@ for (const outcome of ["idle", "switch", "restart", "timeout", "new run"]) {
     } else {
       assert.equal(view.chat().stop?.onForceStop, undefined);
       assert.equal(requests.length, 1);
+    }
+  });
+}
+
+for (const owner of ["card-1", { chatId: "chat" }, { reviewId: "review" }]) {
+  const name =
+    typeof owner === "string" ? "card" : "chatId" in owner ? "chat" : "review";
+  for (const failure of ["refused", "offline", "ineffective"]) {
+    test(`${name} returns to Stop immediately when the request is ${failure}`, async (t) => {
+      const note = t.mock.method(toast, "error", () => 1);
+      const view = mountChat(t, () => streamCard, { owner, autoSend: false });
+      const status = { ...NO_REQUEST, agentLabel: "Helper", runId: "one" };
+      view.client.setQueryData(streamKeys.status(owner, SESSION), status);
+      view.render();
+      await view.refresh();
+      if (failure === "ineffective")
+        globalThis.fetch = (_url, init) =>
+          Promise.resolve(
+            Response.json(
+              init?.method === "POST"
+                ? { stopped: false, restoreText: null }
+                : status,
+            ),
+          );
+      else if (failure === "refused") reply(409, { error: "session-busy" });
+      else globalThis.fetch = () => Promise.reject(new Error("offline"));
+      await act(async () => {
+        await view.chat().stop?.onStop();
+      });
+      assert.equal(view.chat().stop?.pending, false);
+      assert.equal(
+        note.mock.calls[0]?.arguments[0],
+        "Could not stop Helper. Try again.",
+      );
+      act(() => t.mock.timers.tick(10000));
+      assert.equal(view.chat().stop?.onForceStop, undefined);
+      reply(200, { stopped: true, restoreText: null });
+      await act(async () => {
+        await view.chat().stop?.onStop();
+      });
+      assert.equal(view.chat().stop?.pending, true);
+    });
+  }
+}
+
+for (const result of ["same", "idle", "new", "refused", "offline"]) {
+  test(`Force stop handles ${result} without hiding a retry or targeting a later run`, async (t) => {
+    const note = t.mock.method(toast, "error", () => 1);
+    const view = mountChat(t, () => streamCard, { autoSend: false });
+    const status = { ...NO_REQUEST, agentLabel: "Helper", runId: "one" };
+    view.client.setQueryData(streamKeys.status("card-1", SESSION), status);
+    view.render();
+    await view.refresh();
+    reply(200, { stopped: true, restoreText: null });
+    await act(async () => {
+      await view.chat().stop?.onStop();
+    });
+    act(() => t.mock.timers.tick(10000));
+    const force = view.chat().stop?.onForceStop;
+    assert.ok(force);
+    let reads = 0;
+    globalThis.fetch = (url, init) => {
+      if (init?.method === "POST") {
+        if (result === "offline") return Promise.reject(new Error("offline"));
+        if (result === "refused")
+          return Promise.resolve(
+            Response.json({ error: "session-busy" }, { status: 409 }),
+          );
+        return Promise.resolve(
+          Response.json({ stopped: false, restoreText: null }),
+        );
+      }
+      if (
+        (url instanceof Request ? url.url : url.toString()).endsWith("/stream")
+      )
+        reads++;
+      return Promise.resolve(
+        Response.json({
+          ...status,
+          runId: result === "new" ? "two" : "one",
+          turn: result === "idle" ? "idle" : "running",
+        }),
+      );
+    };
+    await act(async () => {
+      await force();
+    });
+    view.render();
+    if (result === "idle" || result === "new") {
+      assert.equal(reads, 1);
+      assert.equal(note.mock.callCount(), 0);
+      assert.equal(view.chat().stop?.onForceStop, undefined);
+      assert.ok(!view.chat().stop?.pending);
+    } else {
+      if (result === "same") assert.equal(reads, 1);
+      assert.equal(
+        note.mock.calls[0]?.arguments[0],
+        "Could not stop Helper. Try again.",
+      );
+      assert.equal(view.chat().stop?.pending, false);
+      assert.ok(view.chat().stop?.onForceStop);
+    }
+  });
+}
+
+for (const changed of [false, true]) {
+  test(`terminal force refusal checks the refreshed board when the run ${changed ? "changed" : "still runs"}`, async (t) => {
+    const note = t.mock.method(toast, "error", () => 1);
+    const start = "2026-01-01T00:00:00.000Z";
+    const card = {
+      ...idleCard,
+      sessionSummaries: [
+        {
+          id: SESSION,
+          active: true,
+          ordinal: 1,
+          lost: false,
+          createdAt: start,
+          updatedAt: start,
+          turnStartedAt: start,
+        },
+      ],
+    };
+    const view = mountChat(t, () => card, { autoSend: false });
+    await view.refresh();
+    reply(200, { stopped: true, restoreText: null });
+    await act(async () => {
+      await view.chat().stop?.onStop();
+    });
+    act(() => t.mock.timers.tick(10000));
+    const force = view.chat().stop?.onForceStop;
+    assert.ok(force);
+    let refreshed = false;
+    view.client.invalidateQueries = (filters) => {
+      if (filters?.queryKey?.[0] === "board-snapshot") {
+        refreshed = true;
+        view.client.setQueryData(
+          boardSnapshotKeys.detail(DEFAULT_BOARD_KEY, 50),
+          {
+            cards: [
+              {
+                ...card,
+                sessionSummaries: [
+                  {
+                    ...card.sessionSummaries[0],
+                    turnStartedAt: changed ? "2026-01-01T00:00:01.000Z" : start,
+                  },
+                ],
+              },
+            ],
+          },
+        );
+      }
+      return Promise.resolve();
+    };
+    reply(200, { stopped: false, restoreText: null });
+    await act(async () => {
+      await force();
+    });
+    assert.ok(refreshed);
+    assert.equal(note.mock.callCount(), changed ? 0 : 1);
+    if (!changed) {
+      assert.equal(view.chat().stop?.pending, false);
+      assert.ok(view.chat().stop?.onForceStop);
     }
   });
 }

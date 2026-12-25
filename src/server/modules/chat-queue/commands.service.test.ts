@@ -1333,3 +1333,35 @@ void test("a late send reunites rows held under another id", async (t) => {
     assert.equal(row(id)?.hold_id, h);
   }
 });
+
+void test("force keeps a stored waiting message available for release", async (t) => {
+  const key = "chat:force-held";
+  const s = await fakeStream(t, key);
+  const id = randomUUID();
+  const runId = s.status().runId;
+  assert.ok(runId);
+  assert.equal(await s.add(id, "Next message"), "waiting");
+  assert.equal(await stream.forceStopStream("owner", key, runId), true);
+  assert.equal(s.status().alive, false);
+  const held = queue.listQueue("owner").find((item) => item.id === id);
+  assert.equal(held?.state, "held");
+  assert.equal(held?.text, "Next message");
+  assert.ok(held?.holdId);
+  assert.deepEqual(s.sent, ["running"]);
+});
+
+void test("Stop returns the empty draft that restores a file-only queued message", async (t) => {
+  const key = "review:queued-file";
+  const s = await fakeStream(t, key);
+  const result = await input.streamSendInput(
+    { provider: "claude", ownerId: "owner", root: env.root, sessionId: key },
+    "",
+    [{ name: "note.txt", data: "SGk=" }],
+    () => {},
+  );
+  assert.equal(result, "queued");
+  const stop = await s.interrupt();
+  assert.ok(stop);
+  assert.equal(stream.streamRestoreText(key, stop, null), "");
+  assert.equal(s.status().queued, 0);
+});

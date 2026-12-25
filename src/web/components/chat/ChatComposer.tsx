@@ -572,11 +572,7 @@ export function ChatComposer({
     if (!keepDraft) writeDraft(preview ? (current) => current : "");
     if (!onStored) commit(held.current.filter((a) => !sentIds.includes(a.id)));
     const alternate = mac ? event.metaKey : event.ctrlKey;
-    const delivery = followUp
-      ? steering && !alternate
-        ? "steer"
-        : "queue"
-      : undefined;
+    const delivery = steering ? (alternate ? "queue" : "steer") : undefined;
     void onSend(text, uploads, delivery)
       .catch(() => false)
       .then(async (ok) => {

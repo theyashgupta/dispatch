@@ -1099,30 +1099,33 @@ void test("tmux: a command that changes transcripts restores only from the new f
   assert.deepEqual(await shown(c.id), []);
 });
 
-void test("force parks only the same busy terminal and keeps the saved conversation", async (t) => {
-  const { forceTools } = await import("./interrupt.service.js");
-  const kill = t.mock.method(forceTools, "kill", () => Promise.resolve());
-  const c = await tmuxCard("tm-force", BUSY_PANE);
-  const sessionId = store.getCard(c.id)?.activeSessionId;
-  assert.ok(sessionId);
-  const runId = "2026-01-01T00:00:00.000Z";
-  await store.setClaudeSessionId(c.id, sessionId, "saved");
-  await store.setSessionStateIfSession(c.id, sessionId, "working");
-  await store.setTurnStarted(c.id, sessionId, runId);
-  const card = store.getCard(c.id);
-  const session = card?.sessions?.[0];
-  assert.ok(card && session);
-  const force = (id: string) => interruptCard(card, session, undefined, id);
-  assert.equal((await force("earlier")).stopped, false);
-  assert.equal((await force(runId)).stopped, true);
-  const parked = store.getCard(c.id)?.sessions?.[0];
-  assert.equal(kill.mock.callCount(), 1);
-  assert.equal(parked?.state, "released");
-  assert.equal(parked?.turnStartedAt, undefined);
-  assert.equal(parked?.tmuxSession, undefined);
-  assert.equal(parked?.claudeSessionId, "saved");
-  assert.equal((await force(runId)).stopped, false);
-});
+for (const state of [undefined, "idle", "working"] as const) {
+  void test(`force parks the same busy terminal with supervisor state ${state ?? "unset"}`, async (t) => {
+    const { forceTools } = await import("./interrupt.service.js");
+    const kill = t.mock.method(forceTools, "kill", () => Promise.resolve());
+    const c = await tmuxCard(`tm-force-${state ?? "unset"}`, BUSY_PANE);
+    const sessionId = store.getCard(c.id)?.activeSessionId;
+    assert.ok(sessionId);
+    const runId = "2026-01-01T00:00:00.000Z";
+    await store.setClaudeSessionId(c.id, sessionId, "saved");
+    if (state) await store.setSessionStateIfSession(c.id, sessionId, state);
+    await store.setTurnStarted(c.id, sessionId, runId);
+    const card = store.getCard(c.id);
+    const session = card?.sessions?.[0];
+    assert.ok(card && session);
+    assert.equal(session.state, state);
+    const force = (id: string) => interruptCard(card, session, undefined, id);
+    assert.equal((await force("earlier")).stopped, false);
+    assert.equal((await force(runId)).stopped, true);
+    const parked = store.getCard(c.id)?.sessions?.[0];
+    assert.equal(kill.mock.callCount(), 1);
+    assert.equal(parked?.state, "released");
+    assert.equal(parked?.turnStartedAt, undefined);
+    assert.equal(parked?.tmuxSession, undefined);
+    assert.equal(parked?.claudeSessionId, "saved");
+    assert.equal((await force(runId)).stopped, false);
+  });
+}
 
 void test("force closes the matching stream and reports queued messages", async () => {
   const c = await createStreamCard("stream-force");

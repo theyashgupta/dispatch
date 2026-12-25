@@ -601,6 +601,27 @@ test("POST /chats/:id/ticket refuses a bad body, a marker, an unknown board and 
   assert.equal(cards.size, cardsBefore);
 });
 
+test("the chat interrupt route force stops the run shown by status", async () => {
+  const route = `/chats/${id}`;
+  await stream.stopStream(streamSvc.chatKey(id));
+  const sent = await call("POST", route + "/input", { text: "Keep working" });
+  assert.equal(sent.status, 200);
+  const status = await call("GET", route + "/stream");
+  const runId = status.json?.runId;
+  assert.equal(typeof runId, "string");
+  assert.deepEqual(
+    await call("POST", route + "/stream/interrupt", {
+      force: true,
+      sessionId: streamSvc.chatKey(id),
+      runId,
+    }),
+    { status: 200, json: { stopped: true, restoreText: null } },
+  );
+  const afterStop = await call("GET", route + "/stream");
+  assert.equal(afterStop.json?.turn, "idle");
+  assert.equal(afterStop.json?.alive, false);
+});
+
 test("DELETE /chats/:id answers 500 and keeps the chat and its scratch folder when the stop or the row delete fails", async (t) => {
   const list = (await (await fetch(`${base}/chats`)).json()) as {
     id: string;

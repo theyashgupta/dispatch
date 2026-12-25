@@ -68,7 +68,7 @@ const SCENARIOS = [
       [],
     ],
   },
-  { turns: [[{ type: "result", cost: 0.1 }]] },
+  { turns: [[{ type: "wait" }]] },
 ];
 const launches: { resumeId?: string; budgetUsd: number }[] = [];
 const launchModels: { model: string; effort: string }[] = [];
@@ -462,6 +462,25 @@ test("a model chosen from the CLI list is applied to the live child and launches
     effort: "low",
   });
   assert.equal(launches.at(-1)?.resumeId, CLAUDE_SID);
+});
+
+test("the review interrupt route force stops the resumed run", async () => {
+  const route = `/pr-reviews/${ID}/stream`;
+  const status = await call("GET", route);
+  const runId = status.json?.runId;
+  assert.equal(typeof runId, "string");
+  assert.deepEqual(
+    await call("POST", route + "/interrupt", {
+      sessionId: `review:${ID}`,
+      force: true,
+      runId,
+    }),
+    { status: 200, json: { stopped: true, restoreText: null } },
+  );
+  const afterStop = await call("GET", route);
+  assert.equal(afterStop.json?.alive, false);
+  assert.equal(afterStop.json?.turn, "idle");
+  assert.equal((await lastRun()).status, "waiting");
 });
 
 test("a review chat route refuses a review that runs in tmux, and an unknown review", async () => {

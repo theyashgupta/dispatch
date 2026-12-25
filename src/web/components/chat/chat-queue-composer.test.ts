@@ -17,6 +17,7 @@ interface Field {
   "data-composer"?: string;
   "data-has-attachments"?: boolean;
   "aria-label"?: string;
+  onStop?: () => void;
   onClick?: (event: { ctrlKey: boolean; metaKey: boolean }) => void;
   value: string;
   onChange: (event: { target: { value: string } }) => void;
@@ -33,11 +34,14 @@ interface Field {
   }) => void;
 }
 
-for (const enabled of [false, true]) {
+for (const scenario of ["stored", "review", "file"]) {
+  const enabled = scenario === "stored";
   test(
-    enabled
-      ? "the stored composer keeps files and text through acceptance and preserves new typing"
-      : "the review session keeps immediate composer clearing and refusal restoration",
+    scenario === "file"
+      ? "Stop restores a file sent alone to a running turn without steering"
+      : enabled
+        ? "the stored composer keeps files and text through acceptance and preserves new typing"
+        : "the review session keeps immediate composer clearing and refusal restoration",
     async (t) => {
       const document = Object.assign(new EventTarget(), { body: {} });
       const window = Object.assign(new EventTarget(), {
@@ -64,6 +68,8 @@ for (const enabled of [false, true]) {
       let field!: Field;
       let sendButton: Field | undefined;
       let canSteer = true;
+      let restore: { id: number; text: string } | null = null;
+      let stop: () => void;
       let mode: string | undefined;
       let drop!: NonNullable<Field["onDrop"]>;
       let stored = false;
@@ -77,6 +83,7 @@ for (const enabled of [false, true]) {
         if (node.props["data-composer"] !== undefined) field = node.props;
         if (node.props["aria-label"] === (canSteer ? "Steer message" : "Send"))
           sendButton = node.props;
+        if (node.props.onStop) stop = node.props.onStop;
         if (node.props.onDrop) drop = node.props.onDrop;
         Children.forEach(node.props.children, inspect);
       }
@@ -92,7 +99,14 @@ for (const enabled of [false, true]) {
                   }
                 : undefined,
             },
-            stop: { pending: false, onStop() {} },
+            restore,
+            stop: {
+              pending: false,
+              onStop() {
+                restore = { id: 1, text: "" };
+                root.render(createElement(Probe));
+              },
+            },
             pending: false,
             feedback: null,
             onSend: (text, files, delivery) => {
@@ -121,13 +135,28 @@ for (const enabled of [false, true]) {
         await Promise.resolve();
       });
       assert.equal(Boolean(sendButton), true);
-      canSteer = true;
-      type("hello");
+
       const click = (queued: boolean) => {
         const button = sendButton;
         assert.ok(button?.onClick);
         button.onClick({ ctrlKey: queued, metaKey: queued });
       };
+      if (scenario === "file") {
+        await act(async () => {
+          click(false);
+          resolve(true);
+          await response;
+        });
+        assert.deepEqual(sent, ["", "note.txt"]);
+        assert.equal(mode, undefined);
+        assert.equal(Boolean(field["data-has-attachments"]), false);
+        act(() => stop());
+        assert.ok(field["data-has-attachments"]);
+        assert.equal(field.value, "");
+        return;
+      }
+      canSteer = true;
+      type("hello");
       const enter = (queued: boolean) =>
         field.onKeyDown({
           key: "Enter",
@@ -164,7 +193,7 @@ for (const enabled of [false, true]) {
         click(false);
         await response;
       });
-      assert.equal(mode, "queue");
+      assert.equal(mode, undefined);
     },
   );
 }
