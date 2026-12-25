@@ -702,3 +702,67 @@ test("three Escape presses on a running card chat stop once and keep the panel o
   await stillOpen();
   await expect(input).toHaveValue("");
 });
+
+for (const theme of ["light", "dark"] as const) {
+  for (const width of [1440, 390]) {
+    test.describe(`file mentions ${theme} ${width}`, () => {
+      test.use({ colorScheme: theme, viewport: { width, height: 900 } });
+      for (const state of ["open", "empty"]) {
+        test(state, async ({ page }) => {
+          await page.addInitScript(
+            (value) => localStorage.setItem("dsp.theme", value),
+            theme,
+          );
+          await boot(page);
+          await page.route(
+            (url) => url.pathname === `/api/sessions/${cardId}/files`,
+            (route) =>
+              route.fulfill({
+                json:
+                  state === "empty"
+                    ? []
+                    : [
+                        { path: "src", kind: "directory" },
+                        { path: "src/notes for review.md", kind: "file" },
+                        {
+                          path: "src/components/navigation/WorkspaceNavigationBreadcrumbs.tsx",
+                          kind: "file",
+                        },
+                        ...Array.from({ length: 12 }, (_, i) => ({
+                          path: `src/items/item-${i}.ts`,
+                          kind: "file",
+                        })),
+                      ],
+              }),
+          );
+          await page
+            .locator("textarea[data-composer]")
+            .fill(state === "empty" ? "Check @unknown" : "Check @src");
+          const menu = page.getByRole("listbox", { name: "Files and folders" });
+          if (state === "empty")
+            await expect(
+              page.getByText("No matching files or folders.", { exact: true }),
+            ).toBeVisible();
+          else {
+            await expect(menu.getByRole("option")).toHaveCount(15);
+            const prevented = await menu.evaluate(
+              (el) =>
+                !el.dispatchEvent(
+                  new MouseEvent("mousedown", {
+                    bubbles: true,
+                    cancelable: true,
+                  }),
+                ),
+            );
+            expect(prevented).toBe(true);
+            await expect(page.locator("textarea[data-composer]")).toBeFocused();
+          }
+          await page.evaluate(() => document.fonts.ready);
+          await expect(page).toHaveScreenshot(
+            `composer-files-${state}-${theme}-${width}.png`,
+          );
+        });
+      }
+    });
+  }
+}

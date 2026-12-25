@@ -14,13 +14,17 @@ import { createRoot } from "react-dom/client";
 import { ChatComposer } from "./ChatComposer.js";
 
 type Input = {
+  "aria-expanded"?: boolean;
   value: string;
   ref: RefObject<HTMLTextAreaElement | null>;
-  onChange: (event: { target: { value: string } }) => void;
+  onChange: (event: {
+    target: { value: string; selectionStart: number; selectionEnd: number };
+  }) => void;
   onKeyDown: (event: {
     key: string;
     nativeEvent: { key: string };
     currentTarget: HTMLTextAreaElement;
+    stopPropagation: () => void;
     preventDefault: () => void;
   }) => void;
 };
@@ -65,6 +69,7 @@ function composer(
   });
   const sent: string[] = [];
   const props: ComponentProps<typeof ChatComposer> = {
+    capabilities: { readsFileMentions: true },
     state: { enabled: true, parkedNotice: parked ? "parked" : undefined },
     pending: false,
     feedback: null,
@@ -104,13 +109,21 @@ function composer(
     box,
     sent,
     render,
-    type(value: string) {
-      act(() => input.onChange({ target: { value } }));
+    type(value: string, caret = value.length) {
+      act(() =>
+        input.onChange({
+          target: { value, selectionStart: caret, selectionEnd: caret },
+        }),
+      );
+    },
+    get menuOpen() {
+      return input["aria-expanded"] === true;
     },
     get keyHandler() {
       return input.onKeyDown;
     },
     async key(key: string, handler = input.onKeyDown) {
+      let prevented = false;
       const at = key === "ArrowUp" ? 0 : box.value.length;
       box.setSelectionRange(at, at);
       await act(() => {
@@ -118,10 +131,14 @@ function composer(
           key,
           nativeEvent: { key },
           currentTarget: box as HTMLTextAreaElement,
-          preventDefault() {},
+          preventDefault() {
+            prevented = true;
+          },
+          stopPropagation() {},
         });
         return Promise.resolve();
       });
+      return prevented;
     },
   };
 }
@@ -304,4 +321,305 @@ test("a failed send prepends the message to typing held behind recall", async (t
   assert.equal(c.box.value, "earlier");
   await finish(false);
   assert.equal(c.box.value, "precious\nnext");
+});
+
+for (const key of ["Enter", "Tab"]) {
+  test(`file menu wraps both ways and picks with ${key}`, async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const c = composer(t);
+    c.render({
+      runtime: "stream",
+      searchFiles: () =>
+        Promise.resolve([
+          { path: "one", kind: "file" },
+          { path: "a b", kind: "directory" },
+        ]),
+    });
+    c.type("see @x more", 6);
+    await act(async () => {
+      t.mock.timers.tick(200);
+      await Promise.resolve();
+    });
+    await c.key("ArrowUp");
+    await c.key("ArrowDown");
+    await c.key("ArrowUp");
+    await c.key(key);
+    assert.equal(c.box.value, 'see @"a b/"  more');
+    assert.equal(c.box.selectionStart, 12);
+    assert.deepEqual(c.sent, []);
+  });
+}
+test("Escape dismisses suggestions and a failed search cannot swallow send", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const c = composer(t);
+  c.render({
+    runtime: "stream",
+    searchFiles: (q) =>
+      q === "a"
+        ? Promise.resolve([{ path: "one", kind: "file" }])
+        : Promise.reject(new Error()),
+  });
+  c.type("@a");
+  await act(async () => {
+    t.mock.timers.tick(200);
+    await Promise.resolve();
+  });
+  await c.key("Escape");
+  await c.key("Enter");
+  c.type("@b");
+  await act(async () => {
+    t.mock.timers.tick(200);
+    await Promise.resolve();
+  });
+  await c.key("Enter");
+  assert.deepEqual(c.sent, ["@a", "@b"]);
+});
+
+test("no file lookup for an answer, lock, or history preview", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const c = composer(t);
+  const queries: string[] = [];
+  c.render({
+    searchFiles: (q) => {
+      queries.push(q);
+      return Promise.resolve([]);
+    },
+    prompts: [{ text: "@earlier", id: "p" }],
+  });
+  c.type("x");
+  await c.key("ArrowUp");
+  t.mock.timers.tick(200);
+  c.render({ state: { enabled: true, lock: { text: "@locked" } } });
+  t.mock.timers.tick(200);
+  c.render({
+    answer: {
+      value: "@answer",
+      replacingText: false,
+      onChange() {},
+      onFiles() {},
+      onSubmit() {},
+    },
+  });
+  t.mock.timers.tick(200);
+  assert.deepEqual(queries, []);
+});
+test("a stale lookup cannot replace the single current result", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const c = composer(t);
+  let resolve = () => {};
+  c.render({
+    runtime: "stream",
+    searchFiles: (q) =>
+      q === "a"
+        ? new Promise((done) => {
+            resolve = () => done([{ path: "old", kind: "file" }]);
+          })
+        : Promise.resolve([{ path: "new", kind: "file" }]),
+  });
+  c.type("@a");
+  t.mock.timers.tick(200);
+  c.type("@ab");
+  await act(async () => {
+    t.mock.timers.tick(200);
+    await Promise.resolve();
+    resolve();
+  });
+  await c.key("Tab");
+  assert.equal(c.box.value, "@new ");
+});
+
+test("pending file lookup holds Enter and Tab until Escape", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const c = composer(t);
+  c.render({ runtime: "stream", searchFiles: () => new Promise(() => {}) });
+  c.type("@x");
+  for (const advance of [0, 200]) {
+    t.mock.timers.tick(advance);
+    assert.equal(await c.key("Tab"), true);
+    assert.equal(await c.key("Enter"), true);
+    assert.deepEqual(c.sent, []);
+  }
+  await c.key("Escape");
+  await c.key("Enter");
+  assert.deepEqual(c.sent, ["@x"]);
+});
+for (const key of ["Enter", "Tab"]) {
+  test(`${key} never picks a matching row from a previous query`, async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const c = composer(t);
+    c.render({
+      runtime: "stream",
+      searchFiles: (q) =>
+        Promise.resolve(
+          q === "a"
+            ? [
+                { path: "abc", kind: "file" },
+                { path: "abd", kind: "file" },
+              ]
+            : [
+                { path: "about", kind: "file" },
+                { path: "above", kind: "file" },
+              ],
+        ),
+    });
+    c.type("@a");
+    await act(async () => {
+      t.mock.timers.tick(200);
+      await Promise.resolve();
+    });
+    c.type("@ab");
+    await c.key("ArrowDown");
+    assert.equal(await c.key(key), true);
+    assert.equal(c.box.value, "@ab");
+    assert.deepEqual(c.sent, []);
+    await act(async () => {
+      t.mock.timers.tick(200);
+      await Promise.resolve();
+    });
+    await c.key(key);
+    assert.equal(c.box.value, "@about ");
+  });
+}
+test("Enter sends a settled empty query", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const c = composer(t);
+  c.render({ runtime: "stream", searchFiles: () => Promise.resolve([]) });
+  c.type("@none");
+  await act(async () => {
+    t.mock.timers.tick(200);
+    await Promise.resolve();
+  });
+  await c.key("Enter");
+  assert.deepEqual(c.sent, ["@none"]);
+});
+test("inserting a trigger before existing text preserves that text", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const c = composer(t);
+  c.render({
+    runtime: "stream",
+    searchFiles: () => Promise.resolve([{ path: "abc", kind: "file" }]),
+  });
+  c.type("hello.txt");
+  c.type("@hello.txt", 1);
+  c.type("@ahello.txt", 2);
+  await act(async () => {
+    t.mock.timers.tick(200);
+    await Promise.resolve();
+  });
+  await c.key("Tab");
+  assert.equal(c.box.value, "@abc hello.txt");
+});
+
+test("a provider without file mentions opens only the slash menu and sends no file search", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const c = composer(t);
+  const searches: string[] = [];
+  const props = {
+    capabilities: { readsFileMentions: false },
+    searchFiles: (query: string) => {
+      searches.push(query);
+      return Promise.resolve([]);
+    },
+  };
+  c.render(props);
+  c.type("look @src");
+  const opened = c.menuOpen;
+  await act(async () => {
+    t.mock.timers.tick(200);
+    await Promise.resolve();
+  });
+  assert.deepEqual({ opened, searches }, { opened: false, searches: [] });
+  c.type("/comp");
+  assert.equal(c.menuOpen, true);
+  await c.key("Tab");
+  assert.equal(c.box.value, "/compact ");
+});
+
+for (const key of ["Enter", "Tab"]) {
+  test(`${key} cannot pick run.ts after the query changes to readme`, async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const c = composer(t);
+    c.render({
+      runtime: "stream",
+      searchFiles: () => Promise.resolve([{ path: "run.ts", kind: "file" }]),
+    });
+    c.type("@r");
+    await act(async () => {
+      t.mock.timers.tick(200);
+      await Promise.resolve();
+    });
+    c.type("@readme");
+    assert.equal(await c.key(key), true);
+    assert.equal(c.box.value, "@readme");
+    assert.deepEqual(c.sent, []);
+  });
+}
+test("Enter waits for mention support but a failed or unsupported read allows send", async (t) => {
+  const c = composer(t);
+  c.render({
+    runtime: "stream",
+    capabilities: undefined,
+    searchFiles: () => Promise.resolve([]),
+  });
+  c.type("@pending");
+  await c.key("Enter");
+  assert.deepEqual(c.sent, []);
+  c.render({ capabilities: { readsFileMentions: false } });
+  await c.key("Enter");
+  assert.deepEqual(c.sent, ["@pending"]);
+});
+test("a pick inserted before an older mention preserves both", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const c = composer(t);
+  c.render({
+    runtime: "stream",
+    searchFiles: () => Promise.resolve([{ path: "app.ts", kind: "file" }]),
+  });
+  c.type("@old.ts and more");
+  c.type("@a@old.ts and more", 2);
+  await act(async () => {
+    t.mock.timers.tick(200);
+    await Promise.resolve();
+  });
+  await c.key("Enter");
+  assert.equal(c.box.value, "@app.ts @old.ts and more");
+});
+
+test("offline Enter sends during either pending read", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const original = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+  Object.defineProperty(globalThis, "navigator", {
+    configurable: true,
+    value: { onLine: false },
+  });
+  t.after(() => {
+    if (original) Object.defineProperty(globalThis, "navigator", original);
+    else Reflect.deleteProperty(globalThis, "navigator");
+  });
+  const c = composer(t);
+  for (const capabilities of [undefined, { readsFileMentions: true }]) {
+    c.render({
+      runtime: "stream",
+      capabilities,
+      searchFiles: () => new Promise(() => {}),
+    });
+    c.type("@offline");
+    t.mock.timers.tick(200);
+    assert.equal(await c.key("Tab"), false);
+    await c.key("Enter");
+  }
+  assert.deepEqual(c.sent, ["@offline", "@offline"]);
+});
+test("Tab waits for an active capability read", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const c = composer(t);
+  c.render({
+    runtime: "stream",
+    capabilities: undefined,
+    searchFiles: () => Promise.resolve([]),
+  });
+  c.type("@file");
+  assert.equal(await c.key("Tab"), true);
+  c.render({ capabilities: { readsFileMentions: false } });
+  assert.equal(await c.key("Tab"), false);
 });

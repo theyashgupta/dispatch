@@ -2303,3 +2303,50 @@ test("a Claude model change remembers the effort without posting another effort 
   assert.deepEqual(await applied.promise, { model: "next", effort: "high" });
   assert.deepEqual(body, { model: "next" });
 });
+
+test("file search and input mode follow the chat owner", async () => {
+  const urls: string[] = [];
+  globalThis.fetch = (url) => {
+    if (typeof url === "string") urls.push(url);
+    return Promise.resolve(Response.json([]));
+  };
+  const { chat } = read({ owner: { chatId: "one" } });
+  assert.equal(chat.runtime, "stream");
+  await chat.searchFiles("x", new AbortController().signal);
+  assert.deepEqual(urls, ["/api/chats/one/files?q=x"]);
+  assert.equal(
+    read({ cardOf: () => ({ id: "c", tmuxSession: "dsp" }) }).chat.runtime,
+    "tmux",
+  );
+});
+
+test("a failed commands read settles mention support as unavailable", async () => {
+  const client = new QueryClient({
+    defaultOptions: { queries: { gcTime: Infinity, retry: false } },
+  });
+  assert.equal(read({}, client).chat.capabilities, undefined);
+  await assert.rejects(
+    client.fetchQuery({
+      queryKey: chatCommandsKeys.list("card-1", SESSION),
+      queryFn: () => Promise.reject(new Error("commands unavailable")),
+    }),
+    /commands unavailable/,
+  );
+  assert.equal(read({}, client).chat.capabilities?.readsFileMentions, false);
+});
+
+test("idle and paused command reads do not hold the composer", () => {
+  const client = new QueryClient({
+    defaultOptions: { queries: { gcTime: Infinity } },
+  });
+  for (const fetchStatus of ["idle", "paused"] as const) {
+    client
+      .getQueryCache()
+      .build(client, { queryKey: chatCommandsKeys.list("card-1", SESSION) })
+      .setState({ status: "pending", fetchStatus });
+    assert.equal(
+      read({ shown: false }, client).chat.capabilities?.readsFileMentions,
+      false,
+    );
+  }
+});

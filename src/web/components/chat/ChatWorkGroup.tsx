@@ -105,6 +105,7 @@ function WorkGroupRow({
 export const ChatWorkGroup = memo(WorkGroupRow);
 
 interface ChatItemRowProps {
+  finalAnswer?: boolean;
   item: Exclude<ChatItem, { kind: "subagents" }>;
   openIds: ReadonlySet<string>;
   onOpenChange: (ids: string[], open: boolean) => void;
@@ -112,6 +113,7 @@ interface ChatItemRowProps {
 }
 
 export function ChatItemRow({
+  finalAnswer,
   item,
   openIds,
   onOpenChange,
@@ -127,6 +129,7 @@ export function ChatItemRow({
   ) : (
     <ChatEventRow
       event={item.event}
+      finalAnswer={finalAnswer}
       running={item.running}
       localAnswer={localAnswerFor(localAnswers, item.event)}
     />

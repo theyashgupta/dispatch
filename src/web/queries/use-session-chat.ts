@@ -193,7 +193,11 @@ export function useSessionChat({
   const events = useMemo(() => chatEvents(pages ?? []), [pages]);
   const newest = pages?.[0];
 
-  const availableCommands = useChatCommands(owner, shown);
+  const {
+    commands: availableCommands,
+    capabilities,
+    searchFiles,
+  } = useChatCommands(owner, shown, sessionId);
   const commands = picker?.id === "codex" ? MODEL_COMMANDS : availableCommands;
   const send = useSendInputMutation();
   const clear = useClearContext({
@@ -751,6 +755,9 @@ export function useSessionChat({
       },
       onSend,
       commands,
+      capabilities,
+      searchFiles,
+      runtime: isStream ? ("stream" as const) : ("tmux" as const),
       stream,
       stop: stopControl,
       model,
