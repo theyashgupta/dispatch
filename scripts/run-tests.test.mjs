@@ -3,6 +3,19 @@ import { EventEmitter } from "node:events";
 import test from "node:test";
 import { cancellation, createRunner, nodeTest, timing } from "./run-tests.mjs";
 
+test("nodeTest removes DISPATCH_DIR only from the child", (t) => {
+  const previous = process.env.DISPATCH_DIR;
+  t.after(() => {
+    if (previous === undefined) delete process.env.DISPATCH_DIR;
+    else process.env.DISPATCH_DIR = previous;
+  });
+  process.env.DISPATCH_DIR = "inherited";
+  const run = (_args, options) => options.env;
+  const env = nodeTest(run, ["example.test.ts"]);
+  assert.equal(Object.hasOwn(env, "DISPATCH_DIR"), false);
+  assert.equal(process.env.DISPATCH_DIR, "inherited");
+});
+
 test("nodeTest replaces inherited production and preserves development", (t) => {
   const previous = process.env.NODE_ENV;
   t.after(() => {

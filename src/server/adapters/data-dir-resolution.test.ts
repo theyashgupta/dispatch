@@ -76,6 +76,23 @@ void test("a test-runner process with a blank DISPATCH_DIR gets a throwaway data
   assert.equal(value, throwaway(pid));
 });
 
+void test("a test ignores DISPATCH_DIR resolving to the live default", async () => {
+  const { value, pid } = await dataDir({
+    NODE_TEST_CONTEXT: "child-v8",
+    DISPATCH_DIR: path.join(os.userInfo().homedir, ".dispatch") + "/.",
+  });
+  assert.equal(value, throwaway(pid));
+});
+
+void test("a test can select the default folder under a fake HOME", async () => {
+  const override = path.join(fakeHome, ".dispatch");
+  const { value } = await dataDir({
+    NODE_TEST_CONTEXT: "child-v8",
+    DISPATCH_DIR: override,
+  });
+  assert.equal(value, override);
+});
+
 void test("a test-runner process honours an explicit DISPATCH_DIR", async () => {
   const override = path.join(fakeHome, "explicit", "..", "chosen");
   const { value } = await dataDir({
