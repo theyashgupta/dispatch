@@ -2,7 +2,6 @@
   "entry": [
     "src/server/bootstrap/index.ts!",
     "src/server/bootstrap/cli.ts!",
-    "src/server/modules/handoff/index.ts!",
     "src/web/main.tsx!",
     "src/web/index.html!",
     "src/web/terminal-main.ts!",

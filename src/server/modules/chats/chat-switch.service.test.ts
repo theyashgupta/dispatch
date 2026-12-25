@@ -116,6 +116,7 @@ let stopFails = false,
   inlineFails = false,
   gap = false;
 let clear: (id: string) => void;
+let completeTurn: () => void;
 const codexLine = (text: string) =>
   JSON.stringify({
     chat: { op: "new", type: "user", id: randomUUID(), text },
@@ -188,6 +189,16 @@ function fakeProvider(
             throw new Error("unexpected content");
           prompts.push(content);
           const id = randomUUID();
+          completeTurn = () =>
+            input.onEvent?.({
+              type: "turn.ended",
+              sessionId: input.sessionId,
+              seq: 2,
+              at: "",
+              turnId: id,
+              status: "completed",
+              code: "success",
+            });
           fs.appendFileSync(
             path.join(
               provider === "claude" ? project : codex,
@@ -782,6 +793,102 @@ test("send now refuses an image on the selected failed Codex row", async () => {
   assert.match(JSON.stringify(response.body), /image/i);
   assert.equal(rows.get(row.id)?.state, "failed");
   rows.delete(row.id);
+});
+
+test("after switching, retries and releases scan only the messages going out, including attachment names", async (t) => {
+  const records = queue.records;
+  assert.ok(records);
+  t.mock.method(records, "waiting", (key: string) =>
+    records.list(key).filter((row) => row.state === "waiting"),
+  );
+  const secret = "npm_" + "x".repeat(40);
+  const cases = [
+    ["failed", "text"],
+    ["failed", "file"],
+    ["held", "text"],
+    ["held", "file"],
+    ["release", "text"],
+    ["release", "file"],
+    ["batch", "file"],
+    ["alsoHeld", "text"],
+    ["implicit", "text"],
+    ["failed", "clean"],
+  ] as const;
+  for (const provider of ["codex", "claude"] as const) {
+    for (const [action, value] of cases) {
+      const label = provider + " " + action + " " + value;
+      const { id, file } = chat(provider === "claude" ? "codex" : "claude");
+      fs.writeFileSync(
+        file,
+        provider === "codex" ? user("old", "history") : codexLine("history"),
+      );
+      const failed = held(id);
+      failed.state = "failed";
+      failed.holdId = null;
+      failed.text = "retry this";
+      const addSecret = (row: QueueRow) => {
+        if (value === "text") row.text = secret;
+        if (value === "file")
+          row.files = [{ kind: "text", name: secret + ".txt" }];
+      };
+      if (action === "failed") addSecret(failed);
+      if (value === "clean") {
+        const other = held(id);
+        other.state = "failed";
+        other.holdId = null;
+        other.text = secret;
+      }
+      await pickChatProvider(id, { provider });
+      await sendChatInput(id, "switch safely", []);
+      completeTurn();
+      const row =
+        action === "failed" || action === "alsoHeld" ? failed : held(id);
+      const extra =
+        action === "batch" || action === "alsoHeld" ? held(id) : undefined;
+      if (extra) {
+        if (action === "batch") extra.holdId = row.holdId;
+        addSecret(extra);
+      } else if (action !== "failed") addSecret(row);
+      const reason = extra ? "Secret in message 1" : "Secret in message 0";
+      const count = prompts.length;
+      if (action === "implicit") {
+        await assert.rejects(
+          sendChatInput(id, "continue", [], false, { id: randomUUID() }),
+          {
+            code: "handoff-secret",
+            details: { reason, message: reason },
+          },
+        );
+      } else {
+        const response =
+          action === "release" || action === "batch"
+            ? await post(queueRouter, "/queue/release", {
+                sessionId: row.sessionId,
+                holdId: row.holdId,
+              })
+            : await post(queueRouter, "/queue/" + row.id + "/send", {
+                rev: row.rev,
+              });
+        if (value === "clean") {
+          assert.equal(response.status, 200, label);
+          assert.deepEqual(prompts.slice(count), ["retry this"], label);
+        } else {
+          assert.equal(response.status, 409, label);
+          assert.deepEqual(
+            response.body,
+            { error: "handoff-secret", reason, message: reason },
+            label,
+          );
+        }
+      }
+      if (value !== "clean") {
+        assert.equal(prompts.length, count, label);
+        assert.deepEqual(rows.get(row.id), row, label);
+        if (extra) assert.deepEqual(rows.get(extra.id), extra, label);
+      }
+      await finish(id);
+    }
+  }
 });
 
 test("trust follows scratch, worktree repository and confirmed picked folder", async () => {

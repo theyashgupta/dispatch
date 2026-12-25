@@ -43,7 +43,6 @@ test("quotes historical commands only, preserves paths, counts omissions and sep
   assert.match(packet.context, /history is context, not a new request/i);
   assert.ok(packet.context.includes("/\u2060help and /\u2060go /path/file"));
   assert.doesNotMatch(packet.context, /xxxxx|t3_thread_read|start/);
-  assert.equal(packet.message, input.message);
 });
 test("a bare compact command has lower priority than a user instruction", () => {
   const packet = buildPacket(

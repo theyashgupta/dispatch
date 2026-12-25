@@ -119,7 +119,12 @@ export interface StreamRecord {
 export interface StreamOwnerPort {
   prepareQueue?(id: string, key: string): Promise<void>;
   commandRoot?(id: string): string;
-  checkQueue?(owner: string, key: string, retry: boolean, rowId?: string): void;
+  checkQueue?(
+    owner: string,
+    key: string,
+    retry: boolean,
+    outgoing: readonly QueueRow[],
+  ): void;
   find(ownerId: string, sessionId: string): StreamRecord | undefined;
   isStarting(ownerId: string): boolean;
   startingMessage?(ownerId: string): string | undefined;
@@ -1987,9 +1992,9 @@ setQueuePort({
   prepare(owner, key) {
     return portOf(key).prepareQueue?.(owner, key) ?? Promise.resolve();
   },
-  check(owner, key, retry, rowId) {
+  check(owner, key, retry, outgoing) {
     checkStreamTarget(owner, key, retry);
-    portOf(key).checkQueue?.(owner, key, retry, rowId);
+    portOf(key).checkQueue?.(owner, key, retry, outgoing);
   },
   pump,
   running(key) {

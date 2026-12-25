@@ -141,7 +141,12 @@ export const HELD_BYTES_MAX = 20 * 1024 * 1024;
 
 interface QueuePort {
   running(sessionId: string): boolean;
-  check(owner: string, session: string, retry: boolean, rowId?: string): void;
+  check(
+    owner: string,
+    session: string,
+    retry: boolean,
+    outgoing: readonly QueueRow[],
+  ): void;
   pump(owner: string, session: string): void;
   prepare(owner: string, key: string): Promise<void>;
 }
@@ -327,10 +332,12 @@ function capacity(rows: QueueRow[], input: QueueRow | QueueMessage) {
   if (queueFull(rows, size(input), input.id))
     throw new ConflictError("queue-full");
 }
-function releaseHeld(rows: QueueRow[], except?: string) {
-  for (const r of rows)
-    if (r.state === "held" && !r.system && r.id !== except)
-      change(r, { state: "waiting", reason: null, holdId: null });
+function heldRows(rows: QueueRow[], except?: string) {
+  return rows.filter((r) => r.state === "held" && !r.system && r.id !== except);
+}
+function releaseHeld(held: QueueRow[]) {
+  for (const r of held)
+    change(r, { state: "waiting", reason: null, holdId: null });
 }
 function first(rows: QueueRow[]) {
   return (rows[0]?.position ?? 1) - 1;
@@ -343,26 +350,25 @@ export function enqueueMessage(input: QueueMessage, arrival = stopCount()) {
   const { sessionId: key, id, ownerId } = input;
   const known = knownMessage(id, key);
   if (known) return known;
-  port.check(ownerId, key, false);
   const db = records();
   flush(key);
   const holdId = stopSince(key, arrival);
   db.transaction(() => {
     const rows = db.list(key);
-    capacity(rows, input);
     const releasing =
-      holdId === null &&
-      input.text.trim() !== "/clear" &&
-      rows.some((r) => !r.system && r.state === "held");
+      holdId === null && input.text.trim() !== "/clear" ? heldRows(rows) : [];
+    port.check(ownerId, key, false, releasing);
+    capacity(rows, input);
     db.save({
       ...input,
       rev: 1,
       state: holdId ? "held" : input.state,
       holdId,
       reason: holdId ? "stopped" : null,
-      position: port.running(key) || !releasing ? last(rows) : first(rows),
+      position:
+        port.running(key) || !releasing.length ? last(rows) : first(rows),
     });
-    if (releasing) releaseHeld(rows);
+    releaseHeld(releasing);
     if (holdId && showsQueue(key))
       for (const row of rows)
         if (row.state === "held" && row.holdId !== holdId)
@@ -484,13 +490,14 @@ export async function sendNow(id: string, rev: number) {
     if (stopSince(key, arrival) !== null)
       throw new ConflictError("hold-changed");
     checkRev(latest, rev);
-    port.check(ownerId, key, true, id);
     const db = records();
     db.transaction(() => {
       const rows = db.list(key);
-      if (latest.state === "failed") capacity(rows, latest);
       const running = port.running(key);
-      if (!running) releaseHeld(rows, id);
+      const releasing = running ? [] : heldRows(rows, id);
+      port.check(ownerId, key, true, [latest, ...releasing]);
+      if (latest.state === "failed") capacity(rows, latest);
+      releaseHeld(releasing);
       if (
         latest.state !== "waiting" ||
         rows.find(
@@ -512,8 +519,7 @@ export async function sendNow(id: string, rev: number) {
 export async function release(key: string, holdId: string) {
   const arrival = stopCount();
   retryReadHold(key);
-  const rows = records().list(key);
-  const held = rows.filter((r) => !r.system && r.state === "held");
+  const held = heldRows(records().list(key));
   const head = held[0];
   if (!head) return;
   if (held.some((r) => r.holdId !== holdId))
@@ -523,13 +529,11 @@ export async function release(key: string, holdId: string) {
     if (stopSince(key, arrival) !== null)
       throw new ConflictError("hold-changed");
     retryReadHold(key);
-    const current = records()
-      .list(key)
-      .filter((r) => !r.system && r.state === "held");
+    const current = heldRows(records().list(key));
     if (!current.length) return;
     if (current.some((r) => r.holdId !== holdId))
       throw new ConflictError("hold-changed");
-    port.check(head.ownerId, key, true);
+    port.check(head.ownerId, key, true, current);
     records().transaction(() => releaseHeld(current));
     port.pump(head.ownerId, key);
   });

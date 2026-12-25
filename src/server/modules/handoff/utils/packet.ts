@@ -88,7 +88,6 @@ export function buildPacket(
   check(context, "header", 0);
   return {
     context,
-    message: input.message,
     items: historyResponseItems(selected.messages, selected.context),
   };
 }

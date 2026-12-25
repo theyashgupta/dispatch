@@ -16,6 +16,7 @@ import {
   stopCount,
 } from "../chat-queue/index.js";
 import { holdStream } from "../../services/orchestration/stream-session.js";
+import { containsSecret } from "../../shared/utils/index.js";
 import { forgetChat } from "../../shared/session-activity.js";
 import { assertChatWorktreePresent } from "./chat-worktree.service.js";
 import {
@@ -760,7 +761,7 @@ async function lostHandoffFile(chat: ChatRow) {
 }
 
 const chatStreamPort: StreamOwnerPort = {
-  checkQueue(id, _key, retry, rowId) {
+  checkQueue(id, _key, retry, outgoing) {
     const chat = requireChat(id);
     if (
       retry &&
@@ -770,7 +771,16 @@ const chatStreamPort: StreamOwnerPort = {
         "chat-busy",
         "Send a new message to finish the provider switch.",
       );
-    rejectQueuedImages(chat, rowId);
+    if (chat.handoffSegments) {
+      for (const [index, row] of outgoing.entries()) {
+        if (
+          containsSecret(row.text) ||
+          row.files.some((file) => containsSecret(file.name))
+        )
+          throw refusal("handoff-secret", "Secret in message " + index);
+      }
+    }
+    rejectQueuedImages(chat, outgoing[0]?.id);
   },
   async prepareQueue(id) {
     const chat = requireChat(id);
