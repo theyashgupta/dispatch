@@ -308,7 +308,6 @@ export function ChatMessageList({
       >
         <div
           ref={contentRef}
-          tabIndex={-1}
           className="chat-reading relative mx-auto flex w-full max-w-184 flex-col px-(--space-lg) py-(--space-md) @5xl/chat:max-w-6xl"
         >
           {hasOlder && (
@@ -415,7 +414,19 @@ export function ChatMessageList({
               : contentRef.current?.querySelector<HTMLButtonElement>(
                   `[data-picture-key="${CSS.escape(key)}"]`,
                 );
-            (target ?? contentRef.current)?.focus({ preventScroll: true });
+            if (target) {
+              target.focus({ preventScroll: true });
+              return;
+            }
+            const content = contentRef.current;
+            if (!content) return;
+            content.tabIndex = -1;
+            content.addEventListener(
+              "blur",
+              () => content.removeAttribute("tabindex"),
+              { once: true },
+            );
+            content.focus({ preventScroll: true });
           }}
         />
       )}

@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import test, { type TestContext } from "node:test";
+import type { GalleryItem } from "./picture-gallery.js";
+import { ChatMessageList } from "./ChatMessageList.js";
 import {
   act,
   Children,
@@ -50,7 +52,7 @@ test("a missing source still allows navigation and closing", () => {
     assert.ok(html.includes('aria-label="' + label + '"'));
 });
 
-test("losing the selected picture closes the dialog", (t) => {
+function dialogRoot(t: TestContext) {
   const document = new EventTarget();
   const window = Object.assign(new EventTarget(), {
     document,
@@ -72,6 +74,11 @@ test("losing the selected picture closes the dialog", (t) => {
     for (const key of ["window", "document", "IS_REACT_ACT_ENVIRONMENT"])
       Reflect.deleteProperty(globalThis, key);
   });
+  return root;
+}
+
+test("losing the selected picture closes the dialog", (t) => {
+  const root = dialogRoot(t);
   const close = t.mock.fn();
   act(() =>
     root.render(
@@ -138,4 +145,157 @@ test("only a primary click that starts and ends on empty space closes the pictur
     area.onClick(empty);
   }
   assert.equal(close.mock.callCount(), 1);
+});
+
+test("the viewer keeps showing the same message's picture while the list changes", (t) => {
+  const root = dialogRoot(t);
+  const a = {
+    key: "queue-a:0",
+    name,
+    src: "/api/chat-attachments/chat/shared",
+    size: 123,
+    position: 0,
+  };
+  const b = { ...a, key: "queue-b:0" };
+  const liveA = { ...a, src: "data:image/png;base64,AA==" };
+  const liveB = { ...b, src: liveA.src };
+  const old = { ...a, key: "old:0" };
+  const storedA = { ...a, key: "stored-a:0" };
+  const storedB = { ...b, key: "stored-b:0" };
+  const renamed = {
+    ...storedA,
+    name: "another.png",
+    src: "/api/chat-attachments/chat/other",
+  };
+  const cases: {
+    label: string;
+    initial: GalleryItem;
+    steps: [GalleryItem[], GalleryItem][];
+    navigate?: boolean;
+  }[] = [
+    {
+      label: "history arrives before A lands",
+      initial: a,
+      steps: [
+        [[a], a],
+        [[old, a], a],
+        [[old, storedA], storedA],
+      ],
+    },
+    {
+      label: "B stays selected while A then B land",
+      initial: b,
+      steps: [
+        [[a, b], b],
+        [[storedA, b], b],
+        [[storedA, storedB], storedB],
+      ],
+    },
+    {
+      label: "identical live previews land one at a time",
+      initial: liveB,
+      steps: [
+        [[liveA, liveB], liveB],
+        [[storedA, liveB], liveB],
+        [[storedA, storedB], storedB],
+      ],
+    },
+    {
+      label: "B lands while A is open",
+      initial: a,
+      steps: [
+        [[a, b], a],
+        [[a, storedB], a],
+        [[storedB, storedA], storedA],
+      ],
+    },
+    {
+      label: "A stays pinned when B lands before it in the list",
+      initial: a,
+      steps: [
+        [[a, b], a],
+        [[storedA, b], storedA],
+        [[storedB, storedA], storedA],
+      ],
+    },
+    {
+      label: "the same bytes land under another name and URL",
+      initial: a,
+      steps: [
+        [[a], a],
+        [[renamed], renamed],
+      ],
+    },
+    {
+      label: "navigation keeps the original opener",
+      initial: b,
+      navigate: true,
+      steps: [
+        [[a, b], b],
+        [[storedA, b], storedA],
+        [[storedA, storedB], storedA],
+      ],
+    },
+  ];
+  type Content = {
+    children: ReactElement<{
+      picture: GalleryItem;
+      navigate: (step: -1 | 1) => void;
+    }>;
+    onCloseAutoFocus: (event: Event) => void;
+  };
+  let content: Content | undefined;
+  let focus = "";
+  function Probe({
+    initial,
+    pictures,
+  }: {
+    initial: GalleryItem;
+    pictures: GalleryItem[];
+  }) {
+    const dialog = ChatPictureDialog({
+      initial,
+      pictures,
+      onClose: () => undefined,
+      restoreFocus: (key) => {
+        focus = key;
+      },
+    }) as ReactElement<{ children: ReactElement<Content> }> | null;
+    content = dialog?.props.children.props;
+    return null;
+  }
+  for (const { label, initial, steps, navigate } of cases) {
+    focus = "";
+    for (const [index, [pictures, expected]] of steps.entries()) {
+      act(() =>
+        root.render(createElement(Probe, { key: label, initial, pictures })),
+      );
+      assert.equal(
+        content?.children.props.picture.key,
+        expected.key,
+        label + " step " + index,
+      );
+      if (navigate && index === 0)
+        act(() => {
+          content?.children.props.navigate(-1);
+        });
+    }
+    content?.onCloseAutoFocus(new Event("close"));
+    const opener = navigate ? storedB : steps[steps.length - 1][1];
+    assert.equal(focus, opener.key, label + " focus");
+  }
+});
+
+test("the conversation content cannot take click focus before picture focus restoration", () => {
+  const html = renderToStaticMarkup(
+    createElement(ChatMessageList, {
+      history: false,
+      events: [],
+      hasOlder: false,
+      loadingOlder: false,
+      onLoadOlder: () => undefined,
+      live: true,
+    }),
+  );
+  assert.doesNotMatch(html, /<div(?=[^>]*chat-reading)[^>]*tabindex="-1"/i);
 });

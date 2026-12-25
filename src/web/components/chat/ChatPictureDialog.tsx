@@ -28,14 +28,25 @@ export function ChatPictureDialog({
   onClose,
   restoreFocus,
 }: ChatPictureDialogProps) {
-  const [openingKeys] = useState(
-    () => new Set(pictures.map((item) => item.key)),
-  );
-  const [selected, setSelected] = useState({
-    item: initial,
-    knownKeys: openingKeys,
+  const [viewer, setViewer] = useState<{
+    pictures: GalleryItem[];
+    selected: GalleryItem | undefined;
+    opener: GalleryItem | undefined;
+  }>(() => {
+    const selected = resolvePicture(pictures, initial, new Set());
+    return { pictures, selected, opener: selected };
   });
-  const current = resolvePicture(pictures, selected.item, selected.knownKeys);
+  if (pictures !== viewer.pictures) {
+    const knownKeys = new Set(viewer.pictures.map((item) => item.key));
+    const follow = (item: GalleryItem | undefined) =>
+      item && resolvePicture(pictures, item, knownKeys);
+    setViewer({
+      pictures,
+      selected: follow(viewer.selected),
+      opener: follow(viewer.opener),
+    });
+  }
+  const current = viewer.selected;
   useEffect(() => {
     if (!current) onClose();
   }, [current, onClose]);
@@ -65,9 +76,7 @@ export function ChatPictureDialog({
         }}
         onCloseAutoFocus={(event) => {
           event.preventDefault();
-          restoreFocus(
-            resolvePicture(pictures, initial, openingKeys)?.key ?? initial.key,
-          );
+          restoreFocus(viewer.opener?.key ?? initial.key);
         }}
       >
         <ChatPictureContent
@@ -75,9 +84,9 @@ export function ChatPictureDialog({
           index={index}
           count={gallery.length}
           navigate={(step) =>
-            setSelected({
-              item: gallery[pictureIndex(gallery, current.key, step)],
-              knownKeys: new Set(pictures.map((item) => item.key)),
+            setViewer({
+              ...viewer,
+              selected: gallery[pictureIndex(gallery, current.key, step)],
             })
           }
           close={onClose}

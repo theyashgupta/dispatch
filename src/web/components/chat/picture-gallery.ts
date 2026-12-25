@@ -51,14 +51,17 @@ export function resolvePicture(
   const matches = added.filter((item) => item.src === selected.src);
   const sameSource =
     matches.find((item) => item.position === selected.position) ?? matches[0];
-  if (sameSource || !selected.src.startsWith("data:")) return sameSource;
+  if (sameSource) return sameSource;
+  const preview = selected.src.startsWith("data:");
+  if (!preview && !selected.key.startsWith("queue-")) return undefined;
+  const candidates = added.filter(
+    (item) =>
+      item.position === selected.position && item.size === selected.size,
+  );
   return (
-    added.find(
-      (item) =>
-        item.position === selected.position &&
-        item.size === selected.size &&
-        item.name === selected.name,
-    ) ?? selected
+    candidates.find((item) => item.name === selected.name) ??
+    (candidates.length === 1 ? candidates[0] : undefined) ??
+    (preview ? selected : undefined)
   );
 }
 
