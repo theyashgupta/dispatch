@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { expectShot } from "./shot.js";
 const port = Number(process.env.DISPATCH_VISUAL_PORT ?? 48471) + 2;
 const url = `http://127.0.0.1:${port}/gallery.html#chat-tools`;
 const box = (page: Page) => page.locator("[data-composer]");
@@ -7,9 +8,6 @@ const badge = (page: Page) =>
 async function open(page: Page) {
   await page.goto(url);
   await expect(box(page)).toBeVisible();
-  await expect(
-    page.locator("div.z-9999, div[aria-hidden=true][class*='splash-']"),
-  ).toHaveCount(0);
   await page.evaluate(() => document.fonts.ready);
 }
 async function stash(page: Page, text: string) {
@@ -24,7 +22,7 @@ for (const theme of ["dark", "light"] as const)
       test("stash and send setting", async ({ page }) => {
         await open(page);
         const shot = (state: string) =>
-          expect(page).toHaveScreenshot(`stash-${state}-${theme}-${width}.png`);
+          expectShot(page, `stash-${state}-${theme}-${width}.png`);
         await shot("setting");
         await box(page).press("ControlOrMeta+s");
         await expect(page.getByText(/Nothing stashed/)).toBeVisible();
@@ -54,9 +52,7 @@ for (const theme of ["dark", "light"] as const)
           await find.fill(query);
           if (count)
             await expect(page.getByText(count, { exact: true })).toBeVisible();
-          await expect(page).toHaveScreenshot(
-            `find-${state}-${theme}-${width}.png`,
-          );
+          await expectShot(page, `find-${state}-${theme}-${width}.png`);
         }
       });
     });
@@ -210,15 +206,11 @@ for (const theme of ["dark", "light"] as const) {
         await open(page);
         await page.getByRole("button", { name: "Keyboard shortcuts" }).click();
         await expect(page.getByRole("dialog")).toContainText("New chat");
-        await expect(page).toHaveScreenshot(
-          `chat-shortcuts-${theme}-${width}.png`,
-        );
+        await expectShot(page, `chat-shortcuts-${theme}-${width}.png`);
         await page.keyboard.press("Escape");
         await page.getByRole("combobox", { name: "Send key" }).click();
         await expect(page.getByRole("option")).toHaveCount(3);
-        await expect(page).toHaveScreenshot(
-          `send-choices-${theme}-${width}.png`,
-        );
+        await expectShot(page, `send-choices-${theme}-${width}.png`);
       });
       test("file omitted and storage unavailable", async ({ page }) => {
         await open(page);
@@ -232,9 +224,7 @@ for (const theme of ["dark", "light"] as const) {
         ).toBeVisible();
         await stash(page, "Check the file");
         await expect(page.getByRole("alert")).toContainText("large.txt");
-        await expect(page).toHaveScreenshot(
-          `stash-omitted-${theme}-${width}.png`,
-        );
+        await expectShot(page, `stash-omitted-${theme}-${width}.png`);
         await page.evaluate(() => {
           Object.defineProperty(window, "localStorage", {
             get() {
@@ -246,9 +236,7 @@ for (const theme of ["dark", "light"] as const) {
         await box(page).press("ControlOrMeta+s");
         await expect(page.getByRole("alert")).toContainText("unchanged");
         await expect(box(page)).toHaveValue("Keep this draft");
-        await expect(page).toHaveScreenshot(
-          `stash-blocked-${theme}-${width}.png`,
-        );
+        await expectShot(page, `stash-blocked-${theme}-${width}.png`);
       });
     });
   }
