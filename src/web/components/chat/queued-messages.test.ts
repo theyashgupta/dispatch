@@ -140,7 +140,7 @@ test("leaving the preview without removal does not move focus", () => {
 
 test("unconfirmed steers retain text and offer a manual retry", () => {
   assert.match(
-    presentation("failed", "steer-unknown")!.label,
+    presentation("failed", "steer-unknown").label,
     /may not have been delivered/,
   );
   assert.equal(presentation("failed", "steer-unknown")?.copy, true);
