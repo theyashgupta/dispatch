@@ -69,6 +69,9 @@ const columns = [
   "gone-413",
   "gone-stored",
   "gone-lost",
+  "resend-gone-stored",
+  "resend-gone-413",
+  "resend-409-gone-stored",
 ] as const;
 
 test("composer delivery table keeps one id and the right draft through each transition", async (t) => {
@@ -116,7 +119,9 @@ test("composer delivery table keeps one id and the right draft through each tran
   t.mock.method(toast, "error", (message: string) => errors.push(message));
   t.mock.method(globalThis, "fetch", (url: string, init: RequestInit) => {
     if (url.endsWith("/input")) {
-      posts.push(JSON.parse(String(init.body)) as Post);
+      const { body } = init;
+      assert.ok(typeof body === "string");
+      posts.push(JSON.parse(body) as Post);
       return new Promise<Response>((resolve, reject) => {
         reply = (response) =>
           response ? resolve(response) : reject(new Error("lost"));
@@ -204,11 +209,13 @@ test("composer delivery table keeps one id and the right draft through each tran
     );
   const mount = async () => {
     await act(async () => {
+      await Promise.resolve();
       render();
     });
   };
   const leave = async () => {
     await act(async () => {
+      await Promise.resolve();
       root.render(null);
     });
   };
@@ -219,6 +226,7 @@ test("composer delivery table keeps one id and the right draft through each tran
   }
   const press = async (key: string) => {
     await act(async () => {
+      await Promise.resolve();
       field.onKeyDown({
         key,
         nativeEvent: { key },
@@ -233,6 +241,7 @@ test("composer delivery table keeps one id and the right draft through each tran
   };
   const respond = async (response?: Response) => {
     await act(async () => {
+      await Promise.resolve();
       reply(response);
     });
   };
@@ -258,6 +267,7 @@ test("composer delivery table keeps one id and the right draft through each tran
       if (row === "recall") await press("ArrowUp");
       if (row === "file")
         await act(async () => {
+          await Promise.resolve();
           drop({
             dataTransfer: {
               types: ["Files"],
@@ -353,7 +363,35 @@ test("composer delivery table keeps one id and the right draft through each tran
         if (typed) act(() => field.onChange({ target: { value: "next" } }));
         await respond();
         check("lost", 1, text, files, true);
-        if (column === "reload") {
+        if (
+          column === "resend-gone-stored" ||
+          column === "resend-gone-413" ||
+          column === "resend-409-gone-stored"
+        ) {
+          await press("Enter");
+          if (column === "resend-409-gone-stored")
+            await respond(
+              Response.json({ error: "still-storing" }, { status: 409 }),
+            );
+          await leave();
+          const stored = column !== "resend-gone-413";
+          receipt = stored ? "waiting" : "missing";
+          if (column !== "resend-409-gone-stored")
+            await respond(
+              stored
+                ? Response.json({ result: "waiting" })
+                : Response.json({ error: "too-large" }, { status: 413 }),
+            );
+          await mount();
+          await poll();
+          check(
+            "resend then leave",
+            2,
+            stored ? draft : draft ? text + "\n" + draft : text,
+            stored ? [] : files,
+            false,
+          );
+        } else if (column === "reload") {
           await leave();
           reload();
           await mount();

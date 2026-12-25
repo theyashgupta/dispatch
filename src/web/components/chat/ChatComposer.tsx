@@ -335,6 +335,7 @@ export function ChatComposer({
   useLayoutEffect(() => {
     if (!recovery) return;
     saved.edit(draft);
+    if (recovery.stored) drop(held.current.map((a) => a.id));
     onStored?.();
   }, [recovery, saved, draft, onStored]);
 
@@ -473,9 +474,13 @@ export function ChatComposer({
     void onSend(text, uploads)
       .catch(() => false)
       .then(async (ok) => {
-        if (!ok && mounted.current && state.enabled)
-          ok = (await state.wait?.()) ?? false;
-        if (!ok && !mounted.current && (!onStored || state.refused?.current))
+        const here = mounted.current;
+        if (!ok && here && state.enabled) ok = (await state.wait?.()) ?? false;
+        if (
+          !ok &&
+          !mounted.current &&
+          (!onStored || here || state.refused?.current)
+        )
           saved.returnFiles(sent);
         const untouched = settle(ok);
         if (onStored) {

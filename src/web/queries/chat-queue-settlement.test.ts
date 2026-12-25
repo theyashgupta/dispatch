@@ -55,8 +55,10 @@ for (const state of ["held", "delivered"] as const) {
       const bodies: string[] = [];
       t.mock.method(globalThis, "fetch", (url: string, init: RequestInit) => {
         if (url.endsWith("/input")) {
-          bodies.push(String(init.body));
-          id = (JSON.parse(String(init.body)) as { id: string }).id;
+          const { body } = init;
+          assert.ok(typeof body === "string");
+          bodies.push(body);
+          id = (JSON.parse(body) as { id: string }).id;
           return Promise.reject(new Error("lost response"));
         }
         if (url.startsWith("/api/queue/"))

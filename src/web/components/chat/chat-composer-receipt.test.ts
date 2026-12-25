@@ -135,6 +135,7 @@ function composer(t: TestContext) {
     },
     async lost() {
       await act(async () => {
+        await Promise.resolve();
         lose(false);
         render();
       });
@@ -181,6 +182,7 @@ function composer(t: TestContext) {
     async settle(ok = true) {
       lock = undefined;
       await act(async () => {
+        await Promise.resolve();
         finish(ok);
         render();
       });
