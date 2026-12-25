@@ -9,10 +9,10 @@ on:
 permissions:
   contents: read
 
-# Cancel superseded runs on the same ref.
+# Keep runs in progress on main. Cancel superseded runs on other refs.
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   check:
