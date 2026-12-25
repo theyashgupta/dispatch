@@ -150,6 +150,7 @@ export function locateTranscript(
 }
 
 export interface TranscriptLocation {
+  intro?: string | null;
   contextMax?: number;
   path: string | null;
   sessionId: string | null;
@@ -343,9 +344,10 @@ async function load(
   cache: Cache,
   owner: TranscriptOwner | undefined,
 ): Promise<void> {
-  const { path, sessionId, cwd, root, contextMax }: TranscriptLocation = owner
-    ? await owner.locate()
-    : { path: null, sessionId: null, cwd: "", root: undefined };
+  const { path, sessionId, cwd, root, contextMax, intro }: TranscriptLocation =
+    owner
+      ? await owner.locate()
+      : { path: null, sessionId: null, cwd: "", root: undefined };
   const provider = owner?.provider ?? NO_SESSION_PROVIDER_ID;
   if (
     path !== cache.path ||
@@ -356,7 +358,7 @@ async function load(
   cache.root = root ?? null;
   if (path !== null) {
     await assertInside(cache, path);
-    await loadMain(cache, path, sessionId, cwd);
+    await loadMain(cache, path, sessionId, cwd, intro);
   }
   if (contextMax !== undefined && cache.usage.contextMax !== contextMax) {
     cache.usage = { ...cache.usage, contextMax };
@@ -441,12 +443,15 @@ async function loadMain(
   path: string,
   sessionId: string | null,
   cwd: string,
+  intro?: string | null,
 ): Promise<void> {
   if (cache.earlier === null) {
     const chain = await clearedChain(cache, path);
-    if (chain === null) return;
+    if (chain === null && !intro) return;
+    const files = chain ?? [];
+    if (intro && intro !== path) files.unshift(intro);
     cache.earlier = [];
-    for (const file of chain) {
+    for (const file of files) {
       await assertInside(cache, file);
       await loadEarlier(cache, file);
     }
@@ -466,7 +471,7 @@ async function loadMain(
         cache,
         fresh(cache.provider, cache.key, path, sessionId, cwd),
       );
-      return loadMain(cache, path, sessionId, cwd);
+      return loadMain(cache, path, sessionId, cwd, intro);
     }
     cache.ino = chunk.ino;
     for (const line of chunk.lines) {

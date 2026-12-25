@@ -120,6 +120,7 @@ export {
   codexStart,
   assertSingleCodexSession,
 } from "./codex-card.service.js";
+export { writeCodexChatNotice } from "./codex-record.service.js";
 export { CodexClient } from "./codex-client.service.js";
 export { CodexServer, CodexOrphanGroupError } from "./codex-server.service.js";
 export type {

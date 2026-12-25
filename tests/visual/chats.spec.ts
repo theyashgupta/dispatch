@@ -2356,3 +2356,64 @@ test("the permission menu refreshes on open and refusal and clears stale errors 
   await expect(button).toBeEnabled();
   await expect(message).toHaveCount(0);
 });
+
+for (const theme of ["light", "dark"] as const) {
+  for (const width of [1440, 390]) {
+    test.describe(`Codex fallback ${theme} ${width}`, () => {
+      test.use({ colorScheme: theme, viewport: { width, height: 900 } });
+      test("the opening notice fits the conversation", async ({ page }) => {
+        await page.clock.install({ time: now });
+        await page.clock.setFixedTime(now);
+        await page.addInitScript(
+          (value) => localStorage.setItem("dsp.theme", value),
+          theme,
+        );
+        const text =
+          "Claude is at its usage limit. This chat started on Codex. To use Claude, pick it in a new chat when the limit resets.";
+        const chat = {
+          ...DETAIL,
+          state: "idle",
+          provider: "codex",
+        } satisfies ChatDetail;
+        await chatRoutes(page, [chat]);
+        await mockAccounts(page, now);
+        const base = `/api/chats/${CHAT_ID}`;
+        const data: Record<string, unknown> = {
+          [base]: chat,
+          [`${base}/stream`]: { ...STATUS, requests: [], turn: "idle" },
+          [`${base}/model`]: { ...MODEL, model: null, options: [] },
+          [`${base}/transcript`]: {
+            found: true,
+            sessionId: CHAT_ID,
+            generation: "codex",
+            rev: 2,
+            hasOlder: false,
+            format: { unknownCount: 0 },
+            events: [
+              { type: "notice", id: "intro", seq: 0, text },
+              { type: "user", id: "first", seq: 1, text: chat.title },
+            ],
+          },
+        };
+        await page.route(
+          (url) => url.pathname in data,
+          (route) =>
+            route.fulfill({
+              json: data[new URL(route.request().url()).pathname],
+            }),
+        );
+        await page.goto(`${seeded}/#/chat/${CHAT_ID}`);
+        const log = page.getByRole("log", { name: "Session conversation" });
+        await expect(log.getByText(text, { exact: true })).toBeInViewport();
+        await expectNoSideScroll(page);
+        await expect(
+          page.locator("div.z-9999, div[aria-hidden=true][class*='splash-']"),
+        ).toHaveCount(0);
+        await page.evaluate(() => document.fonts.ready);
+        await expect(log).toHaveScreenshot(
+          `codex-notice-${theme}-${width}.png`,
+        );
+      });
+    });
+  }
+}

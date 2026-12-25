@@ -10,6 +10,7 @@ import {
 import { DEFAULT_BOARD_KEY } from "../../../shared/board-key.js";
 import { TRANSCRIPT_PAGE_MAX } from "../../../shared/transcript-events.js";
 import type { Board, BoardKey, Card } from "../../../shared/types.js";
+import type { BucketedCandidate } from "../../services/domain/account-selection.js";
 import { isolateEnv, waitFor } from "../../test-support/fixtures.js";
 
 const env = isolateEnv();
@@ -1043,4 +1044,166 @@ test("permission history survives a cold read, ignores retries and starts from a
     ],
   );
   assert.ok(changes?.every(({ at }) => Number.isFinite(Date.parse(at))));
+});
+
+const limited: BucketedCandidate = {
+  id: "a",
+  state: "limited",
+  limitedUntil: null,
+  buckets: [],
+};
+const ready = { state: "ready", version: null, tested: true };
+const room = { atLimit: false, ordinaryUsageAllowed: true };
+const codex = streamSvc.chatStreamTools.lookupProvider("codex");
+
+test("an exhausted chain starts Codex in ask mode with a durable notice even if launch fails", async (t) => {
+  t.mock.method(streamSvc.chatStreamTools, "candidates", () =>
+    Promise.resolve([limited, { ...limited, id: "b" }]),
+  );
+  t.mock.method(codex, "detect", () => Promise.resolve(ready));
+  t.mock.method(codex.account, "usage", () => Promise.resolve(room));
+  t.mock.method(codex, "open", () => Promise.reject(new Error("offline")));
+  t.mock.method(streamSvc.chatStreamTools, "claudeTrusts", () =>
+    Promise.resolve(false),
+  );
+  const input = {
+    folder: fs.mkdtempSync(path.join(env.root, "untrusted-")),
+    permissionMode: "skip",
+    text: "hello",
+    modelChoice: { model: "remembered" },
+  } as const;
+  const before = table.rows.size;
+  await assert.rejects(svc.createChat(input), { code: CHAT_FOLDER_UNTRUSTED });
+  assert.equal(table.rows.size, before);
+  const chat = await svc.createChat({ ...input, trustFolder: true });
+  await failedRow(chat.id);
+  assert.equal(chat.provider, "codex");
+  assert.equal(chat.permissionMode, "ask");
+  assert.equal(table.getChat(chat.id)?.modelChoice, undefined);
+  const page = await streamSvc.chatTranscriptPage(chat.id, { limit: 10 });
+  assert.deepEqual(
+    page.events.map((e) => e.type),
+    ["notice"],
+  );
+  assert.equal(
+    page.events[0].type === "notice" && page.events[0].text,
+    "Claude is at its usage limit. This chat started on Codex. To use Claude, pick it in a new chat when the limit resets.",
+  );
+});
+
+test("an available, unknown or reset Claude account prevents a Codex probe", async (t) => {
+  const probe = t.mock.method(codex, "detect", () => Promise.resolve(ready));
+  let candidates = [limited];
+  t.mock.method(streamSvc.chatStreamTools, "candidates", () =>
+    Promise.resolve(candidates),
+  );
+  for (const other of [
+    { ...limited, state: "available" },
+    { ...limited, state: "unknown" },
+    { ...limited, limitedUntil: new Date(0).toISOString() },
+  ] satisfies BucketedCandidate[]) {
+    candidates = [limited, { ...other, id: "b" }];
+    const chat = await svc.createChat({ permissionMode: "ask", text: "hi" });
+    assert.equal(table.getChat(chat.id)?.provider, "claude");
+    await stream.stopStream(streamSvc.chatKey(chat.id));
+  }
+  assert.equal(probe.mock.callCount(), 0);
+});
+
+test("picks, commands and images skip fallback", async (t) => {
+  const probe = t.mock.method(codex, "detect", () => Promise.resolve(ready));
+  t.mock.method(codex.account, "usage", () => Promise.resolve(room));
+  const check = t.mock.method(streamSvc.chatStreamTools, "candidates", () =>
+    Promise.resolve([limited]),
+  );
+  const base = { permissionMode: "ask", text: "hello" } as const;
+  const chat = await svc.createChat({ ...base, provider: "claude" });
+  assert.equal(table.getChat(chat.id)?.provider, "claude");
+  await stream.stopStream(streamSvc.chatKey(chat.id));
+  await assert.rejects(
+    svc.createChat({
+      ...base,
+      accountId: "f6666666-6666-4666-8666-666666666666",
+    }),
+    { code: "account-unknown" },
+  );
+  await assert.rejects(svc.createChat({ ...base, text: " /nosuch" }), {
+    code: "command-unsupported",
+  });
+  assert.equal(check.mock.callCount(), 0);
+  const image = await svc.createChat({
+    ...base,
+    attachments: [{ name: "pic.png", data: "iVBORw0KGgo=" }],
+  });
+  assert.equal(table.getChat(image.id)?.provider, "claude");
+  assert.equal(probe.mock.callCount(), 0);
+});
+
+for (const [name, status, usage] of [
+  ["signed out", { ...ready, state: "not-logged-in" }, room],
+  ["limited", ready, { ...room, atLimit: true }],
+  ["unknown", ready, { ...room, atLimit: null }],
+  ["missing usage", ready, undefined],
+  ["restricted", ready, { ...room, ordinaryUsageAllowed: false }],
+  ["failed detect", new Error("offline"), room],
+  ["failed usage", ready, new Error("offline")],
+] as const) {
+  test("Claude stays selected when Codex is " + name, async (t) => {
+    t.mock.method(streamSvc.chatStreamTools, "candidates", () =>
+      Promise.resolve([limited]),
+    );
+    t.mock.method(codex, "detect", () =>
+      status instanceof Error
+        ? Promise.reject(status)
+        : Promise.resolve(status),
+    );
+    t.mock.method(codex.account, "usage", () =>
+      usage instanceof Error ? Promise.reject(usage) : Promise.resolve(usage),
+    );
+    const chat = await svc.createChat({ permissionMode: "skip", text: "hi" });
+    assert.equal(table.getChat(chat.id)?.provider, "claude");
+    assert.equal(chat.permissionMode, "skip");
+  });
+}
+
+test("a source card deleted during the probe prevents insertion", async (t) => {
+  const card = await store.createLocalCard(DEFAULT_BOARD_KEY, "Source", "");
+  cards.set(card.id, card);
+  t.mock.method(streamSvc.chatStreamTools, "candidates", () =>
+    Promise.resolve([limited]),
+  );
+  t.mock.method(codex, "detect", () => {
+    cards.delete(card.id);
+    return Promise.resolve(ready);
+  });
+  t.mock.method(codex.account, "usage", () => Promise.resolve(room));
+  const before = table.rows.size;
+  await assert.rejects(
+    svc.createChat({ text: "hi", permissionMode: "ask", fromCardId: card.id }),
+    { code: "unknown-card" },
+  );
+  assert.equal(table.rows.size, before);
+});
+
+test("concurrent creates keep the automatic and explicit choices separate", async (t) => {
+  setOrchestrationConfig({ linearApiKey: "", chatProcessCap: 2 });
+  t.after(() => {
+    setOrchestrationConfig({ linearApiKey: "", chatProcessCap: 1 });
+  });
+  t.mock.method(streamSvc.chatStreamTools, "candidates", () =>
+    Promise.resolve([limited]),
+  );
+  t.mock.method(codex, "detect", () => Promise.resolve(ready));
+  t.mock.method(codex.account, "usage", () => Promise.resolve(room));
+  t.mock.method(codex, "open", () => Promise.reject(new Error("offline")));
+  t.mock.method(streamSvc.chatStreamTools, "resolveClaude", () =>
+    Promise.resolve(null),
+  );
+  const [automatic, picked] = await Promise.all([
+    svc.createChat({ text: "one", permissionMode: "ask" }),
+    svc.createChat({ text: "two", permissionMode: "ask", provider: "claude" }),
+  ]);
+  await Promise.all([failedRow(automatic.id), failedRow(picked.id)]);
+  assert.equal(table.getChat(automatic.id)?.provider, "codex");
+  assert.equal(table.getChat(picked.id)?.provider, "claude");
 });
