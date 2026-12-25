@@ -136,6 +136,7 @@ export interface StoredAttachment extends SessionAttachment {
 }
 export interface QueueStore {
   attachments?: {
+    forgetSend(sessionId: string, messageId: string): void;
     save(sessionId: string, ownerId: string, files: StoredAttachment[]): void;
     list(sessionId: string, inSendOrder?: boolean): StoredAttachment[];
     find(sessionId: string, id: string): StoredAttachment | undefined;
@@ -506,6 +507,11 @@ function messageQueue(db: DatabaseSync): QueueStore {
   return {
     records,
     attachments: {
+      forgetSend(sessionId, messageId) {
+        db.prepare(
+          "DELETE FROM chat_image_sends WHERE session_id=? AND message_id=?",
+        ).run(sessionId, messageId);
+      },
       save(sessionId, ownerId, files) {
         withTxn(db, () => {
           const insertFile = db.prepare(
@@ -1122,6 +1128,12 @@ export function openBoardDb(): BoardDb {
       id   TEXT PRIMARY KEY,
       data TEXT NOT NULL
     );
+    CREATE TEMP TRIGGER IF NOT EXISTS clear_image_send AFTER UPDATE OF state ON queued_messages
+    WHEN NEW.state='removed' OR (NEW.state='failed' AND NEW.reason IS NOT 'unknown')
+      OR (NEW.state='sending' AND OLD.state<>'sending')
+    BEGIN
+      DELETE FROM chat_image_sends WHERE session_id=NEW.session_id AND message_id=NEW.id;
+    END;
     CREATE TEMP TRIGGER IF NOT EXISTS clear_failed_first AFTER UPDATE OF state ON queued_messages
     WHEN NEW.id = NEW.owner_id AND NEW.state IN ('delivered','removed')
     BEGIN

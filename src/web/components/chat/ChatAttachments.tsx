@@ -1,3 +1,4 @@
+import { queuePicture } from "../../../shared/chat-queue.js";
 import { attachmentLayout } from "./attachment-layout";
 import { createContext, useContext, useState } from "react";
 import { Paperclip } from "lucide-react";
@@ -63,12 +64,14 @@ export function ChatAttachments({ files, pending }: ChatAttachmentsProps) {
           {images.map((file, index) => {
             const src = pending
               ? previews?.[file.id]
-              : sessionId && !file.id.startsWith("pending-")
-                ? "/api/chat-attachments/" +
-                  encodeURIComponent(sessionId) +
-                  "/" +
-                  encodeURIComponent(file.id)
-                : undefined;
+              : file.id.startsWith("pending-")
+                ? queuePicture(file)
+                : sessionId
+                  ? "/api/chat-attachments/" +
+                    encodeURIComponent(sessionId) +
+                    "/" +
+                    encodeURIComponent(file.id)
+                  : undefined;
             return (
               <Picture
                 key={file.id + "-" + index}

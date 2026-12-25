@@ -8,7 +8,11 @@ import {
   QueryClientProvider,
 } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { type QueueRow, queueKinds } from "../../shared/chat-queue.js";
+import {
+  type QueueRow,
+  queueKinds,
+  queuePicture,
+} from "../../shared/chat-queue.js";
 import { queueMutation, useChatQueue } from "./chat-queue-queries.js";
 import { streamKeys } from "./stream-queries.js";
 import { useSessionChat } from "./use-session-chat.js";
@@ -251,7 +255,7 @@ for (const missing of ["failed", "empty", "cancelled"]) {
     t.mock.method(toast, "error", () => 1);
     const chat = plain(client);
     assert.ok(chat.composer.enabled && chat.composer.onStored);
-    const files = [{ name: "a.txt", data: "YQ==" }];
+    const files = [{ name: "a.png", data: "iVBORw0KGgo=" }];
     assert.equal(await chat.onSend("hello", files), true);
     chat.composer.onStored();
     const cached = client.getQueryData<QueueRow[]>(key);
@@ -263,12 +267,15 @@ for (const missing of ["failed", "empty", "cancelled"]) {
     assert.deepEqual(cached?.[1].files, [
       {
         id: "pending-0",
-        name: "a.txt",
-        kind: "text",
-        mime: "text/plain",
-        size: 1,
+        name: "a.png",
+        kind: "image",
+        mime: "image/png",
+        size: 8,
       },
     ]);
+    const picture = cached?.[1].files[0];
+    assert.ok(picture);
+    assert.equal(queuePicture(picture), "data:image/png;base64,iVBORw0KGgo=");
     assert.equal(await chat.onSend("hello", files), true);
     assert.notEqual(ids[0], ids[1]);
     client.clear();

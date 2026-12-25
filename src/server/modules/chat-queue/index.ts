@@ -18,6 +18,7 @@ export {
   holdUnreadQueue,
   queuedCount,
   finishTracked,
+  forgetImageSend,
   removeReturned,
   claimMessage,
   failQueue,

@@ -89,3 +89,68 @@ test("inline matches advance within a single message and across previous occurre
     ["two.gif", "three.gif"],
   );
 });
+
+test("a picture shows the name of the send that the transcript line belongs to", async () => {
+  const { setBoardRepository } =
+    await import("../../store/board-repository.js");
+  const { openBoardDb } = await import("../../store/board-db.js");
+  const { queue } = openBoardDb();
+  setBoardRepository(fakeBoardRepository({ messageQueue: () => queue }));
+  const { records, attachments } = queue;
+  assert.ok(records && attachments);
+  for (const [outcome, retry, expected] of [
+    ["delivered", false, ["a.png", "b.png"]],
+    ["failed", false, ["b.png"]],
+    ["failed", true, ["b.png", "a.png"]],
+    ["removed", false, ["b.png"]],
+    ["unknown", false, ["a.png", "b.png"]],
+    ["unknown", true, ["b.png", "a.png"]],
+  ] as const) {
+    const sessionId = outcome + (retry ? "-retry" : "");
+    const files = ["a.png", "b.png"].map((name) => ({
+      id: sessionId + name,
+      name,
+      kind: "image" as const,
+      mime: "image/png",
+      size: 8,
+      path: "/work/.dispatch-uploads/" + name,
+      sha256: "same",
+    }));
+    attachments.save(sessionId, sessionId, files);
+    for (const file of files)
+      queue.addMessage({
+        id: file.id,
+        sessionId,
+        ownerId: sessionId,
+        files: [file],
+        text: "",
+        system: false,
+        state: "waiting",
+      });
+    const [a, b] = files;
+    queue.finishTurn(sessionId, a.id);
+    const row = records.find(a.id);
+    assert.ok(row);
+    records.save({
+      ...row,
+      state: outcome === "unknown" ? "failed" : outcome,
+      reason: outcome === "unknown" ? "unknown" : null,
+    });
+    queue.finishTurn(sessionId, b.id);
+    if (retry) {
+      records.save({ ...row, state: "waiting" });
+      queue.finishTurn(sessionId, a.id);
+    }
+    queue.finishTurn(sessionId);
+    const result = matchAttachments(
+      sessionId,
+      "",
+      expected.map(() => "same"),
+    );
+    assert.deepEqual(
+      result?.attachments.map((file) => file.name),
+      expected,
+      sessionId,
+    );
+  }
+});

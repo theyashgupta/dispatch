@@ -556,6 +556,14 @@ export function failQueue(key: string, id: string | undefined, reason: string) {
     }
   });
 }
+export function forgetImageSend(sessionId: string, id: string) {
+  try {
+    messageQueue().attachments?.forgetSend(sessionId, id);
+  } catch {
+    console.warn("[stream] image send cleanup failed");
+  }
+}
+
 export function removeReturned(id: string, sessionId: string) {
   const row = records().find(id);
   if (

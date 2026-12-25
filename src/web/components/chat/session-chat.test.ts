@@ -1,3 +1,4 @@
+import { queuePictures } from "../../../shared/chat-queue.js";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createElement } from "react";
@@ -361,4 +362,19 @@ test("the first pending image has its composer preview before history arrives", 
   });
   assert.ok(html.includes('src="' + src + '"'));
   assert.doesNotMatch(html, /chat-attachments\//);
+});
+
+test("queued pictures keep separate previews when their pending ids match", () => {
+  const html = renderChat(undefined, [], false, {
+    sessionId: "chat:one",
+    events: ["R0lGODlh", "R0lGODdh"].map((data, seq) => ({
+      id: "queue-" + seq,
+      seq,
+      type: "user",
+      text: "",
+      attachments: queuePictures([{ name: "one.gif", data }]),
+    })),
+  });
+  assert.ok(html.includes("data:image/gif;base64,R0lGODlh"));
+  assert.ok(html.includes("data:image/gif;base64,R0lGODdh"));
 });

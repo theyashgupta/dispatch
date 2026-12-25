@@ -964,6 +964,13 @@ void test("stream: a previous identical upload stays visible when the stopped tu
   );
   assert.equal(stop.type, "notice");
   assert.equal(stop.text, "Stopped by you");
+  await userSendInput(card, "next", [{ name: "next.png", data }]);
+  complete();
+  const { openBoardDb } = await import("../../store/board-db.js");
+  assert.equal(
+    openBoardDb().queue.attachments?.list(c.sessionId, true)[0]?.name,
+    "next.png",
+  );
 });
 
 for (const worked of [false, true]) {
