@@ -5344,7 +5344,7 @@ question; none of them read prose for truth.
   need type information, which includes all custom rules, and does not build a TypeScript program.
   It is the local default and a step of `npm run check`. `lint:typed` runs with a 4 GB Node heap and sets `DISPATCH_LINT_TYPED=1`,
   which adds `recommendedTypeChecked`, the project service and the two type-aware rule overrides.
-  The CI check job runs `lint:typed` after `npm run check`. Only `lint:typed` reports unused
+  The CI check job runs `lint:typed` before `npm run check`. Only `lint:typed` reports unused
   `eslint-disable` directives, because a directive for a type-aware rule looks unused to `lint`, and
   `lint:fix` would delete it. Each mode has its own cache directory.
 - **`npm run typecheck`**: `tsgo --noEmit` from `@typescript/native-preview`, once for the root
