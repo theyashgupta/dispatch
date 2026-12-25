@@ -1,3 +1,5 @@
+import fsp from "node:fs/promises";
+import path from "node:path";
 import {
   appendFileSync,
   chmodSync,
@@ -13,9 +15,16 @@ import {
   rmSync,
 } from "node:fs";
 import { dirname } from "node:path";
-import type { Provider, TurnDetails } from "./types/index.js";
+import type { ProviderHistory, Provider, TurnDetails } from "./types/index.js";
 import {
   codexLogPath,
+  codexTurnEnded,
+  createCodexLogMapper,
+  readCodexUsage,
+  isInsideRoot,
+  readTranscriptFrom,
+  readTranscriptLines,
+  readTranscriptTail,
   createCodexEvents,
   type CodexLogLine,
 } from "./utils/index.js";
@@ -191,4 +200,27 @@ export const codexRecord: NonNullable<Provider["record"]> = {
       },
     };
   },
+};
+
+export const codexHistory: ProviderHistory = {
+  isPath(value): value is string {
+    return (
+      typeof value === "string" &&
+      codexLogPath(path.basename(value, ".jsonl")) === value
+    );
+  },
+  isInsideRoot,
+  async resolvePath({ claudeSessionId }) {
+    const file = codexLogPath(claudeSessionId ?? "");
+    if (!file) return null;
+    const stat = await fsp.lstat(file).catch(() => null);
+    return stat?.isFile() ? file : null;
+  },
+  readFrom: readTranscriptFrom,
+  readLines: readTranscriptLines,
+  readTail: readTranscriptTail,
+  subagents: () => Promise.resolve([]),
+  mapper: createCodexLogMapper,
+  usage: readCodexUsage,
+  turnEnded: codexTurnEnded,
 };

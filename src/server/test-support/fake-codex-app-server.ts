@@ -15,6 +15,7 @@ interface Options {
   missing?: string;
   hold?: string;
   dropTmp?: boolean;
+  turns?: Record<string, unknown>[];
 }
 interface Call {
   method: string;
@@ -141,6 +142,8 @@ export async function fakeCodex(options: Options = {}) {
           options.mode === "many" || page === 1 ? String(page + 1) : null,
       });
     }
+    if (method === "thread/turns/list" && options.turns)
+      return reply({ data: options.turns, nextCursor: null });
     peers.set(peer, threadId);
     if (
       method === "thread/start" ||
