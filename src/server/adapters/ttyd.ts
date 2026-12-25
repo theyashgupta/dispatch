@@ -7,7 +7,11 @@ import {
   TTYD_RUNTIME_REVISION_RETAINED_KEY,
   classifyDspTtydProcesses,
 } from "./ttyd-fingerprint.js";
-import { TMUX_SERVER_ARGS } from "../shared/tmux/index.js";
+import {
+  listSessions,
+  sweepCodexViews,
+  TMUX_SERVER_ARGS,
+} from "../shared/tmux/index.js";
 
 const execFileP = promisify(execFile);
 const PS_MAX_BUFFER = 64 * 1024 * 1024;
@@ -314,6 +318,7 @@ async function pidsListeningOnPorts(
 export async function adoptAndSweep(
   candidates: { session: string; port: number }[],
 ): Promise<Set<string>> {
+  await sweepCodexViews(await listSessions());
   const probed = await Promise.all(
     candidates.map(async (c) => ({ ...c, alive: await probeAdoption(c.port) })),
   );

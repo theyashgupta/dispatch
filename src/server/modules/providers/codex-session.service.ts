@@ -229,7 +229,19 @@ export async function openCodexSession(
           next: () => Promise.resolve({ done: true, value: undefined }),
         }),
       },
-      terminal: () => null,
+      terminal: () =>
+        input.cardRepos === undefined || closed || !nativeId
+          ? null
+          : {
+              argv: [
+                "codex",
+                "resume",
+                nativeId,
+                "--remote",
+                "unix://" + socketPath,
+              ],
+              env: {},
+            },
       close: () => close(),
       configure(options) {
         return new Promise((resolve) => {

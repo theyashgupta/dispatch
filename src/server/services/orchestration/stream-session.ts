@@ -45,6 +45,8 @@ import type {
 import type { SessionActivity } from "../../../shared/session-activity.js";
 import type { SupervisorState } from "../../../shared/types.js";
 import {
+  openCodexView,
+  closeCodexView,
   NO_SESSION_PROVIDER_ID,
   getHistory,
   lookupProvider,
@@ -198,6 +200,8 @@ export interface StreamInterrupt {
 }
 
 interface LiveStream {
+  viewOpening?: Promise<void>;
+  viewName?: string;
   startFinished?: Promise<void>;
   provider: ReturnType<typeof lookupProvider>;
   permissionPolicy: TurnOptions["permissionPolicy"];
@@ -269,6 +273,7 @@ export function streamOwnsLogin(id: string): boolean {
   return false;
 }
 
+const closingViews = new Map<string, Promise<void>>();
 const launching = new Map<string, Promise<LiveStream>>();
 const notices = new Map<string, string>();
 const exitNotices = new Map<string, string>();
@@ -950,6 +955,8 @@ function preview(text: string): string {
  */
 function onExit(entry: LiveStream, exit: StreamExit): void {
   if (streams.get(entry.sessionId) === entry) streams.delete(entry.sessionId);
+  if (entry.viewOpening || entry.viewName)
+    logWrite("terminal", closeStreamView(entry));
   entry.answerStream.stop();
   const midTurn =
     (entry.turn === "running" && !entry.autoResultSeen) ||
@@ -1311,6 +1318,68 @@ function ensureStream(
   return pending;
 }
 
+function closeStreamView(entry: LiveStream) {
+  const { cardId, sessionId } = entry;
+  const pending = closingViews.get(sessionId);
+  if (pending) return pending;
+  const closing = (async () => {
+    await entry.viewOpening?.catch(() => undefined);
+    if (!entry.viewName) return;
+    await closeCodexView(sessionId);
+    entry.viewName = undefined;
+    await store.detachSessionTerminal(cardId, sessionId);
+  })().finally(() => closingViews.delete(sessionId));
+  closingViews.set(sessionId, closing);
+  return closing;
+}
+
+async function attachStreamView(entry: LiveStream) {
+  const { cardId, sessionId, child, cwd } = entry;
+  const current = () =>
+    streams.get(sessionId) === entry &&
+    !entry.stopping &&
+    !store.isCleaningUp(cardId) &&
+    store.getCard(cardId)?.activeSessionId === sessionId;
+  if (!current()) throw new ConflictError("session-busy");
+  try {
+    const { name, port } = await openCodexView(
+      sessionId,
+      cwd,
+      child,
+      entry.viewName,
+    );
+    if (
+      !current() ||
+      !(await store.setCodexView(cardId, sessionId, name, port))
+    )
+      throw new ConflictError("session-changed");
+    entry.viewName = name;
+  } catch (error) {
+    await closeCodexView(sessionId);
+    if (entry.viewName) await store.detachSessionTerminal(cardId, sessionId);
+    entry.viewName = undefined;
+    throw error;
+  }
+}
+
+export async function ensureStreamView(cardId: string, sessionId: string) {
+  assertSettled(cardId, sessionId);
+  const session = findSession(cardId, sessionId);
+  const thread = session && agentSessionId(session);
+  if (session?.provider !== "codex" || !thread)
+    throw new ConflictError("This card has no Codex thread yet.");
+  const entry =
+    streams.get(sessionId) ?? (await ensureStream(cardId, sessionId, thread));
+  await closingViews.get(sessionId);
+  assertSettled(cardId, sessionId);
+  if (entry.child.nativeId !== thread)
+    throw new ConflictError("session-changed");
+  entry.viewOpening ??= attachStreamView(entry).finally(() => {
+    entry.viewOpening = undefined;
+  });
+  await entry.viewOpening;
+}
+
 /**
  * Refuse a send while the session is being stopped, started, moved or shut down.
  *
@@ -1462,6 +1531,15 @@ export function interruptStreamTurn(
   cardId: string,
   sessionId: string,
 ): Promise<StreamInterrupt | null> {
+  const entry = streams.get(sessionId);
+  if (entry && (entry.viewOpening || entry.viewName)) {
+    return settle(() => interruptNow(cardId, sessionId, false)).then(
+      async (result) => {
+        if (result) await closeStreamView(entry);
+        return result;
+      },
+    );
+  }
   return settle(() => interruptNow(cardId, sessionId, false));
 }
 
@@ -1644,6 +1722,7 @@ export async function stopStream(
       streams.get(sessionId) ??
       (await launching.get(sessionId)?.catch(() => undefined));
     if (!entry) {
+      if (closingViews.has(sessionId)) await closingViews.get(sessionId);
       if (persistedProvider === "codex")
         await lookupProvider(persistedProvider).stop?.(sessionId);
       return;
@@ -1674,7 +1753,11 @@ export async function stopStream(
     }
     entry.requests.clear();
     permissionWait(entry, null);
-    await entry.child.close();
+    try {
+      if (entry.viewName || entry.viewOpening) await closeStreamView(entry);
+    } finally {
+      await entry.child.close();
+    }
     endMessage(sessionId, entry.currentId);
   } finally {
     stoppingIds.delete(sessionId);
@@ -1685,6 +1768,7 @@ export async function stopAllStreams(): Promise<void> {
   shuttingDown = true;
   const ids = new Set([...streams.keys(), ...launching.keys()]);
   await Promise.all([...ids].map((id) => stopStream(id)));
+  await Promise.all(closingViews.values());
 }
 
 export function streamsBusy(): boolean {

@@ -5,6 +5,7 @@ import {
   publishActivity,
 } from "../../shared/session-activity.js";
 import {
+  CODEX_VIEW_PREFIX,
   capturePane,
   paneSize,
   parseStatusLine,
@@ -330,7 +331,10 @@ export function orphanedSessions(
   live: ReadonlySet<string>,
 ): string[] {
   return [...tracked].filter(
-    (session) => !live.has(session) && !isPrReviewTmuxName(session),
+    (session) =>
+      !live.has(session) &&
+      !isPrReviewTmuxName(session) &&
+      !session.startsWith(CODEX_VIEW_PREFIX),
   );
 }
 

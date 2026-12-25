@@ -2,6 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   hasSessionFlow,
+  codexTerminal,
+  needsTerminal,
   noConversationBody,
   showMoveToChat,
   showTerminalReconnect,
@@ -328,4 +330,40 @@ void test("Reconnect requires a saved conversation only for parked terminals", (
   const member = { ...parked, claudeSessionId: "saved", groupId: "g" };
   assert.equal(showTerminalReconnect(member), false);
   assert.equal(showTerminalReconnect({ ...member, state: "idle" }), false);
+});
+
+void test("only the selected Codex tab starts a shared view and Claude keeps its existing request rules", () => {
+  const session = {
+    id: "s",
+    active: true,
+    ordinal: 1,
+    lost: false,
+    createdAt: "",
+    updatedAt: "",
+    agentLabel: "Codex",
+  };
+  const stream = {
+    activeSessionId: "s",
+    sessionRuntime: "stream" as const,
+    sessionSummaries: [session],
+    claudeSessionId: "thread",
+  };
+  assert.equal(codexTerminal(stream), true);
+  assert.equal(needsTerminal(stream, "chat"), false);
+  assert.equal(needsTerminal(stream, "terminal"), true);
+  assert.equal(needsTerminal({ ...stream, ttydPort: 1234 }, "terminal"), false);
+  assert.equal(codexTerminal({ ...stream, sessionLost: true }), false);
+  assert.equal(codexTerminal({ ...stream, claudeSessionId: undefined }), false);
+  const claude = {
+    ...stream,
+    sessionSummaries: [{ ...session, agentLabel: "Claude" }],
+  };
+  assert.equal(codexTerminal(claude), false);
+  for (const tab of ["chat", "terminal"] as const) {
+    assert.equal(needsTerminal(claude, tab), false);
+    assert.equal(
+      needsTerminal({ ...claude, tmuxSession: "dsp-one" }, tab),
+      true,
+    );
+  }
 });

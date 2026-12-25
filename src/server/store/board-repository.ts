@@ -313,6 +313,12 @@ export interface BoardRepository {
     sessionId: string | undefined,
     s: SessionFields,
   ): Promise<void>;
+  setCodexView(
+    id: string,
+    sessionId: string,
+    name: string,
+    port: number,
+  ): Promise<boolean>;
   setTtydPortIfSession(
     id: string,
     session: string,

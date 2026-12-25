@@ -1,3 +1,11 @@
+import { ensureTtyd, killTtyd } from "../../adapters/ttyd.js";
+import {
+  CODEX_VIEW_PREFIX,
+  hasSession,
+  killSession,
+  newSession,
+} from "../../shared/tmux/index.js";
+import type { ProviderSession } from "./types/index.js";
 import {
   agentSessionId,
   sessionProvider,
@@ -52,4 +60,30 @@ export function assertSingleCodexSession(
     )
   )
     throw new ConflictError("This card already has a live Codex session.");
+}
+
+export const codexViewTools = { ensure: ensureTtyd, kill: killTtyd };
+
+export async function closeCodexView(sessionId: string) {
+  const name = CODEX_VIEW_PREFIX + sessionId;
+  codexViewTools.kill(name);
+  await killSession("=" + name);
+}
+
+export async function openCodexView(
+  sessionId: string,
+  cwd: string,
+  child: ProviderSession,
+  existing?: string,
+) {
+  const name = CODEX_VIEW_PREFIX + sessionId;
+  const launch = child.terminal();
+  if (!launch) throw new ConflictError("The Codex thread is unavailable.");
+  const live = await hasSession("=" + name);
+  if (existing !== name || !live) {
+    if (live) await closeCodexView(sessionId);
+    await newSession(name, cwd, launch.argv, launch.env);
+  }
+  const port = await codexViewTools.ensure(name, sessionId);
+  return { name, port };
 }

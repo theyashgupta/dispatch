@@ -109,6 +109,12 @@ import {
   touchClaudeSession,
 } from "./claude-sessions.js";
 
+declare module "../../shared/types.js" {
+  interface Session {
+    viewSession?: string;
+  }
+}
+
 export const BOARD_PATH = path.join(DISPATCH_DATA_DIR, "board.json");
 
 const MS_PER_DAY = 86_400_000;
@@ -1077,6 +1083,10 @@ class BoardStore extends EventEmitter {
         delete legacy.previewsUnknown;
         dropOrchestratorFields(card);
         for (const session of card.sessions ?? []) {
+          if (session.viewSession !== undefined) {
+            delete session.viewSession;
+            this.setActiveSession(card, { ttydPort: undefined }, session.id);
+          }
           delete session.turnStartedAt;
           const legacySession = session as unknown as Record<string, unknown>;
           delete legacySession.previews;
@@ -2134,7 +2144,11 @@ class BoardStore extends EventEmitter {
       if (card && session?.runtime === "stream") {
         this.setActiveSession(
           card,
-          { tmuxSession: undefined, ttydPort: undefined },
+          {
+            tmuxSession: undefined,
+            ttydPort: undefined,
+            ...(session.viewSession && { viewSession: undefined }),
+          },
           sessionId,
         );
       }
@@ -2644,6 +2658,37 @@ class BoardStore extends EventEmitter {
     });
   }
 
+  setCodexView(
+    id: string,
+    sessionId: string,
+    name: string,
+    port: number,
+  ): Promise<boolean> {
+    let recorded = false;
+    return this.enqueue(() => {
+      const card = this.cards.get(id);
+      const session = card?.sessions?.find((s) => s.id === sessionId);
+      if (
+        card &&
+        card.activeSessionId === sessionId &&
+        session?.provider === "codex" &&
+        session.runtime === "stream" &&
+        session.claudeSessionId &&
+        isLiveAgentSession(card, session) &&
+        !this.isCleaningUp(id)
+      ) {
+        this.setActiveSession(
+          card,
+          { viewSession: name, ttydPort: port },
+          sessionId,
+        );
+        card.terminalError = null;
+        recorded = true;
+      }
+      return [];
+    }).then(() => recorded);
+  }
+
   /**
    * Record the ttyd port ONLY if the card still names `session` as its tmux session, and report
    * whether it recorded. The condition runs INSIDE the mutation queue (applyMarker/flipBack
@@ -2673,7 +2718,9 @@ class BoardStore extends EventEmitter {
   recordTtydExit(session: string, e: TerminalError): Promise<void> {
     return this.enqueue(() => {
       for (const card of this.cards.values()) {
-        const target = card.sessions?.find((s) => s.tmuxSession === session);
+        const target = card.sessions?.find(
+          (s) => s.tmuxSession === session || s.viewSession === session,
+        );
         if (!target) continue;
         this.setActiveSession(card, { ttydPort: undefined }, target.id);
         if (target.id === card.activeSessionId) card.terminalError = e;

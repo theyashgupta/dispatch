@@ -1,3 +1,4 @@
+import { agentSessionId } from "../../../../shared/active-session.js";
 import {
   SESSION_STATES,
   type SessionTone,
@@ -7,7 +8,10 @@ import {
   isStreamCard,
 } from "../../../../shared/stream-session.js";
 import type { Card } from "../../../../shared/types.js";
-import { moveToChatAvailable } from "../../../../shared/stream-chat.js";
+import {
+  terminalTabDisabledReason,
+  moveToChatAvailable,
+} from "../../../../shared/stream-chat.js";
 import {
   isParked,
   parkedWithoutConversation,
@@ -220,5 +224,62 @@ export function terminalReady(
     card.terminalError == null &&
     card.ttydPort != null &&
     card.activeSessionId != null
+  );
+}
+
+type TerminalCard = Pick<
+  Card,
+  | "sessionRuntime"
+  | "activeSessionId"
+  | "sessionSummaries"
+  | "sessionLost"
+  | "state"
+  | "claudeSessionId"
+  | "provisioningStep"
+  | "tmuxSession"
+  | "ttydPort"
+  | "terminalError"
+>;
+
+function isCodexCard(card: TerminalCard): boolean {
+  return (
+    isStreamCard(card) &&
+    card.sessionSummaries?.find((s) => s.id === card.activeSessionId)
+      ?.agentLabel === "Codex"
+  );
+}
+
+export function detailTerminalDisabledReason(
+  card: TerminalCard,
+): string | null {
+  if (codexTerminal(card)) return null;
+  if (isCodexCard(card) && !card.sessionLost)
+    return !agentSessionId(card)
+      ? "This card has no Codex thread yet."
+      : "The Codex session is unavailable.";
+  return terminalTabDisabledReason(card);
+}
+
+export function codexTerminal(card: TerminalCard): boolean {
+  return (
+    isCodexCard(card) &&
+    !card.sessionLost &&
+    card.state !== "stopped" &&
+    card.state !== "lost" &&
+    !card.provisioningStep &&
+    !!agentSessionId(card)
+  );
+}
+
+export function needsTerminal(
+  card: TerminalCard,
+  tab: "chat" | "terminal",
+): boolean {
+  return (
+    card.ttydPort == null &&
+    !isParked(card) &&
+    !card.sessionLost &&
+    card.terminalError == null &&
+    (!!card.tmuxSession || (tab === "terminal" && codexTerminal(card)))
   );
 }
