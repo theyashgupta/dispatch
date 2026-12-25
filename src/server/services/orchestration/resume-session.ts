@@ -1,3 +1,5 @@
+import { ensureStreamView } from "./stream-session.js";
+import { isLiveAgentSession } from "../../../shared/stream-session.js";
 import { launchGuard as guard } from "../../modules/launch-guard/index.js";
 import {
   RENEWAL_STUCK_CODE,
@@ -178,6 +180,19 @@ function assertParkedLaunch(
 export async function reconnectTerminal(cardId: string): Promise<void> {
   const card = store.getCard(cardId);
   if (!card?.activeSessionId) return;
+  const active = card.sessions?.find((s) => s.id === card.activeSessionId);
+  if (active?.provider === "codex") {
+    if (!agentSessionId(active))
+      throw new ConflictError("This card has no Codex thread yet.");
+    if (
+      active.runtime !== "stream" ||
+      !isLiveAgentSession(card, active) ||
+      store.isCleaningUp(cardId)
+    )
+      throw new ConflictError("This card has no live Codex session.");
+    await ensureStreamView(cardId, active.id);
+    return;
+  }
   if (activeSessionParked(card)) {
     await resumeParkedSession(card.id);
     const live = store.getCard(card.id);

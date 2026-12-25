@@ -11,7 +11,12 @@ import type {
   PrInfo,
 } from "../../../shared/types.js";
 
+import { installFakeTmux } from "../../test-support/fake-tmux.js";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+
 const env = isolateEnv();
+const fake = installFakeTmux(env);
 const { store } = await import("../../store/board.store.js");
 const { initialPassMemory, runSupervisorPass } =
   await import("./supervisor-pass.js");
@@ -459,4 +464,19 @@ test("a pass drops the watcher of a session that is gone or on an unsupervised b
   assert.ok(!names.includes(unsupervised));
   assert.ok(!names.includes(gone));
   for (const name of [live, unsupervised, gone]) dropWatcher(name);
+});
+
+void test("a Codex view is invisible to the supervisor", async () => {
+  const board = await newBoard();
+  const c = await store.createLocalCard(board, "view", "");
+  await store.setCardWorkspace(c.id, { folder: "", repos: [] });
+  const key = store.getCard(c.id)!.activeSessionId!;
+  await store.prepareCodexSession(c.id, key);
+  await store.setClaudeSessionId(c.id, key, "thread");
+  assert.ok(await store.setCodexView(c.id, key, "dsp-codex-view-" + key, 3456));
+  fake.reset();
+  const h = harness();
+  await h.pass();
+  assert.deepEqual(h.powerCalls, [false]);
+  assert.equal(existsSync(join(fake.state, "calls.log")), false);
 });

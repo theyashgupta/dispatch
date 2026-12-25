@@ -1,3 +1,5 @@
+import type { Card } from "../../shared/types.js";
+import { CODEX_VIEW_PREFIX } from "../shared/tmux/index.js";
 import http from "node:http";
 import net from "node:net";
 import type { IncomingMessage } from "node:http";
@@ -22,14 +24,26 @@ const PR_REVIEW_SESSION = /^dsp-pr-[a-z0-9-]+$/;
  *
  * @remarks T-72-01: the id is only an equality key, never put in a shell command, path or regex.
  */
-function resolveLiveTtydPort(id: string): number | null {
+function resolveLiveTtydPort(
+  id: string,
+  cards: () => Pick<Card, "sessions">[] = () => store.listCards(ALL_BOARDS),
+  livePort = getLiveTtydPort,
+): number | null {
   if (id.trim().length === 0) return null;
-  if (PR_REVIEW_SESSION.test(id)) return getLiveTtydPort(id);
+  if (PR_REVIEW_SESSION.test(id)) return livePort(id);
   const pair = store
     .sessionsWithTmux(ALL_BOARDS)
     .find((p) => p.session.id === id);
-  if (!pair) return null;
-  return getLiveTtydPort(pair.session.tmuxSession);
+  if (pair) return livePort(pair.session.tmuxSession);
+  for (const card of cards()) {
+    const session = card.sessions?.find((s) => s.id === id);
+    if (
+      session?.provider === "codex" &&
+      session.viewSession === CODEX_VIEW_PREFIX + id
+    )
+      return livePort(session.viewSession);
+  }
+  return null;
 }
 
 /** Forward one HTTP request to the session's live loopback ttyd port. See docs/adr/terminal-forwarding.md. */
