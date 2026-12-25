@@ -119,6 +119,7 @@ import {
 import {
   answerStream,
   setStreamOwner,
+  closeSwitchStream,
   stopStream,
   streamAccountId,
   streamBusy,
@@ -188,6 +189,7 @@ export const chatStreamTools = {
     providerId: string,
   ) => getProvider(providerId).prepareAccount(account, cwd),
   memoryCheck: chatMemoryCheck,
+  closeSwitchStream,
   stopStream,
   now: () => Date.now(),
 };
@@ -1013,7 +1015,7 @@ async function sendAdmitted(
               chatStreamTools.status(id, key, "switch").queued,
             );
         },
-        stop: () => chatStreamTools.stopStream(key),
+        stop: () => chatStreamTools.closeSwitchStream(key),
         launch: (target, resume, newId) =>
           chatLaunch(id, resume, target, newId),
         async commit(target) {

@@ -260,6 +260,7 @@ Line form: `- Area: limit (ticket or pull request; release)`. A mark of `(not ch
 ## Codex
 
 - Codex: Only the fake app-server has verified `thread/inject_items` for chat provider switches. (LOCAL-475; next)
+- Codex: In a chat that has switched providers before, a declined steer stays failed and is not queued if its text starts with `/`, looks like a secret, or the chat has an open request. (LOCAL-475; next)
 
 - Codex: On a Codex card or PR review, a file with no text that Stop cancels before the turn starts is shown nowhere. (LOCAL-497; next)
 - Codex: It is not checked against a real Codex turn that Codex marks a taken steer with the message id. Without that mark, Dispatch shows that the steer may not have been delivered. (LOCAL-457; next)

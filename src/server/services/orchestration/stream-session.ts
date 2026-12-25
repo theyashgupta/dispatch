@@ -1837,8 +1837,22 @@ export function streamBusy(sessionId: string): boolean {
  * @remarks A stop with a reason also drops the message the turn runs on, because the caller
  * stops the child before Claude answers it.
  */
-export async function stopStream(
+export function stopStream(
   sessionId: string,
+  why?: string,
+  persistedProvider?: string,
+): Promise<void> {
+  return closeStream(sessionId, "stop", why, persistedProvider);
+}
+
+/** Replacing a stream during a send must preserve the queue stop count for that send. */
+export function closeSwitchStream(sessionId: string): Promise<void> {
+  return closeStream(sessionId, "switch");
+}
+
+async function closeStream(
+  sessionId: string,
+  purpose: "stop" | "switch",
   why?: string,
   persistedProvider?: string,
 ): Promise<void> {
@@ -1853,7 +1867,8 @@ export async function stopStream(
         await lookupProvider(persistedProvider).stop?.(sessionId);
       return;
     }
-    if (entry.provider.id === "codex") recordStop(sessionId);
+    if (purpose === "stop" && entry.provider.id === "codex")
+      recordStop(sessionId);
     entry.stopping = true;
     abandon(entry, why ?? "stopped");
     entry.answerStream.stop();

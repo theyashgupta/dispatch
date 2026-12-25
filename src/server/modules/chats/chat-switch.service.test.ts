@@ -65,6 +65,7 @@ const {
   chatStreamTools,
   requireChat,
   sendChatInput,
+  interruptChat,
   pickChatProvider,
   chatTranscriptPage,
   chatKey,
@@ -905,7 +906,7 @@ test("an unreadable queue blocks the pick, the switch and the last check before 
         prompts.length,
         table.writes.length,
       ];
-      const stop = t.mock.method(chatStreamTools, "stopStream", () =>
+      const stop = t.mock.method(chatStreamTools, "closeSwitchStream", () =>
         Promise.resolve(),
       );
       const fail = () => {
@@ -1039,6 +1040,30 @@ test("steer and queue refuse secrets and commands before a provider change", asy
     assert.deepEqual([calls.length, prompts.length, stopped.length], before);
     assert.deepEqual(requireChat(id).pendingSwitch, { provider });
   }
+});
+
+test("an earlier Codex Stop does not hold the first message after switching to Claude", async (t) => {
+  const { id, file } = chat();
+  fs.writeFileSync(file, user("before", "history"));
+  const records = queue.records;
+  assert.ok(records);
+  t.mock.method(records, "waiting", (key: string) =>
+    records.list(key).filter((row) => row.state === "waiting"),
+  );
+  t.after(() => finish(id));
+  await pickChatProvider(id, { provider: "codex" });
+  await sendChatInput(id, "start", []);
+  assert.equal((await interruptChat(id, randomUUID())).stopped, true);
+  completeTurn();
+
+  await pickChatProvider(id, { provider: "claude" });
+  const message = randomUUID();
+  const count = prompts.length;
+  await sendChatInput(id, "continue in Claude", [], false, { id: message });
+  assert.equal(prompts.length, count + 1);
+  assert.match(prompts[count], /continue in Claude/);
+  assert.equal(rows.get(message)?.state, "sending");
+  assert.equal(rows.get(message)?.holdId, null);
 });
 
 test("a late steer decline cannot queue work for a pending provider pick", async () => {
