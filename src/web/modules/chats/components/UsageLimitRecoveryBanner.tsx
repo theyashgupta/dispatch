@@ -27,7 +27,7 @@ export function UsageLimitRecoveryBanner({
   const armed = recovery?.autoResume && !passed;
   const verb = passed ? "Reset" : armed ? "Resumes" : "Resets";
   return (
-    <div className="flex min-w-0 flex-wrap items-center gap-2 rounded-lg border bg-card px-3 py-2 text-sm text-foreground">
+    <div className="flex min-w-0 flex-wrap items-center gap-2 rounded-lg border border-border bg-card px-3 py-2 text-sm text-foreground">
       <Gauge aria-hidden className="size-4 shrink-0 text-muted-foreground" />
       <div className="min-w-0 flex-auto wrap-anywhere">
         <div className="font-medium">Usage limit reached</div>
