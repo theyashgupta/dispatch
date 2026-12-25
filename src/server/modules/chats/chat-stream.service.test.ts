@@ -799,7 +799,7 @@ test("a move to an account that does not offer the model of the chat drops the m
   await stopped(id);
   assert.equal(svc.chatRecord(id)?.modelChoice?.model, undefined);
   assert.equal(table.rows.get(id)?.modelChoice?.model, undefined);
-  const state = svc.chatModelState(id);
+  const state = await svc.chatModelState(id);
   assert.equal(state.model, null);
   assert.equal(
     state.note,
@@ -1191,15 +1191,21 @@ test("the chat model list rejects an unknown provider", async () => {
   assert.throws(() => svc.chatModelState(id), UnknownProviderError);
 });
 
-test("a refused Codex send preserves the thread when the log is missing", async () => {
+test("a refused Codex send preserves the thread when the log is missing", async (t) => {
+  const provider = svc.chatStreamTools.lookupProvider("codex");
+  t.mock.method(provider, "detect", () =>
+    Promise.resolve({ state: "ready", version: null, tested: true }),
+  );
+  const error = new Error("open failed");
+  const rejectOpen: typeof provider.open = () => Promise.reject(error);
+  const open = t.mock.method(provider, "open", rejectOpen);
+  t.mock.method(provider, "stop", () => Promise.resolve(), {});
   const thread = "01950c5a-49b8-73d2-8c4d-f7b3b682bffe";
   const id = await newChat({ provider: "codex", claudeSessionId: thread });
   try {
     const writes = table.writes.length;
-    await assert.rejects(
-      svc.sendChatInput(id, "continue", []),
-      UnknownProviderError,
-    );
+    await assert.rejects(svc.sendChatInput(id, "continue", []), error);
+    assert.equal(open.mock.calls[0].arguments[0]?.nativeId, thread);
     assert.equal(svc.chatRecord(id)?.claudeSessionId, thread);
     assert.equal(svc.chatRecord(id)?.resumeLost, undefined);
     assert.equal(table.writes.length, writes);

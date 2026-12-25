@@ -40,6 +40,10 @@ Line form: `- Area: limit (ticket or pull request; release)`. A mark of `(not ch
 
 ## Chat
 
+- Chat: The handoff secret scan is pattern based and incomplete. It does not detect other Authorization and Bearer syntax, other key labels and key names, secrets split with extra characters or across three or more items, encoded or coloured text, URLs with no scheme or no password part, other command flags, and other vendor token formats. (LOCAL-474; next)
+- Chat: The handoff scan can miss a password in a web link if it starts with digits followed by `/`, `?` or `#`, or contains a space, quote or backtick. (LOCAL-474; next)
+- Chat: The handoff scan can refuse ordinary text that looks like a secret, such as a working directory assigned to `PWD`. (LOCAL-474; next)
+- Chat: A withdrawn prompt can reappear in the chat view and in handoff history after a server restart because the server keeps withdrawn message IDs in memory. (LOCAL-474; next)
 - Chat: A second browser tab can still get a refusal (409) during a chat fork. A page refresh corrects this. (no reference; 4.28.5) (not checked again)
 - Chat: Resume, Restart and Run Claude stay disabled if a start step stays set. A review found no path to that state. (no reference; 4.28.5) (not checked again)
 - Chat: Card send and Stop: After a downgrade to 4.28.2 or earlier, a new page in an open tab gets an error (400). The text stays in the box. A reload corrects this. (no reference; 4.28.3) (not checked again)
@@ -212,15 +216,17 @@ Line form: `- Area: limit (ticket or pull request; release)`. A mark of `(not ch
 - Accounts: A renewal that does not respond shows a line on the account row. Dispatch does not stop the renewal. (no reference; 4.26.0) (not checked again)
 - Accounts: From a reading of the code, not from a run: After work in a rejected card turn, a header switch "idle" with no earlier queued move skips the card. After an error result the card stays on the limited account with no Continue message. (LOCAL-427, #615; 4.29.2)
 - Accounts: From a reading of the code, not from a run: A queued move that a header switch "idle" keeps can take the card to an account that is limited and no longer in use. The card stays there. (LOCAL-427, #615; 4.29.2)
-- Accounts: From a reading of the code, not from a run: If you press Stop and Dispatch then restarts, the card move sends the Continue message. (LOCAL-427, #615; 4.29.2)
-- Accounts: From a reading of the code, not from a run: If you press Stop while the move closes the Claude process, the move sends the Continue message. (LOCAL-427, #615; 4.29.2)
+- Accounts: From a reading of the code, not from a run: If the server stops before Dispatch writes the idle state to disk, the card move can lose your Stop and send the Continue message. (LOCAL-427; next)
+- Accounts: From a reading of the code, not from a run: If you press Stop after the move closes the Claude process and before the Continue turn starts, Stop has no effect. (LOCAL-427; next)
+- Accounts: From a reading of the code, not from a run: If you press Stop and the result arrives, a move that reads the old limit before Dispatch writes the idle state can send the Continue message. (LOCAL-427; next)
+- Accounts: From a reading of the code, not from a run: If you press Stop on a limited card and the server restarts, the card can stay in In Progress while it is idle. (LOCAL-427; next)
 - Accounts: From a reading of the code, not from a run: An account reset while a limited turn is open can lose the Continue message. (LOCAL-427, #615; 4.29.2)
 - Accounts: From a reading of the code, not from a run: If the result arrives during a header switch "idle", the card can move 2 times and end on the older account. (LOCAL-427, #615; 4.29.2)
 - Accounts: From a reading of the code, not from a run: If work starts during a header switch "idle", the earlier queued move of the card is lost. (LOCAL-427, #615; 4.29.2)
 - Accounts: From a reading of the code, not from a run: A header switch back to the source account removes the queued move of a limited card and sends no Continue message. (LOCAL-427, #615; 4.29.2)
 - Accounts: From a reading of the code, not from a run: After a failover returns to the source account, a restart before the result sends no Continue message. (LOCAL-427, #615; 4.29.2)
 - Accounts: From a reading of the code, not from a run: A return to the source account can read an old card state. The card then gets no Continue message, or gets one after a Stop. (LOCAL-427, #615; 4.29.2)
-- Accounts: From a reading of the code, not from a run: A result that arrives while a move writes the account can send Continue after a Stop or a success, or send none. (LOCAL-427, #615; 4.29.2)
+- Accounts: From a reading of the code, not from a run: A result that arrives while a move writes the account can send Continue after a success, or send none. (LOCAL-427, #615; 4.29.2)
 - Accounts: From a reading of the code, not from a run: A limited card session whose Claude process starts or stops is busy, and a header switch "idle" skips it. (LOCAL-427, #615; 4.29.2)
 - Accounts: From a reading of the code, not from a run: The account list can show "busy" for a session that a header switch "idle" moves. (LOCAL-427, #615; 4.29.2)
 - Accounts: From a reading of the code, not from a run: A turn that starts between 2 checks of a move can lose the model choice of the card without a move. (LOCAL-427, #615; 4.29.2)
@@ -237,7 +243,9 @@ Line form: `- Area: limit (ticket or pull request; release)`. A mark of `(not ch
 
 ## Codex
 
-- Codex: After Dispatch crashes, the Codex server and its turn keep running until the chat opens again. (LOCAL-456; next)
+- Codex: Codex chats do not accept images. (LOCAL-456; next)
+- Codex: Stop returns queued texts to the composer. It does not return the text of the running turn. (LOCAL-456; next)
+- Codex: After Dispatch crashes, the Codex server and its turn keep running until the chat opens again or is deleted. (LOCAL-456; next)
 - Codex: Only command and file approvals have a panel. For other requests, Stop ends the turn. (LOCAL-456; next)
 - Codex: The Codex CLI needs node on the PATH of the service. Without node, the Codex state is "error". (no reference; 4.26.2) (not checked again)
 - Codex: A logout or a limit change in Codex can show late on the Codex row. Dispatch keeps a ready result with usage for 60 seconds, and each other result for 5 seconds. After that time, the row reads again when the page opens or the window gets the focus. Recheck reads at once. (no reference; 4.27.0) (not checked again)
@@ -245,15 +253,15 @@ Line form: `- Area: limit (ticket or pull request; release)`. A mark of `(not ch
 - Codex: "No usage window reported" also shows for a window of a length that Dispatch does not know. (no reference; 4.27.0)
 - Codex: A rejected Codex login can show as ready with "Usage could not be read". (no reference; 4.27.0)
 - Codex: The Codex row was read on 1 real Codex login with 1 weekly window. The states not installed, too old, not logged in and at the limit are proven with test data only. (no reference; 4.27.0) (not checked again)
-- Codex: Codex event log (no product code calls the recorder): A second read of an old page can lose a text delta that arrives more than 200 events after its item. The Claude path has the same limit. (no reference; 4.28.3) (not checked again)
-- Codex: Codex event log (no product code calls the recorder): A second `new` line with the same id can add a row on a second read. (no reference; 4.28.3) (not checked again)
-- Codex: Codex event log (no product code calls the recorder): For Codex, the last-answer read returns no text, and retracted lines are ignored. No code calls them for Codex. (no reference; 4.28.3) (not checked again)
-- Codex: Codex event log (no product code calls the recorder): A message that was running while Dispatch was away, then cancelled, can have a hole in its text. (no reference; 4.28.3) (not checked again)
-- Codex: Codex event log (no product code calls the recorder): A cancelled answer can show doubled text (theoretical, accepted). (no reference; 4.28.3) (not checked again)
-- Codex: Codex event log (no product code calls the recorder): A crash during a gap fill loses the messages held in memory. Live events, approvals too, wait for the fill (up to 30 s for each page). (no reference; 4.28.3) (not checked again)
-- Codex: Codex event log (no product code calls the recorder): After a failed write the log stays off until it opens again. Events still go out. (no reference; 4.28.3) (not checked again)
-- Codex: Codex event log (no product code calls the recorder): With an empty log, the usage of a cancelled turn can count 1 old call. (no reference; 4.28.3) (not checked again)
-- Codex: Codex event log (no product code calls the recorder): A `turn/started` event before the `turn/start` reply gives the source `terminal`. (no reference; 4.28.3)
+- Codex: Codex event log: A second read of an old page can lose a text delta that arrives more than 200 events after its item. The Claude path has the same limit. (no reference; 4.28.3) (not checked again)
+- Codex: Codex event log: A second `new` line with the same id can add a row on a second read. (no reference; 4.28.3) (not checked again)
+- Codex: Codex event log: For Codex, the last-answer read returns no text, and retracted lines are ignored. (no reference; 4.28.3) (not checked again)
+- Codex: Codex event log: A message that was running while Dispatch was away, then cancelled, can have a hole in its text. (no reference; 4.28.3) (not checked again)
+- Codex: Codex event log: A cancelled answer can show doubled text (theoretical, accepted). (no reference; 4.28.3) (not checked again)
+- Codex: Codex event log: A crash during a gap fill loses the messages held in memory. Live events, approvals too, wait for the fill (up to 30 s for each page). (no reference; 4.28.3) (not checked again)
+- Codex: Codex event log: After a failed write the log stays off until it opens again. Events still go out. (no reference; 4.28.3) (not checked again)
+- Codex: Codex event log: With an empty log, the usage of a cancelled turn can count 1 old call. (no reference; 4.28.3) (not checked again)
+- Codex: Codex event log: A `turn/started` event before the `turn/start` reply gives the source `terminal`. (no reference; 4.28.3)
 
 ## Other
 

@@ -132,7 +132,7 @@ export function interruptStreamOwner(
       );
       const queuedAfterUpload = stop.turnText === "" && stop.dropped.length > 0;
       const first =
-        ended && !queuedAfterUpload
+        ended && stop.turnText !== null && !queuedAfterUpload
           ? givenBack(
               target,
               await transcriptLines(target, stop.files),

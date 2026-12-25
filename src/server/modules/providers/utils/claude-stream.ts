@@ -8,6 +8,7 @@ export interface StreamExit {
   signal: string | null;
   error?: string;
   stderr?: string;
+  reason?: string;
 }
 
 export interface ClaudeStreamProcess {

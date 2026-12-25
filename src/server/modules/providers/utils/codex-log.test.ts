@@ -149,3 +149,44 @@ void test("only the latest turn boundary determines completion", () => {
   assert.equal(codexTurnEnded([end, start, first, "{"]), false);
   assert.equal(codexTurnEnded([start, end, first, "{"]), true);
 });
+
+test("only the cancelled turn marks its answer stopped", () => {
+  const stopped = new Set<string>();
+  const mapper = createCodexLogMapper({
+    cwd: "",
+    onStoppedAnswer: (id) => stopped.add(id),
+  });
+  for (const turnId of ["a", "b"])
+    mapper.push(
+      JSON.stringify({
+        turnId,
+        chat: { op: "new", id: turnId, type: "assistant", text: "work" },
+      }),
+    );
+  mapper.push(
+    JSON.stringify({
+      turnId: "b",
+      event: { type: "turn.ended", status: "completed" },
+    }),
+  );
+  mapper.push(
+    JSON.stringify({
+      turnId: "a",
+      event: { type: "turn.ended", status: "cancelled", code: "interrupted" },
+    }),
+  );
+  assert.deepEqual([...stopped], ["a"]);
+});
+
+test("withdrawn prompts stay hidden during replay", () => {
+  const mapper = createCodexLogMapper({
+    cwd: "",
+    hidden: new Set(["withdrawn"]),
+  });
+  assert.deepEqual(
+    mapper.push(
+      line({ op: "new", id: "withdrawn", type: "user", text: "private" }),
+    ),
+    [],
+  );
+});

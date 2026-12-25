@@ -16,6 +16,7 @@ import {
   streamBusy,
   streamLimitTurn,
   streamInterrupted,
+  watchStreamStop,
 } from "./stream-session.js";
 
 const perfCleanup = process.env.DISPATCH_PERF_CLEANUP === "1";
@@ -26,6 +27,7 @@ export const streamTools = {
   busy: streamBusy,
   limitTurn: streamLimitTurn,
   interrupted: streamInterrupted,
+  watchStop: watchStreamStop,
 };
 
 export async function killSessionProcesses(

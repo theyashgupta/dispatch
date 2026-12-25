@@ -59,6 +59,7 @@ export interface DeleteChatResponse {
 }
 
 export interface ChatSummary {
+  provider?: "claude" | "codex";
   id: string;
   title: string;
   folder: string;
@@ -118,6 +119,7 @@ export interface ChatScratch {
 }
 
 export interface CreateChatRequest {
+  provider?: "claude" | "codex";
   folder?: string;
   worktree?: boolean;
   trustFolder?: boolean;

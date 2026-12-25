@@ -117,7 +117,7 @@ const caches = new Map<string, Cache>();
 const retracted = new Map<string, Set<string>>();
 
 /** The retracted user line ids of a transcript key; the same set each time, so mappers see later additions. */
-function hiddenOf(key: string): Set<string> {
+export function hiddenOf(key: string): Set<string> {
   let ids = retracted.get(key);
   if (!ids) {
     ids = new Set();
