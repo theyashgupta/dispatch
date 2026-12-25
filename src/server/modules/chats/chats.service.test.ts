@@ -843,6 +843,12 @@ test("a chat made from a card keeps the card, two tickets both list, and a delet
 
 test("a made ticket answers its card when the chat write after it fails, so a retry makes no second card", async (t) => {
   const chat = await svc.createChat({ permissionMode: "ask", text: "Keep" });
+  await waitFor(
+    () =>
+      Promise.resolve(streamSvc.chatStreamStatus(chat.id).turn === "running"),
+    5000,
+    "first turn",
+  );
   const warn = t.mock.method(console, "warn", () => {});
   const before = cards.size;
   failChatWrites = true;
