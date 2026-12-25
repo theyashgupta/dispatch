@@ -393,7 +393,10 @@ async function switchTerminal(
 export async function setSessionModel(
   card: Card,
   choice: SessionModelChoice,
+  sessionId?: string,
 ): Promise<SessionModelResult> {
+  if (sessionId !== undefined && sessionId !== card.activeSessionId)
+    throw new ConflictError("session-changed");
   const session = activeSession(card);
   if (!session) throw new ConflictError("no-live-session");
   assertOffered(sessionModelState(card), choice);
@@ -403,6 +406,11 @@ export async function setSessionModel(
     });
   }
   return withCardBusy(card.id, async () => {
+    if (
+      sessionId !== undefined &&
+      sessionId !== store.getCard(card.id)?.activeSessionId
+    )
+      throw new ConflictError("session-changed");
     if (onStream(session)) {
       if (card.sessionLost === true) throw new ConflictError("no-live-session");
       await modelTools.setStreamModel(card.id, session.id, choice);

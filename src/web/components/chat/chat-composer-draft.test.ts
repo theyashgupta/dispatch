@@ -417,11 +417,11 @@ function composer(
     field: () => input,
     focusCalls: () => focusCalls,
     feedback: () => feedback,
-    async paste() {
+    async paste(file = new File(["data"], "note.txt")) {
       await act(async () => {
         input.onPaste({
           clipboardData: {
-            files: [new File(["data"], "note.txt")],
+            files: [file],
             types: ["Files"],
             getData: () => "",
           },
@@ -1756,4 +1756,35 @@ test("a direct composer still accepts held Enter", async (t) => {
   await c.key("Enter", undefined, true);
   assert.deepEqual(c.sent, ["ordinary"]);
   await c.finish(true);
+});
+
+test("refused files return once to the sending draft even across a second refusal", async (t) => {
+  const a = crypto.randomUUID();
+  const c = composer(t, false, a);
+  c.type("Check");
+  await c.paste();
+  await c.paste(new File(["GIF89a"], "picture.gif"));
+  await c.key("Enter");
+  c.leave();
+  c.render({ draftKey: crypto.randomUUID() });
+  await c.finish(false);
+  assert.equal(c.field()["data-has-attachments"], undefined);
+  c.leave();
+  c.render({ draftKey: a });
+  assert.equal(c.box.value, "Check");
+  assert.ok(c.field()["data-has-attachments"]);
+  assert.equal(c.visibleFiles(), 2);
+  await c.key("Enter");
+  assert.deepEqual(c.uploaded[1], ["note.txt", "picture.gif"]);
+  assert.equal(c.visibleFiles(), 2);
+});
+
+test("a file-only refusal reaches a draft that reopened during send", async (t) => {
+  const c = composer(t, false, crypto.randomUUID());
+  await c.paste();
+  await c.key("Enter");
+  c.remount();
+  await c.finish(false);
+  assert.ok(c.field()["data-has-attachments"]);
+  assert.equal(c.visibleFiles(), 1);
 });
