@@ -298,7 +298,7 @@ export function useSessionChat({
   );
   const modelState: SessionModelState | undefined =
     modelQuery.data ??
-    (picker?.switchable && (picker.pendingSwitch || modelQuery.isError)
+    (picker?.switchable && (picker.pendingSwitch || modelQuery.isFetched)
       ? {
           model: meters.model ?? null,
           effort: meters.effort ?? null,
@@ -600,7 +600,7 @@ export function useSessionChat({
       setFeedback({ text: action.text, error: action.kind === "error" });
       return false;
     }
-    if (picker?.pendingSwitch && command.kind !== "plain") {
+    if (!retry && picker?.pendingSwitch && command.kind !== "plain") {
       setFeedback({ text: HANDOFF_COMMAND_REASON, error: true });
       return false;
     }

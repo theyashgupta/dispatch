@@ -22,6 +22,7 @@ import type {
   ChatEvent,
   TranscriptPage,
 } from "../../shared/transcript-events.js";
+import { useChatQueue } from "./chat-queue-queries.js";
 import { chatCommandsKeys } from "./chat-commands-queries.js";
 import { accountsKeys } from "./accounts-queries.js";
 import {
@@ -2411,12 +2412,19 @@ test("plain chats wait for the model unless a pick is pending or the read failed
     null,
   );
   assert.equal(pending.chat.model?.selection.providerId, "codex");
-  client
+  const query = client
     .getQueryCache()
-    .build(client, { queryKey: modelKeys.session(owner, SESSION) })
-    .setState({ status: "error", error: new Error("Model unavailable") });
+    .build(client, { queryKey: modelKeys.session(owner, SESSION) });
+  query.setState({
+    status: "error",
+    error: new Error("Model unavailable"),
+    errorUpdateCount: 1,
+  });
   const failed = read({ owner, picker }, client, PAGE, status, null);
   assert.equal(failed.chat.model?.selection.providerId, "claude");
+  query.setState({ status: "pending", fetchStatus: "fetching", error: null });
+  const refetching = read({ owner, picker }, client, PAGE, status, null);
+  assert.equal(refetching.chat.model?.selection.providerId, "claude");
   client.clear();
 });
 
@@ -2474,4 +2482,48 @@ test("the catalog message leaves the session list visible and a pending clear ne
   assert.equal(chat.model?.listMessage, undefined);
   assert.equal(await chat.onSend("/clear", []), false);
   assert.equal(fetch.mock.callCount(), 0);
+});
+
+test("a pending switch lets a locked command retry reach the server and unlock on refusal", async (t) => {
+  const client = new QueryClient({
+    defaultOptions: { queries: { gcTime: Infinity } },
+  });
+  const owner = { chatId: "one" };
+  const queues: Input["queue"][] = [];
+  const Probe = () => {
+    queues.push(useChatQueue(owner.chatId, "chat:one"));
+    return null;
+  };
+  renderToString(
+    createElement(QueryClientProvider, { client }, createElement(Probe)),
+  );
+  const queue = queues[0];
+  assert.ok(queue);
+  const id = queue.begin("/compact", []);
+  const bodies: unknown[] = [];
+  t.mock.method(globalThis, "fetch", (_url: string, init?: RequestInit) => {
+    if (typeof init?.body === "string") bodies.push(JSON.parse(init.body));
+    return Promise.resolve(
+      Response.json({ error: "handoff-command" }, { status: 409 }),
+    );
+  });
+  const { chat } = read(
+    {
+      owner,
+      queue,
+      picker: {
+        id: "claude",
+        switchable: true,
+        onOpen: () => {},
+        pendingSwitch: { provider: "codex" },
+      },
+    },
+    client,
+    PAGE,
+    { ...NO_REQUEST, turn: "idle", queued: 0 },
+  );
+  assert.equal(await chat.onSend("", []), false);
+  assert.deepEqual(bodies, [{ text: "/compact", id }]);
+  assert.equal(queue.retry.current, null);
+  client.clear();
 });
