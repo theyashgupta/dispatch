@@ -3,6 +3,7 @@ import {
   DEFAULT_PROVIDER_ID,
   sessionProvider,
 } from "../../../shared/active-session.js";
+import type { DelegatedChat } from "./delegation.service.js";
 import { pickedFolder } from "./chat-folder.service.js";
 import {
   requireChatRepository,
@@ -37,6 +38,7 @@ import { MARKER_ERROR } from "../../shared/http/index.js";
 import { withTurnAdmission } from "../updates/index.js";
 import { assertUsableAccount } from "../accounts/index.js";
 import {
+  calls,
   admitChat,
   assertNewChatModel,
   changeChat,
@@ -379,7 +381,41 @@ async function useCodexFallback(input: CreateChatInput): Promise<boolean> {
   }
 }
 
-async function createAndSend(input: CreateChatInput): Promise<ChatDetail> {
+export const chatDelegation = {
+  allowed(id: string) {
+    const chat = chatRecord(id);
+    return !!chat && !chat.parent;
+  },
+  delegate(id: string, request: string | number, task: string, model?: string) {
+    const caller = requireChat(id);
+    if (caller.parent) throw new ConflictError("nested-delegation");
+    return calls.delegate(id, request, task, model, (child) =>
+      withTurnAdmission(() =>
+        createAndSend(
+          {
+            provider: "codex",
+            permissionMode: "ask",
+            folder: caller.folder,
+            text: child.task,
+            ...(child.model && { modelChoice: { model: child.model } }),
+          },
+          child,
+        ),
+      ),
+    );
+  },
+  read: (
+    id: string,
+    name: "wait" | "call_status" | "cancel_call",
+    callId: string,
+  ) => calls.read(id, name, callId),
+  clear: () => calls.clear(),
+};
+
+async function createAndSend(
+  input: CreateChatInput,
+  child?: DelegatedChat,
+): Promise<ChatDetail> {
   if (input.provider === "codex") {
     if (input.permissionMode !== "ask")
       throw new ValidationError("invalid-permission-mode");
@@ -390,6 +426,13 @@ async function createAndSend(input: CreateChatInput): Promise<ChatDetail> {
       .detect();
     if (state !== "ready")
       throw new ConflictError("provider-not-ready", { reason: state });
+    if (child) {
+      const usage = await chatStreamTools
+        .lookupProvider("codex")
+        .account.usage();
+      if (usage?.atLimit || usage?.ordinaryUsageAllowed === false)
+        throw new ConflictError("codex-usage-limit");
+    }
   }
   const picked = input.worktree
     ? await requireChatRepository(input.folder).catch((err: unknown) => {
@@ -421,10 +464,11 @@ async function createAndSend(input: CreateChatInput): Promise<ChatDetail> {
   if (input.fromCardId !== undefined && !getCardRow(input.fromCardId)) {
     throw new ValidationError("unknown-card");
   }
-  const id = randomUUID();
+  const id = child?.id ?? randomUUID();
   if (modelChoice) await assertNewChatModel(id, modelChoice, provider);
   if (input.accountId !== undefined) await assertUsableAccount(input.accountId);
   await admitChat(id, provider);
+  child?.signal.throwIfAborted();
 
   const now = new Date().toISOString();
   const row: Omit<ChatRow, "folder"> = {
@@ -432,6 +476,7 @@ async function createAndSend(input: CreateChatInput): Promise<ChatDetail> {
     id,
     title: chatTitle(input.text),
     scratch: picked === undefined,
+    ...(child && { parent: child.parent }),
     permissionMode: moved ? "ask" : input.permissionMode,
     ...(modelChoice ? { modelChoice } : {}),
     ...(input.accountId === undefined
@@ -454,9 +499,17 @@ async function createAndSend(input: CreateChatInput): Promise<ChatDetail> {
     await insertChat({ ...row, folder }, notice);
   }
   try {
-    await sendChatInput(id, input.text, input.attachments ?? [], true);
+    child?.signal.throwIfAborted();
+    const sent = await sendChatInput(
+      id,
+      input.text,
+      input.attachments ?? [],
+      true,
+    );
+    if (child && (sent === "failed" || sent === "held" || sent === "removed"))
+      throw new ConflictError("not-sent");
   } catch (error) {
-    if (input.attachments?.length) throw error;
+    if (child || input.attachments?.length) throw error;
     storeFailedFirst(id, chatKey(id), input.text);
   }
   return getChat(id);

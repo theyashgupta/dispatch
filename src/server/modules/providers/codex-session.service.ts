@@ -71,6 +71,8 @@ export async function openCodexSession(
   let closing = Promise.resolve();
   let seq = 0;
   let active: string | undefined;
+  let lastAnswer: string | undefined;
+  const filesChanged = new Set<string>();
   let pending: (() => void)[] | undefined;
   const steers = new Map<string, (result: SteerResult) => void>();
   function settleSteer(id: string, result: SteerResult) {
@@ -94,10 +96,14 @@ export async function openCodexSession(
     }
     if (event.type === "turn.started") {
       active = event.turnId;
+      lastAnswer = undefined;
+      filesChanged.clear();
       if (event.source === "terminal") event = { ...event, source: "auto" };
     } else if (event.type !== "session") {
       if (!active || event.turnId !== active) return;
       if (event.type === "turn.ended") {
+        if (lastAnswer !== undefined) event.lastAnswer ??= lastAnswer;
+        if (filesChanged.size) event.filesChanged = [...filesChanged];
         if (closed || transportFailure) {
           event = { ...event };
           delete event.code;
@@ -180,6 +186,32 @@ export async function openCodexSession(
     if (pending) pending.push(apply);
     else apply();
   }
+  function completedItem(item: unknown) {
+    confirmItem(item);
+    if (!item || typeof item !== "object" || !("type" in item)) return;
+    if (
+      item.type === "agentMessage" &&
+      "text" in item &&
+      typeof item.text === "string"
+    )
+      lastAnswer = item.text;
+    if (
+      item.type === "fileChange" &&
+      "status" in item &&
+      item.status === "completed" &&
+      "changes" in item &&
+      Array.isArray(item.changes)
+    )
+      item.changes.forEach((change: unknown) => {
+        if (
+          change &&
+          typeof change === "object" &&
+          "path" in change &&
+          typeof change.path === "string"
+        )
+          filesChanged.add(change.path);
+      });
+  }
   function confirmItem(item: unknown) {
     if (
       item &&
@@ -200,8 +232,10 @@ export async function openCodexSession(
           if (
             (method === "item/started" || method === "item/completed") &&
             params.turnId === active
-          )
-            confirmItem(params.item);
+          ) {
+            if (method === "item/completed") completedItem(params.item);
+            else confirmItem(params.item);
+          }
           if (method === "turn/completed") {
             const turn = params.turn;
             if (
@@ -212,7 +246,7 @@ export async function openCodexSession(
               "items" in turn &&
               Array.isArray(turn.items)
             )
-              turn.items.forEach(confirmItem);
+              turn.items.forEach(completedItem);
           }
         }
         recorder?.onNotification?.(message);

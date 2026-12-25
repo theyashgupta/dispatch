@@ -227,11 +227,65 @@ test("isolated MCP transport authenticates every call and never reports credenti
   stop();
   fs.mkdirSync(folder, { recursive: true });
   fs.writeFileSync(join(folder, "stale.json"), "stale");
-  const restarted = await startToolServer(true, emptyHistory);
+  const restarted = await startToolServer(true, emptyHistory, {
+    allowed: (id) => id === "a",
+    delegate: (id) => {
+      revokeChatTools(id);
+      return Promise.resolve("busy");
+    },
+    read: (id, name, callId) =>
+      Promise.resolve({ id, name, callId, state: "unknown" }),
+    clear: () => {},
+  });
   t.after(restarted);
   assert.equal(fs.existsSync(folder), false);
   assert.equal((await post("ping", {}, foreign)).status, 401);
-  assert.ok(issue());
+  header = issue() ?? "";
+  const childHeader = issueChatTools("b", "chat:b", "codex")?.mcp?.http_headers
+    .Authorization;
+  assert.ok(childHeader);
+  assert.doesNotMatch(
+    (await post("tools/list", {}, childHeader)).body,
+    /delegate/,
+  );
+  const list = (await post("tools/list")).body;
+  for (const name of ["delegate", "wait", "call_status", "cancel_call"]) {
+    assert.ok(list.includes(name));
+    const args =
+      name === "delegate" ? { to: "codex", task: "work" } : { callId: "old" };
+    assert.match(
+      (await post("tools/call", { name, arguments: args }, childHeader)).body,
+      /-32602/,
+    );
+    for (const extra of ["chatId", "access", "schema"])
+      assert.match(
+        (
+          await post("tools/call", {
+            name,
+            arguments: { ...args, [extra]: "x" },
+          })
+        ).body,
+        /-32602/,
+      );
+  }
+  assert.match(
+    (
+      await post("tools/call", {
+        name: "call_status",
+        arguments: { callId: "old" },
+      })
+    ).body,
+    /unknown/,
+  );
+  assert.equal(
+    (
+      await post("tools/call", {
+        name: "delegate",
+        arguments: { to: "codex", task: "work" },
+      })
+    ).status,
+    401,
+  );
   restarted();
   assert.equal(issue(), undefined);
 });

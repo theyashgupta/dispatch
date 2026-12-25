@@ -319,6 +319,7 @@ export interface PushSubscriptionRow {
 }
 
 export interface ChatRow {
+  parent?: { chatId: string; turnId: string };
   provider?: string;
   id: string;
   title: string;

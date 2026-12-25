@@ -27,6 +27,101 @@ const tools = [
   inputSchema: { type: "object", properties: {}, additionalProperties: false },
 }));
 
+type CallAction = "wait" | "call_status" | "cancel_call";
+interface DelegationPort {
+  allowed(chatId: string): boolean;
+  delegate(
+    chatId: string,
+    request: string | number,
+    task: string,
+    model?: string,
+  ): Promise<unknown>;
+  read(chatId: string, name: CallAction, callId: string): Promise<unknown>;
+  clear(): void;
+}
+
+const stringInput = { type: "string", minLength: 1 };
+const delegationTools = [
+  {
+    name: "delegate",
+    description:
+      "Ask Codex to work in this folder. Returns the result or a running call after 45 seconds.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        to: { type: "string", enum: ["codex"] },
+        task: stringInput,
+        model: stringInput,
+      },
+      required: ["to", "task"],
+      additionalProperties: false,
+    },
+    annotations: {
+      readOnlyHint: false,
+      destructiveHint: true,
+      openWorldHint: true,
+    },
+  },
+  ...[
+    {
+      name: "wait",
+      description:
+        "Wait up to 45 seconds for a call. A timeout leaves the call running.",
+    },
+    {
+      name: "call_status",
+      description: "Read the current call result immediately.",
+    },
+    {
+      name: "cancel_call",
+      description: "Stop a running call and keep its chat.",
+    },
+  ].map((tool) => ({
+    ...tool,
+    inputSchema: {
+      type: "object",
+      properties: { callId: stringInput },
+      required: ["callId"],
+      additionalProperties: false,
+    },
+    annotations: {
+      readOnlyHint: tool.name !== "cancel_call",
+      destructiveHint: tool.name === "cancel_call",
+      openWorldHint: false,
+    },
+  })),
+];
+
+function delegationRequest(
+  port: DelegationPort,
+  chatId: string,
+  id: string | number,
+  name: unknown,
+  args: unknown,
+) {
+  if (!object(args) || !port.allowed(chatId)) return;
+  if (name === "delegate") {
+    const { to, task, model } = args;
+    if (
+      to !== "codex" ||
+      typeof task !== "string" ||
+      !task.trim() ||
+      (model !== undefined && (typeof model !== "string" || !model.trim())) ||
+      Object.keys(args).some((key) => !["to", "task", "model"].includes(key))
+    )
+      return;
+    return () => port.delegate(chatId, id, task, model);
+  }
+  const { callId } = args;
+  if (
+    (name === "wait" || name === "call_status" || name === "cancel_call") &&
+    typeof callId === "string" &&
+    callId.trim() &&
+    Object.keys(args).length === 1
+  )
+    return () => port.read(chatId, name, callId);
+}
+
 let active: { registry: ToolRegistry; stop: () => void } | undefined;
 
 export function issueChatTools(owner: string, key: string, provider: string) {
@@ -57,6 +152,7 @@ async function handle(
   res: ServerResponse,
   registry: ToolRegistry,
   readHistory: HistoryReader,
+  delegation?: DelegationPort,
 ) {
   function finish(status: number, body?: unknown) {
     res.statusCode = status;
@@ -131,19 +227,28 @@ async function handle(
     case "ping":
       return result({});
     case "tools/list":
-      return result({ tools });
+      return result({
+        tools: delegation?.allowed(chatId)
+          ? [...tools, ...delegationTools]
+          : tools,
+      });
     case "tools/call": {
       if (
         !object(params) ||
-        (params.name !== "capabilities" && params.name !== "read_history") ||
         Object.keys(params).some(
           (key) => !["name", "arguments", "_meta"].includes(key),
-        ) ||
-        (params.arguments !== undefined &&
-          (!object(params.arguments) || Object.keys(params.arguments).length))
+        )
       )
         return error(-32602, "Invalid tool or arguments");
-      const history = params.name === "read_history";
+      const { name, arguments: args } = params;
+      const history = name === "read_history";
+      const run =
+        history || name === "capabilities"
+          ? args === undefined || (object(args) && !Object.keys(args).length)
+            ? () => callTool(name, chatId, readHistory)
+            : undefined
+          : delegation && delegationRequest(delegation, chatId, id, name, args);
+      if (!run) return error(-32602, "Invalid tool or arguments");
       if (history && (reading.has(chatId) || reading.size >= 4))
         return result({
           isError: true,
@@ -151,9 +256,14 @@ async function handle(
         });
       if (history) reading.add(chatId);
       try {
-        const text = await callTool(params.name, chatId, readHistory);
+        const value = await run();
+        const text = typeof value === "string" ? value : JSON.stringify(value);
         if (registry.resolve(header) !== chatId) return finish(401);
-        return result({ content: [{ type: "text", text }] });
+        return result({
+          ...(name === "delegate" &&
+            typeof value === "string" && { isError: true }),
+          content: [{ type: "text", text }],
+        });
       } catch {
         if (registry.resolve(header) !== chatId) return finish(401);
         return result({
@@ -172,6 +282,7 @@ async function handle(
 export async function startToolServer(
   enabled: boolean,
   readHistory: HistoryReader,
+  delegation?: DelegationPort,
 ) {
   active?.stop();
   try {
@@ -198,7 +309,7 @@ export async function startToolServer(
         res.end();
         return;
       }
-      void handle(req, res, registry, readHistory).catch(() => {
+      void handle(req, res, registry, readHistory, delegation).catch(() => {
         res.statusCode = 500;
         res.end();
       });
@@ -212,6 +323,7 @@ export async function startToolServer(
     stopped = true;
     if (active?.registry === registry) active = undefined;
     registry?.clear();
+    delegation?.clear();
     registry = undefined;
     server.close();
     server.closeAllConnections();

@@ -1,5 +1,7 @@
+import { Delegations } from "./delegation.service.js";
 import type { Delivery } from "../../../shared/chat-queue.js";
 import {
+  failQueue,
   storeFailedFirst,
   deleteQueue,
   knownMessage,
@@ -171,6 +173,19 @@ export const chatStreamTools = {
   now: () => Date.now(),
 };
 
+export const calls = new Delegations(async (id) => {
+  if (!records.has(id)) return;
+  const key = chatKey(id);
+  try {
+    if (knownMessage(id, key) === "waiting") failQueue(key, id, "stopped");
+  } finally {
+    await chatStreamTools.stopStream(key);
+  }
+  if (streamStatus(id, key).alive || streamLaunching(key))
+    throw new InternalError("chat-stop-failed");
+  if (chatRecord(id)) await chatStreamPort.setState(id, key, "idle");
+});
+
 const records = new Map<string, ChatRow>();
 const lastActive = new Map<string, number>();
 const sending = new Map<string, number>();
@@ -239,6 +254,8 @@ export async function removeChat(
   const key = chatKey(id);
   deleted.add(id);
   try {
+    const cancelling = calls.stop(id);
+    if (cancelling) await cancelling;
     await stopChat(id);
     if (streamStatus(id, key).alive || streamLaunching(key)) {
       throw new InternalError("chat-delete-failed");
@@ -316,7 +333,11 @@ function liveChats(exclude?: string): LiveChat[] {
     if (!status.alive && !streamLaunching(key)) continue;
     live.push({
       id,
-      busy: streamBusy(key) || status.queued > 0 || (sending.get(id) ?? 0) > 0,
+      busy:
+        calls.busy(id) ||
+        streamBusy(key) ||
+        status.queued > 0 ||
+        (sending.get(id) ?? 0) > 0,
       idleSince: lastActive.get(id) ?? 0,
     });
   }
@@ -595,7 +616,26 @@ async function chatLaunch(
         "provider-not-ready",
         `${provider.label} is not ready (${state}).`,
       );
-    await admitChat(id, providerId);
+    try {
+      await admitChat(id, providerId);
+    } catch (error) {
+      if (calls.starting(id) && !deleted.has(id)) {
+        deleted.add(id);
+        try {
+          await deleteChatRow(id);
+          deleteQueue(chatKey(id));
+          records.delete(id);
+          lastActive.delete(id);
+          calls.fail(
+            id,
+            error instanceof ConflictError ? error.code : "admission-failed",
+          );
+        } finally {
+          deleted.delete(id);
+        }
+      }
+      throw error;
+    }
     return { argv: [], env: {}, cwd: requireChat(id).folder };
   }
   await admitChat(id, providerId);
@@ -654,6 +694,13 @@ async function chatLaunch(
 }
 
 const chatStreamPort: StreamOwnerPort = {
+  turnEvent: (id, event) => calls.event(id, event),
+  stopCalls: (id) => calls.stop(id),
+  sendFailed: (id, reason) => calls.fail(id, reason),
+  exited(id) {
+    calls.fail(id, "Codex exited before the turn finished.");
+    return calls.stop(id) ?? Promise.resolve();
+  },
   async prepareQueue(id) {
     const chat = requireChat(id);
     if (chat.worktree) await assertChatWorktreePresent(chat);
@@ -796,6 +843,8 @@ async function sendAdmitted(
       text,
       uploads,
       () => {
+        if (options.id === id && calls.cancelled(id))
+          throw new ConflictError("cancelled");
         if (streamStatus(id, key).requests.length > 0) {
           throw new ConflictError("session-state-refused", {
             reason: `${lookupProvider(sessionProvider(chat)).label} asked a question. Answer it first.`,
@@ -828,8 +877,16 @@ export function answerChat(
   requestId: string,
   answer: StreamAnswer,
 ): Promise<void> {
-  requireChat(id);
-  return answerStream(id, chatKey(id), requestId, answer);
+  const chat = requireChat(id);
+  const key = chatKey(id);
+  if (
+    chat.parent &&
+    !streamStatus(id, key).requests.some((r) => r.id === requestId)
+  )
+    return Promise.reject(new NotFoundError("unknown-request"));
+  return answerStream(id, key, requestId, answer).then(() => {
+    if (answer.choice === "deny") calls.denied(id, requestId);
+  });
 }
 
 export function interruptChat(
@@ -837,12 +894,15 @@ export function interruptChat(
   holdId?: string,
 ): Promise<InterruptResult> {
   requireChat(id);
-  if (holdId) return Promise.resolve(holdStream(id, chatKey(id), holdId));
-  return interruptStreamOwner({
-    ownerId: id,
-    sessionId: chatKey(id),
-    transcriptKey: chatKey(id),
-  });
+  const pending = calls.stop(id);
+  const interrupted = holdId
+    ? Promise.resolve(holdStream(id, chatKey(id), holdId))
+    : interruptStreamOwner({
+        ownerId: id,
+        sessionId: chatKey(id),
+        transcriptKey: chatKey(id),
+      });
+  return Promise.all([interrupted, pending]).then(([result]) => result);
 }
 
 export function chatModelState(

@@ -74,7 +74,7 @@ import {
 } from "../modules/card-status/index.js";
 import { readChatHistory } from "../modules/handoff/index.js";
 import { startToolServer } from "../modules/tool-server/index.js";
-import { startChats } from "../modules/chats/index.js";
+import { chatDelegation, startChats } from "../modules/chats/index.js";
 import {
   VAPID_KEYS_PATH,
   getCrossSessionInbound,
@@ -543,6 +543,7 @@ export async function main(opts: MainOptions = {}): Promise<{ port: number }> {
   stopToolServer = await startToolServer(
     readToolServerEnabled(),
     readChatHistory,
+    chatDelegation,
   );
   markBooted();
   startServiceUpdates();

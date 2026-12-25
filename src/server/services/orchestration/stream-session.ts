@@ -133,6 +133,9 @@ export interface StreamRecord {
 }
 
 export interface StreamOwnerPort {
+  turnEvent?(id: string, event: TurnEvent): void;
+  stopCalls?(id: string): Promise<void> | undefined;
+  sendFailed?(id: string, reason: string): void;
   prepareQueue?(id: string, key: string): Promise<void>;
   commandRoot?(id: string): string;
   checkQueue?(owner: string, key: string, retry: boolean): void;
@@ -725,6 +728,7 @@ async function endCodexCardTurn(
 
 function onEvent(entry: LiveStream, event: TurnEvent): void {
   if (entry.stopping || streams.get(entry.sessionId) !== entry) return;
+  entry.port.turnEvent?.(entry.cardId, event);
   const codexCard = entry.port === cardPort && entry.provider.id === "codex";
   if (codexCard && event.type === "turn.started") {
     if (entry.turn === "idle") beginTurn(entry, null, null, null);
@@ -1594,6 +1598,9 @@ export function interruptStreamTurn(
 /** A move can outlive the child, and a restart can precede the result that settles the card. */
 function markInterrupted(entry: LiveStream): void {
   entry.interrupted = true;
+  void entry.port
+    .stopCalls?.(entry.cardId)
+    ?.catch(() => console.warn("Cannot stop the delegated chat."));
   if (stopWatches.has(entry.sessionId)) stopWatches.set(entry.sessionId, true);
   if (entry.port === cardPort && entry.limited)
     logWrite(
@@ -1781,6 +1788,10 @@ export async function stopStream(
   if (sessionId.startsWith("chat:")) revokeChatTools(sessionId.slice(5));
   stoppingIds.add(sessionId);
   try {
+    if (sessionId.startsWith("chat:")) {
+      const pending = portOf(sessionId).stopCalls?.(sessionId.slice(5));
+      if (pending) await pending;
+    }
     const entry =
       streams.get(sessionId) ??
       (await launching.get(sessionId)?.catch(() => undefined));
@@ -1855,6 +1866,8 @@ function recordResult(id: string, delivered: boolean, cancelled = false) {
 }
 
 function recordFailure(key: string, id: string | undefined, reason: string) {
+  if (key.startsWith("chat:") && (!id || id === key.slice(5)))
+    portOf(key).sendFailed?.(key.slice(5), reason);
   try {
     failQueue(key, id, reason);
   } catch {
@@ -1886,6 +1899,7 @@ function reconcileWaiting(
 function holdAfterReadFailure(entry: LiveStream) {
   if (!entry.queueReadFailed) return false;
   entry.queueReadFailed = false;
+  entry.port.sendFailed?.(entry.cardId, "queue-read-failed");
   holdUnreadQueue(
     entry.sessionId,
     entry.held.map((h) => h.id),
@@ -2068,7 +2082,10 @@ function pump(owner: string, key: string, completed?: string) {
   const rows = waitingRows(key);
   if (rows === null) {
     if (live) live.queueReadFailed = true;
-    else holdUnreadQueue(key, []);
+    else {
+      holdUnreadQueue(key, []);
+      portOf(key).sendFailed?.(owner, "queue-read-failed");
+    }
   }
   if (!rows?.length && !(live?.queueReadFailed && !blocked(live))) {
     if (completed) recordResult(completed, true);
@@ -2120,7 +2137,7 @@ function pump(owner: string, key: string, completed?: string) {
     console.warn("[stream] queue claim failed");
     try {
       if (completed) recordResult(completed, true);
-      failQueue(
+      recordFailure(
         key,
         undefined,
         error instanceof HttpError ? error.code : "claim-failed",

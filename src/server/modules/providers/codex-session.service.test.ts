@@ -154,6 +154,7 @@ async function memory(
     models,
     interrupts,
     exits,
+    notify,
     partial: (text: string) =>
       notify("item/completed", {
         item: { type: "agentMessage", id: "a", text },
@@ -713,4 +714,25 @@ void test("an early item records one user message", async (t) => {
     history.events.flatMap((e) => (e.type === "user" ? [e.text] : [])),
     ["focus"],
   );
+});
+
+void test("the final turn includes completed edits and the last answer without deltas", async () => {
+  const events: TurnEvent[] = [];
+  const d = await memory((e) => events.push(e));
+  await d.session.send("task", turn);
+  d.partial("done");
+  d.notify("item/completed", {
+    item: {
+      id: "edit",
+      type: "fileChange",
+      status: "completed",
+      changes: [{ path: "a.ts" }],
+    },
+  });
+  d.ok();
+  const end = events.at(-1);
+  assert.ok(end?.type === "turn.ended");
+  assert.equal(end.lastAnswer, "done");
+  assert.deepEqual(end.filesChanged, ["a.ts"]);
+  await d.session.close();
 });

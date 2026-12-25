@@ -487,3 +487,231 @@ for (const outcome of [
     },
   );
 }
+
+for (const action of [
+  "delete",
+  "stop",
+  "interrupt",
+  "delete child",
+  "fail",
+  "send failed",
+  "deny",
+  "limit",
+  "cap",
+  "late cap",
+  "unavailable",
+  "cancel",
+  "restart",
+  "during launch",
+  "idle",
+] as const) {
+  void test("delegated Codex turn handles " + action, async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const caller = await storedChat(
+      t,
+      action === "unavailable" ? "too-old" : "ready",
+    );
+    t.mock.method(provider.account, "usage", () =>
+      Promise.resolve({
+        atLimit: action === "limit",
+        ordinaryUsageAllowed: true,
+        rateLimitReachedType: null,
+      }),
+    );
+    let checks = 0;
+    if (action === "cap" || action === "late cap")
+      t.mock.method(stream.chatStreamTools, "memoryCheck", () =>
+        Promise.resolve(
+          action === "late cap" && checks++ === 0
+            ? { ok: true }
+            : { ok: false, reason: "low" },
+        ),
+      );
+    let started = () => {};
+    const readyToAnswer = new Promise<void>((resolve) => {
+      started = resolve;
+    });
+    let launch = () => {};
+    let finish = () => {};
+    let answers = 0;
+    let closed = 0;
+    const open = (args: OpenInput) => {
+      if (action === "fail") return Promise.reject(new Error("cannot launch"));
+      const base = { sessionId: args.sessionId, turnId: "t", at: "", seq: 1 };
+      const session: TestSession = {
+        nativeId: randomUUID(),
+        events: {
+          [Symbol.asyncIterator]: () => ({
+            next: () => Promise.resolve({ done: true, value: undefined }),
+          }),
+        },
+        terminal: () => null,
+        history: () => Promise.resolve({ events: [], cursor: null }),
+        configure: (options) => Promise.resolve(options),
+        answer(id) {
+          answers++;
+          args.onAnswered?.(id);
+          return Promise.resolve();
+        },
+        send(content) {
+          if (content === "idle" || content === "later") {
+            args.onEvent?.({
+              ...base,
+              turnId: content,
+              type: "turn.started",
+              source: "chat",
+            });
+            args.onEvent?.({
+              ...base,
+              turnId: content,
+              type: "turn.ended",
+              status: "completed",
+              code: "success",
+              lastAnswer: content,
+            });
+            return Promise.resolve({ turnId: content });
+          }
+          assert.equal(content, "work");
+          if (action === "send failed")
+            return Promise.reject(new Error("not sent"));
+          args.onEvent?.({ ...base, type: "turn.started", source: "chat" });
+          args.onEvent?.({
+            ...base,
+            type: "request.opened",
+            requestId: "r",
+            toolName: "Edit",
+            description: "",
+            input: {},
+            suggestions: [],
+            toolUseId: "e",
+          });
+          finish = () =>
+            args.onEvent?.({
+              ...base,
+              type: "turn.ended",
+              status: "completed",
+              code: "success",
+            });
+          started();
+          return Promise.resolve({ turnId: "t" });
+        },
+        cancel: () => Promise.resolve({ stopped: true, restoreText: null }),
+        close() {
+          closed++;
+          args.onExit?.({ code: null, signal: null });
+          return Promise.resolve();
+        },
+      };
+      if (action === "during launch")
+        return new Promise<TestSession>((resolve) => {
+          launch = () => {
+            args.onOpen?.(session);
+            resolve(session);
+          };
+          started();
+        });
+      args.onOpen?.(session);
+      return Promise.resolve(session);
+    };
+    t.mock.method(provider, "open", open);
+    if (action === "idle") await stream.sendChatInput(caller, "idle", []);
+    const port = chats.chatDelegation;
+    let pending = port.delegate(caller, 1, "work");
+    if (
+      [
+        "limit",
+        "cap",
+        "late cap",
+        "fail",
+        "send failed",
+        "unavailable",
+      ].includes(action)
+    ) {
+      const result = await pending;
+      assert.ok(typeof result !== "string");
+      assert.equal(result.state, "failed");
+      assert.ok(result.text);
+      if (action !== "fail" && action !== "send failed")
+        assert.equal(store.getChat(result.callId), undefined);
+      else await chats.deleteChat(result.callId);
+      return;
+    }
+    await readyToAnswer;
+    const child = store
+      .listChats()
+      .find((row) => row.parent?.chatId === caller);
+    assert.ok(child);
+    assert.equal(child.folder, stream.requireChat(caller).folder);
+    assert.equal(child.permissionMode, "ask");
+    assert.equal(child.scratch, false);
+    assert.ok(!("worktree" in child));
+    assert.equal(port.allowed(child.id), false);
+    assert.equal(
+      (await port.read(caller, "call_status", child.id)).state,
+      "running",
+    );
+    if (action === "restart") {
+      port.clear();
+      assert.equal(
+        (await port.read(caller, "wait", child.id)).state,
+        "unknown",
+      );
+      assert.equal(port.allowed(child.id), false);
+      const restored = { ...child, id: randomUUID() };
+      await store.putChat(restored);
+      assert.equal(port.allowed(restored.id), false);
+      await chats.deleteChat(restored.id);
+      await chats.deleteChat(child.id);
+      await pending;
+      return;
+    }
+    if (action === "during launch") {
+      const removing = chats.deleteChat(caller);
+      launch();
+      await removing;
+      assert.equal(
+        store.messageQueue().records?.find(child.id)?.state,
+        "failed",
+      );
+    } else if (action === "idle") {
+      assert.equal(child.parent?.turnId, "idle");
+      assert.ok(!stream.idleStopTick(Number.MAX_SAFE_INTEGER).includes(caller));
+      await port.read(caller, "cancel_call", child.id);
+    } else if (action === "cancel")
+      await port.read(caller, "cancel_call", child.id);
+    else if (action === "deny") {
+      t.mock.timers.tick(45000);
+      const timeout = await pending;
+      assert.ok(typeof timeout !== "string");
+      assert.equal(timeout.state, "running");
+      assert.equal(answers, 0);
+      assert.equal(stream.chatStreamStatus(child.id).requests.length, 1);
+      pending = port.read(caller, "wait", child.id);
+      const deny = () => stream.answerChat(child.id, "r", { choice: "deny" });
+      const replies = await Promise.allSettled([deny(), deny()]);
+      assert.equal(replies.filter((r) => r.status === "fulfilled").length, 1);
+      finish();
+    } else if (action === "delete") await chats.deleteChat(caller);
+    else if (action === "delete child") await chats.deleteChat(child.id);
+    else if (action === "stop")
+      await stream.chatStreamTools.stopStream(stream.chatKey(caller));
+    else await stream.interruptChat(caller, randomUUID());
+    const result = await pending;
+    assert.ok(typeof result !== "string");
+    assert.equal(result.state, action === "deny" ? "completed" : "cancelled");
+    assert.equal(result.denied.length, action === "deny" ? 1 : 0);
+    assert.equal(answers, result.denied.length);
+    if (action !== "deny") assert.equal(closed, 1);
+    else {
+      await stream.sendChatInput(child.id, "later", []);
+      assert.deepEqual(
+        await port.read(caller, "call_status", child.id),
+        result,
+      );
+    }
+    if (stream.chatRecord(child.id)) {
+      assert.equal(stream.requireChat(child.id).state, "idle");
+      await chats.deleteChat(child.id);
+    }
+  });
+}

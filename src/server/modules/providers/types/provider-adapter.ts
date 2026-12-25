@@ -195,6 +195,7 @@ type TurnLifecycle =
   | ({
       type: "turn.ended";
       lastAnswer?: string;
+      filesChanged?: string[];
       code?: string;
       undelivered?: true;
       settlesEffort?: boolean;
