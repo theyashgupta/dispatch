@@ -112,7 +112,8 @@ export function ChatHomeContainer({
       if (!raw) return null;
       const stored: unknown = JSON.parse(raw);
       if (
-        window.sessionStorage.getItem("dsp.draft." + draftKey)?.trim() &&
+        (fromCardId ||
+          window.sessionStorage.getItem("dsp.draft." + draftKey)?.trim()) &&
         stored &&
         typeof stored === "object" &&
         "pick" in stored &&

@@ -25,6 +25,7 @@ import {
 import type { ChatComposer } from "@/components/chat/ChatComposer";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { ChatHomeContainer } from "./ChatHomeContainer.js";
+import { chatsKeys } from "../queries/chats-queries.js";
 
 test("leaving chat home refuses an open trust request", (t) =>
   leaveHome(t, false));
@@ -227,8 +228,10 @@ async function leaveHome(
   let props!: ComponentProps<typeof ChatComposer>;
   let open = false;
   let draftLink: { model?: string; effort?: string } = {};
+  let fromCardId: string | undefined;
   function Probe() {
     const home = ChatHomeContainer({
+      fromCardId,
       start: {
         folder: "/repo",
         ...draftLink,
@@ -365,6 +368,7 @@ async function leaveHome(
       for (const [row, kept] of [
         ["remount with text", true],
         ["remount without text", false],
+        ["remount with card prefill", true],
         ["different model", false],
         ["different effort", false],
         ["clear and retype", true],
@@ -373,10 +377,15 @@ async function leaveHome(
       ] as const) {
         drafts.clear();
         saved = null;
+        fromCardId = row === "remount with card prefill" ? "card-1" : undefined;
+        if (fromCardId)
+          client.setQueryData(chatsKeys.fromCard(fromCardId), {
+            card: { id: fromCardId, title: "hello" },
+          });
         draftLink = row === "remount with text" ? { model: "custom" } : {};
         await remount();
         assert.equal(await submit("/model a"), true, row);
-        if (row !== "remount without text")
+        if (!fromCardId && row !== "remount without text")
           drafts.set("dsp.draft.new", "hello");
         if (row === "different model") draftLink = { model: "custom" };
         if (row === "different effort") draftLink = { effort: "low" };
@@ -390,7 +399,13 @@ async function leaveHome(
           assert.equal(await submit("hello"), succeed, row);
           succeed = false;
         } else await remount();
-        assert.equal(drafts.has("dsp.draft.model.new"), kept, row);
+        if (fromCardId) assert.equal(props.preset?.text, "hello");
+        assert.ok(props.draftKey);
+        assert.equal(
+          drafts.has("dsp.draft.model." + props.draftKey),
+          kept,
+          row,
+        );
         body = undefined;
         await submit("hello");
         assert.deepEqual(
@@ -398,6 +413,7 @@ async function leaveHome(
           {
             text: "hello",
             folder: "/repo",
+            ...(fromCardId ? { fromCardId } : {}),
             permissionMode: "ask",
             ...(kept || draftLink.model || draftLink.effort
               ? { provider: "claude" }
