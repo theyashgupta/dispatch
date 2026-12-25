@@ -146,3 +146,19 @@ void test("POST refuses a bad body, an unlisted model, a running turn and an unk
   assert.deepEqual([gone.status, gone.body.error], [404, "unknown-card"]);
   assert.deepEqual(persisted, []);
 });
+
+void test("a stale model change cannot reach the active session", async () => {
+  persisted.length = 0;
+  const route = "/sessions/C-term/model";
+  const stale = await call("POST", route, {
+    effort: "high",
+    sessionId: "other",
+  });
+  assert.deepEqual([stale.status, stale.body.error], [409, "session-changed"]);
+  assert.deepEqual(persisted, []);
+  assert.equal(
+    (await call("POST", route, { effort: "low", sessionId: "s1" })).status,
+    200,
+  );
+  assert.deepEqual(persisted, [{ effort: "low" }]);
+});
