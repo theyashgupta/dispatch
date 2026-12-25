@@ -29,6 +29,15 @@ import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { mergeReturn, openDraft } from "./composer-draft";
 import { stepHistory, type Prompt } from "./composer-history";
+import {
+  modifier,
+  useSendKey,
+  requiresModifier,
+  submission,
+  useComposerRedirect,
+} from "./composer-keys";
+import { useComposerStash, skipPreset, skippedPreset } from "./composer-stash";
+import { StashMenu } from "./StashMenu";
 import { StopButton } from "./StopButton";
 import { attachmentsToRestore, mergeRestore } from "./composer-stop";
 import { Textarea } from "@/components/ui/textarea";
@@ -138,7 +147,7 @@ export function ChatComposer({
   model = null,
   account = null,
   draftKey,
-  preset = null,
+  preset: offered = null,
   restore = null,
   controls = null,
   placeholder,
@@ -157,6 +166,13 @@ export function ChatComposer({
     : agent
       ? { label: `Message ${agent}`, placeholder: `Reply to ${agent}` }
       : DEFAULT_COMPOSER_LABELS;
+  const [skipped, setSkipped] = useState(() => skippedPreset(draftKey));
+  if (skipped && offered && offered.text !== skipped) setSkipped(null);
+  const preset = offered?.text === skipped ? null : offered;
+  useEffect(() => {
+    if (skipped || !offered || !draftKey) return;
+    skipPreset(draftKey, null);
+  }, [offered, skipped, draftKey]);
   const [saved] = useState(() => openDraft(draftKey));
   const [submitting, setSubmitting] = useState(!!saved.inherited);
   const [restored, setRestored] = useState(!!saved.initial);
@@ -540,9 +556,11 @@ export function ChatComposer({
     !answer &&
     !lock &&
     hasDraft;
-  const mac = /Mac|iPhone|iPad/.test(globalThis.navigator?.platform ?? "");
-  const modifier = mac ? "⌘" : "Ctrl";
-  const send = (event: { metaKey: boolean; ctrlKey: boolean }) => {
+  const mode = useSendKey();
+  const required = requiresModifier(mode, value);
+  const sendHint = required ? modifier + "+Enter" : "Enter";
+  const queueHint = modifier + (required ? "+Shift+Enter" : "+Enter");
+  const send = (alternate: boolean) => {
     if (!canSend) return;
     if (answer) {
       answer.onSubmit(value);
@@ -571,7 +589,7 @@ export function ChatComposer({
     );
     if (!keepDraft) writeDraft(preview ? (current) => current : "");
     if (!onStored) commit(held.current.filter((a) => !sentIds.includes(a.id)));
-    const alternate = mac ? event.metaKey : event.ctrlKey;
+
     const delivery = steering ? (alternate ? "queue" : "steer") : undefined;
     void onSend(text, uploads, delivery)
       .catch(() => false)
@@ -624,6 +642,53 @@ export function ChatComposer({
       });
   };
 
+  const blocked = !state.enabled || !!lock || inAnswer || pending || reads > 0;
+  const { entries, drawer, openDrawer, take, stash, stashNote } =
+    useComposerStash({
+      prompt,
+      attachments,
+      blocked,
+      draftKey,
+      sending,
+      box,
+      preview: !!preview,
+      clear: () => {
+        if (preview) setPreview(null);
+        else {
+          if (preset) {
+            setSkipped(preset.text);
+            skipPreset(draftKey, preset.text);
+          }
+          edit("");
+        }
+        drop(attachments.map((a) => a.id));
+        setRefusals([]);
+      },
+      restore: (text, files) => {
+        edit(text);
+        restoreFiles(files);
+        setRefusals([]);
+        setFocusTick((n) => n + 1);
+      },
+    });
+  useComposerRedirect(box, drawer, requestOpen, stash, addFiles, (text) => {
+    const next = value + text;
+    if (next.length > SESSION_INPUT_MAX) {
+      setRefusals(["This message is too long. Shorten it and try again."]);
+      box.current?.focus();
+      return;
+    }
+    nextCaret.current = next.length;
+    if (answer) {
+      answer.onChange(next);
+      return;
+    }
+    setCaret(next.length);
+    setSuffixLength(0);
+    setActive(0);
+    setDismissedPath(false);
+    edit(next);
+  });
   const lockNote = modelLockNote(model?.disabledReason ?? null);
   const notice = lock
     ? lock.files
@@ -638,6 +703,7 @@ export function ChatComposer({
       ? [
           ...(refusal !== null ? [{ text: refusal, error: true }] : []),
           ...(answer ? [] : refusals).map((text) => ({ text, error: true })),
+          ...(stashNote && !answer ? [{ text: stashNote, error: true }] : []),
           ...(feedback !== null ? [feedback] : []),
           ...(lockNote !== null ? [{ text: lockNote, error: false }] : []),
         ]
@@ -651,6 +717,14 @@ export function ChatComposer({
 
   return (
     <div className="relative flex flex-col gap-(--space-sm)">
+      {!blocked && (
+        <StashMenu
+          entries={entries}
+          open={drawer}
+          onOpen={openDrawer}
+          onTake={take}
+        />
+      )}
       {trigger && (
         <FileMenu
           id={menuId}
@@ -724,6 +798,7 @@ export function ChatComposer({
         <Textarea
           ref={box}
           data-composer=""
+          data-send-key={mode}
           data-replaced-answer={answer?.replacingText ? "" : undefined}
           data-hidden-prompt={answer && prompt !== "" ? "" : undefined}
           data-has-attachments={
@@ -767,20 +842,28 @@ export function ChatComposer({
             setActive(0);
           }}
           onKeyDown={(e) => {
+            if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229)
+              return;
+            if (
+              (e.ctrlKey || e.metaKey) &&
+              !e.altKey &&
+              !e.shiftKey &&
+              e.key.toLowerCase() === "s"
+            ) {
+              e.preventDefault();
+              if (!e.repeat) stash();
+              return;
+            }
             if (
               answer !== undefined &&
               e.key === "Enter" &&
               e.repeat &&
-              !e.shiftKey &&
-              !e.nativeEvent.isComposing
+              !e.shiftKey
             ) {
               e.preventDefault();
               return;
             }
-            if (
-              (menuOpen || waitingForCommands) &&
-              !e.nativeEvent.isComposing
-            ) {
+            if (menuOpen || waitingForCommands) {
               const last = count - 1;
               if (e.key === "ArrowDown" || e.key === "ArrowUp") {
                 if (!count) return;
@@ -827,15 +910,22 @@ export function ChatComposer({
                 return;
               }
             }
-            if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing) {
-              return;
-            }
+            if (e.key !== "Enter") return;
+            const intent = submission(required, !!steering, {
+              mod: e.metaKey || e.ctrlKey,
+              shiftKey: e.shiftKey,
+              altKey: e.altKey,
+              repeat: e.repeat,
+              isComposing: e.nativeEvent.isComposing,
+              keyCode: e.nativeEvent.keyCode,
+            });
+            if (!intent) return;
             e.preventDefault();
             if (enterGuard.current !== null && canSend && !sending.current) {
               enterGuard.current = null;
               return;
             }
-            send(e);
+            send(intent === "queue");
           }}
           onPaste={(e) => {
             if (lock) return e.preventDefault();
@@ -880,7 +970,7 @@ export function ChatComposer({
                 role={note.error ? "alert" : "status"}
                 className={
                   note.error
-                    ? "text-xs text-destructive-text"
+                    ? "text-xs wrap-anywhere text-destructive-text"
                     : "text-xs text-muted-foreground"
                 }
               >
@@ -996,12 +1086,12 @@ export function ChatComposer({
                 aria-label={steering ? "Steer message" : "Send"}
                 title={
                   steering
-                    ? `Click or press Enter to steer ${agent ?? "this turn"}. ${modifier}+click or ${modifier}+Enter to queue.`
-                    : undefined
+                    ? `Click or press ${sendHint} to steer ${agent ?? "this turn"}. ${modifier}+click or ${queueHint} to queue.`
+                    : `Press ${sendHint} to send`
                 }
                 aria-busy={pending || undefined}
                 disabled={!canSend}
-                onClick={send}
+                onClick={(e) => send(modifier === "⌘" ? e.metaKey : e.ctrlKey)}
               >
                 {pending ? (
                   <Spinner aria-hidden={true} />

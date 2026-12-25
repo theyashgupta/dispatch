@@ -167,7 +167,7 @@ test("a plain binding never resolves with Cmd held, and ? resolves as typed with
 test("the global and board tables list each key once, board keys 1 to 7 follow the columns, and ? is global only", () => {
   const global = GLOBAL_SHORTCUTS.map((b) => b.key);
   const board = BOARD_SHORTCUTS.map((b) => b.key);
-  assert.deepEqual(global, ["k", "n", "?", "b"]);
+  assert.deepEqual(global, ["k", "o", "n", "?", "b"]);
   assert.deepEqual(board, [
     "j",
     "k",
@@ -278,4 +278,22 @@ test("isEditableRole flags a combobox or listbox and nothing else", () => {
   assert.equal(isEditableRole(withRole(null)), false);
   assert.equal(isEditableRole({ tagName: "BUTTON" }), false);
   assert.equal(isEditableRole(null), false);
+});
+
+test("New chat requires Mod and Shift, even from a composer", () => {
+  const rows = bindShortcuts(GLOBAL_SHORTCUTS, {
+    "meta+shift+o": () => undefined,
+  });
+  for (const modifier of [{ ctrlKey: true }, { metaKey: true }]) {
+    const event = key("O", {
+      ...modifier,
+      shiftKey: true,
+      target: { tagName: "TEXTAREA" },
+    });
+    assert.equal(resolveShortcut(event, rows, idle)?.label, "New chat");
+    assert.equal(
+      resolveShortcut({ ...event, shiftKey: false }, rows, idle),
+      null,
+    );
+  }
 });

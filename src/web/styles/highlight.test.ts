@@ -24,3 +24,18 @@ test("all three entry points load the same two-theme syntax rules", () => {
     assert.match(source, /styles\/tokens\.css/);
   }
 });
+
+test("chat search distinguishes the current match", () => {
+  const css = readFileSync(new URL("./globals.css", import.meta.url), "utf8");
+  assert.match(css, /::highlight\(chat-current\)/);
+  assert.match(css, /::highlight\(chat-matches\)/);
+});
+
+test("chat tools gallery uses the session composer with the live setting", () => {
+  const source = readFileSync(
+    new URL("../gallery-main.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.match(source, /#chat-tools/);
+  assert.match(source, /<SendKeySetting/);
+});

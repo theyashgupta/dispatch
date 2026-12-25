@@ -439,3 +439,9 @@ test("queued pictures keep separate previews when their pending ids match", () =
   assert.ok(html.includes("data:image/gif;base64,R0lGODlh"));
   assert.ok(html.includes("data:image/gif;base64,R0lGODdh"));
 });
+
+test("find is scoped to the session and starts closed", () => {
+  const html = renderChat();
+  assert.match(html, /data-chat-session/);
+  assert.doesNotMatch(html, /aria-label="Find in chat"/);
+});

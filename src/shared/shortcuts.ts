@@ -5,6 +5,7 @@ export interface ShortcutEntry {
   key: string;
   label: string;
   meta?: boolean;
+  shift?: boolean;
 }
 
 export interface ShortcutBinding extends ShortcutEntry {
@@ -32,6 +33,7 @@ interface ShortcutContext {
 
 export const GLOBAL_SHORTCUTS: readonly ShortcutEntry[] = [
   { key: "k", label: "Command palette", meta: true },
+  { key: "o", label: "New chat", meta: true, shift: true },
   { key: "n", label: "New ticket" },
   { key: "?", label: "Keyboard shortcuts" },
   { key: "b", label: "Switch board" },
@@ -74,7 +76,10 @@ export function bindShortcuts(
   runs: Partial<Record<string, () => void>>,
 ): ShortcutBinding[] {
   return entries.flatMap((entry) => {
-    const run = runs[`${entry.meta === true ? "meta+" : ""}${entry.key}`];
+    const run =
+      runs[
+        `${entry.meta === true ? "meta+" : ""}${entry.shift ? "shift+" : ""}${entry.key}`
+      ];
     return run ? [{ ...entry, run }] : [];
   });
 }
@@ -119,9 +124,13 @@ export function resolveShortcut(
   if (!context.inScope || context.modalOpen || context.menuOpen) return null;
   if (event.altKey) return null;
   if (event.metaKey || event.ctrlKey) {
-    if (event.shiftKey) return null;
     const key = event.key.toLowerCase();
-    return bindings.find((b) => b.meta === true && b.key === key) ?? null;
+    return (
+      bindings.find(
+        (b) =>
+          b.meta === true && !!b.shift === !!event.shiftKey && b.key === key,
+      ) ?? null
+    );
   }
   if (isEditableTarget(event.target)) return null;
   if (

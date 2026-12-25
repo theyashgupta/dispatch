@@ -394,6 +394,7 @@ export function ShellContainer({
 
   useShortcuts(
     bindShortcuts(GLOBAL_SHORTCUTS, {
+      "meta+shift+o": () => navigate("chat"),
       "meta+k": () => openPaletteIn(undefined),
       n: openNewTicket,
       "?": () => openOverlay(appStore, () => setShortcutsOpen(true)),
@@ -402,6 +403,7 @@ export function ShellContainer({
     {
       menuOpen: sheetOpen || board === null || setupWizardOpen,
       scopeId: "root",
+      modifierPortal: "[data-chat-session]",
     },
   );
 

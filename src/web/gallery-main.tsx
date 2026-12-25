@@ -54,6 +54,13 @@ import type { QueueRow } from "../shared/chat-queue.js";
 import { ChatMessageList } from "@/components/chat/ChatMessageList";
 import { ChatEventRow } from "@/components/chat/ChatEventRow";
 import { QueuedMessages } from "@/components/chat/QueuedMessages";
+import { CheatSheet } from "@/modules/shell/components/CheatSheet";
+import {
+  GLOBAL_SHORTCUTS,
+  BOARD_SHORTCUTS,
+  INBOX_SHORTCUTS,
+} from "../shared/shortcuts.js";
+import { SendKeySetting } from "@/components/chat/SendKeySetting";
 import { ChatComposer } from "@/components/chat/ChatComposer";
 import { useCssVars } from "@/components/ui/hooks/use-css-vars";
 import { DEFAULT_MODEL_LABEL } from "../shared/composer-model.js";
@@ -1463,6 +1470,8 @@ const chatHistory = Array.from({ length: 200 }, (_, i): ChatEvent => ({
 }));
 
 function ComposerRecall() {
+  const tools = location.hash === "#chat-tools";
+  const [shortcuts, setShortcuts] = useState(false);
   const params = new URLSearchParams(location.search);
   const mode = params.get("mode") ?? "";
   const [preset, setPreset] = useState<{ text: string } | null>(null);
@@ -1488,6 +1497,45 @@ function ComposerRecall() {
   return (
     <main className="flex h-dvh flex-col bg-background text-foreground">
       <div className="flex flex-wrap justify-center gap-2 p-4">
+        {tools && (
+          <div className="w-full max-w-184">
+            <SendKeySetting />
+          </div>
+        )}
+        {tools && (
+          <Button variant="secondary" onClick={() => setShortcuts(true)}>
+            Keyboard shortcuts
+          </Button>
+        )}
+        {tools && (
+          <Button
+            variant="secondary"
+            onClick={() =>
+              setEvents((current) => [
+                ...current,
+                {
+                  type: "assistant",
+                  partial: true,
+                  id: String(current.length),
+                  seq: current.length,
+                  text: "I checked the patch.",
+                },
+              ])
+            }
+          >
+            Stream reply
+          </Button>
+        )}
+        {shortcuts && (
+          <CheatSheet
+            groups={[
+              { title: "Global", rows: GLOBAL_SHORTCUTS },
+              { title: "Board", rows: BOARD_SHORTCUTS },
+              { title: "Inbox", rows: INBOX_SHORTCUTS },
+            ]}
+            onClose={() => setShortcuts(false)}
+          />
+        )}
         <Button onClick={() => setPreset({ text: "Returned message" })}>
           Return message
         </Button>
@@ -1511,6 +1559,8 @@ function ComposerRecall() {
       </div>
       <SessionChat
         sessionId="gallery:recall"
+        draftKey={tools ? "gallery:tools" : undefined}
+        agentLabel={tools ? "Codex" : undefined}
         events={events}
         preset={preset}
         restore={restore}
@@ -2650,7 +2700,8 @@ createRoot(rootEl).render(
         "#chat-tool",
       ].includes(location.hash) ? (
       <ChatActivityGallery />
-    ) : location.hash === "#composer-recall" ? (
+    ) : location.hash === "#composer-recall" ||
+      location.hash === "#chat-tools" ? (
       <ComposerRecall />
     ) : location.hash === "#composer-row" ? (
       <ComposerRow />

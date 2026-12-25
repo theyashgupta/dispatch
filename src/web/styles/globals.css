@@ -195,3 +195,14 @@
     --composer-status: var(--composer-padded);
   }
 }
+
+[data-chat-session]:has(> [data-chat-find]) [role="log"] {
+  padding-top: 3.5rem;
+}
+::highlight(chat-matches) {
+  background-color: color-mix(in srgb, var(--primary) 35%, transparent);
+}
+::highlight(chat-current) {
+  background-color: var(--primary);
+  color: var(--primary-foreground);
+}

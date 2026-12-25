@@ -1,3 +1,4 @@
+import { SendKeySetting } from "@/components/chat/SendKeySetting";
 import { useState } from "react";
 import {
   CHAT_IDLE_STOP_MINUTES_RANGE,
@@ -62,6 +63,7 @@ export function ChatSettingsContainer({ onSaved }: ChatSettingsContainerProps) {
 
   return (
     <SettingsPanelLayout gap="wide">
+      <SendKeySetting />
       <NumberSettingSection
         id="chat-idle-stop"
         label="Idle stop (minutes)"

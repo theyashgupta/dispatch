@@ -26,6 +26,7 @@ import type { StreamRequest } from "../../../shared/stream-session.js";
 import { restoreDraft, unsentPreset } from "./composer-draft.js";
 import { SessionChat } from "./SessionChat.js";
 import { ComposerAttachmentStrip } from "./ComposerAttachments.js";
+import { StashMenu } from "./StashMenu.js";
 import { ChatComposer } from "./ChatComposer.js";
 
 type SessionOptions = {
@@ -57,6 +58,8 @@ type Input = {
   onKeyDown: (event: {
     key: string;
     repeat: boolean;
+    ctrlKey?: boolean;
+    metaKey?: boolean;
     nativeEvent: { key: string };
     currentTarget: HTMLTextAreaElement;
     preventDefault: () => void;
@@ -132,6 +135,7 @@ function composer(
     Object.assign(new EventTarget(), {
       document,
       sessionStorage: fake,
+      localStorage: fake,
       HTMLIFrameElement: class {},
     });
   let window = makeWindow();
@@ -173,6 +177,7 @@ function composer(
   };
   let feedback: typeof props.feedback = null;
   let focusCalls = 0;
+  let menu: ComponentProps<typeof StashMenu> | undefined;
   let visibleFiles = 0;
   let dropFiles!: (event: {
     dataTransfer: { types: string[]; files: File[] };
@@ -211,7 +216,13 @@ function composer(
   let busy = false;
   function Probe(inputProps: typeof props) {
     const tree = ChatComposer(inputProps);
+    menu = undefined;
     function inspect(node: ReactNode) {
+      if (
+        isValidElement<ComponentProps<typeof StashMenu>>(node) &&
+        node.type === StashMenu
+      )
+        menu = node.props;
       if (
         !isValidElement<
           ComponentProps<typeof ComposerAttachmentStrip> & {
@@ -388,6 +399,24 @@ function composer(
   render();
   return {
     answers,
+    stash: () => storage.get("dsp.stash"),
+    menu: () => menu,
+    openMenu() {
+      act(() => menu?.onOpen(true));
+    },
+    take(remove: boolean) {
+      const current = menu;
+      assert.ok(current?.entries.length);
+      act(() => current.onTake(current.entries[0], remove));
+    },
+    block: () => {
+      window.localStorage = {
+        ...fake,
+        setItem: () => {
+          throw new Error("full");
+        },
+      };
+    },
     panel,
     uploaded,
     panelDraft: () => panelDraft,
@@ -486,6 +515,8 @@ function composer(
         handler({
           key,
           repeat,
+          ctrlKey: key === "s",
+          metaKey: key === "s",
           nativeEvent: { key },
           currentTarget: box as HTMLTextAreaElement,
           preventDefault() {
@@ -1787,4 +1818,126 @@ test("a file-only refusal reaches a draft that reopened during send", async (t) 
   await c.finish(false);
   assert.ok(c.field()["data-has-attachments"]);
   assert.equal(c.visibleFiles(), 1);
+});
+
+test("reload after stash clears only the chat draft and restores files on Mod+S", async (t) => {
+  const c = composer(t);
+  c.type("saved");
+  await c.paste();
+  await c.key("s");
+  c.reload();
+  assert.equal(c.field().value, "");
+  assert.match(c.stash() ?? "", /note.txt/);
+  await c.key("s");
+  assert.equal(c.field().value, "saved");
+  assert.equal(c.visibleFiles(), 1);
+});
+test("pending, locked and question composers keep their drafts", async (t) => {
+  const c = composer(t);
+  c.type("held");
+  c.render({ pending: true });
+  await c.key("s");
+  c.render({
+    pending: false,
+    state: { enabled: true, lock: { text: "locked" } },
+  });
+  await c.key("s");
+  c.render({ state: { enabled: true } });
+  assert.equal(c.field().value, "held");
+  c.session(true);
+  c.type("answer");
+  await c.key("s");
+  assert.equal(c.field().value, "answer");
+  assert.equal(c.stash(), undefined);
+});
+test("failed send returns its own text without changing a stash", async (t) => {
+  const c = composer(t);
+  c.type("saved");
+  await c.key("s");
+  const stash = c.stash();
+  assert.ok(stash);
+  c.type("retry");
+  await c.key("Enter");
+  await c.finish(false);
+  assert.equal(c.field().value, "retry");
+  assert.equal(c.stash(), stash);
+});
+test("blocked storage leaves the draft and attachments intact", async (t) => {
+  const c = composer(t);
+  c.type("keep");
+  await c.paste();
+  c.block();
+  await c.key("s");
+  assert.equal(c.field().value, "keep");
+  assert.equal(c.visibleFiles(), 1);
+});
+test("stashing a recall keeps the underlying draft and consumes a preset once", async (t) => {
+  const c = composer(t);
+  c.type("mine");
+  await c.key("ArrowUp");
+  await c.key("s");
+  assert.equal(c.field().value, "mine");
+  c.type("");
+  c.render({ preset: { text: "suggestion" } });
+  await c.key("s");
+  c.render({ preset: { text: "suggestion" } });
+  assert.equal(c.field().value, "");
+});
+test("the stash follows a chat switch while typed drafts stay separate", async (t) => {
+  const c = composer(t);
+  c.type("shared");
+  await c.key("s");
+  c.type("private");
+  c.leave();
+  c.render({ draftKey: "another" });
+  assert.equal(c.field().value, "");
+  await c.key("s");
+  assert.equal(c.field().value, "shared");
+});
+
+test("restoring from the badge appends to the live text and persists it in this chat", async (t) => {
+  const c = composer(t);
+  c.type("saved");
+  await c.key("s");
+  c.type("here  ");
+  c.openMenu();
+  c.take(false);
+  assert.equal(c.field().value, "here\n\nsaved");
+  assert.equal(c.stored(), "here\n\nsaved");
+  assert.equal(c.menu()?.entries.length, 0);
+});
+
+test("deleting the last entry closes the menu without changing the draft", async (t) => {
+  const c = composer(t);
+  c.type("saved");
+  await c.key("s");
+  c.type("current");
+  c.openMenu();
+  assert.ok(c.menu()?.open);
+  c.take(true);
+  assert.equal(c.menu()?.open, false);
+  assert.equal(c.menu()?.entries.length, 0);
+  assert.equal(c.field().value, "current");
+});
+
+test("a pending send cannot stash new typing before the refusal returns", async (t) => {
+  const c = composer(t);
+  c.type("first");
+  await c.key("Enter");
+  c.type("second");
+  await c.key("s");
+  assert.equal(c.stash(), undefined);
+  assert.equal(c.field().value, "second");
+  await c.finish(false);
+  assert.equal(c.field().value, "first\nsecond");
+});
+
+test("the same server preset stays consumed after remount until a new offer", async (t) => {
+  const c = composer(t);
+  c.render({ preset: unsentPreset("returned") });
+  await c.key("s");
+  c.remount(unsentPreset("returned"));
+  assert.equal(c.field().value, "");
+  c.render({ preset: unsentPreset("different") });
+  assert.equal(c.field().value, "different");
 });

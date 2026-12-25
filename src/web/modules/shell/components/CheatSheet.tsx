@@ -11,6 +11,7 @@ export interface ShortcutRow {
   key: string;
   label: string;
   meta?: boolean;
+  shift?: boolean;
 }
 
 export interface ShortcutGroup {
@@ -57,6 +58,7 @@ export function CheatSheet({ groups, onClose }: CheatSheetProps) {
                     <span>{row.label}</span>
                     <span className="inline-flex gap-0.5">
                       {row.meta === true && <Kbd>{MOD_KEY}</Kbd>}
+                      {row.shift && <Kbd>Shift</Kbd>}
                       <Kbd>
                         {row.meta === true ? row.key.toUpperCase() : row.key}
                       </Kbd>

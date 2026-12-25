@@ -62,6 +62,7 @@ import { promptHistory } from "./composer-history";
 import { stopKeyAction } from "./composer-stop";
 import { ComposerAccountControl } from "./ComposerAccountControl";
 import { ChatRequestCard } from "./ChatRequestCard";
+import { ThreadFindBar } from "./ThreadFindBar";
 import { ChatMessageList } from "./ChatMessageList";
 import { MoveToChatBar, type MoveToChatBarProps } from "./MoveToChatBar";
 import { PanelAlert, PanelMutedNotice } from "./PanelNotice";
@@ -367,9 +368,11 @@ export function SessionChat({
   return (
     <div
       ref={root}
+      data-chat-session=""
       onKeyDown={stopOnKey}
-      className="@container/chat flex min-h-0 flex-auto flex-col"
+      className="@container/chat relative flex min-h-0 flex-auto flex-col"
     >
+      <ThreadFindBar key={sessionId} root={root} />
       {formatNote !== null && (
         <div className="border-b border-border px-(--space-lg) py-(--space-xs) text-xs text-muted-foreground">
           {formatNote}

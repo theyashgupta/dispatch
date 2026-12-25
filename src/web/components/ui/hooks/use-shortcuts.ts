@@ -10,6 +10,14 @@ const EDITABLE_SELECTOR =
 export const MODAL_SELECTOR =
   '[aria-modal="true"], [data-slot="dialog-content"], [data-slot="alert-dialog-content"]';
 
+export function shortcutScope(
+  inside: boolean,
+  target: { closest: (selector: string) => object | null } | null,
+  portal?: string,
+) {
+  return inside || (portal !== undefined && target?.closest(portal) != null);
+}
+
 /**
  * Fire key bindings from one window listener.
  *
@@ -17,9 +25,14 @@ export const MODAL_SELECTOR =
  */
 export function useShortcuts(
   bindings: readonly ShortcutBinding[],
-  options: { menuOpen: boolean; scopeId: string; enabled?: boolean },
+  options: {
+    menuOpen: boolean;
+    scopeId: string;
+    modifierPortal?: string;
+    enabled?: boolean;
+  },
 ): void {
-  const { menuOpen, scopeId, enabled = true } = options;
+  const { menuOpen, scopeId, modifierPortal, enabled = true } = options;
   const bindingsRef = useRef(bindings);
   useLayoutEffect(() => {
     bindingsRef.current = bindings;
@@ -53,7 +66,11 @@ export function useShortcuts(
         {
           modalOpen: document.querySelector(MODAL_SELECTOR) != null,
           menuOpen,
-          inScope,
+          inScope: shortcutScope(
+            inScope,
+            target,
+            event.metaKey || event.ctrlKey ? modifierPortal : undefined,
+          ),
         },
       );
       if (binding == null) return;
@@ -62,5 +79,5 @@ export function useShortcuts(
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [menuOpen, scopeId, enabled]);
+  }, [menuOpen, scopeId, modifierPortal, enabled]);
 }
