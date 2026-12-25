@@ -514,3 +514,53 @@ test("a provider without file mentions opens only the slash menu and sends no fi
   await c.key("Tab");
   assert.equal(c.box.value, "/compact ");
 });
+
+for (const key of ["Enter", "Tab"]) {
+  test(`${key} cannot pick run.ts after the query changes to readme`, async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const c = composer(t);
+    c.render({
+      runtime: "stream",
+      searchFiles: () => Promise.resolve([{ path: "run.ts", kind: "file" }]),
+    });
+    c.type("@r");
+    await act(async () => {
+      t.mock.timers.tick(200);
+      await Promise.resolve();
+    });
+    c.type("@readme");
+    assert.equal(await c.key(key), true);
+    assert.equal(c.box.value, "@readme");
+    assert.deepEqual(c.sent, []);
+  });
+}
+test("Enter waits for mention support but a failed or unsupported read allows send", async (t) => {
+  const c = composer(t);
+  c.render({
+    runtime: "stream",
+    capabilities: undefined,
+    searchFiles: () => Promise.resolve([]),
+  });
+  c.type("@pending");
+  await c.key("Enter");
+  assert.deepEqual(c.sent, []);
+  c.render({ capabilities: { readsFileMentions: false } });
+  await c.key("Enter");
+  assert.deepEqual(c.sent, ["@pending"]);
+});
+test("a pick inserted before an older mention preserves both", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const c = composer(t);
+  c.render({
+    runtime: "stream",
+    searchFiles: () => Promise.resolve([{ path: "app.ts", kind: "file" }]),
+  });
+  c.type("@old.ts and more");
+  c.type("@a@old.ts and more", 2);
+  await act(async () => {
+    t.mock.timers.tick(200);
+    await Promise.resolve();
+  });
+  await c.key("Enter");
+  assert.equal(c.box.value, "@app.ts @old.ts and more");
+});

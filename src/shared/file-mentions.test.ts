@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { fileTrigger, insertMention } from "./file-mentions.js";
+import { fileTrigger, insertMention, scorePath } from "./file-mentions.js";
 
 test("mentions begin at a word boundary or after an opening parenthesis", () => {
   for (const prefix of ["", "look ", "\n", "(", "see("]) {
@@ -54,3 +54,19 @@ for (const [text, caret, expected] of [
     );
   });
 }
+
+test("a following mention is outside the replacement range", () => {
+  const text = "@a@old.ts and more";
+  const trigger = fileTrigger(text, 2, text.length);
+  assert.ok(trigger);
+  assert.equal(
+    insertMention(text, trigger, { path: "app.ts", kind: "file" }).text,
+    "@app.ts @old.ts and more",
+  );
+});
+
+test("subsequence score favors early compact matches", () => {
+  assert.equal(scorePath("abc", "ac"), 5);
+  assert.equal(scorePath("ac", "ac"), 0);
+  assert.equal(scorePath("abc", "ca"), null);
+});

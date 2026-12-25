@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { allowedPath, scorePath } from "./paths.js";
+import { allowedPath } from "./paths.js";
 
 for (const path of [
   "../out",
@@ -29,12 +29,6 @@ for (const path of [
   test(`rejects ${JSON.stringify(path)}`, () =>
     assert.equal(allowedPath(path), false));
 }
-test("subsequence score favors early compact matches", () => {
-  assert.equal(scorePath("abc", "ac"), 5);
-  assert.equal(scorePath("ac", "ac"), 0);
-  assert.equal(scorePath("abc", "ca"), null);
-});
-
 for (const path of [
   ".envrc",
   "app.envrc",
@@ -72,3 +66,58 @@ for (const path of [
   test(`keeps ordinary path ${path}`, () =>
     assert.equal(allowedPath(path), true));
 }
+
+test("hides key variants, credential backups, scripts and environment folders", () => {
+  const denied = [
+    "id_rsa_old",
+    "id_rsa-backup",
+    "id_ed25519_github",
+    "id_ed25519_sk",
+    "credentials.bak",
+    "credentials.json.bak",
+    "credentials.enc",
+    "secrets.sh",
+    "secrets/prod.txt",
+    "credentials/prod.json",
+    "env.local",
+    "env.production",
+    "app.env-prod",
+    "x.env/notes.ts",
+    ".npmrc.bak",
+    ".netrc~",
+    "_netrc",
+    "tokens.json",
+    "keys.json",
+  ];
+  const paths = denied.flatMap((name) => [name, "src/" + name.toUpperCase()]);
+  assert.deepEqual(
+    paths.filter((name) => allowedPath(name)),
+    [],
+  );
+  assert.equal(allowedPath("dir/x.env", true), false);
+});
+test("retains source files with key-like names", () => {
+  const paths = [
+    "test_rsa.py",
+    "crypto_rsa.go",
+    "verify_ecdsa.test.ts",
+    "load.pem.test.ts",
+    "api.key.ts",
+    "environment.ts",
+    "keyboard.ts",
+    "src/lib/env.ts",
+    "id_ed25519_sk.pub",
+  ];
+  assert.deepEqual(
+    paths.filter((name) => !allowedPath(name)),
+    [],
+  );
+});
+test("cloud configuration is excluded at every depth", () => {
+  const folders = [".kube", ".docker", ".gnupg", ".config/gcloud", ".azure"];
+  assert.deepEqual(
+    folders.filter((dir) => allowedPath("src/" + dir.toUpperCase() + "/data")),
+    [],
+  );
+  assert.equal(allowedPath("src/.config/gcloud", true), false);
+});

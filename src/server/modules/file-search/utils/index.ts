@@ -1,1 +1,1 @@
-export { allowedPath, scorePath } from "./paths.js";
+export { allowedPath, deniedRoot } from "./paths.js";

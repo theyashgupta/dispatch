@@ -69,3 +69,27 @@ test("file lookups encode the query for each owner without a root", async () => 
     "/api/chats/h1/files?q=a%26b",
   ]);
 });
+
+test("one failed command read retries without a remount", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let calls = 0;
+  globalThis.fetch = () =>
+    Promise.resolve(
+      ++calls === 1
+        ? new Response(null, { status: 500 })
+        : Response.json({
+            commands: [],
+            capabilities: { readsFileMentions: true },
+          }),
+    );
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: 0, gcTime: Infinity } },
+  });
+  const result = client
+    .fetchQuery(chatCommandsQueryOptions("card"))
+    .catch(() => null);
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  t.mock.timers.tick(1000);
+  assert.equal((await result)?.capabilities.readsFileMentions, true);
+  assert.equal(calls, 2);
+});

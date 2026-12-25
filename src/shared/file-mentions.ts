@@ -39,6 +39,7 @@ export function fileTrigger(
     end < (limit ?? text.length) &&
     !/[\s,"'!?;:]/u.test(text.charAt(end))
   ) {
+    if (end >= caret && text[end] === "@") break;
     if (text[end] === "(") depth++;
     if (text[end] === ")") {
       if (!depth) break;
@@ -68,4 +69,28 @@ export function insertMention(
     text: text.slice(0, trigger.start) + insert + text.slice(trigger.end),
     caret: trigger.start + insert.length,
   };
+}
+
+/**
+ * Prefer short paths with early matches and few gaps.
+ * @remarks Adapted from T3 Code scoreSubsequenceMatch in searchRanking.ts.
+ */
+export function scorePath(path: string, input: string): number | null {
+  const value = path.normalize("NFC").toLowerCase();
+  const query = input.normalize("NFC").toLowerCase();
+  if (!query) return 0;
+  let first = -1;
+  let next = 0;
+  let gaps = 0;
+  for (const char of query) {
+    const index = value.indexOf(char, next);
+    if (index < 0) return null;
+    if (first === -1) first = index;
+    else gaps += index - next;
+    next = index + char.length;
+  }
+  const span = next - first - query.length;
+  return (
+    first * 2 + gaps * 3 + span + Math.min(64, value.length - query.length)
+  );
 }

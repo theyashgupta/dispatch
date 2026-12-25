@@ -63,6 +63,7 @@ import {
 import type { ComposerAccount } from "../../../shared/composer-account.js";
 import {
   fileTrigger,
+  scorePath,
   insertMention,
   type FileMention,
   type FileSearch,
@@ -439,18 +440,18 @@ export function ChatComposer({
   const [dismissedPath, setDismissedPath] = useState(false);
   const [caret, setCaret] = useState<number | null>(null);
   const [suffixLength, setSuffixLength] = useState(0);
-  const trigger =
+  const mention =
     state.enabled &&
     !answer &&
     !preview &&
     !lock &&
-    capabilities?.readsFileMentions === true &&
     searchFiles &&
     caret !== null &&
     caret <= value.length &&
     !dismissedPath
       ? fileTrigger(value, caret, Math.max(caret, value.length - suffixLength))
       : null;
+  const trigger = capabilities?.readsFileMentions === true ? mention : null;
   const query = trigger?.query;
   const start = trigger?.start;
   const request = useMemo(
@@ -487,7 +488,9 @@ export function ChatComposer({
           result?.request.searchFiles === request.searchFiles &&
           result.request.start === start &&
           result.files?.length
-        ? result.files
+        ? result.files.filter(
+            (item) => scorePath(item.path, request.query) !== null,
+          )
         : undefined;
   const menuOpen = commandOpen || trigger !== null;
   const count = commandOpen ? rows.length : (files?.length ?? 0);
@@ -739,7 +742,7 @@ export function ChatComposer({
               if (!token) setSuffixLength(0);
               else if (value[token.start] !== "@" && value.endsWith(tail))
                 setSuffixLength(tail.length);
-              else if (!trigger || trigger.start !== token.start)
+              else if (!mention || mention.start !== token.start)
                 setSuffixLength(0);
               setCaret(
                 e.target.selectionStart === e.target.selectionEnd
@@ -761,6 +764,22 @@ export function ChatComposer({
             ) {
               e.preventDefault();
               return;
+            }
+            if (
+              mention &&
+              capabilities === undefined &&
+              !e.nativeEvent.isComposing
+            ) {
+              if (e.key === "Escape") {
+                e.preventDefault();
+                e.stopPropagation();
+                setDismissedPath(true);
+                return;
+              }
+              if (e.key === "Enter" && !e.shiftKey) {
+                e.preventDefault();
+                return;
+              }
             }
             if (menuOpen && !e.nativeEvent.isComposing) {
               const last = count - 1;

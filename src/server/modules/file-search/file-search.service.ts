@@ -4,11 +4,12 @@ import { dirname, isAbsolute, join, relative } from "node:path";
 import { setImmediate } from "node:timers/promises";
 import {
   FILE_QUERY_MAX,
+  scorePath,
   type FileMention,
 } from "../../../shared/file-mentions.js";
 import { run } from "../../shared/exec/index.js";
 import { InternalError, ValidationError } from "../../shared/errors/index.js";
-import { allowedPath, scorePath } from "./utils/index.js";
+import { allowedPath, deniedRoot } from "./utils/index.js";
 
 const END_OF_OPTIONS = "-".repeat(2);
 const MAX_LIST = 25000;
@@ -133,10 +134,17 @@ async function scan(
         batch.map(async (name) => {
           const nested = name.endsWith("/");
           const relativeName = nested ? name.slice(0, -1) : name;
-          if (!allowedPath(relativeName, nested)) return null;
           const path = prefix + relativeName;
+          if (!allowedPath(path, nested)) return null;
           const kind = await inspect(path);
-          return kind ? { path, kind, nested } : null;
+          if (!kind) return null;
+          const repositoryFolder =
+            kind === "directory" &&
+            (nested ||
+              (await repository(join(root, path), false, git, signal).catch(
+                () => false,
+              )));
+          return { path, kind, repositoryFolder };
         }),
       );
       for (const item of checked) {
@@ -148,7 +156,7 @@ async function scan(
         ) {
           add(item.path.slice(0, i), "directory");
         }
-        if (item.nested && item.kind === "directory" && !entries.has(item.path))
+        if (item.repositoryFolder && !entries.has(item.path))
           folders.push(item.path);
         add(item.path, item.kind);
       }
@@ -168,7 +176,7 @@ async function scan(
       if (remaining-- <= 0) break;
       if (
         entry.isSymbolicLink() ||
-        !allowedPath(entry.name, entry.isDirectory())
+        !allowedPath(prefix + entry.name, entry.isDirectory())
       )
         continue;
       const path = prefix + entry.name;
@@ -189,6 +197,7 @@ async function scan(
       await visit(folder);
     } catch (error) {
       if (!folder || signal.aborted) throw error;
+      entries.delete(folder);
     }
   }
   return [...entries.values()];
@@ -200,7 +209,7 @@ async function rank(
   signal: AbortSignal,
 ) {
   const best: { item: FileMention; score: number; name: string }[] = [];
-  const needle = query.normalize("NFC").toLowerCase();
+
   for (let i = 0; i < entries.length; i++) {
     if (i % 128 === 0) {
       await setImmediate();
@@ -208,7 +217,7 @@ async function rank(
     }
     const item = entries[i];
     const name = item.path.normalize("NFC");
-    const score = scorePath(name.toLowerCase(), needle);
+    const score = scorePath(name, query);
     if (score === null) continue;
     const index = best.findIndex(
       (other) =>
@@ -237,9 +246,7 @@ export function createFileSearch(
     if (!isAbsolute(folder) || broad(folder, homedir())) return [];
     const root = await realpath(folder);
     const home = await realpath(homedir()).catch(() => homedir());
-    const deniedRoot = /\/(?:\.git|node_modules|\.ssh|\.aws)(?:\/|$)/i;
-    if (broad(root, home) || deniedRoot.test(root) || deniedRoot.test(folder))
-      return [];
+    if (broad(root, home) || deniedRoot(root) || deniedRoot(folder)) return [];
     signal.throwIfAborted();
     for (const [key, row] of cache)
       if (row.expires <= Date.now()) cache.delete(key);

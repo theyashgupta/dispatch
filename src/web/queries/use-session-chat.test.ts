@@ -1,3 +1,4 @@
+import { chatCommandsKeys } from "./chat-commands-queries.js";
 import { groupChatEvents, openGroupIds } from "../../shared/chat-groups.js";
 import { PERMISSION_MARKER_PREFIX } from "../../shared/marker-key.js";
 import assert from "node:assert/strict";
@@ -2232,4 +2233,19 @@ test("file search and input mode follow the chat owner", async () => {
     read({ cardOf: () => ({ id: "c", tmuxSession: "dsp" }) }).chat.runtime,
     "tmux",
   );
+});
+
+test("a failed commands read settles mention support as unavailable", async () => {
+  const client = new QueryClient({
+    defaultOptions: { queries: { gcTime: Infinity, retry: false } },
+  });
+  assert.equal(read({}, client).chat.capabilities, undefined);
+  await assert.rejects(
+    client.fetchQuery({
+      queryKey: chatCommandsKeys.list("card-1", SESSION),
+      queryFn: () => Promise.reject(new Error("commands unavailable")),
+    }),
+    /commands unavailable/,
+  );
+  assert.equal(read({}, client).chat.capabilities?.readsFileMentions, false);
 });

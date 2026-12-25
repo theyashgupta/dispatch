@@ -13,6 +13,7 @@ export function chatCommandsQueryOptions(owner: ChatOwner, sessionId?: string) {
     queryKey: chatCommandsKeys.list(owner, sessionId),
     queryFn: () => getChatCommands(owner),
     staleTime: 60_000,
+    retry: 1,
   });
 }
 
@@ -33,6 +34,10 @@ export function useChatCommands(
   });
   return {
     commands: query.data?.commands ?? BUILTIN_COMMANDS,
-    capabilities: query.data?.capabilities,
+    capabilities:
+      query.data?.capabilities ??
+      (!query.isFetched && query.failureCount === 0
+        ? undefined
+        : { readsFileMentions: false }),
   };
 }

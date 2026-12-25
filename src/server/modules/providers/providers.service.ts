@@ -167,7 +167,8 @@ export function composerCommands(
     commands,
     capabilities: {
       readsFileMentions:
-        session !== undefined && sessionProvider(session) === claude.id,
+        (session ? sessionProvider(session) : NO_SESSION_PROVIDER_ID) ===
+        claude.id,
     },
   };
 }

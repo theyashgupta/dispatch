@@ -1,45 +1,35 @@
+const protectedFolder =
+  /(?:^|\/)(?:\.git|node_modules|\.ssh|\.aws|\.kube|\.docker|\.gnupg|\.config\/gcloud|\.azure)(?:\/|$)/i;
 const privateName =
-  /^(?:\.git|node_modules|\.env.*|\.direnv|\.htpasswd|\.ssh|\.aws|\.gnupg|\.netrc|\.npmrc|\.pypirc|\.docker|\.kube|\.pgpass|.*_(?:rsa|dsa|ecdsa|ed25519)(?!\.pub$)(?:[.~].*)?|.*\.(?:envrc|tfvars|tfstate.*|keytab|p8|p12|pfx|jks|keystore|ppk|kdbx|gpg|asc)|.*\.(?:key|pem)(?:[.~].*)?)$/i;
+  /^(?:\.env.*|\.direnv|\.htpasswd|[._]netrc.*|\.npmrc.*|\.pypirc|\.pgpass|.*\.(?:envrc|tfvars|tfstate.*|keytab|p8|p12|pfx|jks|keystore|ppk|kdbx|gpg|asc))$/i;
 const sensitivePart =
-  /(?:^|[._-])(?:env|credentials?|passwords?|secrets?|tokens?|(?:private|api|access|service[._-]?account)?[._-]?keys?|service[._-]?account)(?:$|[._-])/i;
-const dataExtension =
-  /\.(?:json|ya?ml|toml|txt|ini|cfg|conf|config|csv|xml|properties)$/i;
+  /(?:^|[._-])(?:env|credentials?|passwords?|secrets?|tokens?|(?:private|api|access|service[._-]?account)?[._-]?keys?|service[._-]?account)(?:$|[._~-])/i;
+const sourceExtension =
+  /\.(?:[cm]?[jt]sx?|py|go|rs|java|kt|cs|c|cpp|h|hpp|rb|swift|css|scss|vue|svelte)$/i;
+const keyName = /(?:_(?:rsa|dsa|ecdsa|ed25519)|\.(?:key|pem)(?:$|[.~]))/i;
+const environmentName = /(?:^|\.)env(?:[.~-]|$)/i;
 
-export function allowedPath(path: string, directory = false): boolean {
-  if (/^[a-z]:|["'\\\p{Cc}\uFFFD]/iu.test(path)) return false;
-  const parts = path.split("/");
-  if (
-    parts.some(
-      (name) =>
-        !name || name === "." || name === ".." || privateName.test(name),
-    )
-  )
-    return false;
-  const file = parts[parts.length - 1];
-  if (directory) return true;
-  if (/\.env(?:~|$|\.(?![cm]?[jt]sx?$))/i.test(file)) return false;
-  const data = !file.slice(1).includes(".") || dataExtension.test(file);
-  return !data || !sensitivePart.test(file);
+export function deniedRoot(path: string): boolean {
+  return protectedFolder.test(path);
 }
 
-/**
- * Prefer short paths with early matches and few gaps.
- * @remarks Adapted from T3 Code scoreSubsequenceMatch in searchRanking.ts.
- */
-export function scorePath(value: string, query: string): number | null {
-  if (!query) return 0;
-  let first = -1;
-  let next = 0;
-  let gaps = 0;
-  for (const char of query) {
-    const index = value.indexOf(char, next);
-    if (index < 0) return null;
-    if (first === -1) first = index;
-    else gaps += index - next;
-    next = index + char.length;
-  }
-  const span = next - first - query.length;
-  return (
-    first * 2 + gaps * 3 + span + Math.min(64, value.length - query.length)
+function privatePart(name: string, directory: boolean) {
+  if (!name || name === "." || name === ".." || privateName.test(name))
+    return true;
+  if (/^id_(?:rsa|dsa|ecdsa|ed25519)/i.test(name)) return !/\.pub$/i.test(name);
+  if (!directory && sourceExtension.test(name)) return false;
+  if (environmentName.test(name)) return true;
+  if (keyName.test(name) && !name.toLowerCase().endsWith(".pub")) return true;
+  return directory
+    ? /^(?:credentials?|secrets?)$/i.test(name)
+    : sensitivePart.test(name);
+}
+
+export function allowedPath(path: string, directory = false): boolean {
+  if (/^[a-z]:|["'\\\p{Cc}\uFFFD]/iu.test(path) || deniedRoot(path))
+    return false;
+  const parts = path.split("/");
+  return !parts.some((name, i) =>
+    privatePart(name, directory || i < parts.length - 1),
   );
 }

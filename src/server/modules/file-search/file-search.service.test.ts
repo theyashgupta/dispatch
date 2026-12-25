@@ -129,14 +129,17 @@ test("an unreadable child folder does not hide readable siblings", async (t) => 
   const root = await fixture(t);
   await mkdir(join(root, "closed"));
   await writeFile(join(root, "good"), "");
-  const search = createFileSearch(unexpected, (dir) =>
-    dir.endsWith("/closed")
-      ? Promise.reject(new Error("unreadable"))
-      : opendir(dir),
-  );
-  assert.deepEqual(await search(root, "good"), [
-    { path: "good", kind: "file" },
-  ]);
+  let attempted = false;
+  const search = createFileSearch(unexpected, (dir) => {
+    if (dir.endsWith("/closed")) {
+      attempted = true;
+      return Promise.reject(new Error("unreadable"));
+    }
+    return opendir(dir);
+  });
+  const results = await search(root, "");
+  assert.equal(attempted, true);
+  assert.deepEqual(results, [{ path: "good", kind: "file" }]);
 });
 for (const name of ["api-keys-service", "project's folder", "a\nb"]) {
   test(`does not filter root ${JSON.stringify(name)}`, async (t) => {
@@ -148,7 +151,17 @@ for (const name of ["api-keys-service", "project's folder", "a\nb"]) {
     ]);
   });
 }
-for (const name of [".git", "NODE_MODULES", ".ssh", ".aws"]) {
+for (const name of [
+  ".git",
+  "NODE_MODULES",
+  ".ssh",
+  ".aws",
+  ".kube",
+  ".Docker",
+  ".GNUPG",
+  ".config/gcloud",
+  ".azure",
+]) {
   test(`refuses roots under ${name}`, async (t) => {
     const dir = join(await fixture(t), name, "folder");
     await mkdir(dir, { recursive: true });
@@ -237,4 +250,24 @@ test("a later request can finish after the first request times out", async (t) =
   await denied;
   finish();
   assert.deepEqual(await second, [{ path: "file", kind: "file" }]);
+});
+
+test("lists a tracked submodule without a trailing slash", async (t) => {
+  const root = await fixture(t);
+  await mkdir(join(root, ".git"));
+  await mkdir(join(root, "module"));
+  await writeFile(
+    join(root, "module", ".git"),
+    "gitdir: ../.git/modules/module",
+  );
+  await writeFile(join(root, "module", "readme"), "");
+  const search = createFileSearch((_, _args, opts) =>
+    Promise.resolve({
+      stdout: opts?.cwd?.endsWith("/module") ? "readme\0" : "module\0",
+      stderr: "",
+    }),
+  );
+  assert.deepEqual(await search(root, "readme"), [
+    { path: "module/readme", kind: "file" },
+  ]);
 });
