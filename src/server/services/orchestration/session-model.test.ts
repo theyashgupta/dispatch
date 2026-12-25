@@ -22,7 +22,7 @@ setBoardRepository(
   fakeBoardRepository({
     getCard: (id) => cards.get(id),
     setSessionModelChoice: (_id, _sid, choice) => {
-      persisted.push(choice as SessionModelChoice);
+      persisted.push(choice);
       return Promise.resolve(true);
     },
     setSessionLaunchModel: (_id, _sid, value) => {
