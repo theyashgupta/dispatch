@@ -1227,3 +1227,36 @@ test("a force request for an old chat run is harmless", async () => {
     },
   );
 });
+
+test("a chat keeps its opening notice after the thread arrives and removes both logs on delete", async (t) => {
+  const provider = svc.chatStreamTools.lookupProvider("codex");
+  t.mock.method(provider, "stop", () => Promise.resolve(), {});
+  const id = await newChat({ provider: "codex" });
+  const row = {
+    ...svc.requireChat(id),
+    id: "12345678-1234-4234-8234-123456789abc",
+  };
+  await svc.insertChat(row, "Moved");
+  const read = () => svc.chatTranscriptPage(row.id, { limit: 10 });
+  assert.equal((await read()).events[0]?.type, "notice");
+  await svc.insertChat({ ...row, claudeSessionId: SID });
+  const dir = path.join(env.dispatchDir, "codex-events");
+  const file = path.join(dir, SID + ".jsonl");
+  fs.writeFileSync(
+    file,
+    JSON.stringify({
+      n: 1,
+      at: row.createdAt,
+      chat: { op: "new", id: "first", type: "user", text: "hello" },
+    }) + "\n",
+  );
+  assert.deepEqual(
+    (await read()).events.map((e) => e.type),
+    ["notice", "user"],
+  );
+  const explicit = await svc.chatTranscriptPage(id, { limit: 10 });
+  assert.equal(explicit.events.length, 0);
+  await svc.removeChat(row.id);
+  assert.equal(fs.existsSync(file), false);
+  assert.equal(fs.existsSync(path.join(dir, row.id + ".jsonl")), false);
+});

@@ -13,6 +13,7 @@ import {
   openSync,
   readFileSync,
   rmSync,
+  writeFileSync,
 } from "node:fs";
 import { dirname } from "node:path";
 import type { ProviderHistory, Provider, TurnDetails } from "./types/index.js";
@@ -41,6 +42,17 @@ function location(threadId: string) {
   if (folder && !folder.isDirectory())
     throw new Error("Invalid Codex log folder.");
   return path;
+}
+
+export function writeCodexChatNotice(id: string, text: string): void {
+  const file = location(id);
+  mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
+  const line: CodexLogLine = {
+    n: 1,
+    at: new Date().toISOString(),
+    chat: { op: "new", id: "chat:notice", type: "notice", text },
+  };
+  writeFileSync(file, JSON.stringify(line) + "\n", { flag: "wx", mode: 0o600 });
 }
 
 export const codexRecord: NonNullable<Provider["record"]> = {
