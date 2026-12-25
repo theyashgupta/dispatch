@@ -50,6 +50,10 @@ async function memory(
     resume?: boolean;
     staleError?: Error;
     retryHold?: Promise<void>;
+    history?: (cursor?: string) => {
+      data: { id: string }[];
+      nextCursor: string | null;
+    };
   } = {},
 ) {
   const threadId = randomUUID();
@@ -59,6 +63,7 @@ async function memory(
   const current = { ...turn };
   const reply = { thread: { id: threadId }, model: "thread-default" };
   const interrupts: string[] = [];
+  const reverted: string[] = [];
   const calls: unknown[][] = [];
   const models: unknown[] = [];
   const exits: unknown[] = [];
@@ -76,13 +81,19 @@ async function memory(
           return Promise.resolve(reply);
         },
         resumeThread: () => Promise.resolve(reply),
-        listTurns: () =>
-          Promise.resolve({
-            data: options.staleError
-              ? [{ id: "old", status: "inProgress", items: [] }]
-              : [],
-            nextCursor: null,
-          }),
+        listTurns: (_, cursor) =>
+          Promise.resolve(
+            options.history?.(cursor) ?? {
+              data: options.staleError
+                ? [{ id: "old", status: "inProgress", items: [] }]
+                : [],
+              nextCursor: null,
+            },
+          ),
+        revertThread: (_, before) => {
+          reverted.push(before);
+          return Promise.resolve({});
+        },
         async startTurn(...args) {
           calls.push(args);
           id = randomUUID();
@@ -153,6 +164,7 @@ async function memory(
     calls,
     models,
     interrupts,
+    reverted,
     exits,
     partial: (text: string) =>
       notify("item/completed", {
@@ -716,7 +728,8 @@ void test("an early item records one user message", async (t) => {
 });
 
 test("a new paginated session reverts the selected native turn", async (t) => {
-  const fake = await fakeCodex();
+  const turns = [{ id: "first-omitted", status: "completed", items: [] }];
+  const fake = await fakeCodex({ turns });
   const session = await createCodexProvider({ server: server(fake.path) }).open(
     input,
   );
@@ -732,4 +745,25 @@ test("a new paginated session reverts the selected native turn", async (t) => {
     threadId: session.nativeId,
     beforeTurnId: "first-omitted",
   });
+  turns.pop();
+  await session.revert("first-omitted");
+  assert.equal(fake.received.at(-1)?.method, "thread/turns/list");
+  assert.equal(
+    fake.received.filter((r) => r.method === "thread/revert").length,
+    1,
+  );
+});
+
+void test("a revert searches later pages and refuses a repeated cursor", async (t) => {
+  const d = await memory(() => {}, {
+    history: (cursor) => ({
+      data: cursor === "next" ? [{ id: "target" }] : [],
+      nextCursor: "next",
+    }),
+  });
+  t.after(() => d.session.close());
+  assert.ok(d.session.revert);
+  await d.session.revert("target");
+  await assert.rejects(d.session.revert("missing"), /full turn history/);
+  assert.deepEqual(d.reverted, ["target"]);
 });

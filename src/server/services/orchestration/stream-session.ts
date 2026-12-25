@@ -758,8 +758,8 @@ function settleRewind(entry: LiveStream, refused: boolean) {
 
 function onEvent(entry: LiveStream, event: TurnEvent): void {
   if (entry.stopping || streams.get(entry.sessionId) !== entry) return;
-  if (entry.rewind) {
-    if (event.type === "turn.ended" && event.status === "failed") {
+  if (entry.rewind && event.type === "turn.ended") {
+    if (event.status === "failed") {
       if (event.code === undefined) return;
       settleRewind(entry, true);
       void stopStream(entry.sessionId).catch(() =>
@@ -768,12 +768,7 @@ function onEvent(entry: LiveStream, event: TurnEvent): void {
       setState(entry, "idle");
       return;
     }
-    if (
-      event.type === "chat" ||
-      event.type === "request.opened" ||
-      event.type === "turn.ended"
-    )
-      settleRewind(entry, false);
+    settleRewind(entry, false);
   }
   const codexCard = entry.port === cardPort && entry.provider.id === "codex";
   if (codexCard && event.type === "turn.started") {
@@ -888,6 +883,7 @@ function onEvent(entry: LiveStream, event: TurnEvent): void {
     return;
   }
   if (event.type !== "session") return;
+  if (event.nativeId !== undefined && entry.rewind) settleRewind(entry, false);
   if (event.model != null) entry.model = event.model;
   if (event.nativeId && entry.port.setClaudeSessionId) {
     logWrite(
@@ -1414,14 +1410,17 @@ function ensureStream(
   let pending = launching.get(sessionId);
   if (!pending) {
     pending = (async () => {
-      const pendingCut = findSession(cardId, sessionId)?.rewind?.pending;
+      const rewind = findSession(cardId, sessionId)?.rewind;
+      const pendingCut = rewind?.pending;
+      const port = portOf(sessionId);
       if (pendingCut?.cursor === null) resumeId = undefined;
-      const launch = await portOf(sessionId).launch(
-        cardId,
-        sessionId,
-        resumeId,
-      );
-      if (pendingCut?.cursor)
+      else if (rewind && pendingCut && !resumeId)
+        await port.setRewind?.(cardId, sessionId, {
+          ...rewind,
+          pending: undefined,
+        });
+      const launch = await port.launch(cardId, sessionId, resumeId);
+      if (resumeId && pendingCut?.cursor)
         launch.argv = resumeAt(launch.argv, pendingCut.cursor);
       return spawnLive(cardId, sessionId, launch, resumeId !== undefined);
     })().finally(() => launching.delete(sessionId));

@@ -252,3 +252,49 @@ test("a second reader skips a hidden page and keeps new rows", async () => {
     ["a:0", "new:0"],
   );
 });
+
+void test("a single visible row behind 3000 hidden rows takes bounded reads", async (t) => {
+  const key = "large:shared";
+  const file = path.join(root, "large.jsonl");
+  const uuids = Array.from({ length: 3003 }, (_, i) => "u" + String(i));
+  fs.writeFileSync(
+    file,
+    uuids
+      .map(
+        (uuid) =>
+          JSON.stringify({
+            type: "user",
+            uuid,
+            message: { content: "question" },
+          }) + "\n",
+      )
+      .join(""),
+  );
+  const ids = uuids.slice(3).map((uuid) => uuid + ":0");
+  setTranscriptOwner("large", () => ({
+    provider: "claude",
+    live: true,
+    stream: true,
+    rewind: {
+      ranges: [{ requestId: "cut", messageId: ids[0], ids, files: [] }],
+    },
+    locate: () =>
+      Promise.resolve({ path: file, sessionId: key, cwd: root, root }),
+  }));
+  const reads = t.mock.method(getHistory("claude"), "readFrom");
+  const page = await ownedTranscriptPage(key, { limit: 1 });
+  assert.deepEqual(
+    page.events.map((e) => e.id),
+    ["u2:0"],
+  );
+  assert.equal(page.hasOlder, true);
+  assert.ok(reads.mock.callCount() < 25);
+  const older = await ownedTranscriptPage(key, {
+    before: page.events[0].seq,
+    limit: 1,
+  });
+  assert.deepEqual(
+    older.events.map((e) => e.id),
+    ["u1:0"],
+  );
+});

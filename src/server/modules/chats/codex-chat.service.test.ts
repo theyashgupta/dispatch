@@ -501,11 +501,11 @@ test("a paginated chat reopens once and reverts the selected native turn only on
   const dir = join(root, "codex-events");
   mkdirSync(dir, { recursive: true });
   const log = join(dir, thread + ".jsonl");
-  const rows = ["first", "second"].map((text, index) =>
+  const rows = ["first", "second", "steer"].map((text, index) =>
     JSON.stringify({
       n: index + 1,
       at: new Date().toISOString(),
-      turnId: "turn-" + text,
+      turnId: text === "steer" ? "turn-second" : "turn-" + text,
       chat: { op: "new", type: "user", id: text, text },
     }),
   );
@@ -552,6 +552,11 @@ test("a paginated chat reopens once and reverts the selected native turn only on
     messageId: "second",
     requestId: randomUUID(),
   };
+  assert.equal((await read()).events[2].editable, false);
+  await assert.rejects(
+    stream.rewindChat({ ...request, messageId: "steer" }),
+    /rewind-steered/,
+  );
   await stream.rewindChat(request);
   await stream.rewindChat(request);
   assert.deepEqual(reverted, ["turn-second"]);

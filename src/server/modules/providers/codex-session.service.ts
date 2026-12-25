@@ -289,18 +289,35 @@ export async function openCodexSession(
     const session: ProviderSession = {
       paginated,
       /**
-       * Use the loaded native thread for a turn boundary.
-       * @remarks Adapted from T3 Code CodexAdapter.
+       * A retry after a failed local write can find the turn already removed.
+       * @remarks Adapted from T3 Code CodexThreadRevert.revertCodexThreadAfterTurn.
        */
       async revert(beforeTurnId) {
-        if (closed || active || pending)
-          throw new ConflictError("session-busy");
+        function assertIdle() {
+          if (closed || active || pending)
+            throw new ConflictError("session-busy");
+        }
+        assertIdle();
         if (paginated === false || !client.revertThread)
           throw new ConflictError("rewind-legacy", {
             message:
               "This thread uses older history. Start a new chat to edit sent messages.",
           });
-        await client.revertThread(nativeId, beforeTurnId);
+        const visited = new Set<string>();
+        let cursor: string | undefined;
+        for (;;) {
+          const page = await client.listTurns(nativeId, cursor);
+          assertIdle();
+          if (page.data.some((turn) => turn.id === beforeTurnId)) {
+            await client.revertThread(nativeId, beforeTurnId);
+            return;
+          }
+          if (page.nextCursor == null) return;
+          if (visited.has(page.nextCursor))
+            throw new Error("Could not read the full turn history. Try again.");
+          visited.add(page.nextCursor);
+          cursor = page.nextCursor;
+        }
       },
       nativeId,
       events: {

@@ -64,7 +64,7 @@ export function messageCursor(id: string) {
  */
 export function resumeAt(argv: string[], cursor: string) {
   const at = argv.indexOf("--resume");
-  if (at < 0 || !argv[at + 1]) throw new Error("Missing session to resume.");
+  if (at < 0 || !argv[at + 1]) return argv;
   return [
     ...argv.slice(0, at + 2),
     "--resume-session-at",

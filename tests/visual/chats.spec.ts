@@ -99,6 +99,7 @@ async function chatRoutes(
   page: Page,
   chats: readonly ChatSummary[] = CHATS,
   usage?: SessionUsage,
+  editMessage?: string,
 ) {
   const mapper = createTranscriptMapper({ cwd: FOLDER });
   const events = readFileSync(
@@ -110,22 +111,39 @@ async function chatRoutes(
     .filter((line) => line !== "")
     .flatMap((line) => mapper.push(line));
   const base = `/api/chats/${CHAT_ID}`;
+  const transcript = {
+    found: true,
+    sessionId: "11111111-1111-4111-8111-111111111111",
+    generation: "gen-chat",
+    rev: 1,
+    events,
+    hasOlder: false,
+    format: mapper.format(),
+    usage,
+  };
   const json: Record<string, unknown> = {
     "/api/chats": chats,
     [base]: DETAIL,
     [`${base}/stream`]: STATUS,
     [`${base}/model`]: MODEL,
-    [`${base}/transcript`]: {
-      found: true,
-      sessionId: "11111111-1111-4111-8111-111111111111",
-      generation: "gen-chat",
-      rev: 1,
-      events,
-      hasOlder: false,
-      format: mapper.format(),
-      usage,
-    },
+    [`${base}/transcript`]: transcript,
   };
+  if (editMessage) {
+    events.push({
+      type: "user",
+      id: "follow-up:0",
+      seq: mapper.state().seq,
+      at: at(0),
+      editable: true,
+      text: editMessage,
+    });
+    await page.route("**/api/chats/rewind", (route) => {
+      if (route.request().method() !== "POST") return route.abort();
+      events.pop();
+      transcript.generation = "gen-edited";
+      return route.fulfill({ json: { files: [] } });
+    });
+  }
   await page.route(
     (url) => url.pathname === "/api/stream",
     (route) => route.abort(),
@@ -1708,6 +1726,7 @@ async function openStatusChat(
   theme: "dark" | "light",
   width: number,
   usage: SessionUsage,
+  editMessage?: string,
 ) {
   await page.clock.install({ time: now });
   await page.clock.setFixedTime(now);
@@ -1716,7 +1735,7 @@ async function openStatusChat(
     theme,
   );
   const chat = { ...CHATS[0], state: "idle" } satisfies ChatSummary;
-  await chatRoutes(page, [chat], usage);
+  await chatRoutes(page, [chat], usage, editMessage);
   await page.route((url) => url.pathname === "/api/stream", holdOpen);
   const base = `/api/chats/${CHAT_ID}`;
   await page.route(
@@ -2104,3 +2123,43 @@ test("a permission answer leaves the next request without a focused option", asy
     { choice: "deny", message: "Leave the file alone\nRead only" },
   ]);
 });
+
+for (const theme of ["dark", "light"] as const) {
+  for (const width of [1440, 390]) {
+    test.describe(`${theme} ${width} edit sent message`, () => {
+      test.use({ colorScheme: theme, viewport: { width, height: 900 } });
+      for (const state of ["button", "confirm", "restored"]) {
+        test("chat-edit-" + state, async ({ page }) => {
+          const sent = "Add a test for links that expire at midnight.";
+          const draft = "Use the existing clock fixture.";
+          await openStatusChat(page, theme, width, emptySessionUsage(), sent);
+          const edit = page.getByRole("button", { name: "Edit from here" });
+          await expect(edit).toBeEnabled();
+          await expect(edit).toBeInViewport();
+          const composer = page.getByRole("textbox", {
+            name: "Message Claude",
+          });
+          if (state !== "button") {
+            await composer.fill(draft);
+            await edit.click();
+            const dialog = page.getByRole("alertdialog", {
+              name: "Edit from here?",
+            });
+            await expect(dialog).toBeVisible();
+            if (state === "restored") {
+              await dialog
+                .getByRole("button", { name: "Revert and keep changes" })
+                .click();
+              await expect(dialog).toHaveCount(0);
+              await expect(edit).toHaveCount(0);
+              await expect(composer).toHaveValue(draft + "\n\n" + sent);
+            }
+          }
+          await expect(page).toHaveScreenshot(
+            `chat-edit-${state}-${theme}-${width}.png`,
+          );
+        });
+      }
+    });
+  }
+}

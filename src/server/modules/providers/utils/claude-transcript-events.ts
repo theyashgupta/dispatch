@@ -81,6 +81,7 @@ type ToolEvent = Extract<ChatEvent, { type: "tool" }>;
 type EditDetail = Extract<ToolDetail, { kind: "edit" }>;
 
 export interface MapperState {
+  firstUserByTurn?: Map<string, string>;
   seq: number;
   reportedCost: number;
   pendingCost?: number;

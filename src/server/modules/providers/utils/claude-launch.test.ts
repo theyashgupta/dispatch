@@ -132,3 +132,7 @@ test("a native assistant part is a cursor and a fallback is not", () => {
     "-p",
   ]);
 });
+
+void test("a cursor without a resume session leaves the launch unchanged", () => {
+  assert.deepEqual(resumeAt(["cmd", "-p"], "msg"), ["cmd", "-p"]);
+});

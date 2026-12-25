@@ -78,11 +78,17 @@ export function createCodexLogMapper({
   onStoppedAnswer?: (id: string) => void;
 }): TranscriptMapper {
   const events = new Map<string, ChatEvent>();
+  const firstUserByTurn = from?.firstUserByTurn ?? new Map<string, string>();
   const answers = new Map<string, string>();
   const stopped = new Set<string>();
   let seq = from?.seq ?? 0;
   return {
-    state: () => ({ ...from, seq, reportedCost: from?.reportedCost ?? 0 }),
+    state: () => ({
+      ...from,
+      seq,
+      firstUserByTurn,
+      reportedCost: from?.reportedCost ?? 0,
+    }),
     format: () => ({ unknownCount: 0 }),
     push(line) {
       const row = parse(line);
@@ -111,13 +117,18 @@ export function createCodexLogMapper({
         return [current];
       }
       const { op, id, ...body } = chat;
-      if (!validBody(body) || (body.type === "user" && hidden?.has(id)))
-        return [];
+      if (!validBody(body)) return [];
       for (const key of ["partial", "ended", "parent", "editable", "turnId"])
         Reflect.deleteProperty(body, key);
       if (body.type === "user") {
-        if (typeof row.turnId === "string" && row.turnId)
+        if (typeof row.turnId === "string" && row.turnId) {
+          if (op === "new" && !current && !firstUserByTurn.has(row.turnId))
+            firstUserByTurn.set(row.turnId, id);
           Object.assign(body, { turnId: row.turnId });
+          if (firstUserByTurn.get(row.turnId) !== id)
+            Object.assign(body, { editable: false });
+        }
+        if (hidden?.has(id)) return [];
         delete body.attachments;
         if (body.text.includes("Attached files: "))
           Object.assign(body, matchAttachments?.(body.text, []));

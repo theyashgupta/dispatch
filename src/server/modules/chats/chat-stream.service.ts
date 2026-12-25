@@ -731,8 +731,9 @@ async function checkResume(chat: ChatRow): Promise<void> {
   getProvider(sessionProvider(chat));
   if (agentSessionId(chat) === undefined) return;
   if ((await chatTranscriptFile(chat)) !== null) return;
-  void writeChat(chat.id, (c) => {
+  await writeChat(chat.id, (c) => {
     delete c.claudeSessionId;
+    if (c.rewind?.pending) c.rewind = { ...c.rewind, pending: undefined };
     c.resumeLost = true;
   });
 }
@@ -1046,24 +1047,29 @@ export function rewindChat({
       let target: Extract<ChatEvent, { type: "user" }> | undefined;
       let assistant: ChatEvent | undefined;
       let earlier = false;
+      let interveningTool = false;
       for (;;) {
         const page = await ownedTranscriptPage(key, { before, limit: 500 });
         for (const event of page.events.slice().reverse()) {
           if (event.parent) continue;
           if (!target) {
             ids.push(event.id);
-            if (
-              event.id === messageId &&
-              event.type === "user" &&
-              event.editable
-            )
-              target = event;
+            if (event.id !== messageId || event.type !== "user") continue;
+            if (provider === "codex" && event.editable === false)
+              throw new ConflictError("rewind-steered", {
+                message:
+                  "This message was sent during a turn. Edit the first message of that turn instead.",
+              });
+            if (event.editable) target = event;
           } else if (event.type === "assistant") assistant ??= event;
-          else if (event.type === "user") earlier = true;
-          if (earlier && assistant) break;
+          else if (event.type === "tool" && !assistant) interveningTool = true;
+          else if (event.type === "user") {
+            earlier = true;
+            break;
+          }
         }
         if (
-          (earlier && assistant) ||
+          earlier ||
           !page.hasOlder ||
           !page.events.length ||
           (target && provider === "codex")
@@ -1077,7 +1083,7 @@ export function rewindChat({
             "This message is no longer available. Refresh the chat and choose another message.",
         });
       const cursor = earlier && assistant ? messageCursor(assistant.id) : null;
-      if (provider !== "codex" && earlier && !cursor)
+      if (provider !== "codex" && (interveningTool || (earlier && !cursor)))
         throw new ConflictError("rewind-no-cursor", {
           message:
             "There is no saved reply before this message. Choose an earlier message.",

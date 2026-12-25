@@ -394,3 +394,16 @@ for (const id of ["33333333-3333-4333-8333-333333333333", "codex"]) {
     assert.equal(launched, undefined);
   });
 }
+
+void test("a pending edit blocks terminal handoff", async () => {
+  const c = await chatCard("pending edit", "conv-edit");
+  await store.setSessionRewind(c.id, c.sessionId, {
+    ranges: [],
+    pending: { cursor: null, from: 0 },
+  });
+  await assert.rejects(
+    continueInTerminal(c.id),
+    /Send the edited message first/,
+  );
+  assert.deepEqual(calls, []);
+});

@@ -24,10 +24,11 @@ import nodePath from "node:path";
 import type { Card, Session } from "../../../shared/types.js";
 import { CLAUDE_SESSION_ID } from "../../../shared/claude-session-id.js";
 import { hasLiveSession } from "../../../shared/stream-session.js";
-import type {
-  ChatEvent,
-  TranscriptDelta,
-  TranscriptPage,
+import {
+  TRANSCRIPT_PAGE_DEFAULT,
+  type ChatEvent,
+  type TranscriptDelta,
+  type TranscriptPage,
 } from "../../../shared/transcript-events.js";
 import { clearedFrom } from "../../modules/providers/index.js";
 import { boardRepository } from "../../store/board-repository.js";
@@ -787,6 +788,7 @@ function visibleRows(cache: Cache, events: ChatEvent[]) {
       cache.allowEdit &&
       !e.parent &&
       e.type === "user" &&
+      e.editable !== false &&
       (cache.provider === "codex" ? e.turnId : messageCursor(e.id))
         ? { ...e, editable: true }
         : e,
@@ -853,7 +855,7 @@ async function pageOf(
   let remaining = opts.limit;
   while (start > 0 && remaining > 0) {
     const until = start;
-    start = Math.max(0, until - remaining);
+    start = Math.max(0, until - Math.max(remaining, TRANSCRIPT_PAGE_DEFAULT));
     const older =
       start < floor
         ? await readOlder(cache, start, Math.min(until, floor))
@@ -864,8 +866,13 @@ async function pageOf(
         (e) => e.seq >= Math.max(start, floor) && e.seq < until,
       ),
     ]);
-    events.unshift(...rows);
-    remaining -= rows.filter((row) => !row.parent).length;
+    let index = rows.length;
+    while (index > 0 && remaining > 0) {
+      index--;
+      if (!rows[index].parent) remaining--;
+    }
+    events.unshift(...rows.slice(index));
+    if (remaining === 0) start = rows[index].seq;
   }
   return {
     found,

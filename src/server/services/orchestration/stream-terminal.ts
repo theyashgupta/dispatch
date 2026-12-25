@@ -75,6 +75,10 @@ async function openTerminal(cardId: string): Promise<void> {
   if (session.tmuxSession != null) {
     throw new ConflictError("terminal is already open");
   }
+  if (session.rewind?.pending)
+    throw new ConflictError(
+      "Send the edited message first. Then open the terminal.",
+    );
   if (!card.workspacePath) throw new ConflictError("card has no workspace");
   const resumeId = agentSessionId(session);
   if (!resumeId) throw new ConflictError("chat has no conversation yet");

@@ -1247,6 +1247,7 @@ async function conversation() {
   for (const i of [1, 2, 3]) append(i);
   return {
     id,
+    file,
     append,
     read: async () =>
       (await svc.chatTranscriptPage(id, { limit: 10 })).events.map((e) => e.id),
@@ -1338,4 +1339,106 @@ test("a live turn blocks a cut", async () => {
   await running(id);
   await assert.rejects(rewind(id, "user2:0"), /session-busy/);
   assert.equal(svc.requireChat(id).rewind, undefined);
+});
+
+for (const cut of [1, 2]) {
+  void test(
+    "a failed turn after init keeps the cut at message " + String(cut),
+    async () => {
+      const { id } = await conversation();
+      await rewind(id, "user" + String(cut) + ":0");
+      scenario(
+        [
+          [
+            {
+              type: "result",
+              subtype: "error_during_execution",
+              text: "test failure",
+            },
+          ],
+        ],
+        { sessionId: cut === 1 ? ACCOUNT_B : SID },
+      );
+      await svc.sendChatInput(id, "edited", []);
+      await waitFor(
+        () =>
+          Promise.resolve(
+            svc.chatStreamStatus(id).notice?.includes("test failure") === true,
+          ),
+        5000,
+        "turn failure",
+      );
+      const status = svc.chatStreamStatus(id);
+      assert.equal(status.turn, "idle");
+      assert.equal(status.alive, true);
+      assert.equal(status.rewindFailure, undefined);
+      assert.equal(svc.requireChat(id).state, "api_error");
+      assert.equal(table.rows.get(id)?.rewind?.pending, undefined);
+      assert.equal(table.rows.get(id)?.rewind?.ranges.length, 1);
+    },
+  );
+}
+
+void test("a missing transcript discards the pending cursor before launch", async () => {
+  const { id, file } = await conversation();
+  await rewind(id, "user2:0");
+  fs.rmSync(file);
+  scenario([[{ type: "result" }]], { sessionId: ACCOUNT_B });
+  await svc.sendChatInput(id, "edited", []);
+  await idleAlive(id);
+  assert.equal(launches().at(-1)?.includes("--resume-session-at"), false);
+  assert.equal(launches().at(-1)?.includes("--resume"), false);
+  assert.equal(table.rows.get(id)?.rewind?.pending, undefined);
+});
+
+for (const type of ["user", "tool"]) {
+  void test(
+    "a stopped turn with a " + type + " after the last reply blocks a cut",
+    async () => {
+      const { id, file, append, read } = await conversation();
+      const role = type === "user" ? "user" : "assistant";
+      const content =
+        type === "user"
+          ? "unfinished"
+          : [
+              {
+                type: "tool_use",
+                id: "tool-id",
+                name: "Bash",
+                input: { command: "pwd" },
+              },
+            ];
+      fs.appendFileSync(
+        file,
+        JSON.stringify({
+          sessionId: SID,
+          uuid: "stopped",
+          type: role,
+          message: { role, content },
+        }) + "\n",
+      );
+      append(4);
+      const before = await read();
+      await assert.rejects(rewind(id, "user4:0"), /rewind-no-cursor/);
+      assert.deepEqual(await read(), before);
+      assert.equal(svc.requireChat(id).rewind, undefined);
+    },
+  );
+}
+
+void test("init consumes the cursor while the edited turn is still running", async () => {
+  const { id } = await conversation();
+  await rewind(id, "user2:0");
+  scenario([[{ type: "wait" }]]);
+  await svc.sendChatInput(id, "edited", []);
+  await waitFor(
+    () =>
+      Promise.resolve(
+        svc.chatStreamStatus(id).turn === "running" &&
+          !table.rows.get(id)?.rewind?.pending,
+      ),
+    5000,
+    "cursor accepted",
+  );
+  assert.equal(table.rows.get(id)?.rewind?.ranges.length, 1);
 });

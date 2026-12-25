@@ -228,3 +228,19 @@ test("the native turn identifies a user message in paginated history", () => {
   );
   assert.equal(event.turnId, "turn");
 });
+
+void test("a steered user stays ineligible across a transcript checkpoint", () => {
+  const user = (id: string, op = "new") =>
+    JSON.stringify({
+      n: 1,
+      at,
+      turnId: "shared",
+      chat: { op, type: "user", id, text: id },
+    });
+  const mapper = createCodexLogMapper({ cwd: "" });
+  mapper.push(user("first"));
+  assert.equal(mapper.push(user("first", "set"))[0].turnId, "shared");
+  const resumed = createCodexLogMapper({ cwd: "", from: mapper.state() });
+  assert.equal(resumed.push(user("later"))[0].editable, false);
+  assert.equal(resumed.push(user("later", "set"))[0].editable, false);
+});
