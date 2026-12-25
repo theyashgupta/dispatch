@@ -364,7 +364,7 @@ async function useCodexFallback(input: CreateChatInput): Promise<boolean> {
 
   try {
     if (!(await claudeExhausted())) return false;
-    const files = decodeAttachments(input.attachments ?? []);
+    const files = await decodeAttachments(input.attachments ?? []);
     if (files.some((file) => file.type.kind === "image")) return false;
     const codex = chatStreamTools.lookupProvider("codex");
     if ((await codex.detect()).state !== "ready") return false;

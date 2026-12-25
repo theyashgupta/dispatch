@@ -233,7 +233,7 @@ async function checkUploads(uploads: SessionAttachmentUpload[]) {
  * @remarks The base64 length is checked before decoding, so an oversize file is never decoded. The
  * type comes from the bytes only.
  */
-async function decodeAttachments(
+export async function decodeAttachments(
   uploads: SessionAttachmentUpload[],
 ): Promise<Attachment[]> {
   if (uploads.length > SESSION_ATTACHMENTS_MAX) {
