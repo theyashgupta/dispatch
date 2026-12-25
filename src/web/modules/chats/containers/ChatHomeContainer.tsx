@@ -116,10 +116,10 @@ export function ChatHomeContainer({
   const models = useProviderModels(load);
 
   useEffect(() => {
-    if (!models.catalog || models.loading) return;
+    if (!models.catalog || models.listMessage) return;
     const next = pruneMemory(models.catalog, memory);
     if (next !== memory) store(next);
-  }, [models.catalog, models.loading, memory, store]);
+  }, [models.catalog, models.listMessage, memory, store]);
   const initial = picked ? undefined : start;
   const effort =
     initial?.effort && !isSessionEffort(initial.effort)
@@ -324,7 +324,7 @@ export function ChatHomeContainer({
                 return false;
               }
               const control =
-                models.catalog === undefined
+                models.catalog === undefined || models.listMessage
                   ? homePicker(await models.refresh()).model
                   : model;
               const action = clientCommandAction(

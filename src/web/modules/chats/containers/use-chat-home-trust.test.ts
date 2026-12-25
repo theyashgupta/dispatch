@@ -43,6 +43,10 @@ test("opening the picker with a loaded model link keeps Send available during re
   leaveHome(t, false, "refresh"));
 test("a failed refresh keeps a linked Codex model without saved choices", (t) =>
   leaveHome(t, false, "refreshFailed"));
+test("a failed reload does not prune a saved model against the cached list", (t) =>
+  leaveHome(t, false, "keepSaved"));
+test("a model command retries a failed reload before looking up the model", (t) =>
+  leaveHome(t, false, "retryCommand"));
 test("an empty effort link neither holds Send nor shows a warning on failure", (t) =>
   leaveHome(t, false, "emptyEffort"));
 test("a Codex-only effort link without a model holds Send until the list loads", (t) =>
@@ -71,6 +75,8 @@ async function leaveHome(
   scenario?:
     | "refresh"
     | "refreshFailed"
+    | "keepSaved"
+    | "retryCommand"
     | "emptyEffort"
     | "effortLoading"
     | "effortFailed"
@@ -105,6 +111,7 @@ async function leaveHome(
     defaultOptions: { queries: { enabled: false, retry: false } },
   });
   const document = new EventTarget();
+  const stale = scenario === "keepSaved" || scenario === "retryCommand";
   const refreshing = scenario === "refresh" || scenario === "refreshFailed";
   const unblockedEffort = scenario === "effort" || scenario === "emptyEffort";
   const linkedEffort =
@@ -127,7 +134,7 @@ async function leaveHome(
           },
         })
       : null;
-  if (scenario === "saved")
+  if (scenario === "saved" || stale)
     saved = JSON.stringify({
       provider: "claude",
       choices: { claude: { model: "gone", effort: "low" } },
@@ -153,6 +160,10 @@ async function leaveHome(
       ],
     },
   ];
+  if (stale)
+    client.setQueryData(["providers", "models"], [
+      { ...catalog[0], models: [{ value: "old", label: "Old", efforts: [] }] },
+    ]);
   const window = Object.assign(new EventTarget(), {
     document,
     localStorage: {
@@ -190,6 +201,8 @@ async function leaveHome(
   t.mock.method(globalThis, "fetch", (_url: string, init?: RequestInit) => {
     if (_url === "/api/providers/models") {
       reads++;
+      if (stale && reads === 1)
+        return Promise.resolve(Response.json({}, { status: 500 }));
       if (
         (refreshing && reads === 2) ||
         linkedEffort ||
@@ -401,6 +414,21 @@ async function leaveHome(
       });
       return result;
     };
+    if (stale) {
+      await act(async () => {
+        await Promise.resolve();
+      });
+      assert.match(props.model?.listMessage ?? "", /Could not load/);
+      assert.equal(props.model?.providers[0].models[0].label, "Old");
+      if (scenario === "keepSaved") {
+        assert.equal(saved?.includes("gone"), true);
+      } else {
+        assert.equal(await submit("/model a"), true);
+        assert.equal(reads, 2);
+        assert.equal(props.model?.selection.modelId, "a");
+      }
+      return;
+    }
     if (scenario === "failed" || scenario === "fallback") {
       await act(async () => {
         await Promise.resolve();
