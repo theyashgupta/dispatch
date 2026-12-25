@@ -528,3 +528,44 @@ test("the provider catalog uses one GET and does not poll or retry", async () =>
   assert.equal(calls.length, 2);
   client.clear();
 });
+
+test("a new chat sends only the reference and marks an expired upload for retry", async () => {
+  const { uploadReference, uploadExpired } =
+    await import("../../../../shared/session-attachments.js");
+  const ref = uploadReference(
+    {
+      uploadId: "gone",
+      name: "one.zip",
+      kind: "file",
+      size: 2,
+      mime: "application/octet-stream",
+    },
+    null,
+  );
+  reply(400, { error: "invalid-attachment", expiredUploadId: "gone" });
+  const request = {
+    text: "",
+    permissionMode: "ask" as const,
+    attachments: [ref],
+  };
+  await createChat(request);
+  assert.equal(
+    calls[0].init?.body,
+    JSON.stringify({
+      ...request,
+      attachments: [{ name: "one.zip", uploadId: "gone" }],
+    }),
+  );
+  assert.equal(uploadExpired(ref), true);
+});
+
+test("G6 new chat refusals include the file name", async () => {
+  reply(400, {
+    error: "invalid-attachment",
+    file: "scan.png",
+    reason: "Choose an image up to 10 MiB.",
+  });
+  const result = await createChat({ text: "hello", permissionMode: "ask" });
+  assert.ok(!result.ok);
+  assert.equal(result.file, "scan.png");
+});

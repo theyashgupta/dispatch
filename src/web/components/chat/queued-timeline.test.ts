@@ -163,3 +163,23 @@ test("the queued picture is one bubble until the attachment event arrives", () =
     [],
   );
 });
+
+test("queued binary files retain their name and public reference", () => {
+  const file = {
+    name: "one.zip",
+    id: "zip",
+    kind: "file",
+    mime: "application/octet-stream",
+    size: 2,
+  };
+  const view = queueTimeline([{ ...row, files: [file] }], [], undefined, false);
+  assert.deepEqual(view.events, [
+    {
+      id: "queue-new",
+      seq: 1,
+      type: "user",
+      text: "hello",
+      attachments: [file],
+    },
+  ]);
+});

@@ -1,3 +1,7 @@
+import {
+  markExpired,
+  type AttachmentUploader,
+} from "../../../shared/session-attachments.js";
 import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
 import {
@@ -110,6 +114,7 @@ function composer(
   t: TestContext,
   parked = false,
   sessionId = crypto.randomUUID(),
+  upload?: AttachmentUploader,
 ) {
   const storage = new Map<string, string>();
   const fake = {
@@ -165,7 +170,20 @@ function composer(
     pending: false,
     feedback: null,
     prompts: [{ text: "P", id: "1" }],
+
+    onUpload:
+      upload ??
+      ((file) =>
+        Promise.resolve({
+          name: file.name,
+          size: file.size,
+          kind: "text",
+          mime: "text/plain",
+          uploadId: "staged",
+        })),
     onSend: (text, files) => {
+      for (const file of files)
+        assert.deepEqual(file, { name: file.name, uploadId: "staged" });
       uploaded.push(files.map((file) => file.name));
       sent.push(text);
       return response;
@@ -174,6 +192,7 @@ function composer(
   let feedback: typeof props.feedback = null;
   let focusCalls = 0;
   let visibleFiles = 0;
+  let strip!: ComponentProps<typeof ComposerAttachmentStrip>;
   let dropFiles!: (event: {
     dataTransfer: { types: string[]; files: File[] };
     preventDefault: () => void;
@@ -221,8 +240,10 @@ function composer(
         >(node)
       )
         return;
-      if (node.type === ComposerAttachmentStrip)
-        visibleFiles = node.props.attachments.length;
+      if (node.type === ComposerAttachmentStrip) {
+        strip = node.props;
+        visibleFiles = strip.attachments.length;
+      }
       if (node.props.onDrop) dropFiles = node.props.onDrop;
       Children.forEach(node.props.children, inspect);
     }
@@ -295,6 +316,7 @@ function composer(
       onLoadOlder: () => undefined,
       onRetry: () => undefined,
       onSend: props.onSend,
+      onUpload: props.onUpload,
       live: true,
       stream: {
         requests:
@@ -403,6 +425,7 @@ function composer(
       act(() => pick(option));
     },
     visibleFiles: () => visibleFiles,
+    strip: () => strip,
     dropFile() {
       act(() =>
         dropFiles({
@@ -457,6 +480,7 @@ function composer(
     otherTab() {
       const other = composer(t, false, sessionId);
       assert.ok(!other.busy(), "independent tab");
+      assert.equal(other.visibleFiles(), 0);
       other.type("B");
       check(other, "B/B", "second tab");
       Object.assign(globalThis, { window, document });
@@ -1787,4 +1811,155 @@ test("a file-only refusal reaches a draft that reopened during send", async (t) 
   await c.finish(false);
   assert.ok(c.field()["data-has-attachments"]);
   assert.equal(c.visibleFiles(), 1);
+});
+
+test("expired sends block Enter until the failed chip is retried", async (t) => {
+  const c = composer(t);
+  let calls = 0;
+  c.render({
+    onSend: (_, files) => {
+      calls++;
+      markExpired(files, { expiredUploadId: "staged" });
+      return Promise.resolve(false);
+    },
+  });
+  await c.paste();
+  await c.key("Enter");
+  const chip = c.strip().attachments[0];
+  assert.equal(chip.upload.status, "failed");
+  await c.key("Enter");
+  assert.equal(calls, 1);
+  await act(async () => {
+    c.strip().onRetry(chip.id);
+    await Promise.resolve();
+  });
+  assert.equal(c.strip().attachments[0].upload.status, "ready");
+});
+
+test("switching chats aborts an upload and reopening resumes the original file", async (t) => {
+  const signals: AbortSignal[] = [];
+  const files: File[] = [];
+  const c = composer(t, false, crypto.randomUUID(), (file, signal) => {
+    signals.push(signal);
+    files.push(file);
+    return new Promise(() => {});
+  });
+  await c.paste();
+  await c.key("Enter");
+  assert.deepEqual(c.sent, []);
+  c.otherTab();
+  c.remount();
+  assert.ok(signals[0].aborted);
+  assert.equal(signals.length, 2);
+  assert.equal(files[0], files[1]);
+  const chip = c.strip().attachments[0];
+  act(() => c.strip().onRemove(chip.id));
+  assert.ok(signals[1].aborted);
+  assert.equal(c.visibleFiles(), 0);
+});
+
+test("F4 only manual removal of a ready chip deletes staged bytes", async (t) => {
+  const c = composer(t, false, crypto.randomUUID());
+  const removed: string[] = [];
+  c.render({ onRemoveUpload: (id) => removed.push(id) });
+  await c.paste();
+  await c.key("Enter");
+  await c.finish(false);
+  assert.deepEqual(removed, []);
+  act(() => c.strip().onRemove(c.strip().attachments[0].id));
+  assert.deepEqual(removed, ["staged"]);
+  c.render({ onSend: () => Promise.resolve(true) });
+  await c.paste();
+  await c.key("Enter");
+  await c.paste();
+  c.leave();
+  assert.deepEqual(removed, ["staged"]);
+});
+
+for (const accepted of [true, false])
+  test(
+    "F9 preserves later additions on switch when send " +
+      (accepted ? "succeeds" : "fails"),
+    async (t) => {
+      const c = composer(t, false, crypto.randomUUID());
+      await c.paste();
+      await c.key("Enter");
+      await c.paste(new File(["next"], "next.txt"));
+      c.leave();
+      await c.finish(accepted);
+      c.render();
+      assert.deepEqual(
+        c.strip().attachments.map((item) => item.name),
+        accepted ? ["next.txt"] : ["note.txt", "next.txt"],
+      );
+    },
+  );
+
+test("F7 all expired chips fail together", async (t) => {
+  const c = composer(t, false, crypto.randomUUID(), (file) =>
+    Promise.resolve({
+      name: file.name,
+      size: file.size,
+      kind: "text",
+      mime: "text/plain",
+      uploadId: file.name,
+    }),
+  );
+  c.render({
+    onSend: (_, files) => {
+      markExpired(files, { expiredUploadIds: ["note.txt", "next.txt"] });
+      return Promise.resolve(false);
+    },
+  });
+  await c.paste();
+  await c.paste(new File(["next"], "next.txt"));
+  await c.key("Enter");
+  assert.deepEqual(
+    c.strip().attachments.map((item) => item.upload.status),
+    ["failed", "failed"],
+  );
+});
+
+test("F4 a submitted chip cannot be deleted while its receipt is pending", async (t) => {
+  const c = composer(t);
+  const removed: string[] = [];
+  c.render({
+    state: { enabled: true, onStored: () => {} },
+    onRemoveUpload: (id) => removed.push(id),
+  });
+  await c.paste();
+  await c.key("Enter");
+  act(() => c.strip().onRemove(c.strip().attachments[0].id));
+  assert.equal(c.visibleFiles(), 1);
+  await c.finish(true);
+  assert.deepEqual(removed, []);
+});
+
+test("G7 removal during preview deletes the late upload but unmount leaves it staged", async (t) => {
+  const removed: string[] = [];
+  let finish!: () => void;
+  const preview = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  const c = composer(t, false, crypto.randomUUID(), async (file) => {
+    await preview;
+    return {
+      name: file.name,
+      uploadId: file.name,
+      size: file.size,
+      kind: "image",
+      mime: "image/gif",
+      preview: "data:image/gif;base64,R0lGODlh",
+    };
+  });
+  c.render({ onRemoveUpload: (id) => removed.push(id) });
+  await c.paste(new File(["GIF89a"], "removed.gif"));
+  await c.paste(new File(["GIF89a"], "kept.gif"));
+  act(() => c.strip().onRemove(c.strip().attachments[0].id));
+  c.leave();
+  await act(async () => {
+    finish();
+    await preview;
+  });
+  assert.deepEqual(removed, ["removed.gif"]);
 });

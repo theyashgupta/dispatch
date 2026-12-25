@@ -379,6 +379,16 @@ const galleryChecks: [string, WorktreeCheck][] = [
   ["Error", "error"],
 ];
 
+function galleryUpload(file: File) {
+  return Promise.resolve({
+    name: file.name,
+    size: file.size,
+    kind: "file" as const,
+    mime: "application/octet-stream",
+    uploadId: crypto.randomUUID(),
+  });
+}
+
 function WorktreeGallery() {
   const [folder, setFolder] = useState<string | null>(galleryRepo);
   const [selected, setSelected] = useState<string | null>(galleryRepo);
@@ -437,6 +447,7 @@ function WorktreeGallery() {
           note={note}
           composer={
             <ChatComposer
+              onUpload={galleryUpload}
               state={{ enabled: true }}
               pending={false}
               feedback={null}
@@ -1510,6 +1521,7 @@ function ComposerRecall() {
         </Button>
       </div>
       <SessionChat
+        onUpload={galleryUpload}
         sessionId="gallery:recall"
         events={events}
         preset={preset}
@@ -1647,6 +1659,7 @@ function SessionSwitch() {
         </Button>
       </div>
       <SessionChat
+        onUpload={galleryUpload}
         sessionId={sessionId}
         events={[]}
         live
@@ -1806,6 +1819,7 @@ function ChatMotion() {
         </span>
       </div>
       <SessionChat
+        onUpload={galleryUpload}
         events={events}
         live
         load="success"
@@ -1879,6 +1893,7 @@ function QueuedGallery() {
         <h2>Waiting during a turn</h2>
         <QueuedMessages {...callbacks} rows={[first]} />
         <ChatComposer
+          onUpload={galleryUpload}
           state={{ enabled: true }}
           pending={false}
           feedback={null}
@@ -1910,6 +1925,7 @@ function QueuedGallery() {
         />
         <h2>Saving</h2>
         <ChatComposer
+          onUpload={galleryUpload}
           state={{ enabled: true }}
           pending
           feedback={null}
@@ -1939,6 +1955,7 @@ function ComposerRow() {
   return (
     <div ref={ref} className="@container/chat w-(--chat-width)">
       <ChatComposer
+        onUpload={galleryUpload}
         state={{ enabled: true }}
         pending={false}
         feedback={null}
@@ -2155,6 +2172,7 @@ function ChatActivityGallery() {
         )
       )}
       <SessionChat
+        onUpload={galleryUpload}
         live
         working={preview || !!items}
         activity={

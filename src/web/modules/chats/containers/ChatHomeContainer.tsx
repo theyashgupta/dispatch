@@ -1,3 +1,4 @@
+import { uploadAttachment, removeUpload } from "@/queries/transcript-api";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouteContext, useRouter } from "@tanstack/react-router";
 import type { ChatPermissionMode } from "../../../../shared/chats.js";
@@ -256,6 +257,8 @@ export function ChatHomeContainer({
       note={note}
       composer={
         <ChatComposer
+          onUpload={uploadAttachment}
+          onRemoveUpload={removeUpload}
           runtime="stream"
           draftKey={fromCardId ? `new:${fromCardId}` : "new"}
           state={ENABLED}

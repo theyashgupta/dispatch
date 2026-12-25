@@ -14,6 +14,7 @@ type Flight = {
 };
 type Tab = {
   files: Map<string, ComposerAttachment[]>;
+  receiptFiles: Map<string, ComposerAttachment[]>;
   pending: Map<string, Flight>;
   live: Map<string, Receiver>;
 };
@@ -103,12 +104,14 @@ export function restoreDraft(id: string, text: string) {
 export function openDraft(id?: string) {
   const key = id && "dsp.draft." + id;
   const tab = globalThis.window;
-  const { pending, live, files }: Tab = tabs.get(tab) ?? {
+  const { pending, live, files, receiptFiles }: Tab = tabs.get(tab) ?? {
     files: new Map(),
+    receiptFiles: new Map(),
     pending: new Map(),
     live: new Map(),
   };
-  if (key && tab && !tabs.has(tab)) tabs.set(tab, { pending, live, files });
+  if (key && tab && !tabs.has(tab))
+    tabs.set(tab, { pending, live, files, receiptFiles });
   let stored = key ? read(key) : "";
   const inherited = key ? pending.get(key) : undefined;
   let prefix = "";
@@ -126,8 +129,22 @@ export function openDraft(id?: string) {
   }
   return {
     initial: stored,
+    holdForReceipt(items: ComposerAttachment[]) {
+      if (key && items.length) receiptFiles.set(key, items);
+    },
+    settleReceipt(accepted: boolean) {
+      if (!key) return [];
+      const items = receiptFiles.get(key);
+      receiptFiles.delete(key);
+      return accepted ? [] : (items ?? []);
+    },
     returnFiles(items: ComposerAttachment[]) {
-      if (key && items.length) files.set(key, items);
+      if (!key || !items.length) return;
+      const later = files.get(key) ?? [];
+      files.set(key, [
+        ...items,
+        ...later.filter((item) => !items.some((sent) => sent.id === item.id)),
+      ]);
     },
     takeFiles() {
       if (!key) return [];

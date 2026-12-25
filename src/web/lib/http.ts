@@ -53,9 +53,16 @@ export async function http<T>(
     if (init?.signal?.aborted) throw err;
     return "";
   });
+  return httpResult<T>(res, text);
+}
+
+export function httpResult<T>(
+  res: Pick<Response, "status" | "statusText">,
+  text: string,
+): ApiResult<T> {
   const parsed = parseJson(text);
   const value = parsed === UNREADABLE ? null : parsed;
-  if (res.ok && parsed !== UNREADABLE) {
+  if (res.status >= 200 && res.status < 300 && parsed !== UNREADABLE) {
     return { ok: true, status: res.status, data: value as T };
   }
   const code = (value as { error?: unknown } | null)?.error;

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { afterEach, test } from "node:test";
+import { afterEach, test, type TestContext } from "node:test";
 import { sendFailureCopy } from "../../shared/composer-state.js";
 import { InfiniteQueryObserver, QueryClient } from "@tanstack/react-query";
 import type {
@@ -355,11 +355,15 @@ test("postSessionInput sends the attachments with the text", async () => {
     result: "confirmed",
   });
   assert.equal(calls[0]?.init?.body, JSON.stringify({ text: "", attachments }));
-  serve(() => [400, { error: "invalid-attachment", reason: "type" }]);
+  serve(() => [
+    400,
+    { error: "invalid-attachment", reason: "type", file: "a.png" },
+  ]);
   assert.deepEqual(await postSessionInput("c1", "", attachments), {
     ok: false,
     status: 400,
     error: "invalid-attachment",
+    file: "a.png",
     reason: "type",
   });
 });
@@ -709,4 +713,144 @@ test("a busy review shows the server message for a refused send", async () => {
     sendFailureCopy(fallback),
     "Another message is still being typed. Try again in a moment.",
   );
+});
+
+function fakeUpload(t: TestContext) {
+  const original = globalThis.XMLHttpRequest;
+  t.after(() => {
+    if (original) globalThis.XMLHttpRequest = original;
+    else Reflect.deleteProperty(globalThis, "XMLHttpRequest");
+  });
+  class Request extends EventTarget {
+    upload = new EventTarget();
+    timeout = 0;
+    url = "";
+    status = 200;
+    statusText = "";
+    responseText = "";
+    body?: File;
+    open(method: string, url: string) {
+      assert.equal(method, "POST");
+      this.url = url;
+    }
+    setRequestHeader(key: string, value: string) {
+      assert.deepEqual(
+        [key, value],
+        ["Content-Type", "application/octet-stream"],
+      );
+    }
+    getResponseHeader() {
+      return null;
+    }
+    send(file: File) {
+      this.body = file;
+    }
+    abort() {
+      this.dispatchEvent(new Event("abort"));
+    }
+    finish(status: number, body: unknown) {
+      this.status = status;
+      this.responseText = JSON.stringify(body);
+      this.dispatchEvent(new Event("load"));
+    }
+  }
+  const requests: Request[] = [];
+  Object.assign(globalThis, {
+    XMLHttpRequest: class extends Request {
+      constructor() {
+        super();
+        requests.push(this);
+      }
+    },
+  });
+  return (index = requests.length - 1) => requests[index];
+}
+
+test("G2 concurrent uploads can be answered in reverse order", async (t) => {
+  const xhr = fakeUpload(t);
+  const { uploadAttachment } = await import("./transcript-api.js");
+  const signal = new AbortController().signal;
+  const a = uploadAttachment(new File(["a"], "one"), signal);
+  const b = uploadAttachment(new File(["b"], "two"), signal);
+  xhr(1).finish(200, { uploadId: "second", kind: "text" });
+  xhr(0).finish(200, { uploadId: "first", kind: "text" });
+  assert.deepEqual(
+    (await Promise.all([a, b])).map((item) => item.uploadId),
+    ["first", "second"],
+  );
+});
+
+test("F2 progress extends the stall deadline and abort cancels the request", async (t) => {
+  const { uploadAttachment } = await import("./transcript-api.js");
+  const xhr = fakeUpload(t);
+  let now = 12;
+  t.mock.method(performance, "now", () => now);
+  const controller = new AbortController();
+  const pending = uploadAttachment(
+    new File(["data"], "one"),
+    controller.signal,
+  );
+  assert.equal(xhr().timeout, 300000);
+  now += 250000;
+  xhr().upload.dispatchEvent(new Event("progress"));
+  assert.equal(xhr().timeout, 550000);
+  controller.abort();
+  await assert.rejects(pending, /interrupted/i);
+  const stalled = uploadAttachment(
+    new File(["x"], "two"),
+    new AbortController().signal,
+  );
+  xhr().dispatchEvent(new Event("timeout"));
+  await assert.rejects(stalled, /interrupted/i);
+  const success = uploadAttachment(
+    new File(["x"], "three"),
+    new AbortController().signal,
+  );
+  xhr().finish(200, {
+    name: "three",
+    size: 1,
+    kind: "text",
+    mime: "text/plain",
+    uploadId: "ok",
+  });
+  assert.equal((await success).uploadId, "ok");
+});
+
+test("upload sends raw bytes without a session and handles server failures", async (t) => {
+  const xhr = fakeUpload(t);
+  const { uploadAttachment } = await import("./transcript-api.js");
+  const file = new File(["data"], "one & two");
+  for (const code of [413, 500]) {
+    const pending = uploadAttachment(file, new AbortController().signal);
+    xhr().finish(code, {});
+    await assert.rejects(pending);
+    assert.equal(xhr().url, "/api/chat-uploads?name=one%20%26%20two");
+    assert.equal(xhr().body, file);
+  }
+});
+
+test("only the unavailable upload needs another transfer", async () => {
+  const { uploadReference, uploadExpired, attachmentDraft } =
+    await import("../../shared/session-attachments.js");
+  const files = ["here", "gone"].map((uploadId) =>
+    uploadReference(
+      { name: "same.gif", uploadId, kind: "image", mime: "image/gif", size: 6 },
+      "blob:" + uploadId,
+    ),
+  );
+  assert.equal(attachmentDraft(files).previews["pending-0"], "blob:here");
+  serve(() => [400, { error: "invalid-attachment", expiredUploadId: "gone" }]);
+  await postSessionInput("one", "", files);
+  assert.deepEqual(files.map(uploadExpired), [false, true]);
+});
+
+test("S5 a full staging folder gives the user a next step", async (t) => {
+  const { uploadAttachment } = await import("./transcript-api.js");
+  const xhr = fakeUpload(t);
+  const pending = uploadAttachment(
+    new File(["x"], "one"),
+    new AbortController().signal,
+  );
+  xhr().finish(409, { error: "upload-storage-full" });
+  await assert.rejects(pending, /24 hours/);
 });

@@ -82,6 +82,15 @@ for (const enabled of [false, true]) {
       function Probe() {
         inspect(
           ChatComposer({
+            onUpload: (file) =>
+              Promise.resolve({
+                name: file.name,
+                size: file.size,
+                kind: "text",
+                mime: "text/plain",
+                uploadId: "staged",
+              }),
+
             state: {
               enabled: true,
               canSteer: true,

@@ -47,7 +47,7 @@ interface Props {
 type Post = {
   id: string;
   text: string;
-  attachments?: { name: string; data: string }[];
+  attachments?: { name: string; uploadId: string }[];
 };
 const owner = { chatId: "one" },
   sessionId = "chat:one",
@@ -70,6 +70,7 @@ const columns = [
   "gone-stored",
   "gone-lost",
   "resend-gone-stored",
+  "resend-gone-stored-with-addition",
   "resend-gone-413",
   "resend-409-gone-stored",
 ] as const;
@@ -192,6 +193,15 @@ test("composer delivery table keeps one id and the right draft through each tran
     send = false;
     inspect(
       ChatComposer({
+        onUpload: (file) =>
+          Promise.resolve({
+            name: file.name,
+            size: file.size,
+            kind: "text",
+            mime: "text/plain",
+            uploadId: "staged",
+          }),
+
         state: chat.composer,
         draftKey: sessionId,
         feedback: chat.sendFeedback,
@@ -255,6 +265,8 @@ test("composer delivery table keeps one id and the right draft through each tran
     const draft = row === "recall" ? "unfinished" : "";
     const files = row === "file" ? ["a.txt"] : [];
     for (const column of columns) {
+      const addDuringSend = column === "resend-gone-stored-with-addition";
+      if (addDuringSend && row !== "file") continue;
       const label = row + " / " + column;
       storage.clear();
       posts.length = 0;
@@ -283,7 +295,7 @@ test("composer delivery table keeps one id and the right draft through each tran
         id,
         text,
         ...(files.length
-          ? { attachments: [{ name: "a.txt", data: "YQ==" }] }
+          ? { attachments: [{ name: "a.txt", uploadId: "staged" }] }
           : {}),
       };
       function check(
@@ -360,10 +372,23 @@ test("composer delivery table keeps one id and the right draft through each tran
         );
       } else {
         const typed = column === "typed-413" || column === "typed-stored";
+        if (addDuringSend)
+          await act(async () => {
+            drop({
+              dataTransfer: {
+                types: ["Files"],
+                files: [new File(["b"], "b.txt", { type: "text/plain" })],
+              },
+              preventDefault: () => undefined,
+            });
+            await Promise.resolve();
+          });
         if (typed) act(() => field.onChange({ target: { value: "next" } }));
         await respond();
-        check("lost", 1, text, files, true);
+        if (addDuringSend) check("lost", 1, text, ["a.txt", "b.txt"], true);
+        else check("lost", 1, text, files, true);
         if (
+          addDuringSend ||
           column === "resend-gone-stored" ||
           column === "resend-gone-413" ||
           column === "resend-409-gone-stored"
@@ -388,7 +413,7 @@ test("composer delivery table keeps one id and the right draft through each tran
             "resend then leave",
             2,
             stored ? draft : draft ? text + "\n" + draft : text,
-            stored ? [] : files,
+            addDuringSend ? ["b.txt"] : stored ? [] : files,
             false,
           );
         } else if (column === "reload") {

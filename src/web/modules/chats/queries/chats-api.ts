@@ -1,3 +1,4 @@
+import { markExpired } from "../../../../shared/session-attachments.js";
 import type { ProviderModels } from "../../../../shared/model-picker.js";
 import type { WorktreeDelete } from "../domain/chat-worktree.js";
 import type {
@@ -18,6 +19,7 @@ export interface ChatRefusal {
   error: string | null;
   reason: string | null;
   message?: string;
+  file?: string;
   folder?: string;
   branch?: string;
   changed?: number;
@@ -39,6 +41,7 @@ function refusalOf(result: {
 }): ChatRefusal {
   const body = result.body as {
     reason?: unknown;
+    file?: unknown;
     message?: unknown;
     folder?: unknown;
     branch?: unknown;
@@ -49,6 +52,7 @@ function refusalOf(result: {
     status: result.status,
     error: result.error,
     reason: typeof body?.reason === "string" ? body.reason : null,
+    ...(typeof body?.file === "string" ? { file: body.file } : {}),
     ...(typeof body?.message === "string" ? { message: body.message } : {}),
     ...(typeof body?.changed === "number" ? { changed: body.changed } : {}),
     ...(typeof body?.folder === "string" ? { folder: body.folder } : {}),
@@ -128,6 +132,7 @@ export async function createChat(
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(request),
     });
+    if (!result.ok) markExpired(request.attachments ?? [], result.body);
     return result.ok ? { ok: true, chat: result.data } : refusalOf(result);
   } catch {
     return { ok: false, status: 0, error: null, reason: null };

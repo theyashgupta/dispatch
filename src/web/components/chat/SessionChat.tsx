@@ -14,6 +14,7 @@ import { ChatAttachmentContext } from "./ChatAttachments";
 import {
   attachmentDraft,
   type SessionAttachment,
+  type AttachmentUploader,
   type SessionAttachmentUpload,
 } from "../../../shared/session-attachments.js";
 import type {
@@ -90,6 +91,8 @@ interface SessionChatProps {
   onLoadOlder: () => void;
   onRetry: () => void;
   onDraftChange?: (present: boolean) => void;
+  onUpload?: AttachmentUploader;
+  onRemoveUpload?: (id: string) => void;
   onSend: (
     text: string,
     attachments: SessionAttachmentUpload[],
@@ -137,6 +140,8 @@ export function SessionChat({
   onRetry,
   onDraftChange,
   onSend,
+  onUpload,
+  onRemoveUpload,
   onOpenTerminal,
   stream = null,
   model = null,
@@ -511,6 +516,8 @@ export function SessionChat({
               onDraftChange={onDraftChange}
               answer={answer}
               agentLabel={agentLabel}
+              onUpload={onUpload}
+              onRemoveUpload={onRemoveUpload}
               onSend={send}
               onOpenTerminal={onOpenTerminal}
               status={status}

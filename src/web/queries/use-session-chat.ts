@@ -80,7 +80,12 @@ import {
   useStreamStatusQuery,
 } from "./stream-queries.js";
 import { terminalTurn } from "./terminal-turn.js";
-import type { ChatOwner, SendInputResult } from "./transcript-api.js";
+import {
+  uploadAttachment,
+  removeUpload,
+  type ChatOwner,
+  type SendInputResult,
+} from "./transcript-api.js";
 import {
   useSendInputMutation,
   useTranscriptQuery,
@@ -775,6 +780,8 @@ export function useSessionChat({
         void transcript.refetch();
       },
       onSend,
+      onUpload: uploadAttachment,
+      onRemoveUpload: removeUpload,
       commands,
       capabilities,
       searchFiles,

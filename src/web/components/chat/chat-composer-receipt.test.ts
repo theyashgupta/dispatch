@@ -1,3 +1,4 @@
+import type { SessionAttachmentUpload } from "../../../shared/session-attachments.js";
 import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
 import {
@@ -62,9 +63,7 @@ function composer(t: TestContext) {
   });
   let field!: Field;
   let drop!: NonNullable<Field["onDrop"]>;
-  let lock:
-    | { text: string; files?: { name: string; data: string }[] }
-    | undefined;
+  let lock: { text: string; files?: SessionAttachmentUpload[] } | undefined;
   let recovery:
     | { text: string; stored: boolean; hadFiles: boolean }
     | undefined;
@@ -86,6 +85,15 @@ function composer(t: TestContext) {
     notes = [];
     inspect(
       ChatComposer({
+        onUpload: (file) =>
+          Promise.resolve({
+            name: file.name,
+            size: file.size,
+            kind: "text",
+            mime: "text/plain",
+            uploadId: "staged",
+          }),
+
         prompts: [{ id: "prior", text: "recalled" }],
         state: {
           enabled: true,

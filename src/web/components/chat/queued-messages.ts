@@ -141,7 +141,10 @@ function messageContent(row: QueueRow) {
       file.id !== undefined &&
       file.mime !== undefined &&
       file.size !== undefined &&
-      (file.kind === "image" || file.kind === "text" || file.kind === "pdf"),
+      (file.kind === "image" ||
+        file.kind === "text" ||
+        file.kind === "pdf" ||
+        file.kind === "file"),
   );
   return attachments.length === row.files.length && attachments.length
     ? { text: row.text, attachments }

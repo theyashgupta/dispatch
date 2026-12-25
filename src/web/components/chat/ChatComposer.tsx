@@ -19,7 +19,10 @@ import {
 import type { Delivery } from "../../../shared/chat-queue.js";
 import { SESSION_INPUT_MAX } from "../../../shared/orchestrator-limits.js";
 import {
-  SESSION_ATTACHMENT_MAX_BYTES,
+  uploadExpired,
+  UPLOAD_EXPIRED,
+  uploadReference,
+  type AttachmentUploader,
   type SessionAttachmentUpload,
 } from "../../../shared/session-attachments.js";
 import type { SessionTone } from "../../../shared/session-states.js";
@@ -27,6 +30,7 @@ import { SessionLamp } from "@/components/badges/SessionLamp";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
+import { uploadQueue } from "./attachment-uploads";
 import { mergeReturn, openDraft } from "./composer-draft";
 import { stepHistory, type Prompt } from "./composer-history";
 import { StopButton } from "./StopButton";
@@ -37,7 +41,6 @@ import {
   admitAttachments,
   hasSendableContent,
   pasteTakesFiles,
-  toBase64,
   unreadableRefusal,
 } from "../../../shared/composer-attachments.js";
 import {
@@ -92,6 +95,8 @@ interface ChatComposerProps {
   pending: boolean;
   feedback: { text: string; error: boolean } | null;
   onDraftChange?: (present: boolean) => void;
+  onUpload?: AttachmentUploader;
+  onRemoveUpload?: (id: string) => void;
   onSend: (
     text: string,
     attachments: SessionAttachmentUpload[],
@@ -128,6 +133,8 @@ export function ChatComposer({
   feedback,
   onDraftChange,
   onSend,
+  onUpload,
+  onRemoveUpload,
   onOpenTerminal,
   status = null,
   requestOpen = false,
@@ -260,6 +267,7 @@ export function ChatComposer({
   const pending = sendPending || (!answer && !lock && submitting);
   useEffect(() => {
     void saved.inherited?.then((after) => {
+      if (!mounted.current) return;
       setInherited((state) =>
         state === null ? null : after === "" ? "accepted" : "refused",
       );
@@ -273,39 +281,72 @@ export function ChatComposer({
   const lastSent = useRef<{ text: string; items: ComposerAttachment[] } | null>(
     null,
   );
+  const [queue] = useState(() =>
+    uploadQueue(
+      onUpload ??
+        (() =>
+          Promise.reject(new Error("Upload unavailable. Reopen the chat."))),
+    ),
+  );
   const appliedRestore = useRef(restore?.id ?? null);
 
   useLayoutEffect(() => {
     mounted.current = true;
+    queue.listen((id, upload) => {
+      if (!mounted.current) return;
+      const next = held.current.map((item) =>
+        item.id !== id
+          ? item
+          : {
+              ...item,
+              upload,
+              kind: upload.status === "ready" ? upload.result.kind : item.kind,
+            },
+      );
+      held.current = next;
+      setAttachments(next);
+    });
     const live = urls.current;
     return () => {
       mounted.current = false;
+      queue.clear();
+      const submitted = sending.current ? lastSent.current?.items : undefined;
+      saved.returnFiles(
+        held.current.filter(
+          (item) => !submitted?.some((sent) => sent.id === item.id),
+        ),
+      );
+      held.current = [];
       for (const url of live) URL.revokeObjectURL(url);
       live.clear();
     };
-  }, []);
+  }, [queue, saved]);
 
   const commit = (next: ComposerAttachment[]) => {
     held.current = next;
     setAttachments(next);
   };
 
-  const restoreFiles = useCallback((items: ComposerAttachment[]) => {
-    const back = items.filter((a) => !held.current.some((h) => h.id === a.id));
-    if (back.length > 0) {
-      commit([
-        ...back.map((a) => {
-          const url =
-            a.kind === "image"
-              ? URL.createObjectURL(new Blob([a.bytes as BlobPart]))
-              : null;
-          if (url !== null) urls.current.add(url);
-          return { ...a, url };
-        }),
-        ...held.current,
-      ]);
-    }
-  }, []);
+  const restoreFiles = useCallback(
+    (items: ComposerAttachment[]) => {
+      const back = items.filter(
+        (a) => !held.current.some((h) => h.id === a.id),
+      );
+      if (back.length > 0) {
+        commit([
+          ...back.map((a) => {
+            const url = a.kind === "image" ? URL.createObjectURL(a.file) : null;
+            if (url !== null) urls.current.add(url);
+            return { ...a, url };
+          }),
+          ...held.current,
+        ]);
+        for (const item of back)
+          if (item.upload.status === "uploading") void queue.start(item);
+      }
+    },
+    [queue],
+  );
 
   useLayoutEffect(() => {
     restoreFiles(saved.takeFiles());
@@ -337,9 +378,11 @@ export function ChatComposer({
     saved.restore(restore.text);
   }, [restore, saved]);
 
-  const drop = (ids: readonly string[]) => {
+  const drop = (ids: readonly string[], discard?: (id: string) => void) => {
     const gone = held.current.filter((a) => ids.includes(a.id));
     for (const a of gone) {
+      queue.remove(a.id, discard);
+      if (a.upload.status === "ready") discard?.(a.upload.result.uploadId);
       if (a.url === null) continue;
       URL.revokeObjectURL(a.url);
       urls.current.delete(a.url);
@@ -356,11 +399,15 @@ export function ChatComposer({
   }
   useLayoutEffect(() => {
     if (!recovery) return;
+    restoreFiles(saved.settleReceipt(recovery.stored));
     saved.edit(draft);
-    if (recovery.stored) setAttachments((held.current = []));
     onStored?.();
-  }, [recovery, saved, draft, onStored]);
+  }, [recovery, saved, draft, onStored, restoreFiles]);
 
+  /**
+   * Read only file signatures before staging the original files.
+   * @remarks Adapted from T3 Code useComposerAttachmentIntake.ts.
+   */
   const addFiles = async (files: File[]) => {
     if (lock || !state.enabled || files.length === 0) return;
     if (answer) {
@@ -370,20 +417,12 @@ export function ChatComposer({
     setReads((n) => n + 1);
     const read = await Promise.all(
       files.map(async (file) => {
-        if (file.size > SESSION_ATTACHMENT_MAX_BYTES) {
-          return {
-            file,
-            name: file.name,
-            size: file.size,
-            bytes: new Uint8Array(),
-          };
-        }
         try {
           return {
             file,
             name: file.name,
             size: file.size,
-            bytes: new Uint8Array(await file.arrayBuffer()),
+            bytes: new Uint8Array(await file.slice(0, 12).arrayBuffer()),
           };
         } catch {
           return null;
@@ -407,12 +446,14 @@ export function ChatComposer({
         name: a.name,
         size: a.size,
         kind: a.kind,
-        bytes: a.bytes,
+        file: a.file,
+        upload: { status: "uploading" },
         url,
       };
     });
     if (added.length) restoreSend(undefined);
     commit([...held.current, ...added]);
+    for (const item of added) void queue.start(item);
     setRefusals([...unreadable, ...refused]);
   };
 
@@ -525,9 +566,18 @@ export function ChatComposer({
   };
   const refusal =
     answer || commandOpen ? null : draftRefusal(value, commands, runtime);
+  const uploadNote =
+    answer || lock
+      ? null
+      : attachments.some((a) => a.upload.status === "failed")
+        ? "An upload failed. Retry or remove the file before sending."
+        : reads > 0 || attachments.some((a) => a.upload.status === "uploading")
+          ? "Uploading files. Wait for uploads to finish or remove the files."
+          : null;
   const canSend =
     state.enabled &&
     !pending &&
+    !uploadNote &&
     stop?.pending !== true &&
     refusal === null &&
     (answer ? hasSendableContent(value, 0) : lock ? !!lock.files : hasDraft);
@@ -556,10 +606,11 @@ export function ChatComposer({
     const typed = value;
     const text = typed.trim() === "" ? "" : typed;
     const sent = attachments;
-    const uploads = sent.map((a) => ({
-      name: a.name,
-      data: toBase64(a.bytes),
-    }));
+    const uploads = sent.flatMap((a) =>
+      a.upload.status === "ready"
+        ? [uploadReference(a.upload.result, a.url)]
+        : [],
+    );
     const sentIds = sent.map((a) => a.id);
     lastSent.current = { text, items: sent };
     const keepDraft = !!onStored || (parkedNotice !== undefined && !preview);
@@ -577,14 +628,36 @@ export function ChatComposer({
       .catch(() => false)
       .then(async (ok) => {
         const here = mounted.current;
-        if (!ok && here && state.enabled) ok = (await state.wait?.()) ?? false;
-        if (
-          !ok &&
-          !mounted.current &&
-          (!onStored || here || state.refused?.current)
-        )
-          saved.returnFiles(sent);
+        const receipt =
+          !ok && here && state.enabled ? state.wait?.() : undefined;
+        if (receipt) ok = await receipt;
+        const returned = sent.map((item, index): ComposerAttachment =>
+          uploadExpired(uploads[index])
+            ? {
+                ...item,
+                upload: {
+                  status: "failed",
+                  reason: UPLOAD_EXPIRED,
+                },
+              }
+            : item,
+        );
+        if (!ok && !mounted.current) {
+          if (receipt && onStored) saved.holdForReceipt(returned);
+          else if (!onStored || here || state.refused?.current)
+            saved.returnFiles(returned);
+        }
         const untouched = settle(ok);
+        if (!mounted.current) return;
+        if (!ok && onStored) {
+          const failed = new Map(
+            returned
+              .filter((a) => a.upload.status === "failed")
+              .map((a) => [a.id, a]),
+          );
+          if (failed.size)
+            commit(held.current.map((a) => failed.get(a.id) ?? a));
+        }
         if (onStored) {
           if (ok) {
             const remaining = saved.remaining();
@@ -593,14 +666,15 @@ export function ChatComposer({
             drop(sentIds);
             setRefusals([]);
             onStored();
-          } else if (mounted.current) saved.refused(text);
+          } else saved.refused(text);
           return;
         }
         setPreview(null);
         if (ok) {
-          if (keepDraft && untouched && mounted.current)
+          if (keepDraft && untouched)
             writeDraft((current) => (current === typed ? "" : current));
           for (const a of sent) {
+            queue.remove(a.id);
             if (a.url === null) continue;
             URL.revokeObjectURL(a.url);
             urls.current.delete(a.url);
@@ -608,19 +682,18 @@ export function ChatComposer({
           setRefusals([]);
           return;
         }
-        if (!mounted.current) return;
         if (!keepDraft)
           writeDraft((current) =>
             current === "" ? typed : `${typed}\n${current}`,
           );
         commit([
-          ...sent.filter((a) => !held.current.some((h) => h.id === a.id)),
+          ...returned.filter((a) => !held.current.some((h) => h.id === a.id)),
           ...held.current,
         ]);
       })
       .finally(() => {
         sending.current = false;
-        setSubmitting(false);
+        if (mounted.current) setSubmitting(false);
       });
   };
 
@@ -637,6 +710,7 @@ export function ChatComposer({
     ...(state.enabled
       ? [
           ...(refusal !== null ? [{ text: refusal, error: true }] : []),
+          ...(uploadNote ? [{ text: uploadNote, error: false }] : []),
           ...(answer ? [] : refusals).map((text) => ({ text, error: true })),
           ...(feedback !== null ? [feedback] : []),
           ...(lockNote !== null ? [{ text: lockNote, error: false }] : []),
@@ -717,8 +791,17 @@ export function ChatComposer({
       >
         <ComposerAttachmentStrip
           attachments={answer ? [] : attachments}
+          onRetry={(id) => {
+            const item = held.current.find((a) => a.id === id);
+            if (!lock && item?.upload.status === "failed")
+              void queue.start(item);
+          }}
           onRemove={(id) => {
-            if (!onStored || !(submitting || lock)) drop([id]);
+            const submitted =
+              sending.current &&
+              lastSent.current?.items.some((a) => a.id === id);
+            if (lock || submitted) return;
+            drop([id], onRemoveUpload);
           }}
         />
         <Textarea
@@ -873,7 +956,7 @@ export function ChatComposer({
           className="max-h-52 min-h-12 resize-none px-(--space-lg) pt-3.5 pb-(--space-sm) text-base leading-relaxed md:text-base"
         />
         {notes.length > 0 && (
-          <div className="flex flex-col gap-(--space-xs) px-(--space-lg) pb-(--space-xs)">
+          <div className="flex max-h-24 flex-col gap-(--space-xs) overflow-y-auto px-(--space-lg) pb-(--space-xs) wrap-anywhere">
             {notes.map((note, i) => (
               <div
                 key={i}

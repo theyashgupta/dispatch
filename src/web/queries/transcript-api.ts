@@ -1,7 +1,19 @@
 import type { Delivery, QueueRow } from "../../shared/chat-queue.js";
-import type { SessionAttachmentUpload } from "../../shared/session-attachments.js";
+import {
+  markExpired,
+  type ReadyUpload,
+  type UploadedAttachment,
+  type SessionAttachmentUpload,
+} from "../../shared/session-attachments.js";
 import type { TranscriptPage } from "../../shared/transcript-events.js";
-import { http, httpError } from "@/lib/http";
+import { SERVER_VERSION_HEADER } from "../../shared/server-version.js";
+import {
+  http,
+  httpResult,
+  noteServerVersion,
+  httpError,
+  type ApiResult,
+} from "@/lib/http";
 
 type InputResult = "confirmed" | "unconfirmed" | "queued" | QueueRow["state"];
 export type SendInputResult =
@@ -12,6 +24,7 @@ export type SendInputResult =
       error: string | null;
       reason: string | null;
       message?: string;
+      file?: string;
     };
 
 export type ChatOwner = string | { reviewId: string } | { chatId: string };
@@ -84,8 +97,10 @@ export async function postSessionInput(
       }),
     });
     if (result.ok) return { ok: true, result: result.data.result };
+    markExpired(attachments, result.body);
     const body = result.body as {
       reason?: unknown;
+      file?: unknown;
       message?: unknown;
       text?: unknown;
     } | null;
@@ -96,9 +111,76 @@ export async function postSessionInput(
       status: result.status,
       error: result.error,
       reason: typeof body?.reason === "string" ? body.reason : null,
+      ...(typeof body?.file === "string" ? { file: body.file } : {}),
       ...(typeof message === "string" ? { message } : {}),
     };
   } catch {
     return { ok: false, status: 0, error: null, reason: null };
   }
+}
+
+export function removeUpload(id: string) {
+  void http<void>("/api/chat-uploads/" + encodeURIComponent(id), {
+    method: "DELETE",
+  }).catch(() => {});
+}
+
+/**
+ * Stage a file independently of the chat that will send it.
+ * @remarks Adapted from T3 Code attachmentUploadQueue.ts. The XHR deadline is relative to the start of the request.
+ */
+export async function uploadAttachment(
+  file: File,
+  signal: AbortSignal,
+): Promise<ReadyUpload> {
+  const xhr = new XMLHttpRequest();
+  const abort = () => xhr.abort();
+  const response = await new Promise<ApiResult<UploadedAttachment> | null>(
+    (resolve) => {
+      if (signal.aborted) return resolve(null);
+      xhr.open(
+        "POST",
+        "/api/chat-uploads?name=" + encodeURIComponent(file.name),
+        true,
+      );
+      xhr.setRequestHeader("Content-Type", "application/octet-stream");
+      const stall = 300000;
+      const start = performance.now();
+      xhr.timeout = stall;
+      xhr.upload.addEventListener("progress", () => {
+        xhr.timeout = Math.ceil(performance.now() - start) + stall;
+      });
+      xhr.addEventListener("load", () => {
+        noteServerVersion(xhr.getResponseHeader(SERVER_VERSION_HEADER));
+        resolve(httpResult<UploadedAttachment>(xhr, xhr.responseText));
+      });
+      for (const event of ["error", "abort", "timeout"])
+        xhr.addEventListener(event, () => resolve(null));
+      signal.addEventListener("abort", abort, { once: true });
+      xhr.send(file);
+    },
+  ).finally(() => signal.removeEventListener("abort", abort));
+  if (!response)
+    throw new Error("Upload interrupted. Check your connection and retry.");
+  if (response.ok && response.data?.uploadId) {
+    const result = response.data;
+    if (result.kind !== "image" || typeof FileReader === "undefined")
+      return result;
+    const preview = await new Promise<string | undefined>((resolve) => {
+      const reader = new FileReader();
+      reader.onloadend = () =>
+        resolve(typeof reader.result === "string" ? reader.result : undefined);
+      reader.readAsDataURL(file.slice(0, file.size, result.mime));
+    });
+    return { ...result, preview };
+  }
+  if (!response.ok && response.error === "upload-storage-full")
+    throw new Error(
+      "Upload storage is full. Try a smaller file or wait for uploads to expire after 24 hours.",
+    );
+  if (response.status === 413)
+    throw new Error("File too large. Choose a smaller file.");
+  if (response.status === 400)
+    throw new Error("File refused. Check the name and contents.");
+  throw new Error("Dispatch could not save the file. Retry the upload.");
 }
