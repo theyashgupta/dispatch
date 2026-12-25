@@ -62,7 +62,7 @@ const {
 const { stopStream } =
   await import("../../services/orchestration/stream-session.js");
 const { chatsRouter } = await import("./chats.controller.js");
-const { queueRouter, HELD_MAX, HELD_BYTES_MAX } =
+const { queueRouter, HELD_MAX, HELD_BYTES_MAX, sweepQueue } =
   await import("../chat-queue/index.js");
 const { hiddenOf, transcriptLimits } =
   await import("../../services/orchestration/session-transcript.js");
@@ -776,6 +776,93 @@ test("the provider route requires a user fetch and rejects held and waiting user
   rows.clear();
 });
 
+test("an unreadable queue blocks the pick, the switch and the last check before stopping", async (t) => {
+  const records = queue.records;
+  assert.ok(records);
+  const reason =
+    "Could not read the message queue. Try switching providers again.";
+  const pick = { provider: "codex" } as const;
+  for (const stage of ["pick", "send", "recheck"]) {
+    for (const fault of ["sweep", "queued", "list", "find"] as const) {
+      if (fault === "find" && stage !== "send") continue;
+      const label = stage + " " + fault;
+      const { id, file, state } = chat();
+      fs.writeFileSync(file, user("old", "history"));
+      if (stage !== "pick") await pickChatProvider(id, pick);
+      const message = randomUUID();
+      const before = [
+        stopped.length,
+        opens.length,
+        prompts.length,
+        table.writes.length,
+      ];
+      const stop = t.mock.method(chatStreamTools, "stopStream", () =>
+        Promise.resolve(),
+      );
+      const fail = () => {
+        throw new Error("queue unavailable");
+      };
+      const breakRead = () => {
+        if (fault === "sweep") {
+          t.mock.method(queue, "sweepQueue", fail);
+          sweepQueue();
+        } else {
+          t.mock.method(records, fault, fail);
+        }
+      };
+      if (stage === "recheck") {
+        t.mock.method(chatStreamTools, "lookupProvider", (provider: string) => {
+          const adapter = fakeProvider(provider);
+          return {
+            ...adapter,
+            async detect() {
+              const result = await adapter.detect();
+              breakRead();
+              return result;
+            },
+          };
+        });
+      } else breakRead();
+      try {
+        await assert.rejects(
+          async () =>
+            stage === "pick"
+              ? await pickChatProvider(id, pick)
+              : await sendChatInput(
+                  id,
+                  "next",
+                  [],
+                  false,
+                  fault === "find" ? { id: message } : {},
+                ),
+          {
+            status: 409,
+            code: "queue-read-failed",
+            details: { reason, message: reason },
+          },
+          label,
+        );
+        assert.equal(stop.mock.callCount(), 0, label);
+        assert.deepEqual(
+          [stopped.length, opens.length, prompts.length, table.writes.length],
+          before,
+          label,
+        );
+        assert.deepEqual(
+          table.rows.get(id)?.pendingSwitch,
+          stage === "pick" ? undefined : pick,
+          label,
+        );
+        assert.equal(rows.has(message), false, label);
+        assert.equal(fs.existsSync(state), false, label);
+      } finally {
+        t.mock.restoreAll();
+        if (fault === "sweep") sweepQueue();
+      }
+    }
+  }
+});
+
 test("after restart a saved pick still checks held messages before opening", async () => {
   const { id, row } = chat();
   row.pendingSwitch = { provider: "codex" };
@@ -877,6 +964,18 @@ test("after switching, only failed retries are scanned for secrets in text and a
         addSecret(extra);
       } else if (action !== "failed") addSecret(row);
       const count = prompts.length;
+      if (action === "failed" && value === "text") {
+        const unreadable = t.mock.method(records, "find", () => {
+          throw new Error("failed row unavailable");
+        });
+        await assert.rejects(
+          post(queueRouter, "/queue/" + row.id + "/send", { rev: row.rev }),
+          /failed row unavailable/,
+        );
+        unreadable.mock.restore();
+        assert.equal(prompts.length, count, label);
+        assert.deepEqual(rows.get(row.id), row, label);
+      }
       if (action === "implicit") {
         await sendChatInput(id, "continue", [], false, { id: randomUUID() });
         assert.deepEqual(prompts.slice(count), ["continue"], label);

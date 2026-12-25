@@ -217,7 +217,19 @@ export function waitingRows(key: string) {
     return null;
   }
 }
-export function queuedCount(key: string, fallback: number) {
+/** A fallback can hide messages meant for the previous provider. */
+function readForSwitch<T>(read: (db: ReturnType<typeof records>) => T): T {
+  try {
+    return read(records());
+  } catch {
+    const reason =
+      "Could not read the message queue. Try switching providers again.";
+    throw new ConflictError("queue-read-failed", { reason, message: reason });
+  }
+}
+
+export function queuedCount(key: string, fallback: number, mode?: "switch") {
+  if (mode === "switch") return readForSwitch((db) => db.queued(key));
   try {
     return messageQueue().records?.queued(key) ?? fallback;
   } catch {
@@ -234,7 +246,8 @@ function readRows(key: string, byOwner = false) {
     throw error;
   }
 }
-export function sessionRows(key: string) {
+export function sessionRows(key: string, mode?: "switch") {
+  if (mode === "switch") return readForSwitch((db) => db.list(key));
   return readRows(key);
 }
 export function listQueue(owner: string) {
@@ -275,8 +288,9 @@ export function messageState(id: string) {
   if (!row || row.system) throw new NotFoundError("row-gone");
   return row.state;
 }
-export function knownMessage(id: string, key: string) {
-  const row = records().find(id);
+export function knownMessage(id: string, key: string, mode?: "switch") {
+  const row =
+    mode === "switch" ? readForSwitch((db) => db.find(id)) : records().find(id);
   if (row && (row.sessionId !== key || row.system))
     throw new ConflictError("id-conflict");
   return row?.state;

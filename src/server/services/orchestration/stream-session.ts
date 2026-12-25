@@ -1615,6 +1615,7 @@ export function streamStatus(
   cardId: string,
   sessionId: string,
   includeUnsent = true,
+  queueMode?: "switch",
 ): StreamStatus {
   const session = findSession(cardId, sessionId);
   const entry = streams.get(sessionId);
@@ -1630,7 +1631,7 @@ export function streamStatus(
     alive: entry !== undefined,
     ...(contextMax === undefined ? {} : { contextMax }),
     turn: entry?.turn ?? "idle",
-    queued: queuedCount(sessionId, entry?.held.length ?? 0),
+    queued: queuedCount(sessionId, entry?.held.length ?? 0, queueMode),
     requests: entry
       ? [...entry.requests.values()].map(({ view }) =>
           view.kind === "permission"

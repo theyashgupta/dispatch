@@ -173,7 +173,8 @@ export const chatStreamTools = {
   chosenAccountRefusal,
   assertUsableAccount,
   accountLabel,
-  status: (id: string, key: string) => streamStatus(id, key, false),
+  status: (id: string, key: string, queueMode?: "switch") =>
+    streamStatus(id, key, false, queueMode),
   lookupProvider,
   resolveClaude: () => resolveBinaryPath("claude"),
   resolveAccount: resolveLaunchAccount,
@@ -426,7 +427,7 @@ function chatBusy(id: string): boolean {
 function assertQueueEmpty(key: string, queued: number) {
   if (
     queued > 0 ||
-    sessionRows(key).some(
+    sessionRows(key, "switch").some(
       (r) => !r.system && (r.state === "waiting" || r.state === "held"),
     )
   )
@@ -435,9 +436,13 @@ function assertQueueEmpty(key: string, queued: number) {
 function assertSwitchIdle(chat: ChatRow, pick: PendingSwitch, ownSend = false) {
   const { id } = chat;
   const key = chatKey(id);
-  const status = chatStreamTools.status(id, key);
-  if (pick.provider !== sessionProvider(chat))
-    assertQueueEmpty(key, status.queued);
+  const changing = pick.provider !== sessionProvider(chat);
+  const status = chatStreamTools.status(
+    id,
+    key,
+    changing ? "switch" : undefined,
+  );
+  if (changing) assertQueueEmpty(key, status.queued);
   const reason = status.requests.length
     ? "Answer the open request first."
     : status.turn === "running" ||
@@ -902,7 +907,11 @@ export function sendChatInput(
   if (first) options = { ...options, id };
   const arrival = options.arrival ?? stopCount();
   if (options.id) {
-    const known = knownMessage(options.id, chatKey(id));
+    const known = knownMessage(
+      options.id,
+      chatKey(id),
+      chatRecord(id)?.pendingSwitch ? "switch" : undefined,
+    );
     if (known) return Promise.resolve(known);
   }
   const key = options.id;
@@ -930,7 +939,10 @@ async function sendAdmitted(
     const chat = requireChat(id);
     if (switching.has(id))
       throw refusal("chat-busy", "Wait for the provider switch to finish.");
-    const missing = chat.handoffSegments && (await lostHandoffFile(chat));
+    const missing =
+      !chat.pendingSwitch &&
+      chat.handoffSegments &&
+      (await lostHandoffFile(chat));
     if (deleted.has(id)) throw new NotFoundError("unknown-chat");
     const pick: PendingSwitch | undefined =
       chat.pendingSwitch ??
@@ -971,7 +983,10 @@ async function sendAdmitted(
           if (pick.modelChoice)
             await assertNewChatModel(id, pick.modelChoice, pick.provider);
           if (pick.provider !== sessionProvider(chat))
-            assertQueueEmpty(key, chatStreamTools.status(id, key).queued);
+            assertQueueEmpty(
+              key,
+              chatStreamTools.status(id, key, "switch").queued,
+            );
         },
         stop: () => chatStreamTools.stopStream(key),
         launch: (target, resume, newId) =>
