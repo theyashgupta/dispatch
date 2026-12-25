@@ -149,6 +149,15 @@ async function mockModels(
       : route.fallback();
   });
 }
+
+async function waitForScreenshotReady(page: Page) {
+  await page.clock.runFor(1_200);
+  await expect(
+    page.locator("div.z-9999, div[aria-hidden=true][class*='splash-']"),
+  ).toHaveCount(0);
+  await page.evaluate(() => document.fonts.ready);
+}
+
 async function pickClaude(page: Page) {
   await page.getByRole("button", { name: /^Model: Codex Model 1/ }).click();
   await page.getByRole("tab", { name: "Claude" }).click();
@@ -260,7 +269,7 @@ for (const colorScheme of ["light", "dark"] as const) {
                 page.getByText("Codex could not start the turn."),
               ).toBeVisible();
           }
-          await page.evaluate(() => document.fonts.ready);
+          await waitForScreenshotReady(page);
           await expect(page).toHaveScreenshot(
             `chat-switch-${state}-${colorScheme}-${width}.png`,
           );
@@ -318,7 +327,7 @@ for (const colorScheme of ["light", "dark"] as const) {
             ).toBeChecked();
             await expect(page.getByRole("option")).toHaveCount(20);
           }
-          await page.evaluate(() => document.fonts.ready);
+          await waitForScreenshotReady(page);
           await expect(page.getByRole("dialog")).toHaveScreenshot(
             `chat-model-picker-${state.replace(" ", "-")}-${colorScheme}-${width}.png`,
           );
