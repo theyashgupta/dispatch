@@ -101,6 +101,7 @@ Line form: `- Area: limit (ticket or pull request; release)`. A mark of `(not ch
 - Chat: A page reload loses the attached files that the page kept after a refused send. (no reference; 4.28.6) (not checked again)
 - Chat: In development mode only, the thumbnail of a returned image can break. (no reference; 4.28.6) (not checked again)
 - Chat: After a downgrade of the server, an open new page gets an error (400) for a model change or an answer. A reload corrects this. (no reference; 4.28.6) (not checked again)
+- Chat: in the light theme the bubble of a sent message is hard to see in the chat of a card. (LOCAL-448, #650; 4.29.1)
 
 ## Board
 
@@ -241,3 +242,4 @@ Line form: `- Area: limit (ticket or pull request; release)`. A mark of `(not ch
 - Other: The `minimatch` override forces a major version on the lint tools. A different file match can make ESLint skip a file with no error. The file list of `eslint src` was equal before and after the change. (no reference; 4.28.6)
 - Other: `npm audit` still reports a moderate `semver` advisory (GHSA-rfgr-cjwv-66j6). (no reference; 4.28.6) (not checked again)
 - Other: The picture tests now also run when the long check fails. That run uses CI minutes. (no reference; 4.28.6)
+- Other: A tmux server and a terminal view process that run during the update keep `NODE_ENV=production` until they restart. Dispatch does not change the environment of a tmux server that runs. (LOCAL-450, #649; 4.29.1)
