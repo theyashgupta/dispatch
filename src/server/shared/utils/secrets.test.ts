@@ -373,6 +373,23 @@ test("handoff scan refuses credentials and accepts ordinary references", () => {
   assert.deepEqual(mismatches, []);
 });
 
+test("history preserves assignment keys and short tool ids", () => {
+  const id = "toolu_" + "z8Qb3G".repeat(4);
+  const header = "item=" + id + "; status=ok";
+  assert.equal(maskHistorySecrets(header), header);
+  const token = "k8Wq5Z".repeat(6) + "==";
+  assert.equal(maskHistorySecrets("KEY=" + token), "KEY=[masked]");
+});
+
+test("history masks secrets after escaped whitespace following a URL", () => {
+  const url = "https://127.0.0.1/path";
+  const token = "x8Qp".repeat(8);
+  for (const escape of ["\\n", "\\r", "\\t"]) {
+    const prefix = url + escape;
+    assert.equal(maskHistorySecrets(prefix + token), prefix + "[masked]");
+  }
+});
+
 test("history masks random runs and keeps hashes, paths, URLs and names", () => {
   const token = "aB3_Xy9+".repeat(4);
   const other = "q7R/t6B-".repeat(4) + "==";

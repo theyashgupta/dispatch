@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import { join } from "node:path";
 import assert from "node:assert/strict";
-import test, { after, beforeEach } from "node:test";
+import test, { after, afterEach, beforeEach } from "node:test";
 import { Server } from "node:http";
 import { Readable } from "node:stream";
 import { isolateEnv } from "../../test-support/fixtures.js";
@@ -11,16 +11,18 @@ const { issueChatTools, revokeChatTools, startToolServer } =
   await import("./index.js");
 const emptyHistory = () => Promise.resolve("");
 
-beforeEach((t) => {
-  const previous = process.env;
+const originalEnv = process.env;
+
+beforeEach(() => {
   process.env = {
-    ...previous,
+    ...originalEnv,
     NO_PROXY: "10.0.0.1",
     no_proxy: "10.0.0.2, 127.0.0.1",
   };
-  t.after(() => {
-    process.env = previous;
-  });
+});
+
+afterEach(() => {
+  process.env = originalEnv;
 });
 
 test("isolated MCP transport authenticates every call and never reports credentials", async (t) => {
@@ -57,6 +59,8 @@ test("isolated MCP transport authenticates every call and never reports credenti
   assert.equal(server.maxConnections, 64);
   assert.equal(server.headersTimeout, 10000);
   assert.equal(server.requestTimeout, 30000);
+  assert.ok("connectionsCheckingInterval" in server);
+  assert.equal(server.connectionsCheckingInterval, 5000);
   assert.equal(process.env.NO_PROXY, "10.0.0.1,127.0.0.1");
   assert.equal(process.env.no_proxy, "10.0.0.2, 127.0.0.1");
   assert.equal(issueChatTools("a", "review:a", "claude"), undefined);
@@ -247,6 +251,19 @@ for (const key of ["no_proxy", "NO_PROXY"]) {
     assert.equal(process.env.no_proxy, "10.0.0.3,127.0.0.1");
   });
 }
+
+test("startup preserves wildcard proxy exclusions", async (t) => {
+  process.env.NO_PROXY = " * ";
+  process.env.no_proxy = "*";
+  t.mock.method(Server.prototype, "listen", function (this: Server) {
+    queueMicrotask(() => this.emit("listening"));
+    return this;
+  });
+  t.mock.method(Server.prototype, "address", () => ({ port: 12345 }));
+  t.after(await startToolServer(true, emptyHistory));
+  assert.equal(process.env.NO_PROXY, " * ");
+  assert.equal(process.env.no_proxy, "*");
+});
 
 test("a bind failure leaves chats without tool options", async (t) => {
   t.mock.method(Server.prototype, "listen", function (this: Server) {

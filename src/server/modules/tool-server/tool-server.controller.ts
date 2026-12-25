@@ -184,22 +184,26 @@ export async function startToolServer(
   const fallback = process.env.NO_PROXY ?? process.env.no_proxy ?? "";
   for (const key of ["NO_PROXY", "no_proxy"]) {
     const value = (process.env[key] ??= fallback);
+    if (value.trim() === "*") continue;
     if (!value.split(",").some((item) => item.trim() === "127.0.0.1"))
       process.env[key] = value ? value + ",127.0.0.1" : "127.0.0.1";
   }
   let registry: ToolRegistry | undefined;
   let stopped = false;
-  const server = createServer({ joinDuplicateHeaders: true }, (req, res) => {
-    if (!registry) {
-      res.statusCode = 503;
-      res.end();
-      return;
-    }
-    void handle(req, res, registry, readHistory).catch(() => {
-      res.statusCode = 500;
-      res.end();
-    });
-  });
+  const server = createServer(
+    { joinDuplicateHeaders: true, connectionsCheckingInterval: 5000 },
+    (req, res) => {
+      if (!registry) {
+        res.statusCode = 503;
+        res.end();
+        return;
+      }
+      void handle(req, res, registry, readHistory).catch(() => {
+        res.statusCode = 500;
+        res.end();
+      });
+    },
+  );
   server.maxConnections = 64;
   server.headersTimeout = 10000;
   server.requestTimeout = 30000;

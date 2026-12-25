@@ -94,7 +94,7 @@ function randomRun(value: string) {
 
 export function maskHistorySecrets(text: string) {
   return text.replace(
-    /\\n|\b[a-z][a-z\d+.-]{0,31}:\/\/[^\s"'<>]+|[\w+/=-]{32,}/gi,
+    /\\[nrt]|\b[a-z][a-z\d+.-]{0,31}:\/\/[^\s"'<>\\]+|[\w+/-]{32,}={0,2}/gi,
     (value, offset: number) => {
       const end = offset + value.length;
       if (
