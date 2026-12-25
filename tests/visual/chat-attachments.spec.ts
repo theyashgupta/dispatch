@@ -19,15 +19,22 @@ const chat: ChatDetail = {
   updatedAt: now,
   links: [],
 };
-const png = readFileSync(
-  new URL("../../src/web/public/icon-192.png", import.meta.url),
+const mountains = readFileSync(
+  new URL("./attachment-mountains.png", import.meta.url),
 );
+const shapes = readFileSync(
+  new URL("./attachment-shapes.png", import.meta.url),
+);
+const pictures = new Map([
+  ["one", mountains],
+  ["two", shapes],
+]);
 const picture: SessionAttachment = {
   id: "one",
   name: "icon.png",
   kind: "image",
   mime: "image/png",
-  size: png.length,
+  size: mountains.length,
 };
 const note: SessionAttachment = {
   id: "note",
@@ -39,7 +46,7 @@ const note: SessionAttachment = {
 const states = {
   mixed: [
     picture,
-    { ...picture, id: "two", name: "alternate.png" },
+    { ...picture, id: "two", name: "alternate.png", size: shapes.length },
     note,
     { ...note, id: "vector", name: "icon.svg" },
     {
@@ -125,11 +132,15 @@ for (const theme of ["light", "dark"] as const) {
             (url) => url.pathname === base + "/transcript/stream",
             () => undefined,
           );
-          await page.route("**/api/chat-attachments/**", (route) =>
-            state === "unavailable"
+          await page.route("**/api/chat-attachments/**", (route) => {
+            const attachmentId = new URL(route.request().url()).pathname
+              .split("/")
+              .pop();
+            const png = pictures.get(attachmentId ?? "");
+            return state === "unavailable" || !png
               ? route.fulfill({ status: 404 })
-              : route.fulfill({ contentType: "image/png", body: png }),
-          );
+              : route.fulfill({ contentType: "image/png", body: png });
+          });
           await page.goto(
             `http://127.0.0.1:${process.env.DISPATCH_VISUAL_PORT}/#/chat/${id}`,
           );

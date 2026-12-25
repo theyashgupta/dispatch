@@ -640,6 +640,18 @@ test("the start mutation posts the folder, repos, playbook and session choice", 
   );
 });
 
+test("Retry sends the failed provider and keeps a Claude request unchanged", async () => {
+  reply(202, {});
+  const start = startCardMutationOptions();
+  await run(start, { id: "c1", extraDirection: "", provider: "codex" });
+  await run(start, { id: "c1", extraDirection: "", provider: undefined });
+  assert.equal(
+    calls[0]?.init?.body,
+    JSON.stringify({ extraDirection: "", provider: "codex" }),
+  );
+  assert.equal(calls[1]?.init?.body, JSON.stringify({ extraDirection: "" }));
+});
+
 test("the start mutation leaves out a new session that is false", async () => {
   reply(202, {});
   await run(startCardMutationOptions(), {

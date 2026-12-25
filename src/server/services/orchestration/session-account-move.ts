@@ -64,6 +64,7 @@ import {
   TERMINAL_MOVE_PREFIX,
 } from "./supervisor-record.js";
 import {
+  assertClaudeAccount,
   movableAccount,
   setMovedAccount,
   modelUnavailable,
@@ -581,6 +582,7 @@ export async function moveSessionAccount(
   const card = store.getCard(cardId);
   const targetId = sessionId ?? card?.activeSessionId;
   const session = card?.sessions?.find((s) => s.id === targetId);
+  assertClaudeAccount(session);
   const tmuxSession = session?.tmuxSession;
   if (!card || !session || !tmuxSession) return "no-session";
   if (updateRestart && isParked(session)) return "no-session";

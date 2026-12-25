@@ -193,6 +193,7 @@ type TurnLifecycle =
   | { type: "turn.started"; source: "chat" | "terminal" | "call" | "auto" }
   | ({
       type: "turn.ended";
+      lastAnswer?: string;
       code?: string;
       undelivered?: true;
       settlesEffort?: boolean;
@@ -244,6 +245,7 @@ export type TurnEvent = TurnDetails & {
 };
 
 export interface OpenInput {
+  cardRepos?: readonly string[];
   sessionId: string;
   onEvent?(event: TurnEvent): void;
   cwd: string;
@@ -286,6 +288,7 @@ interface CodexRecord {
   open(
     threadId: string,
     emit?: (event: TurnDetails) => void,
+    card?: boolean,
   ): CodexCallbacks & {
     cancel(): void;
     close(): void;

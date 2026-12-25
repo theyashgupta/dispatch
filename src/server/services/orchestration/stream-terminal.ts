@@ -70,6 +70,8 @@ export function continueInTerminal(cardId: string): Promise<void> {
 async function openTerminal(cardId: string): Promise<void> {
   const card = actionableCard(cardId);
   const session = streamSession(card);
+  if (sessionProvider(session) !== "claude")
+    throw new ConflictError("Only Claude sessions can continue in a terminal.");
   if (session.tmuxSession != null) {
     throw new ConflictError("terminal is already open");
   }
