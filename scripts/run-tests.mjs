@@ -96,9 +96,10 @@ function allowed(file) {
 /**
  * Run the files and return the exit code.
  *
- * @remarks Only TypeScript files load tsx, so the `.mjs` script tests run under plain Node.
+ * @remarks Only TypeScript files load tsx, so the `.mjs` script tests run under plain Node. A card shell can inherit `NODE_ENV=production` from the service, which breaks React `act`, so that value becomes `test`.
  */
-function nodeTest(run, files, env = {}) {
+export function nodeTest(run, files, env = {}) {
+  const nodeEnv = process.env.NODE_ENV;
   const imports =
     inCard || files.some((file) => file.endsWith(".ts"))
       ? ["--import", "tsx"]
@@ -106,7 +107,11 @@ function nodeTest(run, files, env = {}) {
   if (inCard) imports.push("--import", guard.href);
   return run([...imports, "--test", ...files], {
     stdio: "inherit",
-    env: { ...process.env, ...env },
+    env: {
+      ...process.env,
+      NODE_ENV: !nodeEnv || nodeEnv === "production" ? "test" : nodeEnv,
+      ...env,
+    },
   });
 }
 
