@@ -144,7 +144,11 @@ async function spawnTtyd(session: string, sessionId: string): Promise<number> {
       "-t",
       `=${session}`,
     ],
-    { detached: true, stdio: ["ignore", "ignore", "pipe"] },
+    {
+      detached: true,
+      stdio: ["ignore", "ignore", "pipe"],
+      env: { ...process.env, NODE_ENV: undefined },
+    },
   );
 
   try {
