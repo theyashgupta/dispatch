@@ -127,7 +127,18 @@ void test("the Release seed has a when line and the release steps", () => {
 void test("Release checks the publish job and confirms the exact npm version before DONE", () => {
   assert.doesNotMatch(releaseSeed, /When the Publish workflow fails/);
   assert.match(releaseSeed, /gh run list -w Publish -b <tag> -e push -L 1/);
-  assert.match(releaseSeed, /Wait for the run to finish.*job named publish/);
+  assert.match(
+    releaseSeed,
+    /If the list is empty or the command fails, retry for about 5 minutes\. If there is still no run, go to step 7\./,
+  );
+  assert.match(
+    releaseSeed,
+    /Wait up to about 30 minutes for the run to finish\. If it times out, go to step 7\./,
+  );
+  assert.match(
+    releaseSeed,
+    /gh run view <run-id>.*job named publish\. If that job is missing, go to step 7\./,
+  );
   assert.match(
     releaseSeed,
     /publish job succeeds.*even if the run shows failure\. Do not rerun the workflow/,
