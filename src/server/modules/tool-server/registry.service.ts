@@ -9,12 +9,13 @@ import {
 import { join } from "node:path";
 import { DISPATCH_DIR } from "../../shared/config/index.js";
 
-type Entry = { chatId: string; file?: string };
+type Entry = { chatId: string; file?: string; requests: number[] };
 
 function remove(file?: string) {
   if (!file) return;
   try {
     rmSync(file, { force: true });
+    return true;
   } catch {
     console.warn("Cannot remove the chat tool configuration.");
   }
@@ -28,15 +29,35 @@ export function clearToolFiles() {
 
 export class ToolRegistry {
   readonly #entries = new Map<Buffer, Entry>();
-  constructor(readonly host: string) {}
+  constructor(
+    readonly host: string,
+    private readonly now: () => number = Date.now,
+  ) {}
   resolve(header?: string) {
     const token = /^Bearer ([\w-]{43})$/i.exec(header ?? "")?.[1];
     if (!token) return;
     const candidate = hash("sha256", token, "buffer");
-    let chatId: string | undefined;
+    let match: Entry | undefined;
     for (const [digest, entry] of this.#entries)
-      if (timingSafeEqual(candidate, digest)) chatId = entry.chatId;
-    return chatId;
+      if (timingSafeEqual(candidate, digest)) match = entry;
+    if (match?.file && remove(match.file)) delete match.file;
+    return match?.chatId;
+  }
+  allow(chatId: string) {
+    for (const entry of this.#entries.values()) {
+      if (entry.chatId !== chatId) continue;
+      const now = this.now();
+      const requests = entry.requests;
+      while (requests.length && requests[0] <= now - 60000) requests.shift();
+      if (requests.length >= 120) return false;
+      requests.push(now);
+      return true;
+    }
+    return false;
+  }
+  revoke(chatId: string) {
+    for (const [digest, entry] of this.#entries)
+      if (entry.chatId === chatId) this.#revoke(digest);
   }
   #revoke(digest: Buffer) {
     const entry = this.#entries.get(digest);
@@ -54,8 +75,7 @@ export class ToolRegistry {
    * @remarks Adapted from T3 Code's McpSessionRegistry.
    */
   issue(chatId: string, provider: string) {
-    for (const [previous, entry] of this.#entries)
-      if (entry.chatId === chatId) this.#revoke(previous);
+    this.revoke(chatId);
     const url = `http://${this.host}/mcp`;
     const token = randomBytes(32).toString("base64url");
     const digest = hash("sha256", token, "buffer");
@@ -85,7 +105,7 @@ export class ToolRegistry {
         throw new Error("Cannot create the chat tool configuration.");
       }
     }
-    this.#entries.set(digest, { chatId, file });
+    this.#entries.set(digest, { chatId, file, requests: [] });
     return {
       file,
       mcp: provider === "codex" ? { url, http_headers: headers } : undefined,
