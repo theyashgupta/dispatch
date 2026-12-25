@@ -93,5 +93,5 @@ export function sessionSwitcherState(
   card: Card,
 ): { blockedTitle: string | null } | null {
   if ((card.sessionSummaries?.length ?? 0) < 2) return null;
-  return { blockedTitle: startAnotherBlockedTitle(card) };
+  return { blockedTitle: card.paused ? "Press Resume loop first." : null };
 }

@@ -270,7 +270,7 @@ test("the switcher stays visible but blocked during a pause", () => {
     for (const by of ["user", "memory"] as const) {
       assert.deepEqual(
         sessionSwitcherState(card({ sessionSummaries, paused: mark(by) })),
-        { blockedTitle: "Resume the loop first" },
+        { blockedTitle: "Press Resume loop first." },
       );
     }
   }
