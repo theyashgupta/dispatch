@@ -308,6 +308,7 @@ export function createTranscriptMapper(opts: {
   sidechain?: boolean;
   clearedFrom?: (entry: object) => string | null;
   hidden?: ReadonlySet<string>;
+  userText?: (text: string, seq: number) => string;
 }): TranscriptMapper {
   const prefix = opts.cwd === "" ? null : opts.cwd.replace(/\/+$/, "") + "/";
   const ids = new Set<string>();
@@ -537,14 +538,16 @@ export function createTranscriptMapper(opts: {
     const content = isObject(entry.message) ? entry.message.content : undefined;
     const origin = isObject(entry.origin) ? str(entry.origin.kind) : "";
     const texts = (i: number, text: string): ChatEvent[] =>
-      userTextBodies(text, origin).flatMap((body, k) => {
-        const event = make(
-          k === 0 ? `${uuid}:${i}` : `${uuid}:${i}:${k}`,
-          body,
-          at,
-        );
-        return event ? [event] : [];
-      });
+      userTextBodies(opts.userText?.(text, seq) ?? text, origin).flatMap(
+        (body, k) => {
+          const event = make(
+            k === 0 ? `${uuid}:${i}` : `${uuid}:${i}:${k}`,
+            body,
+            at,
+          );
+          return event ? [event] : [];
+        },
+      );
     if (typeof content === "string")
       return opts.sidechain ? [] : texts(0, content);
     if (!Array.isArray(content)) return unknown("user", at);

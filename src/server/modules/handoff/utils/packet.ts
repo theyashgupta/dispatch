@@ -2,13 +2,14 @@ import { containsSecret } from "../../../shared/utils/index.js";
 import {
   handoffByteCap,
   historyCost,
+  historyResponseItems,
   renderHistoricalMessage,
   renderHistory,
   selectHistory,
 } from "./budget.js";
 import type { historyItems } from "./history-items.js";
 
-function check(text: string, kind: string, index: number) {
+export function check(text: string, kind: string, index: number) {
   if (containsSecret(text)) throw new Error(`Secret in ${kind} ${index}`);
 }
 
@@ -85,5 +86,9 @@ export function buildPacket(
     throw new Error("Handoff budget too small");
   const context = renderHistory(selected.messages, selected.context);
   check(context, "header", 0);
-  return { context, message: input.message };
+  return {
+    context,
+    message: input.message,
+    items: historyResponseItems(selected.messages, selected.context),
+  };
 }

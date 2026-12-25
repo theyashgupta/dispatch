@@ -285,3 +285,26 @@ test("split secrets refuse across newlines and removed items", () => {
   }
   assert.deepEqual(missed, []);
 });
+
+test("Codex gets each selected role once with the same quoted history as inline delivery", () => {
+  const packet = buildPacket(
+    history(
+      { type: "user", text: "/help" },
+      { type: "assistant", text: "answer" },
+    ),
+    input,
+  );
+  assert.ok(packet);
+  assert.deepEqual(
+    packet.items.map((i) => [i.role, i.content[0].type]),
+    [
+      ["user", "input_text"],
+      ["user", "input_text"],
+      ["assistant", "output_text"],
+    ],
+  );
+  assert.equal(
+    packet.items.map((i) => i.content[0].text).join("\n\n"),
+    packet.context,
+  );
+});

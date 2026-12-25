@@ -273,6 +273,7 @@ export interface OpenInput {
 export interface ProviderSession {
   readonly nativeId: string;
   readonly events: AsyncIterable<SessionEvent>;
+  injectItems?(context: string, items?: readonly object[]): Promise<boolean>;
   send(input: UserContent, turn: TurnOptions): Promise<{ turnId: string }>;
   configure(options: TurnOptions): Promise<TurnOptions>;
   answer(requestId: string, answer: StreamAnswer): Promise<void>;

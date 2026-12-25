@@ -334,3 +334,28 @@ test("Claude restart cannot move an invalid JSON row cursor before a delivered a
   assert.doesNotMatch(sent[1], /answer|prompt|w1|w2/);
   assert.equal(readHandoff(chatId).segments[1].lastDelivered?.[a], "answer:0");
 });
+
+test("a missing return file gets full history on a new id and an abandoned claim stays unknown", async () => {
+  const { prepareHandoff } = await import("./index.js");
+  const row = table.getChat(chatId);
+  assert.ok(row);
+  const chat = {
+    ...row,
+    provider: "claude",
+    claudeSessionId: randomUUID(),
+    handoffSegments: 2,
+  };
+  const state = readHandoff(chatId);
+  state.deliveries.push({ nativeId: b, status: "pending" });
+  writeHandoff(chatId, state);
+  const prepared = await prepareHandoff(chat, "codex", "send", "model");
+  assert.equal(prepared.resumeId, undefined);
+  assert.deepEqual(readHandoff(chatId), state);
+  const delivery = prepared.record(randomUUID());
+  assert.match(delivery.context ?? "", /full[\s\S]*past work/);
+  delivery.finish(false);
+  assert.deepEqual(
+    readHandoff(chatId).deliveries.map((d) => d.status),
+    ["unknown", "unknown"],
+  );
+});

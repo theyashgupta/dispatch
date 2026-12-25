@@ -252,6 +252,8 @@ Line form: `- Area: limit (ticket or pull request; release)`. A mark of `(not ch
 
 ## Codex
 
+- Codex: Only the fake app-server has verified `thread/inject_items` for chat provider switches. (LOCAL-475; next)
+
 - Codex: Codex chats do not accept images. (LOCAL-456; next)
 - Codex: Stop returns queued texts to the composer. It does not return the text of the running turn. (LOCAL-456; next)
 - Codex: After Dispatch crashes, the Codex server and its turn keep running until the chat opens again or is deleted. (LOCAL-456; next)

@@ -86,7 +86,28 @@ interface AgentReader {
   lastAt?: string;
 }
 
+interface TimelineSegment {
+  blockId?: string;
+  provider: string;
+  nativeId: string;
+  start: number;
+  fromModel?: string;
+  toModel?: string;
+  path: string | null;
+  root: string;
+  userText: (text: string, seq: number) => string;
+}
+interface Range {
+  segment: TimelineSegment;
+  reader: Cache;
+  offset: number;
+  end: number;
+  divider?: ChatEvent;
+}
 interface Cache {
+  userText?: TimelineSegment["userText"];
+  ranges?: Range[];
+  next?: number;
   provider: string;
   usage: SessionUsage;
   key: string;
@@ -148,6 +169,7 @@ export function locateTranscript(
 }
 
 export interface TranscriptLocation {
+  segments?: TimelineSegment[];
   contextMax?: number;
   path: string | null;
   sessionId: string | null;
@@ -263,6 +285,7 @@ function fresh(
   path: string | null,
   sessionId: string | null,
   cwd: string,
+  userText?: TimelineSegment["userText"],
 ) {
   const loggedTypes = new Set<string>();
   function onUnknownType(type: string): void {
@@ -276,6 +299,9 @@ function fresh(
     path,
     sessionId,
     cwd,
+    ranges: undefined as Range[] | undefined,
+    next: undefined as number | undefined,
+    userText,
     usage: emptySessionUsage(),
     offset: 0,
     floor: 0,
@@ -288,6 +314,7 @@ function fresh(
       cwd,
       clearedFrom,
       hidden: hiddenOf(key),
+      userText,
       onUnknownType,
     }),
     agents: new Map<string, AgentReader>(),
@@ -330,7 +357,14 @@ async function load(
   cache: Cache,
   owner: TranscriptOwner | undefined,
 ): Promise<void> {
-  const { path, sessionId, cwd, root, contextMax }: TranscriptLocation = owner
+  const {
+    path,
+    sessionId,
+    cwd,
+    root,
+    contextMax,
+    segments,
+  }: TranscriptLocation = owner
     ? await owner.locate()
     : { path: null, sessionId: null, cwd: "", root: undefined };
   const provider = owner?.provider ?? NO_SESSION_PROVIDER_ID;
@@ -341,7 +375,9 @@ async function load(
   )
     Object.assign(cache, fresh(provider, cache.key, path, sessionId, cwd));
   cache.root = root ?? null;
-  if (path !== null) {
+  if (segments?.length) {
+    await loadJoined(cache, segments, contextMax);
+  } else if (path !== null) {
     await assertInside(cache, path);
     await loadMain(cache, path, sessionId, cwd);
   }
@@ -349,9 +385,135 @@ async function load(
     cache.usage = { ...cache.usage, contextMax };
     cache.rev++;
   }
-  if (path === null) return;
+  if (path === null || segments?.length) return;
   await loadAgents(cache, path);
   trim(cache);
+}
+
+async function joinedEvents(ranges: Range[], start: number, end: number) {
+  const events: ChatEvent[] = [];
+  for (const { reader, segment, divider, offset, end: limit } of ranges) {
+    if (divider && divider.seq >= start && divider.seq < end)
+      events.push(divider);
+    const lower = Math.max(start - offset, segment.start);
+    const upper = Math.min(end - offset, limit);
+    if (lower >= upper) continue;
+    const older =
+      lower < reader.floor
+        ? await readOlder(reader, lower, Math.min(reader.floor, upper))
+        : [];
+    for (const event of [...older, ...reader.events]) {
+      if (event.seq < lower || event.seq >= upper) continue;
+      const prefix = segment.nativeId + ":";
+      events.push({
+        ...event,
+        seq: event.seq + offset,
+        id: prefix + event.id,
+        ...(event.parent !== undefined && { parent: prefix + event.parent }),
+      });
+    }
+  }
+  return events;
+}
+
+/** Keep marks in native sequence space so a resumed file can occupy disjoint pages. */
+async function loadJoined(
+  cache: Cache,
+  segments: TimelineSegment[],
+  contextMax?: number,
+) {
+  const readers = new Map<string, Cache>();
+  const ranges: Range[] = [];
+  let next = 0;
+  for (const [index, segment] of segments.entries()) {
+    const {
+      nativeId,
+      provider,
+      path,
+      root,
+      start,
+      fromModel,
+      toModel,
+      userText,
+    } = segment;
+    let reader = readers.get(nativeId);
+    if (!reader) {
+      const previous = cache.ranges?.find(
+        (r) =>
+          r.segment.nativeId === nativeId &&
+          r.segment.blockId === segment.blockId,
+      )?.reader;
+      reader =
+        previous && previous.path === path
+          ? previous
+          : {
+              ...fresh(
+                provider,
+                cache.key,
+                path,
+                nativeId,
+                cache.cwd,
+                userText,
+              ),
+              root,
+              refreshing: null,
+              listeners: new Set(),
+              poll: null,
+              timer: undefined,
+            };
+      readers.set(nativeId, reader);
+      if (path) {
+        await assertInside(reader, path);
+        reader.earlier ??= [];
+        await loadMain(reader, path, nativeId, cache.cwd);
+        await loadAgents(reader, path);
+        trim(reader);
+      }
+    }
+    const divider: ChatEvent | undefined =
+      fromModel && toModel
+        ? {
+            type: "provider_switch",
+            fromModel,
+            toModel,
+            id: "switch:" + index,
+            seq: next++,
+          }
+        : undefined;
+    const limit = segments
+      .slice(index + 1)
+      .find((s) => s.nativeId === nativeId)?.start;
+    const end = Math.min(limit ?? Infinity, reader.mapper.state().seq);
+    ranges.push({ reader, segment, divider, offset: next - start, end });
+    next += Math.max(0, end - start);
+  }
+  const current = ranges[ranges.length - 1].reader;
+  const floor = Math.max(0, next - transcriptLimits.windowEvents);
+  const events = structuredClone(await joinedEvents(ranges, floor, next));
+  const previous = new Map(cache.events.map((e) => [e.id, e]));
+  const revs = new Map<string, number>();
+  for (const event of events) {
+    const old = previous.get(event.id);
+    revs.set(
+      event.id,
+      old && isDeepStrictEqual(old, event)
+        ? (cache.revs.get(event.id) ?? ++cache.rev)
+        : ++cache.rev,
+    );
+    previous.delete(event.id);
+  }
+  for (const id of previous.keys())
+    cache.evictedRev = Math.max(cache.evictedRev, cache.revs.get(id) ?? 0);
+  const usage =
+    contextMax === undefined ? current.usage : { ...current.usage, contextMax };
+  if (!isDeepStrictEqual(cache.usage, usage)) cache.rev++;
+  cache.usage = usage;
+  cache.mapper = current.mapper;
+  cache.ranges = ranges;
+  cache.next = next;
+  cache.floor = floor;
+  cache.events = events;
+  cache.revs = revs;
 }
 
 /** The files a chain of `/clear` runs left before `file`. See docs/adr/transcript-window.md. */
@@ -451,7 +613,7 @@ async function loadMain(
     ) {
       Object.assign(
         cache,
-        fresh(cache.provider, cache.key, path, sessionId, cwd),
+        fresh(cache.provider, cache.key, path, sessionId, cwd, cache.userText),
       );
       return loadMain(cache, path, sessionId, cwd);
     }
@@ -688,6 +850,7 @@ async function readOlder(
   start: number,
   end: number,
 ): Promise<ChatEvent[]> {
+  if (cache.ranges) return joinedEvents(cache.ranges, start, end);
   if (cache.path === null) return [];
   const files = [
     ...(cache.earlier ?? []),
@@ -700,6 +863,7 @@ async function readOlder(
     cwd: cache.cwd,
     from: mark.state,
     hidden: hiddenOf(cache.key),
+    userText: cache.userText,
     clearedFrom,
   });
   const stop = end + transcriptLimits.resultSlack;
@@ -794,11 +958,11 @@ async function pageOf(
 ): Promise<TranscriptPage> {
   const cache = await refresh(key, owner);
   const { generation, rev, sessionId, floor } = cache;
-  const next = cache.mapper.state().seq;
+  const next = cache.next ?? cache.mapper.state().seq;
   const end = Math.min(opts.before ?? next, next);
   const start = Math.max(0, end - opts.limit);
   const format = cache.mapper.format();
-  const found = cache.path !== null;
+  const found = cache.path !== null || !!cache.ranges?.length;
   const older =
     start < floor ? await readOlder(cache, start, Math.min(end, floor)) : [];
   const events = [

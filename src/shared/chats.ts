@@ -84,7 +84,13 @@ export interface UpdateChatRequest {
   pinned?: boolean;
 }
 
+export interface PendingSwitch {
+  provider: "claude" | "codex";
+  modelChoice?: SessionModelChoice;
+}
+
 export interface ChatDetail extends ChatSummary {
+  pendingSwitch?: PendingSwitch;
   permissionMode: ChatPermissionMode;
   modelChoice?: SessionModelChoice;
   claudeAccountId?: string;

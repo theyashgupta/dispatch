@@ -9,6 +9,7 @@ import {
 import { MARKER_ERROR } from "../../../shared/http/index.js";
 import {
   chatAccountSchema,
+  chatSwitchSchema,
   chatParamsSchema,
   chatSettingsSchema,
   createChatSchema,
@@ -235,4 +236,20 @@ test("discard only accepts a positive safe integer in decimal notation", async (
       /invalid-discard/,
     );
   }
+});
+
+test("provider picks accept a model choice and reject unknown providers, bad effort and extra flags", () => {
+  assert.ok(
+    chatSwitchSchema.safeParse({
+      provider: "codex",
+      modelChoice: { model: "example", effort: "low" },
+    }).success,
+  );
+  for (const input of [
+    { provider: "other" },
+    { provider: "claude", modelChoice: { effort: "other" } },
+    { provider: "codex", trustFolder: true },
+    { provider: "codex", modelChoice: { model: "x".repeat(65) } },
+  ])
+    assert.equal(chatSwitchSchema.safeParse(input).success, false);
 });

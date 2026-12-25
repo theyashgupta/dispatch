@@ -1,9 +1,14 @@
+import { boardRepository } from "../../../store/board-repository.js";
 import fs from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { CLAUDE_SESSION_ID } from "../../../../shared/claude-session-id.js";
 import { DISPATCH_DIR } from "../../../shared/config/index.js";
+
+export function getChatRow(id: string) {
+  return boardRepository.getChat(id);
+}
 
 const directory = path.join(DISPATCH_DIR, "handoff");
 const guid = z.guid();
@@ -14,6 +19,16 @@ const stateSchema = z
         provider: z.enum(["claude", "codex"]),
         nativeId: z.string().regex(CLAUDE_SESSION_ID),
         start: z.int().nonnegative(),
+        fromModel: z.string().optional(),
+        toModel: z.string().optional(),
+        block: z
+          .object({
+            id: z.guid(),
+            size: z.int().positive(),
+            digest: z.string(),
+          })
+          .optional(),
+        optionalFile: z.boolean().optional(),
         lastDelivered: z
           .record(
             z.string().regex(CLAUDE_SESSION_ID),

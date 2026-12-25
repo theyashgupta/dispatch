@@ -30,6 +30,7 @@ import {
   chatTranscriptPage,
   interruptChat,
   moveChatAccount,
+  pickChatProvider,
   sendChatInput,
   setChatModel,
 } from "./chat-stream.service.js";
@@ -49,6 +50,7 @@ import {
 import {
   chatAccountSchema,
   chatModelSchema,
+  chatSwitchSchema,
   chatParamsSchema,
   chatSettingsSchema,
   createChatSchema,
@@ -215,6 +217,13 @@ chatsRouter.post("/chats/:id/model", async (req, res) => {
     chatRecord(id)?.provider === "codex" ? chatModelSchema : choiceBodySchema;
   const choice = parseOrThrow(schema, req.body);
   res.status(200).json({ result: await setChatModel(id, choice) });
+});
+
+chatsRouter.post("/chats/:id/provider", requireUserFetch, async (req, res) => {
+  const id = chatId(req.params);
+  const pick = parseOrThrow(chatSwitchSchema, req.body);
+  await pickChatProvider(id, pick);
+  res.status(204).end();
 });
 
 chatsRouter.post("/chats/:id/account", async (req, res) => {

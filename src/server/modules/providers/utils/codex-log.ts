@@ -65,11 +65,13 @@ function validBody(body: ChatEventBody): boolean {
 export function createCodexLogMapper({
   from,
   hidden,
+  userText,
   onStoppedAnswer,
 }: {
   cwd: string;
   from?: MapperState;
   hidden?: ReadonlySet<string>;
+  userText?: (text: string, seq: number) => string;
   onStoppedAnswer?: (id: string) => void;
 }): TranscriptMapper {
   const events = new Map<string, ChatEvent>();
@@ -112,7 +114,11 @@ export function createCodexLogMapper({
         Reflect.deleteProperty(body, key);
       if ("text" in body) {
         if (typeof body.text !== "string") return [];
-        body.text = cap(body.text);
+        body.text = cap(
+          body.type === "user" && userText
+            ? userText(body.text, current?.seq ?? seq)
+            : body.text,
+        );
       }
       if (op === "set" && current) {
         const { seq, at } = current;

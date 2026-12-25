@@ -1,5 +1,8 @@
 export {
   deliverHandoff,
+  prepareHandoff,
+  handoffTimeline,
+  needsFreshThread,
   HandoffUnsupported,
   HandoffTranscriptMissing,
   recordHandoffSegment,

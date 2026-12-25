@@ -13,12 +13,8 @@ import {
 import { randomUUID } from "node:crypto";
 import fsp from "node:fs/promises";
 import path from "node:path";
-import { DEFAULT_BOARD_KEY } from "../../../shared/board-key.js";
-import {
-  CHAT_FOLDER_UNTRUSTED,
-  CHAT_FOLDER_UNTRUSTED_REASON,
-  CHAT_TITLE_MAX,
-} from "../../../shared/chats.js";
+
+import { CHAT_TITLE_MAX } from "../../../shared/chats.js";
 import { hasDispatchMarker } from "../../../shared/marker-key.js";
 import { ITEM_DESCRIPTION_MAX } from "../../../shared/orchestrator-limits.js";
 import { TRANSCRIPT_PAGE_MAX } from "../../../shared/transcript-events.js";
@@ -32,6 +28,7 @@ import { withTurnAdmission } from "../updates/index.js";
 import { assertUsableAccount } from "../accounts/index.js";
 import {
   admitChat,
+  assertFolderTrusted,
   assertNewChatModel,
   changeChat,
   chatAccountView,
@@ -46,10 +43,8 @@ import {
   sendChatInput,
 } from "./chat-stream.service.js";
 import {
-  boardFolders,
   getBoardRow,
   getCardRow,
-  listBoardRows,
   listChatRows,
   type ChatRow,
 } from "./data/index.js";
@@ -115,7 +110,9 @@ function toDetail(chat: ChatRow): ChatDetail {
   return {
     ...toSummary(chat),
     links: chatLinks(chat),
-    permissionMode: chat.permissionMode,
+    permissionMode:
+      sessionProvider(chat) === "codex" ? "ask" : chat.permissionMode,
+    ...(chat.pendingSwitch && { pendingSwitch: chat.pendingSwitch }),
     ...(chat.modelChoice ? { modelChoice: chat.modelChoice } : {}),
     ...chatAccountView(chat),
     turnLost: chat.turnLost,
@@ -294,30 +291,6 @@ export async function makeChatTicket(
     );
   });
   return { cardId: card.id, board: input.board };
-}
-
-/** Refuse a picked folder that Claude does not trust yet and that is no repository of a board, unless the person confirmed the trust. See docs/adr/chat-folders.md. */
-async function assertFolderTrusted(
-  folder: string,
-  confirmed: boolean,
-  accountId: string | undefined,
-): Promise<void> {
-  if (confirmed) return;
-  const keys = new Set([
-    DEFAULT_BOARD_KEY,
-    ...listBoardRows().map((b) => b.key),
-  ]);
-  const stored = [...keys].flatMap((key) => boardFolders(key));
-  const real = await Promise.all(
-    stored.map((f) => fsp.realpath(f).catch(() => null)),
-  );
-  if (real.includes(folder)) return;
-  if (await chatStreamTools.claudeTrusts(folder, accountId)) return;
-  throw new ConflictError(CHAT_FOLDER_UNTRUSTED, {
-    folder,
-    reason: CHAT_FOLDER_UNTRUSTED_REASON,
-    message: CHAT_FOLDER_UNTRUSTED_REASON,
-  });
 }
 
 async function scratchFolder(id: string): Promise<string> {

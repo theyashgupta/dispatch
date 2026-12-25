@@ -25,13 +25,19 @@ function responseItem(role: HistoryItem["role"], text: string) {
 
 const bytes = (value: unknown) => Buffer.byteLength(JSON.stringify(value));
 
-export function historyCost(messages: readonly HistoryItem[], context: string) {
-  const responses = [
+export function historyResponseItems(
+  messages: readonly HistoryItem[],
+  context: string,
+) {
+  return [
     responseItem("user", context),
     ...messages.map((message) =>
       responseItem(message.role, renderHistoricalMessage(message)),
     ),
   ];
+}
+export function historyCost(messages: readonly HistoryItem[], context: string) {
+  const responses = historyResponseItems(messages, context);
   return (
     Math.max(bytes(responses), bytes(renderHistory(messages, context))) + 256
   );

@@ -85,6 +85,22 @@ export const chatModelSchema = z
     "invalid-model-choice",
   );
 
+export const chatSwitchSchema = z
+  .strictObject(
+    {
+      provider: z.enum(["claude", "codex"], "invalid-provider"),
+      modelChoice: chatModelSchema.optional(),
+    },
+    { error: "invalid-provider" },
+  )
+  .refine(
+    (b) =>
+      b.provider === "codex" ||
+      b.modelChoice?.effort === undefined ||
+      isSessionEffort(b.modelChoice.effort),
+    "invalid-effort",
+  );
+
 export const repositoryQuerySchema = z.object({
   folder: z
     .string("invalid-folder")

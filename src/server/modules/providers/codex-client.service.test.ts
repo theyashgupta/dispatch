@@ -393,3 +393,27 @@ test("provider reads use schema methods without refreshing credentials", async (
   assert.deepEqual(reads[0].params, { refreshToken: false });
   assert.deepEqual(reads[2].params, { cursor: "2" });
 });
+
+test("injects historical items and falls back only for a missing method", async (t) => {
+  for (const missing of [undefined, "thread/inject_items"]) {
+    const fake = await fakeCodex({ missing });
+    const client = new CodexClient(fake.path);
+    t.after(() => {
+      client.close();
+      fake.close();
+    });
+    await client.connect();
+    const { thread } = await client.startThread(cwd);
+    assert.equal(await client.injectItems(thread.id, "history"), !missing);
+    assert.deepEqual(fake.received.at(-1)?.params, {
+      threadId: thread.id,
+      items: [
+        {
+          type: "message",
+          role: "user",
+          content: [{ type: "input_text", text: "history" }],
+        },
+      ],
+    });
+  }
+});

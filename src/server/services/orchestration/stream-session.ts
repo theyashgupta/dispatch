@@ -192,7 +192,13 @@ export interface StreamInterrupt {
   skippedUploads: number;
 }
 
+type NextSend = (
+  content: UserContent,
+  send: (content: UserContent) => Promise<{ turnId: string }>,
+) => Promise<{ turnId: string }>;
 interface LiveStream {
+  nextSend?: NextSend;
+  openingSwitch?: boolean;
   provider: ReturnType<typeof lookupProvider>;
   permissionPolicy: TurnOptions["permissionPolicy"];
   spawnedAt: number;
@@ -757,7 +763,7 @@ function onEvent(entry: LiveStream, event: TurnEvent): void {
   }
   if (event.type !== "session") return;
   if (event.model != null) entry.model = event.model;
-  if (event.nativeId && entry.port.setClaudeSessionId) {
+  if (event.nativeId && !entry.openingSwitch && entry.port.setClaudeSessionId) {
     logWrite(
       "session id",
       entry.port.setClaudeSessionId(
@@ -958,9 +964,15 @@ async function spawnLive(
   sessionId: string,
   launch: StreamLaunch,
   resumed = false,
+  replacement?: {
+    provider: ReturnType<typeof lookupProvider>;
+    record: StreamRecord;
+  },
 ): Promise<LiveStream> {
-  const session = findSession(cardId, sessionId);
-  const provider = lookupProvider(session?.provider ?? NO_SESSION_PROVIDER_ID);
+  const session = replacement?.record ?? findSession(cardId, sessionId);
+  const provider =
+    replacement?.provider ??
+    lookupProvider(session?.provider ?? NO_SESSION_PROVIDER_ID);
   const claude = provider.id === "claude";
   const accountId = claude ? launch.accountId : undefined;
   const login = accountId ?? session?.claudeAccountId;
@@ -975,6 +987,7 @@ async function spawnLive(
     if (shuttingDown) throw new ConflictError("session-busy");
     if (streams.has(sessionId)) throw new ConflictError("stream-running");
     const state: Omit<LiveStream, "child"> = {
+      openingSwitch: !!replacement,
       model: session?.modelChoice?.model ?? null,
       effort: session?.modelChoice?.effort ?? null,
       permissionPolicy: launch.argv,
@@ -1121,6 +1134,47 @@ function storeMessage(
   return id;
 }
 
+function sendContent(entry: LiveStream, content: UserContent) {
+  const send = (value: UserContent) =>
+    entry.child.send(value, turnOptions(entry));
+  const next = entry.nextSend;
+  if (!next) return send(content);
+  delete entry.nextSend;
+  return next(content, send);
+}
+
+export async function openSwitchStream(
+  owner: string,
+  key: string,
+  launch: StreamLaunch,
+  provider: ReturnType<typeof lookupProvider>,
+  record: StreamRecord,
+  resumed: boolean,
+) {
+  assertSettled(owner, key);
+  if (launching.has(key) || streams.has(key))
+    throw new ConflictError("stream-running");
+  const opening = spawnLive(owner, key, launch, resumed, { provider, record });
+  launching.set(key, opening);
+  try {
+    const entry = await opening;
+    assertSettled(owner, key);
+    if (!entry || streams.get(key) !== entry)
+      throw new ConflictError("session-closed");
+    return {
+      child: entry.child,
+      activate(next?: NextSend) {
+        if (streams.get(key) !== entry || entry.stopping)
+          throw new ConflictError("session-closed");
+        entry.openingSwitch = false;
+        entry.nextSend = next ?? ((content, send) => send(content));
+      },
+    };
+  } finally {
+    launching.delete(key);
+  }
+}
+
 function sendMessage(
   entry: LiveStream,
   { id, content, typed, files }: HeldMessage,
@@ -1128,6 +1182,27 @@ function sendMessage(
   entry.currentId = id;
   notices.delete(entry.sessionId);
   beginTurn(entry, typed, files, textParts(content).join(" "));
+  if (entry.nextSend) {
+    void sendContent(entry, content).catch(() => {
+      if (
+        entry.currentId !== id ||
+        entry.stopping ||
+        streams.get(entry.sessionId) !== entry
+      )
+        return;
+      endTurn(
+        entry,
+        {
+          subtype: "send_failed",
+          isError: true,
+          totalCostUsd: null,
+          text: "Could not send the first message.",
+        },
+        null,
+      );
+    });
+    return;
+  }
   logWrite("message", entry.child.send(content, turnOptions(entry)));
 }
 
@@ -1452,7 +1527,11 @@ export function answerStream(
  * because that notice asks for a send to resume a turn the owner already failed. A later
  * notice, such as a cap stop, stays.
  */
-export function streamStatus(cardId: string, sessionId: string): StreamStatus {
+export function streamStatus(
+  cardId: string,
+  sessionId: string,
+  includeUnsent = true,
+): StreamStatus {
   const session = findSession(cardId, sessionId);
   const entry = streams.get(sessionId);
   const contextMax = entry?.contextMax ?? session?.contextMax;
@@ -1485,7 +1564,7 @@ export function streamStatus(cardId: string, sessionId: string): StreamStatus {
             )
           : null
         : notice,
-    unsent: heldText(sessionId),
+    unsent: includeUnsent ? heldText(sessionId) : null,
   };
 }
 
@@ -1792,7 +1871,7 @@ function writeStored(entry: LiveStream, row: QueueRow, completed?: string) {
   entry.tracked = tracked;
   notices.delete(key);
   beginTurn(entry, row.text, null, textParts(content).join(" "));
-  void entry.child.send(content, turnOptions(entry)).then(
+  void sendContent(entry, content).then(
     ({ turnId }) => {
       tracked.turnId = turnId;
       if (entry.provider.id === "codex" && entry.tracked === tracked) {

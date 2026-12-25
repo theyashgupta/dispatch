@@ -40,6 +40,7 @@ export class CodexClient {
   constructor(
     private readonly path: string,
     private readonly callbacks: CodexCallbacks & { timeoutMs?: number } = {},
+    private readonly socketFactory: typeof connectSocket = connectSocket,
   ) {}
 
   async connect() {
@@ -47,7 +48,7 @@ export class CodexClient {
       throw failure("other", "state", "Use a new client.");
     this.#started = true;
     try {
-      this.#socket = await connectSocket(
+      this.#socket = await this.socketFactory(
         this.path,
         (text) => this.#receive(text),
         (err) => this.#finish(err, true),
@@ -164,7 +165,9 @@ export class CodexClient {
     } else if (id !== undefined) {
       const call = this.#pending.get(id);
       this.#pending.delete(id);
-      if (error) call?.reject(rpcFailure(error));
+      if (call?.method === "thread/inject_items" && error?.code === -32601)
+        call.resolve(false);
+      else if (error) call?.reject(rpcFailure(error));
       else if (call) {
         if (
           ["thread/start", "thread/resume", "turn/start"].includes(call.method)
@@ -237,6 +240,22 @@ export class CodexClient {
       sortDirection: "asc",
       cursor,
     });
+  }
+  injectItems(threadId: string, context: string, items?: readonly object[]) {
+    return this.#call(
+      "thread/inject_items",
+      {
+        threadId,
+        items: items ?? [
+          {
+            type: "message",
+            role: "user",
+            content: [{ type: "input_text", text: context }],
+          },
+        ],
+      },
+      () => true,
+    );
   }
   async startTurn(
     threadId: string,

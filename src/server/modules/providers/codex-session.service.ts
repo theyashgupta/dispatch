@@ -30,7 +30,8 @@ type Client = Pick<
   | "startTurn"
   | "interruptTurn"
   | "answer"
->;
+> &
+  Partial<Pick<CodexClient, "injectItems">>;
 interface Server {
   start(key: string): Promise<{ socketPath: string }>;
   stop(key: string): Promise<void>;
@@ -249,6 +250,9 @@ export async function openCodexSession(
         }
         return Promise.resolve({ stopped: true, restoreText: null });
       },
+      injectItems: (context, items) =>
+        client.injectItems?.(nativeId, context, items) ??
+        Promise.resolve(false),
       async send(content, turn) {
         if (closed || pending || active)
           throw new ConflictError("Codex session is closed or busy.");

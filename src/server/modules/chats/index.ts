@@ -7,4 +7,3 @@ export {
   sendChatInput,
   startChats,
 } from "./chat-stream.service.js";
-export { getChatRow } from "./data/index.js";

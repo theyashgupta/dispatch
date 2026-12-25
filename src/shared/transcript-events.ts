@@ -72,6 +72,7 @@ export interface ToolResult {
 }
 
 export type ChatEventBody =
+  | { type: "provider_switch"; fromModel: string; toModel: string }
   | { type: "user"; text: string }
   | { type: "assistant"; text: string; partial?: boolean; ended?: boolean }
   | { type: "thinking"; text: string; durationMs?: number }

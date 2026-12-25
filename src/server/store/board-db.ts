@@ -307,6 +307,8 @@ export interface PushSubscriptionRow {
 }
 
 export interface ChatRow {
+  pendingSwitch?: import("../../shared/chats.js").PendingSwitch;
+  handoffSegments?: number;
   provider?: string;
   id: string;
   title: string;

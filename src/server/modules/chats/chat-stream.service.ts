@@ -1,3 +1,10 @@
+import { switchChat } from "./chat-switch.service.js";
+import fsp from "node:fs/promises";
+import {
+  handoffTimeline,
+  needsFreshThread,
+  recordHandoffSegment,
+} from "../handoff/index.js";
 import {
   storeFailedFirst,
   deleteQueue,
@@ -26,10 +33,13 @@ import {
 import { DEFAULT_BOARD_KEY } from "../../../shared/board-key.js";
 import {
   chatCapRefusal,
+  CHAT_FOLDER_UNTRUSTED,
+  CHAT_FOLDER_UNTRUSTED_REASON,
   CHAT_IDLE_STOP_MINUTES_DEFAULT,
   CHAT_PROCESS_CAP_DEFAULT,
   CHAT_RESUME_LOST_NOTICE,
   type ChatDetail,
+  type PendingSwitch,
   type ChatSettings,
 } from "../../../shared/chats.js";
 import type { SessionAttachmentUpload } from "../../../shared/session-attachments.js";
@@ -112,6 +122,8 @@ import {
 import { configDirOf } from "../../services/orchestration/supervisor-transcript.js";
 import {
   deleteChatRow,
+  boardFolders,
+  listBoardRows,
   getChatRow,
   listChatRows,
   putChatRow,
@@ -153,6 +165,7 @@ async function claudeTrusts(
 }
 
 export const chatStreamTools = {
+  status: (id: string, key: string) => streamStatus(id, key, false),
   lookupProvider,
   resolveClaude: () => resolveBinaryPath("claude"),
   resolveAccount: resolveLaunchAccount,
@@ -167,9 +180,34 @@ export const chatStreamTools = {
   now: () => Date.now(),
 };
 
+/** Refuse a picked folder that Claude does not trust yet and that is no repository of a board, unless the person confirmed the trust. See docs/adr/chat-folders.md. */
+export async function assertFolderTrusted(
+  folder: string,
+  confirmed: boolean,
+  accountId: string | undefined,
+): Promise<void> {
+  if (confirmed) return;
+  const keys = new Set([
+    DEFAULT_BOARD_KEY,
+    ...listBoardRows().map((b) => b.key),
+  ]);
+  const stored = [...keys].flatMap((key) => boardFolders(key));
+  const real = await Promise.all(
+    stored.map((f) => fsp.realpath(f).catch(() => null)),
+  );
+  if (real.includes(folder)) return;
+  if (await chatStreamTools.claudeTrusts(folder, accountId)) return;
+  throw new ConflictError(CHAT_FOLDER_UNTRUSTED, {
+    folder,
+    reason: CHAT_FOLDER_UNTRUSTED_REASON,
+    message: CHAT_FOLDER_UNTRUSTED_REASON,
+  });
+}
+
 const records = new Map<string, ChatRow>();
 const lastActive = new Map<string, number>();
 const sending = new Map<string, number>();
+const switching = new Set<string>();
 const stopping = new Map<string, Promise<void>>();
 const deleted = new Set<string>();
 const moves = new Map<string, Promise<unknown>>();
@@ -366,6 +404,31 @@ function chatBusy(id: string): boolean {
     streamStatus(id, key).queued > 0 ||
     (sending.get(id) ?? 0) > 0
   );
+}
+
+function assertSwitchIdle(id: string, ownSend = false) {
+  const key = chatKey(id);
+  const status = chatStreamTools.status(id, key);
+  const reason = status.requests.length
+    ? "Answer the open request first."
+    : status.queued
+      ? "Wait for the message queue to empty."
+      : status.turn === "running" ||
+          streamBusy(key) ||
+          (sending.get(id) ?? 0) > (ownSend ? 1 : 0) ||
+          switching.has(id)
+        ? "Wait for the current turn to finish."
+        : null;
+  if (reason) throw refusal("chat-busy", reason);
+}
+
+export async function pickChatProvider(id: string, pick: PendingSwitch) {
+  const chat = requireChat(id);
+  assertSwitchIdle(id);
+  await writeChat(id, (c) => {
+    if (sessionProvider(chat) === pick.provider) delete c.pendingSwitch;
+    else c.pendingSwitch = pick;
+  });
 }
 
 function effectiveAccount(chat: ChatRow): string {
@@ -567,9 +630,15 @@ export async function applyChatAccountChoice(
 async function chatLaunch(
   id: string,
   resumeId: string | undefined,
+  target?: ChatRow,
+  newId?: string,
 ): Promise<StreamLaunch> {
-  const providerId = sessionProvider(requireChat(id));
+  const providerId = sessionProvider(target ?? requireChat(id));
   if (providerId === "codex") {
+    if (target) {
+      await admitChat(id, providerId);
+      return { argv: [], env: {}, cwd: target.folder };
+    }
     const provider = lookupProvider(providerId);
     const { state } = await provider.detect();
     if (state !== "ready")
@@ -581,8 +650,8 @@ async function chatLaunch(
     return { argv: [], env: {}, cwd: requireChat(id).folder };
   }
   await admitChat(id, providerId);
-  await applyPendingAtLaunch(id);
-  const chat = requireChat(id);
+  if (!target) await applyPendingAtLaunch(id);
+  const chat = target ?? requireChat(id);
   if (chat.pickedAccountId !== undefined) {
     await assertUsableAccount(chat.pickedAccountId, true);
   }
@@ -598,9 +667,10 @@ async function chatLaunch(
   if (claudePath === null) {
     throw refusal("claude-missing", CLAUDE_MISSING);
   }
-  void writeChat(id, (c) => {
-    c.claudeAccountId = account.id;
-  });
+  if (!target)
+    void writeChat(id, (c) => {
+      c.claudeAccountId = account.id;
+    });
   const args = modelChoiceArgs(
     {
       leadingArgs: [],
@@ -620,7 +690,11 @@ async function chatLaunch(
       ...args.claudeArgs,
       "--settings",
       vaultSettingsJson(),
-      ...(resumeId !== undefined ? provider.resume(resumeId) : []),
+      ...(resumeId !== undefined
+        ? provider.resume(resumeId)
+        : newId
+          ? ["--session-id", newId]
+          : []),
     ],
     leadingArgs: args.leadingArgs,
     settingsPath: "",
@@ -638,6 +712,11 @@ async function chatLaunch(
 const chatStreamPort: StreamOwnerPort = {
   async prepareQueue(id) {
     const chat = requireChat(id);
+    if (chat.pendingSwitch || needsFreshThread(chat) || switching.has(id))
+      throw refusal(
+        "chat-busy",
+        "Send a new message to finish the provider switch.",
+      );
     if (chat.worktree) await assertChatWorktreePresent(chat);
     if (!streamStatus(id, chatKey(id)).alive && !streamLaunching(chatKey(id)))
       await checkResume(chat);
@@ -690,6 +769,18 @@ const chatStreamPort: StreamOwnerPort = {
       c.modelChoice = { ...c.modelChoice, ...choice };
     }),
   setClaudeSessionId: (id, _key, claudeSessionId) => {
+    const chat = chatRecord(id);
+    if (chat?.handoffSegments && agentSessionId(chat) === claudeSessionId)
+      return Promise.resolve();
+    if (chat?.handoffSegments) {
+      recordHandoffSegment(id, {
+        provider: sessionProvider(chat) === "codex" ? "codex" : "claude",
+        nativeId: claudeSessionId,
+        start: 0,
+        optionalFile: true,
+      });
+      chat.handoffSegments++;
+    }
     return writeChat(id, (c) => {
       c.claudeSessionId = claudeSessionId;
     });
@@ -747,9 +838,68 @@ async function sendAdmitted(
   sending.set(id, (sending.get(id) ?? 0) + 1);
   lastActive.set(id, chatStreamTools.now());
   const key = chatKey(id);
+  let switchingNow = false;
   try {
     const chat = requireChat(id);
-    if (chat.worktree) await assertChatWorktreePresent(chat);
+    if (switching.has(id))
+      throw refusal("chat-busy", "Wait for the provider switch to finish.");
+    const pick: PendingSwitch | undefined =
+      chat.pendingSwitch ??
+      (needsFreshThread(chat)
+        ? {
+            provider: sessionProvider(chat) === "codex" ? "codex" : "claude",
+            modelChoice: chat.modelChoice,
+          }
+        : undefined);
+    if (pick) {
+      if (options.continuation)
+        throw refusal("chat-busy", "Send a message to switch providers.");
+      assertSwitchIdle(id, true);
+      switchingNow = true;
+      switching.add(id);
+      if (chat.worktree) await assertChatWorktreePresent(chat);
+      await switchChat(chat, key, pick, text, uploads, {
+        lookupProvider: chatStreamTools.lookupProvider,
+        async validate() {
+          if (pick.provider === "claude")
+            await assertFolderTrusted(chat.folder, false, chat.pickedAccountId);
+          if (pick.modelChoice)
+            await assertNewChatModel(id, pick.modelChoice, pick.provider);
+        },
+        stop: () => chatStreamTools.stopStream(key),
+        launch: (target, resume, newId) =>
+          chatLaunch(id, resume, target, newId),
+        async commit(target) {
+          requireChat(id);
+          const next = {
+            ...chat,
+            provider: target.provider,
+            claudeSessionId: agentSessionId(target),
+            handoffSegments: target.handoffSegments,
+            modelChoice: target.modelChoice,
+            claudeAccountId: target.claudeAccountId,
+            updatedAt: new Date(chatStreamTools.now()).toISOString(),
+          };
+          delete next.pendingSwitch;
+          delete next.contextMax;
+          delete next.resumeLost;
+          const previous = { ...chat };
+          delete chat.pendingSwitch;
+          delete chat.contextMax;
+          delete chat.resumeLost;
+          Object.assign(chat, next);
+          try {
+            await putChatRow(next);
+          } catch (error) {
+            records.set(id, previous);
+            throw error;
+          }
+          shownFiles.delete(id);
+          limited.delete(id);
+        },
+      });
+    }
+    if (!pick && chat.worktree) await assertChatWorktreePresent(chat);
     if (chat.resumeLost === true) {
       void writeChat(id, (c) => {
         c.resumeLost = false;
@@ -781,6 +931,7 @@ async function sendAdmitted(
     });
     return result;
   } finally {
+    if (switchingNow) switching.delete(id);
     const left = (sending.get(id) ?? 1) - 1;
     if (left > 0) sending.set(id, left);
     else sending.delete(id);
@@ -854,7 +1005,9 @@ export async function assertNewChatModel(
   provider: string,
 ): Promise<void> {
   const options =
-    provider === "codex" ? await lookupProvider(provider).models() : undefined;
+    provider === "codex"
+      ? await chatStreamTools.lookupProvider(provider).models()
+      : undefined;
   const state = streamSessionModelState(
     chatKey(id),
     { model: null, effort: null },
@@ -942,6 +1095,7 @@ export async function startChats(): Promise<() => void> {
       provider: sessionProvider(chat),
       live: streamStatus(chat.id, key).alive || streamLaunching(key),
       locate: async () => ({
+        ...(chat.handoffSegments && { segments: await handoffTimeline(chat) }),
         contextMax: chat.contextMax,
         ...keepLastFile(
           shownFiles,
