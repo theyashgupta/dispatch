@@ -107,17 +107,14 @@ for (const colorScheme of ["light", "dark"] as const) {
           );
           const trigger = page.getByRole("button", { name: /^Model:/ });
           await expect(trigger).toBeVisible();
-          await expect(
-            page.locator("div.z-9999, div[aria-hidden=true][class*='splash-']"),
-          ).toHaveCount(0);
           if (state === "failed") {
             await expect(
               page.getByText(
                 `The model list did not load, so the effort "${effort}" from the link is not used. Open the model list to try again.`,
               ),
             ).toBeVisible();
-            await page.evaluate(() => document.fonts.ready);
-            await expect(page).toHaveScreenshot(
+            await expectShot(
+              page,
               `chat-model-picker-effort-note-${colorScheme}-${width}.png`,
             );
             return;
