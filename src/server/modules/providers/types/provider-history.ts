@@ -34,7 +34,9 @@ export interface ProviderHistory {
   readonly readTail: typeof readTranscriptTail;
   readonly subagents: typeof listSubagents;
   readonly mapper: (
-    opts: Parameters<typeof createTranscriptMapper>[0],
+    opts: Parameters<typeof createTranscriptMapper>[0] & {
+      onStoppedAnswer?: (id: string) => void;
+    },
   ) => TranscriptMapper;
   readonly usage: (
     line: string,

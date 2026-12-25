@@ -187,7 +187,10 @@ function openSession(
     } else if (frame?.kind === "rate_limit" && frame.status === "rejected") {
       limited = true;
     } else if (frame?.kind === "result") {
-      const skippedEffort = sawModelStart && typeof turns[0] === "function";
+      const skippedEffort =
+        typeof turns[0] === "function" &&
+        !frame.command &&
+        (sawModelStart || frame.automatic === true);
       const finish = skippedEffort ? undefined : turns.shift();
       sawModelStart = false;
       if (!counted.length && !skippedEffort) enqueue("auto");

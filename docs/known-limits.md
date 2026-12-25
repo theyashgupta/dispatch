@@ -40,6 +40,10 @@ Line form: `- Area: limit (ticket or pull request; release)`. A mark of `(not ch
 
 ## Chat
 
+- Chat: The handoff secret scan is pattern based and incomplete. It does not detect other Authorization and Bearer syntax, other key labels and key names, secrets split with extra characters or across three or more items, encoded or coloured text, URLs with no scheme or no password part, other command flags, and other vendor token formats. (LOCAL-474; next)
+- Chat: The handoff scan can miss a password in a web link if it starts with digits followed by `/`, `?` or `#`, or contains a space, quote or backtick. (LOCAL-474; next)
+- Chat: The handoff scan can refuse ordinary text that looks like a secret, such as a working directory assigned to `PWD`. (LOCAL-474; next)
+- Chat: A withdrawn prompt can reappear in the chat view and in handoff history after a server restart because the server keeps withdrawn message IDs in memory. (LOCAL-474; next)
 - Chat: A second browser tab can still get a refusal (409) during a chat fork. A page refresh corrects this. (no reference; 4.28.5) (not checked again)
 - Chat: Resume, Restart and Run Claude stay disabled if a start step stays set. A review found no path to that state. (no reference; 4.28.5) (not checked again)
 - Chat: Card send and Stop: After a downgrade to 4.28.2 or earlier, a new page in an open tab gets an error (400). The text stays in the box. A reload corrects this. (no reference; 4.28.3) (not checked again)
@@ -74,7 +78,10 @@ Line form: `- Area: limit (ticket or pull request; release)`. A mark of `(not ch
 - Chat: In a card chat or a review chat: "Clear context" deletes returned text. (no reference; 4.28.3) (not checked again)
 - Chat: In a card chat or a review chat: A move from a stream session to a terminal and back can show old text. (no reference; 4.28.3) (not checked again)
 - Chat: A composer notice hides the composer and its text until the notice goes away. The server keeps the text. (no reference; 4.28.3) (not checked again)
-- Chat: From a reading of the code: while an /effort command waits in the queue, the result of an automatic turn and of the command can be read in the wrong order. (LOCAL-414; 4.28.0)
+- Chat: While an /effort command waits in the queue, Dispatch waits 5 seconds after an automatic result for the next line of Claude. A gap above 5 seconds gives the early send: the next message goes out before the command result. (LOCAL-414; next)
+- Chat: From a reading of the code, not from a run: if Claude answers an automatic turn and /effort with 1 result and then writes a line with no turn, the turn can stay on "working". Stop ends it only if Claude then answers. (LOCAL-414; next)
+- Chat: From a reading of the code, not from a run: if Claude answers an automatic turn and /effort with 1 result, the next queued chat message can leave the chat on "working" after Claude answers it. (LOCAL-414; next)
+- Chat: From a reading of the code, not from a run: a Stop after an automatic result, while /effort waits, can show "Claude could not answer" when the command then ends with an error, and can end the turn of a message sent after the Stop. (LOCAL-414; next)
 - Chat: If an error is thrown at the end of a turn, Dispatch logs it and the turn can stay on "working". A review of the code found no way to cause this error. (no reference; 4.28.1) (not checked again)
 - Chat: From a reading of the code: when a stream card moves to a different account, some orders of events can send the Continue message when it is not correct, or lose it. (LOCAL-427; 4.28.2)
 - Chat: If you edit a recalled prompt, the text that you typed before the recall is dropped. (no reference; 4.26.0) (not checked again)
