@@ -117,8 +117,8 @@ export function CodexAccountRow({
       {meter("Weekly", usage?.weekly)}
       {meter("Session", usage?.session)}
       <span className="text-xs text-muted-foreground">
-        The switch to Codex is not active yet. Dispatch starts each session on a
-        Claude account.
+        When all Claude accounts reach their limit, new chats move to Codex if
+        it has room.
       </span>
     </AccountRowFrame>
   );

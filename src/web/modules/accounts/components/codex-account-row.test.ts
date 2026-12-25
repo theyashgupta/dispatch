@@ -20,7 +20,7 @@ function render(account?: CodexAccount) {
   assert.doesNotMatch(html, /<input|data-account-id|draggable/);
   assert.match(
     html,
-    /The switch to Codex is not active yet. Dispatch starts each session on a Claude account./,
+    /When all Claude accounts reach their limit, new chats move to Codex if it has room./,
   );
   return html;
 }
