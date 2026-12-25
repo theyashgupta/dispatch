@@ -168,7 +168,7 @@ test("Chat shortcuts follow the current send key", async ({ page }) => {
 test("the last Inbox shortcut scrolls into view on a phone", async ({
   page,
 }) => {
-  await page.setViewportSize({ width: 390, height: 900 });
+  await page.setViewportSize({ width: 390, height: 600 });
   await open(page);
   await page.getByRole("button", { name: "Keyboard shortcuts" }).click();
   const dialog = page.getByRole("dialog", { name: "Keyboard shortcuts" });
@@ -176,8 +176,9 @@ test("the last Inbox shortcut scrolls into view on a phone", async ({
   expect(
     await scroller.evaluate((el) => el.scrollHeight > el.clientHeight),
   ).toBe(true);
-  await scroller.evaluate((el) => el.scrollTo(0, el.scrollHeight));
   const last = dialog.getByRole("listitem").last();
+  await expect(last).not.toBeInViewport({ ratio: 1 });
+  await scroller.evaluate((el) => el.scrollTo(0, el.scrollHeight));
   await expect(last).toContainText("Restore");
   await expect(last).toBeVisible();
   await expect(last).toBeInViewport({ ratio: 1 });
