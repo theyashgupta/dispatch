@@ -1,5 +1,5 @@
-import { createHash } from "node:crypto";
-import { DISPATCH_DATA_DIR } from "../store/data-dir.js";
+import type { sweepScope } from "../../shared/test-process.js";
+import { DISPATCH_INSTANCE_ID } from "../store/data-dir.js";
 import path from "node:path";
 
 /**
@@ -30,17 +30,12 @@ export const TTYD_RUNTIME_REVISION_RETAINED_KEY = `${TTYD_RUNTIME_REVISION_KEY}_
 
 const TTYD_INSTANCE_KEY = "DISPATCH_TTYD_INSTANCE";
 
-const TTYD_INSTANCE_ID = createHash("sha256")
-  .update(DISPATCH_DATA_DIR)
-  .digest("hex")
-  .slice(0, 12);
-
 /**
  * The instance half of the re-adoption fingerprint, `-t`'d exactly like the revision key: identity
  * in the KEY, arbitrary value `1`, for the same `=`→space reason.
  * @see docs/ARCHITECTURE.md#terminal-ttyd
  */
-export const TTYD_INSTANCE_RETAINED_KEY = `${TTYD_INSTANCE_KEY}_${TTYD_INSTANCE_ID}`;
+export const TTYD_INSTANCE_RETAINED_KEY = `${TTYD_INSTANCE_KEY}_${DISPATCH_INSTANCE_ID}`;
 
 const INSTANCE_RETAINED_KEY_RE = new RegExp(
   `(?:^|\\s)${TTYD_INSTANCE_KEY}_([^\\s=]+)`,
@@ -78,19 +73,15 @@ const REVISION_RETAINED_KEY_RE = new RegExp(
 );
 
 /**
- * Classify `ps -axww -o pid=,command=` output into Dispatch ttyd sweep candidates and the subset
- * this instance may re-adopt.
- *
- * @remarks A process carrying ANOTHER instance's key is excluded outright: never swept, never
- * adopted, so two Dispatch instances on one machine leave each other's terminals alone. A process
- * with NO instance key (spawned by a pre-instance-key build) stays sweepable so legacy ttyd are
- * cleaned up once after upgrade. `compatible` demands BOTH the exact current revision key AND our
- * own instance key — the re-adoption fingerprint only ever narrows.
- * @see docs/ARCHITECTURE.md#terminal-ttyd
+ * Sweep scope must never broaden or disable adoption.
+ * @remarks Only the current revision and our own key permit adoption. Keyless terminals
+ * remain eligible for cleanup after upgrades in the product default scope.
  */
 export function classifyDspTtydProcesses(
   psOutput: string,
   skipPids: ReadonlySet<number>,
+  scope: ReturnType<typeof sweepScope>,
+  id = DISPATCH_INSTANCE_ID,
 ): { candidates: Set<number>; compatible: Set<number> } {
   const candidates = new Set<number>();
   const compatible = new Set<number>();
@@ -102,7 +93,7 @@ export function classifyDspTtydProcesses(
     const argv = m[2].trim().split(/\s+/);
     if (path.basename(argv[0]) !== "ttyd") continue;
     const instanceId = INSTANCE_RETAINED_KEY_RE.exec(m[2])?.[1];
-    if (instanceId !== undefined && instanceId !== TTYD_INSTANCE_ID) continue;
+    if (instanceId !== undefined && instanceId !== id) continue;
     const hasCurrentRevision = REVISION_RETAINED_KEY_RE.test(m[2]);
     if (
       !(argv.includes("tmux") && argv.includes("attach")) &&
@@ -110,9 +101,9 @@ export function classifyDspTtydProcesses(
       !DSP_BASE_PATH_RE.test(m[2])
     )
       continue;
-    candidates.add(pid);
-    if (hasCurrentRevision && instanceId === TTYD_INSTANCE_ID)
-      compatible.add(pid);
+    if (scope === "all" || (scope === "own" && instanceId === id))
+      candidates.add(pid);
+    if (hasCurrentRevision && instanceId === id) compatible.add(pid);
   }
   return { candidates, compatible };
 }

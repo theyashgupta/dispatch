@@ -12,3 +12,13 @@ export function isTestProcess(): boolean {
     /\.test\.[cm]?[jt]sx?$/.test(process.argv[1] ?? "")
   );
 }
+
+/** Spawned test servers can lack the runner signals, so an explicit scope takes precedence. */
+export function sweepScope(
+  testing = isTestProcess(),
+  override = process.env.DISPATCH_TEST_SWEEP,
+): "none" | "own" | "all" {
+  if (override === "none" || override === "own" || override === "all")
+    return override;
+  return testing ? "none" : "all";
+}

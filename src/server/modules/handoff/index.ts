@@ -1,5 +1,6 @@
 export {
   deliverHandoff,
+  readChatHistory,
   HandoffUnsupported,
   HandoffTranscriptMissing,
   recordHandoffSegment,
