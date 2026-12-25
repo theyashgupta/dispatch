@@ -291,3 +291,4 @@ Line form: `- Area: limit (ticket or pull request; release)`. A mark of `(not ch
 - Other: `npm audit` still reports a moderate `semver` advisory (GHSA-rfgr-cjwv-66j6). (no reference; 4.28.6) (not checked again)
 - Other: The picture tests now also run when the long check fails. That run uses CI minutes. (no reference; 4.28.6)
 - Other: A tmux server and a terminal view process that run during the update keep `NODE_ENV=production` until they restart. Dispatch does not change the environment of a tmux server that runs. (LOCAL-450, #649; 4.29.1)
+- Chat provider switch: if the message queue database cannot be read at the switch, the switch sees an empty queue, so an older held message can later go to the new provider with no secret scan. (LOCAL-475; next)
