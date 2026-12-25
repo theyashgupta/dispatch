@@ -15,8 +15,28 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
-  check:
-    name: check
+  static:
+    name: static
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "22.22"
+          cache: npm
+      # --ignore-scripts: no dependency may run code at install time (supply-chain worms
+      # ride preinstall/postinstall). Native-binary deps here (esbuild, unrs-resolver)
+      # ship prebuilt optional packages, so nothing needs a build step.
+      - run: npm ci --ignore-scripts
+      - name: npm run lint:typed
+        run: npm run lint:typed
+      - name: npm run check:gates
+        run: npm run check:gates
+      - name: npm run typecheck:tsc
+        run: npm run typecheck:tsc
+
+  unit:
+    name: unit
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -31,17 +51,54 @@ jobs:
       # The shell-session tests boot a private tmux server with a zsh login shell and skip
       # themselves when either is missing, so install both or SHELL-01 is never verified in CI.
       - run: sudo apt-get update && sudo apt-get install -y tmux zsh
-      - name: npm run lint:typed
-        run: npm run lint:typed
-      - name: npm run check
-        run: npm run check
-      - name: npm run typecheck:tsc
-        run: npm run typecheck:tsc
+      - name: npm run test
+        run: npm run test
+
+  # Each timing file runs alone because load changes its result, so each shard gets its own runner.
+  timing:
+    name: timing (${{ matrix.shard }}/4)
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "22.22"
+          cache: npm
+      # --ignore-scripts: no dependency may run code at install time (supply-chain worms
+      # ride preinstall/postinstall). Native-binary deps here (esbuild, unrs-resolver)
+      # ship prebuilt optional packages, so nothing needs a build step.
+      - run: npm ci --ignore-scripts
+      # The shell-session tests boot a private tmux server with a zsh login shell and skip
+      # themselves when either is missing, so install both or SHELL-01 is never verified in CI.
+      - run: sudo apt-get update && sudo apt-get install -y tmux zsh
+      - name: npm run test:timing
+        run: npm run test:timing
+        env:
+          DISPATCH_TIMING_SHARD: ${{ matrix.shard }}/4
+
+  # Branch protection requires the status `check`, so this job keeps that name for the jobs above.
+  check:
+    name: check
+    if: always()
+    needs: [static, unit, timing]
+    runs-on: ubuntu-latest
+    steps:
+      - run: test "$NOT_PASSED" = false
+        env:
+          NOT_PASSED: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'skipped') }}
 
   visual:
-    name: visual
+    name: visual (${{ matrix.shard }}/4)
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     container: mcr.microsoft.com/playwright:v1.63.0-noble
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -52,11 +109,11 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npx playwright install chromium
       - run: npm run build
-      - run: npm run test:visual
+      - run: npm run test:visual -- --shard=${{ matrix.shard }}/4
       - if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: playwright-report
+          name: playwright-report-${{ matrix.shard }}
           path: |
             playwright-report/
             test-results/
