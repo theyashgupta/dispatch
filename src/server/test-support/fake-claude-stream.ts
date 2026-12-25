@@ -50,7 +50,21 @@ let interrupt = null;
 const open = new Map();
 const openTasks = [];
 
-function waitForInterrupt(ms) {
+function waitForInterrupt(ms, file) {
+  if (file !== undefined) {
+    return new Promise((resolve) => {
+      function check() {
+        if (fs.existsSync(file)) finish("released");
+      }
+      const watcher = fs.watch(path.dirname(file), check);
+      const finish = (why) => {
+        watcher.close();
+        resolve(why);
+      };
+      interrupt = finish;
+      check();
+    });
+  }
   return new Promise((resolve) => {
     interrupt = resolve;
     if (ms !== undefined) setTimeout(() => resolve("timeout"), ms);
@@ -130,7 +144,7 @@ async function runTurn(steps) {
     } else if (step.type === "ask" && step.noWait) {
       void ask(step);
     } else {
-      const answer = step.type === "wait" ? await waitForInterrupt(step.ms).then((why) => why ?? "interrupted") : await ask(step);
+      const answer = step.type === "wait" ? await waitForInterrupt(step.ms, step.file).then((why) => why ?? "interrupted") : await ask(step);
       if (answer === "interrupted") {
         if (step.silent) await new Promise(() => {});
         total += step.interruptCost ?? 0;
