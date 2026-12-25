@@ -760,7 +760,6 @@ function onLine(
         entry.pendingEffort !== undefined &&
         !entry.interrupted
       ) {
-        /** A stop or a crash from here must not hand `/effort` back as a message of the user. */
         entry.current = null;
         void recordUsage(entry, frame.totalCostUsd, contextMax);
       } else endTurn(entry, frame, contextMax);
