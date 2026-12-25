@@ -546,24 +546,17 @@ export function deriveTurnFolds(
     const hidden = visible
       .filter((e) => {
         if (e.type === "assistant") return e !== answer;
-        if (e.type === "thinking") return true;
-        if (
-          e.type !== "tool" ||
-          e.result?.isError ||
-          STANDALONE_KINDS.has(e.detail.kind)
-        )
-          return false;
+        if (!isWorkEvent(e)) return false;
         if (isSubagentCall(e))
           return (
-            subagentState(e, live) === "done" &&
+            subagentState(e, live) !== "running" &&
             !children
               .get(e.id)
               ?.some(
                 (step) =>
                   step.type === "error" ||
                   (step.type === "tool" &&
-                    (step.result?.isError ||
-                      STANDALONE_KINDS.has(step.detail.kind))),
+                    STANDALONE_KINDS.has(step.detail.kind)),
               )
           );
         return true;

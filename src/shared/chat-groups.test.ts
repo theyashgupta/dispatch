@@ -526,7 +526,7 @@ test("attachment-only optimistic messages retire at the matching event even at s
   assert.deepEqual(withPendingSend([], null), []);
 });
 
-test("a finished turn retains the reply, failures, requests and notices", () => {
+test("a finished turn folds failed tools and retains the reply, requests and turn error", () => {
   const events: ChatEvent[] = [
     { ...user("start"), at: "2025-01-01T10:00:00Z" },
     { type: "assistant", id: "progress", seq: seq++, text: "Checking" },
@@ -534,6 +534,7 @@ test("a finished turn retains the reply, failures, requests and notices", () => 
     bash("failed", { text: "Error", isError: true, truncated: false }),
     tool("question", { kind: "question", questions: [] }),
     tool("plan", { kind: "plan", plan: "Review" }),
+    tool("todos", { kind: "todos", todos: [] }),
     { type: "error", id: "error", seq: seq++, text: "Try again" },
     {
       type: "assistant",
@@ -545,7 +546,43 @@ test("a finished turn retains the reply, failures, requests and notices", () => 
   ];
   const fold = deriveTurnFolds(events, false, true).get("start");
   assert.equal(fold?.label, "Worked for 1m 3s");
-  assert.deepEqual(fold?.hidden, ["progress", "ok"]);
+  assert.deepEqual(fold?.hidden, ["progress", "ok", "failed"]);
+});
+
+test("finished subagents fold with failed steps while running agents and requests stay visible", () => {
+  const events: ChatEvent[] = [
+    user("start"),
+    agent("done", "done"),
+    step("bad", "done", { text: "Error", isError: true, truncated: false }),
+    agent("failed", "failed"),
+    agent("busy", "running"),
+    agent("asking", "done"),
+    { ...tool("ask", { kind: "question", questions: [] }), parent: "asking" },
+    { type: "turn", id: "end", seq: seq++ },
+  ];
+  assert.deepEqual(deriveTurnFolds(events, false, true).get("start")?.hidden, [
+    "done",
+    "failed",
+  ]);
+});
+
+test("failed edits fold without contributing to the file list or totals", () => {
+  const failed = {
+    ...edit("failed", "rejected.ts"),
+    result: { text: "Error", isError: true, truncated: false },
+  };
+  const events = [user("start"), failed];
+  const only = deriveTurnFolds(events, false, true).get("start");
+  assert.deepEqual(only?.hidden, ["failed"]);
+  assert.equal(only?.files, undefined);
+  const mixed = deriveTurnFolds(
+    [...events, edit("ok", "accepted.ts")],
+    false,
+    true,
+  ).get("start");
+  assert.equal(mixed?.added, 1);
+  assert.equal(mixed?.removed, 0);
+  assert.deepEqual(mixed?.files?.().map((file) => file.path), ["accepted.ts"]);
 });
 
 test("turn folds follow the loaded turn boundaries and current activity", () => {

@@ -111,6 +111,7 @@ async function panelRoutes(page: Page, request: StreamRequest | null) {
                   decision: "deny",
                 },
               },
+              { id: "end", seq: 3, type: "turn" },
             ],
           },
         }),
@@ -208,6 +209,13 @@ for (const theme of ["light", "dark"] as const) {
           await expect(page.locator("div.z-9999")).toHaveCount(0);
           const panel = page.locator("[data-request-panel]");
           if (c.request === null) {
+            const fold = page.getByRole("button", {
+              name: "Worked",
+              exact: true,
+            });
+            await expect(fold).toHaveAttribute("aria-expanded", "false");
+            await expect(page.getByText(DENIAL)).toHaveCount(0);
+            await fold.click();
             await expect(
               page.getByText("Denied", { exact: true }),
             ).toBeVisible();

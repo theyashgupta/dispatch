@@ -236,14 +236,17 @@ test("an answered tool renders a resolved card, from the transcript or a local a
       detail: { kind: "bash", command: "x" },
       ...(result ? { result } : {}),
     });
-  const denied = render([
-    bash("d1", {
-      text: "Not now",
-      isError: true,
-      truncated: false,
-      decision: "deny",
-    }),
-  ]);
+  const denied = render(
+    [
+      bash("d1", {
+        text: "Not now",
+        isError: true,
+        truncated: false,
+        decision: "deny",
+      }),
+    ],
+    { working: true },
+  );
   assert.match(denied, /Denied/);
   assert.match(denied, /Not now/);
   const local = render([bash("l1")], {
@@ -598,7 +601,7 @@ test("diff colors span lines on each side and unknown files stay plain", () => {
   assert.doesNotMatch(diff("code.unrecognized"), /hljs-/);
 });
 
-test("failed calls remain individual rows after a retry and a fold keeps the turn cost", () => {
+test("a retry leaves failed calls inside the fold with the turn cost and no failure count", () => {
   const failed = (id: string) =>
     ev(id, {
       type: "tool",
@@ -618,8 +621,7 @@ test("failed calls remain individual rows after a retry and a fold keeps the tur
     ],
     { working: true },
   );
-  assert.match(html, /data-event-id="first"/);
-  assert.match(html, /data-event-id="second"/);
+  assert.doesNotMatch(html, /data-event-id="(?:first|second)"|2 failed/);
   assert.match(html, /\$0\.03/);
   assert.equal(html.match(/Worked for 12s/g)?.length, 1);
 });

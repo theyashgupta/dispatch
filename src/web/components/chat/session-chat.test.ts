@@ -161,7 +161,7 @@ test("the single request slot shows the first item of a mixed queue", () => {
   }
 });
 
-test("a denied command shows its reason and leaves the turn open", () => {
+test("a denied command folds when work ends without marking the turn stopped", () => {
   const html = renderChat(emptyStream, [
     {
       id: "tool",
@@ -178,8 +178,8 @@ test("a denied command shows its reason and leaves the turn open", () => {
       },
     },
   ]);
-  assert.match(html, />Denied</);
-  assert.match(html, /Review the diff first/);
+  assert.match(html, />Worked</);
+  assert.doesNotMatch(html, />Denied<|Review the diff first/);
   assert.doesNotMatch(html, /data-request-panel|turn stopped|interrupted/i);
 });
 
