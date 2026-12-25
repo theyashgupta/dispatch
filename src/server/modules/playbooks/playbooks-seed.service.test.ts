@@ -46,7 +46,7 @@ await seedPlaybooks();
 const all = await loadPlaybooks();
 const releaseSeed = read("release");
 const releaseChecks =
-  "If the repository limits checks in a card session, run only the permitted checks and the changed test files. Otherwise, run the check command. CI runs the full check on the bump pull request.";
+  "If the repository limits checks in a card session, run only the permitted checks and the changed test files. Otherwise, run the check command. If you did not run the full check, tell the user that CI of the bump pull request must pass before the merge.";
 const oldRelease = releaseSeed
   .replace(
     /^when: .*$/m,
