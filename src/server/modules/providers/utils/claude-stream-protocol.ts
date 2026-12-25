@@ -63,6 +63,10 @@ export type StreamFrame =
       isError: boolean;
       totalCostUsd: number | null;
       text: string;
+      /** A clean result of a turn that the CLI started itself. */
+      automatic?: true;
+      /** The result of a slash command that ran no model turn. */
+      command?: true;
     }
   | {
       kind: "usage";
@@ -230,11 +234,20 @@ export function parseStreamLine(
       const info = isObject(raw.rate_limit_info) ? raw.rate_limit_info : {};
       return { kind: "rate_limit", status: str(info.status) };
     }
-    case "result":
+    case "result": {
+      const isError = raw.is_error === true || raw.subtype !== "success";
       return {
         kind: "result",
         subtype: str(raw.subtype),
-        isError: raw.is_error === true || raw.subtype !== "success",
+        isError,
+        ...(!isError &&
+        isObject(raw.origin) &&
+        raw.origin.kind === "task-notification"
+          ? { automatic: true as const }
+          : {}),
+        ...(raw.num_turns === 0 && raw.local_command !== undefined
+          ? { command: true as const }
+          : {}),
         totalCostUsd:
           typeof raw.total_cost_usd === "number" &&
           Number.isFinite(raw.total_cost_usd)
@@ -242,6 +255,7 @@ export function parseStreamLine(
             : null,
         text: str(raw.result).slice(0, NOTICE_TEXT_MAX),
       };
+    }
     case "stream_event":
       return (
         readStreamActivity(raw) ??
