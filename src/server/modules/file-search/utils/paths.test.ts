@@ -170,3 +170,64 @@ test("secret words in a parent or filename hide data and backups", () => {
     [],
   );
 });
+
+test("hides environment and private key variants and credential stores", () => {
+  const names = [
+    "x.env.production.local",
+    "x.env.qa",
+    "x.env.preview",
+    "x.env.orig",
+    "app.env_old",
+    "server.pem.orig",
+    "server.key.1",
+    "server.key copy.txt",
+    "app.pem~previous",
+    "server.key-backup2",
+    "id_rsa2",
+    "deploy_rsa_old",
+    "deploy_ed25519_sk",
+    "credentials.json.orig",
+    "credentials.db",
+    "credentials.plist",
+    "secrets.ps1",
+  ];
+  const paths = names.flatMap((name) => [name, "src/" + name.toUpperCase()]);
+  assert.deepEqual(
+    paths.filter((name) => allowedPath(name)),
+    [],
+  );
+});
+
+test("keeps source files with environment and key markers", () => {
+  for (const name of [
+    "server.key.test.ts",
+    "load.pem.test.ts",
+    "config.env.test.ts",
+    ".env.test.ts",
+    "test_rsa.py",
+    "crypto_rsa.go",
+    "src/lib/env.ts",
+    "deploy_ed25519_sk.pub",
+  ])
+    assert.equal(allowedPath(name), true, name);
+});
+
+test("ordinary project files stay visible under secret-like folder names", () => {
+  const paths = [
+    "packages/tokens/package.json",
+    "packages/design-tokens/package.json",
+    "packages/env/package.json",
+    "src/tokens/colors.json",
+    "services/token-service/Dockerfile",
+    "src/keys/README",
+    "src/keys/settings.json",
+    "src/keys/setup.sh",
+    "packages/design-credentials/package.json",
+    "packages/api-keys/package.json",
+    "packages/secrets-service/package.json",
+  ];
+  assert.deepEqual(
+    paths.filter((name) => !allowedPath(name)),
+    [],
+  );
+});
