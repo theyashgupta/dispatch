@@ -443,23 +443,43 @@ test("pending file lookup holds Enter and Tab until Escape", async (t) => {
   await c.key("Enter");
   assert.deepEqual(c.sent, ["@x"]);
 });
-test("the preceding list remains selectable while the next query loads", async (t) => {
-  t.mock.timers.enable({ apis: ["setTimeout"] });
-  const c = composer(t);
-  c.render({
-    runtime: "stream",
-    searchFiles: () => Promise.resolve([{ path: "abc", kind: "file" }]),
+for (const key of ["Enter", "Tab"]) {
+  test(`${key} never picks a matching row from a previous query`, async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const c = composer(t);
+    c.render({
+      runtime: "stream",
+      searchFiles: (q) =>
+        Promise.resolve(
+          q === "a"
+            ? [
+                { path: "abc", kind: "file" },
+                { path: "abd", kind: "file" },
+              ]
+            : [
+                { path: "about", kind: "file" },
+                { path: "above", kind: "file" },
+              ],
+        ),
+    });
+    c.type("@a");
+    await act(async () => {
+      t.mock.timers.tick(200);
+      await Promise.resolve();
+    });
+    c.type("@ab");
+    await c.key("ArrowDown");
+    assert.equal(await c.key(key), true);
+    assert.equal(c.box.value, "@ab");
+    assert.deepEqual(c.sent, []);
+    await act(async () => {
+      t.mock.timers.tick(200);
+      await Promise.resolve();
+    });
+    await c.key(key);
+    assert.equal(c.box.value, "@about ");
   });
-  c.type("@a");
-  await act(async () => {
-    t.mock.timers.tick(200);
-    await Promise.resolve();
-  });
-  c.type("@ab");
-  await c.key("Enter");
-  assert.equal(c.box.value, "@abc ");
-  assert.deepEqual(c.sent, []);
-});
+}
 test("Enter sends a settled empty query", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const c = composer(t);
@@ -563,4 +583,43 @@ test("a pick inserted before an older mention preserves both", async (t) => {
   });
   await c.key("Enter");
   assert.equal(c.box.value, "@app.ts @old.ts and more");
+});
+
+test("offline Enter sends during either pending read", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const original = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+  Object.defineProperty(globalThis, "navigator", {
+    configurable: true,
+    value: { onLine: false },
+  });
+  t.after(() => {
+    if (original) Object.defineProperty(globalThis, "navigator", original);
+    else Reflect.deleteProperty(globalThis, "navigator");
+  });
+  const c = composer(t);
+  for (const capabilities of [undefined, { readsFileMentions: true }]) {
+    c.render({
+      runtime: "stream",
+      capabilities,
+      searchFiles: () => new Promise(() => {}),
+    });
+    c.type("@offline");
+    t.mock.timers.tick(200);
+    assert.equal(await c.key("Tab"), false);
+    await c.key("Enter");
+  }
+  assert.deepEqual(c.sent, ["@offline", "@offline"]);
+});
+test("Tab waits for an active capability read", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const c = composer(t);
+  c.render({
+    runtime: "stream",
+    capabilities: undefined,
+    searchFiles: () => Promise.resolve([]),
+  });
+  c.type("@file");
+  assert.equal(await c.key("Tab"), true);
+  c.render({ capabilities: { readsFileMentions: false } });
+  assert.equal(await c.key("Tab"), false);
 });

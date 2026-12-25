@@ -1,7 +1,5 @@
 import { toast } from "sonner";
-import { getChatFiles } from "./chat-commands-api.js";
-import type { FileSearch } from "../../shared/file-mentions.js";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { clientCommandAction } from "../../shared/chat-command-actions.js";
 import { resolveCommand } from "../../shared/chat-commands.js";
 import {
@@ -191,10 +189,10 @@ export function useSessionChat({
   const events = useMemo(() => chatEvents(pages ?? []), [pages]);
   const newest = pages?.[0];
 
-  const { commands, capabilities } = useChatCommands(owner, shown, sessionId);
-  const searchFiles = useCallback<FileSearch>(
-    (query, signal) => getChatFiles(owner, query, signal),
-    [owner],
+  const { commands, capabilities, searchFiles } = useChatCommands(
+    owner,
+    shown,
+    sessionId,
   );
   const send = useSendInputMutation();
   const clear = useClearContext({

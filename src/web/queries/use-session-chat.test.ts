@@ -2249,3 +2249,19 @@ test("a failed commands read settles mention support as unavailable", async () =
   );
   assert.equal(read({}, client).chat.capabilities?.readsFileMentions, false);
 });
+
+test("idle and paused command reads do not hold the composer", () => {
+  const client = new QueryClient({
+    defaultOptions: { queries: { gcTime: Infinity } },
+  });
+  for (const fetchStatus of ["idle", "paused"] as const) {
+    client
+      .getQueryCache()
+      .build(client, { queryKey: chatCommandsKeys.list("card-1", SESSION) })
+      .setState({ status: "pending", fetchStatus });
+    assert.equal(
+      read({ shown: false }, client).chat.capabilities?.readsFileMentions,
+      false,
+    );
+  }
+});

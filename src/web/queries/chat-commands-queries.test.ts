@@ -93,3 +93,34 @@ test("one failed command read retries without a remount", async (t) => {
   assert.equal((await result)?.capabilities.readsFileMentions, true);
   assert.equal(calls, 2);
 });
+
+test("commands run without waiting for connectivity", () => {
+  assert.equal(chatCommandsQueryOptions("card").networkMode, "always");
+});
+
+for (const name of ["commands", "files"]) {
+  test(`${name} aborts a stalled read after eight seconds`, async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const signals: AbortSignal[] = [];
+    globalThis.fetch = (_url, init) =>
+      new Promise((_resolve, reject) => {
+        const signal = init?.signal;
+        if (!signal) return;
+        signals.push(signal);
+        signal.addEventListener("abort", () => reject(new Error("aborted")));
+      });
+    const pending =
+      name === "commands"
+        ? getChatCommands("card")
+        : getChatFiles("card", "src", new AbortController().signal);
+    const settled = pending.then(
+      () => false,
+      () => true,
+    );
+    t.mock.timers.tick(7999);
+    assert.equal(signals[0]?.aborted, false);
+    t.mock.timers.tick(1);
+    assert.equal(signals[0]?.aborted, true);
+    assert.equal(await settled, true);
+  });
+}

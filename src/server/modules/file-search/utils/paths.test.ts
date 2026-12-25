@@ -121,3 +121,52 @@ test("cloud configuration is excluded at every depth", () => {
   );
   assert.equal(allowedPath("src/.config/gcloud", true), false);
 });
+
+test("secret words do not hide source, documentation or assets", () => {
+  const paths = [
+    "src/env/server.ts",
+    "src/secrets/index.ts",
+    "src/credentials/form.tsx",
+    "docs/api-keys.md",
+    "docs/adr/board-secrets.md",
+    "icons/key.svg",
+    "img/token.png",
+    "reset-password.html",
+    "tokens.less",
+    "token.dart",
+    "my-secrets/guide.md",
+    "env.example.ts",
+  ];
+  assert.deepEqual(
+    paths.filter((name) => !allowedPath(name)),
+    [],
+  );
+  for (const dir of ["src/env", "src/secrets", "src/credentials"])
+    assert.equal(allowedPath(dir, true), true);
+});
+test("secret words in a parent or filename hide data and backups", () => {
+  const paths = [
+    "secrets/prod.txt",
+    "credentials/prod.json",
+    "credentials copy.json",
+    "credentials 2.json",
+    "x.env copy",
+    "server.pem copy",
+    "server.pem-bak",
+    "awsCredentials.json",
+    "my-secrets/prod.yaml",
+    "api key.ini",
+    "env/local",
+    "auth-token/db.cfg",
+    "appKeys.xml",
+    "apiKey copy.properties",
+    "tokens.json 2",
+    "secrets/config.csv.bak",
+    "keys/cache.enc~",
+    "api-keys/setup.sh-bak",
+  ];
+  assert.deepEqual(
+    paths.filter((name) => allowedPath(name)),
+    [],
+  );
+});

@@ -63,7 +63,6 @@ import {
 import type { ComposerAccount } from "../../../shared/composer-account.js";
 import {
   fileTrigger,
-  scorePath,
   insertMention,
   type FileMention,
   type FileSearch,
@@ -468,7 +467,9 @@ export function ChatComposer({
     const controller = new AbortController();
     const timer = setTimeout(() => {
       const finish = (files: FileMention[] | null) => {
-        if (!controller.signal.aborted) setResult({ request, files });
+        if (controller.signal.aborted) return;
+        setActive(0);
+        setResult({ request, files });
       };
       void request
         .searchFiles(request.query, controller.signal)
@@ -479,19 +480,9 @@ export function ChatComposer({
       controller.abort();
     };
   }, [request]);
-  if (!request && result) setResult(null);
+  const waitingForCommands = mention !== null && capabilities === undefined;
   const loading = request !== null && result?.request !== request;
-  const files =
-    result && result.request === request
-      ? result.files
-      : request &&
-          result?.request.searchFiles === request.searchFiles &&
-          result.request.start === start &&
-          result.files?.length
-        ? result.files.filter(
-            (item) => scorePath(item.path, request.query) !== null,
-          )
-        : undefined;
+  const files = result?.request === request ? result.files : undefined;
   const menuOpen = commandOpen || trigger !== null;
   const count = commandOpen ? rows.length : (files?.length ?? 0);
   const activeRow = count ? Math.min(active, count - 1) : 0;
@@ -766,22 +757,9 @@ export function ChatComposer({
               return;
             }
             if (
-              mention &&
-              capabilities === undefined &&
+              (menuOpen || waitingForCommands) &&
               !e.nativeEvent.isComposing
             ) {
-              if (e.key === "Escape") {
-                e.preventDefault();
-                e.stopPropagation();
-                setDismissedPath(true);
-                return;
-              }
-              if (e.key === "Enter" && !e.shiftKey) {
-                e.preventDefault();
-                return;
-              }
-            }
-            if (menuOpen && !e.nativeEvent.isComposing) {
               const last = count - 1;
               if (e.key === "ArrowDown" || e.key === "ArrowUp") {
                 if (!count) return;
@@ -793,7 +771,9 @@ export function ChatComposer({
                 return;
               }
               if (
-                (count > 0 || loading) &&
+                (count > 0 ||
+                  ((loading || waitingForCommands) &&
+                    globalThis.navigator?.onLine !== false)) &&
                 ((e.key === "Enter" && !e.shiftKey) || e.key === "Tab")
               ) {
                 e.preventDefault();
