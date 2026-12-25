@@ -4,6 +4,8 @@ on:
   push:
     tags:
       - "v*"
+  # A manual run is a test: it builds and packs, and never publishes.
+  workflow_dispatch:
 
 # npm Trusted Publishing (OIDC): the job proves its identity to npm with a short-lived
 # GitHub-issued token instead of a stored NPM_TOKEN secret. Nothing long-lived exists
@@ -16,12 +18,40 @@ on:
 # and the registry answers 404. npm defaults to registry.npmjs.org anyway.
 permissions:
   contents: read
-  id-token: write
 
 jobs:
+  # Only the calendar helper needs macOS. The second builder starts only when the first one
+  # does not pass, so a shortage of Intel runners cannot delay a healthy release.
+  helper:
+    name: helper
+    runs-on: macos-latest
+    steps: &helper-steps
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - run: node scripts/build-calendar-helper.mjs --require
+      # tar keeps the executable bit, which an artifact loses. COPYFILE_DISABLE stops
+      # macOS tar from adding ._ files to the signed app.
+      - run: COPYFILE_DISABLE=1 tar -cf calendar-helper.tar -C dist/native DispatchCalendar.app
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: calendar-helper
+          path: calendar-helper.tar
+          overwrite: true
+
+  helper-fallback:
+    name: helper-fallback
+    needs: helper
+    if: ${{ !cancelled() && needs.helper.result != 'success' }}
+    runs-on: macos-15-intel
+    steps: *helper-steps
+
   publish:
     name: publish
-    runs-on: macos-latest
+    needs: [helper, helper-fallback]
+    if: ${{ !cancelled() && (needs.helper.result == 'success' || needs.helper-fallback.result == 'success') }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
@@ -37,8 +67,16 @@ jobs:
           echo "id-token url present: ${ACTIONS_ID_TOKEN_REQUEST_URL:+yes}"
           echo "npmrc files:"; ls -la ~/.npmrc "$NPM_CONFIG_USERCONFIG" 2>/dev/null || true
           npm config get registry
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: calendar-helper
+      - run: mkdir -p dist/native && tar -xf calendar-helper.tar -C dist/native
       - run: npm ci --ignore-scripts
       - run: npm run build
       - name: Check calendar helper
         run: test -x dist/native/DispatchCalendar.app/Contents/MacOS/DispatchCalendar
+      - name: Pack without publishing
+        if: ${{ !(github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) }}
+        run: npm pack --dry-run
       - run: npm publish --access public
+        if: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') }}
