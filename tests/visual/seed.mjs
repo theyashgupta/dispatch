@@ -59,6 +59,7 @@ function boot(dir, stdio) {
     env: {
       ...env,
       DISPATCH_DIR: dir,
+      DISPATCH_TEST_SWEEP: "none",
       DISPATCH_MEMORY_SAMPLE_FILE: join(dir, "no-memory-sample.json"),
       DISPATCH_USAGE_URL: "http://127.0.0.1:1",
       HOME: join(dir, "home"),
