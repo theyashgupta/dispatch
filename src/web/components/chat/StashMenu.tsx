@@ -36,9 +36,9 @@ export function StashMenu({ entries, open, onOpen, onTake }: StashMenuProps) {
       <PopoverContent
         side="top"
         align="end"
-        collisionPadding={12}
+        collisionPadding={16}
         aria-label="Stash"
-        className="max-h-64 w-96 max-w-[calc(100vw-2rem)] overflow-y-auto p-2"
+        className="max-h-64 w-96 max-w-(--radix-popover-content-available-width) overflow-y-auto p-2"
         onCloseAutoFocus={(event) => {
           if (document.activeElement?.matches("[data-composer]"))
             event.preventDefault();
