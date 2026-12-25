@@ -279,7 +279,7 @@ Line form: `- Area: limit (ticket or pull request; release)`. A mark of `(not ch
 
 ## Other
 
-- Other: In a card session, the heavy check refusal does not catch a direct call of a tool such as `tsc`, `tsgo` or `oxlint --type-aware`, or the scripts `typecheck:tsgo`, `typecheck:tsc`, `deadcode` and `test:timing`. (LOCAL-499; next)
+- Other: In a card session, the heavy check refusal catches only the scripts `typecheck`, `lint:typed`, `check` and `test`, also when a different script starts them through npm. It does not catch a direct call of a tool such as `tsc`, `tsgo` or `oxlint --type-aware`, or a different heavy script, for example `typecheck:tsgo`, `typecheck:tsc`, `deadcode`, `comment-ratchet`, `test:timing` or `test:visual`. (LOCAL-499; next)
 - Other: The test guard does not catch a shell string, a wrapper such as `env`, `sandbox-exec` or `ttyd`, a child Node process, a direct path with a different file name, `process.kill`, or a test that skips the runner. A caller that catches spawn errors can hide the refusal. (no reference; 4.28.4) (not checked again)
 - Other: In a card session, a test case that needs real tmux now fails. CI runs it. (no reference; 4.28.4)
 - Other: A session that has a shell in its worktree can defeat the base check of `repoHooks`. This is the same as in 4.22.0. (no reference; 4.22.0)
