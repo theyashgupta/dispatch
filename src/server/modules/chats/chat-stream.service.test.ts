@@ -1191,6 +1191,26 @@ test("the chat model list rejects an unknown provider", async () => {
   assert.throws(() => svc.chatModelState(id), UnknownProviderError);
 });
 
+test("a send to an existing chat reports the provider state separately from the refusal message", async (t) => {
+  const provider = svc.chatStreamTools.lookupProvider("codex");
+  t.mock.method(provider, "detect", () =>
+    Promise.resolve({ state: "not-logged-in", version: null, tested: true }),
+  );
+  t.mock.method(provider, "open", () =>
+    Promise.reject(new Error("unexpected open")),
+  );
+  t.mock.method(provider, "stop", () => Promise.resolve(), {});
+  const id = await newChat({ provider: "codex" });
+  await assert.rejects(svc.sendChatInput(id, "continue", []), {
+    name: "ConflictError",
+    code: "provider-not-ready",
+    details: {
+      reason: "not-logged-in",
+      message: "Codex is not ready (not-logged-in).",
+    },
+  });
+});
+
 test("a refused Codex send preserves the thread when the log is missing", async (t) => {
   const provider = svc.chatStreamTools.lookupProvider("codex");
   t.mock.method(provider, "detect", () =>

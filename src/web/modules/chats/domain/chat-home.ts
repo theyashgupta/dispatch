@@ -107,9 +107,11 @@ export function resolveHomeModel(
             p.state === "ready" && p.models.some((m) => m.value === requested),
         );
   const preferred =
-    requested === undefined || catalog === undefined
+    requested === undefined
       ? memory.provider
-      : (match?.id ?? DEFAULT_PROVIDER.id);
+      : catalog === undefined && requested === memory.choices.codex?.model
+        ? "codex"
+        : (match?.id ?? DEFAULT_PROVIDER.id);
   const codex =
     preferred === "codex" ? catalog?.find((p) => p.id === "codex") : undefined;
   const fallback =

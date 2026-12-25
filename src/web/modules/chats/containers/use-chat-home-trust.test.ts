@@ -39,6 +39,12 @@ test("home refuses a saved effort that is absent from the list", (t) =>
   leaveHome(t, false, "memory"));
 test("home refuses an unsupported effort from a link", (t) =>
   leaveHome(t, false, "link"));
+test("opening the picker with a loaded model link keeps Send available during refresh", (t) =>
+  leaveHome(t, false, "refresh"));
+test("a Codex-only effort link without a model holds Send until the list loads", (t) =>
+  leaveHome(t, false, "effortLoading"));
+test("a failed list explains the unused link effort and allows the saved effort", (t) =>
+  leaveHome(t, false, "effortFailed"));
 
 for (const scenario of [
   "loading",
@@ -59,6 +65,9 @@ async function leaveHome(
   t: TestContext,
   leaveEarly: boolean,
   scenario?:
+    | "refresh"
+    | "effortLoading"
+    | "effortFailed"
     | "picker"
     | "memory"
     | "link"
@@ -90,7 +99,11 @@ async function leaveHome(
     defaultOptions: { queries: { enabled: false, retry: false } },
   });
   const document = new EventTarget();
+  const linkedEffort =
+    scenario === "effortLoading" || scenario === "effortFailed";
   const remembered =
+    linkedEffort ||
+    scenario === "refresh" ||
     scenario === "urlFailed" ||
     scenario === "refused" ||
     scenario === "url" ||
@@ -170,13 +183,15 @@ async function leaveHome(
     if (_url === "/api/providers/models") {
       reads++;
       if (
+        (scenario === "refresh" && reads === 2) ||
+        linkedEffort ||
         scenario === "loading" ||
         scenario === "url" ||
         scenario === "urlFailed" ||
         scenario === "effort"
       )
         return waiting.then(() =>
-          scenario === "urlFailed"
+          scenario === "urlFailed" || scenario === "effortFailed"
             ? Response.json({}, { status: 500 })
             : Response.json(catalog),
         );
@@ -220,6 +235,8 @@ async function leaveHome(
     const home = ChatHomeContainer({
       start: {
         folder: "/repo",
+        ...(linkedEffort ? { effort: "fast" } : {}),
+        ...(scenario === "refresh" ? { model: "b" } : {}),
         ...(scenario === "effort" ? { effort: "high" } : {}),
         ...(scenario === "url" || scenario === "urlFailed"
           ? { model: "custom", effort: "high" }
@@ -274,13 +291,31 @@ async function leaveHome(
       return;
     }
     if (
+      scenario === "refresh" ||
+      linkedEffort ||
       scenario === "effort" ||
       scenario === "url" ||
       scenario === "urlFailed"
     ) {
       try {
-        assert.equal(reads, 1);
-        assert.equal(props.pending, scenario !== "effort");
+        if (scenario === "refresh") {
+          await act(async () => {
+            await Promise.resolve();
+          });
+          assert.equal(props.model?.selection.modelId, "b");
+          await act(async () => {
+            props.model?.onOpen();
+            await Promise.resolve();
+          });
+          assert.equal(reads, 2);
+          assert.equal(props.model?.providers[1].models[0].label, "B");
+          assert.equal(props.pending, false);
+        } else {
+          assert.equal(reads, 1);
+          if (linkedEffort) assert.equal(props.model?.note?.text, undefined);
+          if (scenario !== "effortFailed")
+            assert.equal(props.pending, scenario !== "effort");
+        }
       } finally {
         await act(() => {
           reply();
@@ -288,9 +323,15 @@ async function leaveHome(
         });
       }
       assert.equal(props.pending, false);
-      if (scenario === "effort") return;
+      if (scenario === "refresh" || scenario === "effort") return;
+      if (scenario === "effortFailed")
+        assert.equal(
+          props.model?.note?.text,
+          'The model list did not load, so the effort "fast" from the link is not used. Open the model list to try again.',
+        );
     }
     if (
+      linkedEffort ||
       scenario === "loading" ||
       scenario === "url" ||
       scenario === "urlFailed"
@@ -307,12 +348,14 @@ async function leaveHome(
           text: "hello",
           folder: "/repo",
           permissionMode: "ask",
-          ...(scenario === "urlFailed" ? { provider: "codex" } : {}),
-          ...(scenario !== "loading"
+          ...(scenario === "url" || scenario === "urlFailed"
             ? { modelChoice: { model: "custom", effort: "high" } }
             : {
                 provider: "codex",
-                modelChoice: { model: "b", effort: "slow" },
+                modelChoice: {
+                  model: "b",
+                  effort: scenario === "effortLoading" ? "fast" : "slow",
+                },
               }),
         });
         assert.equal(props.feedback?.text, "Model refused");

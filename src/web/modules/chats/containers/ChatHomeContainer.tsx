@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouteContext, useRouter } from "@tanstack/react-router";
 import type { ChatPermissionMode } from "../../../../shared/chats.js";
+import { isSessionEffort } from "../../../../shared/session-model.js";
 import { useLocalStorage } from "@/components/ui/hooks/use-local-storage";
 import {
   catalogChoice,
@@ -120,7 +121,12 @@ export function ChatHomeContainer({
     if (next !== memory) store(next);
   }, [models.catalog, models.loading, memory, store]);
   const initial = picked ? undefined : start;
-  const resolvingLink = initial?.model !== undefined && models.loading;
+  const effort = initial?.effort;
+  const needsEffortList = effort !== undefined && !isSessionEffort(effort);
+  const resolvingLink =
+    (initial?.model !== undefined || needsEffortList) &&
+    models.loading &&
+    models.catalog === undefined;
   const { model, selected } = homePicker(models.catalog);
   const agentLabel = model.agentLabel;
   const codex = model.selection.providerId === "codex";
@@ -217,15 +223,17 @@ export function ChatHomeContainer({
         icon: providerId,
         models: [],
       });
+    const modelNote =
+      needsEffortList && list === undefined && !models.loading
+        ? `The model list did not load, so the effort "${effort}" from the link is not used. Open the model list to try again.`
+        : selected.fallback;
     const model: ComposerModel = {
       agentLabel,
       providers,
       selection,
       disabledReason: null,
       pending: false,
-      note: selected.fallback
-        ? { text: selected.fallback, error: false }
-        : null,
+      note: modelNote ? { text: modelNote, error: false } : null,
       listMessage: models.listMessage,
       onOpen: () => {
         void models.refresh();

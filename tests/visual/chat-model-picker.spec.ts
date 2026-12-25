@@ -5,7 +5,7 @@ import { holdOpen } from "./pull-requests-fixture.js";
 const id = "33333333-3333-4333-8333-333333333333";
 const base = "/api/chats/" + id;
 const port = Number(process.env.DISPATCH_VISUAL_PORT ?? 48471);
-const states = ["ready", "not ready", "locked"] as const;
+const states = ["ready", "not ready", "locked", "failed"] as const;
 async function mockModels(page: Page, state: (typeof states)[number]) {
   const models = Array.from({ length: 20 }, (_, i) => ({
     value: `m${i}`,
@@ -78,6 +78,8 @@ async function mockModels(page: Page, state: (typeof states)[number]) {
   await page.route("**/api/**", (route) => {
     const path = new URL(route.request().url()).pathname;
     if (route.request().method() !== "GET") return route.abort();
+    if (path === "/api/providers/models" && state === "failed")
+      return route.fulfill({ status: 500, json: {} });
     if (path === "/api/stream" || path === base + "/transcript/stream")
       return holdOpen();
     return path in data
@@ -93,14 +95,32 @@ for (const colorScheme of ["light", "dark"] as const) {
         test(state, async ({ page }) => {
           await mockModels(page, state);
           const locked = state === "locked";
+          const effort = "fast".repeat(20);
+          const search = state === "failed" ? `?effort=${effort}` : "";
           await page.goto(
-            `http://127.0.0.1:${port}/#/chat${locked ? "/" + id : ""}`,
+            `http://127.0.0.1:${port}/#/chat${locked ? "/" + id : ""}${search}`,
           );
           await expect(page.locator("html")).toHaveAttribute(
             "data-theme",
             colorScheme,
           );
           const trigger = page.getByRole("button", { name: /^Model:/ });
+          await expect(trigger).toBeVisible();
+          await expect(
+            page.locator("div.z-9999, div[aria-hidden=true][class*='splash-']"),
+          ).toHaveCount(0);
+          if (state === "failed") {
+            await expect(
+              page.getByText(
+                `The model list did not load, so the effort "${effort}" from the link is not used. Open the model list to try again.`,
+              ),
+            ).toBeVisible();
+            await page.evaluate(() => document.fonts.ready);
+            await expect(page).toHaveScreenshot(
+              `chat-model-picker-effort-note-${colorScheme}-${width}.png`,
+            );
+            return;
+          }
           if (locked)
             await expect(trigger).toHaveAccessibleName(/Codex Model 1/);
           await trigger.click();
