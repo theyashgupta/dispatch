@@ -15,49 +15,130 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  check:
-    name: check
+  static:
+    name: static
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+      - &checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - &node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: "22.22"
           cache: npm
       # --ignore-scripts: no dependency may run code at install time (supply-chain worms
       # ride preinstall/postinstall). Native-binary deps here (esbuild, unrs-resolver)
       # ship prebuilt optional packages, so nothing needs a build step.
-      - run: npm ci --ignore-scripts
+      - &install
+        run: npm ci --ignore-scripts
       # The shell-session tests boot a private tmux server with a zsh login shell and skip
       # themselves when either is missing, so install both or SHELL-01 is never verified in CI.
-      - run: sudo apt-get update && sudo apt-get install -y tmux zsh
+      - &shells
+        run: sudo apt-get update && sudo apt-get install -y tmux zsh
       - name: npm run lint:typed
         run: npm run lint:typed
-      - name: npm run check
-        run: npm run check
+      # The commands of `npm run check`, less test and test:timing. scripts/check-loop.test.mjs compares the two lists.
+      - name: static checks
+        run: |
+          npm run format:check
+          npm run lint
+          npm run depcruise
+          npm run typecheck
+          npm run deadcode
+          npm run replay-gate
+          npm run doc-drift
+          npm run invariants
+          npm run tmux-socket
+          npm run token-gates
+          npm run check-hooks
+          npm run web-layout
+          npm run companion-tests
+          npm run check-exemptions
+          npm run comment-ratchet
       - name: npm run typecheck:tsc
         run: npm run typecheck:tsc
 
-  visual:
-    name: visual
+  unit:
+    name: unit
+    runs-on: ubuntu-latest
+    steps:
+      - *checkout
+      - *node
+      - *install
+      - *shells
+      - run: npm run test
+
+  timing:
+    name: timing
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - *checkout
+      - *node
+      - *install
+      - *shells
+      # Takes every Nth file of TIMING_FILES, so a new file in that list runs with no edit here.
+      - name: npm run test:timing, one shard
+        env:
+          SHARD: ${{ matrix.shard }}
+          TOTAL: ${{ strategy.job-total }}
+        run: |
+          files=$(node -e '
+            const source = require("node:fs").readFileSync("scripts/run-tests.mjs", "utf8");
+            const list = source.split("const TIMING_FILES = [")[1].split("\n];")[0];
+            const all = [...list.matchAll(/"([^"]+)"/g)].map((match) => match[1]);
+            const { SHARD, TOTAL } = process.env;
+            console.log(all.filter((_, i) => i % TOTAL === SHARD - 1).join(" "));
+          ')
+          test -n "$files"
+          node scripts/with-check-slot.mjs node scripts/run-tests.mjs timing $files
+
+  # Branch protection requires `check`. A skipped required check counts as passed,
+  # so this job always runs and fails unless each part is a success.
+  check:
+    name: check
+    needs: [static, unit, timing]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: test "$RESULTS" = "success success success"
+
+  visual-shard:
+    name: visual-shard
     runs-on: ubuntu-latest
     timeout-minutes: 30
     container: mcr.microsoft.com/playwright:v1.63.0-noble
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
-        with:
-          node-version: "22.22"
-          cache: npm
-      - run: npm ci --ignore-scripts
+      - *checkout
+      - *node
+      - *install
       - run: npx playwright install chromium
       - run: npm run build
-      - run: npm run test:visual
+      - run: npm run test:visual -- --shard=${{ matrix.shard }}/${{ strategy.job-total }}
       - if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: playwright-report
+          name: playwright-report-${{ matrix.shard }}
           path: |
             playwright-report/
             test-results/
           retention-days: 7
+
+  visual:
+    name: visual
+    needs: visual-shard
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          RESULT: ${{ needs.visual-shard.result }}
+        run: test "$RESULT" = "success"

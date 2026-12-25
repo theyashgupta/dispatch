@@ -129,6 +129,27 @@ test("CI runs the typed lint", () => {
   assert.match(ci, /^\s*run: npm run typecheck:tsc\s*$/m);
 });
 
+test("CI runs each command of check:unlocked", () => {
+  const ci = readFileSync(join(root, ".github/workflows/ci.yml"), "utf8");
+  const { scripts } = JSON.parse(
+    readFileSync(join(root, "package.json"), "utf8"),
+  );
+  const [, block] = ci.match(
+    /- name: static checks\n +run: \|\n((?: {10}.*\n)+)/,
+  );
+  const inStatic = block
+    .trim()
+    .split("\n")
+    .map((line) => line.trim());
+  const ownJob = ["npm run test", "npm run test:timing"];
+  const expected = scripts["check:unlocked"]
+    .split(" && ")
+    .filter((command) => !ownJob.includes(command));
+  assert.deepEqual(inStatic.sort(), expected.sort());
+  assert.match(ci, /^\s*- run: npm run test\s*$/m);
+  assert.match(ci, /run-tests\.mjs timing \$files$/m);
+});
+
 test("the ESLint rest pass enables only the five rule families", () => {
   const families = [
     "local/",

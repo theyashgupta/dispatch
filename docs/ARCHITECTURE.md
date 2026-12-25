@@ -5338,18 +5338,20 @@ reads per hour is a follow-up.
 Dev tooling plus one small `node:test` suite. Each gate answers one narrow, mechanically-checkable
 question; none of them read prose for truth.
 
+The CI jobs in `.github/workflows/ci.yml` are `static`, `unit`, `timing` (4 shards) and `visual-shard` (3 shards), and the `check` and `visual` jobs pass only when their parts pass.
+
 - **`npm run check`** — the standing CI-shaped gate: `format:check`, `lint`, `typecheck`, `test`,
   `deadcode` (knip), `replay-gate`, `doc-drift`, `invariants`, `check-hooks` and `test:timing` (all below), run in sequence.
 - **`npm run lint`** and **`npm run lint:typed`**: two ESLint modes. `lint` runs every rule that does not
   need type information, which includes all custom rules, and does not build a TypeScript program.
   It is the local default and a step of `npm run check`. `lint:typed` runs with a 4 GB Node heap and sets `DISPATCH_LINT_TYPED=1`,
   which adds `recommendedTypeChecked`, the project service and the two type-aware rule overrides.
-  The CI check job runs `lint:typed` before `npm run check`. Only `lint:typed` reports unused
+  The CI `static` job runs `lint:typed` before the other static commands. Only `lint:typed` reports unused
   `eslint-disable` directives, because a directive for a type-aware rule looks unused to `lint`, and
   `lint:fix` would delete it. Each mode has its own cache directory.
 - **`npm run typecheck`**: `tsgo --noEmit` from `@typescript/native-preview`, once for the root
   project and once for `src/web/tsconfig.json`. Each project writes its build info to
-  `node_modules/.cache/tsgo/`, apart from the `tsc` build info. The CI check job also runs
+  `node_modules/.cache/tsgo/`, apart from the `tsc` build info. The CI `static` job also runs
   `npm run typecheck:tsc`, the same two checks with `tsc`, because tsgo is a preview build.
   `npm run build:server` still uses `tsc`, because only `tsc` emits the server build.
 - **`scripts/with-check-slot.mjs`**: the slot gate for heavy checks. `lint`, `lint:fix`,
