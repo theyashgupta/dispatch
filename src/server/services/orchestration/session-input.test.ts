@@ -246,8 +246,8 @@ void test("a stream reply sends images as blocks and names saved PDF and text fi
     ],
   );
   assert.equal(result, "confirmed");
-  assert.deepEqual(uploadsOf(root).length, 1);
-  const [saved] = uploadsOf(root);
+  assert.equal(uploadsOf(root).length, 2);
+  const [saved] = uploadsOf(root).filter((name) => name.endsWith(".pdf"));
   assert.match(saved, /^[0-9a-f]{12}-spec\.pdf$/);
   assert.deepEqual(streamContent, [
     {

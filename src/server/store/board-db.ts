@@ -1,3 +1,4 @@
+import type { SessionAttachment } from "../../shared/session-attachments.js";
 import { randomUUID } from "node:crypto";
 import { showsQueue } from "../../shared/chat-queue.js";
 import fs from "node:fs";
@@ -91,6 +92,8 @@ export interface QueueMessage {
   files: readonly {
     name: string;
     kind: string;
+    id?: string;
+    mime?: string;
     path?: string;
     sha256?: string;
     size?: number;
@@ -127,7 +130,16 @@ interface QueueRecords {
   onDelete?: (sessionId: string) => void;
 }
 
+export interface StoredAttachment extends SessionAttachment {
+  path: string;
+  sha256: string;
+}
 export interface QueueStore {
+  attachments?: {
+    save(sessionId: string, ownerId: string, files: StoredAttachment[]): void;
+    list(sessionId: string): StoredAttachment[];
+    find(sessionId: string, id: string): StoredAttachment | undefined;
+  };
   records?: QueueRecords;
   addMessage(input: QueueMessage): QueueState;
   finishTurn(sessionId: string, next?: string): boolean;
@@ -468,6 +480,11 @@ function messageQueue(db: DatabaseSync): QueueStore {
         trim.run(row.sessionId);
     },
     delete(key, byOwner = false) {
+      db.prepare(
+        byOwner
+          ? "DELETE FROM chat_attachments WHERE owner_id=?"
+          : "DELETE FROM chat_attachments WHERE session_id=?",
+      ).run(key);
       const rows = db
         .prepare(
           `DELETE FROM queued_messages WHERE ${byOwner ? "owner_id" : "session_id"}=? RETURNING session_id`,
@@ -480,6 +497,41 @@ function messageQueue(db: DatabaseSync): QueueStore {
   };
   return {
     records,
+    attachments: {
+      save(sessionId, ownerId, files) {
+        withTxn(db, () => {
+          const insertFile = db.prepare(
+            "INSERT INTO chat_attachments(session_id,owner_id,id,name,kind,mime,size,sha256,path) VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(session_id,path,sha256) DO NOTHING",
+          );
+          for (const file of files)
+            insertFile.run(
+              sessionId,
+              ownerId,
+              file.id,
+              file.name,
+              file.kind,
+              file.mime,
+              file.size,
+              file.sha256,
+              file.path,
+            );
+        });
+      },
+      find(sessionId, id) {
+        return db
+          .prepare(
+            "SELECT id,name,kind,mime,size,sha256,path FROM chat_attachments WHERE session_id=? AND id=?",
+          )
+          .get(sessionId, id) as unknown as StoredAttachment | undefined;
+      },
+      list(sessionId) {
+        return db
+          .prepare(
+            "SELECT id,name,kind,mime,size,sha256,path FROM chat_attachments WHERE session_id=? ORDER BY rowid",
+          )
+          .all(sessionId) as unknown as StoredAttachment[];
+      },
+    },
     addMessage(input) {
       return withTxn(db, () => {
         const { sessionId, id, state, ownerId, text, files, system } = input;
@@ -496,7 +548,13 @@ function messageQueue(db: DatabaseSync): QueueStore {
           sessionId,
           ownerId,
           text,
-          JSON.stringify(files.map(({ name, kind }) => ({ name, kind }))),
+          JSON.stringify(
+            files.map(({ name, kind, id, mime, size }) => ({
+              name,
+              kind,
+              ...(id && { id, mime, size }),
+            })),
+          ),
           state,
           Number(system),
           now,
@@ -1010,6 +1068,12 @@ export function openBoardDb(): BoardDb {
       data        TEXT NOT NULL,
       archived_at TEXT NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS chat_attachments (
+      session_id TEXT NOT NULL, owner_id TEXT NOT NULL, id TEXT NOT NULL,
+      name TEXT NOT NULL, kind TEXT NOT NULL, mime TEXT NOT NULL,
+      size INTEGER NOT NULL, sha256 TEXT NOT NULL, path TEXT NOT NULL,
+      PRIMARY KEY(session_id,id), UNIQUE(session_id,path,sha256)
+    );
     CREATE TABLE IF NOT EXISTS queued_messages (
       id TEXT PRIMARY KEY NOT NULL,
       session_id TEXT NOT NULL,
@@ -1430,6 +1494,9 @@ export function openBoardDb(): BoardDb {
       upsertChat.run({ id: row.id, data: JSON.stringify(row) });
     },
     deleteChat(id) {
+      db.prepare("DELETE FROM chat_attachments WHERE session_id=?").run(
+        "chat:" + id,
+      );
       deleteChatById.run(id);
     },
     addPushSubscription(sub) {
