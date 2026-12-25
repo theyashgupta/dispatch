@@ -257,7 +257,10 @@ export interface BoardRepository {
   clearPendingAccountsFor(accountId: string): Promise<void>;
   clearPendingAccountsExcept(
     accountId: string,
-    opts?: { keepPinned?: boolean },
+    opts?: {
+      keepPinned?: boolean;
+      keepSession?: (session: Session) => boolean;
+    },
   ): Promise<void>;
   setOutputChanged(id: string, iso: string): Promise<void>;
   setPrsIfSession(id: string, session: string, prs: PrInfo[]): Promise<void>;

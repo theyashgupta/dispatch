@@ -2124,7 +2124,10 @@ class BoardStore extends EventEmitter {
    */
   clearPendingAccountsExcept(
     accountId: string,
-    opts: { keepPinned?: boolean } = {},
+    opts: {
+      keepPinned?: boolean;
+      keepSession?: (session: Session) => boolean;
+    } = {},
   ): Promise<void> {
     return this.enqueue(() => {
       for (const card of this.cards.values()) {
@@ -2133,7 +2136,8 @@ class BoardStore extends EventEmitter {
           if (
             pending !== undefined &&
             pending !== accountId &&
-            !(opts.keepPinned === true && session.accountPinned === true)
+            !(opts.keepPinned === true && session.accountPinned === true) &&
+            !opts.keepSession?.(session)
           ) {
             this.setActiveSession(
               card,
