@@ -408,7 +408,7 @@ test("the turn-end cap check keeps the queued message that the clean turn end wr
     "child stopped",
   );
   const status = stream.streamStatus(id, key);
-  assert.equal(status.unsent, "check the tests too");
+  assert.equal(status.unsent, null);
   assert.match(
     status.notice ?? "",
     /1 queued message was not sent: the spend cap was reached\./,

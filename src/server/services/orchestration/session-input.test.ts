@@ -903,7 +903,7 @@ void test("cards and reviews queue", async (t) => {
   }
 });
 
-void test("Stop keeps late uploads and cancelled starts in the composer", async (t) => {
+void test("Stop keeps late uploads and cancelled starts out of the composer", async (t) => {
   const queue = await import("../../modules/chat-queue/index.js");
   for (const scenario of ["upload", "cancelled start", "cancelled queue"]) {
     await t.test(scenario, async (sub) => {
@@ -952,7 +952,17 @@ void test("Stop keeps late uploads and cancelled starts in the composer", async 
       await new Promise<void>((resolve) => setImmediate(resolve));
       assert.equal(status().queued, 0);
       assert.doesNotMatch(status().notice ?? "", /follow up/);
-      assert.equal(status().unsent, text);
+      assert.equal(status().unsent, null);
+      assert.ok(
+        store
+          .messageQueue()
+          .records?.list(sessionId)
+          .some(
+            (row) =>
+              row.text === text &&
+              (row.state === "held" || row.state === "failed"),
+          ),
+      );
       assert.deepEqual(
         calls,
         scenario === "upload" ? ["start"] : ["start", text],

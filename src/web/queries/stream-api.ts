@@ -114,7 +114,7 @@ export async function postStreamInterrupt(
     `${streamPath(owner)}/interrupt`,
     "POST",
     typeof owner === "string" && sessionId !== undefined
-      ? { sessionId }
+      ? { sessionId, holdId }
       : holdId
         ? { holdId }
         : undefined,

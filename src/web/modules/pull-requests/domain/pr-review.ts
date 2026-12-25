@@ -417,6 +417,8 @@ export function reviewChatCard(
     | "id"
     | "state"
     | "runs"
+    | "runtime"
+    | "tmuxSession"
     | "claudeAccountId"
     | "pendingClaudeAccountId"
     | "accountPinned"
@@ -436,10 +438,14 @@ export function reviewChatCard(
   | "pendingClaudeAccountId"
   | "accountPinned"
 > {
+  const terminal =
+    session.runtime === "tmux" ||
+    (session.runtime == null && session.tmuxSession != null);
   return {
     id: session.id,
     activeSessionId: `review:${session.id}`,
-    sessionRuntime: "stream",
+    sessionRuntime: terminal ? undefined : "stream",
+    ...(terminal && { tmuxSession: session.tmuxSession }),
     sessionLost: session.state === "stopped",
     state:
       turn === "running"

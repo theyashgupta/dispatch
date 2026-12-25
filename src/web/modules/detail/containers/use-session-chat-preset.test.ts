@@ -45,10 +45,10 @@ function renderChat(over: Partial<Card> = {}, statusSession = "session") {
   return { textarea, status };
 }
 
-test("card chat shows the active session's unsent text in the composer", () => {
-  const { textarea, status } = renderChat();
+test("card chat keeps stored text out of the composer", () => {
+  const { textarea } = renderChat();
   assert.ok(textarea);
-  assert.equal(textarea[1], status.unsent);
+  assert.equal(textarea[1], "");
 });
 
 test("card chat ignores a reply for another session", () => {

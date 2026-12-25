@@ -421,7 +421,7 @@ void test("waiting system messages count in status but stay out of queue command
   s.hold(h);
   assert.equal(s.status().queued, 0);
   await queue.release(key, h);
-  assert.equal(s.status().unsent, "Continue");
+  assert.equal(s.status().unsent, null);
 });
 void test("a card refuses a pause, a terminal, an open question and an obsolete session before release", async (t) => {
   const { DEFAULT_BOARD_KEY } = await import("../../../shared/board-key.js");
@@ -500,7 +500,7 @@ void test("a stale tracked sender is unknown when a legacy write takes the slot"
   assert.equal(row(id)?.text, id);
 });
 
-void test("a legacy send clears held rows while a new hold protects the next batch", async (t) => {
+void test("a legacy send keeps held rows while a new hold protects the next batch", async (t) => {
   const key = "review:mixed",
     s = await fakeStream(t, key),
     a = randomUUID(),
@@ -511,14 +511,15 @@ void test("a legacy send clears held rows while a new hold protects the next bat
   s.hold(h);
   s.result();
   await s.legacy("again");
-  assert.equal(row(a)?.state, "removed");
+  assert.equal(row(a)?.state, "held");
   await s.add(b);
   s.hold(next);
   s.result();
   await assert.rejects(queue.release(key, h), /hold-changed/);
   assert.equal(row(b)?.state, "held");
   await queue.release(key, next);
-  assert.deepEqual(s.sent, ["running", "again", b]);
+  s.result();
+  assert.deepEqual(s.sent, ["running", "again", a, b]);
 });
 void test("an idle Send now puts the selected row ahead of the held batch", async (t) => {
   const key = "review:priority",
@@ -1332,4 +1333,22 @@ void test("a late send reunites rows held under another id", async (t) => {
     assert.equal(row(id)?.state, "held");
     assert.equal(row(id)?.hold_id, h);
   }
+});
+
+void test("a claimed review send wins over a stale removal and a lost reply", async (t) => {
+  const key = "review:claim-race";
+  const s = await fakeStream(t, key);
+  const id = randomUUID();
+  assert.equal(await s.add(id), "waiting");
+  assert.equal(await s.add(id), "waiting");
+  s.result();
+  assert.equal(await s.add(id), "sending");
+  assert.throws(() => queue.removeMessage(id), { status: 409 });
+  assert.equal(
+    queue.listQueue("owner").find((r) => r.id === id)?.state,
+    "sending",
+  );
+  s.result();
+  assert.equal(await s.add(id), "delivered");
+  assert.deepEqual(s.sent, ["running", id]);
 });

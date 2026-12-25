@@ -793,7 +793,8 @@ for (const delay of [0, 200]) {
       assert.ok(racing);
       const accepted = await racing;
       await c.idle();
-      const { alive, unsent } = stream.streamStatus(c.cardId, c.sessionId);
+      const { alive } = stream.streamStatus(c.cardId, c.sessionId);
+      const unsent = store.messageQueue().unsentText(c.sessionId);
       await store.setStatusReason(c.cardId, null);
       const { state } = c.session();
       await stream.stopStream(c.sessionId);
@@ -839,7 +840,7 @@ void test("the continue prompt after a move keeps the unsent messages of the cha
         { type: "result", error: true, text: "limit" },
       ],
     ]);
-    const unsent = () => stream.streamStatus(c.cardId, c.sessionId).unsent;
+    const unsent = () => store.messageQueue().unsentText(c.sessionId);
     await c.send("go");
     assert.equal(await c.send("held message"), "queued");
     await c.idle();
@@ -852,6 +853,7 @@ void test("the continue prompt after a move keeps the unsent messages of the cha
     c.script([[{ type: "text", text: "after" }]]);
     assert.equal(await moveOrQueue(c.cardId, ACCOUNT_B), "moved");
     await c.idle();
+    assert.equal(stream.streamStatus(c.cardId, c.sessionId).unsent, null);
     const kept = unsent();
     await stream.stopStream(c.sessionId);
     assert.equal(kept, "held message");

@@ -1837,6 +1837,136 @@ function ChatMotion() {
   );
 }
 
+function SessionQueueGallery() {
+  const review = location.hash.startsWith("#queue-review-");
+  const mode = location.hash.slice(
+    review ? "#queue-review-".length : "#queue-card-".length,
+  );
+  const sessionId = review ? "review:gallery" : "current";
+  const running = mode === "running";
+  const cap = mode === "cap" || mode === "cap-failed";
+  const request: StreamRequest | undefined =
+    mode === "question"
+      ? { ...formatRequest, agent: "Codex" }
+      : mode === "plan" || mode === "permission"
+        ? {
+            id: mode,
+            kind: mode,
+            toolName: "Edit",
+            summary: "Update the test fixture",
+            input: "fixture.ts",
+            plan: "Update the fixture and run the tests.",
+            canAllowSession: false,
+            at: "",
+          }
+        : undefined;
+  const disabled =
+    !!request || ["disabled", "paused", "lost", "fork"].includes(mode);
+  const reason = request
+    ? "Answer the request above"
+    : mode === "paused"
+      ? "This session is paused. Resume it to send messages."
+      : mode === "fork"
+        ? "Continuing in terminal"
+        : "This session finished. Resume it to send messages.";
+  const row: QueueRow = {
+    id: "one",
+    position: 1,
+    ownerId: "gallery",
+    sessionId: mode === "other" ? "previous" : sessionId,
+    text: mode === "long" ? "migration".repeat(150) : "Check the migration.",
+    files: [],
+    state: running
+      ? "waiting"
+      : mode === "failed" || mode === "cap-failed"
+        ? "failed"
+        : "held",
+    reason: cap
+      ? "cap-reached"
+      : mode === "failed"
+        ? "unknown"
+        : mode === "idle"
+          ? "restart"
+          : "stopped",
+    holdId: "stop",
+    rev: 1,
+  };
+  const rows = ["empty", "loading", "error"].includes(mode)
+    ? []
+    : mode === "many"
+      ? [
+          "Check the migration.",
+          "Review the tests.",
+          "Run the tests.",
+          "Summarize the changes.",
+        ].map((text, position) => ({
+          ...row,
+          id: String(position),
+          position,
+          text,
+        }))
+      : [row];
+  return (
+    <main className="flex h-dvh min-w-0 flex-col bg-background text-foreground">
+      <SessionChat
+        agentLabel="Codex"
+        sessionId={sessionId}
+        events={[]}
+        live
+        load="success"
+        found={false}
+        working={running}
+        hasOlder={false}
+        loadingOlder={false}
+        formatNote={null}
+        status={null}
+        composer={
+          disabled
+            ? { enabled: false, permission: false, reason }
+            : { enabled: true }
+        }
+        sendPending={false}
+        sendFeedback={null}
+        onLoadOlder={noop}
+        onRetry={noop}
+        onSend={() => Promise.resolve(false)}
+        stream={{
+          ...questionStream(false, noop),
+          requests: request ? [request] : [],
+        }}
+        stop={running ? { pending: false, onStop: noop } : null}
+        notice={
+          mode === "notice" ? (
+            <p>Resume this session to send messages.</p>
+          ) : null
+        }
+        notes={
+          mode !== "terminal" && (
+            <>
+              {cap && <Button size="sm">Raise cap</Button>}
+              <QueuedMessages
+                agentLabel="Codex"
+                sessionId={sessionId}
+                rows={rows}
+                disabled={disabled || mode === "notice"}
+                running={running}
+                loading={mode === "loading"}
+                readError={mode === "error"}
+                onRetry={noop}
+                onSend={noop}
+                onSendQueue={noop}
+                onRemove={noop}
+                onCopy={noop}
+                onFocusComposer={noop}
+              />
+            </>
+          )
+        }
+      />
+    </main>
+  );
+}
+
 function QueuedGallery() {
   const rows: QueueRow[] = [
     "Check the migration.",
@@ -2619,7 +2749,10 @@ function AccountLoginGallery() {
 
 createRoot(rootEl).render(
   <StrictMode>
-    {location.hash === "#queued-messages" ? (
+    {location.hash.startsWith("#queue-card-") ||
+    location.hash.startsWith("#queue-review-") ? (
+      <SessionQueueGallery />
+    ) : location.hash === "#queued-messages" ? (
       <QueuedGallery />
     ) : location.hash === "#codex-account" ? (
       <CodexGallery />

@@ -1,7 +1,5 @@
 import { DEFAULT_AGENT_LABEL } from "../../../shared/stream-session.js";
-import type { SessionAttachment } from "../../../shared/session-attachments.js";
 import type { QueueRow } from "../../../shared/chat-queue.js";
-import type { ChatEvent } from "../../../shared/transcript-events.js";
 
 function reasonText(
   state: "held" | "failed",
@@ -112,15 +110,21 @@ export function queuePreview(
   expanded: boolean,
   running = false,
   agent = DEFAULT_AGENT_LABEL,
+  sessionId?: string,
 ) {
   const items = rows.flatMap((row) => {
-    const presentation = queuePresentation(row, running, agent);
-    return presentation ? [{ row, presentation }] : [];
+    const otherSession = sessionId !== undefined && row.sessionId !== sessionId;
+    const presentation =
+      otherSession && row.state === "sending"
+        ? { label: "Sending", detail: "", send: "", copy: false }
+        : queuePresentation(row, running, agent);
+    return presentation ? [{ row, presentation, otherSession }] : [];
   });
   const collapsible = items.length > 3;
   return {
     count: items.length,
-    held: items.find((item) => item.row.state === "held")?.row,
+    held: items.find((item) => !item.otherSession && item.row.state === "held")
+      ?.row,
     collapsible,
     visible: collapsible && !expanded ? items.slice(0, 2) : items,
   };
@@ -133,82 +137,4 @@ export function focusAfterRemove(
 ) {
   if (state !== undefined && state !== "removed") return undefined;
   return remaining ? Math.min(index, remaining - 1) : null;
-}
-
-function messageContent(row: QueueRow) {
-  const attachments = row.files.filter(
-    (file): file is SessionAttachment =>
-      file.id !== undefined &&
-      file.mime !== undefined &&
-      file.size !== undefined &&
-      (file.kind === "image" || file.kind === "text" || file.kind === "pdf"),
-  );
-  return attachments.length === row.files.length && attachments.length
-    ? { text: row.text, attachments }
-    : {
-        text: [row.text, ...row.files.map((file) => file.name)]
-          .filter(Boolean)
-          .join("\n"),
-      };
-}
-
-export function queueTimeline(
-  source: QueueRow[] | undefined,
-  events: ChatEvent[],
-  hidden: string | undefined,
-  blocked: boolean,
-  previous: QueueRow[] = [],
-  removed: string[] = [],
-) {
-  const rows = source?.filter((row) => row.id !== hidden) ?? [];
-  const starting = blocked
-    ? undefined
-    : rows.find((row) => row.state === "waiting");
-  const pending = previous
-    .filter(
-      (old) =>
-        !removed.includes(old.id) && !source?.some((row) => row.id === old.id),
-    )
-    .concat(rows.filter((row) => row.state === "sending"))
-    .filter(
-      ({ updatedAt, state, text }) =>
-        !events.some(
-          (e) =>
-            e.type === "user" &&
-            !e.parent &&
-            (state !== "waiting" ||
-              (!text.trim() && e.text === "[image]") ||
-              e.text.trim() === text.trim() ||
-              e.text.startsWith(
-                (text.trim() ? text.trim() + "\n\n" : "") + "Attached files:",
-              )) &&
-            e.at &&
-            updatedAt !== undefined &&
-            Date.parse(e.at) >= updatedAt,
-        ),
-    )
-    .concat(rows.filter((row) => row.state === "waiting"));
-  const unchanged =
-    previous.length === pending.length &&
-    pending.every((r, i) => r === previous[i]);
-  const copies = pending.filter(
-    (row) => row.state !== "waiting" || row === starting || !rows.includes(row),
-  );
-  const seq = events.at(-1)?.seq ?? 0;
-  return {
-    rows: rows.filter((item) => item !== starting),
-    starting: !!starting,
-    claim: unchanged ? previous : pending,
-    pending: copies.length > 0,
-    events: copies.length
-      ? events.concat(
-          copies.map((row, index) => ({
-            id: "queue-" + row.id,
-            seq: seq + index + 1,
-            type: "user" as const,
-            ...messageContent(row),
-          })),
-        )
-      : events,
-  };
 }

@@ -10,11 +10,12 @@ import type {
 import { streamKeys } from "@/queries/stream-queries";
 import { PrReviewChatContainer } from "./PrReviewChatContainer.js";
 
-test("review Ask takes priority over the returned preset", () => {
+test("stream review uses Ask and ignores returned text", () => {
   const client = new QueryClient();
   const session = {
     id: "r",
     state: "live",
+    runtime: "stream",
     runs: [],
   } as unknown as PrReviewSession;
   client.setQueryData(streamKeys.status({ reviewId: session.id }, "review:r"), {
@@ -44,5 +45,8 @@ test("review Ask takes priority over the returned preset", () => {
     return /<textarea\b[^>]*>(.*?)<\/textarea>/s.exec(html)?.[1];
   }
   assert.equal(value({ text: "question" }), "question");
+  assert.equal(value(null), "");
+  session.runtime = "tmux";
+  session.tmuxSession = "pane";
   assert.equal(value(null), "returned");
 });

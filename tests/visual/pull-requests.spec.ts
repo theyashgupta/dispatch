@@ -654,6 +654,28 @@ const screens: {
     url: DETAIL_URL,
     session: FINISHED,
     ready: async (page) => {
+      await page.route(
+        (url) => url.pathname === "/api/queue",
+        (route) =>
+          route.fulfill({
+            json: {
+              rows: [
+                {
+                  id: "11111111-1111-4111-8111-111111111111",
+                  ownerId: FINISHED.id,
+                  sessionId: "review:" + FINISHED.id,
+                  text: "Also check the retry test.",
+                  files: [],
+                  position: 1,
+                  rev: 2,
+                  state: "held",
+                  reason: "cap-reached",
+                  holdId: "22222222-2222-4222-8222-222222222222",
+                },
+              ],
+            },
+          }),
+      );
       await page.route("**/api/pr-reviews/visual__app__12/stream", (route) =>
         route.fulfill({
           json: {
@@ -674,7 +696,9 @@ const screens: {
         .click();
       await expect(
         page.getByRole("textbox", { name: "Message Claude" }),
-      ).toHaveValue("Also check the retry test.");
+      ).toHaveValue("");
+      await expect(page.getByText("Also check the retry test.")).toBeVisible();
+      await visible(page, "button", "Raise cap");
       await expect(
         page.getByText("1 queued message was not sent", { exact: false }),
       ).toBeVisible();

@@ -844,23 +844,31 @@ void test("a stop drops the held messages with a notice and keeps their text; a 
     s.status().notice,
     "2 queued messages were not sent: the session stopped.",
   );
-  assert.equal(s.status().unsent, "see\n\ntwo");
+  assert.equal(store.messageQueue().unsentText(s.sessionId), "see\n\ntwo");
 
+  assert.equal(s.status().unsent, null);
   await stream.startStream(s.cardId, s.sessionId, s.launch(), "running one");
   assert.equal(s.status().notice, null);
-  assert.equal(s.status().unsent, "see\n\ntwo", "a new start keeps it");
+  assert.equal(
+    store.messageQueue().unsentText(s.sessionId),
+    "see\n\ntwo",
+    "a new start keeps it",
+  );
   await stream.sendStream(s.cardId, s.sessionId, "later");
   assert.equal(
-    s.status().unsent,
-    null,
-    "a queued send by the person clears it",
+    store.messageQueue().unsentText(s.sessionId),
+    "see\n\ntwo",
+    "a legacy send keeps the visible rows",
   );
   await stream.stopStream(s.sessionId, "the spend cap was reached");
   assert.equal(
     s.status().notice,
     "2 queued messages were not sent: the spend cap was reached.",
   );
-  assert.equal(s.status().unsent, "running one\n\nlater");
+  assert.equal(
+    store.messageQueue().unsentText(s.sessionId),
+    "see\n\ntwo\n\nrunning one\n\nlater",
+  );
 });
 
 for (const rejectCost of [false, true]) {
@@ -899,7 +907,7 @@ for (const rejectCost of [false, true]) {
   });
 }
 
-void test("a budget end drops the held messages for the spend cap, the text stays until the person sends, and a crash keeps the held text", async () => {
+void test("a budget end drops the held messages for the spend cap, the text stays in storage, and a crash keeps the held text", async () => {
   const ask = { type: "ask", tool: "Bash", input: { command: "ls" } };
   const s = await streamCard("budget-held", [
     [ask, { type: "result", subtype: "error_max_budget_usd", cost: 1 }],
@@ -920,14 +928,26 @@ void test("a budget end drops the held messages for the spend cap, the text stay
     s.status().notice,
     "Claude stopped at the spend cap. 1 queued message was not sent: the spend cap was reached.",
   );
-  assert.equal(s.status().unsent, "held");
+  assert.equal(store.messageQueue().unsentText(s.sessionId), "held");
   await stream.stopStream(s.sessionId);
-  assert.equal(s.status().unsent, "held", "a stop with nothing held keeps it");
+  assert.equal(
+    store.messageQueue().unsentText(s.sessionId),
+    "held",
+    "a stop with nothing held keeps it",
+  );
   await stream.sendStream(s.cardId, s.sessionId, "Continue", true);
-  assert.equal(s.status().unsent, "held", "a message Dispatch sends keeps it");
+  assert.equal(
+    store.messageQueue().unsentText(s.sessionId),
+    "held",
+    "a message Dispatch sends keeps it",
+  );
   await stream.stopStream(s.sessionId);
   await stream.sendStream(s.cardId, s.sessionId, "mine");
-  assert.equal(s.status().unsent, null, "a message the person sends clears it");
+  assert.equal(
+    store.messageQueue().unsentText(s.sessionId),
+    "held",
+    "a legacy send keeps it",
+  );
 
   const c = await streamCard("crash-held", [[ask, { type: "crash", code: 3 }]]);
   await stream.startStream(c.cardId, c.sessionId, c.launch(), "go");
@@ -942,7 +962,7 @@ void test("a budget end drops the held messages for the spend cap, the text stay
     c.status().notice ?? "",
     /code 3.*1 queued message was not sent/,
   );
-  assert.equal(c.status().unsent, "kept");
+  assert.equal(store.messageQueue().unsentText(c.sessionId), "kept");
 });
 
 const { assertRule } = await import("../../test-support/in-progress-rule.js");

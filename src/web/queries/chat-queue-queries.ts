@@ -58,6 +58,7 @@ export function queueMutation(
   client: QueryClient,
   owner: string,
   fallbackAgentLabel = DEFAULT_AGENT_LABEL,
+  sessionId = "chat:" + owner,
 ) {
   const options = queueOptions(owner);
   const refresh = async (result: Result | undefined, fallback?: string) => {
@@ -68,7 +69,14 @@ export function queueMutation(
       result.error !== "steer-refused"
     ) {
       const status = client.getQueryData<StreamStatus>(
-        streamKeys.status({ chatId: owner }, "chat:" + owner),
+        streamKeys.status(
+          sessionId.startsWith("chat:")
+            ? { chatId: owner }
+            : sessionId.startsWith("review:")
+              ? { reviewId: owner }
+              : owner,
+          sessionId,
+        ),
       );
       const agent = status?.agentLabel ?? fallbackAgentLabel;
       const message =
@@ -142,19 +150,19 @@ export function useRemovedCopies(ids: string[]) {
 
 export function useChatQueue(
   owner: string,
-  sessionId: string,
+  sessionId: string | undefined,
   fallbackAgentLabel?: string,
 ) {
-  const enabled = showsQueue(sessionId);
+  const enabled = !!sessionId && showsQueue(sessionId);
   const client = useQueryClient();
-  const options = queueMutation(client, owner, fallbackAgentLabel);
+  const options = queueMutation(client, owner, fallbackAgentLabel, sessionId);
   const { mutate } = useMutation(options);
-  const { data } = useQuery({
+  const { data, isPending, isError } = useQuery({
     ...queueOptions(owner),
     enabled,
     refetchInterval: 2000,
   });
-  const key = "dsp.send." + sessionId;
+  const key = "dsp.send." + (sessionId ?? "");
   const [lock, setLock] = useState(() => (enabled ? draftSend(key) : null));
   const [recovery, recover] = useState<Snapshot & { stored: boolean }>();
   const [hidden, hide] = useState<string>();
@@ -188,7 +196,7 @@ export function useChatQueue(
   }
   useQuery({
     queryKey: ["draft-receipt", lock?.id],
-    enabled: !!lock,
+    enabled: enabled && !!lock,
     retry: false,
     networkMode: "always",
     queryFn: async ({ signal }) => {
@@ -207,9 +215,12 @@ export function useChatQueue(
     if (!retry.current) return;
     return new Promise<boolean>((r) => void (waiter.current = r));
   }
-  if (!enabled) return undefined;
+  if (!enabled || !sessionId) return undefined;
   return {
     rows: data,
+    loading: isPending,
+    readError: isError,
+    agentLabel: fallbackAgentLabel,
     hidden: hidden ?? lock?.id,
     settle,
     delivery: { lock, recovery, wait, refused },

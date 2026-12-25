@@ -1,3 +1,4 @@
+import { showsQueue } from "../../../../shared/chat-queue.js";
 import { useMemo } from "react";
 import {
   isStreamCard,
@@ -12,7 +13,10 @@ export function useSessionChatPreset(
   status: StreamStatus | undefined,
 ) {
   const unsent =
-    isStreamCard(card) && sessionId && status?.sessionId === sessionId
+    isStreamCard(card) &&
+    sessionId &&
+    !showsQueue(sessionId) &&
+    status?.sessionId === sessionId
       ? status.unsent
       : null;
   return useMemo(() => unsentPreset(unsent), [unsent]);

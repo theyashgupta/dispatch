@@ -47,9 +47,10 @@ test("card draft survives a session change and reload until accepted", async ({
   let sends = 0;
   await page.route("**/api/sessions/v-prog/input", (route) => {
     sends++;
-    return route.fulfill({ json: { result: "confirmed" } });
+    return route.fulfill({ json: { result: "delivered" } });
   });
   await page.goto(`${seeded}/?card=v-prog#/boards/LOCAL`);
+  await expect(page.locator("div.z-9999")).toHaveCount(0);
   const box = page.locator("textarea[data-composer]:visible");
   const close = page.getByRole("button", { name: "Close panel" });
   const draft = "Check the status";

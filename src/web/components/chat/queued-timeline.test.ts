@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { QueueRow } from "../../../shared/chat-queue.js";
-import { queueTimeline, queuePreview } from "./queued-messages.js";
+import { queueTimeline, type QueueRow } from "../../../shared/chat-queue.js";
+import { queuePreview } from "./queued-messages.js";
 
 const row: QueueRow = {
   id: "new",

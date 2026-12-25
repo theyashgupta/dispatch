@@ -165,9 +165,9 @@ test("Remove records the receipt before fetching the next list", async (t) => {
   assert.equal(atRefresh, "removed");
 });
 
-test("the chat turn change refreshes the queue alongside the chat", () => {
+test("a turn change refreshes the queue for every chat", () => {
   const source = readFileSync(
-    new URL("../modules/chats/containers/ChatContainer.tsx", import.meta.url),
+    new URL("./use-session-chat.ts", import.meta.url),
     "utf8",
   );
   assert.match(

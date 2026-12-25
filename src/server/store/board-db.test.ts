@@ -836,3 +836,61 @@ test("session attachments survive reopen and disappear on session or owner delet
   queue.records?.delete("card", true);
   assert.deepEqual(queue.attachments?.list("b"), []);
 });
+
+void test("restart holds card and review queues until an explicit send", async () => {
+  const { insideReviews } = await import("./review.store.js");
+  const review = "org__project__42";
+  const file = insideReviews(review, "session.json");
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, "{}");
+  const { queue } = openBoardDb();
+  const db = new DatabaseSync(BOARD_DB_PATH);
+  db.exec("INSERT INTO cards (id,data) VALUES ('queue-card','{}')");
+  const owners = [
+    ["queue-card", "other-session"],
+    [review, "review:" + review],
+  ];
+  try {
+    for (const [ownerId, sessionId] of owners) {
+      for (const text of ["held", "waiting", "sending", "failed"]) {
+        queue.addMessage({
+          id: sessionId + text,
+          ownerId,
+          sessionId,
+          text,
+          files: [],
+          state: text === "sending" ? "sending" : "waiting",
+          system: false,
+          clearHeld: false,
+        });
+      }
+      queue.dropMessages(sessionId, [sessionId + "held"], true);
+      db.prepare(
+        "UPDATE queued_messages SET state='failed',reason='cap-reached' WHERE id=?",
+      ).run(sessionId + "failed");
+    }
+    queue.sweepQueue();
+    for (const [, key] of owners) {
+      const rows = queue.records?.list(key);
+      assert.ok(rows);
+      assert.deepEqual(
+        rows.map(({ state, reason }) => [state, reason]),
+        [
+          ["held", "restart"],
+          ["held", "restart"],
+          ["failed", "unknown"],
+          ["failed", "cap-reached"],
+        ],
+      );
+      assert.ok(rows[0].holdId);
+      assert.equal(rows[0].holdId, rows[1].holdId);
+      assert.deepEqual(queue.records?.waiting(key), []);
+    }
+  } finally {
+    db.exec("DELETE FROM cards WHERE id='queue-card'");
+    db.close();
+    fs.unlinkSync(file);
+    queue.sweepQueue();
+  }
+  for (const [, key] of owners) assert.deepEqual(queue.records?.list(key), []);
+});

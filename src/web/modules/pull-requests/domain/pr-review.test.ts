@@ -1049,3 +1049,9 @@ test("a list rerun waits while a lookup retries with no detail", () => {
     false,
   );
 });
+
+test("a terminal review keeps its terminal runtime", () => {
+  const card = reviewChatCard(session([], { runtime: "tmux" }), "idle");
+  assert.equal(isStreamCard(card), false);
+  assert.equal(card.tmuxSession, "dsp-pr-api-412");
+});

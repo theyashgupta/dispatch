@@ -104,6 +104,7 @@ const boot = async (
   );
   await page.goto(`${base}/?card=${cardId}#/boards/LOCAL`);
   await expect(page.getByText("Fixed and pushed.")).toBeVisible();
+  await expect(page.locator("div.z-9999")).toHaveCount(0);
   return posts;
 };
 
@@ -480,18 +481,18 @@ const log = (page: Page) =>
 const box = (page: Page) =>
   page.getByRole("textbox", { name: "Message Claude" });
 
-test("Enter empties the input at once, keeps the focus and shows the sent text", async ({
+test("Enter keeps the draft and focus until storage confirms the send", async ({
   page,
 }) => {
   await boot(page);
   const { sent, release } = await holdSends(page);
   await box(page).fill("Run the tests.");
   await box(page).press("Enter");
-  await expect(box(page)).toHaveValue("");
+  await expect(box(page)).toHaveValue("Run the tests.");
   await expect(box(page)).toBeFocused();
-  await expect(log(page).getByText("Run the tests.")).toBeVisible();
+  await expect(log(page).getByText("Run the tests.")).toHaveCount(0);
   await box(page).press("Enter");
-  release({ status: 200, json: { ok: true, result: "confirmed" } });
+  release({ status: 200, json: { ok: true, result: "delivered" } });
   await expect(box(page)).toHaveValue("");
   expect(sent).toHaveLength(1);
 });
@@ -503,10 +504,10 @@ test("a failed send puts the text back and shows the error", async ({
   const { release } = await holdSends(page);
   await box(page).fill("Run the tests.");
   await box(page).press("Enter");
-  await expect(box(page)).toHaveValue("");
-  release({ status: 409, json: { error: "session-busy" } });
   await expect(box(page)).toHaveValue("Run the tests.");
-  await expect(page.getByRole("alert")).toContainText("Try again");
+  release({ status: 400, json: { error: "invalid-text" } });
+  await expect(box(page)).toHaveValue("Run the tests.");
+  await expect(page.getByRole("alert")).toContainText("can't be sent");
   await expect(log(page).getByText("Run the tests.")).toHaveCount(0);
 });
 
@@ -519,7 +520,7 @@ test("text typed during a send stays on success and follows the sent text on fai
   await box(page).press("Enter");
   await box(page).fill("B");
   await page.getByRole("button", { name: "Send" }).click({ force: true });
-  release({ status: 409, json: { error: "session-busy" } });
+  release({ status: 400, json: { error: "invalid-text" } });
   await expect(box(page)).toHaveValue("A\nB");
   expect(sent).toHaveLength(1);
 });
@@ -532,7 +533,8 @@ test("text typed during a successful send stays alone in the input", async ({
   await box(page).fill("A");
   await box(page).press("Enter");
   await box(page).fill("B");
-  release({ status: 200, json: { ok: true, result: "confirmed" } });
+  release({ status: 200, json: { ok: true, result: "delivered" } });
+  await expect(box(page)).not.toHaveAttribute("data-send-pending", "true");
   await expect(log(page).getByText("A", { exact: true })).toHaveCount(0);
   await expect(box(page)).toHaveValue("B");
 });
@@ -565,9 +567,7 @@ test("Escape in a permission request keeps the card chat and the request open", 
   await expect(box(page)).toBeDisabled();
 });
 
-test("Esc stops a running turn and puts the given back message before the draft", async ({
-  page,
-}) => {
+test("Esc stops a stream turn and keeps the typed draft", async ({ page }) => {
   await boot(page);
   let stops = 0;
   await page.route(
@@ -588,6 +588,10 @@ test("Esc stops a running turn and puts the given back message before the draft"
     (u) => u.pathname === `/api/sessions/${cardId}/stream/interrupt`,
     (route) => {
       stops += 1;
+      expect(route.request().postDataJSON()).toMatchObject({
+        holdId: expect.any(String),
+        sessionId: expect.any(String),
+      });
       return route.fulfill({
         json: { stopped: true, restoreText: "Fix the login test." },
       });
@@ -600,7 +604,7 @@ test("Esc stops a running turn and puts the given back message before the draft"
   const input = page.getByRole("textbox", { name: "Message Claude" });
   await input.fill("next idea");
   await input.press("Escape");
-  await expect(input).toHaveValue("Fix the login test.\nnext idea");
+  await expect(input).toHaveValue("next idea");
   await expect(input).toBeFocused();
   await expect(stop).toBeHidden();
   expect(stops).toBe(1);

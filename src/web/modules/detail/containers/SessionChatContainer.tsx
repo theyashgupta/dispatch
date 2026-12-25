@@ -5,7 +5,10 @@ import { useState, type ReactNode } from "react";
 import { parkedSessionNotice, showMoveToChat } from "../domain/session-flow";
 import { cardAgentLabel } from "../domain/pause-copy.js";
 import { activeSessionView } from "../../../../shared/active-session.js";
-import { hasLiveSession } from "../../../../shared/stream-session.js";
+import {
+  hasLiveSession,
+  isStreamCard,
+} from "../../../../shared/stream-session.js";
 import type { Card as CardModel } from "../../../../shared/types.js";
 import {
   moveRefusalCopy,
@@ -13,6 +16,8 @@ import {
   terminalAction,
 } from "../../../../shared/stream-chat.js";
 import { restoreDraft } from "@/components/chat/composer-draft";
+import { QueuedMessages } from "@/components/chat/QueuedMessages";
+import { useChatQueue } from "@/queries/chat-queue-queries";
 import { SessionChat } from "@/components/chat/SessionChat";
 import type { MoveToChatBarProps } from "@/components/chat/MoveToChatBar";
 import { useMoveSessionAccountMutation } from "@/queries/session-account-queries";
@@ -34,7 +39,13 @@ interface SessionChatContainerProps {
   notes?: ReactNode;
 }
 
-export function SessionChatContainer({
+export function SessionChatContainer(props: SessionChatContainerProps) {
+  const { card } = props;
+  const id = activeSessionView(card)?.id;
+  return <CardChat key={isStreamCard(card) ? id : "terminal"} {...props} />;
+}
+
+function CardChat({
   card,
   active,
   resuming,
@@ -53,7 +64,13 @@ export function SessionChatContainer({
     card.source === "group" && active,
   );
   const group = summary.data?.groups.find((g) => g.cardId === card.id);
-  const { chat, status, questionOpen } = useSessionChat({
+  const queue = useChatQueue(
+    card.id,
+    isStreamCard(card) ? sessionId : undefined,
+    cardAgentLabel(card),
+  );
+  const { chat, status, questionOpen, queueProps } = useSessionChat({
+    queue,
     onRestore: restoreDraft,
     composerHidden: notice != null,
     meters: {
@@ -127,11 +144,11 @@ export function SessionChatContainer({
     <SessionChat
       {...chat}
       preset={preset}
-      agentLabel={cardAgentLabel(card)}
+      agentLabel={status?.agentLabel ?? cardAgentLabel(card)}
       composer={
         chat.composer.enabled
           ? {
-              enabled: true,
+              ...chat.composer,
               parkedNotice: parkedSessionNotice(
                 card,
                 resuming || chat.sendPending,
@@ -163,14 +180,11 @@ export function SessionChatContainer({
       onOpenTerminal={onOpenTerminal}
       notice={notice}
       notes={
-        restart ? (
-          <>
-            {notes}
-            <RestartNotice {...restart} />
-          </>
-        ) : (
-          notes
-        )
+        <>
+          {notes}
+          {restart && <RestartNotice {...restart} />}
+          {queueProps && <QueuedMessages {...queueProps} />}
+        </>
       }
       live={live}
       move={move}

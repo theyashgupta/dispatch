@@ -5,6 +5,9 @@ import type {
   ReviewRun,
 } from "../../../../shared/pr-review.js";
 import { restoreDraft } from "@/components/chat/composer-draft";
+import { QueuedMessages } from "@/components/chat/QueuedMessages";
+import { useChatQueue } from "@/queries/chat-queue-queries";
+import { isStreamCard } from "../../../../shared/stream-session.js";
 import { SessionChat } from "@/components/chat/SessionChat";
 import {
   reviewChatCard,
@@ -39,7 +42,15 @@ export function PrReviewChatContainer({
   const moveAccount = useMoveReviewAccountMutation();
   const [cappedAt, setCappedAt] = useState<number | null>(null);
   const costUsd = run.costUsd + (session.turnCostUsd ?? 0);
-  const { chat, status } = useSessionChat({
+  const sessionId = `review:${session.id}`;
+  const stream = isStreamCard(reviewChatCard(session, undefined));
+  const queue = useChatQueue(
+    session.id,
+    stream ? sessionId : undefined,
+    session.agentLabel,
+  );
+  const { chat, status, queueProps } = useSessionChat({
+    queue,
     onRestore: restoreDraft,
     meters: {
       costUsd,
@@ -50,7 +61,7 @@ export function PrReviewChatContainer({
       folder: session.worktreePath,
     },
     owner,
-    sessionId: `review:${session.id}`,
+    sessionId,
     cardOf: (turn) => reviewChatCard(session, turn),
     shown,
     isLive: () => live,
@@ -77,7 +88,13 @@ export function PrReviewChatContainer({
         moveAccount.mutateAsync({ id: session.id, accountId }),
     },
   });
-  const chatPreset = useReviewChatPreset(status, preset);
+  const chatPreset = useReviewChatPreset(stream ? undefined : status, preset);
+  const capped = queueProps?.rows.some(
+    (row) =>
+      (row.state === "held" || row.state === "failed") &&
+      (row.reason === "cap-reached" ||
+        row.reason === "the spend cap was reached"),
+  );
 
   const lastTurn = useRef(status?.turn);
   useEffect(() => {
@@ -90,11 +107,14 @@ export function PrReviewChatContainer({
   return (
     <SessionChat
       {...chat}
-      agentLabel={session.agentLabel}
+      agentLabel={status?.agentLabel ?? session.agentLabel}
       notes={
-        cappedAt === run.capUsd && live ? (
-          <div className="flex flex-wrap items-center gap-2">{raiseCap}</div>
-        ) : null
+        <>
+          {live && (capped || cappedAt === run.capUsd) && (
+            <div className="flex flex-wrap items-center gap-2">{raiseCap}</div>
+          )}
+          {queueProps && <QueuedMessages {...queueProps} />}
+        </>
       }
       live={live}
       preset={chatPreset}

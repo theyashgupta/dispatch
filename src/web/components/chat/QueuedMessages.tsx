@@ -7,6 +7,11 @@ import { focusAfterRemove, queuePreview } from "./queued-messages";
 
 interface QueuedMessagesProps {
   agentLabel?: string;
+  sessionId?: string;
+  loading?: boolean;
+  readError?: boolean;
+  disabled?: boolean;
+  onRetry?: () => void;
   rows: readonly QueueRow[];
   running?: boolean;
   defaultExpanded?: boolean;
@@ -19,6 +24,11 @@ interface QueuedMessagesProps {
 
 export function QueuedMessages({
   agentLabel,
+  sessionId,
+  loading,
+  readError,
+  disabled,
+  onRetry,
   rows,
   running = false,
   defaultExpanded = false,
@@ -37,6 +47,7 @@ export function QueuedMessages({
     expanded,
     running,
     agentLabel,
+    sessionId,
   );
 
   useLayoutEffect(() => {
@@ -51,27 +62,43 @@ export function QueuedMessages({
     else list.current?.querySelectorAll("li")[index]?.focus();
   }, [rows, visible, onFocusComposer]);
 
-  if (!count) return null;
+  if (!count && !loading && !readError) return null;
   const label = count === 1 ? "1 queued message" : `${count} queued messages`;
   return (
     <section
-      aria-label={label}
-      className="relative flex min-w-0 flex-col gap-(--space-sm)"
+      aria-label={count ? label : "Message queue"}
+      className={cn(
+        "relative flex min-w-0 flex-col gap-(--space-sm)",
+        sessionId && "max-h-[40dvh] min-h-0 overflow-y-auto",
+      )}
     >
       <span className="sr-only" aria-live="polite">
-        {label}
+        {count ? label : null}
       </span>
+      {readError ? (
+        <div role="alert" className="flex flex-wrap items-center gap-2 text-sm">
+          Dispatch could not read the queue.
+          <Button variant="secondary" size="sm" onClick={onRetry}>
+            Try again
+          </Button>
+        </div>
+      ) : loading ? (
+        <span role="status" className="text-sm text-muted-foreground">
+          Loading queued messages
+        </span>
+      ) : null}
       {held && (
         <Button
           size="sm"
           className="self-end"
+          disabled={disabled}
           onClick={() => onSendQueue(held)}
         >
           <ArrowUp aria-hidden /> Send queue
         </Button>
       )}
       <ol ref={list} id={listId} className="flex flex-col gap-(--space-md)">
-        {visible.map(({ row, presentation }, index) => (
+        {visible.map(({ row, presentation, otherSession }, index) => (
           <li
             key={row.id}
             tabIndex={-1}
@@ -101,6 +128,18 @@ export function QueuedMessages({
                 <strong>{presentation.label}</strong>
                 {presentation.detail && `: ${presentation.detail}`}
               </div>
+              {otherSession && row.state === "sending" && (
+                <p className="text-xs">
+                  This message belongs to another session. Open that session to
+                  check delivery.
+                </p>
+              )}
+              {otherSession && row.state !== "sending" && (
+                <p className="text-xs">
+                  This message belongs to another session. Switch to that
+                  session to send it, or remove it here.
+                </p>
+              )}
               {row.text && <p className="whitespace-pre-wrap">{row.text}</p>}
               {row.files.map((file, i) => (
                 <span key={i} className="flex items-center gap-1 text-xs">
@@ -109,37 +148,47 @@ export function QueuedMessages({
                 </span>
               ))}
             </div>
-            <div className="flex flex-wrap justify-end">
-              <Button variant="ghost" size="sm" onClick={() => onSend(row)}>
-                <ArrowUp aria-hidden />
-                {presentation.send}
-              </Button>
-              <Button
-                variant="ghost"
-                size="sm"
-                onBlur={() => {
-                  if (removing.current?.id === row.id) removing.current = null;
-                }}
-                onClick={(event) => {
-                  if (event.currentTarget === document.activeElement)
-                    removing.current = { id: row.id, index };
-                  onRemove(row);
-                }}
-              >
-                <X aria-hidden />
-                Remove
-              </Button>
-              {presentation.copy && (
+            {row.state !== "sending" && (
+              <div className="flex flex-wrap justify-end">
+                {!otherSession && (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    disabled={disabled}
+                    onClick={() => onSend(row)}
+                  >
+                    <ArrowUp aria-hidden />
+                    {presentation.send}
+                  </Button>
+                )}
                 <Button
                   variant="ghost"
                   size="sm"
-                  onClick={() => onCopy(row.text)}
+                  onBlur={() => {
+                    if (removing.current?.id === row.id)
+                      removing.current = null;
+                  }}
+                  onClick={(event) => {
+                    if (event.currentTarget === document.activeElement)
+                      removing.current = { id: row.id, index };
+                    onRemove(row);
+                  }}
                 >
-                  <Copy aria-hidden />
-                  Copy
+                  <X aria-hidden />
+                  Remove
                 </Button>
-              )}
-            </div>
+                {presentation.copy && (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => onCopy(row.text)}
+                  >
+                    <Copy aria-hidden />
+                    Copy
+                  </Button>
+                )}
+              </div>
+            )}
           </li>
         ))}
       </ol>

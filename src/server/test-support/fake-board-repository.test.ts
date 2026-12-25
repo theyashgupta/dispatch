@@ -41,3 +41,20 @@ test("awaiting the fake resolves and a symbol key reads as undefined", async () 
   assert.equal(await Promise.resolve(repo), repo);
   assert.equal(Reflect.get(repo, Symbol.iterator), undefined);
 });
+
+test("a stream write with clearHeld off retains earlier messages in the fake", () => {
+  const queue = fakeBoardRepository({}).messageQueue();
+  const input = {
+    ownerId: "card",
+    sessionId: "session",
+    id: "one",
+    text: "Keep this",
+    system: false,
+    state: "waiting" as const,
+    files: [],
+  };
+  queue.addMessage(input);
+  queue.dropMessages("session", ["one"], true);
+  queue.addMessage({ ...input, id: "two", clearHeld: false });
+  assert.equal(queue.unsentText("session"), input.text);
+});

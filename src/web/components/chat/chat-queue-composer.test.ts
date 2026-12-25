@@ -85,7 +85,7 @@ for (const enabled of [false, true]) {
             state: {
               enabled: true,
               canSteer: true,
-              onStored: showsQueue(enabled ? "chat:one" : "review:one")
+              onStored: showsQueue(enabled ? "chat:one" : "other:one")
                 ? () => {
                     stored = true;
                   }

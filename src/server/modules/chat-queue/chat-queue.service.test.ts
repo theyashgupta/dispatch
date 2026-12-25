@@ -86,13 +86,13 @@ void test("held text follows position across drops until a user send", () => {
   assert.equal(row(id)?.system, 1);
   assert.equal(row(id)?.text, "Continue");
   assert.equal(row("z")?.system, 0);
-  assert.equal(queue.unsentText("drops"), "z\n\na");
+  assert.equal(store.messageQueue().unsentText("drops"), "z\n\na");
   queue.settleMessages("drops", [id], true);
-  assert.equal(queue.unsentText("drops"), "z\n\na\n\nContinue");
+  assert.equal(store.messageQueue().unsentText("drops"), "z\n\na\n\nContinue");
   assert.equal(queue.addMessage(message("drops", id)), "held");
-  assert.equal(queue.unsentText("drops"), "z\n\na\n\nContinue");
+  assert.equal(store.messageQueue().unsentText("drops"), "z\n\na\n\nContinue");
   queue.addMessage(message("drops", "clear"));
-  assert.equal(queue.unsentText("drops"), null);
+  assert.equal(store.messageQueue().unsentText("drops"), null);
   assert.equal(row("z")?.state, "removed");
 });
 
@@ -108,7 +108,7 @@ void test("an insert error reaches the caller and leaves held text intact", () =
       /write failed/,
     );
     assert.equal(row("reject"), undefined);
-    assert.equal(queue.unsentText("error"), "keep");
+    assert.equal(store.messageQueue().unsentText("error"), "keep");
   } finally {
     db.exec("DROP TRIGGER reject_add");
   }
@@ -116,22 +116,22 @@ void test("an insert error reaches the caller and leaves held text intact", () =
 
 void test("boot continues when the queue delete fails", (t: TestContext) => {
   queue.addMessage(message("sweep", "stale"));
-  const warn = t.mock.method(console, "warn", () => {});
+  let failures = 0;
+  t.mock.method(console, "warn", (message: unknown) => {
+    if (message === "[stream] message queue sweep failed") failures++;
+  });
   db.exec(
     "CREATE TRIGGER reject_sweep BEFORE DELETE ON queued_messages BEGIN SELECT RAISE(ABORT,'delete failed'); END",
   );
   try {
     assert.doesNotThrow(() => queue.sweepQueue());
-    assert.equal(warn.mock.callCount(), 1);
-    assert.deepEqual(warn.mock.calls[0].arguments, [
-      "[stream] message queue sweep failed",
-    ]);
+    assert.equal(failures, 1);
   } finally {
     db.exec("DROP TRIGGER reject_sweep");
   }
 });
 
-void test("boot deletes open rows and preserves receipts", () => {
+void test("boot deletes receipts and open rows without owners", () => {
   queue.addMessage({ ...message("boot", "sent"), state: "sending" });
   queue.endMessage("boot", "sent");
   queue.addMessage(message("boot", "removed"));
@@ -155,8 +155,8 @@ void test("boot deletes open rows and preserves receipts", () => {
       .get()?.n,
     0,
   );
-  assert.ok(row("sent"));
-  assert.ok(row("removed"));
+  assert.equal(row("sent"), undefined);
+  assert.equal(row("removed"), undefined);
 });
 
 void test("a new send clears a stale sender after a failed handoff", () => {
@@ -172,13 +172,13 @@ void test("a new send clears a stale sender after a failed handoff", () => {
   } finally {
     db.exec("DROP TRIGGER reject_claim");
   }
-  assert.equal(queue.unsentText("retry"), null);
+  assert.equal(store.messageQueue().unsentText("retry"), null);
   assert.equal(row("current")?.state, "sending");
   queue.addMessage({ ...message("retry", "replacement"), state: "sending" });
   assert.equal(row("current")?.state, "delivered");
   assert.equal(row("next")?.state, "waiting");
   queue.settleMessages("retry", ["next"], true);
-  assert.equal(queue.unsentText("retry"), "next");
+  assert.equal(store.messageQueue().unsentText("retry"), "next");
 });
 
 void test("a failed hold retries on status without throwing", () => {
@@ -192,7 +192,8 @@ void test("a failed hold retries on status without throwing", () => {
   } finally {
     db.exec("DROP TRIGGER reject_hold");
   }
-  assert.equal(queue.unsentText("hold"), "saved");
+  assert.equal(queue.unsentText("hold"), null);
+  assert.equal(store.messageQueue().unsentText("hold"), "saved");
 });
 
 async function fakeStream(t: TestContext, key: string) {
@@ -264,7 +265,7 @@ void test("a Claude stream queues a steer request", async (t) => {
   await new Promise(setImmediate);
 });
 
-void test("a failed claim returns the entire queue to the composer", async (t) => {
+void test("a failed claim keeps the entire queue out of the composer", async (t) => {
   const s = await fakeStream(t, "review:claim");
   await s.send("first");
   await s.send("second");
@@ -278,7 +279,11 @@ void test("a failed claim returns the entire queue to the composer", async (t) =
   }
   assert.deepEqual(s.sent, ["running"]);
   assert.equal(s.status().queued, 0);
-  assert.equal(s.status().unsent, "first\n\nsecond");
+  assert.equal(s.status().unsent, null);
+  assert.equal(
+    store.messageQueue().unsentText("review:claim"),
+    "first\n\nsecond",
+  );
   assert.equal(
     s.status().notice,
     "2 queued messages were not sent: Dispatch could not save the queue.",
@@ -306,10 +311,11 @@ void test("a claim that throws keeps a stored message as a held row", async (t) 
   assert.deepEqual(s.sent, ["running"]);
 });
 
-void test("an overlapping stop with a reason restores the running text", async (t) => {
+void test("an overlapping stop with a reason keeps the running text in storage", async (t) => {
   const s = await fakeStream(t, "review:stop");
   await Promise.all([s.stop(), s.stop("the spend cap was reached")]);
-  assert.equal(s.status().unsent, "running");
+  assert.equal(s.status().unsent, null);
+  assert.equal(store.messageQueue().unsentText("review:stop"), "running");
   assert.deepEqual(s.sent, ["running"]);
 });
 
@@ -479,6 +485,8 @@ void test("a send releases held messages on cards and reviews", () => {
     const next = key + "-next";
     queue.addMessage(message(key, held));
     queue.settleMessages(key, [held], true);
+    assert.equal(queue.unsentText(key), null);
+    assert.ok(row(held)?.hold_id);
     queue.enqueueMessage(message(key, next), queue.stopCount(), "queue");
     assert.deepEqual(
       queue.waitingRows(key)?.map((r) => r.id),

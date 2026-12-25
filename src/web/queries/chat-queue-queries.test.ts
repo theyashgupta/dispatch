@@ -145,7 +145,7 @@ function plain(
 }
 
 test("plain chat with no queue kinds sends neither id nor holdId and keeps the composer path", async (t) => {
-  assert.deepEqual([...queueKinds], ["chat"]);
+  assert.deepEqual([...queueKinds], ["chat", "card", "review"]);
   queueKinds.delete("chat");
   t.after(() => {
     queueKinds.add("chat");
@@ -495,4 +495,38 @@ test("a refused steer unlocks the draft without retrying", async (t) => {
   assert.equal(ids.length, 1);
   assert.equal(await chat.onSend("edited", [], "steer"), false);
   assert.notEqual(ids[0], ids[1]);
+});
+
+test("a terminal has no queue even with cached owner rows", (t) => {
+  const client = new QueryClient();
+  t.after(() => client.clear());
+  client.setQueryData(["chat-queue", "owner"], [row]);
+  function Probe() {
+    assert.equal(useChatQueue("owner", undefined), undefined);
+    return null;
+  }
+  renderToString(
+    createElement(QueryClientProvider, { client }, createElement(Probe)),
+  );
+  const options = client
+    .getQueryCache()
+    .find({ queryKey: ["chat-queue", "owner"] })?.options;
+  assert.ok(options && "enabled" in options && options.enabled === false);
+});
+
+test("an explicit spend cap refusal releases the lock and reports the cap", async (t) => {
+  const client = new QueryClient();
+  t.after(() => client.clear());
+  t.mock.method(toast, "error", () => undefined);
+  t.mock.method(globalThis, "fetch", (url: string) =>
+    Promise.resolve(
+      url.endsWith("/input")
+        ? Response.json({ error: "cap-reached" }, { status: 409 })
+        : Response.json({ rows: [] }),
+    ),
+  );
+  const chat = plain(client);
+  assert.equal(await chat.onSend("check", []), false);
+  assert.ok(chat.composer.enabled);
+  assert.equal(chat.composer.wait?.(), undefined);
 });

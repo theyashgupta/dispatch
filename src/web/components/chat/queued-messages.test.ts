@@ -163,3 +163,22 @@ test("unconfirmed steers retain text and offer a manual retry", () => {
   );
   assert.equal(presentation("failed", "steer-unknown")?.copy, true);
 });
+
+test("only the active session can release a batch", () => {
+  const other = { ...row(1, "held"), sessionId: "earlier" };
+  const here = row(2, "held");
+  const view = queuePreview([other, here], false, false, "Codex", "session");
+  assert.equal(view.held, here);
+  assert.equal(view.visible[0].otherSession, true);
+  assert.equal(view.visible[1].otherSession, false);
+  assert.equal(
+    queuePreview([other], false, false, "Codex", "session").held,
+    undefined,
+  );
+});
+
+test("a send in another session stays visible without appearing in this transcript", () => {
+  const view = queuePreview([row(1, "sending")], false, false, "Codex", "new");
+  assert.equal(view.visible[0].presentation.label, "Sending");
+  assert.equal(view.visible[0].otherSession, true);
+});

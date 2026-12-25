@@ -70,12 +70,15 @@ export function useClearContext({
   const composer = card === null ? null : composerState(card, status);
   const target = sessionId ?? card?.activeSessionId;
   const client = useQueryClient();
+  const ownerId =
+    typeof owner === "string"
+      ? owner
+      : "chatId" in owner
+        ? owner.chatId
+        : owner.reviewId;
   const queue =
-    typeof owner !== "string" &&
-    "chatId" in owner &&
-    target &&
-    showsQueue(target)
-      ? queueMutation(client, owner.chatId, agentLabel)
+    stream && target && showsQueue(target)
+      ? queueMutation(client, ownerId, agentLabel, target)
       : undefined;
   const run = () => {
     setConfirm(null);

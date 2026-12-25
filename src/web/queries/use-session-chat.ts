@@ -1,6 +1,10 @@
-import type { Delivery } from "../../shared/chat-queue.js";
+import {
+  queueTimeline,
+  type Delivery,
+  type QueueRow,
+} from "../../shared/chat-queue.js";
 import { toast } from "sonner";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   MODEL_COMMANDS,
   clientCommandAction,
@@ -65,7 +69,7 @@ import {
 } from "../../shared/stream-session.js";
 import type { Card } from "../../shared/types.js";
 import { useAccountsQuery } from "./accounts-queries.js";
-import type { useChatQueue } from "./chat-queue-queries.js";
+import { useRemovedCopies, type useChatQueue } from "./chat-queue-queries.js";
 import { useChatCommands } from "./chat-commands-queries.js";
 import { useClearContext } from "./use-clear-context.js";
 import {
@@ -109,6 +113,7 @@ const ATTACHED_COMMAND_NOTE = "Send the command without attachments";
 interface SessionChatInput {
   picker?: SessionPicker;
   queue?: ReturnType<typeof useChatQueue>;
+  firstSendId?: string;
   meters: SessionMetersInput;
   composerHidden?: boolean;
   owner: ChatOwner;
@@ -141,6 +146,7 @@ interface SessionChatInput {
 export function useSessionChat({
   picker,
   queue,
+  firstSendId,
   onRestore,
   owner,
   sessionId,
@@ -160,7 +166,9 @@ export function useSessionChat({
 }: SessionChatInput) {
   const poll = useStreamStatusQuery(cardOf(undefined), shown, owner);
   const status = poll.data;
-  const fallbackAgentLabel = picker ? providerLabel(picker.id) : undefined;
+  const fallbackAgentLabel = picker
+    ? providerLabel(picker.id)
+    : queue?.agentLabel;
   const agentLabel = status?.agentLabel ?? fallbackAgentLabel;
   const card = cardOf(status?.turn);
   const isStream = isStreamCard(card);
@@ -609,7 +617,10 @@ export function useSessionChat({
     queue?.refuse(!result.ok && result.status >= 400 && result.status < 500);
     if (queue && id && (result.ok || result.status === 409)) {
       await queue.refresh(
-        !result.ok && result.error === "still-storing" ? undefined : result,
+        !result.ok &&
+          (result.error === "still-storing" || result.error === "cap-reached")
+          ? undefined
+          : result,
         result.ok ? undefined : sendFailureText(result, agentLabel),
       );
     }
@@ -617,7 +628,9 @@ export function useSessionChat({
       const code = result.ok ? result.result : result.error;
       const httpStatus = result.ok ? 200 : result.status;
       const final =
-        [400, 404, 413].includes(httpStatus) || code === "steer-refused";
+        [400, 404, 413].includes(httpStatus) ||
+        code === "steer-refused" ||
+        code === "cap-reached";
       const answer = httpStatus >= 500 ? null : final ? "refused" : code;
       const stored = queue.settle(id, answer, result.ok);
       if (!stored && !final) return false;
@@ -739,7 +752,57 @@ export function useSessionChat({
   const beforePoll =
     active && isStream && poll.isPending && card.state === "working";
 
+  const lastTurn = useRef(status?.turn);
+  useEffect(() => {
+    if (lastTurn.current !== undefined && lastTurn.current !== status?.turn) {
+      void queue?.refresh(undefined);
+    }
+    lastTurn.current = status?.turn;
+  }, [status?.turn, queue]);
+
+  const [claim, setClaim] = useState<QueueRow[]>([]);
+  const missing = claim.map((row) => row.id);
+  if (firstSendId) missing.push(firstSendId);
+  const removed = useRemovedCopies(
+    [...new Set(missing)].filter(
+      (id) => queue?.rows && !queue.rows.some((row) => row.id === id),
+    ),
+  );
+  const timeline = queueTimeline(
+    queue?.rows,
+    events,
+    queue?.hidden,
+    streamRunning || requestOpen || !composer.enabled || composerHidden,
+    claim,
+    removed,
+    sessionId,
+  );
+  if (claim !== timeline.claim) setClaim(timeline.claim);
+  const queueProps = queue && {
+    sessionId,
+    agentLabel,
+    rows: timeline.rows,
+    running: streamRunning,
+    disabled: requestOpen || !composer.enabled || composerHidden,
+    loading: queue.loading,
+    readError: queue.readError,
+    onRetry: () => void queue.refresh(undefined),
+    onSend: (row: QueueRow) => queue.mutate({ action: "send", row }),
+    onSendQueue: (row: QueueRow) => queue.mutate({ action: "release", row }),
+    onRemove: (row: QueueRow) => queue.mutate({ action: "remove", row }),
+    onCopy: (text: string) => void navigator.clipboard.writeText(text),
+    onFocusComposer: () =>
+      document.querySelector<HTMLTextAreaElement>("[data-composer]")?.focus(),
+  };
+
   return {
+    queueProps,
+    transcriptEvents: events,
+    firstEnded:
+      !!firstSendId &&
+      (removed.includes(firstSendId) ||
+        !!queue?.rows?.some((row) => row.id === firstSendId) ||
+        claim.some((row) => row.id === firstSendId)),
     card,
     status,
     questionOpen: question !== null,
@@ -747,9 +810,9 @@ export function useSessionChat({
       statusBar,
       draftKey: sessionId,
       sessionId,
-      load,
-      found: newest?.found ?? false,
-      events,
+      load: timeline.pending ? ("success" as const) : load,
+      found: timeline.pending || (newest?.found ?? false),
+      events: timeline.events,
       history: transcript.data?.liveDelta !== true,
       hasOlder: transcript.hasNextPage,
       loadingOlder: transcript.isFetchingNextPage,
@@ -787,7 +850,8 @@ export function useSessionChat({
         answered.sessionId === sessionId ? answered.answers : undefined,
       requestOpen,
       working:
-        (submitting ||
+        (timeline.starting ||
+          submitting ||
           turnRunning ||
           beforePoll ||
           afterAnswer ||

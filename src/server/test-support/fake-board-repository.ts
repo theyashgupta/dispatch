@@ -56,7 +56,7 @@ function fakeMessageQueue(): QueueStore {
       const existing = rows.get(input.id);
       if (existing) return existing.state;
       if (input.state === "sending") finishSending(input.sessionId);
-      if (!input.system) {
+      if (input.clearHeld ?? !input.system) {
         for (const [id, row] of rows) {
           if (row.sessionId === input.sessionId && row.state === "held")
             rows.delete(id);

@@ -1,3 +1,4 @@
+import { useChatQueue } from "./chat-queue-queries.js";
 import { groupChatEvents, openGroupIds } from "../../shared/chat-groups.js";
 import { PERMISSION_MARKER_PREFIX } from "../../shared/marker-key.js";
 import assert from "node:assert/strict";
@@ -2115,9 +2116,13 @@ for (const card of [streamCard, idleCard]) {
             (url instanceof Request ? url.url : url.toString()).endsWith(
               "/input",
             )
-          )
-            bodies.push(JSON.parse(init?.body as string));
-          return Promise.resolve(Response.json({ result: "confirmed" }));
+          ) {
+            const body = init?.body;
+            if (typeof body === "string") bodies.push(JSON.parse(body));
+          }
+          return Promise.resolve(
+            Response.json({ result: "confirmed", rows: [] }),
+          );
         };
         const { chat } = read({ owner, cardOf: () => card }, undefined, PAGE, {
           ...NO_REQUEST,
@@ -2127,9 +2132,12 @@ for (const card of [streamCard, idleCard]) {
         assert.equal(await chat.onSend("/clear", []), true);
         await new Promise<void>((resolve) => setImmediate(resolve));
         const target = typeof owner === "string" ? { sessionId: SESSION } : {};
+        const clear = bodies[1] as { id?: string };
+        const stream = card === streamCard;
+        assert.equal(!!clear.id, stream);
         assert.deepEqual(bodies, [
           { text: "hello", ...target },
-          { text: "/clear", ...target },
+          { text: "/clear", ...target, ...(stream && { id: clear.id }) },
         ]);
       }
     },
@@ -2350,3 +2358,71 @@ test("idle and paused command reads do not hold the composer", () => {
     );
   }
 });
+
+for (const owner of ["card-1", { reviewId: "review" }]) {
+  const id = typeof owner === "string" ? owner : owner.reviewId;
+  const key = typeof owner === "string" ? SESSION : "review:" + id;
+  test(`${id} uses one delivery id, holds on Stop and ignores returned text`, async (t) => {
+    const client = new QueryClient();
+    t.after(() => client.clear());
+    client.setQueryData(streamKeys.status(owner, key), {
+      ...NO_REQUEST,
+      queued: 1,
+      agentLabel: "Codex",
+    });
+    const restored: string[] = [];
+    const posts: { id?: string; sessionId?: string; holdId?: string }[] = [];
+    const reads: string[] = [];
+    t.mock.method(globalThis, "fetch", (url: string, init: RequestInit) => {
+      const body = init.body;
+      if (typeof body === "string") {
+        posts.push(JSON.parse(body) as (typeof posts)[number]);
+        if (posts.length === 1) return Promise.reject(new Error("lost reply"));
+        return Promise.resolve(
+          Response.json({
+            result: "waiting",
+            stopped: true,
+            restoreText: "old message",
+          }),
+        );
+      }
+      reads.push(url);
+      return Promise.resolve(Response.json({ rows: [] }));
+    });
+    const seen: Output[] = [];
+    function Probe() {
+      const queue = useChatQueue(id, key);
+      seen.push(
+        useSessionChat(
+          chatInput({
+            owner,
+            sessionId: key,
+            queue,
+            cardOf: () => ({ ...streamCard, id, activeSessionId: key }),
+            onRestore: (_session, text) => restored.push(text),
+          }),
+        ),
+      );
+      return null;
+    }
+    renderToString(
+      createElement(QueryClientProvider, { client }, createElement(Probe)),
+    );
+    const { chat, queueProps } = seen[0];
+    assert.equal(queueProps?.agentLabel, "Codex");
+    assert.equal(chat.stream?.hint, null);
+    assert.ok(chat.composer.enabled && chat.composer.onStored);
+    assert.equal(await chat.onSend("check", []), false);
+    assert.equal(await chat.onSend("check", []), true);
+    assert.ok(posts[0].id);
+    assert.deepEqual(posts[0], posts[1]);
+    await chat.stop?.onStop();
+    assert.ok(posts[2].holdId);
+    assert.equal(
+      posts[2].sessionId,
+      typeof owner === "string" ? key : undefined,
+    );
+    assert.deepEqual(restored, []);
+    assert.equal(reads[0], "/api/queue?owner=" + id);
+  });
+}

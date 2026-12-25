@@ -1,5 +1,7 @@
 import type { SessionAttachment } from "../../shared/session-attachments.js";
 import { randomUUID } from "node:crypto";
+import { isSessionId } from "../../shared/pr-review.js";
+import { insideReviews } from "./review.store.js";
 import { showsQueue } from "../../shared/chat-queue.js";
 import fs from "node:fs";
 import path from "node:path";
@@ -387,7 +389,8 @@ function withTxn<T>(db: DatabaseSync, fn: () => T): T {
 }
 
 function messageQueue(db: DatabaseSync): QueueStore {
-  let bootRows: { id: string; sessionId: string }[] | undefined;
+  type BootRow = { id: string; sessionId: string; ownerId: string };
+  let bootRows: BootRow[] | undefined;
   const lookup = db.prepare(
     "SELECT session_id,state FROM queued_messages WHERE id=?",
   );
@@ -603,10 +606,27 @@ function messageQueue(db: DatabaseSync): QueueStore {
     },
     sweepQueue() {
       const snapshot = (bootRows ??= db
-        .prepare("SELECT id,session_id AS sessionId FROM queued_messages")
-        .all() as { id: string; sessionId: string }[]);
+        .prepare(
+          "SELECT id,session_id AS sessionId,owner_id AS ownerId FROM queued_messages",
+        )
+        .all() as BootRow[]);
       withTxn(db, () => {
-        const exists = db.prepare("SELECT 1 FROM chats WHERE id=?");
+        const chat = db.prepare("SELECT 1 FROM chats WHERE id=?");
+        const card = db.prepare("SELECT 1 FROM cards WHERE id=?");
+        const reviews = new Map<string, boolean>();
+        function exists(owner: string, key: string) {
+          if (key.startsWith("chat:"))
+            return key === "chat:" + owner && !!chat.get(owner);
+          if (!key.startsWith("review:")) return !!card.get(owner);
+          if (key !== "review:" + owner || !isSessionId(owner)) return false;
+          const cached = reviews.get(owner);
+          if (cached !== undefined) return cached;
+          const found = fs.statSync(insideReviews(owner, "session.json"), {
+            throwIfNoEntry: false,
+          });
+          reviews.set(owner, !!found);
+          return !!found;
+        }
         const recoverSteer = db.prepare(`UPDATE queued_messages SET
           state='failed',rev=rev+1,updated_at=? WHERE id=?
           AND state IN ('waiting','sending') AND reason='steer-unknown'`);
@@ -626,13 +646,13 @@ function messageQueue(db: DatabaseSync): QueueStore {
         );
         const holds = new Map<string, string>();
         const now = Date.now();
-        for (const { id, sessionId } of snapshot) {
-          if (!sessionId.startsWith("chat:") || !showsQueue(sessionId)) {
+        for (const { id, sessionId, ownerId } of snapshot) {
+          if (!showsQueue(sessionId)) {
             recoverSteer.run(now, id);
             discard.run(id, 0);
             continue;
           }
-          if (!exists.get(sessionId.slice(5))) {
+          if (!exists(ownerId, sessionId)) {
             discard.run(id, 1);
             continue;
           }
