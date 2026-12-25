@@ -1,3 +1,4 @@
+import { maskSecrets as clean } from "../../../shared/utils/index.js";
 export type CodexId = number | string;
 export type CodexMode = "read" | "ask";
 export type CodexApproval = "untrusted" | "on-request";
@@ -62,12 +63,6 @@ const hidden = new Set([
   "accessToken",
   "apiKey",
 ]);
-function clean(text: string) {
-  return text.replace(
-    /[\w.+-]{1,128}@[\w.-]+\.[\w-]+|(?:\bBearer\s+|\b(?:sk-|gh[pousr]_|github_pat_|eyJ)|\b(?:[\w-]*token|api[_-]?key)\s*[:=]\s*)[\w./+=-]+/gi,
-    "[masked]",
-  );
-}
 function mask(value: unknown, mode: "account" | "result" | "error"): unknown {
   if (typeof value === "string")
     return mode === "result" ? value : clean(value);

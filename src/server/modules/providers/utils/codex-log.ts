@@ -15,7 +15,7 @@ export interface CodexLogLine {
   n: number;
   at: string;
   turnId?: string;
-  event?: { type: string };
+  event?: { type: string; status?: string; code?: string };
   chat?:
     | ({ op: "new" | "set"; id: string } & ChatEventBody)
     | { op: "append"; id: string; text: string };
@@ -64,17 +64,38 @@ function validBody(body: ChatEventBody): boolean {
 
 export function createCodexLogMapper({
   from,
+  hidden,
+  onStoppedAnswer,
 }: {
   cwd: string;
   from?: MapperState;
+  hidden?: ReadonlySet<string>;
+  onStoppedAnswer?: (id: string) => void;
 }): TranscriptMapper {
   const events = new Map<string, ChatEvent>();
+  const answers = new Map<string, string>();
+  const stopped = new Set<string>();
   let seq = from?.seq ?? 0;
   return {
     state: () => ({ ...from, seq, reportedCost: from?.reportedCost ?? 0 }),
     format: () => ({ unknownCount: 0 }),
     push(line) {
       const row = parse(line);
+      if (onStoppedAnswer && row?.turnId) {
+        const { turnId, event, chat } = row;
+        if (chat && chat.op !== "append" && chat.type === "assistant") {
+          answers.set(turnId, chat.id);
+          if (stopped.has(turnId)) onStoppedAnswer(chat.id);
+        }
+        if (event?.type === "turn.ended") {
+          if (event.status === "cancelled" || event.code === "interrupted") {
+            stopped.add(turnId);
+            const id = answers.get(turnId);
+            if (id !== undefined) onStoppedAnswer(id);
+          }
+          answers.delete(turnId);
+        }
+      }
       if (!row?.chat || typeof row.chat.id !== "string") return [];
       const chat = row.chat;
       const current = events.get(chat.id);
@@ -85,7 +106,8 @@ export function createCodexLogMapper({
         return [current];
       }
       const { op, id, ...body } = chat;
-      if (!validBody(body)) return [];
+      if (!validBody(body) || (body.type === "user" && hidden?.has(id)))
+        return [];
       for (const key of ["partial", "ended", "parent"])
         Reflect.deleteProperty(body, key);
       if ("text" in body) {
