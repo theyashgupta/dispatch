@@ -133,7 +133,10 @@ export function removeUpload(id: string) {
     try {
       if (!(await lstat(directory)).isDirectory())
         throw new Error("Invalid upload directory");
-      await unlink(path.join(directory, id));
+      const file = path.resolve(directory, id);
+      if (!file.startsWith(directory + path.sep))
+        throw new ValidationError("invalid-attachment");
+      await unlink(file);
     } catch (error) {
       if (
         !(error instanceof Error && "code" in error && error.code === "ENOENT")
