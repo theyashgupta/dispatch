@@ -297,3 +297,19 @@ void test("a usage rejection before the automatic result leaves no limit turn fo
   t.mock.timers.tick(61_000);
   assert.equal(stream.streamLimitTurn(sid), undefined);
 });
+
+void test("a child that exits in a model turn after the automatic result reports a lost turn", async (t) => {
+  const s = await effortInAutomaticTurn(t);
+  s.automaticResult();
+  s.line({
+    type: "stream_event",
+    parent_tool_use_id: null,
+    event: { type: "message_start", message: { id: "second" } },
+  });
+  await s.crash();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(
+    s.calls.filter((call) => (call as string[])[0] === "exit"),
+    [["exit", true]],
+  );
+});

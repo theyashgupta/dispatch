@@ -695,6 +695,7 @@ function onEvent(entry: LiveStream, event: TurnEvent): void {
       const { id } = event;
       if (id === "" || entry.messageIds.has(id)) return;
       entry.messageIds.add(id);
+      entry.autoResultSeen = false;
       if (entry.turn === "idle") beginTurn(entry, null, null, null);
       entry.answerStream.start(id);
     } else if (entry.turn === "running") {
