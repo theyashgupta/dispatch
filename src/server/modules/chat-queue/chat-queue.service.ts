@@ -21,7 +21,7 @@ const pending = new Map<string, PendingChanges>();
 const pendingReadHolds = new Map<string, Set<string>>();
 
 let stops = 0;
-const lastStop = new Map<string, { count: number; holdId: string }>();
+const lastStop = new Map<string, { count: number; holdId: string | null }>();
 
 export function stopCount() {
   return stops;
@@ -29,10 +29,10 @@ export function stopCount() {
 
 function stopSince(key: string, arrival: number) {
   const stop = lastStop.get(key);
-  return stop && stop.count > arrival ? stop.holdId : null;
+  return stop && stop.count > arrival ? stop : null;
 }
 
-function recordStop(sessionId: string, holdId: string) {
+export function recordStop(sessionId: string, holdId: string | null = null) {
   lastStop.set(sessionId, { count: ++stops, holdId });
 }
 
@@ -403,7 +403,7 @@ function storeSteer(
       if (stopSince(key, arrival)) return;
       change(saved, {
         state: "waiting",
-        reason: null,
+        reason: showsQueue(key) ? null : "steer-unknown",
         position: last(db.list(key)),
       });
       port.pump(ownerId, key);
@@ -429,19 +429,20 @@ export function enqueueMessage(
   const { sessionId: key, id, ownerId } = input;
   const known = knownMessage(id, key);
   if (known) return known;
+  const stop = stopSince(key, arrival);
+  if (stop && delivery === "steer") throw new ConflictError("steer-refused");
   const steer = delivery === "steer" ? port.steer?.(input) : undefined;
   port.check(ownerId, key, false);
   const db = records();
   flush(key);
-  const holdId = stopSince(key, arrival);
-  if (steer) {
-    if (holdId) throw new ConflictError("steer-refused");
-    return storeSteer(input, steer, arrival);
-  }
+  if (steer) return storeSteer(input, steer, arrival);
+  const holdId = stop?.holdId ?? null;
+  const hiddenSteer = delivery === "steer" && !showsQueue(key);
   db.transaction(() => {
     const rows = db.list(key);
     capacity(rows, input);
     const releasing =
+      !hiddenSteer &&
       holdId === null &&
       input.text.trim() !== "/clear" &&
       rows.some((r) => !r.system && r.state === "held");
@@ -450,7 +451,7 @@ export function enqueueMessage(
       rev: 1,
       state: holdId ? "held" : input.state,
       holdId,
-      reason: holdId ? "stopped" : null,
+      reason: holdId ? "stopped" : hiddenSteer ? "steer-unknown" : null,
       position: port.running(key) || !releasing ? last(rows) : first(rows),
     });
     if (releasing) releaseHeld(rows);
@@ -634,7 +635,10 @@ export function failQueue(key: string, id: string | undefined, reason: string) {
     const holding = rows.some((r) => r.state === "waiting" && r.id !== id);
     for (const r of rows) {
       if (r.id === id && (r.state === "waiting" || r.state === "sending"))
-        change(r, { state: "failed", reason });
+        change(r, {
+          state: "failed",
+          reason: r.reason === "steer-unknown" ? r.reason : reason,
+        });
       else if (
         holding &&
         (r.state === "waiting" || (!r.system && r.state === "held"))
@@ -662,7 +666,10 @@ export function finishTracked(id: string, delivered: boolean) {
       row,
       delivered
         ? { state: "delivered", reason: null }
-        : { state: "failed", reason: "unknown" },
+        : {
+            state: "failed",
+            reason: row.reason === "steer-unknown" ? row.reason : "unknown",
+          },
     );
 }
 /** The marker prevents a later legacy add from treating a lost result as delivery. */
@@ -679,7 +686,15 @@ export function claimMessage(id: string, completed?: string, tracked = true) {
     if (rows.find((r) => r.state === "waiting")?.id !== id) return false;
     const stale = rows.find((r) => r.state === "sending");
     if (stale) finishTracked(stale.id, stale.id === completed);
-    change(row, { state: "sending", reason: tracked ? "tracked" : null });
+    change(row, {
+      state: "sending",
+      reason:
+        row.reason === "steer-unknown"
+          ? row.reason
+          : tracked
+            ? "tracked"
+            : null,
+    });
     return true;
   });
 }

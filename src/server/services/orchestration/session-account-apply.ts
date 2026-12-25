@@ -1,3 +1,4 @@
+import { sessionProvider } from "../../../shared/active-session.js";
 import type {
   AccountApplyResult,
   ApplyChoice,
@@ -27,6 +28,7 @@ import {
   type SessionMoveOutcome,
 } from "./session-account-move.js";
 import {
+  assertClaudeAccount,
   movableAccount,
   setMovedAccount,
   type MoveCause,
@@ -143,6 +145,7 @@ async function moveStreamSession(
   let shouldContinue = false;
   const outcome = await withCardLock(cardId, async () => {
     const session = sessionOf(cardId, sessionId);
+    assertClaudeAccount(session);
     if (!session || !isChatStream(session)) return "no-session";
     const restart = onAccount(session, accountId);
     const same = restart && session.claudeAccountStale !== true;
@@ -229,7 +232,10 @@ async function moveAnySession(
   seen: MoveSeen = {},
 ): Promise<SessionMoveOutcome> {
   const id = sessionId ?? store.getCard(cardId)?.activeSessionId;
-  if (id !== undefined) await detachDeadTerminal(cardId, id);
+  if (id !== undefined) {
+    assertClaudeAccount(sessionOf(cardId, id));
+    await detachDeadTerminal(cardId, id);
+  }
   return id !== undefined && isChatStream(sessionOf(cardId, id))
     ? moveStreamSession(cardId, id, accountId, cause, seen)
     : moveSessionAccount(cardId, accountId, id, cause, seen);
@@ -240,7 +246,12 @@ export function chatStreamSessions(): { card: Card; session: Session }[] {
     .listCards(ALL_BOARDS)
     .flatMap((card) =>
       (card.sessions ?? [])
-        .filter((s) => isChatStream(s) && s.state !== "released")
+        .filter(
+          (s) =>
+            sessionProvider(s) === "claude" &&
+            isChatStream(s) &&
+            s.state !== "released",
+        )
         .map((session) => ({ card, session })),
     );
 }
@@ -552,10 +563,14 @@ export async function moveOrQueue(
   sessionId?: string,
   opts: { pin?: boolean; inTerminal?: boolean } = {},
 ): Promise<SessionMoveOutcome | "queued" | "recorded"> {
+  const initialId = sessionId ?? store.getCard(cardId)?.activeSessionId;
+  if (initialId !== undefined)
+    assertClaudeAccount(sessionOf(cardId, initialId));
   const refusal = await chosenAccountRefusal(accountId);
   const targetId = sessionId ?? store.getCard(cardId)?.activeSessionId;
   const target =
     targetId === undefined ? undefined : sessionOf(cardId, targetId);
+  assertClaudeAccount(target);
   if (
     refusal === "account-unknown" ||
     (refusal !== null && !onAccount(target, accountId))
@@ -671,6 +686,7 @@ export async function runPendingMove(
   sessionId: string,
 ): Promise<void> {
   if (
+    sessionOf(cardId, sessionId)?.provider === "codex" ||
     terminalMoveActive(sessionOf(cardId, sessionId)) ||
     pendingOf(cardId, sessionId) === undefined
   )

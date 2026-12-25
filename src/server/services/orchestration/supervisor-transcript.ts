@@ -2,7 +2,7 @@ import {
   agentSessionId,
   sessionProvider,
 } from "../../../shared/active-session.js";
-import { getProvider } from "../../modules/providers/index.js";
+import { getHistory } from "../../modules/providers/index.js";
 import {
   DEFAULT_CLAUDE_ACCOUNT_ID,
   type Card,
@@ -26,9 +26,9 @@ export function sessionTranscriptPath(
   card: Card,
   session: Session,
 ): Promise<string | null> {
-  return getProvider(sessionProvider(session)).history.resolvePath({
+  return getHistory(sessionProvider(session)).resolvePath({
     stored: session.transcriptPath,
-    configDir: configDirOf(session),
+    configDir: sessionProvider(session) === "codex" ? "" : configDirOf(session),
     cwd: rootOf(card, session),
     claudeSessionId: agentSessionId(session),
   });

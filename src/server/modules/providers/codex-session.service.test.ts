@@ -42,6 +42,7 @@ function server(socketPath = "") {
 async function memory(
   onEvent: (e: TurnEvent) => void,
   options: {
+    cardRepos?: string[];
     fail?: boolean;
     steerError?: string;
     hold?: Promise<void>;
@@ -117,6 +118,7 @@ async function memory(
   });
   const session = await provider.open({
     ...input,
+    cardRepos: options.cardRepos,
     nativeId: options.resume ? threadId : undefined,
     turn: () => current,
     onEvent(event) {
@@ -331,6 +333,23 @@ void test("stop before a rejected turn start gives a cancelled end", async () =>
   assert.equal(end.code, "interrupted");
   assert.equal(end.failure, undefined);
   assert.deepEqual(d.interrupts, []);
+  await d.session.close();
+});
+
+void test("Stop during card context preparation prevents a turn start", async () => {
+  const events: TurnEvent[] = [];
+  const d = await memory((e) => events.push(e), { cardRepos: [] });
+  const pending = d.session.send("follow up", turn);
+  await d.session.cancel();
+  await assert.rejects(pending, ConflictError);
+  assert.deepEqual(d.calls, []);
+  assert.deepEqual(d.interrupts, []);
+  const end = events.find((e) => e.type === "turn.ended");
+  assert.equal(end?.status, "cancelled");
+  assert.equal(end?.undelivered, true);
+  await d.session.send("new", turn);
+  assert.equal(d.calls.length, 1);
+  d.ok();
   await d.session.close();
 });
 

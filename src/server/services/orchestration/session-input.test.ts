@@ -789,10 +789,27 @@ void test("review steers share one cost and retain lost text", async (t) => {
   assert.equal(await send("seen"), "delivered");
   assert.equal(await send("seen"), "delivered");
   assert.equal(await send("unread"), "failed");
+  const { stopCount } = await import("../../modules/chat-queue/index.js");
+  const arrival = stopCount();
   await stream.interruptStreamTurn(ownerId, sessionId);
   assert.equal(status().canSteer, false);
   await assert.rejects(send("after-stop"), { code: "steer-refused" });
   end();
+  await t.test(
+    "a steer received before Stop cannot start a later turn",
+    async () => {
+      await assert.rejects(
+        streamSendInput(
+          { ownerId, sessionId, provider: "codex", root: env.root },
+          "late",
+          [],
+          () => {},
+          { id: "late", delivery: "steer", arrival },
+        ),
+        { code: "steer-refused" },
+      );
+    },
+  );
   assert.deepEqual(costs, [1]);
   assert.equal(status().queued, 0);
   assert.match(status().notice ?? "", /may not have been delivered.*unread/s);

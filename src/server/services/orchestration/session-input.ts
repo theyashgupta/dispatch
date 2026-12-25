@@ -450,7 +450,7 @@ export async function streamSendInput(
               })),
             },
             arrival,
-            options.delivery,
+            target.provider === "codex" ? options.delivery : undefined,
           ),
         );
       });

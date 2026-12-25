@@ -1,4 +1,5 @@
 import type { SteerResult } from "../../../shared/chat-queue.js";
+import { cardContext, type CardContext } from "./codex-context.service.js";
 import { randomUUID } from "node:crypto";
 import type { SessionModelOption } from "../../../shared/session-model.js";
 import {
@@ -232,7 +233,11 @@ export async function openCodexSession(
       new CodexClient(socketPath, callbacks);
     await client.connect();
     if (transition === "restart_and_resume") {
-      recorder = codexRecord.open(nativeId, emit);
+      recorder = codexRecord.open(
+        nativeId,
+        emit,
+        input.cardRepos !== undefined,
+      );
       const result = await client.resumeThread(nativeId, "ask", cwd);
       if (result.thread.id !== nativeId)
         throw new Error("Codex resumed a different thread.");
@@ -257,7 +262,11 @@ export async function openCodexSession(
     } else {
       const result = await client.startThread(cwd, chosen ?? undefined);
       nativeId = result.thread.id;
-      recorder = codexRecord.open(nativeId, emit);
+      recorder = codexRecord.open(
+        nativeId,
+        emit,
+        input.cardRepos !== undefined,
+      );
       recorder.onReply?.("thread/start", result);
     }
     if (lost) throw lost;
@@ -358,6 +367,12 @@ export async function openCodexSession(
           const model = turn.model ?? current.model;
           const effort = turn.effort ?? current.effort;
           const known = models()?.find((option) => option.value === model);
+          const extra: [approval?: undefined, context?: CardContext] =
+            input.cardRepos
+              ? [undefined, await cardContext(cwd, input.cardRepos)]
+              : [];
+          if (closed) throw new ConflictError("Codex session is closed.");
+          if (stopping) throw new ConflictError("Codex turn was stopped.");
           const result = await client.startTurn(
             nativeId,
             text,
@@ -367,6 +382,7 @@ export async function openCodexSession(
             effort !== null && known && !known.efforts.includes(effort)
               ? null
               : effort,
+            ...extra,
           );
           if (closed) throw new ConflictError("Codex session is closed.");
           recorder.onReply?.("turn/start", result, nativeId);
