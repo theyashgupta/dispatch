@@ -18,6 +18,7 @@ import {
   accountDefaultModelArgs,
   groupLaunchArgs,
   chatCommands,
+  composerCommands,
   turnCost,
 } from "../../modules/providers/index.js";
 import {
@@ -1546,8 +1547,12 @@ export async function reviewChatKey(id: string): Promise<string> {
  * The input check of `sendReviewInput` scans the same folder, so a listed command and an accepted command match.
  */
 export async function reviewCommands(id: string): Promise<CommandItem[]> {
-  await streamReview(id);
-  return chatCommands(REVIEW_COMMAND_ROOT);
+  return (await reviewCommandList(id)).commands;
+}
+
+export async function reviewCommandList(id: string) {
+  const session = await streamReview(id);
+  return composerCommands(session, await chatCommands(REVIEW_COMMAND_ROOT));
 }
 
 const RUN_WAIT = "Wait until the new run starts.";

@@ -14,6 +14,7 @@ import { createRoot } from "react-dom/client";
 import { ChatComposer } from "./ChatComposer.js";
 
 type Input = {
+  "aria-expanded"?: boolean;
   value: string;
   ref: RefObject<HTMLTextAreaElement | null>;
   onChange: (event: {
@@ -68,6 +69,7 @@ function composer(
   });
   const sent: string[] = [];
   const props: ComponentProps<typeof ChatComposer> = {
+    capabilities: { readsFileMentions: true },
     state: { enabled: true, parkedNotice: parked ? "parked" : undefined },
     pending: false,
     feedback: null,
@@ -113,6 +115,9 @@ function composer(
           target: { value, selectionStart: caret, selectionEnd: caret },
         }),
       );
+    },
+    get menuOpen() {
+      return input["aria-expanded"] === true;
     },
     get keyHandler() {
       return input.onKeyDown;
@@ -483,4 +488,29 @@ test("inserting a trigger before existing text preserves that text", async (t) =
   });
   await c.key("Tab");
   assert.equal(c.box.value, "@abc hello.txt");
+});
+
+test("a provider without file mentions opens only the slash menu and sends no file search", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const c = composer(t);
+  const searches: string[] = [];
+  const props = {
+    capabilities: { readsFileMentions: false },
+    searchFiles: (query: string) => {
+      searches.push(query);
+      return Promise.resolve([]);
+    },
+  };
+  c.render(props);
+  c.type("look @src");
+  const opened = c.menuOpen;
+  await act(async () => {
+    t.mock.timers.tick(200);
+    await Promise.resolve();
+  });
+  assert.deepEqual({ opened, searches }, { opened: false, searches: [] });
+  c.type("/comp");
+  assert.equal(c.menuOpen, true);
+  await c.key("Tab");
+  assert.equal(c.box.value, "/compact ");
 });

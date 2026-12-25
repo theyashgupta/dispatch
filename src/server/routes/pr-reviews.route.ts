@@ -36,7 +36,7 @@ import {
   recheckFinding,
   reReview,
   reviewChatKey,
-  reviewCommands,
+  reviewCommandList,
   reviewModelState,
   reviewView,
   runAgain,
@@ -503,9 +503,7 @@ prReviewsRouter.get(
 );
 
 prReviewsRouter.get("/pr-reviews/:id/commands", async (req, res) => {
-  res
-    .status(200)
-    .json({ commands: await reviewCommands(reviewId(req.params)) });
+  res.status(200).json(await reviewCommandList(reviewId(req.params)));
 });
 
 prReviewsRouter.get("/pr-reviews/:id/model", async (req, res) => {

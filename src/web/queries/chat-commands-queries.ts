@@ -1,18 +1,16 @@
 import { queryOptions, useQuery } from "@tanstack/react-query";
-import {
-  BUILTIN_COMMANDS,
-  type CommandItem,
-} from "../../shared/chat-commands.js";
+import { BUILTIN_COMMANDS } from "../../shared/chat-commands.js";
 import { getChatCommands } from "./chat-commands-api.js";
 import { sessionPath, type ChatOwner } from "./transcript-api.js";
 
 export const chatCommandsKeys = {
-  list: (owner: ChatOwner) => ["chat-commands", sessionPath(owner)] as const,
+  list: (owner: ChatOwner, sessionId?: string) =>
+    ["chat-commands", sessionPath(owner), sessionId] as const,
 };
 
-export function chatCommandsQueryOptions(owner: ChatOwner) {
+export function chatCommandsQueryOptions(owner: ChatOwner, sessionId?: string) {
   return queryOptions({
-    queryKey: chatCommandsKeys.list(owner),
+    queryKey: chatCommandsKeys.list(owner, sessionId),
     queryFn: () => getChatCommands(owner),
     staleTime: 60_000,
   });
@@ -27,10 +25,14 @@ export function chatCommandsQueryOptions(owner: ChatOwner) {
 export function useChatCommands(
   owner: ChatOwner,
   shown: boolean,
-): readonly CommandItem[] {
+  sessionId: string | undefined,
+) {
   const query = useQuery({
-    ...chatCommandsQueryOptions(owner),
+    ...chatCommandsQueryOptions(owner, sessionId),
     enabled: shown,
   });
-  return query.data?.commands ?? BUILTIN_COMMANDS;
+  return {
+    commands: query.data?.commands ?? BUILTIN_COMMANDS,
+    capabilities: query.data?.capabilities,
+  };
 }

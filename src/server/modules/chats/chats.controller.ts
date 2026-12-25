@@ -200,7 +200,7 @@ chatsRouter.get(
 );
 
 chatsRouter.get("/chats/:id/commands", async (req, res) => {
-  res.status(200).json({ commands: await chatCommandList(chatId(req.params)) });
+  res.status(200).json(await chatCommandList(chatId(req.params)));
 });
 
 chatsRouter.get("/chats/:id/model", (req, res) => {

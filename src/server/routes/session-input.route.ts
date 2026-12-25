@@ -12,7 +12,7 @@ import { ConflictError, NotFoundError } from "../shared/errors/index.js";
 import { settleCardMove } from "../services/orchestration/session-account-apply.js";
 import {
   cardCommandRoot,
-  cardCommands,
+  cardCommandList,
   userSendInput,
 } from "../services/orchestration/session-input.js";
 import { boardRepository } from "../store/board-repository.js";
@@ -131,9 +131,7 @@ sessionInputRouter.get("/sessions/:cardId/commands", async (req, res) => {
   const { cardId } = parseOrThrow(sessionCardParamsSchema, req.params);
   const card = boardRepository.getCard(cardId);
   if (!card) throw new NotFoundError("unknown-card");
-  res.status(200).json({
-    commands: await cardCommands(card),
-  });
+  res.status(200).json(await cardCommandList(card));
 });
 
 sessionInputRouter.use(httpErrorHandler);

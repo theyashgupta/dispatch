@@ -45,6 +45,7 @@ import {
   commandOptionId,
   TERMINAL_ONLY_REASON,
   type CommandItem,
+  type ComposerCapabilities,
 } from "../../../shared/chat-commands.js";
 import { modelLockNote } from "../../../shared/composer-model.js";
 import type { ComposerModel } from "../../../shared/model-picker.js";
@@ -108,6 +109,7 @@ interface ChatComposerProps {
   controls?: ReactNode;
   placeholder?: string;
   runtime?: "stream" | "tmux";
+  capabilities?: ComposerCapabilities;
   searchFiles?: FileSearch;
   commands?: readonly CommandItem[];
 }
@@ -137,6 +139,7 @@ export function ChatComposer({
   controls = null,
   placeholder,
   runtime = "tmux",
+  capabilities,
   searchFiles,
   commands = BUILTIN_COMMANDS,
 }: ChatComposerProps) {
@@ -441,6 +444,7 @@ export function ChatComposer({
     !answer &&
     !preview &&
     !lock &&
+    capabilities?.readsFileMentions === true &&
     searchFiles &&
     caret !== null &&
     caret <= value.length &&

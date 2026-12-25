@@ -28,6 +28,7 @@ import {
   NO_SESSION_PROVIDER_ID,
   getProvider,
   chatCommands,
+  composerCommands,
 } from "../../modules/providers/index.js";
 import { isStreamCard } from "../../../shared/stream-session.js";
 import { saveUploads, UploadsRefusedError } from "../infra/session-uploads.js";
@@ -342,6 +343,13 @@ export async function cardCommands(card: Card) {
     undefined,
     isStreamCard(card) ? "stream" : "tmux",
   );
+}
+
+export async function cardCommandList(card: Card) {
+  const active = card.sessions?.find(
+    (session) => session.id === card.activeSessionId,
+  );
+  return composerCommands(active, await cardCommands(card));
 }
 
 export interface StreamInputTarget {

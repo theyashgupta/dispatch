@@ -13,7 +13,6 @@ import {
   sessionProvider,
 } from "../../../shared/active-session.js";
 import { withTurnAdmission } from "../updates/index.js";
-import type { CommandItem } from "../../../shared/chat-commands.js";
 import {
   type KeptFile,
   keepLastFile,
@@ -21,6 +20,7 @@ import {
   getProvider,
   modelChoiceArgs,
   chatCommands,
+  composerCommands,
 } from "../providers/index.js";
 import { DEFAULT_BOARD_KEY } from "../../../shared/board-key.js";
 import {
@@ -899,6 +899,7 @@ export async function startChats(): Promise<() => void> {
   return () => clearInterval(timer);
 }
 
-export async function chatCommandList(id: string): Promise<CommandItem[]> {
-  return chatCommands(requireChat(id).folder);
+export async function chatCommandList(id: string) {
+  const chat = requireChat(id);
+  return composerCommands(chat, await chatCommands(chat.folder));
 }

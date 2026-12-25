@@ -13,6 +13,7 @@ import type { SessionAttachmentUpload } from "../../../shared/session-attachment
 import type {
   ClearContext,
   CommandItem,
+  ComposerCapabilities,
 } from "../../../shared/chat-commands.js";
 import { isPartialAnswer } from "../../../shared/chat-merge.js";
 import { withPendingSend } from "../../../shared/chat-groups.js";
@@ -62,6 +63,7 @@ import type { FileSearch } from "../../../shared/file-mentions.js";
 
 interface SessionChatProps {
   runtime?: "stream" | "tmux";
+  capabilities?: ComposerCapabilities;
   searchFiles?: FileSearch;
   agentLabel?: string;
   statusBar?: SessionStatusBar;
@@ -150,6 +152,7 @@ export function SessionChat({
   escapeToLog = false,
   commands,
   runtime,
+  capabilities,
   searchFiles,
   clearConfirm = null,
 }: SessionChatProps) {
@@ -499,6 +502,7 @@ export function SessionChat({
               preset={preset}
               commands={commands}
               runtime={runtime}
+              capabilities={capabilities}
               searchFiles={searchFiles}
               restore={restore}
             />

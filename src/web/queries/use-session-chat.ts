@@ -191,7 +191,7 @@ export function useSessionChat({
   const events = useMemo(() => chatEvents(pages ?? []), [pages]);
   const newest = pages?.[0];
 
-  const commands = useChatCommands(owner, shown);
+  const { commands, capabilities } = useChatCommands(owner, shown, sessionId);
   const searchFiles = useCallback<FileSearch>(
     (query, signal) => getChatFiles(owner, query, signal),
     [owner],
@@ -737,6 +737,7 @@ export function useSessionChat({
       },
       onSend,
       commands,
+      capabilities,
       searchFiles,
       runtime: isStream ? ("stream" as const) : ("tmux" as const),
       stream,

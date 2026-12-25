@@ -1,5 +1,12 @@
 import { codexHistory } from "./codex-record.service.js";
-import { DEFAULT_PROVIDER_ID } from "../../../shared/active-session.js";
+import type {
+  ChatCommandList,
+  CommandItem,
+} from "../../../shared/chat-commands.js";
+import {
+  DEFAULT_PROVIDER_ID,
+  sessionProvider,
+} from "../../../shared/active-session.js";
 import {
   isRecapOverlay,
   stripVolatile,
@@ -151,6 +158,19 @@ const providers = new Map<
   [claude.id, { provider: createSessionProvider(claude), adapter: claude }],
   [codex.id, { provider: codex }],
 ]);
+
+export function composerCommands(
+  session: { provider?: string } | undefined,
+  commands: CommandItem[],
+): ChatCommandList {
+  return {
+    commands,
+    capabilities: {
+      readsFileMentions:
+        session !== undefined && sessionProvider(session) === claude.id,
+    },
+  };
+}
 
 export function lookupProvider(id: string): Provider {
   const entry = providers.get(id);
