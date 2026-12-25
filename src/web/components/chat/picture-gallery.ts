@@ -67,12 +67,7 @@ export function resolvePicture(
       added.push(item);
     } else if (live && !inQueue) {
       added.length = 0;
-      if (
-        queued &&
-        (preview
-          ? sameFile(item) && item.name === selected.name
-          : samePosition(item) && sameSource(item))
-      )
+      if (queued && !preview && samePosition(item) && sameSource(item))
         overlap = item;
     }
   }

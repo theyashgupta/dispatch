@@ -180,12 +180,22 @@ test("the viewer keeps showing the same message's picture while the list changes
     steps: [GalleryItem[], GalleryItem][];
     navigate?: boolean;
   }[] = [
-    {
-      label: "an older copy cannot replace a preview during a delivery gap",
-      initial: pending,
+    ...[pending, liveA].map((initial) => ({
+      label: "an older copy cannot replace " + initial.key + " during a gap",
+      initial,
       steps: [
-        [[old, pending], pending],
-        [[old], pending],
+        [[old, initial], initial],
+        [[old], initial],
+        [[old, storedA], storedA],
+      ] satisfies [GalleryItem[], GalleryItem][],
+    })),
+    {
+      label: "a queued preview returns before its stored copy arrives",
+      initial: liveA,
+      steps: [
+        [[old, liveA], liveA],
+        [[old], liveA],
+        [[old, liveA], liveA],
         [[old, storedA], storedA],
       ],
     },
@@ -209,11 +219,11 @@ test("the viewer keeps showing the same message's picture while the list changes
       },
     ]),
     {
-      label: "a queued preview opens while its stored copy is listed",
+      label: "a queued preview stays when its stored copy was listed at open",
       initial: liveA,
       steps: [
         [[storedA, liveA], liveA],
-        [[storedA], storedA],
+        [[storedA], liveA],
       ],
     },
     {
