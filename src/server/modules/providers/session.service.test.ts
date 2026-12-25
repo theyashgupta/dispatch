@@ -90,9 +90,7 @@ async function fixture(
   const session = await provider.open({
     sessionId,
     ...hooks,
-    argv,
     cwd: "/repo",
-    env,
     nativeId: "abc",
     turn: () => ({ ...current }),
     onModel(model, error) {
@@ -105,12 +103,16 @@ async function fixture(
     onAnswered(id) {
       requests.delete(id);
     },
-    terminal: {
-      path: "fake",
-      args: ["--verbose"],
-      settingsPath: "settings",
-      hooks: null,
-      configDir: "/account",
+    claude: {
+      argv,
+      env,
+      terminal: {
+        path: "fake",
+        args: ["--verbose"],
+        settingsPath: "settings",
+        hooks: null,
+        configDir: "/account",
+      },
     },
   });
   const reply = (index: number, error?: string) => {
@@ -803,8 +805,10 @@ void test("a fake stream crash ends the written turn once", async (t) => {
   });
   const session = await createSessionProvider(adapter).open({
     sessionId: "dispatch",
-    argv: fakeStreamArgv(writeFakeClaudeStream(cwd)),
-    env: { FAKE_CLAUDE_STREAM_SCENARIO: scenario },
+    claude: {
+      argv: fakeStreamArgv(writeFakeClaudeStream(cwd)),
+      env: { FAKE_CLAUDE_STREAM_SCENARIO: scenario },
+    },
     cwd,
     turn: () => turn,
     lookup: () => undefined,

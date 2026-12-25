@@ -245,17 +245,19 @@ export type TurnEvent = TurnDetails & {
 export interface OpenInput {
   sessionId: string;
   onEvent?(event: TurnEvent): void;
-  argv: string[];
-  env: Record<string, string>;
   cwd: string;
   nativeId?: string;
   turn(): TurnOptions;
-  terminal?: {
-    path: string;
-    args: string[];
-    settingsPath: string;
-    hooks: TuiLaunchInput["hooks"];
-    configDir?: string;
+  claude?: {
+    argv: string[];
+    env: Record<string, string>;
+    terminal?: {
+      path: string;
+      args: string[];
+      settingsPath: string;
+      hooks: TuiLaunchInput["hooks"];
+      configDir?: string;
+    };
   };
   lookup(id: string): PendingRequest | undefined;
   onOpen?(session: ProviderSession): void;
