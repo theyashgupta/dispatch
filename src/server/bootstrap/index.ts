@@ -649,3 +649,11 @@ if (
     process.exit(1);
   });
 }
+
+/** Keep the handoff core in the production graph until a product caller exists. */
+export {
+  deliverHandoff,
+  recordHandoffSegment,
+  HandoffTranscriptMissing,
+  HandoffUnsupported,
+} from "../modules/handoff/index.js";
