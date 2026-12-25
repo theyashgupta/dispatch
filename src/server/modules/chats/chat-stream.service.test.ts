@@ -1906,6 +1906,54 @@ for (const immediate of [false, true]) {
   );
 }
 
+for (const armed of [false, true]) {
+  test(
+    "an account move after effort sends no Continue with auto-resume " +
+      (armed ? "on" : "off"),
+    async (t) => {
+      const c = recoveryClock(t, true);
+      const id = await newChat();
+      const open = await openLimitedStream(t, id, c.sent);
+      open.onLine?.("", {
+        kind: "rate_limit",
+        status: "rejected",
+        resetAt: c.resetAt,
+      });
+      open.onLine?.("", {
+        kind: "result",
+        subtype: "error",
+        isError: true,
+        totalCostUsd: null,
+        text: "",
+      });
+      const recovery = { resetAt: c.resetAt, autoResume: armed };
+      if (armed) await svc.setChatRecovery(id, recovery);
+      open.onEffort?.("/effort high", "high");
+      open.onEvent?.({
+        sessionId: open.sessionId,
+        seq: 1,
+        at: c.resetAt,
+        turnId: "effort",
+        type: "turn.ended",
+        status: "completed",
+        code: "success",
+        settlesEffort: true,
+      });
+      assert.equal(svc.chatStreamStatus(id).alive, true);
+      assert.equal(await svc.moveChatAccount(id, ACCOUNT_B), "moved");
+      assert.deepEqual(c.sent, []);
+      assert.deepEqual(svc.requireChat(id).limitRecovery, recovery);
+      assert.deepEqual(table.getChat(id)?.limitRecovery, recovery);
+      assert.equal(c.timers.size, armed ? 1 : 0);
+      c.advance();
+      await c.fire();
+      await c.fire();
+      assert.deepEqual(c.sent, armed ? ["Continue."] : []);
+      assert.equal(c.timers.size, 0);
+    },
+  );
+}
+
 for (const dueDuringEffort of [false, true]) {
   test(
     "effort keeps the reset " +

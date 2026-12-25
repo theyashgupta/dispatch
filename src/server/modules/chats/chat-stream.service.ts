@@ -188,6 +188,7 @@ const sending = new Map<string, number>();
 const stopping = new Map<string, Promise<void>>();
 const deleted = new Set<string>();
 const moves = new Map<string, Promise<unknown>>();
+/** Account moves follow the stream state even when an effort command preserves a scheduled reset. */
 const limited = new Set<string>();
 const continuations = new Map<string, LimitRecovery>();
 const resets = recoveryTimers({
@@ -783,21 +784,22 @@ const chatStreamPort: StreamOwnerPort = {
   },
   isStarting: () => false,
   setState(id, _key, state, interrupted, turn) {
-    if (turn?.exited && limited.has(id) && !interrupted) {
+    const turnEnded = TURN_END.has(state);
+    if (state === "usage_limit_wait") limited.add(id);
+    else limited.delete(id);
+    const wasLimited = chatRecord(id)?.state === "usage_limit_wait";
+    if (turn?.exited && wasLimited && !interrupted) {
       if (!turn.running) return Promise.resolve();
       state = "usage_limit_wait";
     }
     const running = turn?.running && !turn.exited;
-    const keepEffort =
-      turn?.effort && chatRecord(id)?.state === "usage_limit_wait";
+    const keepEffort = turn?.effort && wasLimited;
     if (keepEffort) state = "usage_limit_wait";
     const prior = continuations.get(id);
     const failed =
       turn?.undelivered && state === "api_error" ? prior : undefined;
     if (failed) state = "usage_limit_wait";
     lastActive.set(id, chatStreamTools.now());
-    if (state === "usage_limit_wait") limited.add(id);
-    else limited.delete(id);
     const written = writeChat(id, (c) => {
       if (keepEffort) {
         const recovery = c.limitRecovery;
@@ -829,10 +831,7 @@ const chatStreamPort: StreamOwnerPort = {
       c.state = state;
       if (state === "working") c.turnLost = false;
     });
-    if (
-      TURN_END.has(state) &&
-      chatRecord(id)?.pendingClaudeAccountId !== undefined
-    ) {
+    if (turnEnded && chatRecord(id)?.pendingClaudeAccountId !== undefined) {
       void applyQueuedPick(id).catch((err: unknown) => {
         console.warn(`[chats] queued account change failed: ${String(err)}`);
       });
