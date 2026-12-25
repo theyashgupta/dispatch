@@ -181,3 +181,11 @@ void test("an automatic result with no origin ends the turn as before", async (t
   s.automaticResult({ origin: undefined });
   assert.deepEqual(s.sent(), ["held"]);
 });
+
+void test("a child that exits before the /effort result does not report the command as a lost message", async (t) => {
+  const s = await effortInAutomaticTurn(t);
+  s.automaticResult();
+  await s.crash();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.doesNotMatch(s.status().notice ?? "", /effort/);
+});
