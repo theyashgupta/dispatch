@@ -168,6 +168,7 @@ const provider = createCodexProvider({
         turnId = randomUUID();
         return Promise.resolve({ turn: { id: turnId } });
       },
+      steerTurn: () => Promise.resolve({ turnId }),
       interruptTurn: () => Promise.resolve({}),
       answer: () => {},
     };

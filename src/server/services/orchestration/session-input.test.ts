@@ -931,7 +931,7 @@ void test("Stop keeps late uploads and cancelled starts in the composer", async 
           throw new Error("write failed");
         });
         assert.throws(
-          () => stream.holdStream(ownerId, sessionId, "hold", true),
+          () => stream.holdStream(ownerId, sessionId, "hold"),
           /write failed/,
         );
         save.mock.restore();
