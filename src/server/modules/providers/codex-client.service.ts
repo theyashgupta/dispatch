@@ -1,3 +1,4 @@
+import type { CardContext } from "./codex-context.service.js";
 import { connectSocket } from "./codex-socket.service.js";
 import type {
   CodexId,
@@ -246,6 +247,7 @@ export class CodexClient {
     model: string | null,
     effort: string | null,
     approval?: CodexApproval,
+    additionalContext?: CardContext,
   ) {
     if (mode === "ask" && this.#writeRoots.get(threadId) !== cwd)
       await this.updatePolicy(threadId, mode, cwd, approval);
@@ -253,6 +255,7 @@ export class CodexClient {
     return this.#call<{ turn: { id: string } }>("turn/start", {
       threadId,
       input: [{ type: "text", text, text_elements: [] }],
+      ...(additionalContext && { additionalContext }),
       ...(model === null ? {} : { model }),
       ...(effort === null ? {} : { effort }),
       ...policy(mode, cwd, approval),

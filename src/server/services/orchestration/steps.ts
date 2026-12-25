@@ -58,6 +58,8 @@ import {
 } from "../../modules/accounts/index.js";
 import {
   NO_SESSION_PROVIDER_ID,
+  assertSingleCodexSession,
+  CodexOrphanGroupError,
   getProvider,
   groupLaunchArgs,
   launchModelOf,
@@ -132,6 +134,9 @@ export interface SagaContext {
   createdWorktrees: { repoPath: string; worktreePath: string }[];
   createdBranches: { repoPath: string; branch: string }[];
   tmuxSessionCreated: boolean;
+  codex?: boolean;
+  beforeCodex?: Session;
+  startFinished?: Promise<void>;
   requestedAccountId?: string;
   claudeAccountId?: string;
   accountPinned?: true;
@@ -860,6 +865,28 @@ async function buildStreamLaunch(
   };
 }
 
+export const CODEX_STOP_FAILURE =
+  "Could not stop the previous Codex app-server. Retry before starting another session.";
+
+/** A new server key cannot reuse a server still owned by an earlier attempt. */
+export async function stopPendingCodexSessions(
+  card: Card,
+  targetId: string | undefined,
+): Promise<boolean> {
+  let canStart = true;
+  for (const session of card.sessions ?? []) {
+    if (session.id === targetId || !session.codexStopPending) continue;
+    try {
+      await streamTools.stop(session.id, undefined, "codex");
+    } catch (error) {
+      if (!(error instanceof CodexOrphanGroupError)) canStart = false;
+      continue;
+    }
+    await store.clearCodexStopPending(card.id, session.id);
+  }
+  return canStart;
+}
+
 /**
  * Build the launch of a stream session that restarts after its process ended.
  *
@@ -878,6 +905,12 @@ export async function relaunchStream(
   const cwd = session?.workspacePath ?? card?.workspacePath;
   if (!card || !session || !cwd) {
     throw new Error(`no stream session ${sessionId} on card ${cardId}`);
+  }
+  if (sessionProvider(session) === "codex") {
+    assertSingleCodexSession(card, sessionId);
+    if (!(await stopPendingCodexSessions(card, sessionId)))
+      throw new Error(CODEX_STOP_FAILURE);
+    return { cwd, argv: [], env: {} };
   }
   const account = await resolveLaunchAccount(
     await applyPendingAtLaunch(cardId, sessionId),
@@ -986,6 +1019,32 @@ const startClaude: SagaStep = {
   name: "starting claude",
   statusText: "Starting Claude…",
   async run(ctx) {
+    const initial = store.getCard(ctx.card.id);
+    const sessionId = ctx.sessionId ?? initial?.activeSessionId;
+    const target = initial?.sessions?.find((s) => s.id === sessionId);
+    if (ctx.codex) {
+      if (!sessionId) throw new Error("Missing Codex workspace.");
+      ctx.beforeCodex = await store.prepareCodexSession(ctx.card.id, sessionId);
+      const prepared = store
+        .getCard(ctx.card.id)
+        ?.sessions?.find((s) => s.id === sessionId);
+      if (prepared?.provider !== "codex")
+        throw new Error("Missing Codex session.");
+      ctx.stream = {
+        sessionId,
+        launch: {
+          cwd: ctx.workspacePath,
+          argv: [],
+          env: {},
+          startFinished: ctx.startFinished,
+        },
+      };
+      return;
+    }
+    if (target?.codexStopPending)
+      await streamTools.stop(target.id, undefined, "codex");
+    if (target?.provider === "codex" && !target.claudeSessionId)
+      await store.releaseCodexSession(ctx.card.id, target.id);
     const account = await resolveLaunchAccount(await startAccountOf(ctx));
     ctx.claudeAccountId = account.id;
     if (streamRuntimeWanted(ctx.card)) {
@@ -1023,10 +1082,28 @@ const startClaude: SagaStep = {
   async undo(ctx) {
     if (ctx.stream) {
       const { sessionId } = ctx.stream;
-      await streamTools.stop(sessionId).catch(() => {});
-      await store
-        .setSessionRuntime(ctx.card.id, sessionId, undefined)
-        .catch(() => {});
+      if (ctx.beforeCodex) {
+        let stopPending = false;
+        try {
+          await streamTools.stop(sessionId, undefined, "codex");
+        } catch {
+          stopPending = true;
+        }
+        await store.rollbackCodexSession(
+          ctx.card.id,
+          ctx.beforeCodex,
+          stopPending,
+        );
+        const token = store
+          .getCard(ctx.card.id)
+          ?.sessions?.find((s) => s.id === sessionId)?.hookToken;
+        if (token) registerHookToken(token, ctx.card.id, sessionId);
+      } else {
+        await streamTools.stop(sessionId).catch(() => {});
+        await store
+          .setSessionRuntime(ctx.card.id, sessionId, undefined)
+          .catch(() => {});
+      }
     }
     if (ctx.tmuxSessionCreated) {
       await killSession(`=dsp-${ctx.sessionName}`).catch(() => {});

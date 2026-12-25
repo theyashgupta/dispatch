@@ -116,6 +116,7 @@ export async function startCard(
   newSession?: boolean,
   inheritFrom?: string,
   accountId?: string,
+  provider?: "codex",
 ): Promise<StartResult> {
   const body = {
     extraDirection,
@@ -125,6 +126,7 @@ export async function startCard(
     newSession: newSession === true ? true : undefined,
     inheritFrom,
     accountId,
+    provider,
   };
   const result = await http(`/api/cards/${encodeURIComponent(id)}/start`, {
     method: "POST",
