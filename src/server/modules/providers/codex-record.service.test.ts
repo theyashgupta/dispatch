@@ -668,7 +668,12 @@ test("thread start and resume preserve the original bytes without chat tools", a
       };
       const extra = dispatch ? { config: { mcp_servers: { dispatch } } } : {};
       assert.deepEqual(calls.splice(0), [
-        JSON.stringify({ ...extra, cwd: ".", ...policy }),
+        JSON.stringify({
+          historyMode: "paginated",
+          ...extra,
+          cwd: ".",
+          ...policy,
+        }),
         JSON.stringify({ ...extra, ...policy, threadId, excludeTurns: true }),
       ]);
     }
