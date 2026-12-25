@@ -204,7 +204,11 @@ export interface BoardRepository {
     accountId: string,
   ): Promise<void>;
   markAccountStale(id: string, sessionId: string): Promise<void>;
-  prepareCodexSession(id: string, sessionId: string): Promise<void>;
+  prepareCodexSession(
+    id: string,
+    sessionId: string,
+  ): Promise<Session | undefined>;
+  rollbackCodexSession(id: string, previous: Session): Promise<void>;
   setSessionRuntime(
     id: string,
     sessionId: string,

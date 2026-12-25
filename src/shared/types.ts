@@ -485,6 +485,7 @@ export interface TerminalError {
 }
 
 export interface StartError {
+  provider?: "codex";
   step: string;
   stderr: string;
   variant?: "config" | "branch-conflict" | "repl-timeout" | "generic";

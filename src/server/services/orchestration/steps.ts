@@ -134,6 +134,8 @@ export interface SagaContext {
   createdBranches: { repoPath: string; branch: string }[];
   tmuxSessionCreated: boolean;
   codex?: boolean;
+  beforeCodex?: Session;
+  startFinished?: Promise<void>;
   requestedAccountId?: string;
   claudeAccountId?: string;
   accountPinned?: true;
@@ -996,7 +998,7 @@ const startClaude: SagaStep = {
       const sessionId =
         ctx.sessionId ?? store.getCard(ctx.card.id)?.activeSessionId;
       if (!sessionId) throw new Error("Missing Codex workspace.");
-      await store.prepareCodexSession(ctx.card.id, sessionId);
+      ctx.beforeCodex = await store.prepareCodexSession(ctx.card.id, sessionId);
       const prepared = store
         .getCard(ctx.card.id)
         ?.sessions?.find((s) => s.id === sessionId);
@@ -1004,7 +1006,12 @@ const startClaude: SagaStep = {
         throw new Error("Missing Codex session.");
       ctx.stream = {
         sessionId,
-        launch: { cwd: ctx.workspacePath, argv: [], env: {} },
+        launch: {
+          cwd: ctx.workspacePath,
+          argv: [],
+          env: {},
+          startFinished: ctx.startFinished,
+        },
       };
       return;
     }
@@ -1046,8 +1053,13 @@ const startClaude: SagaStep = {
     if (ctx.stream) {
       const { sessionId } = ctx.stream;
       await streamTools.stop(sessionId).catch(() => {});
-      if (ctx.codex) await store.markSessionLost(ctx.card.id, sessionId);
-      else
+      if (ctx.beforeCodex) {
+        await store.rollbackCodexSession(ctx.card.id, ctx.beforeCodex);
+        const token = store
+          .getCard(ctx.card.id)
+          ?.sessions?.find((s) => s.id === sessionId)?.hookToken;
+        if (token) registerHookToken(token, ctx.card.id, sessionId);
+      } else
         await store
           .setSessionRuntime(ctx.card.id, sessionId, undefined)
           .catch(() => {});

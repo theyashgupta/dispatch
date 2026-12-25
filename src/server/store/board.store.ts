@@ -1975,11 +1975,16 @@ class BoardStore extends EventEmitter {
     });
   }
 
-  prepareCodexSession(id: string, sessionId: string): Promise<void> {
+  prepareCodexSession(
+    id: string,
+    sessionId: string,
+  ): Promise<Session | undefined> {
+    let previous: Session | undefined;
     return this.enqueue(() => {
       const card = this.cards.get(id);
       const session = card?.sessions?.find((s) => s.id === sessionId);
       if (!card || !session) return [];
+      previous = { ...session };
       this.clearHookToken(card, sessionId);
       this.setActiveSession(
         card,
@@ -2001,6 +2006,48 @@ class BoardStore extends EventEmitter {
         sessionId,
       );
       if (session.state === "stopped") writeSessionState(session, "idle");
+      return [];
+    }).then(() => previous);
+  }
+
+  /** A created thread belongs to Codex even when its kickoff could not be sent. */
+  rollbackCodexSession(id: string, previous: Session): Promise<void> {
+    return this.enqueue(() => {
+      const card = this.cards.get(id);
+      const session = card?.sessions?.find((s) => s.id === previous.id);
+      if (!card || session?.provider !== "codex") return [];
+      if (session.claudeSessionId) {
+        this.loseSession(card, session.id);
+        writeSessionState(session, "stopped");
+        session.stateSince = new Date().toISOString();
+        delete session.stateReason;
+      } else {
+        this.setActiveSession(
+          card,
+          {
+            provider: previous.provider,
+            runtime: previous.runtime,
+            agentLabel: previous.agentLabel,
+            claudeAccountStale: previous.claudeAccountStale,
+            terminalMove: previous.terminalMove,
+            transcriptPath: previous.transcriptPath,
+            claudeAccountId: previous.claudeAccountId,
+            pendingClaudeAccountId: previous.pendingClaudeAccountId,
+            accountPinned: previous.accountPinned,
+            modelChoice: previous.modelChoice,
+            launchModel: previous.launchModel,
+            hookToken: previous.hookToken,
+            state: previous.state,
+            stateSince: previous.stateSince,
+            stateReason: previous.stateReason,
+            turnStartedAt: previous.turnStartedAt,
+          },
+          session.id,
+        );
+        session.hookRoutedAt = previous.hookRoutedAt;
+        if (session.id === card.activeSessionId)
+          card.hookRoutedAt = previous.hookRoutedAt;
+      }
       return [];
     });
   }

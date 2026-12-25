@@ -41,7 +41,10 @@ const { continueInTerminal } =
 const { moveOrQueue, chatStreamSessions } =
   await import("../../services/orchestration/session-account-apply.js");
 
-const { stopDoneCard } =
+const { failure } = await import("./utils/index.js");
+const { codexStart } = await import("./codex-card.service.js");
+const { resetCard } = await import("../../services/orchestration/reset.js");
+const { stopDoneCard, stopDoneSession } =
   await import("../../services/orchestration/done-stop.js");
 const { cleanupWorkspace } =
   await import("../../services/orchestration/cleanup.js");
@@ -58,18 +61,30 @@ const prompts: string[] = [];
 let notify: (method: string, params: Record<string, unknown>) => void;
 let approve: () => void;
 let turnId = "";
+const failStart = new Set<string>();
+const failStop = new Set<string>();
+let rejectTurn = false;
+let disconnect: () => void;
 const provider = createCodexProvider({
   server: {
     start: (key) => {
       starts.push(key);
+      if (failStart.delete(key))
+        return Promise.reject(new Error("Cannot open"));
       return Promise.resolve({ socketPath: "" });
     },
     stop: (key) => {
       stops.push(key);
+      if (failStop.delete(key))
+        return Promise.reject(
+          new Error("Cannot verify the Codex process group"),
+        );
       return Promise.resolve();
     },
   },
   client: (_, events) => {
+    disconnect = () =>
+      events.onFailure?.(failure("transport", "lost", "Socket lost."));
     let threadId: string = randomUUID();
     notify = (method, params) =>
       events.onNotification?.({
@@ -108,6 +123,10 @@ const provider = createCodexProvider({
           context?.["dispatch-01"]?.value ?? "",
           /cannot commit or push/,
         );
+        if (rejectTurn) {
+          rejectTurn = false;
+          return Promise.reject(new Error("Rejected"));
+        }
         prompts.push(text);
         turnId = randomUUID();
         return Promise.resolve({ turn: { id: turnId } });
@@ -306,6 +325,154 @@ void test("Done stops a persisted app-server even before the first send after a 
   await store.moveCardManual(c.id, "done");
   await stopDoneCard(c.id);
   assert.equal(stops.at(-1), key);
+});
+
+void test("an unmarked Codex answer returns the card to Needs Input", async () => {
+  const c = await started();
+  finish("No marker here");
+  await flush();
+  assert.equal(c.read().column, "needs_input");
+  assert.match(c.read().statusReason ?? "", /Turn ended with no known status/);
+  await stopStream(c.key);
+});
+
+void test("a failed turn and a mid-turn disconnect both need attention", async () => {
+  const c = await started();
+  notify("turn/completed", {
+    turn: { id: turnId, status: "failed", error: { message: "Failed" } },
+  });
+  await flush();
+  assert.equal(c.read().column, "needs_input");
+  assert.ok(c.read().statusReason);
+  await sendStream(c.id, c.key, "again");
+  await flush();
+  assert.equal(c.read().column, "in_progress");
+  disconnect();
+  await flush();
+  assert.equal(c.read().column, "needs_input");
+});
+
+void test("a rejected kickoff needs attention even before the start finishes", async () => {
+  const c = await card();
+  await flush();
+  rejectTurn = true;
+  await startSession(c.id, "", config, choice);
+  await flush();
+  assert.equal(c.read().column, "needs_input");
+  await stopStream(c.session().id);
+});
+
+async function failedStart() {
+  const c = await card();
+  const before = structuredClone(c.session());
+  await flush();
+  failStart.add(before.id);
+  await startSession(c.id, "", config, choice);
+  assert.ok(c.read().startError);
+  return { ...c, before };
+}
+
+void test("Retry carries Codex through the dialog and refuses a blocked retry", async (t) => {
+  const c = await failedStart();
+  assert.equal(c.read().startError?.provider, "codex");
+  await flush();
+  let providerId: string | undefined;
+  const capture: typeof startSession = (_id, _text, _config, opts) => {
+    providerId = opts?.provider;
+    return Promise.resolve();
+  };
+  t.mock.method(sessionStarter, "start", capture);
+  await startCardFromDialog(c.id, { extraDirection: "" });
+  assert.equal(providerId, "codex");
+  await store.setBlockedBy(c.id, ["other"]);
+  await assert.rejects(
+    prepareCardStart(c.id, { extraDirection: "" }),
+    /blocked/i,
+  );
+});
+
+void test("Retry of a failed new session retains the Codex choice", async () => {
+  const c = await card();
+  await store.setStartError(c.id, {
+    provider: "codex",
+    newSession: true,
+    step: "preparing workspace",
+    stderr: "Failed",
+  });
+  assert.equal(codexStart(c.read(), undefined, true), true);
+  await startSession(c.id, "", config, { newSession: true });
+  assert.equal(c.read().startError, null);
+  assert.equal(c.session().provider, "codex");
+  await stopStream(c.session().id);
+});
+
+void test("a failed first open restores the session and leaves fresh starts free to use Claude", async () => {
+  const c = await failedStart();
+  assert.equal(c.session().provider, c.before.provider);
+  assert.equal(c.session().runtime, c.before.runtime);
+  assert.equal(c.session().agentLabel, c.before.agentLabel);
+  assert.equal(
+    codexStart(c.read(), undefined, false, undefined, "default"),
+    false,
+  );
+  assert.equal(codexStart({ ...c.read(), startError: null }, undefined), false);
+  assert.equal(codexStart(c.read(), undefined, true), false);
+  await startSession(c.id, "", config, { ...choice, newSession: true });
+  const second = c.session().id;
+  assert.notEqual(second, c.before.id);
+  await stopStream(second);
+  await store.markSessionLost(c.id, second);
+  await startSession(c.id, "", config);
+  assert.equal(c.read().startError, null);
+  await stopStream(second);
+});
+
+void test("failed relaunch keeps the thread stopped and resumable", async () => {
+  const c = await started();
+  const thread = agentSessionId(c.session());
+  assert.ok(thread);
+  await stopStream(c.key);
+  await store.markSessionLost(c.id, c.key);
+  await flush();
+  failStart.add(c.key);
+  await startSession(c.id, "", config);
+  assert.ok(c.read().startError);
+  assert.equal(c.session().state, "stopped");
+  assert.equal(agentSessionId(c.session()), thread);
+});
+
+void test("cleanup warns about an unverified process group and removes the workspace", async () => {
+  const c = await started();
+  const path = c.session().workspacePath!;
+  assert.ok(existsSync(path));
+  await flush();
+  failStop.add(c.key);
+  await cleanupWorkspace(c.id, c.key, { force: true });
+  assert.match(c.session().cleanupWarning ?? "", /Codex process group/);
+  assert.equal(existsSync(path), false);
+});
+
+void test("reset reports the leftover process group and preserves the workspace for retry", async () => {
+  const c = await started();
+  await flush();
+  failStop.add(c.key);
+  const result = await resetCard(c.id);
+  assert.ok(!result.ok);
+  assert.equal(result.status, 500);
+  assert.match(result.error, /Codex process group/);
+  assert.ok(existsSync(c.session().workspacePath!));
+  assert.deepEqual(await resetCard(c.id), { ok: true });
+});
+
+void test("Stop on Done retries an unverified process group", async () => {
+  const c = await started();
+  await store.moveCardManual(c.id, "done");
+  await flush();
+  failStop.add(c.key);
+  await assert.rejects(stopDoneSession(c.id), /Codex process group/);
+  await stopDoneSession(c.id);
+  assert.equal(c.session().state, "stopped");
+  assert.equal(stops.filter((id) => id === c.key).length, 2);
 });
 
 void test("Done, workspace deletion and shutdown each close the card app-server", async () => {

@@ -53,7 +53,18 @@ export async function resetCard(cardId: string): Promise<ResetOutcome> {
   try {
     const sessions = card.sessions?.length ? card.sessions : [card];
     for (const s of card.sessions ?? []) {
-      if (s.runtime === "stream") await stopCardStream(s);
+      if (s.runtime !== "stream") continue;
+      try {
+        await stopCardStream(s);
+      } catch (error) {
+        if (s.provider !== "codex") throw error;
+        return {
+          ok: false,
+          status: 500,
+          error:
+            "Reset stopped because the Codex process group may still be running. Run Reset again.",
+        };
+      }
     }
     for (const s of sessions) await killSessionProcesses(s.tmuxSession);
 

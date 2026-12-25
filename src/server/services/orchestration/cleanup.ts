@@ -230,7 +230,16 @@ export async function cleanupWorkspace(
 
   const killT0 = perfCleanup ? performance.now() : 0;
   await killSessionProcesses(session);
-  if (target?.runtime === "stream") await stopCardStream(target);
+  let stopWarning: string | undefined;
+  if (target?.runtime === "stream") {
+    try {
+      await stopCardStream(target);
+    } catch (error) {
+      if (target.provider !== "codex") throw error;
+      stopWarning =
+        "The Codex process group may still be running. Retry cleanup.";
+    }
+  }
   const killMs = perfCleanup ? performance.now() - killT0 : 0;
 
   let worktreeRemoveMs = 0;
@@ -261,18 +270,15 @@ export async function cleanupWorkspace(
     );
   }
 
-  if (failures.length > 0) {
-    await store.recordCleanupWarning(
-      cardId,
-      resolvedId,
-      "Cleanup incomplete. Some worktrees may remain.",
-    );
-  } else if (isLegacyWorkspace) {
-    await store.recordCleanupWarning(
-      cardId,
-      resolvedId,
+  const warnings = stopWarning ? [stopWarning] : [];
+  if (failures.length > 0)
+    warnings.push("Cleanup incomplete. Some worktrees may remain.");
+  else if (isLegacyWorkspace)
+    warnings.push(
       "Cleanup kept worktree registrations. This ticket predates per-ticket workspaces.",
     );
+  if (warnings.length > 0) {
+    await store.recordCleanupWarning(cardId, resolvedId, warnings.join(" "));
   } else {
     await store.finishCleanup(cardId, resolvedId);
   }

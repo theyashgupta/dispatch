@@ -117,8 +117,12 @@ function toStartError(
   err: unknown,
   stepName: string,
   newSession: boolean,
+  codex: boolean,
 ): StartError {
-  const base = newSession ? { newSession: true } : {};
+  const base = {
+    ...(newSession && { newSession: true }),
+    ...(codex && { provider: "codex" as const }),
+  };
   if (err instanceof StartStepError) {
     return {
       step: err.step,
@@ -239,6 +243,7 @@ export async function startSession(
   const wantsNewSession = opts?.newSession === true;
   let reserved: ReservedSession | null = null;
   let settleReason: string | undefined;
+  let finishStart: (() => void) | undefined;
   try {
     const card = store.getCard(cardId);
     if (!card) return;
@@ -267,6 +272,7 @@ export async function startSession(
             : "no existing session to start another from";
         settleReason = "Start failed: " + stderr;
         await store.setStartError(cardId, {
+          ...(codex && { provider: "codex" }),
           step: "reserving session",
           stderr,
           variant: "generic",
@@ -368,6 +374,11 @@ export async function startSession(
       inheritBaseRef: reserved?.parentBranch,
       launchIntent,
       codex,
+      startFinished: codex
+        ? new Promise<void>((resolve) => {
+            finishStart = resolve;
+          })
+        : undefined,
       requestedAccountId: opts?.account,
     };
 
@@ -433,12 +444,18 @@ export async function startSession(
         await step.undo(ctx).catch(() => {});
       }
       if (reserved != null) {
-        await store.rollbackReservedSession(cardId, reserved.sessionId);
+        const reservedId = reserved.sessionId;
+        const thread =
+          codex &&
+          store.getCard(cardId)?.sessions?.find((s) => s.id === reservedId)
+            ?.claudeSessionId;
+        if (!thread) await store.rollbackReservedSession(cardId, reservedId);
       }
       const startError = toStartError(
         err,
         currentStep?.name ?? "starting",
         wantsNewSession,
+        codex,
       );
       if (reserved || card.sessionLost) {
         const ended = reserved?.sessionId ?? card.activeSessionId;
@@ -451,6 +468,7 @@ export async function startSession(
     }
   } finally {
     store.endStart(cardId);
+    finishStart?.();
     if (settleReason) await settleCard(cardId, settleReason);
   }
 }
@@ -657,7 +675,8 @@ export async function commitCardStart(
   }
   const current = store.getCard(id);
   assertBoardNotDeleting(current?.boardKey);
-  if (current)
+  const codex =
+    current &&
     codexStart(
       current,
       input.provider,
@@ -674,7 +693,7 @@ export async function commitCardStart(
       crossSessionInbound: input.crossSessionInbound,
       newSession: input.newSession,
       inheritFrom: input.inheritFrom,
-      ...(input.provider && { provider: input.provider }),
+      ...(codex && { provider: "codex" }),
       account: input.accountId,
     })
     .catch((err: unknown) =>

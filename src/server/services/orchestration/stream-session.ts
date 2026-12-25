@@ -95,6 +95,8 @@ import { locateTranscript } from "./session-transcript.js";
 import { cardLocked } from "./card-lock.js";
 
 export interface StreamLaunch {
+  /** A rejected kickoff can arrive before the saga moves the card to In Progress. */
+  startFinished?: Promise<void>;
   argv: string[];
   env: Record<string, string>;
   cwd: string;
@@ -196,6 +198,7 @@ export interface StreamInterrupt {
 }
 
 interface LiveStream {
+  startFinished?: Promise<void>;
   provider: ReturnType<typeof lookupProvider>;
   permissionPolicy: TurnOptions["permissionPolicy"];
   spawnedAt: number;
@@ -675,18 +678,28 @@ function endTurn(
 }
 
 async function endCodexCardTurn(
-  ref: { cardId: string; sessionId: string },
-  event: Extract<TurnEvent, { type: "turn.ended" }>,
+  entry: LiveStream,
+  event?: Extract<TurnEvent, { type: "turn.ended" }>,
+  exitReason?: string,
 ) {
-  const text = event.status === "completed" ? event.lastAnswer : undefined;
+  const ref = { cardId: entry.cardId, sessionId: entry.sessionId };
+  const text = event?.status === "completed" ? event.lastAnswer : undefined;
   const marker = await turnEnded(ref, {
     text,
-    promptId: event.turnId,
+    promptId: event?.turnId,
     claudeSessionId: undefined,
     tasks: undefined,
     wakes: undefined,
   });
-  if (marker?.kind === "DONE" && text !== undefined) {
+  if (!marker) {
+    await entry.startFinished;
+    await settleCard(
+      ref.cardId,
+      event?.failure?.message ??
+        exitReason ??
+        "Turn ended with no known status",
+    );
+  } else if (marker.kind === "DONE" && text !== undefined) {
     await cardDone?.(ref.cardId, ref.sessionId, text);
   }
 }
@@ -712,17 +725,11 @@ function onEvent(entry: LiveStream, event: TurnEvent): void {
   if (event.type === "turn.ended") {
     const current = tracked ?? entry.answered;
     if (current && current.turnId !== event.turnId) return;
+    if (event.code === undefined) return;
     if (codexCard) {
-      logWrite(
-        "turn end",
-        endCodexCardTurn(
-          { cardId: entry.cardId, sessionId: entry.sessionId },
-          event,
-        ),
-      );
+      logWrite("turn end", endCodexCardTurn(entry, event));
       if (event.failure?.kind === "limit") entry.limited = true;
     }
-    if (event.code === undefined) return;
     const delivered =
       !event.undelivered &&
       (entry.answered !== undefined ||
@@ -997,6 +1004,15 @@ function onExit(entry: LiveStream, exit: StreamExit): void {
     );
   }
   setState(entry, "idle");
+  if (midTurn && entry.port === cardPort && entry.provider.id === "codex")
+    logWrite(
+      "turn exit",
+      endCodexCardTurn(
+        entry,
+        undefined,
+        exit.reason ?? "Codex exited during the turn.",
+      ),
+    );
 }
 
 /**
@@ -1035,6 +1051,7 @@ async function spawnLive(
       provider,
       accountId,
       cwd: launch.cwd,
+      startFinished: launch.startFinished,
       account,
       port: portOf(sessionId),
       spawnedAt: performance.now(),
