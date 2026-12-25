@@ -1010,7 +1010,7 @@ function beginTurn(
   files: StreamInterrupt["files"],
   current: string | null,
 ): void {
-  interruptedSessions.delete(entry.sessionId);
+  clearStreamInterrupt(entry.sessionId);
   entry.answerStream.clear();
   entry.turn = "running";
   entry.turnText = typed;
@@ -1418,6 +1418,10 @@ export function streamLimitTurn(
   return Date.now() - entry.firstRejectionAt < LIMIT_RESULT_WAIT_MS
     ? "waiting"
     : "expired";
+}
+
+export function clearStreamInterrupt(sessionId: string): void {
+  interruptedSessions.delete(sessionId);
 }
 
 export function streamInterrupted(sessionId: string): boolean {

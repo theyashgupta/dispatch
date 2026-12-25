@@ -19,6 +19,7 @@ import { killSessionProcesses, streamTools } from "./cleanup.js";
 import { holdClaudeLogin, resolveLaunchAccount } from "./claude-accounts.js";
 import { applyPendingAtLaunch } from "./session-model.js";
 import { launchClaude, StartStepError } from "./steps.js";
+import { clearStreamInterrupt } from "./stream-session.js";
 import { ensureTerminal } from "./terminal.js";
 
 export const streamTerminalTools = {
@@ -104,6 +105,7 @@ async function openTerminal(cardId: string): Promise<void> {
     });
     await store.resumeSession(cardId, { session: name }, session.id);
     await streamTools.stop(session.id);
+    clearStreamInterrupt(session.id);
     await store.setStatusReason(cardId, null);
     await store.setSessionStateIfSession(cardId, session.id, "idle");
     await streamTerminalTools.ensure(cardId, session.id, name);

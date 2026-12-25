@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { resolve } from "node:path";
 import test, { after, type TestContext } from "node:test";
+import { setImmediate } from "node:timers/promises";
 import { DEFAULT_BOARD_KEY } from "../../shared/board-key.js";
 import { DEFAULT_CLAUDE_ACCOUNT_ID } from "../../shared/types.js";
 import type { StreamExit } from "../modules/providers/index.js";
@@ -51,7 +52,10 @@ async function limitedTurn(t: TestContext, supervisor = stream) {
       getCard: store.getCard.bind(store),
       listCards: () => [card()],
       sessionsWithTmux: () => [],
-      isStarting: () => false,
+      isStarting: store.isStarting.bind(store),
+      beginStart: store.beginStart.bind(store),
+      endStart: store.endStart.bind(store),
+      resumeSession: store.resumeSession.bind(store),
       setSessionStateIfSession(...args) {
         stateWrite = store.setSessionStateIfSession(...args);
         return stateWrite;
@@ -123,7 +127,19 @@ async function limitedTurn(t: TestContext, supervisor = stream) {
   assert.equal(supervisor.streamBusy(sid), true);
 
   return {
+    id,
+    sid,
     stop: () => supervisor.interruptStreamTurn(id, sid),
+    async stopAndFinish() {
+      assert.ok(await supervisor.interruptStreamTurn(id, sid));
+      receive(
+        '{"type":"result","subtype":"error_during_execution","is_error":true}',
+      );
+      await stateWrite;
+      await setImmediate();
+      assert.equal(supervisor.streamBusy(sid), false);
+      assert.equal(supervisor.streamInterrupted(sid), true);
+    },
     reject,
     flush: () => stateWrite,
     duringClose(callback: () => void) {
@@ -143,7 +159,7 @@ void test("Stop suppresses Continue after a server restart", async (t) => {
     "../services/orchestration/stream-session.ts?first",
     import.meta.url,
   );
-  const first: typeof stream = await import(url.href);
+  const first = (await import(url.href)) as typeof stream;
   assert.notEqual(first.interruptStreamTurn, stream.interruptStreamTurn);
   const turn = await limitedTurn(t, first);
   assert.ok(await turn.stop());
@@ -169,6 +185,37 @@ void test("Stop suppresses Continue while the move closes the child", async (t) 
 void test("a limited card moved without Stop gets Continue once", async (t) => {
   const turn = await limitedTurn(t);
   t.mock.timers.tick(60_000);
+  await turn.move();
+  assert.equal(turn.count(), 1);
+});
+
+void test("a new user turn after Stop gets Continue once when moved at a limit", async (t) => {
+  const turn = await limitedTurn(t);
+  await turn.stopAndFinish();
+  assert.equal(await stream.sendStream(turn.id, turn.sid, "next"), "sent");
+  turn.reject();
+  await turn.flush();
+  t.mock.timers.tick(60_000);
+  await turn.move();
+  assert.equal(turn.count(), 1);
+});
+
+void test("a terminal limit after a chat Stop gets Continue once when moved", async (t) => {
+  const { continueInTerminal, streamTerminalTools } =
+    await import("../services/orchestration/stream-terminal.js");
+  const turn = await limitedTurn(t);
+  await turn.stopAndFinish();
+  await store.setClaudeSessionId(turn.id, turn.sid, "conversation");
+  t.mock.method(streamTerminalTools, "account", () =>
+    Promise.resolve({ id: source }),
+  );
+  t.mock.method(streamTerminalTools, "launch", () => Promise.resolve(true));
+  t.mock.method(streamTerminalTools, "ensure", () => Promise.resolve());
+  t.mock.method(streamTerminalTools, "kill", () => Promise.resolve());
+  await continueInTerminal(turn.id);
+  assert.ok(store.getCard(turn.id)?.sessions?.[0].tmuxSession);
+  await store.setSessionStateIfSession(turn.id, turn.sid, "usage_limit_wait");
+  await store.detachSessionTerminal(turn.id, turn.sid);
   await turn.move();
   assert.equal(turn.count(), 1);
 });
