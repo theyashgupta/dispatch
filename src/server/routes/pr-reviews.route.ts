@@ -1,3 +1,4 @@
+import { fileSearchHandlers } from "../modules/file-search/index.js";
 import { stopCount, holdBody } from "../modules/chat-queue/index.js";
 import { holdStream } from "../services/orchestration/stream-session.js";
 import type { InterruptResult } from "../../shared/stream-session.js";
@@ -493,6 +494,13 @@ prReviewsRouter.post("/pr-reviews/:id/input", async (req, res) => {
     ),
   });
 });
+
+prReviewsRouter.get(
+  "/pr-reviews/:id/files",
+  ...fileSearchHandlers(
+    async (params) => (await getReview(reviewId(params))).worktreePath,
+  ),
+);
 
 prReviewsRouter.get("/pr-reviews/:id/commands", async (req, res) => {
   res

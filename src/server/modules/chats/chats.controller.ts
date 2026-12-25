@@ -1,3 +1,4 @@
+import { fileSearchHandlers } from "../file-search/index.js";
 import { stopCount, holdBody } from "../chat-queue/index.js";
 import { chatRepository } from "./chat-worktree.service.js";
 import { Router } from "express";
@@ -20,6 +21,7 @@ import {
 } from "../../routes/session-transcript.route.js";
 import {
   answerChat,
+  requireChat,
   chatCommandList,
   chatModelState,
   chatStreamStatus,
@@ -190,6 +192,11 @@ chatsRouter.post(
     );
     res.status(200).json(body);
   },
+);
+
+chatsRouter.get(
+  "/chats/:id/files",
+  ...fileSearchHandlers((params) => requireChat(chatId(params)).folder),
 );
 
 chatsRouter.get("/chats/:id/commands", async (req, res) => {

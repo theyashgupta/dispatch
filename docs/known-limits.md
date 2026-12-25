@@ -8,6 +8,11 @@ Line form: `- Area: limit (ticket or pull request; release)`. A mark of `(not ch
 2. The card whose change corrects a limit removes its line, in the same pull request.
 3. The release card replaces `next` with the version.
 
+## File mentions
+
+- Chat: A tmux chat refuses a message that starts with an @ mention. Put text before the mention. (LOCAL-460; next)
+- Chat: Outside Git repositories, file search does not apply .gitignore rules. (LOCAL-460; next)
+
 ## Queue
 
 - Queue: The box can lose a refused short message. This occurs when the text typed during the send contains it, for example "ok" in "look". (LOCAL-436, #645; 4.29.0)

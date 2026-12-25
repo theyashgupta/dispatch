@@ -123,3 +123,4 @@ export {
   codexProbe,
   stopCodexProbe,
 } from "./providers.service.js";
+export { assertTypable } from "./session-input.service.js";

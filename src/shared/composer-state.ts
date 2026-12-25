@@ -157,6 +157,7 @@ export function composerState(
 export function draftRefusal(
   text: string,
   commands: readonly CommandItem[] = BUILTIN_COMMANDS,
+  runtime: "stream" | "tmux" = "tmux",
 ): string | null {
   const first = text.trimStart().charAt(0);
   if (first === "/") {
@@ -164,7 +165,11 @@ export function draftRefusal(
       ? TERMINAL_ONLY_REASON
       : null;
   }
-  return MODE_CHARACTERS.has(first) ? MODE_TEXT_REASON : null;
+  if (first === "@" && runtime === "stream") return null;
+  if (!MODE_CHARACTERS.has(first)) return null;
+  return runtime === "stream"
+    ? "! # & input works only in the Terminal tab"
+    : MODE_TEXT_REASON;
 }
 
 export function sendFailureCopy(failure: SendFailure): string {

@@ -1,3 +1,4 @@
+import { fileSearchHandlers } from "../modules/file-search/index.js";
 import { stopCount, knownMessage } from "../modules/chat-queue/index.js";
 import { resumeBeforeInput } from "../modules/sessions/index.js";
 import { Router } from "express";
@@ -10,6 +11,7 @@ import { SESSION_ATTACHMENTS_MAX } from "../../shared/session-attachments.js";
 import { ConflictError, NotFoundError } from "../shared/errors/index.js";
 import { settleCardMove } from "../services/orchestration/session-account-apply.js";
 import {
+  cardCommandRoot,
   cardCommands,
   userSendInput,
 } from "../services/orchestration/session-input.js";
@@ -114,6 +116,16 @@ sessionInputRouter.post("/sessions/:cardId/input", async (req, res) => {
     ),
   });
 });
+
+sessionInputRouter.get(
+  "/sessions/:cardId/files",
+  ...fileSearchHandlers((params) => {
+    const { cardId } = parseOrThrow(sessionCardParamsSchema, params);
+    const card = boardRepository.getCard(cardId);
+    if (!card) throw new NotFoundError("unknown-card");
+    return cardCommandRoot(card);
+  }),
+);
 
 sessionInputRouter.get("/sessions/:cardId/commands", async (req, res) => {
   const { cardId } = parseOrThrow(sessionCardParamsSchema, req.params);
