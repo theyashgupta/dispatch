@@ -4,13 +4,21 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 
 interface SessionSwitcherProps {
   card: CardModel;
+  blockedTitle: string | null;
   onSwitch: (cardId: string, sessionId: string) => void;
 }
 
-export function SessionSwitcher({ card, onSwitch }: SessionSwitcherProps) {
+export function SessionSwitcher({
+  card,
+  blockedTitle,
+  onSwitch,
+}: SessionSwitcherProps) {
   const [optimisticId, setOptimisticId] = useState<string | null>(null);
 
-  if (optimisticId != null && card.activeSessionId === optimisticId) {
+  if (
+    optimisticId != null &&
+    (blockedTitle != null || card.activeSessionId === optimisticId)
+  ) {
     setOptimisticId(null);
   }
 
@@ -21,6 +29,8 @@ export function SessionSwitcher({ card, onSwitch }: SessionSwitcherProps) {
     <div className="flex max-w-full items-center gap-(--space-xs) overflow-x-auto">
       <ToggleGroup
         type="multiple"
+        disabled={blockedTitle != null}
+        title={blockedTitle ?? undefined}
         role="group"
         aria-label="Sessions"
         rovingFocus={false}
@@ -40,7 +50,7 @@ export function SessionSwitcher({ card, onSwitch }: SessionSwitcherProps) {
               key={entry.id}
               value={entry.id}
               aria-label={label}
-              title={label}
+              title={blockedTitle ?? label}
               onClick={() => {
                 setOptimisticId(entry.id);
                 onSwitch(card.id, entry.id);

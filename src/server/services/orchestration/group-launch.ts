@@ -44,6 +44,7 @@ function memberIneligibleReason(
   if (card.column !== "todo") return "is not in To Do";
   if (card.groupId != null) return "is already grouped";
   if (card.source === "group") return "is itself a group";
+  if (store.isStarting(card.id)) return "is starting";
   return blocksGrouping(card) ? SESSION_HISTORY_REASON : null;
 }
 

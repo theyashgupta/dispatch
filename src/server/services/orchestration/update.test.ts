@@ -394,3 +394,17 @@ void test("stored conversations from previous releases", async (t) => {
     },
   );
 });
+
+void test("the cache of the picture test seed stops the registry read", async (t) => {
+  const specifier = "../../../../tests/visual/update-cache.mjs";
+  const { seedUpdateCache } = (await import(specifier)) as {
+    seedUpdateCache: (dir: string) => void;
+  };
+  seedUpdateCache(path.dirname(UPDATE_CACHE_PATH));
+  const fetches = t.mock.method(globalThis, "fetch", () =>
+    Promise.reject(new Error("offline")),
+  );
+  const status = await checkForUpdate({ liveCheck: false });
+  assert.equal(status.latest, current);
+  assert.equal(fetches.mock.callCount(), 0);
+});

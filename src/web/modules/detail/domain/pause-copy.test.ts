@@ -10,6 +10,7 @@ import {
   pausedNote,
   runClaudeBlockedTitle,
   sessionStarting,
+  sessionSwitcherState,
   startAnotherBlockedTitle,
 } from "./pause-copy.js";
 
@@ -246,4 +247,31 @@ test("a pending start blocks Run Claude and lost session controls", () => {
   assert.equal(runClaudeBlockedTitle(starting), "A session is starting");
   assert.equal(sessionStarting(starting), true);
   assert.equal(sessionStarting(card({})), false);
+});
+
+test("the switcher stays visible but blocked during a pause", () => {
+  const summaries = Array.from({ length: 20 }, (_, index) => ({
+    id: String(index),
+    ordinal: index + 1,
+    active: index === 0,
+    lost: index === 1,
+    createdAt: "",
+    updatedAt: "",
+  }));
+  assert.equal(sessionSwitcherState(card({})), null);
+  assert.equal(
+    sessionSwitcherState(card({ sessionSummaries: summaries.slice(0, 1) })),
+    null,
+  );
+  for (const sessionSummaries of [summaries.slice(0, 2), summaries]) {
+    assert.deepEqual(sessionSwitcherState(card({ sessionSummaries })), {
+      blockedTitle: null,
+    });
+    for (const by of ["user", "memory"] as const) {
+      assert.deepEqual(
+        sessionSwitcherState(card({ sessionSummaries, paused: mark(by) })),
+        { blockedTitle: "Press Resume loop first." },
+      );
+    }
+  }
 });
