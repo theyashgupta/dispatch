@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import { isolateEnv } from "../../test-support/fixtures.js";
 
 const env = isolateEnv();
-const stream = await import("./stream-session.js");
-const { getProvider } = await import("../../modules/providers/index.js");
+const stream = await import("../../services/orchestration/stream-session.js");
+const { getProvider } = await import("../providers/index.js");
 after(() => env.cleanup());
 
 /** A stream session on a child that exists only in memory, so the test sets the order of each line. */
