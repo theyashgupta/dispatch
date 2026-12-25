@@ -76,6 +76,23 @@ void test("a test-runner process with a blank DISPATCH_DIR gets a throwaway data
   assert.equal(value, throwaway(pid));
 });
 
+void test("a test ignores DISPATCH_DIR resolving to the live default", async () => {
+  const { value, pid } = await dataDir({
+    NODE_TEST_CONTEXT: "child-v8",
+    DISPATCH_DIR: path.join(os.userInfo().homedir, ".dispatch") + "/.",
+  });
+  assert.equal(value, throwaway(pid));
+});
+
+void test("a test can select the default folder under a fake HOME", async () => {
+  const override = path.join(fakeHome, ".dispatch");
+  const { value } = await dataDir({
+    NODE_TEST_CONTEXT: "child-v8",
+    DISPATCH_DIR: override,
+  });
+  assert.equal(value, override);
+});
+
 void test("a test-runner process honours an explicit DISPATCH_DIR", async () => {
   const override = path.join(fakeHome, "explicit", "..", "chosen");
   const { value } = await dataDir({
@@ -110,6 +127,23 @@ void test("a process outside the test runner with no DISPATCH_DIR uses the home 
 void test("a test-runner process with no DISPATCH_DIR gets a private tmux server", async () => {
   const { value, pid } = await serverArgs({ NODE_TEST_CONTEXT: "child-v8" });
   assert.deepEqual(value, ["-L", labelFor(throwaway(pid))]);
+});
+
+void test("a test targeting the live default gets the throwaway tmux label", async () => {
+  const { value, pid } = await serverArgs({
+    NODE_TEST_CONTEXT: "child-v8",
+    DISPATCH_DIR: path.join(os.userInfo().homedir, ".dispatch"),
+  });
+  assert.deepEqual(value, ["-L", labelFor(throwaway(pid))]);
+});
+
+void test("a test targeting a fake home default gets a private tmux label", async () => {
+  const override = path.join(fakeHome, ".dispatch");
+  const { value } = await serverArgs({
+    NODE_TEST_CONTEXT: "child-v8",
+    DISPATCH_DIR: override,
+  });
+  assert.deepEqual(value, ["-L", labelFor(override)]);
 });
 
 void test("a process outside the test runner with no DISPATCH_DIR uses the default tmux server", async () => {

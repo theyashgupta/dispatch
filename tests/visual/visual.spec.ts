@@ -6,6 +6,7 @@ import type { SessionModelState } from "../../src/shared/session-model.js";
 import { settingsModelOptions } from "../../src/shared/session-model.js";
 import { createTranscriptMapper } from "../../src/server/modules/providers/index.js";
 import { mockAccounts, mockCodex } from "./accounts-fixture.js";
+import { expectShot } from "./shot.js";
 
 const seededPort = Number(process.env.DISPATCH_VISUAL_PORT);
 const seeded = `http://127.0.0.1:${seededPort}`;
@@ -732,20 +733,16 @@ for (const theme of ["dark", "light"] as const) {
               page.locator('[role="status"][aria-live="polite"]:empty'),
             ).toHaveCount(0);
           }
-          await page.evaluate(() => document.fonts.ready);
-          await expect(page).toHaveScreenshot(
-            `${screen.name}-${theme}-${width}.png`,
-            {
-              fullPage: screen.name === "gallery",
-              mask: [
-                page.locator("iframe"),
-                page.getByRole("button", { name: /^Claude account/ }),
-                ...(screen.maskSync
-                  ? [page.locator('[role="status"][aria-live="polite"]')]
-                  : []),
-              ],
-            },
-          );
+          await expectShot(page, `${screen.name}-${theme}-${width}.png`, {
+            fullPage: screen.name === "gallery",
+            mask: [
+              page.locator("iframe"),
+              page.getByRole("button", { name: /^Claude account/ }),
+              ...(screen.maskSync
+                ? [page.locator('[role="status"][aria-live="polite"]')]
+                : []),
+            ],
+          });
         });
       }
     });

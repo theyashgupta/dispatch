@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import type { Board, ClaudeAccountSummary } from "../../src/shared/types.js";
 import { accountsBody, okUsage } from "./accounts-fixture.js";
+import { expectShot } from "./shot.js";
 
 const multiBoard = `http://127.0.0.1:${Number(process.env.DISPATCH_VISUAL_PORT) + 3}`;
 const now = Date.parse(process.env.DISPATCH_VISUAL_NOW ?? "");
@@ -161,16 +162,12 @@ for (const theme of ["dark", "light"] as const) {
         const trigger = page.locator("#policy-default-account");
         await trigger.scrollIntoViewIfNeeded();
         await expect(trigger).toBeInViewport();
-        await page.evaluate(() => document.fonts.ready);
-        await expect(page).toHaveScreenshot(
-          `board-default-account-${theme}-${width}.png`,
-          {
-            mask: [
-              page.locator("iframe"),
-              page.getByRole("button", { name: /^Claude account/ }),
-            ],
-          },
-        );
+        await expectShot(page, `board-default-account-${theme}-${width}.png`, {
+          mask: [
+            page.locator("iframe"),
+            page.getByRole("button", { name: /^Claude account/ }),
+          ],
+        });
       });
     });
   }

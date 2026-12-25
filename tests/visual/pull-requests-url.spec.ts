@@ -14,6 +14,7 @@ import {
   test,
   title,
 } from "./pull-requests-url-fixture.js";
+import { expectShot } from "./shot.js";
 
 const screens = [
   "url-result",
@@ -36,7 +37,8 @@ for (const scheme of ["light", "dark"] as const) {
       for (const screen of screens) {
         test(screen, async ({ page, lookup }) => {
           await lookup.show(screen);
-          await expect(page).toHaveScreenshot(
+          await expectShot(
+            page,
             `pull-requests-search-${screen}-${scheme}-${width}.png`,
             {
               mask: [
