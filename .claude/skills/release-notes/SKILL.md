@@ -35,6 +35,16 @@ The house style is narrative prose, not a bullet changelog. Follow these rules:
 7. Never use an em dash or a double hyphen. Use a single hyphen, a comma, or a new sentence.
 8. Title format: `<tag> - <short name>`. Example: `v3.2.0 - Vault: environment keys inside Dispatch`.
 
+## Known limits
+
+`docs/known-limits.md` is the one place of the known limits. Do not copy the limits of older releases into the release notes.
+
+1. In the bump commit of the release, replace each `next` release mark in that file with the version.
+2. In the release notes, list only the lines that have this version, worst first.
+3. Below the list, link all limits: `https://github.com/theyashgupta/dispatch/blob/main/docs/known-limits.md`.
+4. Do not remove a line here. The card whose change corrects a limit removes it.
+5. If the release corrects a limit, the release notes say so in the section of that change.
+
 ## Changelog entry
 
 The Dispatch site shows every published release in its changelog feed. Every release goes to the changelog.
