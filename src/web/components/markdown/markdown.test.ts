@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { Markdown } from "./Markdown.js";
+import { Markdown, MarkdownArrival } from "./Markdown.js";
 
 const html = (source: string) =>
   renderToStaticMarkup(createElement(Markdown, { source }));
@@ -104,4 +104,18 @@ test("each Markdown processor gets the same prebuilt highlight transformer", () 
   assert.match(source, /^const highlight = rehypeHighlight\(\);/m);
   assert.match(source, /^const rehypePlugins = \[\(\) => highlight\];/m);
   assert.match(source, /rehypePlugins=\{rehypePlugins\}/);
+});
+
+test("an arriving answer exposes its block container without changing Markdown structure", () => {
+  const source = "First\n\nSecond";
+  const out = renderToStaticMarkup(
+    createElement(
+      MarkdownArrival.Provider,
+      { value: "new" },
+      createElement(Markdown, { source, streaming: true }),
+    ),
+  );
+  assert.match(out, /data-arriving/);
+  assert.doesNotMatch(html(source), /data-arriving/);
+  assert.equal(out.match(/<p /g)?.length, 2);
 });

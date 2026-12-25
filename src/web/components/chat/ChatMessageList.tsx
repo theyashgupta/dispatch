@@ -8,7 +8,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { ArrowDown } from "lucide-react";
+import { ArrowDown, ChevronRight } from "lucide-react";
 import type { StreamAnswer } from "../../../shared/stream-session.js";
 import type { ChatEvent } from "../../../shared/transcript-events.js";
 import { useMediaQuery } from "@/components/ui/hooks/use-media-query";
@@ -18,6 +18,7 @@ import { Spinner } from "@/components/ui/spinner";
 import type { SessionActivity } from "../../../shared/session-activity.js";
 import type { SessionTone } from "../../../shared/session-states.js";
 import {
+  deriveTurnFolds,
   groupChatEvents,
   openGroupIds,
   hideNoReplyTurns,
@@ -43,6 +44,13 @@ import { chatPictures, type GalleryItem } from "./picture-gallery";
 import { ActivityRow } from "./ActivityRow";
 import { ChatSubagents } from "./ChatSubagentRow";
 import { ChatItemRow } from "./ChatWorkGroup";
+import { MarkdownArrival } from "@/components/markdown/Markdown";
+import { TurnChanges } from "./ChatDiff";
+
+const scrollPositions = new Map<
+  string,
+  { top: number | null; choices: ReadonlyMap<string, boolean> }
+>();
 
 const BOTTOM_SLACK_PX = 48;
 const TOP_FETCH_PX = 64;
@@ -68,6 +76,7 @@ function itemGap(item: ChatItem): string {
 }
 
 interface ChatMessageListProps {
+  sessionId?: string;
   history: boolean;
   events: ChatEvent[];
   hasOlder: boolean;
@@ -82,7 +91,13 @@ interface ChatMessageListProps {
   focusable?: boolean;
 }
 
+/**
+ * Each tab remembers the reader's place and the turns they expanded.
+ *
+ * @remarks Adapted from T3 Code apps/web/src/components/chat/MessagesTimeline.tsx (MIT).
+ */
 export function ChatMessageList({
+  sessionId,
   history,
   events: allEvents,
   hasOlder,
@@ -98,7 +113,11 @@ export function ChatMessageList({
 }: ChatMessageListProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
-  const atBottom = useRef(true);
+  const [saved] = useState(() =>
+    sessionId ? scrollPositions.get(sessionId) : undefined,
+  );
+  const restoreTop = useRef(saved?.top);
+  const atBottom = useRef(saved?.top == null);
   const jumping = useRef(false);
   const smoothTarget = useRef<number | null>(null);
   const target = useRef(0);
@@ -115,27 +134,62 @@ export function ChatMessageList({
     () => finalAnswerIds(events, active),
     [events, active],
   );
-  const items = useMemo(
-    () => groupChatEvents(events, active, live),
-    [events, active, live],
+  const [choices, setChoices] = useState<ReadonlyMap<string, boolean>>(
+    () => saved?.choices ?? new Map(),
   );
+  const folds = useMemo(
+    () => deriveTurnFolds(allEvents, active, live),
+    [allEvents, active, live],
+  );
+  const items = useMemo(() => {
+    const hidden = new Set<string>();
+    for (const [id, fold] of folds) {
+      if (!choices.get(id)) for (const key of fold.hidden) hidden.add(key);
+      if (fold.footer) hidden.add(fold.footer);
+    }
+    return groupChatEvents(
+      events.filter((event) => !hidden.has(event.id)),
+      active,
+      live,
+      true,
+    );
+  }, [events, active, live, folds, choices]);
   const reduced = useMediaQuery("(prefers-reduced-motion: reduce)");
   const [batch, setBatch] = useState(() =>
-    rowMotion(null, items, history, reduced),
+    rowMotion(null, events, history, reduced),
   );
-  if (batch.items !== items || (reduced && batch.active.length > 0))
-    setBatch(rowMotion(batch, items, history, reduced));
+  if (
+    batch.items !== events ||
+    (reduced && (batch.active.length || batch.appended.length))
+  ) {
+    const next = rowMotion(batch, events, history, reduced);
+    const mounted = new Set(items.map((item) => item.id));
+    setBatch({
+      ...next,
+      active: next.active.filter((id) => mounted.has(id)),
+      appended: next.appended.filter((id) => mounted.has(id)),
+    });
+  }
   const { arrival } = batch;
   const firstId = items[0]?.id;
   const summary = useMemo(
     () => subagentSummary(events, live)?.label ?? null,
     [events, live],
   );
-  const [awaySeq, setAwaySeq] = useState<number | null>(null);
-  const newCount = awaySeq === null ? 0 : newMessageCount(events, awaySeq);
-  const [choices, setChoices] = useState<ReadonlyMap<string, boolean>>(
-    new Map(),
+  const [awaySeq, setAwaySeq] = useState<number | null>(() =>
+    saved?.top == null ? null : (newestTopSeq(events) ?? -1),
   );
+  useLayoutEffect(() => {
+    const el = scrollRef.current;
+    if (!sessionId || !el || !firstId) return;
+    return () => {
+      scrollPositions.set(sessionId, {
+        top: atBottom.current ? null : el.scrollTop,
+        choices,
+      });
+    };
+  }, [sessionId, choices, firstId]);
+  const newCount = awaySeq === null ? 0 : newMessageCount(events, awaySeq);
   const openIds = useMemo(
     () => openGroupIds(items, active, choices, live),
     [items, active, choices, live],
@@ -200,6 +254,12 @@ export function ChatMessageList({
     const scroller = scrollRef.current;
     const content = contentRef.current;
     if (scroller == null || content == null) return;
+    if (firstId !== undefined && restoreTop.current != null) {
+      scroller.scrollTop = restoreTop.current;
+      restoreTop.current = null;
+      lastTop.current = scroller.scrollTop;
+      atBottom.current = isAtBottom(scroller);
+    }
     const previous = anchor.current;
     const row =
       previous == null || previous.id === firstId
@@ -322,47 +382,107 @@ export function ChatMessageList({
               Load earlier
             </Button>
           )}
-          {items.map((item) => (
-            <div
-              key={item.id}
-              data-enter={batch.active.includes(item.id) || undefined}
-              onAnimationEnd={(e) => {
-                if (
-                  e.target === e.currentTarget &&
-                  e.animationName === "chat-rise"
-                )
-                  setBatch((current) => ({
-                    ...current,
-                    active: current.active.filter((id) => id !== item.id),
-                  }));
-              }}
-              data-event-id={item.id}
-              data-event-ids={item.ids.join(" ")}
-              className={cn(
-                "-mx-(--space-sm) flex min-w-0 flex-col px-(--space-sm) [contain-intrinsic-size:auto_2.5rem] [content-visibility:auto]",
-                "data-enter:animate-chat-rise",
-                itemGap(item),
-              )}
-            >
-              {item.kind === "subagents" ? (
-                <ChatSubagents
-                  item={item}
-                  live={live}
-                  openIds={openIds}
-                  onOpenChange={toggleGroup}
-                  localAnswers={localAnswers}
-                />
-              ) : (
-                <ChatItemRow
-                  finalAnswer={answers.has(item.id)}
-                  item={item}
-                  openIds={openIds}
-                  onOpenChange={toggleGroup}
-                  localAnswers={localAnswers}
-                />
-              )}
-            </div>
-          ))}
+          {items.map((item) => {
+            const fold = folds.get(item.id);
+            const expanded = choices.get(item.id) === true;
+            const arriving =
+              !history &&
+              !reduced &&
+              item.kind === "event" &&
+              item.event.type === "assistant";
+            return (
+              <div
+                key={item.id}
+                data-enter={batch.active.includes(item.id) || undefined}
+                onAnimationEnd={(e) => {
+                  if (
+                    e.target === e.currentTarget &&
+                    e.animationName === "chat-rise"
+                  )
+                    setBatch((current) => ({
+                      ...current,
+                      active: current.active.filter((id) => id !== item.id),
+                    }));
+                }}
+                data-event-id={item.id}
+                data-event-ids={
+                  fold && !expanded
+                    ? [...item.ids, ...fold.hidden].join(" ")
+                    : item.ids.join(" ")
+                }
+                className={cn(
+                  "-mx-(--space-sm) flex min-w-0 flex-col px-(--space-sm) [contain-intrinsic-size:auto_2.5rem] [content-visibility:auto]",
+                  "data-enter:animate-chat-rise",
+                  itemGap(item),
+                )}
+              >
+                {item.kind === "subagents" ? (
+                  <ChatSubagents
+                    item={item}
+                    live={live}
+                    openIds={openIds}
+                    onOpenChange={toggleGroup}
+                    localAnswers={localAnswers}
+                  />
+                ) : (
+                  <MarkdownArrival.Provider
+                    value={
+                      !arriving
+                        ? "history"
+                        : batch.appended.includes(item.id)
+                          ? "new"
+                          : "update"
+                    }
+                  >
+                    <ChatItemRow
+                      finalAnswer={answers.has(item.id)}
+                      item={item}
+                      openIds={openIds}
+                      onOpenChange={toggleGroup}
+                      localAnswers={localAnswers}
+                    />
+                  </MarkdownArrival.Provider>
+                )}
+                {fold && (
+                  <div className="mt-2 flex flex-wrap items-center gap-1 text-muted-foreground">
+                    {fold.hidden.length > 0 && (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        aria-expanded={expanded}
+                        onClick={() => {
+                          const el = scrollRef.current;
+                          if (el) {
+                            jumping.current = false;
+                            smoothTarget.current = null;
+                            el.scrollTo({
+                              top: el.scrollTop,
+                              behavior: "instant",
+                            });
+                          }
+                          toggleGroup([item.id], !expanded);
+                        }}
+                      >
+                        <ChevronRight
+                          aria-hidden="true"
+                          className={cn("size-4", expanded && "rotate-90")}
+                        />
+                        {fold.label}
+                      </Button>
+                    )}
+                    {fold.cost !== undefined && (
+                      <span className="text-xs tabular-nums">
+                        {"$" + fold.cost.toFixed(2)}
+                      </span>
+                    )}
+                    {fold.files.length > 0 && (
+                      <TurnChanges files={fold.files} />
+                    )}
+                  </div>
+                )}
+              </div>
+            );
+          })}
           <ActivityRow
             working={working}
             events={events}

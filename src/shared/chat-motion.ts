@@ -11,7 +11,6 @@ function enteringRows(
   const after = next.filter((row) => row.id !== "pending-send");
   if (
     after.length <= before.length ||
-    after.length - before.length > 3 ||
     !before.every((row, index) => row.id === after[index].id)
   )
     return [];
@@ -88,6 +87,7 @@ export function requestPanel<T>(
 interface RowMotion {
   items: readonly Row[];
   active: string[];
+  appended: string[];
   arrival: boolean;
 }
 
@@ -98,11 +98,13 @@ export function rowMotion(
   history: boolean,
   reduced: boolean,
 ): RowMotion {
-  const added = enteringRows(previous?.items ?? null, items, history);
+  const appended = enteringRows(previous?.items ?? null, items, history);
+  const added = appended.length > 3 ? [] : appended;
   const active =
     previous?.active.filter((id) => items.some((item) => item.id === id)) ?? [];
   return {
     items,
+    appended: reduced ? [] : appended,
     active: reduced ? [] : [...active, ...added],
     arrival: added.length > 0,
   };

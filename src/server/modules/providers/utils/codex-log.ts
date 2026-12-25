@@ -115,6 +115,12 @@ export function createCodexLogMapper({
         return [];
       for (const key of ["partial", "ended", "parent"])
         Reflect.deleteProperty(body, key);
+      if (
+        body.type === "turn" &&
+        row.event?.type === "turn.ended" &&
+        (row.event.status === "cancelled" || row.event.code === "interrupted")
+      )
+        body.stopped = true;
       if (body.type === "user") {
         delete body.attachments;
         if (body.text.includes("Attached files: "))

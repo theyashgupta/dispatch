@@ -710,3 +710,34 @@ test("a busy review shows the server message for a refused send", async () => {
     "Another message is still being typed. Try again in a moment.",
   );
 });
+
+test("only changes after the live answer snapshot count as arrivals", () => {
+  const client = newClient();
+  const key = transcriptKeys.pages("c1", "s1");
+  client.setQueryData(key, {
+    pages: [page([1], false, "g1", 3)],
+    pageParams: [undefined],
+  });
+  const dispose = connectTranscriptStream({
+    cardId: "c1",
+    sessionId: "s1",
+    queryClient: client,
+    eventSource: FakeSource,
+  });
+  const source = FakeSource.all[0];
+  const chat = {
+    type: "assistant",
+    id: "a",
+    seq: 2,
+    text: "First",
+    partial: true,
+  };
+  const live = () =>
+    client.getQueryData<{ liveDelta?: boolean }>(key)?.liveDelta;
+  source.emit("chat-live", "a");
+  source.emit("chat", chat);
+  assert.equal(live(), false);
+  source.emit("chat", { ...chat, text: "First\n\nNext" });
+  assert.equal(live(), true);
+  dispose();
+});

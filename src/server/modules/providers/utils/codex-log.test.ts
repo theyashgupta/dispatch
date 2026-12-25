@@ -215,3 +215,17 @@ test("only matched upload paths can supply file chips", () => {
     [{ type: "user", id: "u", at, seq: 0, text: "", attachments: [file] }],
   );
 });
+
+test("a cancelled turn retains its boundary and stop status on replay", () => {
+  const mapper = createCodexLogMapper({ cwd: "" });
+  const [event] = mapper.push(
+    JSON.stringify({
+      n: 1,
+      at,
+      turnId: "one",
+      event: { type: "turn.ended", status: "cancelled" },
+      chat: { op: "new", id: "end", type: "turn" },
+    }),
+  );
+  assert.ok(event.type === "turn" && event.stopped);
+});

@@ -439,3 +439,19 @@ test("queued pictures keep separate previews when their pending ids match", () =
   assert.ok(html.includes("data:image/gif;base64,R0lGODlh"));
   assert.ok(html.includes("data:image/gif;base64,R0lGODdh"));
 });
+
+test("each session surface offers the same completed turn disclosure", () => {
+  for (const sessionId of ["chat:one", "session", "review:one"]) {
+    const html = renderChat(
+      undefined,
+      [
+        { type: "thinking", id: "work", seq: 2, text: "Reading" },
+        { type: "assistant", id: "answer", seq: 3, text: "Done" },
+      ],
+      false,
+      { sessionId },
+    );
+    assert.match(html, /Worked/);
+    assert.doesNotMatch(html, /data-event-id="work"/);
+  }
+});

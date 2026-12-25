@@ -224,3 +224,14 @@ test("reveal skips intermediate frames and finishes a burst in six ticks", () =>
   for (let i = 0; i < 6; i++) shown = revealLength(shown, 200, 50);
   assert.equal(shown, 200);
 });
+
+test("a live batch can introduce an answer without animating every row", () => {
+  const before = rowMotion(null, rows("old"), false, false);
+  const after = rows("old", "user", "read", "edit", "answer");
+  const live = rowMotion(before, after, false, false);
+  assert.equal(live.arrival, false);
+  assert.ok(live.appended.includes("answer"));
+  assert.deepEqual(rowMotion(live, after, false, false).appended, []);
+  assert.deepEqual(rowMotion(before, after, true, false).appended, []);
+  assert.deepEqual(rowMotion(before, after, false, true).appended, []);
+});

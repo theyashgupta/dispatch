@@ -1,4 +1,13 @@
-import { useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
+import type { Element, ElementContent } from "hast";
+import rehypeHighlight from "rehype-highlight";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
 import type { DiffHunk } from "../../../shared/transcript-events.js";
 import { cn } from "@/lib/utils";
 import { FileTypeIcon } from "@/components/icons/FileTypeIcon";
@@ -26,7 +35,133 @@ const MARK: Record<DiffLineKind, string> = {
 const NO =
   "w-10 shrink-0 pr-(--space-sm) text-right text-muted-foreground select-none";
 
+type Layout = "unified" | "split";
+
+function DiffLayout({
+  view,
+  setView,
+}: {
+  view: Layout;
+  setView: (view: Layout) => void;
+}) {
+  return (
+    <ToggleGroup
+      type="single"
+      variant="segmented"
+      value={view}
+      onValueChange={(next) => {
+        if (next === "unified" || next === "split") setView(next);
+      }}
+      aria-label="Diff layout"
+    >
+      <ToggleGroupItem value="unified" className="h-6 text-xs">
+        Unified
+      </ToggleGroupItem>
+      <ToggleGroupItem value="split" className="h-6 text-xs">
+        Split
+      </ToggleGroupItem>
+    </ToggleGroup>
+  );
+}
+
+const highlight = rehypeHighlight();
+const aliases: Record<string, string> = {
+  tsx: "typescript",
+  jsx: "javascript",
+  mts: "typescript",
+  cts: "typescript",
+  mjs: "javascript",
+  cjs: "javascript",
+  h: "c",
+  hpp: "cpp",
+  sh: "bash",
+  html: "xml",
+  svg: "xml",
+  toml: "ini",
+};
+
+/** Each side needs its own parser state across the lines of a comment or string. */
+function colorLines(path: string, lines: string[]): ReactNode[] {
+  const suffix = path.split("/").at(-1)?.split(".").at(-1)?.toLowerCase() ?? "";
+  if (!suffix || !lines.length) return lines;
+  const language = Object.hasOwn(aliases, suffix) ? aliases[suffix] : suffix;
+  const code: Element = {
+    type: "element",
+    tagName: "code",
+    properties: { className: ["language-" + language] },
+    children: [{ type: "text", value: lines.join("\n") }],
+  };
+  const pre: Element = {
+    type: "element",
+    tagName: "pre",
+    properties: {},
+    children: [code],
+  };
+  try {
+    highlight({ type: "root", children: [pre] }, {
+      message: () => {
+        throw new Error("Unsupported language");
+      },
+    } as Parameters<typeof highlight>[1]);
+  } catch {
+    return lines;
+  }
+  const rows: ReactNode[][] = [[]];
+  function visit(node: ElementContent, parent = "") {
+    if (node.type === "element") {
+      const names = node.properties.className;
+      const classes = Array.isArray(names) ? names.join(" ") : parent;
+      for (const child of node.children) visit(child, classes);
+    } else if (node.type === "text") {
+      node.value.split("\n").forEach((part, i) => {
+        if (i) rows.push([]);
+        const row = rows[rows.length - 1];
+        if (part)
+          row.push(
+            parent ? (
+              <span key={row.length} className={parent}>
+                {part}
+              </span>
+            ) : (
+              part
+            ),
+          );
+      });
+    }
+  }
+  for (const child of code.children) visit(child);
+  return rows.length === lines.length ? rows : lines;
+}
+
+function coloredHunk(path: string, hunk: DiffHunk) {
+  const rows = unifiedRows(hunk);
+  const left = colorLines(
+    path,
+    rows.filter((row) => row.kind !== "added").map((row) => row.text),
+  );
+  const right = colorLines(
+    path,
+    rows.filter((row) => row.kind !== "removed").map((row) => row.text),
+  );
+  let oldIndex = 0;
+  let newIndex = 0;
+  const unified = rows.map((row) => {
+    const before = row.kind === "added" ? null : left[oldIndex++];
+    const after = row.kind === "removed" ? null : right[newIndex++];
+    return { ...row, content: after ?? before };
+  });
+  oldIndex = 0;
+  newIndex = 0;
+  const split = splitRows(hunk).map((row) => ({
+    ...row,
+    before: row.left ? left[oldIndex++] : null,
+    after: row.right ? right[newIndex++] : null,
+  }));
+  return { unified, split };
+}
+
 interface ChatDiffProps {
+  layout?: Layout;
   path: string;
   added: number;
   removed: number;
@@ -62,9 +197,11 @@ export function ChatDiffStat({
 
 function SplitCell({
   cell,
+  content,
   target = false,
 }: {
   cell: DiffCell | null;
+  content: ReactNode;
   target?: boolean;
 }) {
   return (
@@ -78,7 +215,7 @@ function SplitCell({
     >
       <span className={NO}>{cell?.no ?? ""}</span>
       <span className="min-w-0 wrap-anywhere whitespace-pre-wrap">
-        {cell?.text ?? ""}
+        {content}
       </span>
     </div>
   );
@@ -89,44 +226,45 @@ export function ChatDiff({
   added,
   removed,
   hunks,
+  layout,
   truncated,
   target,
 }: ChatDiffProps) {
-  const [view, setView] = useState<"unified" | "split">("unified");
+  const [view, setView] = useState<Layout>("unified");
+  const colored = useMemo(
+    () => hunks.map((hunk) => coloredHunk(path, hunk)),
+    [path, hunks],
+  );
   return (
     <div className="flex min-w-0 flex-col gap-(--space-xs)">
       <div className="overflow-hidden rounded-md border border-border">
         <div className="flex min-w-0 items-center gap-(--space-sm) border-b border-border bg-muted px-(--space-sm) py-(--space-xs)">
           <FileTypeIcon path={path} />
-          <span className="min-w-0 flex-auto truncate font-mono text-xs text-foreground">
+          <span
+            title={path}
+            className={cn(
+              "min-w-0 flex-auto font-mono text-xs text-foreground",
+              layout === undefined ? "truncate" : "wrap-anywhere",
+            )}
+          >
             {path}
           </span>
           <ChatDiffStat added={added} removed={removed} />
-          <ToggleGroup
-            type="single"
-            variant="segmented"
-            value={view}
-            onValueChange={(next) => {
-              if (next === "unified" || next === "split") setView(next);
-            }}
-            aria-label="Diff layout"
-          >
-            <ToggleGroupItem value="unified" className="h-6 text-xs">
-              Unified
-            </ToggleGroupItem>
-            <ToggleGroupItem value="split" className="h-6 text-xs">
-              Split
-            </ToggleGroupItem>
-          </ToggleGroup>
+          {layout === undefined && <DiffLayout view={view} setView={setView} />}
         </div>
         <div className="overflow-x-auto font-mono text-xs leading-(--line-label)">
+          {!hunks.length && (
+            <p className="p-2 text-muted-foreground">
+              The changed lines are unavailable. Open the file to review it.
+            </p>
+          )}
           {hunks.map((hunk, i) => (
             <div
               key={`${hunk.oldStart}:${hunk.newStart}:${i}`}
               className="border-b border-border py-(--space-xs) last:border-b-0"
             >
-              {view === "unified"
-                ? unifiedRows(hunk).map((row, j) => (
+              {(layout ?? view) === "unified"
+                ? colored[i].unified.map((row, j) => (
                     <div
                       key={j}
                       data-target={
@@ -147,15 +285,16 @@ export function ChatDiff({
                         {MARK[row.kind]}
                       </span>
                       <span className="min-w-0 wrap-anywhere whitespace-pre-wrap">
-                        {row.text}
+                        {row.content}
                       </span>
                     </div>
                   ))
-                : splitRows(hunk).map((row, j) => (
+                : colored[i].split.map((row, j) => (
                     <div key={j} className="grid grid-cols-2 gap-px">
-                      <SplitCell cell={row.left} />
+                      <SplitCell cell={row.left} content={row.before} />
                       <SplitCell
                         cell={row.right}
+                        content={row.after}
                         target={row.right !== null && row.right.no === target}
                       />
                     </div>
@@ -170,5 +309,46 @@ export function ChatDiff({
         </div>
       )}
     </div>
+  );
+}
+
+/**
+ * One layout choice applies to all the files in a turn.
+ *
+ * @remarks Adapted from T3 Code apps/web/src/components/DiffPanel.tsx (MIT).
+ */
+export function TurnChanges({ files }: { files: ChatDiffProps[] }) {
+  const [view, setView] = useState<Layout>("unified");
+  const added = files.reduce((sum, file) => sum + file.added, 0);
+  const removed = files.reduce((sum, file) => sum + file.removed, 0);
+  return (
+    <Dialog>
+      <DialogTrigger asChild>
+        <Button variant="ghost" size="sm" aria-label="View changes">
+          View changes <ChatDiffStat added={added} removed={removed} />
+        </Button>
+      </DialogTrigger>
+      <DialogContent
+        aria-describedby={undefined}
+        className="flex max-h-5/6 flex-col sm:max-w-5xl"
+      >
+        <div className="flex flex-wrap items-center gap-2 pr-6">
+          <DialogTitle>
+            {files.length === 1
+              ? "1 file changed"
+              : files.length + " files changed"}
+          </DialogTitle>
+          <ChatDiffStat added={added} removed={removed} />
+          <DiffLayout view={view} setView={setView} />
+        </div>
+        <div className="flex min-h-0 flex-col gap-3 overflow-y-auto">
+          {files.map((file) => (
+            <div key={file.path} className="shrink-0">
+              <ChatDiff {...file} layout={view} />
+            </div>
+          ))}
+        </div>
+      </DialogContent>
+    </Dialog>
   );
 }

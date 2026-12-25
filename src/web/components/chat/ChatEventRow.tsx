@@ -5,11 +5,18 @@ import {
   revealLength,
 } from "../../../shared/chat-motion.js";
 import { useMediaQuery } from "@/components/ui/hooks/use-media-query";
-import { memo, useId, useState, useLayoutEffect, useRef } from "react";
+import {
+  memo,
+  useContext,
+  useId,
+  useState,
+  useLayoutEffect,
+  useRef,
+} from "react";
 import { Brain, CircleHelp, Layers } from "lucide-react";
 import type { StreamAnswer } from "../../../shared/stream-session.js";
 import type { ChatEvent } from "../../../shared/transcript-events.js";
-import { Markdown } from "@/components/markdown/Markdown";
+import { Markdown, MarkdownArrival } from "@/components/markdown/Markdown";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -91,10 +98,13 @@ function AssistantAnswer({ text, streaming }: AssistantAnswerProps) {
 }
 
 function StreamedAnswer({ text, streaming }: AssistantAnswerProps) {
+  const arrival = useContext(MarkdownArrival);
   const showAll =
-    useMediaQuery("(prefers-reduced-motion: reduce)") || !streaming;
+    useMediaQuery("(prefers-reduced-motion: reduce)") ||
+    !streaming ||
+    arrival === "history";
   const [shown, setShown] = useState(() =>
-    typeof window === "undefined" || showAll
+    typeof window === "undefined" || showAll || arrival !== "new"
       ? text.length
       : Math.max(1, revealLength(0, text.length, 0)),
   );

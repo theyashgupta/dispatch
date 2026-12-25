@@ -3,6 +3,7 @@ import { test } from "node:test";
 import type { ChatEvent, ToolDetail, ToolResult } from "./transcript-events.js";
 import {
   groupChatEvents,
+  deriveTurnFolds,
   openGroupIds,
   pendingToolLabel,
   hideNoReplyTurns,
@@ -523,4 +524,131 @@ test("attachment-only optimistic messages retire at the matching event even at s
   ];
   assert.equal(withPendingSend(landed, pending), landed);
   assert.deepEqual(withPendingSend([], null), []);
+});
+
+test("a finished turn retains the reply, failures, requests and notices", () => {
+  const events: ChatEvent[] = [
+    { ...user("start"), at: "2025-01-01T10:00:00Z" },
+    { type: "assistant", id: "progress", seq: seq++, text: "Checking" },
+    read("ok"),
+    bash("failed", { text: "Error", isError: true, truncated: false }),
+    tool("question", { kind: "question", questions: [] }),
+    tool("plan", { kind: "plan", plan: "Review" }),
+    { type: "error", id: "error", seq: seq++, text: "Try again" },
+    {
+      type: "assistant",
+      id: "reply",
+      seq: seq++,
+      text: "Done",
+      at: "2025-01-01T10:01:03Z",
+    },
+  ];
+  assert.equal(deriveTurnFolds(events, true, true).size, 0);
+  const fold = deriveTurnFolds([...events, user("retry")], true, true).get(
+    "start",
+  );
+  assert.equal(fold?.label, "Worked for 1m 3s");
+  assert.deepEqual(fold?.hidden, ["progress", "ok"]);
+  assert.equal(
+    deriveTurnFolds([...events, user("pending-send")], true, true).size,
+    0,
+  );
+  assert.equal(
+    deriveTurnFolds(
+      [
+        ...events,
+        { type: "assistant", id: "more", seq: seq++, text: "", partial: true },
+      ],
+      false,
+      true,
+    ).size,
+    0,
+  );
+});
+
+test("stopped work stays open until a real user turn starts", () => {
+  for (const stop of [
+    { type: "notice", text: "Stopped by you" },
+    { type: "turn", stopped: true },
+  ] as const) {
+    const events = [
+      user("u"),
+      thinking("t"),
+      { ...stop, id: "stop", seq: seq++ },
+    ];
+    assert.equal(deriveTurnFolds(events, false, true).size, 0);
+    assert.equal(
+      deriveTurnFolds([...events, user("next")], true, true).get("u")?.label,
+      "You stopped this response",
+    );
+  }
+});
+
+test("edits accumulate per path in transcript order including child edits", () => {
+  const events: ChatEvent[] = [
+    user("u"),
+    edit("first", "a.ts"),
+    agent("agent", "done"),
+    { ...edit("child", "b.ts"), parent: "agent" },
+    edit("again", "a.ts"),
+    { type: "turn", id: "end", seq: seq++, durationMs: 3000 },
+  ];
+  const fold = deriveTurnFolds(events, true, true).get("u");
+  assert.equal(fold?.label, "Worked");
+  assert.deepEqual(
+    fold?.files.map((file) => [file.path, file.added]),
+    [
+      ["a.ts", 2],
+      ["b.ts", 1],
+    ],
+  );
+  assert.equal(deriveTurnFolds([user("single")], false, true).size, 0);
+});
+
+test("turn time includes the last tool result with short durations at full precision", () => {
+  for (const [at, label] of [
+    ["00.125", "125ms"],
+    ["02.255", "2.3s"],
+    ["59.500", "1m 0s"],
+  ]) {
+    const events: ChatEvent[] = [
+      { ...user("start"), at: "2025-01-01T00:00:00Z" },
+      bash("tool", {
+        text: "",
+        isError: false,
+        truncated: false,
+        at: "2025-01-01T00:00:" + at + "Z",
+      }),
+    ];
+    assert.equal(
+      deriveTurnFolds(events, false, true).get("start")?.label,
+      "Worked for " + label,
+    );
+  }
+});
+
+test("a trailing live tool stays visible while waiting for a result", () => {
+  const events = [
+    user("start"),
+    tool("wait", { kind: "read", path: "a.ts" }, null),
+  ];
+  assert.equal(deriveTurnFolds(events, false, true).size, 0);
+  assert.equal(deriveTurnFolds(events, false, false).size, 1);
+});
+
+test("a silent background response cannot hide the visible final answer", () => {
+  const events: ChatEvent[] = [
+    user("u"),
+    thinking("check"),
+    { type: "assistant", id: "final", seq: seq++, text: "Ready" },
+    {
+      type: "assistant",
+      id: "silent",
+      seq: seq++,
+      text: "No response requested.",
+    },
+  ];
+  assert.deepEqual(deriveTurnFolds(events, false, true).get("u")?.hidden, [
+    "check",
+  ]);
 });

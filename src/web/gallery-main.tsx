@@ -1668,6 +1668,180 @@ function SessionSwitch() {
   );
 }
 
+function ChatTimeline() {
+  const [older, setOlder] = useState(false);
+  const [other, setOther] = useState(false);
+  const [mode, setMode] = useState("Ready");
+  const stream = mode === "Stream" || mode === "Append";
+  const edit = (seq: number, path: string): ChatEvent => ({
+    type: "tool",
+    id: seq === 41 ? "edit" : "file" + seq,
+    seq,
+    name: "Edit",
+    summary: "Edit " + path,
+    detail: {
+      kind: "edit",
+      path,
+      added: 2,
+      removed: 1,
+      truncated: false,
+      hunks: [
+        {
+          oldStart: 1,
+          newStart: 1,
+          lines: [
+            " /* Summary",
+            "  * Count */",
+            "-const count = 1;",
+            "+const count = 2;",
+            '+const title = "' + "sample".repeat(18) + '";',
+          ],
+        },
+      ],
+    },
+    result: { isError: false, text: "", truncated: false },
+  });
+  const events: ChatEvent[] = [
+    ...chatHistory.slice(0, 40),
+    {
+      type: "user",
+      id: "start",
+      seq: 40,
+      text: "Update the totals.",
+      at: "2025-03-05T12:00:00Z",
+    },
+    edit(41, "index.ts"),
+    { type: "notice", id: "note", seq: 42, text: "The first file was saved." },
+    edit(43, "src/" + "summary".repeat(12) + ".ts"),
+    {
+      type: "assistant",
+      id: "done",
+      seq: 115,
+      text: "Updated both files.",
+      at: "2025-03-05T12:00:07Z",
+    },
+  ];
+  if (mode === "File") {
+    events.splice(42, 2);
+    events[42] = {
+      id: "done",
+      seq: 115,
+      type: "assistant",
+      text: "Updated the file.",
+    };
+  }
+  if (mode === "Many")
+    events.splice(
+      44,
+      0,
+      ...Array.from({ length: 60 }, (_, i) =>
+        edit(50 + i, "report" + i + ".ts"),
+      ),
+    );
+  if (older)
+    events.unshift(
+      { type: "user", id: "older", seq: -3, text: "Check the start." },
+      {
+        type: "thinking",
+        id: "early",
+        seq: -2,
+        text: "Read the previous file.",
+      },
+      {
+        type: "assistant",
+        id: "early-answer",
+        seq: -1,
+        text: "The first file is ready.",
+      },
+    );
+  if (stream || mode === "Stop") {
+    events.push(
+      { type: "user", seq: 120, id: "more", text: "Explain the change." },
+      { type: "thinking", seq: 121, id: "thinking", text: "Check the totals." },
+      {
+        type: "assistant",
+        id: "reply",
+        seq: 122,
+        partial: true,
+        ended: !stream,
+        text:
+          mode === "Stream"
+            ? "First block"
+            : "First block updated.\n\nSecond block",
+      },
+    );
+    if (!stream)
+      events.push({
+        type: "notice",
+        id: "stop",
+        seq: 123,
+        text: "Stopped by you",
+      });
+  }
+  return (
+    <main className="flex h-dvh flex-col bg-background text-foreground">
+      <div className="flex flex-wrap gap-1 p-2">
+        <Button size="sm" onClick={() => setOther((value) => !value)}>
+          Switch
+        </Button>
+        {[
+          "Ready",
+          "Empty",
+          "Loading",
+          "Error",
+          "One",
+          "File",
+          "Many",
+          "Stream",
+          "Append",
+          "Stop",
+        ].map((state) => (
+          <Button
+            variant="ghost"
+            size="sm"
+            key={state}
+            onClick={() => setMode(state)}
+          >
+            {state}
+          </Button>
+        ))}
+      </div>
+      <SessionChat
+        sessionId={other ? "chat:other" : "chat:timeline"}
+        agentLabel="Codex"
+        load={
+          mode === "Loading"
+            ? "pending"
+            : mode === "Error"
+              ? "error"
+              : "success"
+        }
+        events={
+          other || mode === "One"
+            ? events.slice(0, 1)
+            : mode === "Empty"
+              ? []
+              : events
+        }
+        working={stream && !other}
+        history={!stream}
+        live
+        found
+        hasOlder={!older && !other && mode === "Ready"}
+        loadingOlder={false}
+        formatNote={null}
+        status={null}
+        composer={{ enabled: true }}
+        sendPending={false}
+        sendFeedback={null}
+        onLoadOlder={() => setOlder(true)}
+        onRetry={() => setMode("Ready")}
+        onSend={() => Promise.resolve(true)}
+      />
+    </main>
+  );
+}
+
 function ChatReadAids() {
   const [ended, setEnded] = useState(false);
   const code =
@@ -2637,6 +2811,8 @@ createRoot(rootEl).render(
       <RepeatedQuestions />
     ) : location.hash === "#session-switch" ? (
       <SessionSwitch />
+    ) : location.hash === "#chat-timeline" ? (
+      <ChatTimeline />
     ) : location.hash === "#chat-read-aids" ? (
       <ChatReadAids />
     ) : location.hash === "#chat-motion" ? (

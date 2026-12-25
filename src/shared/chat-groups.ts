@@ -1,3 +1,4 @@
+import { isStoppedTurn } from "./transcript-events.js";
 import type { SessionAttachment } from "./session-attachments.js";
 import type { ToolWork } from "./session-activity.js";
 import type {
@@ -231,6 +232,7 @@ function flowItems(
   active: boolean,
   children: ReadonlyMap<string, ChatEvent[]>,
   live = active,
+  separateFailures = false,
 ): ChatItem[] {
   const items: ChatItem[] = [];
   let run: WorkChatEvent[] = [];
@@ -267,6 +269,11 @@ function flowItems(
     if (isSubagentCall(event)) {
       if (run.length > 0) flush(false);
       calls.push(event);
+      return;
+    }
+    if (separateFailures && event.type === "tool" && event.result?.isError) {
+      flush(false);
+      items.push(single(event, false));
       return;
     }
     if (isWorkEvent(event)) {
@@ -359,6 +366,7 @@ export function groupChatEvents(
   events: ChatEvent[],
   active: boolean,
   live = active,
+  separateFailures = false,
 ): ChatItem[] {
   const top: ChatEvent[] = [];
   const children = new Map<string, ChatEvent[]>();
@@ -371,7 +379,7 @@ export function groupChatEvents(
     if (list === undefined) children.set(event.parent, [event]);
     else list.push(event);
   }
-  return flowItems(top, active, children, live);
+  return flowItems(top, active, children, live, separateFailures);
 }
 
 export function openGroupIds(
@@ -426,4 +434,167 @@ export function pendingToolLabel(
     latest = event;
   }
   return latest ? runningSummary(latest, activity) : (activity ?? null);
+}
+
+type FileEdit = Extract<ToolDetail, { kind: "edit" }>;
+
+interface TurnFold {
+  label: string;
+  hidden: string[];
+  files: FileEdit[];
+  footer?: string;
+  cost?: number;
+}
+
+function turnFiles(events: ChatEvent[]) {
+  const files = new Map<string, FileEdit>();
+  for (const event of events) {
+    if (
+      event.type !== "tool" ||
+      event.detail.kind !== "edit" ||
+      event.result?.isError
+    )
+      continue;
+    const edit = event.detail;
+    const previous = files.get(edit.path);
+    if (!previous) files.set(edit.path, { ...edit, hunks: [...edit.hunks] });
+    else {
+      previous.added += edit.added;
+      previous.removed += edit.removed;
+      previous.hunks.push(...edit.hunks);
+      previous.truncated ||= edit.truncated;
+    }
+  }
+  return [...files.values()];
+}
+
+/**
+ * Use finer precision for short turns and round before switching units.
+ *
+ * @remarks Adapted from T3 Code packages/shared/src/orchestrationTimingCopy.ts (MIT).
+ */
+function foldDuration(ms: number) {
+  if (ms < 1000) return `${Math.max(1, ms)}ms`;
+  if (ms < 10000) return `${Math.round(ms / 100) / 10}s`;
+  const total = Math.round(ms / 1000);
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor(total / 60) % 60;
+  const seconds = total % 60;
+  if (!hours) return minutes ? `${minutes}m ${seconds}s` : `${seconds}s`;
+  if (minutes) return `${hours}h ${minutes}m ${seconds}s`;
+  return seconds ? `${hours}h ${seconds}s` : `${hours}h`;
+}
+
+/**
+ * Keep the final answer and actionable rows readable when a turn settles.
+ *
+ * @remarks Adapted from T3 Code apps/web/src/components/chat/MessagesTimeline.logic.ts (MIT).
+ */
+export function deriveTurnFolds(
+  events: ChatEvent[],
+  active: boolean,
+  live: boolean,
+) {
+  const folds = new Map<string, TurnFold>();
+  const latest = events
+    .filter(
+      (e) =>
+        e.parent === undefined && e.type === "user" && e.id !== "pending-send",
+    )
+    .at(-1);
+  const children = new Map<string, ChatEvent[]>();
+  for (const event of events) {
+    if (event.parent === undefined) continue;
+    const steps = children.get(event.parent) ?? [];
+    steps.push(event);
+    children.set(event.parent, steps);
+  }
+  let turn: ChatEvent[] = [];
+  function finish(closed: boolean) {
+    const first = turn[0];
+    if (
+      !first ||
+      (!closed && (active || (live && awaitingResult(turn[turn.length - 1]))))
+    )
+      return;
+    const stopped = turn.some(isStoppedTurn);
+    if (stopped && first === latest) return;
+    if (turn.some((e) => e.type === "assistant" && e.partial && !e.ended))
+      return;
+    const visible = hideNoReplyTurns(turn);
+    const answer = visible.filter((e) => e.type === "assistant").at(-1);
+    const hidden = visible
+      .filter((e) => {
+        if (e.type === "assistant") return e !== answer;
+        if (e.type === "thinking") return true;
+        if (
+          e.type !== "tool" ||
+          e.result?.isError ||
+          STANDALONE_KINDS.has(e.detail.kind)
+        )
+          return false;
+        if (isSubagentCall(e))
+          return (
+            subagentState(e, live) === "done" &&
+            !children
+              .get(e.id)
+              ?.some(
+                (step) =>
+                  step.type === "error" ||
+                  (step.type === "tool" &&
+                    (step.result?.isError ||
+                      STANDALONE_KINDS.has(step.detail.kind))),
+              )
+          );
+        return true;
+      })
+      .map((e) => e.id);
+    const files = turnFiles(
+      turn.flatMap((e) => [e, ...(children.get(e.id) ?? [])]),
+    );
+    if (!hidden.length && !files.length) return;
+    const start = Date.parse(first.at ?? "");
+    let end = -Infinity;
+    for (const event of turn.slice(1)) {
+      for (const at of [
+        event.at,
+        event.type === "tool" ? event.result?.at : undefined,
+      ]) {
+        if (at === undefined) continue;
+        const time = Date.parse(at);
+        if (time >= start) end = Math.max(time, end);
+      }
+    }
+    const duration = Number.isFinite(end) ? foldDuration(end - start) : null;
+    const label = stopped
+      ? duration
+        ? `You stopped after ${duration}`
+        : "You stopped this response"
+      : duration
+        ? `Worked for ${duration}`
+        : "Worked";
+    const footer = turn.find((e) => e.type === "turn");
+    folds.set(first.id, {
+      label,
+      hidden,
+      files,
+      footer: footer?.id,
+      cost: footer?.costUsd,
+    });
+  }
+  for (const event of events) {
+    if (event.parent !== undefined || event.id === "pending-send") continue;
+    if (event.type === "user") {
+      finish(true);
+      turn = [event];
+    } else if (turn.length) {
+      turn.push(event);
+      if (event.type === "turn" || event.type === "context_cleared") {
+        finish(true);
+        turn = [];
+      }
+    }
+  }
+  finish(false);
+  return folds;
 }

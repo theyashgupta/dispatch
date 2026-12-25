@@ -86,9 +86,9 @@ test("every event kind renders a row", () => {
 });
 
 test("the list folds the tool run into one group and tags every row with its ids", () => {
-  const html = render(EVERY_KIND);
+  const html = render(EVERY_KIND.slice(1));
   assert.match(html, /data-event-ids="t b e r"/);
-  assert.match(html, /data-event-ids="u"/);
+  assert.match(render([EVERY_KIND[0]]), /data-event-ids="u"/);
   assert.match(html, /Ran 1 command, edited 1 file, 1 other action/);
   assert.match(html, /Worked for 12s · \$0\.03/);
   assert.match(html, /Context compacted from 151k tokens/);
@@ -540,4 +540,88 @@ test("final answers and user bubbles leave no extra vertical spacing around meta
     assert.doesNotMatch(html.split(">")[0], /\b(?:pb|py|gap|gap-y)-/);
     assert.match(html, /aria-label="Copy (answer|message)"/);
   }
+});
+
+test("closed turns unmount work and keep the error and final answer mounted", () => {
+  const html = render([
+    ...EVERY_KIND.slice(0, 7),
+    ev("final", { type: "assistant", text: "Done" }),
+  ]);
+  assert.match(html, /Worked/);
+  assert.match(html, /View changes/);
+  assert.match(html, /It broke/);
+  assert.match(html, /Done/);
+  assert.doesNotMatch(html, /data-event-id="t"|Sure|Ran 1 command/);
+  assert.match(
+    render(EVERY_KIND.slice(0, 6), { working: true }),
+    /data-event-id="t"/,
+  );
+});
+
+test("diff colors span lines on each side and unknown files stay plain", () => {
+  const diff = (path: string) =>
+    renderToStaticMarkup(
+      createElement(ChatDiff, {
+        path,
+        added: 2,
+        removed: 2,
+        truncated: false,
+        hunks: [
+          {
+            oldStart: 0,
+            newStart: 0,
+            lines: [
+              "-/* old",
+              "-const old */",
+              "+const text = `start",
+              "+inside`;",
+              " const after = 42;",
+            ],
+          },
+        ],
+      }),
+    );
+  const colored = diff("code.ts");
+  assert.match(colored, /hljs-comment">const old/);
+  assert.match(colored, /hljs-string">inside/);
+  assert.match(colored, /hljs-number">42/);
+  assert.match(colored, /bg-danger-soft/);
+  assert.match(colored, /bg-ok-soft/);
+  assert.doesNotMatch(diff("code.unrecognized"), /hljs-/);
+});
+
+test("failed calls remain individual rows after a retry and a fold keeps the turn cost", () => {
+  const failed = (id: string) =>
+    ev(id, {
+      type: "tool",
+      name: "Run",
+      summary: id,
+      detail: { kind: "bash", command: "run" },
+      result: { ...ok, isError: true },
+    });
+  const html = render(
+    [
+      EVERY_KIND[0],
+      EVERY_KIND[2],
+      failed("first"),
+      failed("second"),
+      EVERY_KIND[10],
+      ev("retry", { type: "user", text: "Try once more" }),
+    ],
+    { working: true },
+  );
+  assert.match(html, /data-event-id="first"/);
+  assert.match(html, /data-event-id="second"/);
+  assert.match(html, /\$0\.03/);
+  assert.doesNotMatch(html, /Worked for 12s/);
+});
+
+test("the timeline gallery includes a single file and a long turn", () => {
+  const gallery = readFileSync(
+    new URL("../../gallery-main.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.match(gallery, /#chat-timeline/);
+  assert.match(gallery, /function ChatTimeline\(/);
+  assert.match(gallery, /mode === "Many"/);
 });

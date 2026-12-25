@@ -141,3 +141,173 @@ test("finishing an answer keeps the focused wrap toggle and its choice", async (
   await wrap.press("Space");
   await expect(wrap).toHaveAttribute("aria-pressed", "false");
 });
+
+const timeline = gallery.replace("#chat-read-aids", "#chat-timeline");
+
+for (const colorScheme of ["light", "dark"] as const) {
+  for (const width of [390, 1440]) {
+    const name = `timeline-${colorScheme}-${width}`;
+    test.describe(name, () => {
+      test.use({ colorScheme, viewport: { width, height: 940 } });
+      test("turns, inline edits, file list and scroll restoration", async ({
+        page,
+      }) => {
+        await page.goto(timeline);
+        await expect(page.locator("html")).toHaveAttribute(
+          "data-theme",
+          colorScheme,
+        );
+        await expect(
+          page.locator("div.z-9999, div[aria-hidden=true][class*='splash-']"),
+        ).toHaveCount(0);
+        await page.evaluate(async () => {
+          await document.fonts.ready;
+        });
+        const button = (name: string) =>
+          page.getByRole("button", { name, exact: true });
+        const shot = async (state: string) => {
+          await expect(page).toHaveScreenshot(name + "-" + state + ".png");
+        };
+        const log = page.getByRole("log");
+        const fold = button("Worked for 7s");
+        await expect(fold).toHaveAttribute("aria-expanded", "false");
+        await shot("closed");
+        const top = await log.evaluate((el) => el.scrollTop);
+        await fold.click();
+        await expect(fold).toHaveAttribute("aria-expanded", "true");
+        expect(await log.evaluate((el) => el.scrollTop)).toBe(top);
+        await shot("open");
+        await log.getByRole("button", { name: /Edit index/ }).click();
+        await expect(log.locator(".hljs-keyword").first()).toBeVisible();
+        await shot("inline");
+        await log.getByText("Split", { exact: true }).click();
+        await shot("inline-split");
+        const changes = button("View changes");
+        await changes.click();
+        const panel = page.getByRole("dialog");
+        await expect(panel).toBeVisible();
+        await shot("changes");
+        await panel.getByText("Split", { exact: true }).click();
+        await expect(panel.locator(".hljs-comment").first()).toBeVisible();
+        await shot("split");
+        await page.keyboard.press("Escape");
+        await expect(changes).toBeFocused();
+        await fold.click();
+        await expect(log.locator('[data-event-id="edit"]')).toHaveCount(0);
+        await log.evaluate((el) => {
+          el.scrollTop = 240;
+        });
+        await expect(
+          page.getByRole("button", { name: /Jump to latest/ }),
+        ).toBeVisible();
+        const before = await log.evaluate((el) => el.scrollTop);
+        await button("Switch").click();
+        await button("Switch").click();
+        await expect
+          .poll(() => log.evaluate((el) => el.scrollTop))
+          .toBe(before);
+        await shot("restored");
+        for (const state of [
+          "Empty",
+          "Loading",
+          "Error",
+          "One",
+          "File",
+          "Many",
+          "Stream",
+          "Append",
+          "Stop",
+        ]) {
+          await button(state).click();
+          const jump = page.getByRole("button", { name: /Jump to latest/ });
+          if (await jump.isVisible()) await jump.click();
+          await shot(state.toLowerCase());
+          if (state === "Many" || state === "File") {
+            await changes.click();
+            await expect(panel.getByRole("heading")).toHaveText(
+              state === "Many" ? "62 files changed" : "1 file changed",
+            );
+            await shot(state.toLowerCase() + "-panel");
+            await page.keyboard.press("Escape");
+            await expect(changes).toBeFocused();
+          }
+        }
+      });
+    });
+  }
+}
+
+for (const reducedMotion of ["reduce", "no-preference"] as const) {
+  test.describe("answer fades " + reducedMotion, () => {
+    test.use({ reducedMotion });
+    test("only new blocks fade, including after reopening", async ({
+      page,
+    }) => {
+      await page.addInitScript(() => {
+        Element.prototype.animate = function (this: Element, frames, options) {
+          if (typeof options === "object" && options.duration === 600)
+            document.body.dataset.fades =
+              (document.body.dataset.fades ?? "") + "1";
+          const animation = new Animation(
+            new KeyframeEffect(this, frames, options),
+            document.timeline,
+          );
+          animation.play();
+          return animation;
+        };
+      });
+      await page.goto(timeline);
+      const click = async (name: string) =>
+        page.getByRole("button", { name, exact: true }).click();
+      const fades = () =>
+        page.evaluate(() => document.body.dataset.fades ?? "");
+      expect(await fades()).toBe("");
+      await click("Stream");
+      await click("Append");
+      await expect(
+        page.getByText("Second block", { exact: true }),
+      ).toBeVisible();
+      const expected = reducedMotion === "reduce" ? "" : "11";
+      expect(await fades()).toBe(expected);
+      await click("Switch");
+      await click("Switch");
+      await expect(
+        page.getByText("Second block", { exact: true }),
+      ).toBeVisible();
+      expect(await fades()).toBe(expected);
+    });
+  });
+}
+
+test("loading older turns preserves the first visible message and reload resets the view", async ({
+  page,
+}) => {
+  await page.goto(timeline);
+  const log = page.getByRole("log");
+  const first = log.locator('[data-event-id="0"]');
+  const earlier = page.getByRole("button", { name: "Load earlier" });
+  await log.evaluate((el) => {
+    el.scrollTop = 140;
+  });
+  await expect(
+    page.getByRole("button", { name: /Jump to latest/ }),
+  ).toBeVisible();
+  const before = await first.evaluate((el) => el.getBoundingClientRect().top);
+  await earlier.dispatchEvent("click");
+  await expect(
+    page.getByRole("button", { name: "Worked", exact: true }),
+  ).toHaveAttribute("aria-expanded", "false");
+  await expect
+    .poll(() => first.evaluate((el) => el.getBoundingClientRect().top))
+    .toBe(before);
+  await page.getByRole("button", { name: "Worked", exact: true }).click();
+  await page.reload();
+  await expect(
+    page.getByRole("button", { name: "Worked for 7s" }),
+  ).toHaveAttribute("aria-expanded", "false");
+  await expect
+    .poll(() =>
+      log.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight),
+    )
+    .toBeLessThan(2);
+});

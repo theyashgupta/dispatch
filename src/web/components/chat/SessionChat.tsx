@@ -410,6 +410,7 @@ export function SessionChat({
         >
           <ChatMessageList
             key={sessionId}
+            sessionId={sessionId}
             history={history ?? !live}
             events={events}
             hasOlder={hasOlder}

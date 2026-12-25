@@ -174,6 +174,7 @@ export function connectTranscriptStream(
     next.addEventListener("delta", (event) => {
       if (source === next) onDelta(event);
     });
+    let snapshotId: string | null = null;
     next.addEventListener("chat-live", (event) => {
       if (source !== next) return;
       let id: unknown;
@@ -183,6 +184,7 @@ export function connectTranscriptStream(
         return;
       }
       if (id !== null && typeof id !== "string") return;
+      snapshotId = id;
       queryClient.setQueryData<TranscriptData>(
         key,
         (data) => data && { ...data, pages: keepLiveChat(data.pages, id) },
@@ -198,11 +200,18 @@ export function connectTranscriptStream(
       }
       const chat = readChatEvent(raw);
       if (!chat) return;
+      const liveDelta = chat.id !== snapshotId;
+      snapshotId = null;
       if (queryClient.isFetching({ queryKey: key, exact: true }) > 0)
         missed = true;
       queryClient.setQueryData<TranscriptData>(
         key,
-        (data) => data && { ...data, pages: mergeChatEvent(data.pages, chat) },
+        (data) =>
+          data && {
+            ...data,
+            liveDelta,
+            pages: mergeChatEvent(data.pages, chat),
+          },
       );
     });
     next.addEventListener("activity", (event) => {

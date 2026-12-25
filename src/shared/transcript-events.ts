@@ -96,7 +96,7 @@ export type ChatEventBody =
       summary?: string;
     }
   | { type: "context_cleared" }
-  | { type: "turn"; durationMs?: number; costUsd?: number }
+  | { type: "turn"; stopped?: boolean; durationMs?: number; costUsd?: number }
   | { type: "unknown"; entryType: string };
 
 export type ChatEvent = ChatEventBody & {
@@ -128,4 +128,11 @@ export interface TranscriptDelta {
   rev: number;
   events: ChatEvent[];
   format: TranscriptFormat;
+}
+
+export function isStoppedTurn(event: ChatEventBody): boolean {
+  return (
+    (event.type === "turn" && event.stopped === true) ||
+    (event.type === "notice" && event.text === "Stopped by you")
+  );
 }

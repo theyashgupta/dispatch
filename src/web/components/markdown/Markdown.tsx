@@ -1,5 +1,12 @@
 import { markdownSources } from "../../../shared/markdown-stream-blocks.js";
-import { memo, useMemo } from "react";
+import {
+  createContext,
+  memo,
+  useContext,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+} from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import rehypeHighlight from "rehype-highlight";
@@ -203,6 +210,15 @@ const MarkdownBlock = memo(function MarkdownBlock({
   );
 });
 
+export const MarkdownArrival = createContext<"new" | "update" | "history">(
+  "history",
+);
+
+/**
+ * Track the high water mark because reparsing a streaming block can replace its element.
+ *
+ * @remarks Adapted from T3 Code apps/web/src/index.css (MIT).
+ */
 export function Markdown({
   source,
   attachmentBase,
@@ -215,9 +231,33 @@ export function Markdown({
         : attachmentAware(attachmentBase),
     [attachmentBase],
   );
+  const arrival = useContext(MarkdownArrival);
+  const body = useRef<HTMLDivElement>(null);
+  const seen = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    const children = body.current?.children;
+    if (!children) return;
+    const start = seen.current ?? (arrival === "new" ? 0 : children.length);
+    seen.current = Math.max(start, children.length);
+    if (
+      arrival === "history" ||
+      start >= children.length ||
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    )
+      return;
+    for (let i = start; i < children.length; i++)
+      children[i].animate([{ opacity: 0 }, { opacity: 1 }], {
+        duration: 600,
+        easing: "ease-out",
+      });
+  }, [source, arrival]);
   const blocks = markdownSources(source, streaming);
   return (
-    <div className="md-body">
+    <div
+      ref={body}
+      className="md-body"
+      data-arriving={arrival === "new" || undefined}
+    >
       {blocks.map(({ text, offset }) => (
         <MarkdownBlock
           key={offset}
