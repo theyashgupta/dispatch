@@ -234,6 +234,7 @@ Line form: `- Area: limit (ticket or pull request; release)`. A mark of `(not ch
 
 ## Codex
 
+- Codex: After Dispatch crashes, the Codex server and its turn keep running until the chat opens again. (LOCAL-456; next)
 - Codex: Only command and file approvals have a panel. For other requests, Stop ends the turn. (LOCAL-456; next)
 - Codex: The Codex CLI needs node on the PATH of the service. Without node, the Codex state is "error". (no reference; 4.26.2) (not checked again)
 - Codex: A logout or a limit change in Codex can show late on the Codex row. Dispatch keeps a ready result with usage for 60 seconds, and each other result for 5 seconds. After that time, the row reads again when the page opens or the window gets the focus. Recheck reads at once. (no reference; 4.27.0) (not checked again)

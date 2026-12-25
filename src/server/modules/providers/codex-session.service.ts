@@ -48,7 +48,8 @@ export async function openCodexSession(
   models: () => SessionModelOption[] | undefined,
 ): Promise<ProviderSession> {
   const { cwd, sessionId } = input;
-  const target = { provider: "codex", cwd, model: null, available };
+  const chosen = input.turn().model;
+  const target = { provider: "codex", cwd, model: chosen, available };
   const transition = sessionTransition(
     input.nativeId ? { ...target, live: false } : null,
     target,
@@ -61,7 +62,7 @@ export async function openCodexSession(
   let recorder: ReturnType<typeof codexRecord.open>;
   let opening = true;
   let lost: CodexFailure | undefined;
-  let initial: TurnDetails | undefined;
+  let initial: Extract<TurnDetails, { type: "session" }> | undefined;
   let closed = false;
   let closing = Promise.resolve();
   let seq = 0;
@@ -72,7 +73,7 @@ export async function openCodexSession(
   const requests = new Map<string, CodexId>();
   let requestId: CodexId | undefined;
 
-  function emit(event: TurnDetails) {
+  function emit(event: TurnDetails, transportFailure = false) {
     if (opening) {
       if (event.type === "session") initial = event;
       return;
@@ -83,6 +84,10 @@ export async function openCodexSession(
     } else if (event.type !== "session") {
       if (!active || event.turnId !== active) return;
       if (event.type === "turn.ended") {
+        if (closed || transportFailure) {
+          event = { ...event };
+          delete event.code;
+        }
         active = undefined;
         requests.clear();
         stopping = false;
@@ -127,7 +132,6 @@ export async function openCodexSession(
       input.onExit?.({
         code: null,
         signal: null,
-        ...(error && { error: error.message }),
       }),
     );
     return closing;
@@ -194,9 +198,15 @@ export async function openCodexSession(
           return page;
         },
       });
-      for (const id of stale) await client.interruptTurn(nativeId, id);
+      for (const id of stale) {
+        try {
+          await client.interruptTurn(nativeId, id);
+        } catch (error) {
+          if ((error as CodexFailure)?.kind === "transport") throw error;
+        }
+      }
     } else {
-      const result = await client.startThread(cwd);
+      const result = await client.startThread(cwd, chosen ?? undefined);
       nativeId = result.thread.id;
       recorder = codexRecord.open(nativeId, emit);
       recorder.onReply?.("thread/start", result);
@@ -294,32 +304,42 @@ export async function openCodexSession(
                       "Cannot start the Codex turn.",
                     );
             const { kind, code, message, retry } = reason;
+            const transport = kind === "transport";
+            if (!transport) pending = undefined;
             const turnId = randomUUID();
             emit({ type: "turn.started", source: "chat", turnId });
             if (stopping)
-              emit({
-                type: "turn.ended",
-                turnId,
-                status: "cancelled",
-                code: "interrupted",
-              });
+              emit(
+                {
+                  type: "turn.ended",
+                  turnId,
+                  status: "cancelled",
+                  code: "interrupted",
+                },
+                transport,
+              );
             else
-              emit({
-                type: "turn.ended",
-                turnId,
-                status: "failed",
-                code,
-                failure: { kind, code, message, retry },
-              });
-            if (kind === "transport")
+              emit(
+                {
+                  type: "turn.ended",
+                  turnId,
+                  status: "failed",
+                  code,
+                  failure: { kind, code, message, retry },
+                },
+                transport,
+              );
+            if (transport)
               await close(reason).catch(() =>
                 console.warn("Cannot close Codex session."),
               );
           }
           throw error;
         } finally {
-          pending = undefined;
-          if (!active) stopping = false;
+          if (pending === queue) {
+            pending = undefined;
+            if (!active) stopping = false;
+          }
           for (const apply of queue) apply();
         }
       },
@@ -349,7 +369,10 @@ export async function openCodexSession(
     };
     input.onOpen?.(session);
     opening = false;
-    emit(initial ?? { type: "session", nativeId });
+    emit({
+      ...(initial ?? { type: "session", nativeId }),
+      ...(chosen !== null && { model: chosen }),
+    });
     return session;
   } catch (error) {
     await dispose();

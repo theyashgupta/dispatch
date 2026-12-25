@@ -41,11 +41,21 @@ function server(socketPath = "") {
 
 async function memory(
   onEvent: (e: TurnEvent) => void,
-  options: { fail?: boolean; hold?: Promise<void>; startError?: Error } = {},
+  options: {
+    fail?: boolean;
+    hold?: Promise<void>;
+    startError?: Error;
+    resume?: boolean;
+    staleError?: Error;
+    retryHold?: Promise<void>;
+  } = {},
 ) {
   const threadId = randomUUID();
   const host = server();
   let callbacks: CodexCallbacks = {};
+  const threads: unknown[][] = [];
+  const current = { ...turn };
+  const reply = { thread: { id: threadId }, model: "thread-default" };
   const interrupts: string[] = [];
   const calls: unknown[][] = [];
   const models: unknown[] = [];
@@ -59,15 +69,23 @@ async function memory(
       return {
         connect: () => Promise.resolve(),
         close: () => {},
-        startThread: () =>
-          Promise.resolve({ thread: { id: threadId }, model: "m" }),
-        resumeThread: () => Promise.reject(new Error("unexpected resume")),
-        listTurns: () => Promise.reject(new Error("unexpected fill")),
+        startThread: (...args) => {
+          threads.push(args);
+          return Promise.resolve(reply);
+        },
+        resumeThread: () => Promise.resolve(reply),
+        listTurns: () =>
+          Promise.resolve({
+            data: options.staleError
+              ? [{ id: "old", status: "inProgress", items: [] }]
+              : [],
+            nextCursor: null,
+          }),
         async startTurn(...args) {
           calls.push(args);
           id = randomUUID();
           interrupted = false;
-          await options.hold;
+          await (calls.length === 1 ? options.hold : options.retryHold);
           if (calls.length === 1 && options.startError)
             throw options.startError;
           const result = { turn: { id } };
@@ -76,6 +94,8 @@ async function memory(
         },
         interruptTurn: (_, key) => {
           interrupts.push(key);
+          if (key === "old" && options.staleError)
+            return Promise.reject(options.staleError);
           interrupted = true;
           return options.fail
             ? Promise.reject(new Error("interrupt failed"))
@@ -87,7 +107,13 @@ async function memory(
   });
   const session = await provider.open({
     ...input,
-    onEvent,
+    nativeId: options.resume ? threadId : undefined,
+    turn: () => current,
+    onEvent(event) {
+      if (event.type === "session" && event.model !== undefined)
+        current.model = event.model;
+      onEvent(event);
+    },
     onModel: (...args) => models.push(args),
     onExit: (e) => exits.push(e),
   });
@@ -111,6 +137,7 @@ async function memory(
     session,
     turn,
     host,
+    threads,
     calls,
     models,
     interrupts,
@@ -131,6 +158,89 @@ async function memory(
   };
 }
 turnConformance("codex", "sessionBudgetExceeded", memory, true);
+
+for (const resume of [false, true]) {
+  void test(
+    resume
+      ? "resume keeps the chosen model"
+      : "new thread keeps the chosen model",
+    async () => {
+      const events: TurnEvent[] = [];
+      const d = await memory((e) => events.push(e), { resume });
+      assert.deepEqual(d.threads, resume ? [] : [[".", "m"]]);
+      const initial = events[0];
+      assert.ok(initial.type === "session");
+      assert.equal(initial.model, "m");
+      await d.session.send("first", { ...turn, model: null });
+      assert.equal(d.calls[0][4], "m");
+      await d.session.close();
+    },
+  );
+}
+
+void test("a stale turn can finish before the interrupt", async () => {
+  const events: TurnEvent[] = [];
+  const d = await memory((e) => events.push(e), {
+    resume: true,
+    staleError: rpcFailure({ code: -32000, message: "Already completed" }),
+  });
+  assert.deepEqual(d.interrupts, ["old"]);
+  assert.deepEqual(
+    events.map((e) => e.type),
+    ["session"],
+  );
+  await d.session.close();
+});
+
+void test("a transport failure during a stale interrupt rejects open", async () => {
+  const staleError = failure("transport", "timeout", "Timeout");
+  await assert.rejects(
+    memory(() => assert.fail("Unexpected event"), { resume: true, staleError }),
+    (error: unknown) => error === staleError,
+  );
+});
+
+void test("a failed start allows an immediate queued send and preserves its pending cancel", async () => {
+  let release!: () => void;
+  const retryHold = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let next: Promise<{ turnId: string }> | undefined;
+  const d = await memory(
+    (event) => {
+      if (event.type === "turn.ended" && event.code === "busy") {
+        next = d.session.send("queued", turn);
+      }
+    },
+    { startError: failure("busy", "busy", "Busy"), retryHold },
+  );
+  await assert.rejects(d.session.send("first", turn), { code: "busy" });
+  assert.ok(next);
+  await d.session.cancel();
+  release();
+  const sent = await next;
+  assert.deepEqual(d.interrupts, [sent.turnId]);
+  await d.session.close();
+});
+
+for (const lost of [true, false]) {
+  void test(
+    lost
+      ? "socket loss leaves the queue to exit"
+      : "close leaves the queue to exit",
+    async () => {
+      const events: TurnEvent[] = [];
+      const d = await memory((e) => events.push(e));
+      await d.session.send("hello", turn);
+      if (lost) await d.exit();
+      else await d.session.close();
+      const end = events.at(-1);
+      assert.ok(end?.type === "turn.ended");
+      assert.equal("code" in end, false);
+      assert.deepEqual(d.exits, [{ code: null, signal: null }]);
+    },
+  );
+}
 
 function checkRejectedTurn(events: TurnEvent[]) {
   assert.equal(events.length, 3);
@@ -183,12 +293,11 @@ void test("a turn start timeout ends the turn and stops the server", async () =>
   );
   const end = checkRejectedTurn(events);
   assert.equal(end.status, "failed");
-  assert.equal(end.code, "timeout");
+  assert.equal("code" in end, false);
+  assert.equal(end.failure?.code, "timeout");
   assert.equal(end.failure?.kind, "transport");
   assert.deepEqual(d.host.stops, ["dispatch"]);
-  assert.deepEqual(d.exits, [
-    { code: null, signal: null, error: startError.message },
-  ]);
+  assert.deepEqual(d.exits, [{ code: null, signal: null }]);
   await assert.rejects(d.session.send("late", turn), ConflictError);
 });
 
@@ -291,9 +400,7 @@ void test("send validates content and uses the current options", async () => {
   ]);
   await assert.rejects(d.session.send("busy", turn));
   await d.exit();
-  assert.deepEqual(d.exits, [
-    { code: null, signal: null, error: "Socket lost." },
-  ]);
+  assert.deepEqual(d.exits, [{ code: null, signal: null }]);
 });
 void test("a failed open stops the server", async () => {
   const host = server();
