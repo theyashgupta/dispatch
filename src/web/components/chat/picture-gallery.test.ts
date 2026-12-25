@@ -109,7 +109,11 @@ test("a live picture stays visible until its stored counterpart arrives", () => 
     key: "stored:0",
     src: "/api/chat-attachments/chat%3Aone/b",
   };
-  assert.equal(resolvePicture(pictures.slice(0, 3), pending, known), pending);
+  assert.equal(resolvePicture([pictures[2]], pending, known), pending);
+  assert.equal(
+    resolvePicture(pictures.slice(0, 3), pending, known),
+    pictures[1],
+  );
   assert.equal(
     resolvePicture([...pictures.slice(0, 3), stored], pending, known),
     stored,

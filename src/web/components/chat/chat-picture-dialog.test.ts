@@ -174,6 +174,25 @@ test("the viewer keeps showing the same message's picture while the list changes
     navigate?: boolean;
   }[] = [
     {
+      label: "the stored URL appears before the queue poll removes A",
+      initial: a,
+      steps: [
+        [[a], a],
+        [[storedA, a], a],
+        [[storedA], storedA],
+      ],
+    },
+    {
+      label:
+        "the preview follows the last matching stored picture after polling",
+      initial: liveA,
+      steps: [
+        [[old, liveA], liveA],
+        [[old, storedA, liveA], liveA],
+        [[old, storedA], storedA],
+      ],
+    },
+    {
       label: "history arrives before A lands",
       initial: a,
       steps: [
@@ -233,6 +252,7 @@ test("the viewer keeps showing the same message's picture while the list changes
       steps: [
         [[a, b], b],
         [[storedA, b], storedA],
+        [[storedA, storedB, b], storedA],
         [[storedA, storedB], storedA],
       ],
     },

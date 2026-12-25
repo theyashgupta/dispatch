@@ -54,15 +54,21 @@ export function resolvePicture(
   if (sameSource) return sameSource;
   const preview = selected.src.startsWith("data:");
   if (!preview && !selected.key.startsWith("queue-")) return undefined;
-  const candidates = added.filter(
-    (item) =>
-      item.position === selected.position && item.size === selected.size,
-  );
-  return (
-    candidates.find((item) => item.name === selected.name) ??
-    (candidates.length === 1 ? candidates[0] : undefined) ??
-    (preview ? selected : undefined)
-  );
+  const samePositionAndSize = (item: GalleryItem) =>
+    item.position === selected.position && item.size === selected.size;
+  const candidates = added.filter(samePositionAndSize);
+  const match = candidates.find((item) => item.name === selected.name);
+  if (match) return match;
+  if (candidates.length === 1) return candidates[0];
+  for (let i = pictures.length - 1; i >= 0; i--) {
+    const item = pictures[i];
+    if (
+      item.src === selected.src ||
+      (samePositionAndSize(item) && item.name === selected.name)
+    )
+      return item;
+  }
+  return preview ? selected : undefined;
 }
 
 /**
