@@ -1220,7 +1220,12 @@ test("send now cannot retry a failed command across a provider switch", async ()
     rev: row.rev,
   });
   assert.equal(response.status, 409);
-  assert.match(JSON.stringify(response.body), /handoff-command/);
+  const reason = "This command was not sent. Type it again as a new message.";
+  assert.deepEqual(response.body, {
+    error: "handoff-command",
+    reason,
+    message: reason,
+  });
   assert.equal(rows.get(row.id)?.state, "failed");
   await finish(id);
 });

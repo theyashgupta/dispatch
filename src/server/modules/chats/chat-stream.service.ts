@@ -819,7 +819,10 @@ const chatStreamPort: StreamOwnerPort = {
       );
     if (retry && chat.handoffSegments && selected?.state === "failed") {
       if (typedLine(selected.text).startsWith("/"))
-        throw refusal("handoff-command", HANDOFF_COMMAND_REASON);
+        throw refusal(
+          "handoff-command",
+          "This command was not sent. Type it again as a new message.",
+        );
       checkHandoffMessage(chat, selected.files, selected.text);
     }
     rejectQueuedImages(chat, selected?.id);
