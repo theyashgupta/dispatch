@@ -7,11 +7,6 @@ interface ChatErrorBannerProps {
   agentLabel?: string;
 }
 
-/**
- * A new user message makes earlier errors irrelevant to the composer.
- *
- * @remarks Adapted from T3 Code ThreadErrorBanner (MIT).
- */
 function latestTurnError(events: readonly ChatEvent[]) {
   for (let i = events.length - 1; i >= 0; i--) {
     const event = events[i];

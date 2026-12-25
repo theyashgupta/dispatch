@@ -51,7 +51,6 @@ const boot = async (
   requests: object[] = [],
   transcript = page0,
   running = false,
-  canSteer = false,
 ) => {
   const posts: unknown[] = [];
   await page.clock.install({ time: now });
@@ -90,7 +89,6 @@ const boot = async (
           alive: true,
           turn: running ? "running" : "idle",
           runId: running ? "active" : undefined,
-          canSteer,
           queued: 0,
           terminal: false,
           notice: null,
@@ -778,7 +776,6 @@ for (const theme of ["light", "dark"] as const) {
       test.use({ colorScheme: theme, viewport: { width, height: 900 } });
       for (const state of [
         "queue",
-        "steer",
         "stopping",
         "force",
         "error",
@@ -790,7 +787,7 @@ for (const theme of ["light", "dark"] as const) {
             (value) => localStorage.setItem("dsp.theme", value),
             theme,
           );
-          const running = ["queue", "steer", "stopping", "force"].includes(
+          const running = ["queue", "stopping", "force"].includes(
             state,
           );
           const events = [...page0.events];
@@ -820,7 +817,6 @@ for (const theme of ["light", "dark"] as const) {
             [],
             { ...page0, events },
             running,
-            state === "steer",
           );
           await expect(
             page.locator("div.z-9999, div[aria-hidden=true][class*='splash-']"),
@@ -842,7 +838,7 @@ for (const theme of ["light", "dark"] as const) {
               .fill("Check the latest changes.");
             await expect(
               page.getByRole("button", {
-                name: state === "steer" ? "Steer message" : "Send",
+                name: "Send",
                 exact: true,
               }),
             ).toBeVisible();
