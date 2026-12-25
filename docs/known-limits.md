@@ -228,6 +228,9 @@ Line form: `- Area: limit (ticket or pull request; release)`. A mark of `(not ch
 - Accounts: From a reading of the code, not from a run: 2 rare orders of events can send the Continue message 2 times. (LOCAL-427, #615; next)
 - Accounts: From a reading of the code, not from a run: A limited card turn that shows new work and never gets a result has no time limit for the account move. (LOCAL-427, #615; next)
 - Accounts: From a reading of the code, not from a run: A header switch "none", auto move off, or a signed out target account cancels a queued move of a limited card. (LOCAL-427, #615; next)
+- Accounts: From a reading of the code, not from a run: A success result after a rate limit rejection holds a stored card message, and the move does not send it. The web app does not use the stored queue for cards, so only a direct server request reaches this. (LOCAL-427, #615; next)
+- Accounts: From a reading of the code, not from a run: A rejection between 2 turns with an open request starts no 60 second wait, and a stored card message can go out on the old account. The web app does not use the stored queue for cards, so only a direct server request reaches this. (LOCAL-427, #615; next)
+- Accounts: From a reading of the code, not from a run: A move at the 60 second bound marks the stored card message in progress as failed, so a manual retry can do the work 2 times. The web app does not use the stored queue for cards, so only a direct server request reaches this. (LOCAL-427, #615; next)
 
 ## Codex
 
