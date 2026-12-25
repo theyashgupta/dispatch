@@ -55,44 +55,6 @@ test("chatCard marks a lost turn so the chat shows the lost turn notice", () => 
   );
 });
 
-test("chatSendFailureCopy shows the server message first", () => {
-  assert.equal(
-    chatSendFailureCopy({
-      status: 409,
-      error: "chat-cap",
-      reason: null,
-      message: "2 chats are working.",
-    }),
-    "2 chats are working.",
-  );
-});
-
-test("chatSendFailureCopy shows the reason of an unknown refusal", () => {
-  assert.equal(
-    chatSendFailureCopy({
-      status: 409,
-      error: "memory-pressure",
-      reason: "free memory 812 MB is below the 1024 MB floor",
-    }),
-    "free memory 812 MB is below the 1024 MB floor",
-  );
-});
-
-test("chatSendFailureCopy keeps the shared copy of a known refusal", () => {
-  assert.equal(
-    chatSendFailureCopy({
-      status: 409,
-      error: "session-busy",
-      reason: "typing",
-    }),
-    "Another message is still being typed. Try again in a moment.",
-  );
-  assert.equal(
-    chatSendFailureCopy({ status: 0, error: null, reason: null }),
-    "Couldn't reach Dispatch. Try again.",
-  );
-});
-
 test("firstSendPending shows the first message until a user event arrives", () => {
   const assistant: ChatEvent = {
     id: "a",
@@ -219,16 +181,87 @@ test("switch fallbacks never display raw provider states or queue codes", () => 
   }
 });
 
-test("failed picks describe the switch and preserve offline feedback", () => {
-  const copy = (status: number) =>
-    chatSendFailureCopy(
-      { status, error: null, reason: null },
+test("chatSendFailureCopy preserves specific send errors and identifies failed switches", () => {
+  const image =
+    "Codex does not accept images. Remove the image or change provider.";
+  const memory = "free memory 812 MB is below the 1024 MB floor";
+  const switchFailure =
+    "Could not switch providers. Try again or stay on Claude.";
+  const sendFailure = "Couldn't send the message. Try again.";
+  const offline = "Couldn't reach Dispatch. Try again.";
+  const cases: [
+    status: number,
+    error: string | null,
+    reason: string | null,
+    message: string | undefined,
+    currentProvider: string | undefined,
+    expected: string,
+  ][] = [
+    [
+      400,
+      "invalid-attachment",
+      image,
+      undefined,
       "Claude",
-      "Codex",
+      `An attached file can't be sent (${image}).`,
+    ],
+    [
+      400,
+      "invalid-text",
+      "too long",
+      undefined,
+      "Claude",
+      "This text can't be sent (too long).",
+    ],
+    [
+      400,
+      "invalid-text",
+      "too long",
+      undefined,
+      undefined,
+      "This text can't be sent (too long).",
+    ],
+    [404, "unknown-chat", null, undefined, "Claude", switchFailure],
+    [404, "unknown-chat", null, undefined, undefined, sendFailure],
+    [409, "session-busy", "typing", undefined, "Claude", switchFailure],
+    [
+      409,
+      "session-busy",
+      "typing",
+      undefined,
+      undefined,
+      "Another message is still being typed. Try again in a moment.",
+    ],
+    [409, "memory-pressure", memory, undefined, undefined, memory],
+    [
+      409,
+      "chat-cap",
+      null,
+      "2 chats are working.",
+      "Claude",
+      "2 chats are working.",
+    ],
+    [500, null, null, undefined, "Claude", switchFailure],
+    [500, null, null, undefined, undefined, sendFailure],
+    [0, null, null, undefined, "Claude", offline],
+    [0, null, null, undefined, undefined, offline],
+  ];
+  for (const [
+    status,
+    error,
+    reason,
+    message,
+    currentProvider,
+    expected,
+  ] of cases) {
+    assert.equal(
+      chatSendFailureCopy(
+        { status, error, reason, message },
+        "Codex",
+        currentProvider,
+      ),
+      expected,
+      `${status} ${error ?? "unknown"} with ${currentProvider ?? "no provider"}`,
     );
-  assert.equal(
-    copy(500),
-    "Could not switch providers. Try again or stay on Codex.",
-  );
-  assert.equal(copy(0), "Couldn't reach Dispatch. Try again.");
+  }
 });
