@@ -33,6 +33,8 @@ async function fakeStream(
   const interrupts: string[] = [];
   const sent: UserContent[] = [];
   const states: string[] = [];
+  const failures: string[] = [];
+  let failStop = false;
   let receive!: (line: string) => void;
   let exit!: () => void;
   const exited = new Promise<{ code: number; signal: null }>((resolve) => {
@@ -71,6 +73,12 @@ async function fakeStream(
     await import("../../services/orchestration/pr-review-session.js");
   stream.setStreamOwner(key.startsWith("chat:") ? "chat" : "review", {
     prepareQueue,
+    sendFailed: (_id, reason) => failures.push(reason),
+    stopCalls() {
+      if (!failStop) return;
+      failStop = false;
+      return Promise.reject(new Error("child stop"));
+    },
     checkQueue: (...args) => reviewStreamPort.checkQueue?.(...args),
     find: () => ({ provider: "claude", terminal: false, turnLost: false }),
     isStarting: () => false,
@@ -86,6 +94,10 @@ async function fakeStream(
   t.after(() => stream.stopStream(key));
   if (!cold) await stream.startStream("owner", key, launch, "running");
   return {
+    failures,
+    rejectStop: () => {
+      failStop = true;
+    },
     interrupts,
     sent,
     states,
@@ -1332,4 +1344,38 @@ void test("a late send reunites rows held under another id", async (t) => {
     assert.equal(row(id)?.state, "held");
     assert.equal(row(id)?.hold_id, h);
   }
+});
+
+void test("a failed child stop still closes the caller before rejecting", async (t) => {
+  const s = await fakeStream(t, "chat:owner");
+  s.rejectStop();
+  await assert.rejects(s.stop(), /child stop/);
+  assert.equal(s.status().alive, false);
+});
+
+void test("removing the waiting first message reports a failure once", async (t) => {
+  const s = await fakeStream(t, "chat:owner", true);
+  await s.add("owner");
+  queue.removeMessage("owner");
+  queue.removeMessage("owner");
+  s.deny();
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  assert.deepEqual(s.failures, ["message-removed"]);
+});
+
+void test("a queue read error after a launch failure reaches the owner", async (t) => {
+  const s = await fakeStream(t, "chat:read", true);
+  const records = store.messageQueue().records;
+  assert.ok(records);
+  const waiting = records.waiting.bind(records);
+  let reads = 0;
+  const read = t.mock.method(records, "waiting", (key: string) => {
+    if (++reads === 2) throw new Error("read");
+    return waiting(key);
+  });
+  await s.add(randomUUID());
+  s.deny();
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  read.mock.restore();
+  assert.deepEqual(s.failures, ["queue-read-failed"]);
 });

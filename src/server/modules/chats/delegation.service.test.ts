@@ -49,7 +49,11 @@ test("queued retries share one call and a timeout leaves the permission open", a
     "unknown",
   );
   const base = { sessionId: "chat:" + callId, turnId: "t", seq: 1, at: "" };
-  calls.event(callId, { ...base, type: "turn.started", source: "chat" });
+  calls.event(
+    callId,
+    { ...base, type: "turn.started", source: "chat" },
+    callId,
+  );
   const wait = () => calls.read("a", "wait", callId);
   const timeout = wait();
   tick();
@@ -126,4 +130,80 @@ test("cancellation during startup prevents a late send", async () => {
   assert.equal(result.state, "cancelled");
   assert.deepEqual(stops, [result.callId]);
   assert.equal(sent, false);
+});
+
+test("only the tracked first message binds and only the same request retries a finished call", async () => {
+  const { calls, tick } = setup();
+  const base = { sessionId: "chat:a", turnId: "t", seq: 1, at: "" };
+  calls.event("a", { ...base, type: "turn.started", source: "chat" });
+  const ids: string[] = [];
+  const send = (request: number) =>
+    calls.delegate("a", request, "work", "one", ({ id, model }) => {
+      assert.equal(model, "one");
+      ids.push(id);
+      return Promise.resolve();
+    });
+  const first = send(1);
+  const joined = send(2);
+  const [id] = ids;
+  calls.event(
+    id,
+    { ...base, type: "turn.started", source: "chat" },
+    "different",
+  );
+  calls.event(id, { ...base, type: "turn.ended", status: "completed" });
+  assert.equal((await calls.read("a", "call_status", id)).state, "running");
+  calls.event(id, { ...base, type: "turn.started", source: "chat" }, id);
+  calls.event(id, {
+    ...base,
+    type: "turn.ended",
+    status: "failed",
+    failure: {
+      kind: "other",
+      code: "error",
+      message: "failure " + "Az9k".repeat(8),
+      retry: "no",
+    },
+  });
+  const result = await first;
+  assert.ok(typeof result !== "string");
+  assert.equal(result.text, "failure [masked]");
+  assert.deepEqual(await joined, result);
+  assert.deepEqual(await send(1), result);
+  const next = send(3);
+  tick();
+  assert.notDeepEqual(await next, result);
+  assert.equal(ids.length, 2);
+});
+
+test("a stop failure wakes all waiters and releases the caller", async () => {
+  const calls = new Delegations(
+    () => Promise.reject(new Error("stop")),
+    () => () => {},
+  );
+  const pending = calls.delegate("a", 1, "work", undefined, () =>
+    Promise.resolve(),
+  );
+  await assert.rejects(calls.stop("a") ?? Promise.resolve(), /stop/);
+  assert.equal(calls.busy("a"), false);
+  const result = await pending;
+  assert.ok(typeof result !== "string");
+  assert.equal(result.state, "failed");
+});
+
+test("shutdown stops the child and a preparing send keeps its cancellation signal", async () => {
+  const { calls, stops } = setup();
+  let child = "";
+  const pending = calls.delegate("a", 1, "work", undefined, ({ id }) => {
+    child = id;
+    return Promise.resolve();
+  });
+  const signal = calls.signal(child);
+  calls.clear();
+  assert.equal(signal?.aborted, true);
+  assert.deepEqual(stops, [child]);
+  assert.equal((await calls.read("a", "call_status", child)).state, "unknown");
+  const result = await pending;
+  assert.ok(typeof result !== "string");
+  assert.equal(result.state, "cancelled");
 });

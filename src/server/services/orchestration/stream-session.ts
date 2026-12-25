@@ -133,7 +133,7 @@ export interface StreamRecord {
 }
 
 export interface StreamOwnerPort {
-  turnEvent?(id: string, event: TurnEvent): void;
+  turnEvent?(id: string, event: TurnEvent, tracked?: string): void;
   stopCalls?(id: string): Promise<void> | undefined;
   sendFailed?(id: string, reason: string): void;
   prepareQueue?(id: string, key: string): Promise<void>;
@@ -728,7 +728,7 @@ async function endCodexCardTurn(
 
 function onEvent(entry: LiveStream, event: TurnEvent): void {
   if (entry.stopping || streams.get(entry.sessionId) !== entry) return;
-  entry.port.turnEvent?.(entry.cardId, event);
+  entry.port.turnEvent?.(entry.cardId, event, entry.tracked?.id);
   const codexCard = entry.port === cardPort && entry.provider.id === "codex";
   if (codexCard && event.type === "turn.started") {
     if (entry.turn === "idle") beginTurn(entry, null, null, null);
@@ -1788,9 +1788,17 @@ export async function stopStream(
   if (sessionId.startsWith("chat:")) revokeChatTools(sessionId.slice(5));
   stoppingIds.add(sessionId);
   try {
+    let stopError: Error | undefined;
     if (sessionId.startsWith("chat:")) {
-      const pending = portOf(sessionId).stopCalls?.(sessionId.slice(5));
-      if (pending) await pending;
+      try {
+        const pending = portOf(sessionId).stopCalls?.(sessionId.slice(5));
+        if (pending) await pending;
+      } catch (error) {
+        stopError =
+          error instanceof Error
+            ? error
+            : new Error("Cannot stop the delegated chat.", { cause: error });
+      }
     }
     const entry =
       streams.get(sessionId) ??
@@ -1799,6 +1807,7 @@ export async function stopStream(
       if (closingViews.has(sessionId)) await closingViews.get(sessionId);
       if (persistedProvider === "codex")
         await lookupProvider(persistedProvider).stop?.(sessionId);
+      if (stopError) throw stopError;
       return;
     }
     entry.revokeTools?.();
@@ -1840,6 +1849,7 @@ export async function stopStream(
       await entry.child.close();
     }
     endMessage(sessionId, entry.currentId);
+    if (stopError) throw stopError;
   } finally {
     stoppingIds.delete(sessionId);
   }
@@ -2100,7 +2110,10 @@ function pump(owner: string, key: string, completed?: string) {
         entry = await ensureStream(owner, key, agentSessionId(record));
       } catch (error) {
         const remaining = waitingRows(key);
-        if (remaining === null) holdUnreadQueue(key, []);
+        if (remaining === null) {
+          holdUnreadQueue(key, []);
+          portOf(key).sendFailed?.(owner, "queue-read-failed");
+        }
         const head = remaining?.[0];
         if (!head) return;
         recordFailure(
@@ -2163,6 +2176,10 @@ export function queueTextTarget(owner: string, key: string) {
 }
 
 setQueuePort({
+  removed({ sessionId, ownerId, id }) {
+    if (id === ownerId && sessionId === "chat:" + ownerId)
+      portOf(sessionId).sendFailed?.(ownerId, "message-removed");
+  },
   steer(input) {
     const entry = streams.get(input.sessionId);
     if (

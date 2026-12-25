@@ -13,11 +13,13 @@ export interface DelegatedChat {
 
 type State = "running" | "failed" | "completed" | "cancelled" | "unknown";
 
+type Denial = { toolName: string; description: string };
+
 interface Result {
   callId: string;
   state: State;
   text: string;
-  denied: string[];
+  denied: Denial[];
   filesChanged: string[];
   usage: Record<string, number>;
 }
@@ -36,6 +38,8 @@ function empty(callId: string, state: State): Result {
 type Call = {
   owner: string;
   key: string;
+  request: string | number;
+  requests: Map<string, Denial>;
   result: Result;
   turn?: string;
   controller: AbortController;
@@ -56,6 +60,7 @@ export class Delegations {
   constructor(
     private readonly close: (id: string) => Promise<void>,
     private readonly timer = schedule,
+    private readonly ended?: (owner: string) => void,
   ) {}
 
   starting(id: string) {
@@ -67,8 +72,8 @@ export class Delegations {
     );
   }
 
-  cancelled(id: string) {
-    return this.#calls.get(id)?.controller.signal.aborted;
+  signal(id: string) {
+    return this.#calls.get(id)?.controller.signal;
   }
 
   busy(owner: string) {
@@ -89,7 +94,12 @@ export class Delegations {
     const turnId = this.#turns.get(owner) ?? JSON.stringify(request);
     const key = hash("sha256", JSON.stringify([turnId, task, model]));
     for (const call of this.#calls.values())
-      if (call.owner === owner && call.key === key) return this.#wait(call);
+      if (
+        call.owner === owner &&
+        call.key === key &&
+        (call.result.state === "running" || call.request === request)
+      )
+        return this.#wait(call);
     if (this.busy(owner))
       return Promise.resolve(
         "This chat already has an open call. Wait for it or cancel it first.",
@@ -99,6 +109,8 @@ export class Delegations {
     const call: Call = {
       owner,
       key,
+      request,
+      requests: new Map(),
       result: empty(id, "running"),
       controller,
       waiters: new Set(),
@@ -164,8 +176,10 @@ export class Delegations {
     if (call.result.state !== "running") return;
     call.result.state = state;
     if (text !== undefined) call.result.text = text;
-    this.#open.delete(call.owner);
+    call.requests.clear();
+    if (this.#open.get(call.owner) === call) this.#open.delete(call.owner);
     for (const wake of call.waiters) wake();
+    this.ended?.(call.owner);
   }
 
   #cancel(call: Call) {
@@ -178,6 +192,7 @@ export class Delegations {
         },
         (error: unknown) => {
           call.stopping = undefined;
+          this.#finish(call, "failed", "Cannot stop the delegated chat.");
           throw error;
         },
       );
@@ -196,11 +211,18 @@ export class Delegations {
     return call && this.#cancel(call);
   }
 
+  forget(owner: string) {
+    for (const [id, call] of this.#calls)
+      if (call.owner === owner) this.#calls.delete(id);
+    this.#turns.delete(owner);
+  }
+
   clear() {
-    for (const call of this.#open.values()) {
-      call.controller.abort();
-      this.#finish(call, "cancelled");
-    }
+    for (const call of this.#open.values())
+      void this.#cancel(call)?.catch(() =>
+        console.warn("Cannot stop the delegated chat."),
+      );
+    this.#open.clear();
     this.#calls.clear();
     this.#turns.clear();
   }
@@ -212,13 +234,15 @@ export class Delegations {
   }
 
   denied(id: string, request: string) {
-    const result = this.#calls.get(id)?.result;
-    const masked = maskHistorySecrets(request);
-    if (result?.state === "running" && !result.denied.includes(masked))
-      result.denied.push(masked);
+    const call = this.#calls.get(id);
+    const denial = call?.requests.get(request);
+    if (call && denial) {
+      call.requests.delete(request);
+      call.result.denied.push(denial);
+    }
   }
 
-  event(id: string, event: TurnEvent) {
+  event(id: string, event: TurnEvent, tracked?: string) {
     if (event.type === "turn.started") this.#turns.set(id, event.turnId);
     const call = this.#calls.get(id);
     if (
@@ -227,13 +251,22 @@ export class Delegations {
       call.controller.signal.aborted
     )
       return;
-    if (event.type === "turn.started" && event.source === "chat")
+    if (
+      event.type === "turn.started" &&
+      event.source === "chat" &&
+      tracked === id
+    )
       call.turn ??= event.turnId;
     if (
       !call.turn ||
       (event.turnId !== undefined && call.turn !== event.turnId)
     )
       return;
+    if (event.type === "request.opened")
+      call.requests.set(event.requestId, {
+        toolName: maskHistorySecrets(event.toolName),
+        description: maskHistorySecrets(event.description),
+      });
     const result = call.result;
     if (event.type === "chat" && "text" in event) result.text += event.text;
     if (event.type === "usage") result.usage = { ...event.usage };

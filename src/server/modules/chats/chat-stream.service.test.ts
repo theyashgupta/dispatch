@@ -1246,3 +1246,17 @@ test("a chat keeps its opening notice after the thread arrives and removes both 
   assert.equal(fs.existsSync(file), false);
   assert.equal(fs.existsSync(path.join(dir, row.id + ".jsonl")), false);
 });
+
+test("an open call defers an account switch until the call ends", async () => {
+  const id = await newChat({ pickedAccountId: ACCOUNT_B });
+  let child = "";
+  const pending = svc.calls.delegate(id, 1, "work", undefined, (input) => {
+    child = input.id;
+    return Promise.resolve();
+  });
+  assert.equal(await svc.moveChatAccount(id, ACCOUNT_C), "queued");
+  svc.calls.fail(child, "failed");
+  await pending;
+  assert.equal(await svc.moveChatAccount(id, ACCOUNT_C), "same");
+  assert.equal(svc.requireChat(id).pickedAccountId, ACCOUNT_C);
+});

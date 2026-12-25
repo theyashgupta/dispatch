@@ -173,7 +173,13 @@ export const chatStreamTools = {
   now: () => Date.now(),
 };
 
-export const calls = new Delegations(async (id) => {
+export const calls = new Delegations(
+  stopCalledChat,
+  undefined,
+  applyPendingPick,
+);
+
+async function stopCalledChat(id: string) {
   if (!records.has(id)) return;
   const key = chatKey(id);
   try {
@@ -184,7 +190,7 @@ export const calls = new Delegations(async (id) => {
   if (streamStatus(id, key).alive || streamLaunching(key))
     throw new InternalError("chat-stop-failed");
   if (chatRecord(id)) await chatStreamPort.setState(id, key, "idle");
-});
+}
 
 const records = new Map<string, ChatRow>();
 const lastActive = new Map<string, number>();
@@ -254,9 +260,12 @@ export async function removeChat(
   const key = chatKey(id);
   deleted.add(id);
   try {
-    const cancelling = calls.stop(id);
-    if (cancelling) await cancelling;
-    await stopChat(id);
+    try {
+      const cancelling = calls.stop(id);
+      if (cancelling) await cancelling;
+    } finally {
+      await stopChat(id);
+    }
     if (streamStatus(id, key).alive || streamLaunching(key)) {
       throw new InternalError("chat-delete-failed");
     }
@@ -265,6 +274,12 @@ export async function removeChat(
       await provider.stop?.(key);
     } catch {
       console.warn("[chats] provider stop failed");
+    }
+    for (const row of listChatRows()) {
+      if (row.parent?.chatId !== id) continue;
+      const childKey = chatKey(row.id);
+      if (streamStatus(row.id, childKey).alive || streamLaunching(childKey))
+        await stopCalledChat(row.id);
     }
     if (afterStop) await afterStop();
     const thread = agentSessionId(records.get(id) ?? chat);
@@ -278,6 +293,7 @@ export async function removeChat(
     });
     throw err;
   }
+  calls.forget(id);
   forgetChat(key);
   deleteQueue(key);
   records.delete(id);
@@ -401,6 +417,7 @@ export function admitChat(selfId: string, provider: string): Promise<void> {
 function chatBusy(id: string): boolean {
   const key = chatKey(id);
   return (
+    calls.busy(id) ||
     streamBusy(key) ||
     streamStatus(id, key).queued > 0 ||
     (sending.get(id) ?? 0) > 0
@@ -508,6 +525,13 @@ export function moveChatAccount(
   });
 }
 
+function applyPendingPick(id: string) {
+  if (chatRecord(id)?.pendingClaudeAccountId !== undefined)
+    void applyQueuedPick(id).catch(() =>
+      console.warn("[chats] queued account change failed."),
+    );
+}
+
 function applyQueuedPick(id: string): Promise<void> {
   return serialMove(id, async () => {
     const chat = chatRecord(id);
@@ -531,7 +555,7 @@ function applyQueuedPick(id: string): Promise<void> {
 /** Apply a queued pick before a launch, so the pick survives a restart and a child that exited on its own. */
 async function applyPendingAtLaunch(id: string): Promise<void> {
   const pending = chatRecord(id)?.pendingClaudeAccountId;
-  if (pending === undefined) return;
+  if (pending === undefined || calls.busy(id)) return;
   if ((await chosenAccountRefusal(pending)) !== null) {
     await writeChat(id, (c) => {
       delete c.pendingClaudeAccountId;
@@ -694,7 +718,7 @@ async function chatLaunch(
 }
 
 const chatStreamPort: StreamOwnerPort = {
-  turnEvent: (id, event) => calls.event(id, event),
+  turnEvent: (id, event, tracked) => calls.event(id, event, tracked),
   stopCalls: (id) => calls.stop(id),
   sendFailed: (id, reason) => calls.fail(id, reason),
   exited(id) {
@@ -731,14 +755,7 @@ const chatStreamPort: StreamOwnerPort = {
       c.state = state;
       if (state === "working") c.turnLost = false;
     });
-    if (
-      TURN_END.has(state) &&
-      chatRecord(id)?.pendingClaudeAccountId !== undefined
-    ) {
-      void applyQueuedPick(id).catch((err: unknown) => {
-        console.warn(`[chats] queued account change failed: ${String(err)}`);
-      });
-    }
+    if (TURN_END.has(state)) applyPendingPick(id);
     return written;
   },
   setContextMax: (id, _key, contextMax) =>
@@ -818,6 +835,7 @@ async function sendAdmitted(
     delivery?: Delivery;
   },
 ): Promise<InputResult> {
+  const signal = options.id === id ? calls.signal(id) : undefined;
   for (let p = stopping.get(id); p; p = stopping.get(id)) await p;
   sending.set(id, (sending.get(id) ?? 0) + 1);
   lastActive.set(id, chatStreamTools.now());
@@ -843,8 +861,7 @@ async function sendAdmitted(
       text,
       uploads,
       () => {
-        if (options.id === id && calls.cancelled(id))
-          throw new ConflictError("cancelled");
+        if (signal?.aborted) throw new ConflictError("cancelled");
         if (streamStatus(id, key).requests.length > 0) {
           throw new ConflictError("session-state-refused", {
             reason: `${lookupProvider(sessionProvider(chat)).label} asked a question. Answer it first.`,
@@ -894,7 +911,15 @@ export function interruptChat(
   holdId?: string,
 ): Promise<InterruptResult> {
   requireChat(id);
-  const pending = calls.stop(id);
+  if (
+    !holdId &&
+    calls.starting(id) &&
+    knownMessage(id, chatKey(id)) === "waiting"
+  )
+    failQueue(chatKey(id), id, "stopped");
+  const pending = calls
+    .stop(id)
+    ?.catch(() => console.warn("Cannot stop the delegated chat."));
   const interrupted = holdId
     ? Promise.resolve(holdStream(id, chatKey(id), holdId))
     : interruptStreamOwner({

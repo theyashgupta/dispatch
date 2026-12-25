@@ -503,6 +503,12 @@ for (const action of [
   "cancel",
   "restart",
   "during launch",
+  "stop during launch",
+  "interrupt during launch",
+  "interrupt child during launch",
+  "interrupt failure",
+  "delete failure",
+  "abort insert",
   "idle",
 ] as const) {
   void test("delegated Codex turn handles " + action, async (t) => {
@@ -511,6 +517,7 @@ for (const action of [
       t,
       action === "unavailable" ? "too-old" : "ready",
     );
+    t.mock.method(provider, "models", () => Promise.resolve(models));
     t.mock.method(provider.account, "usage", () =>
       Promise.resolve({
         atLimit: action === "limit",
@@ -518,6 +525,16 @@ for (const action of [
         rateLimitReachedType: null,
       }),
     );
+    const port = chats.chatDelegation;
+    assert.equal(port.allowed(caller), false);
+    assert.throws(() => {
+      void port.delegate(caller, 1, "work");
+    });
+    await stream.changeChat(caller, (chat) => {
+      chat.provider = "claude";
+      delete chat.claudeSessionId;
+    });
+    assert.ok(port.allowed(caller));
     let checks = 0;
     if (action === "cap" || action === "late cap")
       t.mock.method(stream.chatStreamTools, "memoryCheck", () =>
@@ -535,6 +552,8 @@ for (const action of [
     let finish = () => {};
     let answers = 0;
     let closed = 0;
+    let failedStop = false;
+    const secret = "Az9k".repeat(8);
     const open = (args: OpenInput) => {
       if (action === "fail") return Promise.reject(new Error("cannot launch"));
       const base = { sessionId: args.sessionId, turnId: "t", at: "", seq: 1 };
@@ -572,6 +591,7 @@ for (const action of [
             return Promise.resolve({ turnId: content });
           }
           assert.equal(content, "work");
+          assert.equal(args.turn().model, "one");
           if (action === "send failed")
             return Promise.reject(new Error("not sent"));
           args.onEvent?.({ ...base, type: "turn.started", source: "chat" });
@@ -579,8 +599,8 @@ for (const action of [
             ...base,
             type: "request.opened",
             requestId: "r",
-            toolName: "Edit",
-            description: "",
+            toolName: "Edit " + secret,
+            description: "change " + secret,
             input: {},
             suggestions: [],
             toolUseId: "e",
@@ -597,12 +617,16 @@ for (const action of [
         },
         cancel: () => Promise.resolve({ stopped: true, restoreText: null }),
         close() {
+          if (!failedStop && action.endsWith(" failure")) {
+            failedStop = true;
+            return Promise.reject(new Error("child stop"));
+          }
           closed++;
           args.onExit?.({ code: null, signal: null });
           return Promise.resolve();
         },
       };
-      if (action === "during launch")
+      if (action.endsWith("during launch"))
         return new Promise<TestSession>((resolve) => {
           launch = () => {
             args.onOpen?.(session);
@@ -614,9 +638,49 @@ for (const action of [
       return Promise.resolve(session);
     };
     t.mock.method(provider, "open", open);
-    if (action === "idle") await stream.sendChatInput(caller, "idle", []);
-    const port = chats.chatDelegation;
-    let pending = port.delegate(caller, 1, "work");
+    if (action === "idle") {
+      t.mock.method(
+        stream.chatStreamTools.lookupProvider("claude"),
+        "open",
+        open,
+      );
+      t.mock.method(stream.chatStreamTools, "resolveClaude", () =>
+        Promise.resolve("stub"),
+      );
+      t.mock.method(stream.chatStreamTools, "resolveAccount", () =>
+        Promise.resolve({ id: randomUUID(), configDir: root }),
+      );
+      t.mock.method(stream.chatStreamTools, "prepareAccountDir", () =>
+        Promise.resolve(),
+      );
+      await stream.sendChatInput(caller, "idle", []);
+    }
+    if (action === "abort insert") {
+      const put = store.putChat.bind(store);
+      const remove = store.deleteChat.bind(store);
+      let removed = () => {};
+      const discarded = new Promise<void>((resolve) => {
+        removed = resolve;
+      });
+      t.mock.method(store, "deleteChat", async (id: string) => {
+        await remove(id);
+        removed();
+      });
+      t.mock.method(
+        store,
+        "putChat",
+        async (row: Parameters<typeof put>[0]) => {
+          await put(row);
+          if (row.parent) await stream.calls.stop(caller);
+        },
+      );
+      const result = await port.delegate(caller, 1, "work");
+      assert.ok(typeof result !== "string");
+      await discarded;
+      assert.equal(store.getChat(result.callId), undefined);
+      return;
+    }
+    let pending = port.delegate(caller, 1, "work", "one");
     if (
       [
         "limit",
@@ -652,23 +716,64 @@ for (const action of [
     );
     if (action === "restart") {
       port.clear();
+      await pending;
+      assert.equal(closed, 1);
       assert.equal(
         (await port.read(caller, "wait", child.id)).state,
         "unknown",
       );
       assert.equal(port.allowed(child.id), false);
-      const restored = { ...child, id: randomUUID() };
+      const restored = { ...child, id: randomUUID(), provider: "claude" };
       await store.putChat(restored);
       assert.equal(port.allowed(restored.id), false);
+      assert.throws(() => {
+        void port.delegate(restored.id, 1, "nested");
+      });
+      await stream.changeChat(restored.id, (row) => {
+        row.provider = "codex";
+      });
+      await stream.sendChatInput(restored.id, "later", []);
+      await stream.removeChat(caller, () => {
+        assert.equal(closed, 2);
+        return Promise.resolve();
+      });
       await chats.deleteChat(restored.id);
       await chats.deleteChat(child.id);
-      await pending;
       return;
     }
-    if (action === "during launch") {
-      const removing = chats.deleteChat(caller);
+    if (action.endsWith(" failure")) {
+      if (action === "delete failure") {
+        await assert.rejects(chats.deleteChat(caller), /child stop/);
+        assert.ok(store.getChat(caller));
+      } else {
+        await setImmediate();
+        const warnings: string[] = [];
+        t.mock.method(console, "warn", (message: unknown) => {
+          if (message === "Cannot stop the delegated chat.")
+            warnings.push(message);
+        });
+        await stream.interruptChat(caller, randomUUID());
+        assert.equal(warnings.length, 1);
+      }
+      const result = await pending;
+      assert.ok(typeof result !== "string");
+      assert.equal(result.state, "failed");
+      await chats.deleteChat(child.id);
+      return;
+    }
+    if (action.endsWith("during launch")) {
+      const removing =
+        action === "during launch"
+          ? chats.deleteChat(caller)
+          : action === "stop during launch"
+            ? stream.chatStreamTools.stopStream(stream.chatKey(caller))
+            : stream.interruptChat(
+                action === "interrupt child during launch" ? child.id : caller,
+              );
+      if (action === "interrupt child during launch") await removing;
       launch();
       await removing;
+      await setImmediate();
       assert.equal(
         store.messageQueue().records?.find(child.id)?.state,
         "failed",
@@ -701,12 +806,29 @@ for (const action of [
     assert.equal(result.state, action === "deny" ? "completed" : "cancelled");
     assert.equal(result.denied.length, action === "deny" ? 1 : 0);
     assert.equal(answers, result.denied.length);
-    if (action !== "deny") assert.equal(closed, 1);
+    if (action === "delete")
+      assert.equal(
+        (await port.read(caller, "wait", child.id)).state,
+        "unknown",
+      );
+    if (action !== "deny")
+      assert.equal(closed, action === "interrupt child during launch" ? 0 : 1);
     else {
+      assert.deepEqual(result.denied, [
+        { toolName: "Edit [masked]", description: "change [masked]" },
+      ]);
       await stream.sendChatInput(child.id, "later", []);
       assert.deepEqual(
         await port.read(caller, "call_status", child.id),
         result,
+      );
+      await stream.removeChat(caller, () => {
+        assert.equal(closed, 1);
+        return Promise.resolve();
+      });
+      assert.equal(
+        (await port.read(caller, "wait", child.id)).state,
+        "unknown",
       );
     }
     if (stream.chatRecord(child.id)) {

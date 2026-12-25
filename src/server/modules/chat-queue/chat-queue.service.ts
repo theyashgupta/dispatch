@@ -151,6 +151,7 @@ export const HELD_MAX = 10;
 export const HELD_BYTES_MAX = 20 * 1024 * 1024;
 
 interface QueuePort {
+  removed?(row: QueueRow): void;
   steer?(
     input: QueueMessage,
   ): ((finish: (result: SteerResult) => void) => void) | undefined;
@@ -562,9 +563,10 @@ export function removeMessage(id: string) {
   const row = target(id);
   if (row.state === "sending" || row.state === "delivered")
     throw new ConflictError("row-sent");
-  return row.state === "removed"
-    ? row.state
-    : change(row, { state: "removed" });
+  if (row.state === "removed") return row.state;
+  const state = change(row, { state: "removed" });
+  port.removed?.(row);
+  return state;
 }
 
 export async function sendNow(id: string, rev: number) {

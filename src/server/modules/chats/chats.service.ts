@@ -384,11 +384,12 @@ async function useCodexFallback(input: CreateChatInput): Promise<boolean> {
 export const chatDelegation = {
   allowed(id: string) {
     const chat = chatRecord(id);
-    return !!chat && !chat.parent;
+    return !!chat && !chat.parent && sessionProvider(chat) === "claude";
   },
   delegate(id: string, request: string | number, task: string, model?: string) {
     const caller = requireChat(id);
-    if (caller.parent) throw new ConflictError("nested-delegation");
+    if (caller.parent || sessionProvider(caller) !== "claude")
+      throw new ConflictError("delegation-refused");
     return calls.delegate(id, request, task, model, (child) =>
       withTurnAdmission(() =>
         createAndSend(
@@ -498,8 +499,11 @@ async function createAndSend(
     const folder = picked ?? (await scratchFolder(id));
     await insertChat({ ...row, folder }, notice);
   }
+  if (child?.signal.aborted) {
+    await removeChat(id);
+    child.signal.throwIfAborted();
+  }
   try {
-    child?.signal.throwIfAborted();
     const sent = await sendChatInput(
       id,
       input.text,
