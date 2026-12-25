@@ -736,6 +736,38 @@ void test("system entries map to turns with cost deltas, errors and notices", ()
   );
 });
 
+void test("terminal commands map like user commands and only their output is a notice", () => {
+  const mapper = createTranscriptMapper({ cwd: "" });
+  const local = (uuid: string, content: string) =>
+    mapper.push(
+      JSON.stringify({
+        type: "system",
+        subtype: "local_command",
+        uuid,
+        content,
+      }),
+    );
+  const [model] = local(
+    "model",
+    "<command-name>/model</command-name><command-args>test</command-args>",
+  );
+  assert.deepEqual(model, {
+    type: "user",
+    text: "/model test",
+    id: "model:0",
+    seq: 0,
+  });
+  const [output] = local(
+    "out",
+    "<local-command-stdout>Updated</local-command-stdout>",
+  );
+  assert.ok(output.type === "notice" && output.commandOutput);
+  for (const name of ["compact", "clear"]) {
+    const [command] = local(name, "<command-name>/" + name + "</command-name>");
+    assert.ok(command.type === "user" && command.changesContext);
+  }
+});
+
 void test("known metadata entries are skipped silently", () => {
   const { events, mapper } = mapFixture("metadata");
   assert.deepEqual(events, []);

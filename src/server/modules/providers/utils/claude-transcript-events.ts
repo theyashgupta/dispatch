@@ -745,10 +745,11 @@ export function createTranscriptMapper(opts: {
       const text = str(entry.content) || subtype || "error";
       return one({ type: "error", text: cap(noticeText(text), RESULT_MAX) });
     }
-    const notice = commandNotice(
-      str(entry.content),
-      subtype === "local_command",
-    );
+    const content = str(entry.content);
+    const local = subtype === "local_command";
+    if (local && content.trimStart().startsWith("<command-name>"))
+      return user({ uuid, timestamp: at, message: { content } });
+    const notice = commandNotice(content, local);
     if (
       notice.text !== "" ||
       notice.commandOutput ||

@@ -1419,6 +1419,16 @@ void test("rewind keeps the last complete reply and hides intervening local comm
     content: "Set model to test",
   };
   const model = [command("model", "test"), local];
+  const terminalModel = [
+    {
+      ...local,
+      uuid: "model",
+      content:
+        "<command-name>/model</command-name>\n<command-args>test</command-args>",
+    },
+    { ...local, content: output },
+  ];
+  const unfinished = message("stopped", "user", "unfinished");
   const question = message("question", "user", "Please check.");
   const reply = message("reply", "assistant", [
     { type: "text", text: "Done." },
@@ -1438,13 +1448,30 @@ void test("rewind keeps the last complete reply and hides intervening local comm
     { name: "/effort", rows: [...answered, ...effort], visible: kept },
     { name: "/model", rows: [...answered, ...model], visible: kept },
     {
+      name: "terminal /model",
+      rows: [...answered, ...terminalModel],
+      visible: kept,
+    },
+    {
+      name: "unfinished before user and system rows",
+      rows: [...answered, unfinished, ...model],
+    },
+    {
+      name: "unfinished before two user rows",
+      rows: [...answered, unfinished, ...effort],
+    },
+    {
+      name: "unfinished before two system rows",
+      rows: [...answered, unfinished, ...terminalModel],
+    },
+    {
       name: "consecutive commands",
       rows: [...answered, ...effort, ...model],
       visible: kept,
     },
     {
       name: "stopped turn",
-      rows: [...answered, message("stopped", "user", "unfinished")],
+      rows: [...answered, unfinished],
     },
     { name: "stopped tool", rows: [...answered, tool] },
     {
