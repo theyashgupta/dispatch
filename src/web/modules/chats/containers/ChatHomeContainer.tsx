@@ -338,16 +338,17 @@ export function ChatHomeContainer({
               setFeedback({ text: selected.error, error: true });
               return false;
             }
-            const send = (picked: string | null, trustFolder: boolean) =>
+            const send = (path: string | null, trustFolder: boolean) =>
               create.mutateAsync(
                 worktreeRequest(
                   createChatRequest({
                     text,
                     attachments,
-                    folder: picked,
+                    folder: path,
                     trustFolder,
                     permissionMode,
                     provider: selected.provider,
+                    explicitProvider: picked || start?.model !== undefined,
                     modelChoice: selected.choice,
                     accountId,
                     fromCardId: fromCard?.id ?? null,

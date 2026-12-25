@@ -194,7 +194,7 @@ async function leaveHome(
             { status: 409 },
           ),
         );
-      if (remembered)
+      if (remembered || scenario === "picker")
         return Promise.resolve(
           Response.json(
             { error: "invalid-model", message: "Model refused" },
@@ -307,13 +307,11 @@ async function leaveHome(
           text: "hello",
           folder: "/repo",
           permissionMode: "ask",
-          ...(scenario === "urlFailed" ? { provider: "codex" } : {}),
-          ...(scenario !== "loading"
-            ? { modelChoice: { model: "custom", effort: "high" } }
-            : {
-                provider: "codex",
-                modelChoice: { model: "b", effort: "slow" },
-              }),
+          provider: scenario === "url" ? "claude" : "codex",
+          modelChoice:
+            scenario === "loading"
+              ? { model: "b", effort: "slow" }
+              : { model: "custom", effort: "high" },
         });
         assert.equal(props.feedback?.text, "Model refused");
       } finally {
@@ -402,6 +400,14 @@ async function leaveHome(
       props.model?.providers[0].models[0].optionSets[0].value,
       "low",
     );
+    assert.equal(await submit("hello"), false);
+    assert.deepEqual(body, {
+      text: "hello",
+      provider: "claude",
+      permissionMode: "ask",
+      folder: "/repo",
+      modelChoice: { model: "a", effort: "low" },
+    });
     pick("codex", "b");
     assert.equal(
       props.model?.providers[1].models[0].optionSets[0].value,
@@ -409,9 +415,9 @@ async function leaveHome(
     );
     assert.equal(await submit("/effort removed"), false);
     assert.match(props.feedback?.text ?? "", /effort/i);
-    assert.equal(requests, 0);
-    assert.equal(await submit("hello"), false);
     assert.equal(requests, 1);
+    assert.equal(await submit("hello"), false);
+    assert.equal(requests, 2);
     assert.deepEqual(body, {
       text: "hello",
       provider: "codex",
