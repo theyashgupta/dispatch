@@ -445,3 +445,19 @@ test("links ignore unknown effort strings but retain advertised open efforts", (
     /effort/i,
   );
 });
+
+test("only a draft or linked Claude choice pins the provider", () => {
+  const request = {
+    provider: "claude",
+    permissionMode: "ask",
+    text: "hi",
+    folder: null,
+    attachments: [],
+    modelChoice: { model: "a" },
+  } satisfies Parameters<typeof createChatRequest>[0];
+  assert.equal(createChatRequest(request).provider, undefined);
+  assert.equal(
+    createChatRequest({ ...request, explicitProvider: true }).provider,
+    "claude",
+  );
+});
