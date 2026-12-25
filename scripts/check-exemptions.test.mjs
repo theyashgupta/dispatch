@@ -39,6 +39,10 @@ void test("every entry of the real list has a reason", () => {
 void test("inline disables reject blanket and guarded rules and ignore reasons", () => {
   const cases = [
     [
+      "/* eslint-disable no-console,\n   boundaries/dependencies */\n// oxlint-disable-next-line react/rules-of-hooks",
+      ["a.ts:1", "a.ts:3"],
+    ],
+    [
       "/* eslint-disable no-console,\n   react-hooks/exhaustive-deps */",
       ["a.ts:1"],
     ],
@@ -82,7 +86,9 @@ void test("inline disables reject blanket and guarded rules and ignore reasons",
         ["@typescript-eslint/no-explicit-any", false],
         ["react/refs -- react/rules-of-hooks is only in the reason", false],
         ["no-console -- syntax/ is named only in the reason", false],
-        ["no-console - boundaries/dependencies is only in the reason", false],
+        ["no-console - boundaries/dependencies is only in the reason", true],
+        ["no-console - r, boundaries/dependencies", true],
+        ["no-console --r, boundaries/dependencies", true],
         ["a--b", false],
       ]) {
         const line =

@@ -39,7 +39,7 @@ export function findInlineDisables(rel, text) {
     const end = text.indexOf(match[0].startsWith("/*") ? "*/" : "\n", start);
     const rules = text
       .slice(start, end === -1 ? undefined : end)
-      .split(/(?:^|\s)-(?:-|\s|$)/)[0]
+      .split(/^\s*-(?:-|\s|$)|\s-{2,}(?:\s|$)/)[0]
       .split(/[\s,]+/)
       .map((rule) => rule.replace(/^["']|["']$/g, ""))
       .filter(Boolean);
