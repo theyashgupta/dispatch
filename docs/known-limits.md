@@ -211,6 +211,7 @@ Line form: `- Area: limit (ticket or pull request; release)`. A mark of `(not ch
 - Accounts: From a reading of the code, not from a run: A queued move that a header switch "idle" keeps can take the card to an account that is limited and no longer in use. The card stays there. (LOCAL-427, #615; next)
 - Accounts: From a reading of the code, not from a run: If the server stops before Dispatch writes the idle state to disk, the card move can lose your Stop and send the Continue message. (LOCAL-427; next)
 - Accounts: From a reading of the code, not from a run: If you press Stop after the move closes the Claude process and before the Continue turn starts, Stop has no effect. (LOCAL-427; next)
+- Accounts: From a reading of the code, not from a run: If you press Stop and the result arrives, a move that reads the old limit before Dispatch writes the idle state can send the Continue message. (LOCAL-427; next)
 - Accounts: From a reading of the code, not from a run: If you press Stop on a limited card and the server restarts, the card can stay in In Progress while it is idle. (LOCAL-427; next)
 - Accounts: From a reading of the code, not from a run: An account reset while a limited turn is open can lose the Continue message. (LOCAL-427, #615; next)
 - Accounts: From a reading of the code, not from a run: If the result arrives during a header switch "idle", the card can move 2 times and end on the older account. (LOCAL-427, #615; next)
