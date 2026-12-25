@@ -46,7 +46,6 @@ test("stream review uses Ask and ignores returned text", () => {
   }
   assert.equal(value({ text: "question" }), "question");
   assert.equal(value(null), "");
-  session.runtime = "tmux";
-  session.tmuxSession = "pane";
+  Object.assign(session, { runtime: "tmux", tmuxSession: "pane" });
   assert.equal(value(null), "returned");
 });

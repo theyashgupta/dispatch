@@ -427,7 +427,7 @@ void test("a stored retry answers before a session or runtime change can refuse 
     const active = { ...session, id: activeSessionId };
     if (terminal) {
       delete active.runtime;
-      active.tmuxSession = "pane";
+      Object.assign(active, { tmuxSession: "pane" });
     }
     return {
       ...original,
