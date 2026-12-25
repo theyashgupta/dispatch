@@ -44,6 +44,7 @@ The house style is narrative prose, not a bullet changelog. Follow these rules:
 3. Below the list, link all limits: `https://github.com/theyashgupta/dispatch/blob/main/docs/known-limits.md`.
 4. Do not remove a line here. The card whose change corrects a limit removes it.
 5. If the release corrects a limit, the release notes say so in the section of that change.
+6. A "Not verified" item is not a limit. It stays in the notes of its release. Do not add it to the file.
 
 ## Changelog entry
 
