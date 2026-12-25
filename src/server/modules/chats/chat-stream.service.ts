@@ -7,6 +7,7 @@ import {
   stopCount,
 } from "../chat-queue/index.js";
 import { restoreUploads } from "../chat-attachments/index.js";
+import { limitMoveCandidates } from "../../services/orchestration/account-chain.js";
 import {
   rewindStream,
   holdStream,
@@ -22,6 +23,7 @@ import {
   messageCursor,
   type KeptFile,
   keepLastFile,
+  writeCodexChatNotice,
   getHistory,
   getProvider,
   lookupProvider,
@@ -164,6 +166,7 @@ async function claudeTrusts(
 }
 
 export const chatStreamTools = {
+  candidates: limitMoveCandidates,
   lookupProvider,
   resolveClaude: () => resolveBinaryPath("claude"),
   resolveAccount: resolveLaunchAccount,
@@ -259,6 +262,7 @@ export async function removeChat(
     if (afterStop) await afterStop();
     const thread = agentSessionId(records.get(id) ?? chat);
     if (thread) provider.record?.delete(thread);
+    if (await chatIntroFile(chat)) provider.record?.delete(id);
     await deleteChatRow(id);
   } catch (err) {
     deleted.delete(id);
@@ -294,8 +298,21 @@ export function chatTranscriptFile(
   });
 }
 
-export async function insertChat(row: ChatRow): Promise<void> {
-  await putChatRow({ ...row });
+/** The opening notice belongs to the chat even before Codex assigns a thread id. */
+function chatIntroFile(chat: ChatRow): Promise<string | null> {
+  return chat.provider === "codex"
+    ? chatTranscriptFile({ ...chat, claudeSessionId: chat.id })
+    : Promise.resolve(null);
+}
+
+export async function insertChat(row: ChatRow, notice?: string): Promise<void> {
+  if (notice) writeCodexChatNotice(row.id, notice);
+  try {
+    await putChatRow({ ...row });
+  } catch (error) {
+    if (notice) lookupProvider("codex").record?.delete(row.id);
+    throw error;
+  }
   records.set(row.id, row);
 }
 
@@ -978,16 +995,21 @@ export async function startChats(): Promise<() => void> {
       rewind: chat.rewind,
       stream: true,
       live: streamStatus(chat.id, key).alive || streamLaunching(key),
-      locate: async () => ({
-        contextMax: chat.contextMax,
-        ...keepLastFile(
-          shownFiles,
-          chat.id,
-          await chatTranscriptFile(chat),
-          agentSessionId(chat) ?? null,
-        ),
-        cwd: chat.folder,
-      }),
+      locate: async () => {
+        const intro = await chatIntroFile(chat);
+        const file = await chatTranscriptFile(chat);
+        return {
+          contextMax: chat.contextMax,
+          ...keepLastFile(
+            shownFiles,
+            chat.id,
+            file ?? intro,
+            agentSessionId(chat) ?? null,
+          ),
+          intro: file ? intro : null,
+          cwd: chat.folder,
+        };
+      },
     };
   });
   await markLostTurns();

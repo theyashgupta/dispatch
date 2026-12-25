@@ -585,6 +585,23 @@ void test("a socket failure during fill blocks adoption until a new start", asyn
   ]);
 });
 
+void test("a chat notice is a complete Codex log before a thread exists", async () => {
+  const { writeCodexChatNotice } = await import("./codex-record.service.js");
+  const id = randomUUID();
+  writeCodexChatNotice(id, "Moved");
+  assert.throws(() => writeCodexChatNotice(id, "Duplicate"));
+  const events = lines(log(id)).flatMap((line) =>
+    createCodexLogMapper({ cwd: "." }).push(line),
+  );
+  assert.deepEqual(
+    events.map((e) => e.type),
+    ["notice"],
+  );
+  assert.equal(events[0].type === "notice" && events[0].text, "Moved");
+  record.delete(id);
+  assert.equal(existsSync(log(id)), false);
+});
+
 test("thread start and resume preserve the original bytes without chat tools", async (t) => {
   const { encodeFrame, decodeFrames } = await import("./utils/index.js");
   const threadId = randomUUID();
