@@ -363,3 +363,43 @@ void test("createGroup accepts a failed first start", async () => {
   });
   assert.equal(store.getCard(a)?.groupId, group.id);
 });
+
+void test("createGroup names a starting member alongside a used member", async (t) => {
+  const starting = store.getCard(await local("starting"))!;
+  const used = store.getCard(await local("used"))!;
+  await store.resumeSession(used.id, { session: "dsp-used" });
+  t.mock.method(store, "isStarting", (id: string) => id === starting.id);
+  await assert.rejects(
+    createGroup(DEFAULT_BOARD_KEY, {
+      title: "group",
+      memberIds: [starting.id, used.id],
+      workspace,
+    }),
+    {
+      status: 409,
+      message: `${starting.identifier} is starting and cannot join a group. ${used.identifier} has session history and cannot join a group`,
+    },
+  );
+});
+
+void test("a start during workspace validation blocks grouping before the first step", async () => {
+  const a = await local("starting");
+  const b = await local("fresh");
+  const before = groupCount();
+  const input = { title: "group", memberIds: [a, b], workspace };
+  const pending = createGroup(DEFAULT_BOARD_KEY, input);
+  store.beginStart(a);
+  try {
+    await assert.rejects(pending, {
+      status: 409,
+      details: { ineligibleIds: [a] },
+    });
+    assert.equal(groupCount(), before);
+    assert.equal(store.getCard(a)?.groupId, undefined);
+    assert.equal(store.getCard(b)?.groupId, undefined);
+  } finally {
+    store.endStart(a);
+  }
+  const group = await createGroup(DEFAULT_BOARD_KEY, input);
+  assert.equal(store.getCard(a)?.groupId, group.id);
+});
