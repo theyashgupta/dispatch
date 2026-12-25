@@ -194,6 +194,7 @@ type TurnLifecycle =
   | ({
       type: "turn.ended";
       code?: string;
+      undelivered?: true;
       settlesEffort?: boolean;
       costTotalUsd?: number;
       contextMax?: number;

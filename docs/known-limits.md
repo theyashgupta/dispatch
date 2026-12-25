@@ -236,7 +236,7 @@ Line form: `- Area: limit (ticket or pull request; release)`. A mark of `(not ch
 
 - Codex: Codex chats do not accept images. (LOCAL-456; next)
 - Codex: Stop returns queued texts to the composer. It does not return the text of the running turn. (LOCAL-456; next)
-- Codex: After Dispatch crashes, the Codex server and its turn keep running until the chat opens again. (LOCAL-456; next)
+- Codex: After Dispatch crashes, the Codex server and its turn keep running until the chat opens again or is deleted. (LOCAL-456; next)
 - Codex: Only command and file approvals have a panel. For other requests, Stop ends the turn. (LOCAL-456; next)
 - Codex: The Codex CLI needs node on the PATH of the service. Without node, the Codex state is "error". (no reference; 4.26.2) (not checked again)
 - Codex: A logout or a limit change in Codex can show late on the Codex row. Dispatch keeps a ready result with usage for 60 seconds, and each other result for 5 seconds. After that time, the row reads again when the page opens or the window gets the focus. Recheck reads at once. (no reference; 4.27.0) (not checked again)
@@ -244,15 +244,15 @@ Line form: `- Area: limit (ticket or pull request; release)`. A mark of `(not ch
 - Codex: "No usage window reported" also shows for a window of a length that Dispatch does not know. (no reference; 4.27.0)
 - Codex: A rejected Codex login can show as ready with "Usage could not be read". (no reference; 4.27.0)
 - Codex: The Codex row was read on 1 real Codex login with 1 weekly window. The states not installed, too old, not logged in and at the limit are proven with test data only. (no reference; 4.27.0) (not checked again)
-- Codex: Codex event log (no product code calls the recorder): A second read of an old page can lose a text delta that arrives more than 200 events after its item. The Claude path has the same limit. (no reference; 4.28.3) (not checked again)
-- Codex: Codex event log (no product code calls the recorder): A second `new` line with the same id can add a row on a second read. (no reference; 4.28.3) (not checked again)
-- Codex: Codex event log (no product code calls the recorder): For Codex, the last-answer read returns no text, and retracted lines are ignored. No code calls them for Codex. (no reference; 4.28.3) (not checked again)
-- Codex: Codex event log (no product code calls the recorder): A message that was running while Dispatch was away, then cancelled, can have a hole in its text. (no reference; 4.28.3) (not checked again)
-- Codex: Codex event log (no product code calls the recorder): A cancelled answer can show doubled text (theoretical, accepted). (no reference; 4.28.3) (not checked again)
-- Codex: Codex event log (no product code calls the recorder): A crash during a gap fill loses the messages held in memory. Live events, approvals too, wait for the fill (up to 30 s for each page). (no reference; 4.28.3) (not checked again)
-- Codex: Codex event log (no product code calls the recorder): After a failed write the log stays off until it opens again. Events still go out. (no reference; 4.28.3) (not checked again)
-- Codex: Codex event log (no product code calls the recorder): With an empty log, the usage of a cancelled turn can count 1 old call. (no reference; 4.28.3) (not checked again)
-- Codex: Codex event log (no product code calls the recorder): A `turn/started` event before the `turn/start` reply gives the source `terminal`. (no reference; 4.28.3)
+- Codex: Codex event log: A second read of an old page can lose a text delta that arrives more than 200 events after its item. The Claude path has the same limit. (no reference; 4.28.3) (not checked again)
+- Codex: Codex event log: A second `new` line with the same id can add a row on a second read. (no reference; 4.28.3) (not checked again)
+- Codex: Codex event log: For Codex, the last-answer read returns no text, and retracted lines are ignored. (no reference; 4.28.3) (not checked again)
+- Codex: Codex event log: A message that was running while Dispatch was away, then cancelled, can have a hole in its text. (no reference; 4.28.3) (not checked again)
+- Codex: Codex event log: A cancelled answer can show doubled text (theoretical, accepted). (no reference; 4.28.3) (not checked again)
+- Codex: Codex event log: A crash during a gap fill loses the messages held in memory. Live events, approvals too, wait for the fill (up to 30 s for each page). (no reference; 4.28.3) (not checked again)
+- Codex: Codex event log: After a failed write the log stays off until it opens again. Events still go out. (no reference; 4.28.3) (not checked again)
+- Codex: Codex event log: With an empty log, the usage of a cancelled turn can count 1 old call. (no reference; 4.28.3) (not checked again)
+- Codex: Codex event log: A `turn/started` event before the `turn/start` reply gives the source `terminal`. (no reference; 4.28.3)
 
 ## Other
 

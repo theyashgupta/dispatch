@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { setImmediate } from "node:timers/promises";
 import { join } from "node:path";
-import test, { after } from "node:test";
+import test, { after, type TestContext } from "node:test";
 import { sessionProvider } from "../../../shared/active-session.js";
 import { loadTestStore } from "../../test-support/fixtures.js";
 
@@ -220,6 +220,7 @@ void test("Codex opens, queues, accepts a user denial, stops and cleans up after
     stopped: true,
     restoreText: "queued",
   });
+  assert.equal(store.messageQueue().records?.find(id)?.state, "delivered");
   assert.deepEqual((await stream.chatModelState(id)).options, models);
   await assert.rejects(
     stream.setChatModel(id, { model: "two", effort: "minimal" }),
@@ -277,3 +278,209 @@ void test("Codex opens, queues, accepts a user denial, stops and cleans up after
   assert.deepEqual(deleted.mock.calls[0].arguments, [thread]);
   assert.deepEqual(chats.listChats(), []);
 });
+
+type OpenInput = Parameters<typeof provider.open>[0];
+type TestSession = Awaited<ReturnType<typeof provider.open>>;
+
+async function storedChat(
+  t: TestContext,
+  readyState: "ready" | "too-old" = "ready",
+  stopServer: () => Promise<void> = () => Promise.resolve(),
+) {
+  const id = randomUUID();
+  const now = new Date().toISOString();
+  const thread = randomUUID();
+  await stream.insertChat({
+    id,
+    provider: "codex",
+    title: "stored",
+    folder: join(process.cwd(), root),
+    scratch: false,
+    claudeSessionId: thread,
+    permissionMode: "ask",
+    state: "idle",
+    turnLost: false,
+    cost: 0,
+    createdAt: now,
+    updatedAt: now,
+    lastMessageAt: now,
+  });
+  t.mock.method(provider, "detect", () =>
+    Promise.resolve({ ...ready, state: readyState }),
+  );
+  t.mock.method(stream.chatStreamTools, "memoryCheck", () =>
+    Promise.resolve({ ok: true }),
+  );
+  t.mock.method(provider, "stop", stopServer, {});
+  assert.ok(provider.record);
+  t.mock.method(provider.record, "delete", () => {});
+  t.after(async () => {
+    if (stream.chatRecord(id)) await chats.deleteChat(id);
+  });
+  return id;
+}
+
+void test("a failed provider stop warns once and does not prevent deletion", async (t) => {
+  const id = await storedChat(t, "ready", () =>
+    Promise.reject(new Error("unavailable")),
+  );
+  let warnings = 0;
+  t.mock.method(console, "warn", (message: unknown) => {
+    if (message === "[chats] provider stop failed") warnings++;
+  });
+  await chats.deleteChat(id);
+  assert.equal(store.getChat(id), undefined);
+  assert.equal(warnings, 1);
+});
+
+void test("a later Codex launch refuses an unavailable provider and keeps the queued text", async (t) => {
+  const id = await storedChat(t, "too-old");
+  const open = t.mock.method(provider, "open", () =>
+    Promise.reject(new Error("unexpected open")),
+  );
+  await assert.rejects(stream.sendChatInput(id, "direct", []), {
+    status: 409,
+    code: "provider-not-ready",
+    details: {
+      reason: "Codex is not ready (too-old).",
+      message: "Codex is not ready (too-old).",
+    },
+  });
+  const key = randomUUID();
+  await stream.sendChatInput(id, "queued", [], false, { id: key });
+  await setImmediate();
+  const row = store.messageQueue().records?.find(key);
+  assert.equal(row?.state, "failed");
+  assert.equal(row?.reason, "provider-not-ready");
+  assert.equal(row?.text, "queued");
+  assert.equal(open.mock.callCount(), 0);
+});
+
+for (const outcome of [
+  "rejected",
+  "accepted",
+  "accepted after stop",
+  "rejected after stop",
+] as const) {
+  void test(
+    "Codex message storage when turn start is " + outcome,
+    async (t) => {
+      const id = await storedChat(t);
+      const key = randomUUID();
+      const turnId = randomUUID();
+      const late = outcome.endsWith("after stop");
+      const rejected = outcome.startsWith("rejected");
+      let reply!: () => void;
+      let cancel!: () => void;
+      const open = (args: OpenInput) => {
+        const base = {
+          sessionId: args.sessionId,
+          at: new Date().toISOString(),
+          turnId,
+        };
+        const session: TestSession = {
+          nativeId: args.nativeId ?? randomUUID(),
+          events: {
+            [Symbol.asyncIterator]: () => ({
+              next: () => Promise.resolve({ done: true, value: undefined }),
+            }),
+          },
+          terminal: () => null,
+          history: () => Promise.resolve({ events: [], cursor: null }),
+          configure: (options) => Promise.resolve(options),
+          answer: () => assert.fail("unexpected answer"),
+          send() {
+            return new Promise<{ turnId: string }>((resolve, reject) => {
+              reply = () => {
+                args.onEvent?.({
+                  ...base,
+                  seq: 1,
+                  type: "turn.started",
+                  source: "chat",
+                });
+                if (!rejected) {
+                  resolve({ turnId });
+                  return;
+                }
+                if (late)
+                  args.onEvent?.({
+                    ...base,
+                    seq: 2,
+                    type: "turn.ended",
+                    status: "cancelled",
+                    code: "interrupted",
+                    undelivered: true,
+                  });
+                else
+                  args.onEvent?.({
+                    ...base,
+                    seq: 2,
+                    type: "turn.ended",
+                    status: "failed",
+                    code: "busy",
+                    undelivered: true,
+                    failure: {
+                      kind: "busy",
+                      code: "busy",
+                      message: "Busy",
+                      retry: "now",
+                    },
+                  });
+                reject(new Error("refused"));
+              };
+              if (!late) reply();
+            });
+          },
+          cancel() {
+            cancel = () =>
+              args.onEvent?.({
+                ...base,
+                seq: 2,
+                type: "turn.ended",
+                status: "cancelled",
+                code: "interrupted",
+              });
+            return Promise.resolve({ stopped: true, restoreText: null });
+          },
+          close() {
+            args.onExit?.({ code: null, signal: null });
+            return Promise.resolve();
+          },
+        };
+        args.onOpen?.(session);
+        return Promise.resolve(session);
+      };
+      t.mock.method(provider, "open", open);
+      await stream.sendChatInput(
+        id,
+        "keep me",
+        [{ name: "note.txt", data: "aGk=" }],
+        false,
+        { id: key },
+      );
+      await setImmediate();
+      const row = () => store.messageQueue().records?.find(key);
+      if (late || !rejected) {
+        assert.equal(
+          (await stream.interruptChat(id, randomUUID())).stopped,
+          true,
+        );
+        if (late) {
+          assert.equal(row()?.state, "sending");
+          reply();
+          await setImmediate();
+        }
+        if (!rejected) {
+          assert.equal(row()?.state, "delivered");
+          cancel();
+        }
+      }
+      assert.equal(row()?.state, rejected ? "failed" : "delivered");
+      assert.equal(row()?.text, rejected ? "keep me" : "");
+      assert.deepEqual(
+        row()?.files.map((file) => file.name),
+        rejected ? ["note.txt"] : [],
+      );
+    },
+  );
+}

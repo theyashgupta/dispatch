@@ -209,7 +209,7 @@ interface LiveStream {
   messageIds: Set<string>;
   held: HeldMessage[];
   currentId: string | null;
-  tracked?: { id: string; turnId?: string };
+  tracked?: { id: string; turnId?: string; accepted?: boolean };
   answered?: { id: string; turnId: string };
   heldStop?: boolean;
   deferredIdle?: boolean;
@@ -613,12 +613,16 @@ function onEvent(entry: LiveStream, event: TurnEvent): void {
   const tracked = entry.tracked;
   if (event.type === "turn.started" && event.source === "chat" && tracked)
     tracked.turnId = event.turnId;
+  if (event.type === "turn.ended" && event.undelivered && entry.currentId)
+    recordResult(entry.currentId, false);
   if (event.type === "turn.ended" && event.code !== undefined) {
     const current = tracked ?? entry.answered;
     if (current && current.turnId !== event.turnId) return;
     const delivered =
-      entry.answered !== undefined ||
-      (!entry.interrupted && event.status !== "cancelled");
+      !event.undelivered &&
+      (entry.answered !== undefined ||
+        entry.provider.id === "codex" ||
+        (!entry.interrupted && event.status !== "cancelled"));
     entry.tracked = undefined;
     entry.answered = undefined;
     if (current && !delivered) recordResult(current.id, false);
@@ -1566,16 +1570,25 @@ function hasStoredWaiting(entry: LiveStream) {
   return !holdAfterReadFailure(entry) && rows.length > entry.held.length;
 }
 
-function finishInterrupted(entry: LiveStream) {
+/** A pending Codex start can still accept the message after Stop. */
+function finishInterrupted(entry: LiveStream, closing = false) {
+  if (
+    !closing &&
+    entry.provider.id === "codex" &&
+    entry.tracked &&
+    !entry.tracked.accepted
+  )
+    return;
   const tracked = entry.tracked ?? entry.answered;
-  const delivered = entry.answered !== undefined;
+  const delivered =
+    entry.answered !== undefined || entry.tracked?.accepted === true;
   entry.tracked = undefined;
   entry.answered = undefined;
   if (tracked) recordResult(tracked.id, delivered);
   return tracked?.id;
 }
 function abandon(entry: LiveStream, reason: string) {
-  finishInterrupted(entry);
+  finishInterrupted(entry, true);
   if (hasStoredWaiting(entry))
     recordFailure(entry.sessionId, undefined, reason);
 }
@@ -1690,6 +1703,10 @@ function writeStored(entry: LiveStream, row: QueueRow, completed?: string) {
   void entry.child.send(content, turnOptions(entry)).then(
     ({ turnId }) => {
       tracked.turnId = turnId;
+      if (entry.provider.id === "codex" && entry.tracked === tracked) {
+        tracked.accepted = true;
+        if (entry.interrupted) finishInterrupted(entry);
+      }
     },
     () => {
       if (entry.tracked !== tracked) return;

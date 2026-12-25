@@ -8,6 +8,7 @@ import {
   parseOrThrow,
   requireUserFetch,
 } from "../../shared/http/index.js";
+import { choiceBodySchema } from "../../routes/session-model.route.js";
 import { inputBodySchema } from "../../routes/session-input.route.js";
 import {
   answerSchema,
@@ -21,6 +22,7 @@ import {
   answerChat,
   chatCommandList,
   chatModelState,
+  chatRecord,
   chatStreamStatus,
   chatTranscriptKey,
   chatTranscriptPage,
@@ -202,7 +204,9 @@ chatsRouter.get("/chats/:id/model", async (req, res) => {
 
 chatsRouter.post("/chats/:id/model", async (req, res) => {
   const id = chatId(req.params);
-  const choice = parseOrThrow(chatModelSchema, req.body);
+  const schema =
+    chatRecord(id)?.provider === "codex" ? chatModelSchema : choiceBodySchema;
+  const choice = parseOrThrow(schema, req.body);
   res.status(200).json({ result: await setChatModel(id, choice) });
 });
 

@@ -240,7 +240,11 @@ export async function removeChat(
       throw new InternalError("chat-delete-failed");
     }
     const provider = lookupProvider(sessionProvider(chat));
-    await provider.stop?.(key);
+    try {
+      await provider.stop?.(key);
+    } catch {
+      console.warn("[chats] provider stop failed");
+    }
     if (afterStop) await afterStop();
     const thread = agentSessionId(records.get(id) ?? chat);
     if (thread) provider.record?.delete(thread);
@@ -565,9 +569,18 @@ async function chatLaunch(
   resumeId: string | undefined,
 ): Promise<StreamLaunch> {
   const providerId = sessionProvider(requireChat(id));
-  await admitChat(id, providerId);
-  if (providerId === "codex")
+  if (providerId === "codex") {
+    const provider = lookupProvider(providerId);
+    const { state } = await provider.detect();
+    if (state !== "ready")
+      throw refusal(
+        "provider-not-ready",
+        `${provider.label} is not ready (${state}).`,
+      );
+    await admitChat(id, providerId);
     return { argv: [], env: {}, cwd: requireChat(id).folder };
+  }
+  await admitChat(id, providerId);
   await applyPendingAtLaunch(id);
   const chat = requireChat(id);
   if (chat.pickedAccountId !== undefined) {
