@@ -372,7 +372,11 @@ export function SessionChat({
       onKeyDown={stopOnKey}
       className="@container/chat relative flex min-h-0 flex-auto flex-col"
     >
-      <ThreadFindBar key={sessionId} root={root} />
+      <ThreadFindBar
+        key={sessionId}
+        root={root}
+        wholePage={sessionId?.startsWith("chat:")}
+      />
       {formatNote !== null && (
         <div className="border-b border-border px-(--space-lg) py-(--space-xs) text-xs text-muted-foreground">
           {formatNote}

@@ -10,6 +10,34 @@ const EDITABLE_SELECTOR =
 export const MODAL_SELECTOR =
   '[aria-modal="true"], [data-slot="dialog-content"], [data-slot="alert-dialog-content"]';
 
+type MatchShortcut = (
+  event: KeyboardEvent,
+) => ShortcutBinding | null | undefined;
+const matchers = new Set<MatchShortcut>();
+
+/** Capture needs the same live scope and bindings as the later window listener. */
+export function shortcutClaimed(event: KeyboardEvent) {
+  for (const match of matchers) if (match(event)) return true;
+  return false;
+}
+
+export function listenForShortcuts(match: MatchShortcut) {
+  const tab = window;
+  const onKey = (event: KeyboardEvent) => {
+    if (event.defaultPrevented || event.repeat) return;
+    const binding = match(event);
+    if (!binding) return;
+    event.preventDefault();
+    binding.run();
+  };
+  matchers.add(match);
+  tab.addEventListener("keydown", onKey);
+  return () => {
+    matchers.delete(match);
+    tab.removeEventListener("keydown", onKey);
+  };
+}
+
 export function shortcutScope(
   inside: boolean,
   target: { closest: (selector: string) => object | null } | null,
@@ -38,8 +66,8 @@ export function useShortcuts(
     bindingsRef.current = bindings;
   });
   useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (!enabled || event.defaultPrevented || event.repeat) return;
+    return listenForShortcuts((event) => {
+      if (!enabled) return;
       const target = event.target instanceof HTMLElement ? event.target : null;
       if (
         !event.metaKey &&
@@ -53,7 +81,7 @@ export function useShortcuts(
         target == null ||
         target === document.body ||
         (scope?.contains(target) ?? false);
-      const binding = resolveShortcut(
+      return resolveShortcut(
         {
           key: event.key,
           metaKey: event.metaKey,
@@ -73,11 +101,6 @@ export function useShortcuts(
           ),
         },
       );
-      if (binding == null) return;
-      event.preventDefault();
-      binding.run();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    });
   }, [menuOpen, scopeId, modifierPortal, enabled]);
 }

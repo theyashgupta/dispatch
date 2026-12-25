@@ -5,7 +5,10 @@ import {
   isEditableRole,
   resolveShortcut,
 } from "../../../../shared/shortcuts.js";
-import { MODAL_SELECTOR } from "@/components/ui/hooks/use-shortcuts";
+import {
+  listenForShortcuts,
+  MODAL_SELECTOR,
+} from "@/components/ui/hooks/use-shortcuts";
 import {
   PR_BACK_SHORTCUTS,
   PR_SHORTCUTS,
@@ -73,12 +76,11 @@ export function usePrShortcuts(options: PrShortcutOptions): void {
   });
   const { scopeId } = options;
   useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || event.repeat) return;
+    return listenForShortcuts((event) => {
       const target = event.target instanceof HTMLElement ? event.target : null;
       if (isEditableRole(target)) return;
       const scope = document.getElementById(scopeId);
-      const binding = resolveShortcut(
+      return resolveShortcut(
         {
           key: event.key,
           metaKey: event.metaKey,
@@ -98,12 +100,7 @@ export function usePrShortcuts(options: PrShortcutOptions): void {
             (scope?.contains(target) ?? false),
         },
       );
-      if (binding == null) return;
-      event.preventDefault();
-      binding.run();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    });
   }, [scopeId]);
 }
 

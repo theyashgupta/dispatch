@@ -1,3 +1,4 @@
+import { shortcutClaimed } from "@/components/ui/hooks/use-shortcuts";
 import { pasteTakesFiles } from "../../../shared/composer-attachments.js";
 import {
   useSyncExternalStore,
@@ -80,7 +81,8 @@ export function submission(
 ) {
   if (key.isComposing || key.keyCode === 229 || key.altKey) return null;
   if (steering && key.mod && !!key.shiftKey === required) return "queue";
-  if (key.shiftKey || (required && !key.mod)) return null;
+  if (key.shiftKey || (required && !key.mod && !key.ctrlKey && !key.metaKey))
+    return null;
   return "send";
 }
 
@@ -163,7 +165,7 @@ export function useComposerRedirect(
         }
         return;
       }
-      if (!redirectsKey(event, requestOpen)) return;
+      if (!redirectsKey(event, requestOpen) || shortcutClaimed(event)) return;
       text = event.key;
     } else {
       const data = event.clipboardData;

@@ -128,3 +128,8 @@ export function findCount(query: string, index: number, total: number) {
     ? `${total ? stepMatch(index, total, 0) + 1 : 0} of ${total}`
     : "";
 }
+
+/** Keep native find available in the pane beside an embedded conversation. */
+export function canFind(wholePage: boolean, body: boolean, inside: boolean) {
+  return wholePage || body || inside;
+}

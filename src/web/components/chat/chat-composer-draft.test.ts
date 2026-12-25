@@ -213,11 +213,19 @@ function composer(
     },
   };
   let input!: Input;
+  let alerts: string[] = [];
   let busy = false;
   function Probe(inputProps: typeof props) {
     const tree = ChatComposer(inputProps);
     menu = undefined;
+    alerts = [];
     function inspect(node: ReactNode) {
+      if (
+        isValidElement<{ role?: string; children?: ReactNode }>(node) &&
+        node.props.role === "alert" &&
+        typeof node.props.children === "string"
+      )
+        alerts.push(node.props.children);
       if (
         isValidElement<ComponentProps<typeof StashMenu>>(node) &&
         node.type === StashMenu
@@ -401,6 +409,13 @@ function composer(
     answers,
     stash: () => storage.get("dsp.stash"),
     menu: () => menu,
+    alerts: () => alerts.join(" "),
+    sendKey(mode: string) {
+      storage.set("dsp.sendKey", mode);
+      act(() => {
+        window.dispatchEvent(new Event("storage"));
+      });
+    },
     openMenu() {
       act(() => menu?.onOpen(true));
     },
@@ -1878,9 +1893,10 @@ test("stashing a recall keeps the underlying draft and consumes a preset once", 
   await c.key("s");
   assert.equal(c.field().value, "mine");
   c.type("");
-  c.render({ preset: { text: "suggestion" } });
+  const preset = { text: "suggestion" };
+  c.render({ preset });
   await c.key("s");
-  c.render({ preset: { text: "suggestion" } });
+  c.render({ preset });
   assert.equal(c.field().value, "");
 });
 test("the stash follows a chat switch while typed drafts stay separate", async (t) => {
@@ -1932,12 +1948,79 @@ test("a pending send cannot stash new typing before the refusal returns", async 
   assert.equal(c.field().value, "first\nsecond");
 });
 
-test("the same server preset stays consumed after remount until a new offer", async (t) => {
+test("only the current offer is consumed, even when later offers have identical text", async (t) => {
   const c = composer(t);
-  c.render({ preset: unsentPreset("returned") });
+  const preset = unsentPreset("returned");
+  c.render({ preset });
   await c.key("s");
-  c.remount(unsentPreset("returned"));
+  c.render({ preset });
   assert.equal(c.field().value, "");
-  c.render({ preset: unsentPreset("different") });
-  assert.equal(c.field().value, "different");
+  c.render({ preset: unsentPreset("returned") });
+  assert.equal(c.field().value, "returned");
+  await c.key("s");
+  c.render({ preset: null });
+  c.render({ preset });
+  assert.equal(c.field().value, "returned");
+  await c.key("s");
+  c.reload();
+  c.render({ preset: unsentPreset("returned") });
+  assert.equal(c.field().value, "returned");
+});
+
+test("stashing my own draft does not suppress a later matching offer", async (t) => {
+  const c = composer(t);
+  c.type("mine");
+  c.render({ preset: { text: "other" } });
+  await c.key("s");
+  c.render({ preset: { text: "other" } });
+  assert.equal(c.field().value, "other");
+});
+
+test("held Enter follows the send preference both in and outside an answer", async (t) => {
+  const c = composer(t);
+  for (const asking of [false, true]) {
+    c.session(asking);
+    c.type("two\nlines");
+    for (const mode of ["mod-enter", "mod-enter-multiline"]) {
+      c.sendKey(mode);
+      assert.equal(await c.key("Enter", undefined, true), false);
+    }
+  }
+  assert.deepEqual(c.sent, []);
+  assert.deepEqual(c.answers, []);
+});
+
+test("held Enter sends from a session without an answer", async (t) => {
+  const c = composer(t);
+  c.session(false);
+  c.type("ordinary");
+  await c.key("Enter", undefined, true);
+  assert.deepEqual(c.sent, ["ordinary"]);
+  await c.finish(true);
+});
+
+for (const action of ["edit", "send", "file"]) {
+  test("a stash warning clears on " + action, async (t) => {
+    const c = composer(t);
+    c.type("draft");
+    c.block();
+    await c.key("s");
+    assert.match(c.alerts(), /unchanged/);
+    if (action === "edit") c.type("new draft");
+    else if (action === "file") await c.paste();
+    else {
+      await c.key("Enter");
+      await c.finish(true);
+    }
+    assert.doesNotMatch(c.alerts(), /unchanged/);
+  });
+}
+
+test("an oversized file alone stays attached when nothing would be stashed", async (t) => {
+  const c = composer(t);
+  await c.paste(new File(["x".repeat(2025001)], "large.txt"));
+  await c.key("s");
+  assert.equal(c.visibleFiles(), 1);
+  assert.equal(c.stash(), undefined);
+  assert.match(c.alerts(), /too large.*smaller/i);
 });

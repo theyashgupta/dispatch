@@ -1,3 +1,4 @@
+import { listenForShortcuts } from "@/components/ui/hooks/use-shortcuts";
 import { useEffect, useLayoutEffect, useRef } from "react";
 import {
   bindShortcuts,
@@ -79,12 +80,11 @@ export function useTicketShortcuts(options: TicketShortcutOptions): void {
   });
   const { scopeId } = options;
   useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || event.repeat) return;
+    return listenForShortcuts((event) => {
       const target = event.target instanceof HTMLElement ? event.target : null;
       if (isEditableRole(target)) return;
       const scope = document.getElementById(scopeId);
-      const binding = resolveShortcut(
+      return resolveShortcut(
         {
           key: event.key,
           metaKey: event.metaKey,
@@ -104,11 +104,6 @@ export function useTicketShortcuts(options: TicketShortcutOptions): void {
             (scope?.contains(target) ?? false),
         },
       );
-      if (binding == null) return;
-      event.preventDefault();
-      binding.run();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    });
   }, [scopeId]);
 }

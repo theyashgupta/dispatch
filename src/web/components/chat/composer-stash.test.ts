@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -66,4 +67,20 @@ test("a stash snippet uses filenames for attachment-only drafts and limits long 
     "open the file",
   );
   assert.ok(stashSnippet(stashEntry("a".repeat(1000), [])).length <= 91);
+});
+
+test("third party notices credit each adapted chat tool", () => {
+  const notices = readFileSync(
+    new URL("../../../../THIRD_PARTY_NOTICES.md", import.meta.url),
+    "utf8",
+  );
+  for (const file of [
+    "composer-keys.ts",
+    "composer-stash.ts",
+    "thread-find.ts",
+    "StashMenu.tsx",
+    "ThreadFindBar.tsx",
+  ]) {
+    assert.ok(notices.includes("src/web/components/chat/" + file), file);
+  }
 });

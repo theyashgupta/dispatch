@@ -248,3 +248,46 @@ test("IME confirmation does not submit a draft", async ({ page }) => {
   await box(page).dispatchEvent("keydown", { key: "Enter", isComposing: true });
   await expect(box(page)).toHaveValue("確認");
 });
+
+test("find stays with the browser while focus is beside a chat", async ({
+  page,
+}) => {
+  await open(page);
+  const sibling = page.getByRole("button", { name: "Stream reply" });
+  await sibling.focus();
+  expect(
+    await sibling.evaluate((el) =>
+      el.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          bubbles: true,
+          cancelable: true,
+          ctrlKey: true,
+          key: "f",
+        }),
+      ),
+    ),
+  ).toBe(true);
+  await expect(page.getByLabel("Find in chat")).toHaveCount(0);
+});
+
+test("an oversized paste from outside the answer box explains the refusal", async ({
+  page,
+}) => {
+  await page.goto(url.replace("#chat-tools", "#session-switch"));
+  await expect(page.locator("[data-request-panel]")).toBeVisible();
+  await page.evaluate(() => {
+    if (document.activeElement instanceof HTMLElement)
+      document.activeElement.blur();
+    const data = new DataTransfer();
+    data.setData("text/plain", "x".repeat(20001));
+    document.body.dispatchEvent(
+      new ClipboardEvent("paste", {
+        clipboardData: data,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+  });
+  await expect(page.getByRole("alert")).toContainText("too long");
+  await expect(box(page)).toHaveValue("");
+});

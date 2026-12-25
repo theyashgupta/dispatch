@@ -36,7 +36,7 @@ import {
   submission,
   useComposerRedirect,
 } from "./composer-keys";
-import { useComposerStash, skipPreset, skippedPreset } from "./composer-stash";
+import { useComposerStash } from "./composer-stash";
 import { StashMenu } from "./StashMenu";
 import { StopButton } from "./StopButton";
 import { attachmentsToRestore, mergeRestore } from "./composer-stop";
@@ -147,7 +147,7 @@ export function ChatComposer({
   model = null,
   account = null,
   draftKey,
-  preset: offered = null,
+  preset = null,
   restore = null,
   controls = null,
   placeholder,
@@ -166,13 +166,6 @@ export function ChatComposer({
     : agent
       ? { label: `Message ${agent}`, placeholder: `Reply to ${agent}` }
       : DEFAULT_COMPOSER_LABELS;
-  const [skipped, setSkipped] = useState(() => skippedPreset(draftKey));
-  if (skipped && offered && offered.text !== skipped) setSkipped(null);
-  const preset = offered?.text === skipped ? null : offered;
-  useEffect(() => {
-    if (skipped || !offered || !draftKey) return;
-    skipPreset(draftKey, null);
-  }, [offered, skipped, draftKey]);
   const [saved] = useState(() => openDraft(draftKey));
   const [submitting, setSubmitting] = useState(!!saved.inherited);
   const [restored, setRestored] = useState(!!saved.initial);
@@ -267,6 +260,9 @@ export function ChatComposer({
     el.setSelectionRange(el.value.length, el.value.length);
   }, [focusTick]);
   const [attachments, setAttachments] = useState<ComposerAttachment[]>([]);
+  const [stashNote, setStashNote] = useState<string | null>(null);
+  const [pasteRefusal, setPasteRefusal] = useState<boolean | null>(null);
+  if (pasteRefusal !== null && pasteRefusal !== inAnswer) setPasteRefusal(null);
   const [refusals, setRefusals] = useState<string[]>([]);
   const [dragging, setDragging] = useState(false);
   const held = useRef<ComposerAttachment[]>([]);
@@ -427,12 +423,16 @@ export function ChatComposer({
         url,
       };
     });
-    if (added.length) restoreSend(undefined);
+    if (added.length) {
+      setStashNote(null);
+      restoreSend(undefined);
+    }
     commit([...held.current, ...added]);
     setRefusals([...unreadable, ...refused]);
   };
 
   const wasAnswer = useRef(false);
+  const answerEnterHeld = useRef(false);
   const enterGuard = useRef<string | null>(null);
   useLayoutEffect(() => {
     if (inAnswer || (prompt === "" && attachments.length === 0)) {
@@ -519,6 +519,8 @@ export function ChatComposer({
     box.current?.setSelectionRange(at, at);
   });
   const edit = (text: string) => {
+    setStashNote(null);
+    setPasteRefusal(null);
     enterGuard.current = null;
     saved.edit(
       onStored ? text : !text.trim() || text === preset?.text ? "" : text,
@@ -562,6 +564,8 @@ export function ChatComposer({
   const queueHint = modifier + (required ? "+Shift+Enter" : "+Enter");
   const send = (alternate: boolean) => {
     if (!canSend) return;
+    setStashNote(null);
+    setPasteRefusal(null);
     if (answer) {
       answer.onSubmit(value);
       return;
@@ -643,43 +647,39 @@ export function ChatComposer({
   };
 
   const blocked = !state.enabled || !!lock || inAnswer || pending || reads > 0;
-  const { entries, drawer, openDrawer, take, stash, stashNote } =
-    useComposerStash({
-      prompt,
-      attachments,
-      blocked,
-      draftKey,
-      sending,
-      box,
-      preview: !!preview,
-      clear: () => {
-        if (preview) setPreview(null);
-        else {
-          if (preset) {
-            setSkipped(preset.text);
-            skipPreset(draftKey, preset.text);
-          }
-          edit("");
-        }
-        drop(attachments.map((a) => a.id));
-        setRefusals([]);
-      },
-      restore: (text, files) => {
-        edit(text);
-        restoreFiles(files);
-        setRefusals([]);
-        setFocusTick((n) => n + 1);
-      },
-    });
+  const { entries, drawer, openDrawer, take, stash } = useComposerStash({
+    prompt,
+    attachments,
+    blocked,
+    draftKey,
+    sending,
+    box,
+    preview: !!preview,
+    setStashNote,
+    clear: () => {
+      if (preview) setPreview(null);
+      else edit("");
+      drop(attachments.map((a) => a.id));
+      setRefusals([]);
+    },
+    restore: (text, files) => {
+      edit(text);
+      restoreFiles(files);
+      setRefusals([]);
+      setFocusTick((n) => n + 1);
+    },
+  });
   useComposerRedirect(box, drawer, requestOpen, stash, addFiles, (text) => {
     const next = value + text;
     if (next.length > SESSION_INPUT_MAX) {
-      setRefusals(["This message is too long. Shorten it and try again."]);
+      setPasteRefusal(inAnswer);
       box.current?.focus();
       return;
     }
+    setPasteRefusal(null);
     nextCaret.current = next.length;
     if (answer) {
+      setStashNote(null);
       answer.onChange(next);
       return;
     }
@@ -702,6 +702,14 @@ export function ChatComposer({
     ...(state.enabled
       ? [
           ...(refusal !== null ? [{ text: refusal, error: true }] : []),
+          ...(pasteRefusal === inAnswer
+            ? [
+                {
+                  text: "This message is too long. Shorten it and try again.",
+                  error: true,
+                },
+              ]
+            : []),
           ...(answer ? [] : refusals).map((text) => ({ text, error: true })),
           ...(stashNote && !answer ? [{ text: stashNote, error: true }] : []),
           ...(feedback !== null ? [feedback] : []),
@@ -821,7 +829,11 @@ export function ChatComposer({
           onBlur={() => setCaret(null)}
           onChange={(e) => {
             if (lock) return;
-            if (answer) return answer.onChange(e.target.value);
+            if (answer) {
+              setPasteRefusal(null);
+              setStashNote(null);
+              return answer.onChange(e.target.value);
+            }
             if (searchFiles) {
               const { value: text, selectionStart: at } = e.target;
               const token = fileTrigger(text, at, text.length);
@@ -841,6 +853,9 @@ export function ChatComposer({
             edit(e.target.value);
             setActive(0);
           }}
+          onKeyUp={(e) => {
+            if (e.key === "Enter") answerEnterHeld.current = false;
+          }}
           onKeyDown={(e) => {
             if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229)
               return;
@@ -854,12 +869,18 @@ export function ChatComposer({
               if (!e.repeat) stash();
               return;
             }
-            if (
-              answer !== undefined &&
-              e.key === "Enter" &&
-              e.repeat &&
-              !e.shiftKey
-            ) {
+            const intent =
+              e.key === "Enter"
+                ? submission(required, !!steering, {
+                    mod: modifier === "⌘" ? e.metaKey : e.ctrlKey,
+                    ctrlKey: e.ctrlKey,
+                    metaKey: e.metaKey,
+                    shiftKey: e.shiftKey,
+                    altKey: e.altKey,
+                  })
+                : null;
+            if (intent && inAnswer) answerEnterHeld.current = true;
+            if (intent && e.repeat && answerEnterHeld.current) {
               e.preventDefault();
               return;
             }
@@ -910,19 +931,11 @@ export function ChatComposer({
                 return;
               }
             }
-            if (e.key !== "Enter") return;
-            const intent = submission(required, !!steering, {
-              mod: e.metaKey || e.ctrlKey,
-              shiftKey: e.shiftKey,
-              altKey: e.altKey,
-              repeat: e.repeat,
-              isComposing: e.nativeEvent.isComposing,
-              keyCode: e.nativeEvent.keyCode,
-            });
             if (!intent) return;
             e.preventDefault();
             if (enterGuard.current !== null && canSend && !sending.current) {
               enterGuard.current = null;
+              answerEnterHeld.current = true;
               return;
             }
             send(intent === "queue");

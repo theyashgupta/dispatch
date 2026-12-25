@@ -102,27 +102,6 @@ export function appendPrompt(current: string, text: string) {
       : text;
 }
 
-export function skippedPreset(key?: string) {
-  try {
-    return key
-      ? window.sessionStorage.getItem("dsp.skippedPreset." + key)
-      : null;
-  } catch {
-    return null;
-  }
-}
-
-export function skipPreset(key: string | undefined, text: string | null) {
-  if (!key) return;
-  try {
-    const name = "dsp.skippedPreset." + key;
-    if (text) window.sessionStorage.setItem(name, text);
-    else window.sessionStorage.removeItem(name);
-  } catch {
-    return;
-  }
-}
-
 /** Keep the badge and menu readable when a draft has no text or spans many lines.
  * @remarks Adapted from T3 Code ComposerStashMenu and ComposerStashBadge.
  */
@@ -144,6 +123,7 @@ interface StashOptions {
   sending: RefObject<boolean>;
   box: RefObject<HTMLTextAreaElement | null>;
   preview: boolean;
+  setStashNote: (text: string | null) => void;
   clear: () => void;
   restore: (text: string, files: ComposerAttachment[]) => void;
 }
@@ -159,6 +139,7 @@ export function useComposerStash({
   sending,
   box,
   preview,
+  setStashNote,
   clear,
   restore,
 }: StashOptions) {
@@ -166,7 +147,6 @@ export function useComposerStash({
   const entries = useMemo(() => readStash(rawStash), [rawStash]);
   const [drawer, setDrawer] = useState(false);
   const [emptyDrawer, setEmptyDrawer] = useState(false);
-  const [stashNote, setStashNote] = useState<string | null>(null);
 
   if (drawer && (blocked || (!emptyDrawer && !entries.length)))
     setDrawer(false);
@@ -271,6 +251,12 @@ export function useComposerStash({
       prompt,
       attachments.map((a) => ({ name: a.name, data: toBase64(a.bytes) })),
     );
+    if (!entry.text && !entry.attachments.length) {
+      setStashNote(
+        "The files are too large to stash. Your draft is unchanged. Add text or choose smaller files and try again.",
+      );
+      return;
+    }
     changeStash(entry, () => {
       openDrawer(false);
       clear();
@@ -278,5 +264,5 @@ export function useComposerStash({
       box.current?.focus();
     });
   };
-  return { entries, drawer, openDrawer, stash, take, stashNote };
+  return { entries, drawer, openDrawer, stash, take };
 }

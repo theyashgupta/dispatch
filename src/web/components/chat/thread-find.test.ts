@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { findCount, stepMatch, occurrences } from "./thread-find.js";
+import { canFind, findCount, stepMatch, occurrences } from "./thread-find.js";
 test("find wraps in both directions and clamps after a shorter streamed reply", () => {
   assert.equal(stepMatch(0, 3, -1), 2);
   assert.equal(stepMatch(2, 3, 1), 0);
@@ -23,4 +23,11 @@ test("the count stays blank before a query and reports empty results", () => {
   assert.equal(findCount("", 0, 0), "");
   assert.equal(findCount("x", 0, 0), "0 of 0");
   assert.equal(findCount("x", 1, 3), "2 of 3");
+});
+
+test("only a full page chat can claim find from a sibling pane", () => {
+  assert.ok(!canFind(false, false, false));
+  assert.ok(canFind(true, false, false));
+  assert.ok(canFind(false, true, false));
+  assert.ok(canFind(false, false, true));
 });

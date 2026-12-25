@@ -9,6 +9,7 @@ import { ChevronDown, ChevronUp, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
+  canFind,
   findCount,
   highlightMatches,
   messageRanges,
@@ -16,10 +17,11 @@ import {
 } from "./thread-find";
 
 interface ThreadFindBarProps {
+  wholePage?: boolean;
   root: RefObject<HTMLDivElement | null>;
 }
 
-export function ThreadFindBar({ root }: ThreadFindBarProps) {
+export function ThreadFindBar({ root, wholePage = false }: ThreadFindBarProps) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [position, setPosition] = useState({ index: 0, total: 0 });
@@ -48,6 +50,12 @@ export function ThreadFindBar({ root }: ThreadFindBarProps) {
           event.shiftKey ||
           event.altKey ||
           event.key.toLowerCase() !== "f")
+      )
+        return;
+      const focus = document.activeElement;
+      if (
+        event.key !== "Escape" &&
+        !canFind(wholePage, focus === document.body, chat.contains(focus))
       )
         return;
       if (
@@ -94,7 +102,7 @@ export function ThreadFindBar({ root }: ThreadFindBarProps) {
     }
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [root, open]);
+  }, [root, open, wholePage]);
   useLayoutEffect(() => {
     if (open) {
       input.current?.focus();

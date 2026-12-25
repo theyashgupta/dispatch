@@ -64,3 +64,14 @@ test("a modifier and Shift only queue while steering, and Alt leaves Enter alone
   assert.equal(submission(true, true, { mod: true, altKey: true }), null);
   assert.equal(submission(false, true, { mod: false, shiftKey: true }), null);
 });
+
+test("Ctrl on a Mac steers and satisfies a required modifier, but only Command queues", () => {
+  const ctrl = { mod: false, ctrlKey: true };
+  assert.equal(submission(false, true, ctrl), "send");
+  assert.equal(submission(true, true, ctrl), "send");
+  assert.equal(submission(true, true, { ...ctrl, shiftKey: true }), null);
+  assert.equal(
+    submission(true, true, { mod: true, metaKey: true, shiftKey: true }),
+    "queue",
+  );
+});
