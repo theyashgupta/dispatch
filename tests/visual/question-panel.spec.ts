@@ -4,6 +4,7 @@ import { permissionOptions } from "../../src/server/modules/providers/index.js";
 import type { StreamRequest } from "../../src/shared/stream-session.js";
 import { mockAccounts } from "./accounts-fixture.js";
 import { holdOpen } from "./pull-requests-fixture.js";
+import { expectShot } from "./shot.js";
 
 const seeded = `http://127.0.0.1:${process.env.DISPATCH_VISUAL_PORT}`;
 const now = Date.parse(process.env.DISPATCH_VISUAL_NOW ?? "");
@@ -266,8 +267,8 @@ for (const theme of ["light", "dark"] as const) {
             );
           }
           await footerSettled(page, accounts, width);
-          await page.evaluate(() => document.fonts.ready);
-          await expect(page).toHaveScreenshot(
+          await expectShot(
+            page,
             `question-panel-${c.name}-${theme}-${width}.png`,
             {
               mask: [
