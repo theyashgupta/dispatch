@@ -5,10 +5,10 @@ import path from "node:path";
 import { isTestProcess } from "../../shared/test-process.js";
 
 /**
- * Tests can replace HOME, so check the account home before accepting an override.
+ * Resolve the Dispatch data directory once for every layer: `DISPATCH_DIR` when set, else a throwaway folder in a test process, else `~/.dispatch`.
  *
- * @remarks The throwaway folder is named by the pid and deleted at exit, before the OS can give
- * the same pid to a later test.
+ * @remarks Tests can replace HOME, so guard the account’s default folder using `os.userInfo()`.
+ * Delete the throwaway folder at exit before the OS can reuse the pid.
  */
 function resolveDispatchDir(): string {
   const override = process.env.DISPATCH_DIR;

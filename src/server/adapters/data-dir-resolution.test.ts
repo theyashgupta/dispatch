@@ -129,6 +129,14 @@ void test("a test-runner process with no DISPATCH_DIR gets a private tmux server
   assert.deepEqual(value, ["-L", labelFor(throwaway(pid))]);
 });
 
+void test("a test targeting the live default gets the throwaway tmux label", async () => {
+  const { value, pid } = await serverArgs({
+    NODE_TEST_CONTEXT: "child-v8",
+    DISPATCH_DIR: path.join(os.userInfo().homedir, ".dispatch"),
+  });
+  assert.deepEqual(value, ["-L", labelFor(throwaway(pid))]);
+});
+
 void test("a process outside the test runner with no DISPATCH_DIR uses the default tmux server", async () => {
   assert.deepEqual((await serverArgs({})).value, []);
 });

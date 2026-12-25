@@ -10,8 +10,13 @@ const HOME_DATA_DIR = path.join(os.homedir(), ".dispatch");
 
 const DATA_DIR = ((): string => {
   const override = process.env.DISPATCH_DIR;
-  if (override && override.trim() !== "") return path.resolve(override);
-  if (isTestProcess()) {
+  const testing = isTestProcess();
+  if (override && override.trim() !== "") {
+    const dir = path.resolve(override);
+    if (!testing || dir !== path.join(os.userInfo().homedir, ".dispatch"))
+      return dir;
+  }
+  if (testing) {
     return path.join(os.tmpdir(), `dispatch-unisolated-${process.pid}`);
   }
   return HOME_DATA_DIR;
