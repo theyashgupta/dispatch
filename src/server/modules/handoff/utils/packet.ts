@@ -12,6 +12,17 @@ function check(text: string, kind: string, index: number) {
   if (containsSecret(text)) throw new Error(`Secret in ${kind} ${index}`);
 }
 
+function checkNeighbors(
+  items: readonly { text: string; kind: string; index?: number }[],
+  message: string,
+) {
+  for (const [index, item] of items.entries()) {
+    const next = items[index + 1]?.text ?? message;
+    check(item.text + next, item.kind, item.index ?? index);
+    check(item.text + " " + next, item.kind, item.index ?? index);
+  }
+}
+
 function quoteSlashCommands(text: string) {
   return text.replace(/(?<=^|\s)\/(?=[^\s/]+(?:\s|$))/gu, "/\u2060");
 }
@@ -33,13 +44,9 @@ export function buildPacket(
     check(renderHistoricalMessage(item), item.kind, index);
     if (item.kind === "proposed_plan") lastPlan = index;
   }
-  for (const [index, item] of history.items.entries()) {
-    const next = history.items[index + 1]?.text ?? input.message;
-    check(item.text + next, item.kind, index);
-    check(item.text + " " + next, item.kind, index);
-  }
+  checkNeighbors(history.items, input.message);
   const omitted: string[] = [];
-  const messages = history.items.flatMap((item, index) => {
+  const cleaned = history.items.flatMap((item, index) => {
     if (item.kind === "proposed_plan" && index !== lastPlan) return [];
     const itemId = quoteSlashCommands(item.itemId);
     if (
@@ -56,9 +63,14 @@ export function buildPacket(
         ? item.text.replace(/(?:^|\r?\n\r?\n)Attached files: [^\r\n]*$/u, "")
         : item.text;
     if (!text.trim()) return [];
-    return [{ ...item, itemId, text: quoteSlashCommands(text) }];
+    return [{ ...item, itemId, text, index }];
   });
-  if (!messages.length && !omitted.length) return null;
+  if (!cleaned.length && !omitted.length) return null;
+  checkNeighbors(cleaned, input.message);
+  const messages = cleaned.map((item) => ({
+    ...item,
+    text: quoteSlashCommands(item.text),
+  }));
   const budget = handoffByteCap(input.budget);
   const selected = selectHistory(
     messages,

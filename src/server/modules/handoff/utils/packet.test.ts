@@ -249,3 +249,39 @@ test("joined web links and package installation instructions remain intact", () 
     assert.ok(packet?.context.includes(command));
   }
 });
+
+test("split secrets refuse across newlines and removed items", () => {
+  const value = "v".repeat(32);
+  const tail = value + "@" + value + "/db";
+  const attachment = "Attached files: a.png";
+  const rows: string[][] = [["https://" + value + "@" + value + ".co:", tail]];
+  for (const scheme of ["postgres", "https"]) {
+    const left = scheme + "://" + value + ":" + value;
+    rows.push(
+      [left + "\n", tail],
+      [left, attachment, tail],
+      [left, "", tail],
+      [left + "\n\n" + attachment, tail],
+    );
+  }
+  for (const middle of [attachment, "", "  "])
+    rows.push(["ghp_", middle, value]);
+  rows.push(["ghp_\n", value], ["ghp_\n\n" + attachment, value]);
+  const missed: number[] = [];
+  for (const [index, parts] of rows.entries()) {
+    const candidates = history(
+      ...parts.map((text): ChatEventBody => ({ type: "user", text })),
+    );
+    try {
+      buildPacket(candidates, input);
+      missed.push(index);
+    } catch (error) {
+      assert.ok(
+        error instanceof Error &&
+          /^Secret in user_message \d+$/.test(error.message) &&
+          error.cause === undefined,
+      );
+    }
+  }
+  assert.deepEqual(missed, []);
+});

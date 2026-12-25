@@ -153,7 +153,7 @@ test("URL authority and port checks ignore later references", () => {
       url + separator + "item=abc:0 " + scope,
       port + separator + "item=abc:0 " + scope,
     ]),
-    url + ":" + value + "\n" + scope,
+    url + ":4710/x\n" + scope,
     url + ":" + value + " ".repeat(210) + scope,
     ("https://" + value + "/").repeat(3200) + " note: " + scope,
   ];
@@ -184,7 +184,7 @@ test("web links stop before prose, markup and scoped package references", () => 
       scheme + "://" + value + ":4710#" + scope,
       scheme + "://" + value + ":4710 " + scope,
     ]),
-    ...["[", "'", "`", '"', "@"].map(
+    ...["`", '"'].map(
       (delimiter) => "https://" + value + delimiter + value + ":pass" + scope,
     ),
   ];
@@ -222,8 +222,13 @@ test("handoff scan refuses credentials and accepts ordinary references", () => {
     "Found " + prefix + value,
     JSON.stringify({ data: prefix + other }),
   ];
-  const connection = (scheme: string, password: string) =>
-    scheme + "://" + other + ":" + password + "@" + value + "/db";
+  const connection = (scheme: string, password: string, user = other) =>
+    scheme + "://" + user + ":" + password + "@" + value + "/db";
+  const qualified = other + "@" + value;
+  const dotted = qualified + "." + other;
+  const username = (separator: string) => other + separator + value;
+  const long = "v".repeat(201);
+  const longer = "v".repeat(2000);
   const refuse: Cases = {
     ghp: prefixed("ghp_"),
     gho: prefixed("gho_"),
@@ -253,6 +258,45 @@ test("handoff scan refuses credentials and accepts ordinary references", () => {
     databaseConnection: [
       connection("postgres", "12/" + value),
       connection("redis", other + " " + value),
+    ],
+    qualifiedDatabaseUser: [
+      connection("postgres", value, qualified),
+      connection("mysql", value, qualified),
+    ],
+    qualifiedWebAndMailUser: [
+      connection("https", value, dotted) + "/r.git",
+      connection("smtp", value, dotted),
+    ],
+    longWebPassword: [connection("http", long), connection("https", longer)],
+    longDatabasePassword: [
+      connection("postgres", long),
+      connection("mysql", longer),
+    ],
+    userPath: [
+      connection("postgres", value, username("/")),
+      connection("postgres", value, username("#")),
+    ],
+    userQuery: [
+      connection("postgres", value, username("?")),
+      connection("postgres", value, "[" + other + "]"),
+    ],
+    userApostrophe: [
+      connection("postgres", value, username("'")),
+      connection("https", value, username("'")),
+    ],
+    userBrackets: [
+      connection("https", value, username("[")),
+      connection("postgres", value, username("]")),
+    ],
+    newlinePassword: [
+      connection("postgres", value + "\n" + other),
+      connection("https", value + "\n" + other),
+    ],
+    formattedApiKey: ["`API_KEY`: " + value, "**API_KEY** = " + value],
+    formattedPasswordAndKey: ["**Password**: " + value, "API key: " + value],
+    basicAuthSeparators: [
+      '"Authorization", "Basic ' + value + '"',
+      "Authorization=Basic " + value,
     ],
     tokenAssignment: [
       "token=" + value,

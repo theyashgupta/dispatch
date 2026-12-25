@@ -40,6 +40,7 @@ Line form: `- Area: limit (ticket or pull request; release)`. A mark of `(not ch
 
 ## Chat
 
+- Chat: The handoff scan can miss a password in a web link if it starts with digits followed by `/`, `?` or `#`, or contains a space, quote or backtick. (LOCAL-474; next)
 - Chat: The handoff scan can refuse ordinary text that looks like a secret, such as a working directory assigned to `PWD`. (LOCAL-474; next)
 - Chat: A withdrawn prompt can reappear in the chat view and in handoff history after a server restart because the server keeps withdrawn message IDs in memory. (LOCAL-474; next)
 - Chat: A second browser tab can still get a refusal (409) during a chat fork. A page refresh corrects this. (no reference; 4.28.5) (not checked again)
