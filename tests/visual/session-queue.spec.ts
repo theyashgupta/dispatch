@@ -4,6 +4,7 @@ import {
   openConversation,
   reviewPath,
 } from "./account-move-fixture.js";
+import { expectShot } from "./shot.js";
 
 const port = Number(process.env.DISPATCH_VISUAL_PORT ?? 48471) + 2;
 const gallery = `http://127.0.0.1:${port}/gallery.html`;
@@ -155,7 +156,8 @@ for (const colorScheme of ["light", "dark"] as const) {
             ).toBeLessThanOrEqual(width);
             await page.mouse.move(0, 0);
             if (pictures[kind].includes(state))
-              await expect(page).toHaveScreenshot(
+              await expectShot(
+                page,
                 `queue-${kind}-${state}-${colorScheme}-${width}.png`,
               );
           });
