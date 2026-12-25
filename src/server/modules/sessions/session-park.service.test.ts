@@ -231,6 +231,8 @@ void test("park logs the full id and keeps the shell label in the response", asy
   };
   const warn = t.mock.method(console, "warn", () => undefined);
   await refused("background-task", "pendingWork shell wakes=0 run checks");
+  session.pendingWork.wakes = 1;
+  await refused("background-task", "pendingWork shell wakes=1 run checks");
   assert.ok(
     warn.mock.calls.some(
       ({ arguments: args }) =>

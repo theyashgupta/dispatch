@@ -112,7 +112,7 @@ function checkIdle(id: string, session: Session, pane: string) {
   ) {
     if (session.pendingWork) {
       const { agents = 0, wakes, description } = session.pendingWork;
-      const kind = agents > 0 || wakes > 0 ? `agents=${agents}` : "shell";
+      const kind = agents > 0 ? `agents=${agents}` : "shell";
       refuse(
         id,
         "background-task",
