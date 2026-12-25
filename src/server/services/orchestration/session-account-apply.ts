@@ -162,40 +162,45 @@ async function moveStreamSession(
       );
     };
     if (busy()) return "busy";
-    let limited = false;
-    if (same) {
-      automaticQueued.delete(key);
-      limited = streamTools.limitTurn(sessionId) === "expired";
-      if (!limited) {
-        shouldContinue = session.state === "usage_limit_wait";
-        return "same";
+    const watch = streamTools.watchStop(sessionId);
+    try {
+      let limited = false;
+      if (same) {
+        automaticQueued.delete(key);
+        limited = streamTools.limitTurn(sessionId) === "expired";
+        if (!limited) {
+          shouldContinue = session.state === "usage_limit_wait";
+          return "same";
+        }
+      } else {
+        const account = await movableAccount(accountId, restart);
+        if (busy()) return "busy";
+        if (account === null) return "account";
+        let pinned = false;
+        const free = () => {
+          pinned =
+            cause === "automatic move" &&
+            sessionOf(cardId, sessionId)?.accountPinned === true;
+          if (pinned || busy()) return false;
+          limited =
+            streamTools.limitTurn(sessionId) === "expired" ||
+            sessionOf(cardId, sessionId)?.state === "usage_limit_wait";
+          return true;
+        };
+        if (!(await setMovedAccount(cardId, session, account.id, cause, free)))
+          return pinned ? "pinned" : "busy";
       }
-    } else {
-      const account = await movableAccount(accountId, restart);
-      if (busy()) return "busy";
-      if (account === null) return "account";
-      let pinned = false;
-      const free = () => {
-        pinned =
-          cause === "automatic move" &&
-          sessionOf(cardId, sessionId)?.accountPinned === true;
-        if (pinned || busy()) return false;
-        limited =
-          streamTools.limitTurn(sessionId) === "expired" ||
-          sessionOf(cardId, sessionId)?.state === "usage_limit_wait";
-        return true;
-      };
-      if (!(await setMovedAccount(cardId, session, account.id, cause, free)))
-        return pinned ? "pinned" : "busy";
+      await streamTools.stop(sessionId);
+      const interrupted = limited && watch.stopped();
+      if (interrupted) {
+        await store.setSessionStateIfSession(cardId, sessionId, "idle");
+        await settleCard(cardId, "Turn interrupted", "user");
+      }
+      shouldContinue = limited && !interrupted;
+      return same ? "same" : "moved";
+    } finally {
+      watch.end();
     }
-    const interrupted = limited && streamTools.interrupted(sessionId);
-    await streamTools.stop(sessionId);
-    if (interrupted) {
-      await store.setSessionStateIfSession(cardId, sessionId, "idle");
-      await settleCard(cardId, "Turn interrupted", "user");
-    }
-    shouldContinue = limited && !interrupted;
-    return same ? "same" : "moved";
   });
   if (outcome === "busy" && seen.waitingForLimitResult === undefined)
     seen.waitingForLimitResult = streamTools.limitTurn(sessionId) === "waiting";
