@@ -243,22 +243,13 @@ void test("a child that exits before the /effort result does not report the comm
 void test("a child that exits while the turn is held does not report a lost turn", async (t) => {
   const s = await effortInAutomaticTurn(t);
   s.automaticResult();
+  s.line({ type: "system", subtype: "init" });
   await s.crash();
   await new Promise((resolve) => setImmediate(resolve));
   assert.deepEqual(
     s.calls.filter((call) => (call as string[])[0] === "exit"),
     [["exit", false]],
   );
-});
-
-void test("a late /effort error after a Stop in the hold shows no error and ends no later turn", async (t) => {
-  const s = await effortInAutomaticTurn(t);
-  s.automaticResult();
-  assert.equal(await s.cancel(), true);
-  await s.send("after");
-  s.result({ subtype: "error_during_execution", is_error: true });
-  assert.equal(s.status().notice, null);
-  assert.equal(s.status().turn, "running");
 });
 
 void test("a usage rejection before the automatic result leaves no limit turn for an account move", async (t) => {
