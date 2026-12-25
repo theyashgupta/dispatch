@@ -1047,7 +1047,8 @@ export function rewindChat({
       let target: Extract<ChatEvent, { type: "user" }> | undefined;
       let assistant: ChatEvent | undefined;
       let earlier = false;
-      let interveningTool = false;
+      let blocked = false;
+      let commandOutput: string | undefined;
       for (;;) {
         const page = await ownedTranscriptPage(key, { before, limit: 500 });
         for (const event of page.events.slice().reverse()) {
@@ -1061,15 +1062,35 @@ export function rewindChat({
                   "This message was sent during a turn. Edit the first message of that turn instead.",
               });
             if (event.editable) target = event;
-          } else if (event.type === "assistant") assistant ??= event;
-          else if (event.type === "tool" && !assistant) interveningTool = true;
-          else if (event.type === "user") {
+            continue;
+          }
+          if (event.type === "user") {
+            if (commandOutput && !event.changesContext) {
+              ids.push(commandOutput, event.id);
+              commandOutput = undefined;
+              continue;
+            }
             earlier = true;
             break;
           }
+          if (assistant) continue;
+          if (
+            event.type === "tool" ||
+            event.type === "compaction" ||
+            event.type === "context_cleared"
+          ) {
+            blocked = true;
+            break;
+          }
+          if (event.type === "assistant") assistant = event;
+          commandOutput =
+            event.type === "notice" && event.commandOutput
+              ? event.id
+              : undefined;
         }
         if (
           earlier ||
+          blocked ||
           !page.hasOlder ||
           !page.events.length ||
           (target && provider === "codex")
@@ -1083,7 +1104,7 @@ export function rewindChat({
             "This message is no longer available. Refresh the chat and choose another message.",
         });
       const cursor = earlier && assistant ? messageCursor(assistant.id) : null;
-      if (provider !== "codex" && (interveningTool || (earlier && !cursor)))
+      if (provider !== "codex" && (blocked || (earlier && !cursor)))
         throw new ConflictError("rewind-no-cursor", {
           message:
             "There is no saved reply before this message. Choose an earlier message.",

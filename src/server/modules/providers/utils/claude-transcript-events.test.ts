@@ -47,6 +47,7 @@ void test("user entries map to messages, commands and notices, and skip meta and
     ],
   );
   assert.ok(!JSON.stringify(events).includes("iVBOR"));
+  assert.ok(events[4].type === "notice" && events[4].commandOutput);
   assert.ok(events[0].id.endsWith(":0"));
   assert.ok(events[2].id.endsWith(":1"));
   assert.equal(events[0].at, "2026-12-01T10:00:01.000Z");
@@ -726,7 +727,7 @@ void test("system entries map to turns with cost deltas, errors and notices", ()
       { type: "turn", durationMs: 3000, costUsd: 0.25 },
       { type: "turn", durationMs: 1000 },
       { type: "error", text: "Request failed: overloaded" },
-      { type: "notice", text: "Set model to test" },
+      { type: "notice", text: "Set model to test", commandOutput: true },
       { type: "error", text: "check.sh exited 2" },
       { type: "notice", text: "Auto update installed" },
       { type: "notice", text: "Scheduled task fired" },

@@ -76,6 +76,7 @@ export type ChatEventBody =
   | {
       type: "user";
       text: string;
+      changesContext?: boolean;
       attachments?: SessionAttachment[];
     }
   | { type: "assistant"; text: string; partial?: boolean; ended?: boolean }
@@ -88,7 +89,7 @@ export type ChatEventBody =
       result?: ToolResult;
     }
   | { type: "error"; text: string }
-  | { type: "notice"; text: string }
+  | { type: "notice"; text: string; commandOutput?: boolean }
   | {
       type: "compaction";
       trigger?: string;

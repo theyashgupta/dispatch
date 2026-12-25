@@ -1391,40 +1391,112 @@ void test("a missing transcript discards the pending cursor before launch", asyn
   assert.equal(table.rows.get(id)?.rewind?.pending, undefined);
 });
 
-for (const type of ["user", "tool"]) {
-  void test(
-    "a stopped turn with a " + type + " after the last reply blocks a cut",
-    async () => {
-      const { id, file, append, read } = await conversation();
-      const role = type === "user" ? "user" : "assistant";
-      const content =
-        type === "user"
-          ? "unfinished"
-          : [
-              {
-                type: "tool_use",
-                id: "tool-id",
-                name: "Bash",
-                input: { command: "pwd" },
-              },
-            ];
-      fs.appendFileSync(
-        file,
-        JSON.stringify({
-          sessionId: SID,
-          uuid: "stopped",
-          type: role,
-          message: { role, content },
-        }) + "\n",
-      );
-      append(4);
-      const before = await read();
-      await assert.rejects(rewind(id, "user4:0"), /rewind-no-cursor/);
-      assert.deepEqual(await read(), before);
-      assert.equal(svc.requireChat(id).rewind, undefined);
+void test("rewind keeps the last complete reply and hides intervening local commands", async () => {
+  const message = (uuid: string, type: string, content: unknown) => ({
+    uuid,
+    type,
+    message: { role: type, content },
+  });
+  const command = (name: string, args = "") =>
+    message(
+      name,
+      "user",
+      "<command-name>/" +
+        name +
+        "</command-name>\n<command-args>" +
+        args +
+        "</command-args>",
+    );
+  const output = "<local-command-stdout>Updated</local-command-stdout>";
+  const effort = [
+    command("effort", "high"),
+    message("effort-result", "user", output),
+  ];
+  const local = {
+    type: "system",
+    subtype: "local_command",
+    uuid: "output",
+    content: "Set model to test",
+  };
+  const model = [command("model", "test"), local];
+  const question = message("question", "user", "Please check.");
+  const reply = message("reply", "assistant", [
+    { type: "text", text: "Done." },
+  ]);
+  const tool = message("call", "assistant", [
+    { type: "tool_use", id: "tool", name: "Bash", input: { command: "pwd" } },
+  ]);
+  const answered = [question, reply];
+  const kept = ["question:0", "reply:0"];
+  for (const { name, rows, visible } of [
+    { name: "plain reply", rows: answered, visible: kept },
+    {
+      name: "tool turn",
+      rows: [question, tool, reply],
+      visible: ["question:0", "tool", "reply:0"],
     },
-  );
-}
+    { name: "/effort", rows: [...answered, ...effort], visible: kept },
+    { name: "/model", rows: [...answered, ...model], visible: kept },
+    {
+      name: "consecutive commands",
+      rows: [...answered, ...effort, ...model],
+      visible: kept,
+    },
+    {
+      name: "stopped turn",
+      rows: [...answered, message("stopped", "user", "unfinished")],
+    },
+    { name: "stopped tool", rows: [...answered, tool] },
+    {
+      name: "missing command output",
+      rows: [...answered, command("effort", "high")],
+    },
+    {
+      name: "stopped before local command",
+      rows: [...answered, command("review"), ...model],
+    },
+    {
+      name: "stopped custom command",
+      rows: [
+        ...answered,
+        command("review"),
+        message("stop", "user", "[Request interrupted by user]"),
+      ],
+    },
+    {
+      name: "/compact",
+      rows: [...answered, command("compact", "keep tests"), local],
+    },
+    { name: "/clear", rows: [...answered, command("clear"), local] },
+    { name: "first message", rows: [], visible: [] },
+  ]) {
+    const { id, file, read } = await conversation();
+    const target = message("target", "user", "Next question");
+    fs.writeFileSync(
+      file,
+      [...rows, target]
+        .map((row) => JSON.stringify({ sessionId: SID, ...row }) + "\n")
+        .join(""),
+    );
+    const before = await read();
+    assert.equal(before.length, rows.length + 1, name);
+    if (!visible) {
+      await assert.rejects(rewind(id, "target:0"), /rewind-no-cursor/, name);
+      assert.deepEqual(await read(), before, name);
+      assert.equal(svc.requireChat(id).rewind, undefined, name);
+      continue;
+    }
+    await rewind(id, "target:0");
+    const state = svc.requireChat(id).rewind;
+    assert.equal(state?.pending?.cursor, visible.length ? "reply" : null, name);
+    assert.deepEqual(await read(), visible, name);
+    assert.deepEqual(
+      state?.ranges[0].ids,
+      before.slice(visible.length).reverse(),
+      name,
+    );
+  }
+});
 
 void test("init consumes the cursor while the edited turn is still running", async () => {
   const { id } = await conversation();

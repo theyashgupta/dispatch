@@ -263,6 +263,19 @@ function unwrapPasted(raw: string) {
   return unwrapped === raw ? raw : unwrapped.trim();
 }
 
+function commandNotice(
+  text: string,
+  local = false,
+): Extract<ChatEventBody, { type: "notice" }> {
+  const commandOutput =
+    local || /^\s*<local-command-(stdout|stderr)>/.test(text);
+  return {
+    type: "notice",
+    text: noticeText(text),
+    ...(commandOutput && { commandOutput: true }),
+  };
+}
+
 /** Map one user text to its event bodies. See docs/adr/transcript-events.md. */
 function userTextBodies(raw: string, origin: string): ChatEventBody[] {
   if (origin === "task-notification") return taskNotices(raw.trimStart());
@@ -286,7 +299,7 @@ function userTextBodies(raw: string, origin: string): ChatEventBody[] {
       origin === "human" ||
       !TAG_BLOCK.test(trimmed.replace(WRAPPER_TAGS, ""))
     )
-      return [{ type: "notice", text: noticeText(trimmed) }];
+      return [commandNotice(trimmed)];
     return trimmed.startsWith("<task-notification>")
       ? taskNotices(trimmed)
       : [];
@@ -595,6 +608,11 @@ export function createTranscriptMapper(opts: {
     }
     const texts = (i: number, text: string): ChatEvent[] =>
       userTextBodies(text, origin).flatMap((body, k) => {
+        if (
+          body.type === "user" &&
+          /^\/(?:compact|clear)(?:\s|$)/.test(body.text.trimStart())
+        )
+          body.changesContext = true;
         const event = make(
           k === 0 ? `${uuid}:${i}` : `${uuid}:${i}:${k}`,
           body,
@@ -727,15 +745,18 @@ export function createTranscriptMapper(opts: {
       const text = str(entry.content) || subtype || "error";
       return one({ type: "error", text: cap(noticeText(text), RESULT_MAX) });
     }
-    const text = noticeText(str(entry.content));
+    const notice = commandNotice(
+      str(entry.content),
+      subtype === "local_command",
+    );
     if (
-      text !== "" ||
-      subtype === "local_command" ||
+      notice.text !== "" ||
+      notice.commandOutput ||
       subtype === "informational" ||
       subtype === "scheduled_task_fire" ||
       subtype === "away_summary"
     )
-      return one({ type: "notice", text });
+      return one(notice);
     return unknown(`system:${subtype}`, at);
   }
 
