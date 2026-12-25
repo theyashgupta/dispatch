@@ -1,4 +1,5 @@
 import type { Request, Response, Router } from "express";
+import type { StoredAttachment } from "../../store/board-db.js";
 import type { QueueRow } from "../chat-queue/index.js";
 import { ConflictError } from "../../shared/errors/index.js";
 import { agentSessionId } from "../../../shared/active-session.js";
@@ -20,6 +21,14 @@ const { setBoardRepository } = await import("../../store/board-repository.js");
 const table = fakeChatTable();
 const rows = new Map<string, QueueRow>();
 const queue = fakeBoardRepository({}).messageQueue();
+const uploads = new Map<string, StoredAttachment[]>();
+queue.attachments = {
+  save(key, _owner, files) {
+    uploads.set(key, [...(uploads.get(key) ?? []), ...files]);
+  },
+  list: (key) => uploads.get(key) ?? [],
+  find: (key, id) => uploads.get(key)?.find((file) => file.id === id),
+};
 queue.records = {
   transaction: (step) => step(),
   find: (id) => rows.get(id),
@@ -1556,6 +1565,109 @@ test("joined pages cross native marks, the window and two dividers", async () =>
     before = page.events[0].seq;
   }
   assert.deepEqual(actual, expected);
+});
+
+test("sent files survive a round trip and inline history stays hidden on attached messages", async () => {
+  const { id, file } = chat();
+  const bytes = Buffer.from("private file bytes");
+  const data = bytes.toString("base64");
+  uploads.set(chatKey(id), [
+    {
+      id: randomUUID(),
+      name: "one.txt",
+      path: "/uploads/one.txt",
+      kind: "text",
+      mime: "text/plain",
+      size: bytes.length,
+      sha256: hash("sha256", bytes),
+    },
+  ]);
+  fs.writeFileSync(
+    file,
+    user("first", "first\n\nAttached files: /uploads/one.txt"),
+  );
+  const before = await chatTranscriptPage(id, { limit: 10 });
+  const first = before.events[0];
+  assert.ok(first.type === "user");
+  assert.equal(first.text, "first");
+  assert.equal(first.attachments?.[0].name, "one.txt");
+  await pickChatProvider(id, { provider: "codex" });
+  await sendChatInput(id, "second", [{ name: "two.txt", data }]);
+  await finish(id);
+  const packet = packets.at(-1) ?? "";
+  assert.match(packet, /first/);
+  assert.doesNotMatch(packet, /one\.txt|Attached files:|private file bytes/);
+  await pickChatProvider(id, { provider: "claude" });
+  await sendChatInput(id, "third", [{ name: "three.txt", data }]);
+  await finish(id);
+  assert.match(
+    prompts.at(-1) ?? "",
+    /dispatch-handoff[\s\S]*second[\s\S]*third/,
+  );
+  const page = await chatTranscriptPage(id, { limit: 10 });
+  assert.deepEqual(
+    page.events.map((event) =>
+      event.type === "user"
+        ? [event.text, event.attachments?.map((file) => file.name)]
+        : event.type,
+    ),
+    [
+      ["first", ["one.txt"]],
+      "provider_switch",
+      ["second", ["two.txt"]],
+      "provider_switch",
+      ["third", ["three.txt"]],
+    ],
+  );
+});
+
+test("pasted content in history stays hidden when the first Claude message has a file", async () => {
+  const { id, file } = chat("codex");
+  const history = "<pasted_content>prior text</pasted_content>";
+  fs.writeFileSync(file, codexLine(history));
+  await pickChatProvider(id, { provider: "claude" });
+  await sendChatInput(id, "read this", [
+    { name: "note.txt", data: Buffer.from("note").toString("base64") },
+  ]);
+  await finish(id);
+  assert.ok(prompts.at(-1)?.includes(history));
+  const page = await chatTranscriptPage(id, { limit: 10 });
+  const message = page.events.at(-1);
+  assert.ok(message?.type === "user");
+  assert.equal(message.text, "read this");
+  assert.equal(message.attachments?.[0].name, "note.txt");
+  await turn(id, "codex", "continue");
+  const packet = packets.at(-1) ?? "";
+  assert.match(packet, /read this/);
+  assert.doesNotMatch(packet, /prior text|dispatch-handoff/);
+});
+
+test("an image-only history entry is scanned by its registered name before switching", async () => {
+  const { id, file } = chat();
+  const data = "iVBORw0KGgo=";
+  uploads.set(chatKey(id), [
+    {
+      id: randomUUID(),
+      name: "ghp_" + "a".repeat(40) + ".png",
+      path: "/uploads/safe.png",
+      kind: "image",
+      mime: "image/png",
+      size: 8,
+      sha256: hash("sha256", Buffer.from(data, "base64")),
+    },
+  ]);
+  fs.writeFileSync(
+    file,
+    JSON.stringify({
+      type: "user",
+      uuid: "image",
+      message: {
+        content: [{ type: "image", source: { type: "base64", data } }],
+      },
+    }) + "\n",
+  );
+  await pickChatProvider(id, { provider: "codex" });
+  await assert.rejects(sendChatInput(id, "next", []), /handoff-secret/);
 });
 
 test("a provider switch reserves its process slot before the new child opens", async () => {

@@ -174,6 +174,7 @@ function composer(
   let feedback: typeof props.feedback = null;
   let focusCalls = 0;
   let visibleFiles = 0;
+  const alerts: string[] = [];
   let dropFiles!: (event: {
     dataTransfer: { types: string[]; files: File[] };
     preventDefault: () => void;
@@ -211,11 +212,13 @@ function composer(
   let busy = false;
   function Probe(inputProps: typeof props) {
     const tree = ChatComposer(inputProps);
+    alerts.length = 0;
     function inspect(node: ReactNode) {
       if (
         !isValidElement<
           ComponentProps<typeof ComposerAttachmentStrip> & {
             children?: ReactNode;
+            role?: string;
             onDrop?: typeof dropFiles;
           }
         >(node)
@@ -223,6 +226,11 @@ function composer(
         return;
       if (node.type === ComposerAttachmentStrip)
         visibleFiles = node.props.attachments.length;
+      if (
+        node.props.role === "alert" &&
+        typeof node.props.children === "string"
+      )
+        alerts.push(node.props.children);
       if (node.props.onDrop) dropFiles = node.props.onDrop;
       Children.forEach(node.props.children, inspect);
     }
@@ -403,6 +411,7 @@ function composer(
       act(() => pick(option));
     },
     visibleFiles: () => visibleFiles,
+    alerts,
     dropFile() {
       act(() =>
         dropFiles({
@@ -1809,7 +1818,9 @@ test("a Codex pick keeps an image draft but blocks sending it until the provider
   assert.deepEqual(c.sent, []);
   assert.equal(c.visibleFiles(), 1);
   assert.equal(c.box.value, "Describe this");
+  assert.match(c.alerts.join(" "), /Codex does not accept images/);
   c.render({ model: null });
+  assert.deepEqual(c.alerts, []);
   await c.key("Enter");
   assert.deepEqual(c.uploaded, [["picture.gif"]]);
   await c.finish(true);

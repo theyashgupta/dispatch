@@ -500,3 +500,27 @@ test("parallel tools show the newest pending tool even with stale activity", () 
   assert.equal(group.summary, "Running command");
   assert.equal(pendingToolLabel(events, "Reading old"), group.summary);
 });
+
+test("attachment-only optimistic messages retire at the matching event even at sequence zero", () => {
+  const file = {
+    id: "pending-0",
+    name: "one",
+    kind: "text" as const,
+    mime: "text/plain",
+    size: 1,
+  };
+  const pending = { text: "", after: -1, attachments: [file] };
+  const [event] = withPendingSend([], pending);
+  assert.deepEqual(event.type === "user" && event.attachments, [file]);
+  const landed: ChatEvent[] = [
+    {
+      id: "first",
+      seq: 0,
+      type: "user",
+      text: "",
+      attachments: [{ ...file, id: "saved" }],
+    },
+  ];
+  assert.equal(withPendingSend(landed, pending), landed);
+  assert.deepEqual(withPendingSend([], null), []);
+});

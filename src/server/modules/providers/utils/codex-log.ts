@@ -7,6 +7,7 @@ import type {
 import { DISPATCH_DIR } from "../../../shared/config/index.js";
 import {
   cap,
+  type createTranscriptMapper,
   type MapperState,
   type TranscriptMapper,
 } from "./claude-transcript-events.js";
@@ -66,12 +67,16 @@ export function createCodexLogMapper({
   from,
   hidden,
   userText,
+  matchAttachments,
   onStoppedAnswer,
 }: {
   cwd: string;
   from?: MapperState;
   hidden?: ReadonlySet<string>;
   userText?: (text: string, seq: number) => string;
+  matchAttachments?: Parameters<
+    typeof createTranscriptMapper
+  >[0]["matchAttachments"];
   onStoppedAnswer?: (id: string) => void;
 }): TranscriptMapper {
   const events = new Map<string, ChatEvent>();
@@ -112,6 +117,11 @@ export function createCodexLogMapper({
         return [];
       for (const key of ["partial", "ended", "parent"])
         Reflect.deleteProperty(body, key);
+      if (body.type === "user") {
+        delete body.attachments;
+        if (body.text.includes("Attached files: "))
+          Object.assign(body, matchAttachments?.(body.text, []));
+      }
       if ("text" in body) {
         if (typeof body.text !== "string") return [];
         body.text = cap(

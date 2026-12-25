@@ -126,3 +126,40 @@ test("consecutive sending copies survive list changes until each user event land
     events,
   );
 });
+
+test("the queued picture is one bubble until the attachment event arrives", () => {
+  const file = {
+    id: "pic",
+    name: "one.png",
+    kind: "image" as const,
+    mime: "image/png",
+    size: 8,
+  };
+  const queued = { ...row, text: "", files: [file] };
+  const first = queueTimeline([queued], [], undefined, false);
+  assert.deepEqual(first.events, [
+    { id: "queue-new", seq: 1, type: "user", text: "", attachments: [file] },
+  ]);
+  const landed = [
+    {
+      ...event,
+      text: "",
+      at: new Date(1001).toISOString(),
+      attachments: [file],
+    },
+  ];
+  assert.deepEqual(
+    queueTimeline([], landed, undefined, false, first.claim).events,
+    landed,
+  );
+  assert.deepEqual(
+    queueTimeline(
+      [{ ...queued, state: "failed" }],
+      [],
+      undefined,
+      false,
+      first.claim,
+    ).events,
+    [],
+  );
+});

@@ -43,6 +43,8 @@ export function buildPacket(
   let lastPlan = -1;
   for (const [index, item] of history.items.entries()) {
     check(renderHistoricalMessage(item), item.kind, index);
+    for (const name of item.attachmentNames ?? [])
+      check(name, item.kind, index);
     if (item.kind === "proposed_plan") lastPlan = index;
   }
   checkNeighbors(history.items, input.message);
