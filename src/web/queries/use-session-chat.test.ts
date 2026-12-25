@@ -2258,7 +2258,7 @@ test("a started chat locks the provider and uses its label during a turn", () =>
 test("chat effort commands stay local with an empty provider command list", async (t) => {
   const owner = { chatId: "c" };
   const client = new QueryClient();
-  client.setQueryData(chatCommandsKeys.list(owner), { commands: [] });
+  client.setQueryData(chatCommandsKeys.list(owner, SESSION), { commands: [] });
   const { chat } = read(
     { owner, picker: { id: "codex", onOpen: () => {} } },
     client,
