@@ -1,4 +1,20 @@
+import type { CommandItem } from "./chat-commands.js";
 import type { ComposerModel, PickerPick } from "./model-picker.js";
+
+export const MODEL_COMMANDS: readonly CommandItem[] = [
+  {
+    name: "model",
+    description: "Switch the model",
+    source: "dispatch",
+    run: "client",
+  },
+  {
+    name: "effort",
+    description: "Set the effort for the selected model",
+    source: "dispatch",
+    run: "client",
+  },
+];
 
 export type ClientCommandAction =
   | { kind: "pick"; pick: PickerPick }
@@ -18,6 +34,13 @@ export function clientCommandAction(
   model: ComposerModel | null,
 ): ClientCommandAction {
   const effort = name === "effort";
+  if (args === "" && model?.selection.providerId === "codex")
+    return {
+      kind: "hint",
+      text: effort
+        ? "Name an effort level from the model list."
+        : "Name a model from the list.",
+    };
   if (args === "")
     return { kind: "hint", text: effort ? EFFORT_HINT : MODEL_HINT };
   if (model === null) {
@@ -30,6 +53,8 @@ export function clientCommandAction(
   const provider = model.providers.find(
     (p) => p.id === model.selection.providerId,
   );
+  if (provider?.disabledReason)
+    return { kind: "error", text: provider.disabledReason };
   if (!effort) {
     const models = provider?.models ?? [];
     const found = models.find(

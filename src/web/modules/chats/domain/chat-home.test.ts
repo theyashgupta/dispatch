@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import type { ProviderModels } from "../../../../shared/model-picker.js";
 import type { ChatSummary } from "../../../../shared/chats.js";
 import {
   chatFolderText,
@@ -8,6 +9,10 @@ import {
   folderLabel,
   homeAccountId,
   homeModelState,
+  readMemory,
+  pruneMemory,
+  rememberModel,
+  resolveHomeModel,
   homeSendHeld,
   PERMISSION_LABELS,
   SCRATCH_FOLDER_LABEL,
@@ -100,12 +105,12 @@ test("folderChoices puts a browsed folder first in the recent list, once", () =>
   assert.deepEqual(folderChoices(["/ws"], [], "/ws").recent, []);
 });
 
-test("homeModelState offers the Settings models and is never busy", () => {
+test("homeModelState uses only supplied models and is never busy", () => {
   const state = homeModelState({ model: "claude-opus-5-5", effort: "high" });
   assert.equal(state.model, "claude-opus-5-5");
   assert.equal(state.effort, "high");
   assert.equal(state.busy, false);
-  assert.ok(state.options.length > 0);
+  assert.deepEqual(state.options, []);
   assert.equal(homeModelState({}).model, null);
 });
 
@@ -243,4 +248,200 @@ test("the home account is the pick, else the account in use, else Default, and n
   assert.equal(homeAccountId(accounts, null), "a2");
   assert.equal(homeAccountId(undefined, null), undefined);
   assert.equal(homeAccountId([{ id: "a1", inUse: false }], null), "default");
+});
+
+test("provider picks survive switching, URL overrides memory and stale picks fall back", () => {
+  const catalog: ProviderModels[] = [
+    {
+      id: "claude",
+      label: "Claude",
+      state: "ready",
+      models: [{ value: "a", label: "A", efforts: ["low"] }],
+    },
+    {
+      id: "codex",
+      label: "Codex",
+      state: "ready",
+      models: [
+        {
+          value: "b",
+          label: "B",
+          efforts: ["fast", "slow"],
+          defaultEffort: "fast",
+        },
+      ],
+    },
+  ];
+  const first = rememberModel(readMemory(null), "claude", {
+    model: "a",
+    effort: "low",
+  });
+  const memory = rememberModel(first, "codex", { model: "b", effort: "slow" });
+  assert.deepEqual(readMemory(memory), memory);
+  const stale = rememberModel(memory, "codex", {
+    model: "gone",
+    effort: "fast",
+  });
+  assert.deepEqual(pruneMemory(catalog, stale).choices, first.choices);
+  assert.equal(
+    pruneMemory([{ ...catalog[1], state: "error", models: [] }], memory),
+    memory,
+  );
+  assert.deepEqual(readMemory({ provider: "bad" }), readMemory(null));
+  assert.deepEqual(
+    resolveHomeModel(catalog, memory).choice,
+    memory.choices.codex,
+  );
+  assert.deepEqual(
+    resolveHomeModel(catalog, memory, { model: "a" }).choice,
+    first.choices.claude,
+  );
+  assert.equal(
+    resolveHomeModel(catalog, memory, { effort: "fast" }).choice.effort,
+    "fast",
+  );
+  assert.match(
+    resolveHomeModel(catalog, memory, { effort: "high" }).error ?? "",
+    /effort/i,
+  );
+  assert.match(
+    resolveHomeModel(
+      catalog,
+      rememberModel(memory, "codex", { model: "b", effort: "bad" }),
+    ).error ?? "",
+    /effort/i,
+  );
+  assert.equal(
+    resolveHomeModel(catalog, first, { model: "b" }).choice.effort,
+    "fast",
+  );
+  assert.deepEqual(
+    resolveHomeModel(catalog, rememberModel(memory, "codex", { model: "gone" }))
+      .choice,
+    {},
+  );
+  assert.equal(
+    resolveHomeModel([catalog[0], { ...catalog[1], state: "error" }], memory)
+      .provider,
+    "claude",
+  );
+});
+test("Codex requests omit account and trust and require ask", () => {
+  assert.deepEqual(
+    createChatRequest({
+      provider: "codex",
+      text: "hi",
+      folder: "/repo",
+      trustFolder: true,
+      accountId: "id",
+      permissionMode: "skip",
+      modelChoice: { model: "b" },
+      attachments: [],
+    }),
+    {
+      provider: "codex",
+      text: "hi",
+      folder: "/repo",
+      permissionMode: "ask",
+      modelChoice: { model: "b" },
+    },
+  );
+});
+
+test("Claude links keep effort alone and unlisted models for server validation", () => {
+  const catalog: ProviderModels[] = [
+    {
+      id: "claude",
+      label: "Claude",
+      state: "ready",
+      models: [{ value: "a", label: "A", efforts: ["low"] }],
+    },
+  ];
+  for (const input of [
+    { effort: "high" },
+    { model: "custom" },
+    { model: "custom", effort: "high" },
+  ]) {
+    const result = resolveHomeModel(catalog, readMemory(null), input);
+    assert.equal(result.error, null);
+    assert.deepEqual(result.choice, input);
+  }
+});
+test("empty and missing catalogs keep the saved Codex choice", () => {
+  const choice = { model: "b", effort: "slow" };
+  const memory = rememberModel(readMemory(null), "codex", choice);
+  const empty: ProviderModels = {
+    id: "codex",
+    label: "Codex",
+    state: "ready",
+    models: [],
+  };
+  assert.equal(pruneMemory([empty], memory), memory);
+  for (const catalog of [
+    [],
+    [empty],
+    [{ ...empty, id: "claude", label: "Claude" }],
+  ]) {
+    const result = resolveHomeModel(catalog, memory);
+    assert.equal(result.provider, "codex");
+    assert.deepEqual(result.choice, choice);
+  }
+});
+
+test("unlisted links use Claude even when Codex is remembered", () => {
+  const memory = rememberModel(readMemory(null), "codex", {
+    model: "b",
+    effort: "fast",
+  });
+  const catalog: ProviderModels[] = [
+    {
+      id: "codex",
+      label: "Codex",
+      state: "ready",
+      models: [{ value: "b", label: "B", efforts: ["fast", "slow"] }],
+    },
+  ];
+  const result = resolveHomeModel(catalog, memory, {
+    model: "custom",
+    effort: "high",
+  });
+  assert.equal(result.provider, "claude");
+  assert.deepEqual(result.choice, { model: "custom", effort: "high" });
+  assert.equal(result.error, null);
+});
+
+test("links ignore unknown effort strings but retain advertised open efforts", () => {
+  const catalog: ProviderModels[] = [
+    {
+      id: "codex",
+      label: "Codex",
+      state: "ready",
+      models: [
+        {
+          value: "b",
+          label: "B",
+          efforts: ["fast", "slow"],
+          defaultEffort: "fast",
+        },
+      ],
+    },
+  ];
+  const memory = readMemory(null);
+  assert.deepEqual(
+    resolveHomeModel(catalog, memory, { effort: "unknown" }).choice,
+    {},
+  );
+  assert.deepEqual(
+    resolveHomeModel(catalog, memory, { model: "b", effort: "unknown" }).choice,
+    { model: "b", effort: "fast" },
+  );
+  assert.deepEqual(
+    resolveHomeModel(catalog, memory, { model: "b", effort: "slow" }).choice,
+    { model: "b", effort: "slow" },
+  );
+  assert.match(
+    resolveHomeModel(catalog, memory, { model: "b", effort: "high" }).error ??
+      "",
+    /effort/i,
+  );
 });

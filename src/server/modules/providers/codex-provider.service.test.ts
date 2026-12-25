@@ -76,6 +76,7 @@ test("concurrent reads and cached reads use one process", async (t) => {
       value: "m" + i,
       label: "Model " + i,
       efforts: ["low", "high"],
+      defaultEffort: "low",
     })),
   );
   assert.deepEqual(await p.account.usage(), {
@@ -288,7 +289,9 @@ test("a provider without account limits keeps its catalog", async (t) => {
   const identity = await provider.account.identity();
   assert.equal(identity.loggedIn, true);
   assert.equal(await provider.account.usage(), undefined);
-  assert.equal((await provider.models(identity)).length, 1);
+  assert.deepEqual(await provider.models(identity), [
+    { value: "m", label: "M", efforts: [], defaultEffort: "low" },
+  ]);
 });
 
 test("a failed catalog keeps identity and limits", async (t) => {

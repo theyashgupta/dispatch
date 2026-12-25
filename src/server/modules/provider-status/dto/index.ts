@@ -1,1 +1,4 @@
-export type { ProviderResponse } from "./provider-status.response.dto.js";
+export type {
+  ProviderResponse,
+  ProviderModelsResponse,
+} from "./provider-status.response.dto.js";

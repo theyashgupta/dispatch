@@ -17,6 +17,7 @@ export function folderWorktree(
   repository: ChatRepository | undefined,
   selected: string | null,
   failed = false,
+  agentLabel: string = DEFAULT_AGENT_LABEL,
 ): { option: WorktreeOption | null; note: string } {
   if (folder === null)
     return {
@@ -34,10 +35,10 @@ export function folderWorktree(
         : "Not a git repository";
   const base = repository?.base;
   const note = checked
-    ? `${DEFAULT_AGENT_LABEL} works in a new worktree on a new branch${base ? " from " + base : ""}.`
+    ? `${agentLabel} works in a new worktree on a new branch${base ? " from " + base : ""}.`
     : repository?.repository === false && !failed
       ? "No worktree, no branch. This folder is not a git repository."
-      : `No worktree, no branch. ${DEFAULT_AGENT_LABEL} works in the folder itself.`;
+      : `No worktree, no branch. ${agentLabel} works in the folder itself.`;
   return { option: { checked, disabled: !enabled, hint }, note };
 }
 
