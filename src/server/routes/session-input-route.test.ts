@@ -428,7 +428,7 @@ void test("a stored retry answers before a session or runtime change can refuse 
       ? {
           ...session,
           id: activeSessionId,
-          runtime: "tmux",
+          runtime: undefined,
           tmuxSession: "pane",
         }
       : { ...session, id: activeSessionId };
