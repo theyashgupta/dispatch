@@ -330,12 +330,12 @@ test("syncBodySchema forms the direct target only from a non-empty teamId", () =
   });
 });
 
-test("card starts preserve an explicit Codex choice and reject unknown providers", () => {
+test("card starts preserve an explicit provider choice and reject unknown providers", () => {
   assert.equal(startBodySchema.parse({ provider: "codex" }).provider, "codex");
   assert.equal(startBodySchema.parse({}).provider, undefined);
-  assert.deepEqual(
-    defined(startBodySchema.parse({ provider: "claude" })),
-    defined(startBodySchema.parse({})),
+  assert.equal(
+    startBodySchema.parse({ provider: "claude" }).provider,
+    "claude",
   );
   const group = { title: "group", memberIds: ["a", "b"] };
   const blocked = { blockedBy: ["a"] };
