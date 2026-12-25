@@ -109,3 +109,43 @@ test("POST ignores provider, command and path in the body", async (t) => {
     [[true]],
   );
 });
+
+test("GET /providers/models isolates a failed catalog and exposes only model fields", async (t) => {
+  for (const id of ["claude", "codex"]) {
+    const provider = lookupProvider(id);
+    t.mock.method(provider, "detect", () =>
+      Promise.resolve({ state: "ready" }),
+    );
+    t.mock.method(provider, "models", () =>
+      id === "claude"
+        ? Promise.reject(new Error("private"))
+        : Promise.resolve([
+            {
+              value: "m",
+              label: "M",
+              efforts: ["fast"],
+              defaultEffort: "fast",
+              private: true,
+            },
+          ]),
+    );
+  }
+  const result = await new Promise((resolve, reject) =>
+    providersRouter(
+      { method: "GET", url: "/providers/models", headers: {} } as never,
+      { json: resolve } as never,
+      () => reject(new Error("Missing route")),
+    ),
+  );
+  assert.deepEqual(result, [
+    { id: "claude", label: "Claude", state: "error", models: [] },
+    {
+      id: "codex",
+      label: "Codex",
+      state: "ready",
+      models: [
+        { value: "m", label: "M", efforts: ["fast"], defaultEffort: "fast" },
+      ],
+    },
+  ]);
+});

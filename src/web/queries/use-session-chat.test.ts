@@ -1,4 +1,3 @@
-import { chatCommandsKeys } from "./chat-commands-queries.js";
 import { groupChatEvents, openGroupIds } from "../../shared/chat-groups.js";
 import { PERMISSION_MARKER_PREFIX } from "../../shared/marker-key.js";
 import assert from "node:assert/strict";
@@ -23,6 +22,7 @@ import type {
   ChatEvent,
   TranscriptPage,
 } from "../../shared/transcript-events.js";
+import { chatCommandsKeys } from "./chat-commands-queries.js";
 import { accountsKeys } from "./accounts-queries.js";
 import {
   modelKeys,
@@ -120,10 +120,11 @@ function read(
   }),
   page: TranscriptPage | null = PAGE,
   status: StreamStatus = ASKING,
+  model: SessionModelState = MODEL,
 ): Output {
   const input = chatInput(over);
   client.setQueryData(streamKeys.status(input.owner, SESSION), status);
-  client.setQueryData(modelKeys.session(input.owner, SESSION), MODEL);
+  client.setQueryData(modelKeys.session(input.owner, SESSION), model);
   const queryKey = transcriptKeys.pages(input.owner, SESSION);
   if (page === null)
     client
@@ -2217,6 +2218,90 @@ test("card Stop names the session and explains a switch", async (t) => {
     note.mock.calls[0].arguments[0],
     "This card changed session. Nothing was stopped.",
   );
+});
+
+test("a started chat locks the provider and uses its label during a turn", () => {
+  const { chat } = read(
+    {
+      owner: { chatId: "c" },
+      picker: {
+        id: "codex",
+        catalog: [
+          { id: "claude", label: "Claude", state: "ready", models: [] },
+          {
+            id: "codex",
+            label: "Codex",
+            state: "ready",
+            models: [{ value: "other", label: "Other", efforts: [] }],
+          },
+        ],
+        onOpen: () => {},
+      },
+    },
+    undefined,
+    PAGE,
+    NO_REQUEST,
+    { ...MODEL, options: [{ value: "b", label: "B", efforts: ["fast"] }] },
+  );
+  assert.equal(chat.model?.selection.providerId, "codex");
+  assert.equal(
+    chat.model?.providers[0].disabledReason,
+    "A started chat stays on its provider",
+  );
+  assert.match(chat.model?.disabledReason ?? "", /Codex is working/);
+  assert.equal(
+    chat.model?.providers[1].models[0].optionSets[0].choices[0].value,
+    "fast",
+  );
+});
+
+test("chat effort commands stay local with an empty provider command list", async (t) => {
+  const owner = { chatId: "c" };
+  const client = new QueryClient();
+  client.setQueryData(chatCommandsKeys.list(owner, SESSION), { commands: [] });
+  const { chat } = read(
+    { owner, picker: { id: "codex", onOpen: () => {} } },
+    client,
+    PAGE,
+    { ...NO_REQUEST, turn: "idle" },
+  );
+  const fetch = t.mock.method(globalThis, "fetch", () =>
+    Promise.resolve(Response.json({})),
+  );
+  assert.ok(
+    chat.commands.some((c) => c.name === "effort" && c.run === "client"),
+  );
+  assert.equal(await chat.onSend("/effort missing", []), false);
+  assert.equal(fetch.mock.callCount(), 0);
+  client.clear();
+});
+
+test("a Claude model change remembers the effort without posting another effort turn", async (t) => {
+  const applied = deferred<unknown>();
+  let body: unknown;
+  t.mock.method(globalThis, "fetch", (_url: string, init?: RequestInit) => {
+    if (typeof init?.body === "string") body = JSON.parse(init.body);
+    return Promise.resolve(Response.json({ result: "applied" }));
+  });
+  const { chat } = read(
+    {
+      owner: { chatId: "c" },
+      picker: { id: "claude", onOpen: () => {}, onApplied: applied.resolve },
+    },
+    undefined,
+    PAGE,
+    { ...NO_REQUEST, turn: "idle" },
+    {
+      ...MODEL,
+      model: "old",
+      effort: "high",
+      options: [{ value: "next", label: "Next", efforts: ["high"] }],
+    },
+  );
+  assert.ok(chat.model);
+  chat.model.onPick({ kind: "model", providerId: "claude", modelId: "next" });
+  assert.deepEqual(await applied.promise, { model: "next", effort: "high" });
+  assert.deepEqual(body, { model: "next" });
 });
 
 test("file search and input mode follow the chat owner", async () => {

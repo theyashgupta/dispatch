@@ -15,11 +15,13 @@ import { PERMISSION_LABELS } from "@/modules/chats/domain/chat-home";
 
 interface ChatPermissionControlProps {
   mode: ChatPermissionMode;
+  askOnly?: boolean;
   onChange: (mode: ChatPermissionMode) => void;
 }
 
 export function ChatPermissionControl({
   mode,
+  askOnly,
   onChange,
 }: ChatPermissionControlProps) {
   const Icon = mode === "ask" ? ShieldCheck : ShieldOff;
@@ -48,7 +50,11 @@ export function ChatPermissionControl({
           }}
         >
           {CHAT_PERMISSION_MODES.map((m) => (
-            <DropdownMenuRadioItem key={m} value={m}>
+            <DropdownMenuRadioItem
+              key={m}
+              value={m}
+              disabled={askOnly && m !== "ask"}
+            >
               {PERMISSION_LABELS[m]}
             </DropdownMenuRadioItem>
           ))}
