@@ -541,6 +541,40 @@ void test("Start allows a shell locked during the probes", async () => {
   });
 });
 
+void test("a limited Claude chain and ready Codex leave a new card on Claude", async (t) => {
+  const { emptyChainState, writeChainState } =
+    await import("./account-chain-state.js");
+  const { startAccountChain, limitMoveCandidates } =
+    await import("./account-chain.js");
+  const { lookupProvider } = await import("../../modules/providers/index.js");
+  const state = emptyChainState();
+  state.accounts.default = {
+    state: "limited",
+    limitedUntil: null,
+    buckets: [],
+  };
+  await writeChainState(state);
+  const stop = await startAccountChain({ scanMs: 0 });
+  t.after(stop);
+  const provider = lookupProvider("codex");
+  const probe = t.mock.method(provider, "detect", () =>
+    Promise.resolve({ state: "ready", version: null, tested: true }),
+  );
+  t.mock.method(provider.account, "usage", () =>
+    Promise.resolve({ atLimit: false, ordinaryUsageAllowed: true }),
+  );
+  const start = t.mock.method(sessionStarter, "start", () => Promise.resolve());
+  const { id } = await store.createLocalCard(DEFAULT_BOARD_KEY, "Start", "");
+  await store.setCardWorkspace(id, { folder: env.root, repos: [] });
+  assert.deepEqual(await limitMoveCandidates(), [
+    { id: "default", ...state.accounts.default },
+  ]);
+  await startCardFromDialog(id, input);
+  assert.equal(start.mock.callCount(), 1);
+  assert.equal(start.mock.calls[0].arguments[3]?.provider, undefined);
+  assert.equal(probe.mock.callCount(), 0);
+});
+
 for (const [from, to] of [
   ["claude", "codex"],
   ["codex", "claude"],
