@@ -1,3 +1,4 @@
+import type { ComposerAttachment } from "./ComposerAttachments";
 import { mergeRestore } from "./composer-stop";
 
 export function unsentPreset(text: string | null) {
@@ -11,7 +12,11 @@ type Flight = {
   /** A reopened composer shows sent lines too. Only unsent lines survive acceptance. */
   restore: (text: string, remounted: boolean) => string;
 };
-type Tab = { pending: Map<string, Flight>; live: Map<string, Receiver> };
+type Tab = {
+  files: Map<string, ComposerAttachment[]>;
+  pending: Map<string, Flight>;
+  live: Map<string, Receiver>;
+};
 const tabs = new WeakMap<Window, Tab>();
 
 function read(key: string): string {
@@ -98,11 +103,12 @@ export function restoreDraft(id: string, text: string) {
 export function openDraft(id?: string) {
   const key = id && "dsp.draft." + id;
   const tab = globalThis.window;
-  const { pending, live }: Tab = tabs.get(tab) ?? {
+  const { pending, live, files }: Tab = tabs.get(tab) ?? {
+    files: new Map(),
     pending: new Map(),
     live: new Map(),
   };
-  if (key && tab && !tabs.has(tab)) tabs.set(tab, { pending, live });
+  if (key && tab && !tabs.has(tab)) tabs.set(tab, { pending, live, files });
   let stored = key ? read(key) : "";
   const inherited = key ? pending.get(key) : undefined;
   let prefix = "";
@@ -120,6 +126,15 @@ export function openDraft(id?: string) {
   }
   return {
     initial: stored,
+    returnFiles(items: ComposerAttachment[]) {
+      if (key && items.length) files.set(key, items);
+    },
+    takeFiles() {
+      if (!key) return [];
+      const items = files.get(key);
+      files.delete(key);
+      return items ?? [];
+    },
     listen(receive: Receiver) {
       notify = receive;
       if (key) live.set(key, restore);

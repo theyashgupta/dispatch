@@ -146,6 +146,24 @@ void test("stream: a stop before the first output gives the text back and hides 
   assert.equal(streamStatus(c.id, c.sessionId).unsent, null);
 });
 
+void test("stream: Stop restores the original turn when another session becomes active", async () => {
+  const c = await streamCard("stop-switch", [WAIT, [{ type: "wait" }]]);
+  const card = store.getCard(c.id)!;
+  const sibling = await store.reserveNewSession(c.id, card.identifier);
+  assert.ok(sibling);
+  await userSendInput(store.getCard(c.id)!, "keep this");
+  await transcript(c.id, [user("u1", "keep this"), STOP("m1")]);
+
+  const stopping = interruptStreamOwner({
+    ownerId: c.id,
+    sessionId: c.sessionId,
+    transcriptKey: c.id,
+  });
+  await store.switchActiveSession(c.id, sibling.sessionId);
+  assert.equal(store.getCard(c.id)!.activeSessionId, sibling.sessionId);
+  assert.deepEqual(await stopping, { stopped: true, restoreText: "keep this" });
+});
+
 void test("stream: a stop during a tool keeps the line and the stopped row, and gives nothing back", async () => {
   const c = await streamCard("stop-tool", [WAIT, [{ type: "wait" }]]);
   await userSendInput(store.getCard(c.id)!, "run it");

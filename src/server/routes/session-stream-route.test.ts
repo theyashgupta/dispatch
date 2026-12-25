@@ -56,6 +56,15 @@ async function call(
   };
 }
 
+async function switchToSibling(id: string) {
+  const sibling = await store.reserveNewSession(
+    id,
+    store.getCard(id)!.identifier,
+  );
+  assert.ok(sibling);
+  await store.switchActiveSession(id, sibling.sessionId);
+}
+
 async function streamCard(title: string, turns: unknown[][]) {
   const card = await store.createLocalCard(SBX, title, "");
   await store.completeStart(card.id, undefined, {
@@ -160,6 +169,24 @@ void test("status lists the open request and an answer settles it with 204", asy
   await c.state("idle");
   const after = await call(`/sessions/${c.id}/stream`, "GET");
   assert.deepEqual(after.body.requests, []);
+});
+
+void test("an answer reaches the stream that asked after a session switch", async () => {
+  const c = await streamCard("answer-switch", [
+    [{ type: "ask", tool: "Bash", input: { command: "ls" } }],
+  ]);
+  await c.state("permission_prompt");
+  const stream = `/sessions/${c.id}/stream`;
+  const { body } = await call(stream, "GET");
+  const [request] = body.requests as { id: string }[];
+  assert.ok(request);
+  await switchToSibling(c.id);
+  const reply = await call(`${stream}/requests/${request.id}`, "POST", {
+    sessionId: body.sessionId,
+    choice: "deny",
+  });
+  assert.equal(reply.status, 204);
+  await c.state("idle");
 });
 
 void test("interrupt answers whether a turn was running", async () => {
@@ -276,6 +303,27 @@ void test("the chat reads and answers the held question of a tmux card, and the 
   assert.deepEqual([late.status, late.body.error], [404, "unknown-request"]);
 });
 
+void test("a missing or non-object answer body is invalid-answer", async () => {
+  const c = await tmuxCard("answer-body");
+  for (const body of [undefined, []]) {
+    const reply = await call(`${c.stream}/requests/hook:toolu_1`, "POST", body);
+    assert.deepEqual([reply.status, reply.body.error], [400, "invalid-answer"]);
+  }
+});
+
+void test("an answer reaches a held question after a session switch", async (t) => {
+  const c = await tmuxCard("held-switch");
+  const held = await holdTestQuestion(t, c.id, c.sessionId);
+  await switchToSibling(c.id);
+  const reply = await call(`${c.stream}/requests/hook:toolu_1`, "POST", {
+    sessionId: c.sessionId,
+    choice: "answer",
+    answers: { "Which?": "B" },
+  });
+  assert.equal(reply.status, 204);
+  assert.match((await held.reply).text, /"answers":\{"Which\?":"B"\}/);
+});
+
 void test("a release ends the hold with 204 and the next one is 404", async (t) => {
   const c = await tmuxCard("tmux-release");
   const held = await holdTestQuestion(t, c.id, c.sessionId);
@@ -296,6 +344,14 @@ void test("a question of one card cannot be answered or released through another
   const other = await tmuxCard("tmux-other");
   await holdTestQuestion(t, asked.id, asked.sessionId);
   const route = `${other.stream}/requests/hook:toolu_1`;
+  const foreign = await call(route, "POST", {
+    choice: "deny",
+    sessionId: asked.sessionId,
+  });
+  assert.deepEqual(
+    [foreign.status, foreign.body.error],
+    [409, "session-changed"],
+  );
   assert.equal((await call(route, "POST", { choice: "deny" })).status, 404);
   assert.equal((await call(`${route}/release`)).status, 404);
   assert.deepEqual((await call(other.stream, "GET")).body, TERMINAL);
