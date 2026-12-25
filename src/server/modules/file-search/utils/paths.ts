@@ -20,6 +20,7 @@ export function deniedRoot(path: string): boolean {
 }
 
 function privatePart(name: string): boolean {
+  if (/^\.env/i.test(name)) return true;
   if (!name || name === "." || name === ".." || privateName.test(name))
     return true;
   if (/^id_(?:rsa|dsa|ecdsa|ed25519)/i.test(name)) return !/\.pub$/i.test(name);

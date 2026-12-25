@@ -198,12 +198,31 @@ test("hides environment and private key variants and credential stores", () => {
   );
 });
 
+test("hides every .env prefix in files and folders at any depth", () => {
+  for (const name of [
+    ".env1",
+    ".env2",
+    ".envfile",
+    ".env\u2028file.ts",
+    ".environment",
+    ".envs/prod.txt",
+    ".envs/.production/.django",
+    ".env.js",
+    ".env.local.js",
+    ".env.php",
+    ".env.test.ts",
+  ]) {
+    assert.equal(allowedPath(name), false, name);
+    assert.equal(allowedPath("src/lib/" + name.toUpperCase()), false, name);
+  }
+  assert.equal(allowedPath("src/.EnVs", true), false);
+});
+
 test("keeps source files with environment and key markers", () => {
   for (const name of [
     "server.key.test.ts",
     "load.pem.test.ts",
     "config.env.test.ts",
-    ".env.test.ts",
     "test_rsa.py",
     "crypto_rsa.go",
     "src/lib/env.ts",
