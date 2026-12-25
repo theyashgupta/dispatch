@@ -8,7 +8,7 @@ const { getProvider } = await import("../providers/index.js");
 after(() => env.cleanup());
 
 /** A stream session on a child that exists only in memory, so the test sets the order of each line. */
-async function resultStream(t: TestContext) {
+async function resultStream(t: TestContext, capUsd = Infinity) {
   const adapter = getProvider("claude");
   const cardId = "card";
   const key = "result:effort";
@@ -43,7 +43,12 @@ async function resultStream(t: TestContext) {
     launch: () => Promise.resolve({ argv: [], env: {}, cwd: env.root }),
     setModelChoice: () => Promise.resolve(),
     setState: (_, __, state) => record("state", state),
-    addCost: (_, __, delta) => record("cost", delta),
+    addCost: (_, __, delta, ___, total) => {
+      const written = record("cost", delta);
+      return (total ?? 0) >= capUsd
+        ? stream.stopStream(key, "the spend cap was reached")
+        : written;
+    },
     setContextMax: () => Promise.resolve(),
     budgetEnded: () => record("budget"),
     exited: () => record("exit"),
@@ -74,8 +79,8 @@ async function resultStream(t: TestContext) {
 }
 
 /** The lines of an automatic turn that are in flight when `/effort` goes out, in the order a real CLI sent them. */
-async function effortInAutomaticTurn(t: TestContext) {
-  const s = await resultStream(t);
+async function effortInAutomaticTurn(t: TestContext, capUsd?: number) {
+  const s = await resultStream(t, capUsd);
   s.result({ total_cost_usd: 1 });
   s.line({ type: "system", subtype: "task_updated" });
   s.line({ type: "system", subtype: "task_notification" });
@@ -89,18 +94,26 @@ async function effortInAutomaticTurn(t: TestContext) {
     event: { type: "message_start", message: { id: "automatic" } },
   });
   s.calls.length = 0;
+  t.mock.timers.enable({ apis: ["setTimeout"] });
   const automaticResult = (fields: object = {}) =>
     s.result({
       origin: { kind: "task-notification" },
       num_turns: 1,
-      queued_turn_count: 1,
+      queued_turn_count: 0,
+      result_index: 1,
       total_cost_usd: 2,
       ...fields,
     });
   const effortResult = () => {
     s.line({ type: "system", subtype: "init" });
     s.line({ type: "assistant", message: { role: "assistant", content: [] } });
-    s.result({ num_turns: 0, local_command: "effort", total_cost_usd: 2 });
+    s.result({
+      num_turns: 0,
+      queued_turn_count: 0,
+      result_index: 2,
+      local_command: "effort",
+      total_cost_usd: 2,
+    });
   };
   const sent = () =>
     s.calls.flatMap((call) => {
@@ -114,6 +127,9 @@ void test("the automatic result before the /effort result keeps the turn open, t
   const s = await effortInAutomaticTurn(t);
   assert.equal(await s.send("held"), "queued");
   s.automaticResult();
+  assert.deepEqual(s.calls, [["cost", 1]], "the cost does not wait");
+  s.line({ type: "system", subtype: "init" });
+  t.mock.timers.tick(5_000);
   assert.equal(s.status().turn, "running");
   assert.deepEqual(s.sent(), []);
   s.effortResult();
@@ -128,13 +144,40 @@ void test("the automatic result before the /effort result keeps the turn open, t
   assert.equal(s.status().queued, 0);
 });
 
-void test("one result for the automatic turn and /effort leaves no session on working", async (t) => {
+void test("one result for the automatic turn and /effort ends the turn after the limit and sends the held message 1 time", async (t) => {
   const s = await effortInAutomaticTurn(t);
   assert.equal(await s.send("held"), "queued");
-  s.automaticResult({ queued_turn_count: 0 });
+  s.automaticResult();
+  t.mock.timers.tick(4_999);
+  assert.deepEqual(s.sent(), []);
+  t.mock.timers.tick(1);
+  assert.deepEqual(s.sent(), ["held"]);
+  t.mock.timers.tick(5_000);
   assert.deepEqual(s.sent(), ["held"]);
   s.result({ total_cost_usd: 3 });
   assert.equal(s.status().turn, "idle");
+});
+
+void test("a Stop while the turn is held ends it and keeps the queued message", async (t) => {
+  const s = await effortInAutomaticTurn(t);
+  s.automaticResult();
+  assert.equal(await s.send("held"), "queued");
+  assert.equal(await s.cancel(), true);
+  assert.equal(s.status().turn, "idle");
+  t.mock.timers.tick(5_000);
+  assert.deepEqual(s.sent(), []);
+  assert.equal(s.status().unsent, "held");
+});
+
+void test("a review spend cap on the held cost stops the child and sends nothing", async (t) => {
+  const s = await effortInAutomaticTurn(t, 2);
+  assert.equal(await s.send("held"), "queued");
+  s.automaticResult();
+  await new Promise((resolve) => setImmediate(resolve));
+  t.mock.timers.tick(5_000);
+  assert.equal(s.status().alive, false);
+  assert.deepEqual(s.sent(), []);
+  assert.equal(s.status().unsent, "held");
 });
 
 void test("a Stop in the automatic turn keeps a message the user sends after it", async (t) => {
@@ -184,8 +227,13 @@ void test("an automatic result with no origin ends the turn as before", async (t
 
 void test("a child that exits before the /effort result does not report the command as a lost message", async (t) => {
   const s = await effortInAutomaticTurn(t);
+  assert.equal(await s.send("held"), "queued");
   s.automaticResult();
   await s.crash();
   await new Promise((resolve) => setImmediate(resolve));
+  t.mock.timers.tick(5_000);
+  assert.equal(s.status().alive, false);
+  assert.deepEqual(s.sent(), []);
   assert.doesNotMatch(s.status().notice ?? "", /effort/);
+  assert.match(s.status().notice ?? "", /1 queued message was not sent/);
 });

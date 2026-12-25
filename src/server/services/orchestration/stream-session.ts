@@ -222,6 +222,7 @@ interface LiveStream {
   pendingEffort?: string;
   stopping: boolean;
   lastTotalCost: number;
+  effortWait?: { timer: NodeJS.Timeout; end: () => void };
   contextMax?: number;
   assistantModel?: string;
   models: SessionModelOption[] | null;
@@ -239,6 +240,7 @@ export interface StreamModelState {
 
 const STOP_DENY = "Dispatch stopped this session.";
 const BUDGET_END = "error_max_budget_usd";
+const EFFORT_RESULT_WAIT_MS = 5_000;
 export const CAP_REASON = "the spend cap was reached";
 
 const streams = new Map<string, LiveStream>();
@@ -531,6 +533,42 @@ function recordUsage(
   return undefined;
 }
 
+function clearEffortWait(entry: LiveStream): void {
+  clearTimeout(entry.effortWait?.timer);
+  entry.effortWait = undefined;
+}
+
+/** End the turn now, if it is held open for the `/effort` result. */
+function endEffortWait(entry: LiveStream): void {
+  const wait = entry.effortWait;
+  clearEffortWait(entry);
+  wait?.end();
+}
+
+/**
+ * Hold the turn open on an automatic result, until the next line of the child.
+ *
+ * @remarks The queued `/effort` command has its own result. The CLI can also answer both with one
+ * result, so the turn ends after a limit when no line follows.
+ */
+function waitForEffortResult(
+  entry: LiveStream,
+  frame: Omit<Extract<StreamFrame, { kind: "result" }>, "kind">,
+  contextMax: number | null,
+): void {
+  /** A stop or a crash from here must not hand `/effort` back as a message of the user. */
+  entry.current = null;
+  void recordUsage(entry, frame.totalCostUsd, contextMax);
+  const timer = setTimeout(() => {
+    if (streams.get(entry.sessionId) === entry) endEffortWait(entry);
+  }, EFFORT_RESULT_WAIT_MS);
+  timer.unref();
+  entry.effortWait = {
+    timer,
+    end: () => endTurn(entry, { ...frame, totalCostUsd: null }, contextMax),
+  };
+}
+
 /**
  * End the turn a provider result closes, then write the next held message after a clean turn.
  *
@@ -543,6 +581,7 @@ function endTurn(
   contextMax: number | null,
   completed?: string,
 ): void {
+  clearEffortWait(entry);
   const stored = hasStoredWaiting(entry);
   const state = resultState(frame, entry);
   const budget = frame.subtype === BUDGET_END;
@@ -731,6 +770,7 @@ function onLine(
   frame: StreamFrame | null,
 ): void {
   if (entry.stopping || streams.get(entry.sessionId) !== entry) return;
+  clearEffortWait(entry);
   const ended = entry.endedOnLine;
   entry.endedOnLine = false;
   entry.sawLine = true;
@@ -756,13 +796,12 @@ function onLine(
       if (ended || entry.tracked || entry.answered) break;
       const contextMax = readContextWindow(line, entry.assistantModel);
       if (
-        frame.turnFollows &&
+        frame.automatic &&
         entry.pendingEffort !== undefined &&
         !entry.interrupted
-      ) {
-        entry.current = null;
-        void recordUsage(entry, frame.totalCostUsd, contextMax);
-      } else endTurn(entry, frame, contextMax);
+      )
+        waitForEffortResult(entry, frame, contextMax);
+      else endTurn(entry, frame, contextMax);
       break;
     }
   }
@@ -1302,12 +1341,15 @@ function interruptNow(
   if (!keep) for (const r of extra) if (r.text) queue.dropped.push(r.text);
   void entry.child.cancel();
   settleRequests(entry);
-  return {
+  const stopped = {
     ...(trackedId ? { trackedId } : {}),
     turnText: entry.turnText,
     files: entry.files,
     ...queue,
   };
+  /** No turn of the child may run, so no result can be relied on to end this one. */
+  endEffortWait(entry);
+  return stopped;
 }
 
 export function answerStream(
@@ -1506,6 +1548,7 @@ function finishInterrupted(entry: LiveStream) {
   return tracked?.id;
 }
 function abandon(entry: LiveStream, reason: string) {
+  clearEffortWait(entry);
   finishInterrupted(entry);
   if (hasStoredWaiting(entry))
     recordFailure(entry.sessionId, undefined, reason);
@@ -1531,6 +1574,7 @@ export function holdStream(owner: string, key: string, id: string) {
       finishInterrupted(entry);
       void entry.child.cancel();
       settleRequests(entry);
+      endEffortWait(entry);
     }
   }
   return { stopped: receipt.stopped, restoreText: null };

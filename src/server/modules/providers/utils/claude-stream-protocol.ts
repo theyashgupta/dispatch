@@ -63,8 +63,8 @@ export type StreamFrame =
       isError: boolean;
       totalCostUsd: number | null;
       text: string;
-      /** A clean result of an automatic turn, written while a sent message is still queued. */
-      turnFollows?: true;
+      /** A clean result of a turn that the CLI started itself. */
+      automatic?: true;
       /** The result of a slash command that ran no model turn. */
       command?: true;
     }
@@ -242,9 +242,8 @@ export function parseStreamLine(
         isError,
         ...(!isError &&
         isObject(raw.origin) &&
-        raw.origin.kind === "task-notification" &&
-        Number(raw.queued_turn_count) > 0
-          ? { turnFollows: true as const }
+        raw.origin.kind === "task-notification"
+          ? { automatic: true as const }
           : {}),
         ...(raw.num_turns === 0 && raw.local_command !== undefined
           ? { command: true as const }

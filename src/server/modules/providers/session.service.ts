@@ -188,7 +188,7 @@ function openSession(
       const skippedEffort =
         typeof turns[0] === "function" &&
         !frame.command &&
-        (sawModelStart || frame.turnFollows === true);
+        (sawModelStart || frame.automatic === true);
       const finish = skippedEffort ? undefined : turns.shift();
       sawModelStart = false;
       if (!counted.length && !skippedEffort) enqueue("auto");
