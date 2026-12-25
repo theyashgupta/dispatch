@@ -22,7 +22,11 @@ const suffix = {
   many: "th",
 };
 
-/** @remarks Adapted from T3 Code. Local calendar dates keep yesterday correct across daylight saving changes. */
+/**
+ * Format the message label and full date for its tooltip.
+ *
+ * @remarks Adapted from T3 Code. Local calendar dates keep yesterday correct across daylight saving changes.
+ */
 export function messageTime(at: string | undefined, now: Date) {
   if (!at) return null;
   const date = new Date(at);

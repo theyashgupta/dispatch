@@ -42,9 +42,7 @@ for (const colorScheme of ["dark", "light"] as const) {
         await expect(rows).toHaveScreenshot(name + "-hover.png");
         const wrap = answer.getByRole("button", { name: "Wrap lines" }).first();
         await wrap.click();
-        await expect(
-          answer.getByRole("button", { name: "Disable line wrap" }),
-        ).toHaveAttribute("aria-pressed", "true");
+        await expect(wrap).toHaveAttribute("aria-pressed", "true");
         await expect(answer.locator("pre").first()).toHaveCSS(
           "white-space",
           "pre-wrap",
@@ -89,4 +87,26 @@ test("copy keeps folded text, Markdown and highlighted code intact", async ({
   expect(await copied()).toBe(
     "  Follow up\n\n" + "Check the next line.\n".repeat(12),
   );
+});
+
+test("finishing an answer keeps the focused wrap toggle and its choice", async ({
+  page,
+}) => {
+  await page.goto(gallery);
+  const stream = page.locator('[data-event-id="stream"]');
+  const wrap = stream.getByRole("button", { name: "Wrap lines", exact: true });
+  await wrap.focus();
+  await wrap.press("Space");
+  await expect(wrap).toHaveAttribute("aria-pressed", "true");
+  await page
+    .getByRole("button", { name: "Finish answer" })
+    .dispatchEvent("click");
+  await expect(stream.getByRole("button", { name: "Copy answer" })).toHaveCount(
+    1,
+  );
+  await expect(wrap).toBeFocused();
+  await expect(wrap).toHaveAttribute("aria-pressed", "true");
+  await expect(stream.locator("pre")).toHaveCSS("white-space", "pre-wrap");
+  await wrap.press("Space");
+  await expect(wrap).toHaveAttribute("aria-pressed", "false");
 });

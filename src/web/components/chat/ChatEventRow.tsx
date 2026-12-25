@@ -66,15 +66,31 @@ function UserBubble({ text }: { text: string }) {
   );
 }
 
-function PartialAnswer({ text }: { text: string }) {
-  const reduced = useMediaQuery("(prefers-reduced-motion: reduce)");
+interface AssistantAnswerProps {
+  text: string;
+  streaming: boolean;
+}
+
+function AssistantAnswer({ text, streaming }: AssistantAnswerProps) {
+  const [streamed, setStreamed] = useState(streaming);
+  if (streaming && !streamed) setStreamed(true);
+  return streamed ? (
+    <StreamedAnswer text={text} streaming={streaming} />
+  ) : (
+    <Markdown source={text} />
+  );
+}
+
+function StreamedAnswer({ text, streaming }: AssistantAnswerProps) {
+  const showAll =
+    useMediaQuery("(prefers-reduced-motion: reduce)") || !streaming;
   const [shown, setShown] = useState(() =>
-    typeof window === "undefined" || reduced
+    typeof window === "undefined" || showAll
       ? text.length
       : Math.max(1, revealLength(0, text.length, 0)),
   );
-  const length = reduced ? text.length : revealLength(shown, text.length, 0);
-  if (reduced && shown !== length) setShown(length);
+  const length = showAll ? text.length : revealLength(shown, text.length, 0);
+  if (showAll && shown !== length) setShown(length);
   const clock = useRef<number | null>(null);
   useLayoutEffect(() => {
     if (length >= text.length) {
@@ -129,11 +145,10 @@ function EventRow({
     case "assistant":
       return (
         <div className="group/message min-w-0 px-(--space-xs) py-0.5 text-base wrap-anywhere">
-          {event.partial && !event.ended ? (
-            <PartialAnswer text={event.text} />
-          ) : (
-            <Markdown source={event.text} />
-          )}
+          <AssistantAnswer
+            text={event.text}
+            streaming={!!event.partial && !event.ended}
+          />
           {finalAnswer && (
             <MessageMeta user={false} text={event.text} at={event.at} />
           )}

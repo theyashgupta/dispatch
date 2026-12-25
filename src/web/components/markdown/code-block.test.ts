@@ -12,6 +12,7 @@ test("headers keep long languages separate from two tab stops and start unwrappe
       }),
     );
     const header = html.split("<pre")[0] ?? "";
+    assert.match(header, /class="[^"]*\brelative\b/);
     assert.equal(header.match(/<button /g)?.length, 2);
     assert.match(header, /aria-label="Wrap lines"/);
     assert.match(header, /aria-pressed="false"/);

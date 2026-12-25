@@ -1,6 +1,10 @@
 import type { ChatEvent } from "./transcript-events.js";
 
-/** @remarks Adapted from T3 Code. A tool can follow the final answer, so wait for a turn boundary. */
+/**
+ * Find the copyable final answer of each completed turn.
+ *
+ * @remarks Adapted from T3 Code. A tool can follow the final answer, so wait for a turn boundary.
+ */
 export function finalAnswerIds(
   events: readonly ChatEvent[],
   active: boolean,
@@ -14,7 +18,7 @@ export function finalAnswerIds(
   }
   for (const event of events) {
     if (event.parent !== undefined) continue;
-    if (event.type === "user") finishTurn();
+    if (event.type === "user" || event.type === "turn") finishTurn();
     if (event.type === "assistant") last = event;
   }
   if (!active) finishTurn();

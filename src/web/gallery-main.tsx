@@ -1669,6 +1669,7 @@ function SessionSwitch() {
 }
 
 function ChatReadAids() {
+  const [ended, setEnded] = useState(false);
   const code =
     'const summary = "' + "Reading the latest changes. ".repeat(4) + '";';
   const events: ChatEvent[] = [
@@ -1701,7 +1702,10 @@ function ChatReadAids() {
       seq: 4,
       type: "assistant",
       partial: true,
-      text: "~~~js\nconst total = 42",
+      ended,
+      text:
+        "Here is the total.\n\n~~~js\nconst total = 42" +
+        (ended ? "\n~~~" : ""),
     },
   ];
   return (
@@ -1714,6 +1718,13 @@ function ChatReadAids() {
         loadingOlder={false}
         onLoadOlder={() => {}}
       />
+      <Button
+        type="button"
+        className="self-center"
+        onClick={() => setEnded(true)}
+      >
+        Finish answer
+      </Button>
     </main>
   );
 }

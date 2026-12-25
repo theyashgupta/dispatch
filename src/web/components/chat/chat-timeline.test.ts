@@ -514,3 +514,19 @@ test("the read aids gallery uses the conversation list with a streaming fence", 
   assert.match(scene, /partial: true/);
   assert.match(scene, /~~~js/);
 });
+
+test("a background turn leaves the completed answer's button in place", () => {
+  const events = [
+    ev("prompt", { type: "user", text: "Start" }),
+    ev("first", { type: "assistant", text: "Started" }),
+    ev("end", { type: "turn" }),
+    ev("notice", { type: "notice", text: "Background task" }),
+    ev("second", { type: "assistant", text: "Working", partial: true }),
+  ];
+  const html = render(events, { working: true });
+  assert.match(
+    html,
+    /Started<\/p>.*aria-label="Copy answer".*Background task/s,
+  );
+  assert.equal(html.match(/aria-label="Copy answer"/g)?.length, 1);
+});

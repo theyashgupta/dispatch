@@ -24,7 +24,7 @@ export function CodeBlock({ node, children }: CodeBlockProps) {
         ?.slice("language-".length)
     : undefined;
   return (
-    <div className="m-0 mb-2 min-w-0 rounded-md border border-border bg-card">
+    <div className="relative m-0 mb-2 min-w-0 rounded-md border border-border bg-card">
       <div className="flex items-center justify-end gap-1 border-b border-border py-1 pr-1 pl-3 text-xs text-muted-foreground">
         {language && (
           <span className="mr-auto min-w-0 truncate font-mono">{language}</span>
@@ -34,7 +34,7 @@ export function CodeBlock({ node, children }: CodeBlockProps) {
           variant={wrapped ? "secondary" : "ghost"}
           size="icon-sm"
           aria-pressed={wrapped}
-          aria-label={wrapped ? "Disable line wrap" : "Wrap lines"}
+          aria-label="Wrap lines"
           onClick={() => setWrapped((value) => !value)}
         >
           <WrapText aria-hidden="true" />

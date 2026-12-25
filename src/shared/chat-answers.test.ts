@@ -45,3 +45,16 @@ test("a blank or unfinished final event never promotes earlier text", () => {
     assert.equal(finalAnswerIds(turn, false).size, 0);
   }
 });
+
+test("a turn marker separates a background answer from the preceding reply", () => {
+  const turns: ChatEvent[] = [
+    { id: "user", seq: 1, type: "user", text: "Start" },
+    { id: "answer1", seq: 2, type: "assistant", text: "Started" },
+    { id: "end1", seq: 3, type: "turn" },
+    { id: "notice", seq: 4, type: "notice", text: "Background task" },
+    { id: "answer2", seq: 5, type: "assistant", text: "Finished" },
+    { id: "end2", seq: 6, type: "turn" },
+  ];
+  assert.deepEqual([...finalAnswerIds(turns, false)], ["answer1", "answer2"]);
+  assert.deepEqual([...finalAnswerIds(turns.slice(0, -1), true)], ["answer1"]);
+});

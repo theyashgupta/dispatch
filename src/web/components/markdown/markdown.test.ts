@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createElement } from "react";
@@ -93,4 +94,14 @@ test("only a known language fence gets syntax spans, even before closing", () =>
   }
   for (const lang of ["", "unknown-language"])
     assert.doesNotMatch(html("~~~" + lang + "\n" + code), /hljs-keyword/);
+});
+
+test("each Markdown processor gets the same prebuilt highlight transformer", () => {
+  const source = readFileSync(
+    new URL("./Markdown.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.match(source, /^const highlight = rehypeHighlight\(\);/m);
+  assert.match(source, /^const rehypePlugins = \[\(\) => highlight\];/m);
+  assert.match(source, /rehypePlugins=\{rehypePlugins\}/);
 });

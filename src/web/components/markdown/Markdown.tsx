@@ -49,7 +49,8 @@ function renderImage(src: unknown, alt: string | undefined, base?: string) {
 }
 
 const remarkPlugins = [remarkGfm];
-const rehypePlugins = [rehypeHighlight];
+const highlight = rehypeHighlight();
+const rehypePlugins = [() => highlight];
 
 const components: Components = {
   h1: ({ children }) => (
