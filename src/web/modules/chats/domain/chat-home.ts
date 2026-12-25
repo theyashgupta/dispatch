@@ -267,6 +267,7 @@ export function homeSendHeld(input: {
  */
 export function createChatRequest(input: {
   provider?: Provider;
+  explicitProvider?: boolean;
   text: string;
   attachments: SessionAttachmentUpload[];
   folder: string | null;
@@ -278,7 +279,7 @@ export function createChatRequest(input: {
 }): CreateChatRequest {
   const codex = input.provider === "codex";
   return {
-    ...(codex ? { provider: "codex" as const } : {}),
+    ...(codex || input.explicitProvider ? { provider: input.provider } : {}),
     text: input.text,
     ...(input.fromCardId == null ? {} : { fromCardId: input.fromCardId }),
     permissionMode: codex ? "ask" : input.permissionMode,
