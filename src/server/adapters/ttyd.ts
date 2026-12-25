@@ -1,6 +1,8 @@
 import { spawn, execFile, type ChildProcess } from "node:child_process";
 import net from "node:net";
 import { promisify } from "node:util";
+import { sweepScope } from "../../shared/test-process.js";
+import { DISPATCH_INSTANCE_ID } from "../store/data-dir.js";
 import { store } from "../store/board.store.js";
 import {
   TTYD_INSTANCE_RETAINED_KEY,
@@ -298,33 +300,40 @@ async function pidsListeningOnPorts(
   }
 }
 
+const ttydProcesses = {
+  id: DISPATCH_INSTANCE_ID,
+  read: async () =>
+    (
+      await execFileP("ps", ["-axww", "-o", "pid=,command="], {
+        maxBuffer: PS_MAX_BUFFER,
+      })
+    ).stdout,
+  views: async () => sweepCodexViews(await listSessions()),
+  probe: probeAdoption,
+  owners: pidsListeningOnPorts,
+  stop: killTtydPids,
+};
+
 /**
- * Boot-time adopt-then-narrow-sweep (ROBU-01), replacing an unconditional
- * `killDspTtydOrphans()` call: probe every candidate's persisted port, resolve each surviving
- * port's owning PID via `pidsListeningOnPorts`, and adopt ONLY when that owner is a confirmed
- * dsp-ttyd — its PID must be in the `findDspTtydOrphans` fingerprint set — so a kernel-reused
- * ephemeral port grabbed by a foreign loopback listener is never bound to the card's writable
- * iframe — the boot-adoption threat model's foreign-service case. Each confirmed candidate gets a
- * childless `procs` entry and its PID is excluded
- * from the orphan sweep so a re-adopted ttyd is never killed out from under the still-open iframe.
- * A candidate whose probe fails, or whose owner is not a confirmed dsp-ttyd, is silently left
- * un-adopted — it degrades to exactly today's behavior
- * (swept as an orphan, panel fresh-spawns on next open); never a crash, never a `terminalError`
- * banner for a panel that may not even be open (Anti-Pattern). `findDspTtydOrphans`'s fingerprint
- * is untouched — only the resulting kill LIST is narrowed by the spared-PID set.
- * @see docs/ARCHITECTURE.md#terminal-ttyd
- * @see docs/ARCHITECTURE.md#security-threat-model
+ * A reused port can belong to another service, so adoption requires a live port and a compatible owner.
+ * @remarks Disabling orphan cleanup must still let a restarted server recover its own terminals.
  */
 export async function adoptAndSweep(
   candidates: { session: string; port: number }[],
+  tools = ttydProcesses,
 ): Promise<Set<string>> {
-  await sweepCodexViews(await listSessions());
+  await tools.views();
   const probed = await Promise.all(
-    candidates.map(async (c) => ({ ...c, alive: await probeAdoption(c.port) })),
+    candidates.map(async (c) => ({ ...c, alive: await tools.probe(c.port) })),
   );
   const alive = probed.filter((c) => c.alive);
-  const pidByPort = await pidsListeningOnPorts(alive.map((c) => c.port));
-  const { candidates: ttydPids, compatible } = await scanDspTtydProcesses();
+  const scope = sweepScope();
+  if (!alive.length && scope === "none") return new Set();
+  const pidByPort = await tools.owners(alive.map((c) => c.port));
+  const { candidates: ttydPids, compatible } = await scanDspTtydProcesses(
+    tools,
+    scope,
+  );
   const adopted = new Set<string>();
   const sparedPids = new Set<number>();
   for (const c of alive) {
@@ -335,7 +344,7 @@ export async function adoptAndSweep(
     sparedPids.add(pid);
   }
   const orphans = [...ttydPids].filter((pid) => !sparedPids.has(pid));
-  killTtydPids(orphans);
+  if (orphans.length) tools.stop(orphans);
   return adopted;
 }
 
@@ -397,8 +406,12 @@ export function killTtyd(session: string): void {
  * @see docs/ARCHITECTURE.md#terminal-ttyd
  * @see docs/ARCHITECTURE.md#security-threat-model
  */
-export async function findDspTtydOrphans(): Promise<number[]> {
-  const { candidates } = await scanDspTtydProcesses();
+export async function findDspTtydOrphans(
+  tools = ttydProcesses,
+): Promise<number[]> {
+  const scope = sweepScope();
+  if (scope === "none") return [];
+  const { candidates } = await scanDspTtydProcesses(tools, scope);
   return [...candidates];
 }
 
@@ -410,15 +423,16 @@ export async function findDspTtydOrphans(): Promise<number[]> {
  * clean machine.
  * @see docs/ARCHITECTURE.md#terminal-ttyd
  */
-async function scanDspTtydProcesses(): Promise<{
+async function scanDspTtydProcesses(
+  tools: typeof ttydProcesses,
+  scope: ReturnType<typeof sweepScope>,
+): Promise<{
   candidates: Set<number>;
   compatible: Set<number>;
 }> {
   let out: string;
   try {
-    ({ stdout: out } = await execFileP("ps", ["-axww", "-o", "pid=,command="], {
-      maxBuffer: PS_MAX_BUFFER,
-    }));
+    out = await tools.read();
   } catch (err) {
     console.error(
       "[ttyd] process scan failed, orphan sweep and re-adoption skipped this pass:",
@@ -426,7 +440,12 @@ async function scanDspTtydProcesses(): Promise<{
     );
     return { candidates: new Set(), compatible: new Set() };
   }
-  return classifyDspTtydProcesses(out, new Set([process.pid, process.ppid]));
+  return classifyDspTtydProcesses(
+    out,
+    new Set([process.pid, process.ppid]),
+    scope,
+    tools.id,
+  );
 }
 
 /**

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -23,3 +24,8 @@ function resolveDispatchDir(): string {
 }
 
 export const DISPATCH_DATA_DIR = resolveDispatchDir();
+
+export const DISPATCH_INSTANCE_ID = createHash("sha256")
+  .update(DISPATCH_DATA_DIR)
+  .digest("hex")
+  .slice(0, 12);
