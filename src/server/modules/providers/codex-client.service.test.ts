@@ -456,3 +456,28 @@ test("the next web turn restores every policy field after another client grants 
     },
   });
 });
+
+test("thread start and resume carry the Dispatch header only in the thread config", async (t) => {
+  const fake = await fakeCodex();
+  const client = new CodexClient(fake.path);
+  t.after(() => {
+    client.close();
+    fake.close();
+  });
+  await client.connect();
+  const dispatch = {
+    url: "/mcp",
+    http_headers: { Authorization: "Bearer sample" },
+  };
+  const { thread } = await client.startThread(cwd, undefined, dispatch);
+  await client.resumeThread(thread.id, "ask", cwd, undefined, dispatch);
+  assert.deepEqual(
+    fake.received
+      .filter((row) => row.params?.config)
+      .map((row) => [row.method, row.params?.config]),
+    ["thread/start", "thread/resume"].map((method) => [
+      method,
+      { mcp_servers: { dispatch } },
+    ]),
+  );
+});
