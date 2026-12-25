@@ -6,18 +6,136 @@ import {
 } from "../../../../shared/chats.js";
 import type { SessionAttachmentUpload } from "../../../../shared/session-attachments.js";
 import { DEFAULT_CLAUDE_ACCOUNT_ID } from "../../../../shared/types.js";
-import {
-  settingsModelOptions,
-  type SessionModelChoice,
-  type SessionModelState,
+import type {
+  SessionModelOption,
+  SessionModelChoice,
+  SessionModelState,
 } from "../../../../shared/session-model.js";
+
+import {
+  DEFAULT_PROVIDER,
+  type ProviderModels,
+} from "../../../../shared/model-picker.js";
+
+export const MODEL_MEMORY_KEY = "dispatch.chat.models";
+type Provider = NonNullable<ChatSummary["provider"]>;
+interface Memory {
+  provider: Provider;
+  choices: Partial<Record<Provider, SessionModelChoice>>;
+}
+
+export function readMemory(value: unknown): Memory {
+  const fallback: Memory = { provider: DEFAULT_PROVIDER.id, choices: {} };
+  if (
+    !value ||
+    typeof value !== "object" ||
+    !("provider" in value) ||
+    !("choices" in value) ||
+    !value.choices ||
+    typeof value.choices !== "object" ||
+    Array.isArray(value.choices)
+  )
+    return fallback;
+  const { provider, choices } = value;
+  if (provider !== DEFAULT_PROVIDER.id && provider !== "codex") return fallback;
+  const parsed: Memory = { provider, choices: {} };
+  for (const id of [DEFAULT_PROVIDER.id, "codex"] as const) {
+    const choice = Reflect.get(choices, id) as unknown;
+    if (choice === undefined) continue;
+    if (
+      !choice ||
+      typeof choice !== "object" ||
+      !("model" in choice) ||
+      typeof choice.model !== "string" ||
+      !choice.model
+    )
+      return fallback;
+    const effort = "effort" in choice ? choice.effort : undefined;
+    if (effort !== undefined && typeof effort !== "string") return fallback;
+    parsed.choices[id] = {
+      model: choice.model,
+      ...(effort === undefined ? {} : { effort }),
+    };
+  }
+  return parsed;
+}
+
+export function pruneMemory(catalog: ProviderModels[], memory: Memory): Memory {
+  let next = memory;
+  for (const id of [DEFAULT_PROVIDER.id, "codex"] as const) {
+    const saved = next.choices[id];
+    const provider = catalog.find((p) => p.id === id && p.state === "ready");
+    if (
+      !saved ||
+      !provider ||
+      provider.models.some((m) => m.value === saved.model)
+    )
+      continue;
+    const choices = { ...next.choices };
+    delete choices[id];
+    next = { ...next, choices };
+  }
+  return next;
+}
+
+/**
+ * Keep each provider's selection when switching.
+ * @remarks Adapted from T3 Code composerDraftStore.ts.
+ */
+export function rememberModel(
+  memory: Memory,
+  provider: Provider,
+  choice: SessionModelChoice,
+): Memory {
+  return { provider, choices: { ...memory.choices, [provider]: choice } };
+}
+
+export function resolveHomeModel(
+  catalog: ProviderModels[],
+  memory: Memory,
+  start?: SessionModelChoice,
+) {
+  const requested = start?.model;
+  const match =
+    requested === undefined
+      ? undefined
+      : catalog.find(
+          (p) =>
+            p.state === "ready" && p.models.some((m) => m.value === requested),
+        );
+  const preferred = match?.id ?? memory.provider;
+  const provider: Provider =
+    preferred === "codex" &&
+    catalog.some((p) => p.id === preferred && p.state === "ready")
+      ? "codex"
+      : DEFAULT_PROVIDER.id;
+  const entry = catalog.find((p) => p.id === provider && p.state === "ready");
+  const saved = memory.choices[provider];
+  const option = entry?.models.find(
+    (m) => m.value === (requested ?? saved?.model),
+  );
+  const effort =
+    start?.effort ??
+    (option && option.value === saved?.model ? saved.effort : undefined) ??
+    (option?.defaultEffort && option.efforts.includes(option.defaultEffort)
+      ? option.defaultEffort
+      : undefined);
+  const choice: SessionModelChoice = option
+    ? { model: option.value, ...(effort === undefined ? {} : { effort }) }
+    : {};
+  const error =
+    effort !== undefined && !option?.efforts.includes(effort)
+      ? `The selected model does not support effort "${effort}". Choose a model and effort from the list.`
+      : null;
+  return { provider, choice, error };
+}
 
 export const SCRATCH_FOLDER_LABEL = "Scratch folder";
 
 export const TRUST_FOLDER_TITLE = "Trust this folder?";
 
 export function trustFolderBody(folder: string): string {
-  return `Claude can read and run files in ${folder}. The project settings and hooks of this folder run in the chat.`;
+  return `${DEFAULT_PROVIDER.label} can read and run files in ${folder}. The project settings and hooks of this folder run in the chat.`;
 }
 
 export function untrustedFolder(result: {
@@ -75,11 +193,14 @@ export function folderChoices(
   return { workspaces: listed, recent };
 }
 
-export function homeModelState(choice: SessionModelChoice): SessionModelState {
+export function homeModelState(
+  choice: SessionModelChoice,
+  options: SessionModelOption[] = [],
+): SessionModelState {
   return {
     model: choice.model ?? null,
     effort: choice.effort ?? null,
-    options: settingsModelOptions(),
+    options,
     source: "settings",
     busy: false,
   };
@@ -123,6 +244,7 @@ export function homeSendHeld(input: {
  * @remarks A scratch chat sends no folder, so the server makes the folder. An empty model choice is left out, so the server uses its default.
  */
 export function createChatRequest(input: {
+  provider?: Provider;
   text: string;
   attachments: SessionAttachmentUpload[];
   folder: string | null;
@@ -132,13 +254,15 @@ export function createChatRequest(input: {
   accountId?: string | null;
   fromCardId?: string | null;
 }): CreateChatRequest {
+  const codex = input.provider === "codex";
   return {
+    ...(codex ? { provider: "codex" as const } : {}),
     text: input.text,
     ...(input.fromCardId == null ? {} : { fromCardId: input.fromCardId }),
-    permissionMode: input.permissionMode,
-    ...(input.accountId == null ? {} : { accountId: input.accountId }),
+    permissionMode: codex ? "ask" : input.permissionMode,
+    ...(codex || input.accountId == null ? {} : { accountId: input.accountId }),
     ...(input.folder === null ? {} : { folder: input.folder }),
-    ...(input.folder !== null && input.trustFolder === true
+    ...(!codex && input.folder !== null && input.trustFolder === true
       ? { trustFolder: true }
       : {}),
     ...(input.modelChoice.model === undefined &&

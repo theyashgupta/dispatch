@@ -1,3 +1,4 @@
+import type { ProviderModels } from "../../../../shared/model-picker.js";
 import type { WorktreeDelete } from "../domain/chat-worktree.js";
 import type {
   ChatDetail,
@@ -187,5 +188,11 @@ export async function getChatWorktree(id: string): Promise<ChatWorktreeStatus> {
     `/api/chats/${encodeURIComponent(id)}/worktree`,
   );
   if (!result.ok) throw httpError("getChatWorktree", result);
+  return result.data;
+}
+
+export async function getProviderModels() {
+  const result = await http<ProviderModels[]>("/api/providers/models");
+  if (!result.ok) throw httpError("getProviderModels", result);
   return result.data;
 }

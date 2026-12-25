@@ -10,6 +10,7 @@ Adapted in Dispatch:
 
 | Dispatch file                                                                        | T3 Code source                                                                                                                                                  |
 | ------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/shared/model-picker.ts`, `src/web/modules/chats/domain/chat-home.ts`            | `apps/web/src/components/ChatView.logic.ts`, `apps/web/src/composerDraftStore.ts`                                                                               |
 | `src/server/modules/providers/utils/session-transition.ts`                           | `apps/server/src/orchestration-v2/ProviderSessionTransitionPolicy.ts`                                                                                           |
 | `src/web/components/chat/QueuedMessages.tsx`, `queued-messages.ts`                   | `apps/web/src/components/chat/QueuedRunsControl.tsx` (commit fb88a6e9)                                                                                          |
 | `src/web/components/chat/composer-history.ts`                                        | `apps/web/src/components/chat/composerPromptHistory.ts`, `composerCommandKey.ts`                                                                                |

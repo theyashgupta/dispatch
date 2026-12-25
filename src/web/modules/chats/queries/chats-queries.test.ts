@@ -13,6 +13,7 @@ import {
 } from "./chats-api.js";
 import {
   CHATS_POLL_MS,
+  providerModelsQueryOptions,
   chatQueryOptions,
   chatScratchQueryOptions,
   chatRepositoryQueryOptions,
@@ -447,4 +448,22 @@ test("a missing worktree always sends the prune request", async () => {
     await deleteChat({ id: "a/b", ...request });
     assert.equal(calls.at(-1)?.url, "/api/chats/a%2Fb?worktree=remove");
   }
+});
+
+test("the provider catalog uses one GET and does not poll or retry", async () => {
+  const options = providerModelsQueryOptions(false);
+  assert.equal(options.enabled, false);
+  assert.equal(options.refetchInterval, false);
+  assert.equal(options.retry, false);
+  const client = new QueryClient();
+  reply(200, []);
+  assert.deepEqual(await client.fetchQuery(options), []);
+  assert.deepEqual(
+    calls.map((c) => c.url),
+    ["/api/providers/models"],
+  );
+  reply(500, {});
+  await assert.rejects(client.fetchQuery(options));
+  assert.equal(calls.length, 2);
+  client.clear();
 });

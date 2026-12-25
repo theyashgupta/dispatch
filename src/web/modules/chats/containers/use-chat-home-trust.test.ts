@@ -31,7 +31,20 @@ test("leaving chat home refuses an open trust request", (t) =>
 test("leaving chat home before the trust response refuses the request", (t) =>
   leaveHome(t, true));
 
-async function leaveHome(t: TestContext, leaveEarly: boolean) {
+test("home loads choices for commands, remembers each provider and refuses unsupported efforts before sending", (t) =>
+  leaveHome(t, false, "picker"));
+test("a catalog error still sends the default request", (t) =>
+  leaveHome(t, false, "error"));
+test("home refuses a saved effort that is absent from the list", (t) =>
+  leaveHome(t, false, "memory"));
+test("home refuses an unsupported effort from a link", (t) =>
+  leaveHome(t, false, "link"));
+
+async function leaveHome(
+  t: TestContext,
+  leaveEarly: boolean,
+  scenario?: "picker" | "memory" | "link" | "error",
+) {
   const router = createRouter({
     routeTree: createRootRoute(),
     history: createMemoryHistory({ initialEntries: ["/"] }),
@@ -49,8 +62,42 @@ async function leaveHome(t: TestContext, leaveEarly: boolean) {
     defaultOptions: { queries: { enabled: false, retry: false } },
   });
   const document = new EventTarget();
+  let saved =
+    scenario === "memory"
+      ? JSON.stringify({
+          provider: "codex",
+          choices: { codex: { model: "b", effort: "removed" } },
+        })
+      : null;
+  const catalog = [
+    {
+      id: "claude",
+      label: "Claude",
+      state: "ready",
+      models: [{ value: "a", label: "A", efforts: ["low"] }],
+    },
+    {
+      id: "codex",
+      label: "Codex",
+      state: "ready",
+      models: [
+        {
+          value: "b",
+          label: "B",
+          efforts: ["fast", "slow"],
+          defaultEffort: "fast",
+        },
+      ],
+    },
+  ];
   const window = Object.assign(new EventTarget(), {
     document,
+    localStorage: {
+      getItem: () => saved,
+      setItem: (_key: string, value: string) => {
+        saved = value;
+      },
+    },
     HTMLIFrameElement: class {},
   });
   Object.assign(globalThis, {
@@ -71,12 +118,27 @@ async function leaveHome(t: TestContext, leaveEarly: boolean) {
       Reflect.deleteProperty(globalThis, name);
   });
   let requests = 0;
+  let body: unknown;
+  let reads = 0;
   let reply!: () => void;
   const waiting = new Promise<void>((resolve) => {
     reply = resolve;
   });
   t.mock.method(globalThis, "fetch", (_url: string, init?: RequestInit) => {
-    if (init?.method === "POST") requests++;
+    if (_url === "/api/providers/models") {
+      reads++;
+      if (scenario === "error")
+        return Promise.resolve(Response.json({}, { status: 500 }));
+      return Promise.resolve(Response.json(catalog));
+    }
+    if (typeof init?.body === "string") body = JSON.parse(init.body);
+    if (init?.method === "POST") {
+      requests++;
+      if (scenario === "error")
+        return Promise.resolve(
+          Response.json({ error: "failed" }, { status: 500 }),
+        );
+    }
     return waiting.then(() =>
       Response.json(
         { error: "folder-untrusted", folder: "/repo" },
@@ -85,15 +147,20 @@ async function leaveHome(t: TestContext, leaveEarly: boolean) {
     );
   });
   let send!: ComponentProps<typeof ChatComposer>["onSend"];
+  let props!: ComponentProps<typeof ChatComposer>;
   let open = false;
   function Probe() {
     const home = ChatHomeContainer({
-      start: { folder: "/repo" },
+      start: {
+        folder: "/repo",
+        ...(scenario === "link" ? { model: "b", effort: "removed" } : {}),
+      },
     }) as ReactElement<{
       composer: ReactElement<ComponentProps<typeof ChatComposer>>;
       children: ReactNode;
     }>;
-    send = home.props.composer.props.onSend;
+    props = home.props.composer.props;
+    send = props.onSend;
     open = Children.toArray(home.props.children).some(
       (child) => isValidElement(child) && child.type === ConfirmDialog,
     );
@@ -111,6 +178,80 @@ async function leaveHome(t: TestContext, leaveEarly: boolean) {
       ),
     ),
   );
+  if (scenario) {
+    reply();
+    const submit = async (text: string) => {
+      let result = false;
+      await act(async () => {
+        result = await send(text, []);
+      });
+      return result;
+    };
+    if (scenario === "picker" || scenario === "link") assert.equal(reads, 0);
+    if (scenario === "error") {
+      await act(async () => {
+        props.model?.onOpen();
+        await Promise.resolve();
+      });
+      assert.match(props.model?.listMessage ?? "", /Could not load/);
+      assert.equal(reads, 1);
+      await submit("hello");
+      assert.equal(requests, 1);
+      assert.deepEqual(body, {
+        text: "hello",
+        permissionMode: "ask",
+        folder: "/repo",
+      });
+      return;
+    }
+    if (scenario !== "picker") {
+      await act(async () => {
+        await client.refetchQueries({ queryKey: ["providers", "models"] });
+      });
+      assert.equal(await submit("hello"), false);
+      assert.match(props.feedback?.text ?? "", /effort/i);
+      assert.equal(requests, 0);
+      return;
+    }
+    assert.equal(await submit("/model a"), true);
+    assert.equal(await submit("/effort low"), true);
+    const pick = (providerId: string, modelId: string) =>
+      act(() => {
+        props.model?.onPick({ kind: "model", providerId, modelId });
+      });
+    pick("codex", "b");
+    assert.equal(props.account, null);
+    assert.equal(props.model?.selection.providerId, "codex");
+    assert.equal(
+      props.model?.providers[1].models[0].optionSets[0].value,
+      "fast",
+    );
+    assert.equal(await submit("/effort slow"), true);
+    pick("claude", "a");
+    assert.equal(
+      props.model?.providers[0].models[0].optionSets[0].value,
+      "low",
+    );
+    pick("codex", "b");
+    assert.equal(
+      props.model?.providers[1].models[0].optionSets[0].value,
+      "slow",
+    );
+    assert.equal(await submit("/effort removed"), false);
+    assert.match(props.feedback?.text ?? "", /effort/i);
+    assert.equal(requests, 0);
+    assert.equal(await submit("hello"), false);
+    assert.equal(requests, 1);
+    assert.deepEqual(body, {
+      text: "hello",
+      provider: "codex",
+      permissionMode: "ask",
+      folder: "/repo",
+      modelChoice: { model: "b", effort: "slow" },
+    });
+    assert.ok(!open);
+    return;
+  }
   if (!leaveEarly) reply();
   let accepted: boolean | undefined;
   await act(() => {

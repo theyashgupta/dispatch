@@ -86,3 +86,12 @@ test("a model without effort levels refuses /effort", () => {
   );
   assert.equal(out.kind, "error");
 });
+
+test("commands refuse disabled providers", () => {
+  const control = model();
+  control.providers[0].disabledReason = "Unavailable";
+  assert.deepEqual(clientCommandAction("model", "haiku", control), {
+    kind: "error",
+    text: "Unavailable",
+  });
+});

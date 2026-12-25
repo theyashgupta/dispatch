@@ -64,3 +64,47 @@ test("the picker lists the models of the current provider and its option sets", 
   assert.doesNotMatch(second, /Model A/);
   assert.doesNotMatch(second, /radiogroup/);
 });
+
+test("unavailable and locked providers explain disabled choices even without models", () => {
+  for (const locked of [false, true]) {
+    const disabledReason = locked
+      ? "A started chat stays on its provider"
+      : "Sign in to Codex.";
+    const out = renderToStaticMarkup(
+      createElement(ModelPickerPanel, {
+        providers: [
+          {
+            ...providers[1],
+            disabledReason,
+            settings: !locked,
+            models: locked ? providers[1].models : [],
+          },
+        ],
+        selection: { providerId: "second", modelId: null },
+        onPick: () => {},
+      }),
+    );
+    assert.ok(out.includes(disabledReason));
+    if (locked) assert.match(out, /aria-disabled="true"/);
+    else assert.match(out, /href="#\/settings\/accounts"/);
+  }
+});
+
+test("the picker explains loading, errors and empty results without offering a choice", () => {
+  for (const listMessage of [
+    undefined,
+    "Loading models…",
+    "Could not load models. Reopen to try again.",
+  ]) {
+    const out = renderToStaticMarkup(
+      createElement(ModelPickerPanel, {
+        providers: [],
+        selection: { providerId: "claude", modelId: null },
+        listMessage,
+        onPick: () => {},
+      }),
+    );
+    assert.ok(out.includes(listMessage ?? "No models available."));
+    assert.doesNotMatch(out, /role="option"/);
+  }
+});

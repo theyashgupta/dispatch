@@ -134,7 +134,12 @@ export function ChatComposer({
   const parkedNotice = state.enabled ? state.parkedNotice : undefined;
   const labels = parkedNotice
     ? { label: "Message session", placeholder: "Write a message" }
-    : DEFAULT_COMPOSER_LABELS;
+    : model?.agentLabel
+      ? {
+          label: `Message ${model.agentLabel}`,
+          placeholder: `Reply to ${model.agentLabel}`,
+        }
+      : DEFAULT_COMPOSER_LABELS;
   const [saved] = useState(() => openDraft(draftKey));
   const [submitting, setSubmitting] = useState(!!saved.inherited);
   const [restored, setRestored] = useState(!!saved.initial);

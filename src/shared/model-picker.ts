@@ -1,9 +1,14 @@
 import {
   CLAUDE_AGENT_LABEL,
+  type SessionModelOption,
   type SessionModelChoice,
   type SessionModelState,
 } from "./session-model.js";
-import { DEFAULT_MODEL_LABEL, modelEfforts } from "./composer-model.js";
+import {
+  DEFAULT_MODEL_LABEL,
+  effortChoices,
+  modelEfforts,
+} from "./composer-model.js";
 
 export interface PickerChoice {
   value: string;
@@ -23,7 +28,27 @@ export interface PickerModel {
   optionSets: PickerOptionSet[];
 }
 
+export interface ProviderModels {
+  id: string;
+  label: string;
+  state: "ready" | "not-installed" | "not-logged-in" | "too-old" | "error";
+  models: SessionModelOption[];
+}
+export interface SessionPicker {
+  id: string;
+  catalog?: ProviderModels[];
+  listMessage?: string;
+  onOpen: () => void;
+  onApplied?: (choice: SessionModelChoice) => void;
+}
+export function providerLabel(id: string) {
+  return id === DEFAULT_PROVIDER.id
+    ? DEFAULT_PROVIDER.label
+    : id.charAt(0).toUpperCase() + id.slice(1);
+}
 export interface PickerProvider {
+  disabledReason?: string;
+  settings?: boolean;
   id: string;
   label: string;
   icon: string;
@@ -36,6 +61,8 @@ export interface PickerSelection {
 }
 
 export interface ComposerModel {
+  listMessage?: string;
+  agentLabel?: string;
   providers: PickerProvider[];
   selection: PickerSelection;
   disabledReason: string | null;
@@ -49,7 +76,7 @@ export type PickerPick =
   | { kind: "model"; providerId: string; modelId: string }
   | { kind: "option"; providerId: string; setId: string; value: string };
 
-const CLAUDE = {
+export const DEFAULT_PROVIDER = {
   id: "claude",
   label: CLAUDE_AGENT_LABEL,
   icon: "claude",
@@ -61,30 +88,149 @@ export function pickerProviders(state: SessionModelState): PickerProvider[] {
   if (state.model !== null && !listed.some((m) => m.id === state.model)) {
     listed.push({ id: state.model, label: state.model });
   }
-  const models = listed.map((m) => {
-    const choices = modelEfforts({ model: m.id, options: state.options }).map(
-      (e) => ({ value: e.value, label: e.label }),
-    );
+  const models = listed.map((m) =>
+    pickerModel(
+      m.id,
+      m.label,
+      modelEfforts({ model: m.id, options: state.options }),
+      m.id === state.model ? state.effort : null,
+    ),
+  );
+  return [{ ...DEFAULT_PROVIDER, models }];
+}
+function pickerModel(
+  id: string,
+  label: string,
+  choices: PickerChoice[],
+  value: string | null,
+): PickerModel {
+  return {
+    id,
+    label,
+    optionSets: choices.length
+      ? [{ id: EFFORT_SET, label: "Effort", value, choices }]
+      : [],
+  };
+}
+const unavailable = {
+  "not-installed": "is not installed.",
+  "not-logged-in": "is not signed in.",
+  "too-old": "needs an update.",
+  error: "could not be checked.",
+};
+
+/**
+ * Keep started chats on their original provider even if its catalog disappears.
+ * @remarks Adapted from T3 Code ChatView.logic.ts.
+ */
+export function catalogProviders(
+  catalog: readonly ProviderModels[],
+  selection: PickerSelection,
+  effort: string | null,
+  locked?: string,
+): PickerProvider[] {
+  return catalog.map(({ id, label, state, models }) => {
+    const other = locked !== undefined && locked !== id;
+    const disabledReason = other
+      ? "A started chat stays on its provider"
+      : state === "ready"
+        ? undefined
+        : `${label} ${unavailable[state]}`;
     return {
-      ...m,
-      optionSets:
-        choices.length === 0
-          ? []
-          : [
-              {
-                id: EFFORT_SET,
-                label: "Effort",
-                value: m.id === state.model ? state.effort : null,
-                choices,
-              },
-            ],
+      id,
+      label,
+      icon: "bot",
+      disabledReason,
+      settings: !other && state !== "ready",
+      models: models.map((m) =>
+        pickerModel(
+          m.value,
+          m.label,
+          effortChoices(m.efforts),
+          id === selection.providerId && m.value === selection.modelId
+            ? effort
+            : null,
+        ),
+      ),
     };
   });
-  return [{ ...CLAUDE, models }];
+}
+
+export function catalogChoice(
+  pick: PickerPick,
+  provider: ProviderModels | undefined,
+  current: SessionModelChoice,
+): SessionModelChoice | null {
+  if (
+    !provider ||
+    provider.state !== "ready" ||
+    provider.id !== pick.providerId
+  )
+    return null;
+  const option = provider.models.find(
+    (m) => m.value === (pick.kind === "model" ? pick.modelId : current.model),
+  );
+  if (!option) return null;
+  if (pick.kind === "option") {
+    if (pick.setId !== EFFORT_SET || !option.efforts.includes(pick.value))
+      return null;
+    return { model: option.value, effort: pick.value };
+  }
+  const effort =
+    option.value === current.model &&
+    current.effort !== undefined &&
+    option.efforts.includes(current.effort)
+      ? current.effort
+      : option.defaultEffort;
+  if (effort !== undefined && !option.efforts.includes(effort))
+    return { model: option.value };
+  return { model: option.value, ...(effort === undefined ? {} : { effort }) };
+}
+
+export function sessionPicker(
+  state: SessionModelState,
+  picker?: SessionPicker,
+) {
+  if (!picker)
+    return {
+      agentLabel: undefined,
+      providers: pickerProviders(state),
+      selection: pickerSelection(state),
+      choice: (pick: PickerPick) => pickToChoice(pick, state),
+    };
+  const { id } = picker;
+  const catalog = picker.catalog ?? [
+    {
+      id,
+      label: providerLabel(id),
+      state: "ready" as const,
+      models: state.options,
+    },
+  ];
+  const provider = catalog.find((p) => p.id === id);
+  const selection = { providerId: id, modelId: state.model };
+  return {
+    agentLabel: provider?.label ?? providerLabel(id),
+    selection,
+    providers: catalogProviders(catalog, selection, state.effort, id),
+    choice(pick: PickerPick): SessionModelChoice | null {
+      if (
+        pick.kind === "model"
+          ? pick.modelId === state.model
+          : pick.value === state.effort
+      )
+        return null;
+      const next = catalogChoice(pick, provider, {
+        model: state.model ?? undefined,
+      });
+      if (!next) return null;
+      return pick.kind === "option" ? { effort: pick.value } : next;
+    },
+  };
 }
 
 export function pickerSelection(state: SessionModelState): PickerSelection {
-  return { providerId: CLAUDE.id, modelId: state.model };
+  return { providerId: DEFAULT_PROVIDER.id, modelId: state.model };
 }
 
 export function pickerSummary(
@@ -109,7 +255,7 @@ export function pickToChoice(
   pick: PickerPick,
   state: SessionModelState,
 ): SessionModelChoice | null {
-  if (pick.providerId !== CLAUDE.id) return null;
+  if (pick.providerId !== DEFAULT_PROVIDER.id) return null;
   if (pick.kind === "model") {
     return pick.modelId === state.model ? null : { model: pick.modelId };
   }

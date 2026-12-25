@@ -1,6 +1,9 @@
 import { toast } from "sonner";
 import { useEffect, useMemo, useState } from "react";
-import { clientCommandAction } from "../../shared/chat-command-actions.js";
+import {
+  MODEL_COMMANDS,
+  clientCommandAction,
+} from "../../shared/chat-command-actions.js";
 import { resolveCommand } from "../../shared/chat-commands.js";
 import {
   emptySessionUsage,
@@ -34,9 +37,8 @@ import {
   type SendFailure,
 } from "../../shared/composer-state.js";
 import {
-  pickerProviders,
-  pickerSelection,
-  pickToChoice,
+  sessionPicker,
+  type SessionPicker,
   type ComposerModel,
 } from "../../shared/model-picker.js";
 import {
@@ -103,6 +105,7 @@ const TERMINAL_START_GRACE_MS = 3_000;
 const ATTACHED_COMMAND_NOTE = "Send the command without attachments";
 
 interface SessionChatInput {
+  picker?: SessionPicker;
   queue?: ReturnType<typeof useChatQueue>;
   meters: SessionMetersInput;
   composerHidden?: boolean;
@@ -134,6 +137,7 @@ interface SessionChatInput {
  * @remarks `owner` must keep its identity across renders, or the transcript stream reopens.
  */
 export function useSessionChat({
+  picker,
   queue,
   onRestore,
   owner,
@@ -189,7 +193,8 @@ export function useSessionChat({
   const events = useMemo(() => chatEvents(pages ?? []), [pages]);
   const newest = pages?.[0];
 
-  const commands = useChatCommands(owner, shown);
+  const availableCommands = useChatCommands(owner, shown);
+  const commands = picker?.id === "codex" ? MODEL_COMMANDS : availableCommands;
   const send = useSendInputMutation();
   const clear = useClearContext({
     owner,
@@ -403,17 +408,22 @@ export function useSessionChat({
           onTerminalAction: () => {},
         };
 
+  const control = modelState ? sessionPicker(modelState, picker) : null;
+  const agentLabel = control?.agentLabel;
   const storedNote = showStoredModelNote ? modelState?.note : undefined;
   const model: ComposerModel | null =
-    modelState === undefined
+    modelState === undefined || !control
       ? null
       : {
-          providers: pickerProviders(modelState),
-          selection: pickerSelection(modelState),
+          agentLabel,
+          listMessage: picker?.listMessage,
+          providers: control.providers,
+          selection: control.selection,
           disabledReason: modelDisabledReason({
             composer,
             turnRunning: streamRunning,
             busy: modelState.busy,
+            agentLabel,
           }),
           pending: chooseModel.isPending,
           note:
@@ -422,20 +432,32 @@ export function useSessionChat({
               ? null
               : { text: storedNote, error: false }),
           onOpen: () => {
+            picker?.onOpen();
             void refreshModel(owner);
           },
           onPick: (pick) => {
-            const choice = pickToChoice(pick, modelState);
+            const choice = control.choice(pick);
             if (choice === null) return;
             setModelNote({ sessionId, note: null });
             void chooseModel
               .mutateAsync({ cardId: owner, sessionId, choice })
               .then((result) => {
+                if (result.ok)
+                  picker?.onApplied?.({
+                    model: modelState.model ?? undefined,
+                    ...choice,
+                  });
                 setModelNote({
                   sessionId,
                   note: result.ok
-                    ? { text: modelResultCopy(result.result), error: false }
-                    : { text: modelFailureCopy(result), error: true },
+                    ? {
+                        text: modelResultCopy(result.result, agentLabel),
+                        error: false,
+                      }
+                    : {
+                        text: modelFailureCopy(result, agentLabel),
+                        error: true,
+                      },
                 });
               });
           },
@@ -626,7 +648,10 @@ export function useSessionChat({
         ? "error"
         : "pending";
 
-  const current = accounts?.find((a) => a.id === accountView.selectedId);
+  const current =
+    accountInput.hidden && picker
+      ? undefined
+      : accounts?.find((a) => a.id === accountView.selectedId);
   const source = newest?.usage ?? emptySessionUsage();
   const usage =
     load === "pending" || sessionId === undefined
