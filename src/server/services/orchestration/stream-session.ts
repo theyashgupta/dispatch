@@ -1,3 +1,4 @@
+import { issueChatTools } from "../../modules/tool-server/index.js";
 import path from "node:path";
 import { setViewSweep } from "../../adapters/markers/watcher.js";
 import { hasSession } from "../../shared/tmux/index.js";
@@ -205,6 +206,7 @@ export interface StreamInterrupt {
 }
 
 interface LiveStream {
+  revokeTools?: () => void;
   viewOpening?: Promise<void>;
   view?: { name: string };
   startFinished?: Promise<void>;
@@ -1058,6 +1060,8 @@ async function spawnLive(
       ? canonicalAccountId(login)
       : undefined;
   const release = id === undefined ? undefined : holdClaudeLogin(id);
+  let revokeTools: (() => void) | undefined;
+  let redactTools: ((text: string) => string) | undefined;
   try {
     if (id !== undefined) await waitForRenewal(id);
     if (shuttingDown) throw new ConflictError("session-busy");
@@ -1102,12 +1106,20 @@ async function spawnLive(
     const workspace =
       card?.sessions?.find((s) => s.id === sessionId)?.workspace ??
       card?.workspace;
+    const tools = issueChatTools(cardId, sessionId, provider.id);
+    revokeTools = tools?.revoke;
+    redactTools = tools?.redact;
+    state.revokeTools = revokeTools;
+    const argv = tools?.file
+      ? [...launch.argv, "--mcp-config", tools.file]
+      : launch.argv;
     const opening = provider.open({
+      ...(tools && { mcp: tools.mcp, redactTools }),
       ...(card && {
         cardRepos: (workspace?.repos ?? []).map((r) => path.basename(r.path)),
       }),
       cwd: launch.cwd,
-      claude: claude ? { argv: launch.argv, env: launch.env } : undefined,
+      claude: claude ? { argv, env: launch.env } : undefined,
       sessionId,
       turn: () => ({
         model: current.model,
@@ -1118,7 +1130,10 @@ async function spawnLive(
       lookup: (id) => entry.requests.get(id),
       onEvent: (event) => onEvent(entry, event),
       onLine: (line, frame) => onLine(entry, line, frame),
-      onExit: (exit) => onExit(entry, exit),
+      onExit: (exit) => {
+        revokeTools?.();
+        onExit(entry, exit);
+      },
       onModel: (model, error) => {
         if (claude) applyModelResult(entry, model, error);
       },
@@ -1146,6 +1161,15 @@ async function spawnLive(
     });
     await opening;
     return entry;
+  } catch (error) {
+    revokeTools?.();
+    if (
+      error instanceof Error &&
+      redactTools &&
+      redactTools(error.message) !== error.message
+    )
+      throw new Error("Cannot open chat tools.");
+    throw error;
   } finally {
     release?.();
   }
@@ -1768,6 +1792,7 @@ export async function stopStream(
         await lookupProvider(persistedProvider).stop?.(sessionId);
       return;
     }
+    entry.revokeTools?.();
     if (entry.provider.id === "codex") recordStop(sessionId);
     entry.stopping = true;
     abandon(entry, why ?? "stopped");

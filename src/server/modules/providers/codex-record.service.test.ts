@@ -584,3 +584,109 @@ void test("a socket failure during fill blocks adoption until a new start", asyn
     { type: "turn.ended", turnId: "new", status: "completed", code: "success" },
   ]);
 });
+
+test("thread configuration is outbound only, even when Codex echoes it during replay", async (t) => {
+  const { encodeFrame, decodeFrames } = await import("./utils/index.js");
+  const threadId = randomUUID();
+  const mcp = { url: "/mcp", http_headers: { Authorization: "Bearer sample" } };
+  const configs: unknown[] = [];
+  const events: TurnDetails[] = [];
+  t.mock.method(
+    http,
+    "request",
+    (options: { headers: Record<string, string> }) => {
+      const accept = createHash("sha1")
+        .update(
+          options.headers["Sec-WebSocket-Key"] +
+            "258EAFA5-E914-47DA-95CA-C5AB0DC85B11",
+        )
+        .digest("base64");
+      const decode = decodeFrames(true);
+      const peer = new EventEmitter();
+      const stream = Object.assign(peer, {
+        end() {},
+        resume() {},
+        destroy() {},
+        write(bytes: Buffer) {
+          for (const frame of decode(bytes)) {
+            const { method, id, params } = JSON.parse(
+              frame.payload.toString(),
+            ) as { method: string; id?: number; params?: { config?: unknown } };
+            if (id === undefined) continue;
+            if (params?.config) configs.push([method, params.config]);
+            const result =
+              method === "thread/turns/list"
+                ? {
+                    data: [
+                      {
+                        id: "old",
+                        status: "completed",
+                        items: [
+                          {
+                            type: "agentMessage",
+                            id: "answer",
+                            text: mcp.http_headers.Authorization,
+                          },
+                        ],
+                      },
+                    ],
+                    nextCursor: null,
+                  }
+                : { thread: { id: threadId }, model: "m" };
+            peer.emit(
+              "data",
+              encodeFrame(1, Buffer.from(JSON.stringify({ id, result }))),
+            );
+          }
+        },
+      });
+      const req = new EventEmitter();
+      return Object.assign(req, {
+        setTimeout() {},
+        end() {
+          req.emit(
+            "upgrade",
+            { statusCode: 101, headers: { "sec-websocket-accept": accept } },
+            stream,
+            Buffer.alloc(0),
+          );
+        },
+      });
+    },
+  );
+  syncBuiltinESMExports();
+  try {
+    const provider = createCodexProvider({
+      server: {
+        start: () => Promise.resolve({ socketPath: "unused" }),
+        stop: () => Promise.resolve(),
+      },
+    });
+    for (const nativeId of [undefined, threadId]) {
+      const session = await provider.open({
+        sessionId: "chat:a",
+        cwd: ".",
+        nativeId,
+        mcp,
+        redactTools: (text) => text.replaceAll("Bearer sample", "[redacted]"),
+        turn: () => ({ model: null, effort: null, permissionPolicy: [] }),
+        lookup: () => undefined,
+        onEvent: (e) => events.push(e),
+      });
+      await session.close();
+    }
+    assert.deepEqual(
+      configs,
+      ["thread/start", "thread/resume"].map((method) => [
+        method,
+        { mcp_servers: { dispatch: mcp } },
+      ]),
+    );
+    const saved = readFileSync(log(threadId), "utf8");
+    assert.match(saved, /redacted/);
+    assert.doesNotMatch(saved + JSON.stringify(events), /Bearer sample/);
+  } finally {
+    t.mock.restoreAll();
+    syncBuiltinESMExports();
+  }
+});

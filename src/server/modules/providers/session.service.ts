@@ -144,6 +144,7 @@ function openSession(
   let closing = false;
   const proc = adapter.spawnStream(argv, { cwd, env }, (line) => {
     if (ended || closing) return;
+    line = input.redactTools?.(line) ?? line;
     const frame = adapter.events(line, changes);
     assistantModel = readAssistantModel(line) ?? assistantModel;
     if (frame?.kind === "init") {
@@ -261,6 +262,11 @@ function openSession(
     if (frame) frames.emit("frame", frame);
   });
   void proc.exited.then((exit) => {
+    if (input.redactTools) {
+      if (exit.stderr) exit.stderr = input.redactTools(exit.stderr);
+      if (exit.error) exit.error = input.redactTools(exit.error);
+      if (exit.reason) exit.reason = input.redactTools(exit.reason);
+    }
     ended = true;
     cancelSend();
     for (const finish of changes.values()) finish("Session closed.");

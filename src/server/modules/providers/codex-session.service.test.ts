@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import test, { after } from "node:test";
 import type {
@@ -713,4 +713,52 @@ void test("an early item records one user message", async (t) => {
     history.events.flatMap((e) => (e.type === "user" ? [e.text] : [])),
     ["focus"],
   );
+});
+
+test("chat tools reach both thread calls and echoed credentials stay out of events", async (t) => {
+  const fake = await fakeCodex({ turns: [] });
+  t.after(() => fake.close());
+  const provider = createCodexProvider({ server: server(fake.path) });
+  const events: TurnEvent[] = [];
+  const dispatch = {
+    url: "/mcp",
+    http_headers: { Authorization: "Bearer sample" },
+  };
+  const nativeId = randomUUID();
+  for (const method of ["thread/start", "thread/resume"]) {
+    const session = await provider.open({
+      ...input,
+      sessionId: "chat:a",
+      nativeId: method === "thread/resume" ? nativeId : undefined,
+      mcp: dispatch,
+      redactTools: (text) => text.replaceAll("Bearer sample", "[redacted]"),
+      onEvent: (event) => events.push(event),
+    });
+
+    assert.deepEqual(
+      fake.received.find((call) => call.method === method)?.params?.config,
+      { mcp_servers: { dispatch } },
+    );
+    if (method === "thread/start") {
+      await session.close();
+      continue;
+    }
+    const { turnId } = await session.send("hello", turn);
+    fake.broadcast({
+      method: "item/completed",
+      params: {
+        threadId: nativeId,
+        turnId,
+        item: { type: "agentMessage", id: randomUUID(), text: "Bearer sample" },
+      },
+    });
+    await fake.ping();
+    await session.close();
+  }
+  const log = readFileSync(
+    join(dir, "codex-events", nativeId + ".jsonl"),
+    "utf8",
+  );
+  assert.match(log, /redacted/);
+  assert.doesNotMatch(log + JSON.stringify(events), /Bearer sample/);
 });

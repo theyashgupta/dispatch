@@ -39,7 +39,7 @@ const turn = {
 
 async function fixture(
   history = adapter.history,
-  hooks: Pick<OpenInput, "onEvent" | "onLine" | "onExit"> = {},
+  hooks: Pick<OpenInput, "onEvent" | "onLine" | "onExit" | "redactTools"> = {},
   sessionId = "dispatch",
 ) {
   const current = { ...turn };
@@ -1344,3 +1344,17 @@ for (const when of ["before", "after"]) {
     assertTurnRules(events, [first.turnId]);
   });
 }
+
+test("remove echoed credentials before reading Claude output or reporting an exit", async () => {
+  const seen: unknown[] = [];
+  const f = await fixture(adapter.history, {
+    redactTools: (text) => text.replaceAll("Bearer sample", "[redacted]"),
+    onLine: (text) => seen.push(text),
+    onExit: (exit) => seen.push(exit),
+  });
+  f.line(JSON.stringify({ type: "result", result: "Bearer sample" }));
+  f.exit({ code: 1, signal: null, stderr: "Bearer sample" });
+  await f.session.close();
+  assert.equal(seen.length, 2);
+  assert.doesNotMatch(JSON.stringify(seen), /Bearer sample/);
+});
