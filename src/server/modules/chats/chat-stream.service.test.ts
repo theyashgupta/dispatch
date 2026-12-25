@@ -1564,4 +1564,241 @@ test("a provider that cannot deliver Continue leaves Resume now available", asyn
   });
   assert.equal(svc.requireChat(id).state, "usage_limit_wait");
   assert.equal(c.timers.size, 0);
+  const notice = svc.chatStreamStatus(id).notice ?? "";
+  assert.match(notice, /could not resume.*try again/i);
+  assert.doesNotMatch(notice, /busy|Claude/i);
+});
+
+test("a refused message restores the armed reset and sends Continue once", async (t) => {
+  const c = recoveryClock(t);
+  const id = await newChat({
+    state: "usage_limit_wait",
+    limitRecovery: { resetAt: c.resetAt, autoResume: false },
+  });
+  const armed = { resetAt: c.resetAt, autoResume: true };
+  await svc.setChatRecovery(id, armed);
+  c.failSend(true);
+  await assert.rejects(svc.sendChatInput(id, "try", []), /failed/);
+  assert.deepEqual(svc.requireChat(id).limitRecovery, armed);
+  assert.deepEqual(table.getChat(id)?.limitRecovery, armed);
+  assert.equal(c.timers.size, 1);
+  c.failSend(false);
+  c.advance();
+  await c.fire();
+  await c.fire();
+  assert.deepEqual(c.sent, ["try", "Continue."]);
+});
+
+test("a failed move continuation leaves the scheduled reset armed", async (t) => {
+  const c = recoveryClock(t);
+  const id = await newChat();
+  const open = await openLimitedStream(t, id, c.sent);
+  open.onLine?.("", {
+    kind: "rate_limit",
+    status: "rejected",
+    resetAt: c.resetAt,
+  });
+  open.onLine?.("", {
+    kind: "result",
+    subtype: "error",
+    isError: true,
+    totalCostUsd: null,
+    text: "",
+  });
+  const armed = { resetAt: c.resetAt, autoResume: true };
+  await svc.setChatRecovery(id, armed);
+  c.failSend(true);
+  assert.equal(await svc.moveChatAccount(id, ACCOUNT_B), "moved");
+  assert.deepEqual(svc.requireChat(id).limitRecovery, armed);
+  assert.equal(c.timers.size, 1);
+  c.failSend(false);
+  c.advance();
+  await c.fire();
+  assert.deepEqual(c.sent, ["Continue.", "Continue."]);
+});
+
+test("exit after rejection before the result applies the queued pick", async (t) => {
+  const c = recoveryClock(t);
+  const id = await newChat();
+  const open = await openLimitedStream(t, id, c.sent);
+  open.onLine?.("", {
+    kind: "rate_limit",
+    status: "rejected",
+    resetAt: c.resetAt,
+  });
+  assert.equal(await svc.moveChatAccount(id, ACCOUNT_B), "queued");
+  open.onExit?.({ code: 1, signal: null });
+  assert.equal(await svc.moveChatAccount(id, ACCOUNT_B), "same");
+  assert.equal(svc.requireChat(id).pendingClaudeAccountId, undefined);
+  assert.equal(svc.requireChat(id).state, "usage_limit_wait");
+  assert.deepEqual(c.sent, []);
+});
+
+test("an automatic Continue rejected before a child exit backs off once", async (t) => {
+  const c = recoveryClock(t, true);
+  const id = await newChat();
+  const open = await openLimitedStream(t, id, c.sent);
+  const reject = () =>
+    open.onLine?.("", {
+      kind: "rate_limit",
+      status: "rejected",
+      resetAt: c.resetAt,
+    });
+  reject();
+  open.onLine?.("", {
+    kind: "result",
+    subtype: "error",
+    isError: true,
+    totalCostUsd: null,
+    text: "",
+  });
+  await svc.setChatRecovery(id, { resetAt: c.resetAt, autoResume: true });
+  c.advance();
+  await c.fire();
+  assert.deepEqual(c.sent, ["Continue."]);
+  reject();
+  open.onExit?.({ code: 1, signal: null });
+  assert.deepEqual(svc.requireChat(id).limitRecovery, {
+    resetAt: new Date(Date.parse(c.resetAt) + 120000).toISOString(),
+    autoResume: true,
+    retries: 1,
+  });
+  assert.equal(c.timers.size, 1);
+});
+
+for (const immediate of [false, true]) {
+  test(
+    (immediate ? "Resume now" : "timer") +
+      " explains a refusal without exposing provider details",
+    async (t) => {
+      const c = recoveryClock(t, true);
+      const id = await newChat({
+        provider: "codex",
+        state: "usage_limit_wait",
+        limitRecovery: { resetAt: c.resetAt, autoResume: false },
+      });
+      const logs: string[] = [];
+      t.mock.method(console, "warn", (line: unknown) => {
+        if (typeof line === "string" && line.includes("session-busy"))
+          logs.push(line);
+      });
+      t.mock.method(svc.chatStreamTools, "sendInput", () =>
+        Promise.reject(
+          Object.assign(new Error("private detail"), { code: "session-busy" }),
+        ),
+      );
+      if (immediate) c.advance();
+      await svc.setChatRecovery(id, { resetAt: c.resetAt, autoResume: true });
+      if (!immediate) c.advance();
+      await c.fire();
+      const notice = svc.chatStreamStatus(id).notice ?? "";
+      assert.match(notice, /could not resume/i);
+      assert.match(notice, /try again|resume now/i);
+      assert.doesNotMatch(notice, /Claude|session-busy|private detail/i);
+      assert.equal(logs.length, 1);
+      assert.equal(c.timers.size, 0);
+    },
+  );
+}
+
+for (const dueDuringEffort of [false, true]) {
+  test(
+    "effort keeps the reset " +
+      (dueDuringEffort ? "when due during the command" : "until the deadline"),
+    async (t) => {
+      const c = recoveryClock(t);
+      const id = await newChat();
+      const open = await openLimitedStream(t, id, c.sent);
+      open.onLine?.("", {
+        kind: "rate_limit",
+        status: "rejected",
+        resetAt: c.resetAt,
+      });
+      open.onLine?.("", {
+        kind: "result",
+        subtype: "error",
+        isError: true,
+        totalCostUsd: null,
+        text: "",
+      });
+      const armed = { resetAt: c.resetAt, autoResume: true };
+      await svc.setChatRecovery(id, armed);
+      open.onEffort?.("/effort high", "high");
+      assert.equal(svc.requireChat(id).state, "usage_limit_wait");
+      assert.deepEqual(svc.requireChat(id).limitRecovery, armed);
+      assert.equal(c.timers.size, 1);
+      if (dueDuringEffort) {
+        c.advance();
+        await c.fire();
+        assert.deepEqual(c.sent, []);
+      }
+      open.onEvent?.({
+        sessionId: open.sessionId,
+        seq: 1,
+        at: c.resetAt,
+        turnId: "effort",
+        type: "turn.ended",
+        status: "completed",
+        code: "success",
+        settlesEffort: true,
+      });
+      assert.equal(svc.requireChat(id).state, "usage_limit_wait");
+      assert.deepEqual(svc.requireChat(id).limitRecovery, armed);
+      assert.equal(c.timers.size, 1);
+      if (!dueDuringEffort) c.advance();
+      await c.fire();
+      assert.deepEqual(c.sent, ["Continue."]);
+    },
+  );
+}
+
+test("exit after the limited result leaves the armed timer alone", async (t) => {
+  const c = recoveryClock(t);
+  const id = await newChat();
+  const open = await openLimitedStream(t, id, c.sent);
+  open.onLine?.("", {
+    kind: "rate_limit",
+    status: "rejected",
+    resetAt: c.resetAt,
+  });
+  open.onLine?.("", {
+    kind: "result",
+    subtype: "error",
+    isError: true,
+    totalCostUsd: null,
+    text: "",
+  });
+  const armed = { resetAt: c.resetAt, autoResume: true };
+  await svc.setChatRecovery(id, armed);
+  const [timer] = c.timers;
+  assert.ok(timer);
+  open.onExit?.({ code: 1, signal: null });
+  assert.deepEqual(svc.requireChat(id).limitRecovery, armed);
+  assert.ok(c.timers.has(timer));
+  c.advance();
+  await c.fire();
+  assert.deepEqual(c.sent, ["Continue."]);
+});
+
+test("Stop during a refused send prevents rearming", async (t) => {
+  const c = recoveryClock(t, true);
+  const id = await newChat({
+    state: "usage_limit_wait",
+    limitRecovery: { resetAt: c.resetAt, autoResume: false },
+  });
+  await svc.setChatRecovery(id, { resetAt: c.resetAt, autoResume: true });
+  const started = gate();
+  const finish = gate();
+  t.mock.method(svc.chatStreamTools, "sendInput", async () => {
+    started.open();
+    await finish.wait;
+    throw new Error("refused");
+  });
+  const refused = assert.rejects(svc.sendChatInput(id, "try", []), /refused/);
+  await started.wait;
+  await svc.interruptChat(id);
+  finish.open();
+  await refused;
+  assert.equal(svc.requireChat(id).limitRecovery?.autoResume, false);
+  assert.equal(c.timers.size, 0);
 });

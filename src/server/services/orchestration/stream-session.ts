@@ -146,6 +146,7 @@ export interface StreamOwnerPort {
       running: boolean;
       undelivered: boolean;
       exited: boolean;
+      effort: boolean;
     },
   ): Promise<unknown>;
   addCost(
@@ -246,6 +247,7 @@ interface LiveStream {
   workedAfterRejection?: boolean;
   endedOnLine: boolean;
   pendingEffort?: string;
+  effortTurn?: boolean;
   stopping: boolean;
   lastTotalCost: number;
   effortWait?: { timer: NodeJS.Timeout; end: () => void };
@@ -295,6 +297,14 @@ const stopWatches = new Map<string, boolean>();
 const stoppingIds = new Set<string>();
 let shuttingDown = false;
 let launcher: StreamLauncher | null = null;
+
+export function reportResumeFailure(sessionId: string, code: string): void {
+  console.warn(`[chats] Could not resume a limited chat (${code}).`);
+  notices.set(
+    sessionId,
+    "Dispatch could not resume this chat. Select Resume now to try again or send a message.",
+  );
+}
 
 export function setStreamLauncher(fn: StreamLauncher): void {
   launcher = fn;
@@ -442,6 +452,7 @@ function setState(
             running: entry.turn === "running",
             undelivered,
             exited,
+            effort: entry.effortTurn === true,
           }
         : undefined,
     ),
@@ -681,7 +692,14 @@ function endTurn(
         entry.limited ? "usage-limit" : budget ? "cap-reached" : why,
       );
   }
-  if (frame.isError && !entry.interrupted && !entry.limited) {
+  if (
+    undelivered &&
+    !entry.interrupted &&
+    !entry.limited &&
+    entry.port.limitRecovery?.pending(entry.cardId)
+  ) {
+    reportResumeFailure(entry.sessionId, frame.subtype);
+  } else if (frame.isError && !entry.interrupted && !entry.limited) {
     const earlier = notices.get(entry.sessionId);
     notices.set(
       entry.sessionId,
@@ -706,8 +724,10 @@ function endTurn(
   entry.heldStop = false;
   if (next) sendMessage(entry, next);
   else if (handoff) pump(entry.cardId, entry.sessionId, previous);
-  if (entry.turn === "idle" && !entry.requests.size)
+  if (entry.turn === "idle" && !entry.requests.size) {
     setState(entry, state, undelivered);
+    entry.effortTurn = false;
+  }
   entry.interrupted = false;
   entry.limited = false;
   entry.limitResetAt = undefined;
@@ -1160,7 +1180,7 @@ async function spawnLive(
         }
         entry.pendingEffort = effort;
         notices.delete(sessionId);
-        beginTurn(entry, null, null, message);
+        beginTurn(entry, null, null, message, true);
       },
       onAnswered: (id) => {
         entry.requests.delete(id);
@@ -1217,7 +1237,9 @@ function beginTurn(
   typed: string | null,
   files: StreamInterrupt["files"],
   current: string | null,
+  effort = false,
 ): void {
+  entry.effortTurn = effort;
   entry.answerStream.clear();
   entry.turn = "running";
   entry.turnText = typed;

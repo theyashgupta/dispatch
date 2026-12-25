@@ -107,6 +107,7 @@ import {
 } from "../../services/orchestration/session-transcript.js";
 import {
   answerStream,
+  reportResumeFailure,
   setStreamOwner,
   stopStream,
   streamAccountId,
@@ -188,13 +189,22 @@ const deleted = new Set<string>();
 const moves = new Map<string, Promise<unknown>>();
 const limited = new Set<string>();
 const continuations = new Map<string, LimitRecovery>();
+const suspendedResets = new Map<string, LimitRecovery>();
 const resets = recoveryTimers({
   now: () => chatStreamTools.now(),
   setTimer: (task, delay) => chatStreamTools.setTimer(task, delay),
   resume: (id, resetAt) =>
-    serialMove(id, () => resumeLimitedChat(id, resetAt)).catch(() => {
-      console.warn("[chats] Could not resume a limited chat.");
-    }),
+    serialMove(id, () => resumeLimitedChat(id, resetAt)).catch(
+      (err: unknown) => {
+        const code =
+          err instanceof Error && "code" in err && typeof err.code === "string"
+            ? err.code
+            : "unknown";
+        if (code === "chat-recovery-cancelled") return;
+        if (chatRecord(id)?.state === "usage_limit_wait")
+          reportResumeFailure(chatKey(id), code);
+      },
+    ),
 });
 let admission: Promise<unknown> = Promise.resolve();
 
@@ -256,6 +266,7 @@ export async function removeChat(
   const chat = { ...requireChat(id) };
   const key = chatKey(id);
   deleted.add(id);
+  suspendedResets.delete(id);
   resets.cancel(id);
   continuations.delete(id);
   try {
@@ -776,8 +787,14 @@ const chatStreamPort: StreamOwnerPort = {
   },
   isStarting: () => false,
   setState(id, _key, state, interrupted, turn) {
-    if (turn?.exited && limited.has(id) && !interrupted)
-      return Promise.resolve();
+    if (turn?.exited && limited.has(id) && !interrupted) {
+      if (!turn.running) return Promise.resolve();
+      state = "usage_limit_wait";
+    }
+    const running = turn?.running && !turn.exited;
+    const keepEffort =
+      turn?.effort && chatRecord(id)?.state === "usage_limit_wait";
+    if (keepEffort) state = "usage_limit_wait";
     const prior = continuations.get(id);
     const failed =
       turn?.undelivered && state === "api_error" ? prior : undefined;
@@ -786,8 +803,16 @@ const chatStreamPort: StreamOwnerPort = {
     if (state === "usage_limit_wait") limited.add(id);
     else limited.delete(id);
     const written = writeChat(id, (c) => {
-      if (state === "usage_limit_wait") {
-        const { running, resetAt } = turn ?? {};
+      if (keepEffort) {
+        const recovery = c.limitRecovery;
+        if (
+          !running &&
+          recovery?.autoResume &&
+          Date.parse(recovery.resetAt) <= chatStreamTools.now()
+        )
+          resets.schedule(id, recovery);
+      } else if (state === "usage_limit_wait") {
+        const resetAt = turn?.resetAt;
         if (!running || !prior) {
           if (!running) continuations.delete(id);
           const current = c.limitRecovery;
@@ -801,6 +826,7 @@ const chatStreamPort: StreamOwnerPort = {
           if (!running) resets.schedule(id, next);
         }
       } else {
+        suspendedResets.delete(id);
         if (state === "idle" || state === "api_error") continuations.delete(id);
         resets.cancel(id);
         delete c.limitRecovery;
@@ -906,10 +932,12 @@ async function sendAdmitted(
     if (!options.recovery) {
       continuations.delete(id);
       resets.cancel(id);
-      if (chat.limitRecovery)
+      if (chat.limitRecovery) {
+        suspendedResets.set(id, chat.limitRecovery);
         await writeChat(id, (c) => {
           delete c.limitRecovery;
         });
+      }
     }
     if (chat.worktree) await assertChatWorktreePresent(chat);
     if (chat.resumeLost === true) {
@@ -945,6 +973,7 @@ async function sendAdmitted(
       },
       options,
     );
+    suspendedResets.delete(id);
     void writeChat(id, (c) => {
       c.lastMessageAt = new Date(chatStreamTools.now()).toISOString();
     });
@@ -952,7 +981,21 @@ async function sendAdmitted(
   } finally {
     const left = (sending.get(id) ?? 1) - 1;
     if (left > 0) sending.set(id, left);
-    else sending.delete(id);
+    else {
+      sending.delete(id);
+      const previous = suspendedResets.get(id);
+      suspendedResets.delete(id);
+      if (previous) {
+        const chat = chatRecord(id);
+        if (chat?.state === "usage_limit_wait" && !chat.limitRecovery) {
+          const saved = writeChat(id, (c) => {
+            c.limitRecovery = previous;
+          });
+          resets.schedule(id, previous);
+          await saved;
+        }
+      }
+    }
   }
 }
 
@@ -980,8 +1023,9 @@ export async function interruptChat(
   const chat = requireChat(id);
   resets.cancel(id);
   continuations.delete(id);
-  if (chat.limitRecovery?.autoResume) {
-    const current = chat.limitRecovery;
+  const current = chat.limitRecovery ?? suspendedResets.get(id);
+  suspendedResets.delete(id);
+  if (current?.autoResume) {
     await writeChat(id, (c) => {
       c.limitRecovery = { ...current, autoResume: false };
     }).catch(() => console.warn("[chats] Could not save the cancelled reset."));

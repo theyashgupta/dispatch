@@ -14,11 +14,6 @@ interface UsageLimitRecoveryBannerProps {
   onChange: (request: LimitRecoveryUpdate) => void;
 }
 
-/**
- * Keep manual recovery available when the provider has no reset time.
- *
- * @remarks Adapted from T3 Code UsageLimitRecoveryBanner. Recheck the deadline while the chat stays open.
- */
 export function UsageLimitRecoveryBanner({
   limited,
   recovery,
