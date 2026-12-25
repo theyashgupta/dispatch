@@ -15,6 +15,7 @@ const table = fakeChatTable();
 setBoardRepository(fakeBoardRepository(table));
 const {
   deliverHandoff,
+  readChatHistory,
   HandoffUnsupported,
   recordHandoffSegment,
   HandoffTranscriptMissing,
@@ -333,4 +334,46 @@ test("Claude restart cannot move an invalid JSON row cursor before a delivered a
   assert.match(sent[1], /delta[\s\S]*fresh/);
   assert.doesNotMatch(sent[1], /answer|prompt|w1|w2/);
   assert.equal(readHandoff(chatId).segments[1].lastDelivered?.[a], "answer:0");
+});
+
+test("history includes both providers, preserves delivery state and filters secrets", async () => {
+  const root = path.join(
+    env.home,
+    ".claude",
+    "projects",
+    fs.realpathSync(env.root).replace(/[^a-zA-Z0-9]/g, "-"),
+  );
+  fs.mkdirSync(root, { recursive: true });
+  fs.writeFileSync(
+    path.join(root, b + ".jsonl"),
+    JSON.stringify({
+      type: "user",
+      uuid: randomUUID(),
+      message: { role: "user", content: "new question" },
+    }) + "\n",
+  );
+  const state = readHandoff(chatId);
+  state.segments[1].provider = "claude";
+  writeHandoff(chatId, state);
+  const value = await readChatHistory(chatId);
+  assert.match(value, /past work[\s\S]*new question/);
+  assert.equal(await readChatHistory(chatId), value);
+  assert.deepEqual(readHandoff(chatId), state);
+  fs.writeFileSync(file, record("npm_" + "x".repeat(40)));
+  await assert.rejects(readChatHistory(chatId), /Secret/);
+});
+
+test("empty history uses the current native id when present and refuses deleted chats", async () => {
+  writeHandoff(chatId, { segments: [], deliveries: [] });
+  assert.equal(await readChatHistory(chatId), "");
+  const row = table.rows.get(chatId);
+  assert.ok(row);
+  table.rows.set(chatId, { ...row, provider: "codex", claudeSessionId: a });
+  assert.match(await readChatHistory(chatId), /past work/);
+  fs.writeFileSync(file, record("x".repeat(70000)) + record("recent", "2"));
+  const text = await readChatHistory(chatId);
+  assert.match(text, /recent/);
+  assert.ok(Buffer.byteLength(text) < 64000);
+  table.rows.delete(chatId);
+  await assert.rejects(readChatHistory(chatId), /Unknown chat/);
 });

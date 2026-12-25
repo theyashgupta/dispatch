@@ -246,6 +246,7 @@ export type TurnEvent = TurnDetails & {
 };
 
 export interface OpenInput {
+  mcp?: { url: string; http_headers: { Authorization: string } };
   cardRepos?: readonly string[];
   sessionId: string;
   onEvent?(event: TurnEvent): void;

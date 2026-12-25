@@ -46,7 +46,7 @@ export interface SessionDependencies {
 }
 
 export async function openCodexSession(
-  input: OpenInput,
+  { mcp, ...input }: OpenInput,
   deps: SessionDependencies,
   makeServer: () => Promise<Server>,
   available: boolean,
@@ -241,7 +241,13 @@ export async function openCodexSession(
         emit,
         input.cardRepos !== undefined,
       );
-      const result = await client.resumeThread(nativeId, "ask", cwd);
+      const result = await client.resumeThread(
+        nativeId,
+        "ask",
+        cwd,
+        undefined,
+        mcp,
+      );
       if (result.thread.historyMode)
         paginated = result.thread.historyMode === "paginated";
       if (result.thread.id !== nativeId)
@@ -265,7 +271,11 @@ export async function openCodexSession(
         }
       }
     } else {
-      const result = await client.startThread(cwd, chosen ?? undefined);
+      const result = await client.startThread(
+        cwd,
+        chosen ?? undefined,
+        ...(mcp ? [mcp] : []),
+      );
       nativeId = result.thread.id;
       paginated = result.thread.historyMode !== "legacy";
       recorder = codexRecord.open(
