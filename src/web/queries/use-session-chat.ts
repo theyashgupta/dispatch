@@ -607,6 +607,7 @@ export function useSessionChat({
     if (
       command.kind === "run" &&
       command.item.name === "clear" &&
+      !(retry && picker?.pendingSwitch) &&
       attachments.length === 0
     ) {
       if (command.args.trim() !== "") {

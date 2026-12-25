@@ -2484,46 +2484,51 @@ test("the catalog message leaves the session list visible and a pending clear ne
   assert.equal(fetch.mock.callCount(), 0);
 });
 
-test("a pending switch lets a locked command retry reach the server and unlock on refusal", async (t) => {
-  const client = new QueryClient({
-    defaultOptions: { queries: { gcTime: Infinity } },
-  });
-  const owner = { chatId: "one" };
-  const queues: Input["queue"][] = [];
-  const Probe = () => {
-    queues.push(useChatQueue(owner.chatId, "chat:one"));
-    return null;
-  };
-  renderToString(
-    createElement(QueryClientProvider, { client }, createElement(Probe)),
-  );
-  const queue = queues[0];
-  assert.ok(queue);
-  const id = queue.begin("/compact", []);
-  const bodies: unknown[] = [];
-  t.mock.method(globalThis, "fetch", (_url: string, init?: RequestInit) => {
-    if (typeof init?.body === "string") bodies.push(JSON.parse(init.body));
-    return Promise.resolve(
-      Response.json({ error: "handoff-command" }, { status: 409 }),
+for (const { text, from, to } of [
+  { text: "/compact", from: "claude", to: "codex" },
+  { text: "/clear", from: "codex", to: "claude" },
+] as const) {
+  test(`locked ${text} retries during a switch to ${to}`, async (t) => {
+    const client = new QueryClient({
+      defaultOptions: { queries: { gcTime: Infinity } },
+    });
+    const owner = { chatId: "one" };
+    const queues: Input["queue"][] = [];
+    const Probe = () => {
+      queues.push(useChatQueue(owner.chatId, "chat:one"));
+      return null;
+    };
+    renderToString(
+      createElement(QueryClientProvider, { client }, createElement(Probe)),
     );
-  });
-  const { chat } = read(
-    {
-      owner,
-      queue,
-      picker: {
-        id: "claude",
-        switchable: true,
-        onOpen: () => {},
-        pendingSwitch: { provider: "codex" },
+    const queue = queues[0];
+    assert.ok(queue);
+    const id = queue.begin(text, []);
+    const bodies: unknown[] = [];
+    t.mock.method(globalThis, "fetch", (_url: string, init?: RequestInit) => {
+      if (typeof init?.body === "string") bodies.push(JSON.parse(init.body));
+      return Promise.resolve(
+        Response.json({ error: "handoff-command" }, { status: 409 }),
+      );
+    });
+    const { chat } = read(
+      {
+        owner,
+        queue,
+        picker: {
+          id: from,
+          switchable: true,
+          onOpen: () => {},
+          pendingSwitch: { provider: to },
+        },
       },
-    },
-    client,
-    PAGE,
-    { ...NO_REQUEST, turn: "idle", queued: 0 },
-  );
-  assert.equal(await chat.onSend("", []), false);
-  assert.deepEqual(bodies, [{ text: "/compact", id }]);
-  assert.equal(queue.retry.current, null);
-  client.clear();
-});
+      client,
+      PAGE,
+      { ...NO_REQUEST, turn: "idle", queued: 0 },
+    );
+    assert.equal(await chat.onSend("", []), false);
+    assert.deepEqual(bodies, [{ text, id }]);
+    assert.equal(queue.retry.current, null);
+    client.clear();
+  });
+}
