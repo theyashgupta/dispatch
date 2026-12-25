@@ -32,6 +32,7 @@ import {
   openPost,
 } from "./pull-requests-fixture.js";
 import { accountsBody, mockAccounts, okUsage } from "./accounts-fixture.js";
+import { expectShot } from "./shot.js";
 
 async function expectCappedStatus(page: Page) {
   if (page.viewportSize()!.width < 1024) return;
@@ -848,8 +849,7 @@ const shoot = async (
   await accounts;
   await expect(page.locator("div.z-9999")).toHaveCount(0);
   await screen.ready(page);
-  await page.evaluate(() => document.fonts.ready);
-  await expect(page).toHaveScreenshot(file, {
+  await expectShot(page, file, {
     mask: [
       page.locator("iframe"),
       page.getByRole("button", { name: /^Claude account/ }),

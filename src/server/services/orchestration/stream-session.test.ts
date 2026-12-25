@@ -1,3 +1,4 @@
+import { Server } from "node:http";
 import test, { after, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -2641,4 +2642,83 @@ void test("a held message result cannot confirm a later effort choice", async (t
   s.result();
   assert.equal(stream.streamModelState(s.key)?.effort, "low");
   assert.equal(s.persistedEffort(), "high");
+});
+
+void test("chat stop blocks issuance and revokes before a pending open settles", async (t) => {
+  const { startToolServer } =
+    await import("../../modules/tool-server/index.js");
+  const { lookupProvider } = await import("../../modules/providers/index.js");
+  const previous = process.env;
+  process.env = { ...previous };
+  t.after(() => {
+    process.env = previous;
+  });
+  t.mock.method(Server.prototype, "listen", function (this: Server) {
+    queueMicrotask(() => this.emit("listening"));
+    return this;
+  });
+  t.mock.method(Server.prototype, "address", () => ({ port: 12345 }));
+  t.after(await startToolServer(true, () => Promise.resolve("")));
+  const launch = { argv: ["fake"], env: {}, cwd: env.root };
+  const done = () => Promise.resolve();
+  stream.setStreamOwner("chat", {
+    find: () => ({ provider: "claude", terminal: false, turnLost: false }),
+    isStarting: () => false,
+    launch: () => Promise.resolve(launch),
+    setState: done,
+    addCost: done,
+    setContextMax: done,
+    setModelChoice: done,
+  });
+  const key = "chat:a";
+  const start = () => stream.startStream("a", key, launch, "go");
+  let opened = () => {};
+  const opening = new Promise<void>((resolve) => {
+    opened = resolve;
+  });
+  let release = () => {};
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const provider = lookupProvider("claude");
+  const calls: string[][] = [];
+  const open: typeof provider.open = async (input) => {
+    calls.push([...(input.claude?.argv ?? [])]);
+    if (calls.length === 1) throw new Error("stopped");
+    opened();
+    await gate;
+    throw new Error("open failed");
+  };
+  t.mock.method(provider, "open", open);
+  const queued = start();
+  await Promise.all([
+    assert.rejects(queued, /stopped/),
+    stream.stopStream(key),
+  ]);
+  assert.deepEqual(calls, [["fake"]]);
+  const launching = start();
+  await opening;
+  const folder = path.join(env.dispatchDir, "mcp-tools");
+  assert.equal(fs.readdirSync(folder).length, 1);
+  const stopping = stream.stopStream(key);
+  const stopped: string[] = [];
+  t.mock.method(
+    lookupProvider("codex"),
+    "stop",
+    (id: string) => {
+      stopped.push(id);
+      return Promise.resolve();
+    },
+    {},
+  );
+  const again = stream.stopStream(key, "spend cap", "codex");
+  assert.deepEqual(fs.readdirSync(folder), []);
+  release();
+  await Promise.all([
+    assert.rejects(launching, /open failed/),
+    stopping,
+    again,
+  ]);
+  assert.deepEqual(stopped, [key]);
+  assert.deepEqual(fs.readdirSync(folder), []);
 });

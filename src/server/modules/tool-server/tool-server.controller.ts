@@ -42,6 +42,12 @@ export function issueChatTools(owner: string, key: string, provider: string) {
   }
 }
 
+export function revokeChatTools(owner: string) {
+  active?.registry.revoke(owner);
+}
+
+const reading = new Set<string>();
+
 function object(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -62,6 +68,7 @@ async function handle(
   const header = req.headers.authorization;
   const chatId = registry.resolve(header);
   if (!chatId || !header) return finish(401);
+  if (!registry.allow(chatId)) return finish(429);
   if (req.url !== "/mcp") return finish(404);
   if (req.method !== "POST") {
     res.setHeader("Allow", "POST");
@@ -136,15 +143,25 @@ async function handle(
           (!object(params.arguments) || Object.keys(params.arguments).length))
       )
         return error(-32602, "Invalid tool or arguments");
+      const history = params.name === "read_history";
+      if (history && (reading.has(chatId) || reading.size >= 4))
+        return result({
+          isError: true,
+          content: [{ type: "text", text: "History read is busy." }],
+        });
+      if (history) reading.add(chatId);
       try {
         const text = await callTool(params.name, chatId, readHistory);
         if (registry.resolve(header) !== chatId) return finish(401);
         return result({ content: [{ type: "text", text }] });
       } catch {
+        if (registry.resolve(header) !== chatId) return finish(401);
         return result({
           isError: true,
           content: [{ type: "text", text: "Tool unavailable." }],
         });
+      } finally {
+        if (history) reading.delete(chatId);
       }
     }
     default:
@@ -164,19 +181,32 @@ export async function startToolServer(
     return () => {};
   }
   if (!enabled) return () => {};
+  const fallback = process.env.NO_PROXY ?? process.env.no_proxy ?? "";
+  for (const key of ["NO_PROXY", "no_proxy"]) {
+    const value = (process.env[key] ??= fallback);
+    if (value.trim() === "*") continue;
+    if (!value.split(",").some((item) => item.trim() === "127.0.0.1"))
+      process.env[key] = value ? value + ",127.0.0.1" : "127.0.0.1";
+  }
   let registry: ToolRegistry | undefined;
   let stopped = false;
-  const server = createServer({ joinDuplicateHeaders: true }, (req, res) => {
-    if (!registry) {
-      res.statusCode = 503;
-      res.end();
-      return;
-    }
-    void handle(req, res, registry, readHistory).catch(() => {
-      res.statusCode = 500;
-      res.end();
-    });
-  });
+  const server = createServer(
+    { joinDuplicateHeaders: true, connectionsCheckingInterval: 5000 },
+    (req, res) => {
+      if (!registry) {
+        res.statusCode = 503;
+        res.end();
+        return;
+      }
+      void handle(req, res, registry, readHistory).catch(() => {
+        res.statusCode = 500;
+        res.end();
+      });
+    },
+  );
+  server.maxConnections = 64;
+  server.headersTimeout = 10000;
+  server.requestTimeout = 30000;
   function stop() {
     if (stopped) return;
     stopped = true;

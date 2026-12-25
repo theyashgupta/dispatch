@@ -28,6 +28,7 @@ export function Splash() {
 
   return (
     <div
+      data-slot="splash"
       aria-hidden="true"
       className={cn(
         "pointer-events-none fixed inset-0 z-9999 flex flex-col items-center justify-center gap-(--space-lg) bg-background opacity-100 select-none",
