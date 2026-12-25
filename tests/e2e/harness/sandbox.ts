@@ -174,7 +174,7 @@ function portIsFree(port: number): Promise<boolean> {
 /**
  * Throw when a real dispatch service answers on port 4700.
  *
- * @remarks Server boot sweeps every ttyd process without an instance key on the machine, so a run beside an older live service would kill its terminals.
+ * @remarks Older builds ignore the sweep scope and can stop terminals of a live service.
  */
 async function assertNoLiveService(): Promise<void> {
   const live = await fetch("http://127.0.0.1:4700/api/board", {
@@ -397,6 +397,7 @@ export async function startSandbox(opts: SandboxOptions): Promise<Sandbox> {
     ...(opts.usageTimeScale === undefined
       ? {}
       : { DISPATCH_USAGE_TIME_SCALE: String(opts.usageTimeScale) }),
+    DISPATCH_TEST_SWEEP: "own",
     ...opts.env,
     TMPDIR: root,
     DISPATCH_TEST_SECURITY_BIN: security,

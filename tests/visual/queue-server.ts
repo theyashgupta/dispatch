@@ -134,6 +134,7 @@ export class QueueServer {
       env: {
         ...env,
         DISPATCH_DIR: this.dir,
+        DISPATCH_TEST_SWEEP: "none",
         /** The hook version probe leaves stdin open, so the stream fake would wait forever. */
         DISPATCH_HOOKS_DISABLED: "1",
         DISPATCH_MEMORY_SAMPLE_FILE: join(this.dir, "no-memory-sample.json"),
