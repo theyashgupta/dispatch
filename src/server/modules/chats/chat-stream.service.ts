@@ -188,7 +188,6 @@ const sending = new Map<string, number>();
 const stopping = new Map<string, Promise<void>>();
 const deleted = new Set<string>();
 const moves = new Map<string, Promise<unknown>>();
-/** Account moves follow the stream state even when an effort command preserves a scheduled reset. */
 const limited = new Set<string>();
 const continuations = new Map<string, LimitRecovery>();
 const resets = recoveryTimers({
