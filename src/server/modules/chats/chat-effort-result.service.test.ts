@@ -1,5 +1,6 @@
 import test, { after, type TestContext } from "node:test";
 import assert from "node:assert/strict";
+import { DEFAULT_BOARD_KEY } from "../../../shared/board-key.js";
 import { isolateEnv } from "../../test-support/fixtures.js";
 
 const env = isolateEnv();
@@ -271,7 +272,7 @@ void test("a usage rejection before the automatic result leaves no limit turn fo
       },
     };
   }) satisfies typeof adapter.spawnStream);
-  const { id } = await store.createLocalCard("LOCAL", "limit", "");
+  const { id } = await store.createLocalCard(DEFAULT_BOARD_KEY, "limit", "");
   await store.completeStart(id, undefined, {
     workspacePath: env.root,
     branch: "limit",
