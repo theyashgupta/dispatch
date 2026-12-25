@@ -57,6 +57,7 @@ import {
   lookupProvider,
   readContextWindow,
   readAssistantModel,
+  readBackgroundWork,
   foldStreamActivity,
   liveActivityItems,
   newLiveTurn,
@@ -222,6 +223,7 @@ interface LiveStream {
   turn: "idle" | "running";
   answerStream: ReturnType<typeof streamAnswer>;
   messageIds: Set<string>;
+  background: Set<string>;
   held: HeldMessage[];
   currentId: string | null;
   tracked?: { id: string; turnId?: string; accepted?: boolean };
@@ -893,6 +895,10 @@ function onLine(
   const ended = entry.endedOnLine;
   entry.endedOnLine = false;
   entry.sawLine = true;
+  for (const work of readBackgroundWork(line)) {
+    if (work.running) entry.background.add(work.id);
+    else entry.background.delete(work.id);
+  }
   entry.assistantModel = readAssistantModel(line) ?? entry.assistantModel;
   if (frame === null) return;
   if (
@@ -1079,6 +1085,7 @@ async function spawnLive(
       turn: "idle",
       answerStream: streamAnswer(sessionId),
       messageIds: new Set(),
+      background: new Set(),
       held: [],
       currentId: null,
       turnText: null,
@@ -1724,6 +1731,10 @@ export function watchStreamStop(sessionId: string) {
       stopWatches.delete(sessionId);
     },
   };
+}
+
+export function streamHasBackgroundWork(key: string): boolean {
+  return (streams.get(key)?.background.size ?? 0) > 0;
 }
 
 export function streamLaunching(sessionId: string): boolean {

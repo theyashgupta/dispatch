@@ -26,4 +26,14 @@ test("the mode control explains a disabled or failed change", () => {
   assert.match(busy, /Finish the turn/);
   assert.match(render({ saving: true }), /Saving/);
   assert.match(render({ failed: true }), /Try again/);
+  assert.match(
+    render({ failed: true, conflict: true, background: true }),
+    /Wait for background work to finish/,
+  );
+});
+
+test("an unknown saved value shows Supervised", () => {
+  const props = {};
+  Reflect.set(props, "mode", "unexpected");
+  assert.match(render(props), /Permissions: Supervised/);
 });

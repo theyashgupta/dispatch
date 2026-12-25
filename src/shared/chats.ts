@@ -11,6 +11,19 @@ export const CHAT_PERMISSION_MODES: readonly ChatPermissionMode[] = [
   "skip",
 ];
 
+export function chatPermissionMode(value: unknown): ChatPermissionMode {
+  return CHAT_PERMISSION_MODES.find((mode) => mode === value) ?? "ask";
+}
+
+export interface ChatPermissionChange {
+  from: ChatPermissionMode;
+  to: ChatPermissionMode;
+  at: string;
+}
+
+export const CHAT_PERMISSION_BACKGROUND =
+  "Wait for background work to finish before changing permissions.";
+
 export const CHAT_PERMISSION_BUSY =
   "Stop the current turn to change the permission mode.";
 
@@ -90,6 +103,7 @@ export interface UpdateChatRequest {
 }
 
 export interface ChatDetail extends ChatSummary {
+  permissionChanges?: ChatPermissionChange[];
   permissionMode: ChatPermissionMode;
   modelChoice?: SessionModelChoice;
   claudeAccountId?: string;

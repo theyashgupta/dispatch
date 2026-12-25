@@ -1,6 +1,10 @@
 import type { SessionAttachment } from "../../../../shared/session-attachments.js";
 import { providerUnavailable } from "../../../../shared/model-picker.js";
-import type { ChatDetail } from "../../../../shared/chats.js";
+import {
+  chatPermissionMode,
+  type ChatDetail,
+} from "../../../../shared/chats.js";
+import { PERMISSION_LABELS } from "./chat-home.js";
 import {
   sendFailureCopy,
   type SendFailure,
@@ -14,6 +18,37 @@ export const CHAT_EMPTY = {
   title: "No messages yet",
   description: "Send a message to start the chat.",
 };
+
+export function withPermissionChanges(
+  events: ChatEvent[],
+  changes: ChatDetail["permissionChanges"],
+): ChatEvent[] {
+  if (!changes?.length) return events;
+  const merged: ChatEvent[] = [];
+  let index = 0;
+  for (const [i, { at, from, to }] of changes.entries()) {
+    const time = Date.parse(at);
+    while (index < events.length) {
+      const event = events[index];
+      if (
+        !event.parent &&
+        (event.id === "pending-send" ||
+          (event.at && Date.parse(event.at) > time))
+      )
+        break;
+      merged.push(event);
+      index++;
+    }
+    merged.push({
+      type: "notice",
+      id: "permission-change-" + i,
+      seq: merged.at(-1)?.seq ?? 0,
+      at,
+      text: `Permissions changed from ${PERMISSION_LABELS[chatPermissionMode(from)]} to ${PERMISSION_LABELS[chatPermissionMode(to)]}.`,
+    });
+  }
+  return merged.concat(events.slice(index));
+}
 
 export function chatSessionId(id: string): string {
   return `chat:${id}`;

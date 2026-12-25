@@ -342,3 +342,27 @@ test("an array body answers 204 without applying its nested event", async () => 
   assert.equal(res.status, 204);
   assert.equal(store.getCard(card.id)?.claudeSessionId, before);
 });
+
+test("a hook cannot select the permission mode of a chat named in its body", async () => {
+  const at = new Date().toISOString();
+  await store.putChat({
+    id: card.id,
+    title: "chat",
+    state: "idle",
+    turnLost: false,
+    scratch: false,
+    folder: env.root,
+    permissionMode: "ask",
+    createdAt: at,
+    updatedAt: at,
+    lastMessageAt: at,
+    cost: 0,
+  });
+  const reply = await post(TOKEN, {
+    hook_event_name: "PermissionModeChanged",
+    chatId: card.id,
+    permissionMode: "skip",
+  });
+  assert.equal(reply.status, 204);
+  assert.equal(store.getChat(card.id)?.permissionMode, "ask");
+});

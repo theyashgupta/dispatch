@@ -24,7 +24,11 @@ import type {
   SourceCursor,
   SupervisorState,
 } from "../../shared/types.js";
-import type { ChatPermissionMode, ChatWorktree } from "../../shared/chats.js";
+import type {
+  ChatPermissionChange,
+  ChatPermissionMode,
+  ChatWorktree,
+} from "../../shared/chats.js";
 import type { SessionModelChoice } from "../../shared/session-model.js";
 
 export const BOARD_DB_PATH = path.join(DISPATCH_DATA_DIR, "board.db");
@@ -326,6 +330,7 @@ export interface ChatRow {
   scratch: boolean;
   worktree?: ChatWorktree;
   permissionMode: ChatPermissionMode;
+  permissionChanges?: ChatPermissionChange[];
   modelChoice?: SessionModelChoice;
   claudeAccountId?: string;
   pickedAccountId?: string;

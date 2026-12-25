@@ -128,3 +128,16 @@ void test("a permission requires a numeric hold header and ends silently on drop
     } else assert.equal((await pending).status, 400);
   }
 });
+
+void test("a question hook cannot request a mode change", async () => {
+  const reply = await post(
+    {
+      hook_event_name: "PermissionModeChanged",
+      permissionMode: "skip",
+      chatId: "a",
+    },
+    "token-a",
+  );
+  assert.equal(reply.status, 400);
+  assert.equal(questionOpen("a-session"), false);
+});

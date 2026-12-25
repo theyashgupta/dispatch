@@ -4,6 +4,7 @@ import {
   answerLine,
   controlErrorLine,
   controlRequestLine,
+  readBackgroundWork,
   parseStreamLine,
   requestState,
   resultState,
@@ -936,4 +937,48 @@ void test("a message start identifies a main response even before token counts a
     messageId: "m",
   });
   assert.deepEqual(parseStreamLine(line("task")), { kind: "other" });
+});
+
+void test("an agent cannot include a mode change in a session permission", () => {
+  assert.deepEqual(
+    sessionRules([
+      SET_MODE,
+      { ...ADD_RULE, mode: "skip", permissionMode: "auto" },
+    ]),
+    [{ ...ADD_RULE, destination: "session" }],
+  );
+});
+
+void test("background changes distinguish native jobs from tool replies", () => {
+  const read = (frame: unknown) => readBackgroundWork(JSON.stringify(frame));
+  assert.deepEqual(
+    read({ type: "system", subtype: "task_started", task_id: "a" }),
+    [{ id: "task:a", running: true }],
+  );
+  assert.deepEqual(
+    read({ type: "system", subtype: "task_progress", task_id: "a" }),
+    [{ id: "task:a", running: true }],
+  );
+  assert.deepEqual(
+    read({ type: "system", subtype: "task_notification", task_id: "a" }),
+    [{ id: "task:a", running: false }],
+  );
+  assert.deepEqual(
+    read({
+      type: "assistant",
+      message: { content: [{ type: "tool_use", id: "a", name: "Agent" }] },
+    }),
+    [{ id: "tool:a", running: true }],
+  );
+  assert.deepEqual(
+    read({
+      type: "user",
+      message: { content: [{ type: "tool_result", tool_use_id: "a" }] },
+    }),
+    [{ id: "tool:a", running: false }],
+  );
+  assert.deepEqual(
+    read({ type: "user", message: { content: "task_started" } }),
+    [],
+  );
 });

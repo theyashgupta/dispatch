@@ -117,6 +117,11 @@ function toDetail(chat: ChatRow): ChatDetail {
     ...toSummary(chat),
     links: chatLinks(chat),
     permissionMode: chat.permissionMode,
+    ...(chat.permissionChanges?.length && {
+      permissionChanges: chat.permissionChanges.map((change) => ({
+        ...change,
+      })),
+    }),
     ...(chat.modelChoice ? { modelChoice: chat.modelChoice } : {}),
     ...chatAccountView(chat),
     turnLost: chat.turnLost,

@@ -90,6 +90,7 @@ export {
   controlRequestLine,
   interruptLine,
   parseStreamLine,
+  readBackgroundWork,
   requestState,
   resultState,
   setModelLine,

@@ -1,7 +1,8 @@
 import { fileSearchHandlers } from "../file-search/index.js";
 import { stopCount, holdBody } from "../chat-queue/index.js";
 import { chatRepository } from "./chat-worktree.service.js";
-import { Router } from "express";
+import { Router, type Request } from "express";
+import { HttpError } from "../../shared/errors/index.js";
 import {
   assertUserFetch,
   httpErrorHandler,
@@ -67,6 +68,15 @@ import {
 
 export const chatsRouter = Router({ caseSensitive: true });
 
+function assertPermissionFetch(req: Request) {
+  assertUserFetch(req);
+  if (
+    req.headers["x-dispatch-token"] !== undefined ||
+    req.headers.authorization !== undefined
+  )
+    throw new HttpError(403, "answer-needs-user");
+}
+
 function chatId(params: unknown): string {
   return parseOrThrow(chatParamsSchema, params).id;
 }
@@ -92,7 +102,7 @@ chatsRouter.post("/chats", async (req, res) => {
     "permissionMode" in body &&
     body.permissionMode !== "ask"
   )
-    assertUserFetch(req);
+    assertPermissionFetch(req);
   const input = parseOrThrow(createChatSchema, body);
   res
     .status(200)
@@ -119,7 +129,7 @@ chatsRouter.get("/chats/:id", (req, res) => {
 });
 
 chatsRouter.put("/chats/:id/permission-mode", async (req, res) => {
-  assertUserFetch(req);
+  assertPermissionFetch(req);
   const id = chatId(req.params);
   const { permissionMode } = parseOrThrow(chatPermissionSchema, req.body);
   const chat = await orFail("chat-permission-save-failed", () =>

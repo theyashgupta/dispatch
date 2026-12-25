@@ -84,6 +84,7 @@ export {
 export {
   answerDecision,
   parseStreamLine,
+  readBackgroundWork,
   requestState,
   resultState,
   toPendingRequest,

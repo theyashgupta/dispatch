@@ -1,5 +1,6 @@
 import { useMemo } from "react";
 import { useRouteContext, useRouter } from "@tanstack/react-router";
+import { chatPermissionMode } from "../../../../shared/chats.js";
 import { providerLabel } from "../../../../shared/model-picker.js";
 import { pageLocation } from "../../../../shared/route.js";
 import { useAppStore } from "@/components/ui/hooks/use-app-store";
@@ -63,7 +64,9 @@ export function ChatPageContainer({ id }: ChatPageContainerProps) {
           title={chat.title}
           folder={chatFolderText(chat)}
           branch={chat.worktree?.branch}
-          permission={PERMISSION_LABELS[chat.permissionMode]}
+          permission={
+            PERMISSION_LABELS[chatPermissionMode(chat.permissionMode)]
+          }
           pinned={chat.pinnedAt !== undefined}
           renaming={actions.renamingId === chat.id}
           onRename={() => actions.startRename(chat.id)}

@@ -7,6 +7,8 @@ import {
 } from "lucide-react";
 import {
   CHAT_PERMISSION_BUSY,
+  CHAT_PERMISSION_BACKGROUND,
+  chatPermissionMode,
   CHAT_PERMISSION_MODES,
   type ChatPermissionMode,
 } from "../../../../shared/chats.js";
@@ -44,6 +46,7 @@ interface ChatPermissionControlProps {
   saving?: boolean;
   failed?: boolean;
   conflict?: boolean;
+  background?: boolean;
   onChange: (mode: ChatPermissionMode) => void;
 }
 
@@ -59,14 +62,17 @@ export function ChatPermissionControl({
   saving,
   failed,
   conflict,
+  background,
   reason,
 }: ChatPermissionControlProps) {
-  const current = askOnly ? "ask" : mode;
+  const current = askOnly ? "ask" : chatPermissionMode(mode);
   const Icon = options[current].icon;
   const disabled = askOnly || saving || !!reason;
-  const failure = conflict
-    ? CHAT_PERMISSION_BUSY
-    : "Could not save permissions. Try again.";
+  const failure = background
+    ? CHAT_PERMISSION_BACKGROUND
+    : conflict
+      ? CHAT_PERMISSION_BUSY
+      : "Could not save permissions. Try again.";
   const message = saving
     ? "Saving permissions…"
     : (reason ?? (failed ? failure : null));

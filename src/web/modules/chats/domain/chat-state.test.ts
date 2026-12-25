@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { ChatEvent } from "../../../../shared/transcript-events.js";
 import {
+  withPermissionChanges,
   chatCard,
   chatMark,
   chatSendFailureCopy,
@@ -184,4 +185,39 @@ test("provider refusals name the agent and explain the state", () => {
       expected,
     );
   }
+});
+
+test("permission notices stay between messages and keep repeated changes distinct", () => {
+  const messages: ChatEvent[] = [
+    {
+      id: "a",
+      type: "user",
+      text: "first",
+      seq: 1,
+      at: "2026-01-01T01:00:00Z",
+    },
+    {
+      id: "b",
+      type: "user",
+      text: "second",
+      seq: 2,
+      at: "2026-01-01T03:00:00Z",
+    },
+  ];
+  const at = "2026-01-01T02:00:00Z";
+  const events = withPermissionChanges(messages, [
+    { from: "ask", to: "auto", at },
+    { from: "auto", to: "acceptEdits", at },
+  ]);
+  assert.deepEqual(
+    events.map((e) => (e.type === "notice" ? e.text : e.id)),
+    [
+      "a",
+      "Permissions changed from Supervised to Auto.",
+      "Permissions changed from Auto to Auto-accept edits.",
+      "b",
+    ],
+  );
+  assert.equal(new Set(events.map((e) => e.id)).size, 4);
+  assert.equal(withPermissionChanges(messages, undefined), messages);
 });

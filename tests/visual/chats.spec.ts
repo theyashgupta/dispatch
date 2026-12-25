@@ -2112,6 +2112,8 @@ for (const theme of ["dark", "light"] as const) {
       for (const state of [
         "idle",
         "new chat",
+        "permission line",
+        "unknown mode",
         "menu",
         "running",
         "request",
@@ -2141,6 +2143,12 @@ for (const theme of ["dark", "light"] as const) {
             permissionMode: "ask",
             provider: codex ? "codex" : undefined,
           };
+          if (state === "permission line") {
+            detail.permissionMode = "auto";
+            detail.permissionChanges = [{ from: "ask", to: "auto", at: at(0) }];
+          }
+          if (state === "unknown mode")
+            Reflect.set(detail, "permissionMode", "unexpected");
           await chatRoutes(page, [detail]);
           await page.route("**/api/**", (route) =>
             route.request().method() === "GET"
@@ -2219,6 +2227,18 @@ for (const theme of ["dark", "light"] as const) {
           await expect(page.locator("div.z-9999")).toHaveCount(0);
           const button = page.getByRole("button", { name: /^Permissions:/ });
           await expect(button).toBeVisible();
+          if (state === "permission line")
+            await expect(
+              page.getByText("Permissions changed from Supervised to Auto.", {
+                exact: true,
+              }),
+            ).toBeVisible();
+          if (state === "unknown mode") {
+            await expect(button).toHaveText("Supervised");
+            await expect(
+              page.locator("p").getByText("Supervised", { exact: true }),
+            ).toBeVisible();
+          }
           if (running || codex) await expect(button).toBeDisabled();
           else await expect(button).toBeEnabled();
           if (codex) {

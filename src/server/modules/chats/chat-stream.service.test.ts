@@ -1393,6 +1393,7 @@ test("a write that did not reach storage leaves the previous mode in memory", as
   await assert.rejects(svc.setChatPermissionMode(id, "skip"), {
     code: "chat-permission-save-failed",
   });
+  assert.equal(svc.requireChat(id).permissionChanges, undefined);
   assert.equal(svc.requireChat(id).permissionMode, "ask");
 });
 
@@ -1427,4 +1428,76 @@ test("a corrupt mode on a recovered chat returns to supervised launches", async 
   const [argv] = launches();
   assert.equal(argv[argv.indexOf("--permission-mode") + 1], "manual");
   assert.equal(argv.includes(DEFAULT_CLAUDE_ARGS), false);
+});
+
+test("each permission pair resumes with only the selected flags", async () => {
+  configure({
+    claudeArgs:
+      DEFAULT_CLAUDE_ARGS +
+      " --permission-mode bypassPermissions --allowedTools Edit",
+  });
+  scenario([[{ type: "result" }]]);
+  const modes = ["ask", "acceptEdits", "auto", "skip"] as const;
+  for (const from of modes) {
+    for (const to of modes) {
+      const id = await newChat({ permissionMode: from });
+      await svc.sendChatInput(id, "start", []);
+      await idleAlive(id);
+      seedTranscript(id);
+      await svc.setChatPermissionMode(id, to);
+      assert.equal(svc.chatStreamStatus(id).alive, from === to);
+      if (from === to) await realStop(svc.chatKey(id));
+      await svc.sendChatInput(id, "resume", []);
+      await idleAlive(id);
+      const argv = launches().at(-1);
+      assert.ok(argv);
+      assert.equal(argv[argv.indexOf("--resume") + 1], SID);
+      assert.equal(argv.includes("bypassPermissions"), false);
+      assert.equal(argv.includes(DEFAULT_CLAUDE_ARGS), to === "skip");
+      assert.equal(argv.includes("--allowedTools"), to === "skip");
+      assert.deepEqual(
+        argv.flatMap((item, i) =>
+          item === "--permission-mode" ? [argv[i + 1]] : [],
+        ),
+        to === "skip" ? [] : [to === "ask" ? "manual" : to],
+      );
+      assert.equal(
+        svc.requireChat(id).permissionChanges?.length ?? 0,
+        from === to ? 0 : 1,
+      );
+      await realStop(svc.chatKey(id));
+    }
+  }
+});
+
+test("the idle child keeps a helper or a background shell until it finishes", async () => {
+  for (const helper of [true, false]) {
+    const task = (subtype: string) => ({
+      type: "raw",
+      frame: { type: "system", subtype, task_id: "job" },
+    });
+    scenario([
+      [
+        helper ? { type: "subagent", open: true } : task("task_started"),
+        { type: "result" },
+      ],
+      [
+        helper ? { type: "subagent_done" } : task("task_notification"),
+        { type: "result" },
+      ],
+    ]);
+    const id = await newChat();
+    await svc.sendChatInput(id, "start", []);
+    await idleAlive(id);
+    await assert.rejects(svc.setChatPermissionMode(id, "skip"), {
+      status: 409,
+      code: "background-work",
+    });
+    assert.equal(svc.chatStreamStatus(id).alive, true);
+    assert.equal(svc.requireChat(id).permissionMode, "ask");
+    await svc.sendChatInput(id, "finish", []);
+    await idleAlive(id);
+    await svc.setChatPermissionMode(id, "auto");
+    assert.equal(svc.chatStreamStatus(id).alive, false);
+  }
 });

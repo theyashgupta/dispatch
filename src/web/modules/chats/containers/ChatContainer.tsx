@@ -13,6 +13,7 @@ import type { QueueRow } from "../../../../shared/chat-queue.js";
 import { ChatPermissionControl } from "@/modules/chats/components/ChatPermissionControl";
 import {
   CHAT_PERMISSION_BUSY,
+  chatPermissionMode,
   type ChatDetail,
 } from "../../../../shared/chats.js";
 import { withPendingSend } from "../../../../shared/chat-groups.js";
@@ -27,6 +28,7 @@ import {
   chatMark,
   chatSendFailureCopy,
   chatSessionId,
+  withPermissionChanges,
   firstSendPending,
 } from "@/modules/chats/domain/chat-state";
 import {
@@ -76,7 +78,7 @@ export function ChatContainer({ chat }: ChatContainerProps) {
       model: chat.modelChoice?.model,
       effort: chat.modelChoice?.effort,
       folder: chat.folder,
-      permissionMode: chat.permissionMode,
+      permissionMode: chatPermissionMode(chat.permissionMode),
     },
     cardOf: (turn) => chatCard(chat, turn),
     shown: true,
@@ -167,6 +169,10 @@ export function ChatContainer({ chat }: ChatContainerProps) {
           askOnly={provider === "codex"}
           saving={permission.isPending}
           reason={reason}
+          background={
+            permission.data?.ok === false &&
+            permission.data.error === "background-work"
+          }
           conflict={
             permission.data?.ok === false && permission.data.status === 409
           }
@@ -196,14 +202,20 @@ export function ChatContainer({ chat }: ChatContainerProps) {
           />
         )
       }
-      found={session.found || first.pending || timeline.pending}
+      found={
+        session.found ||
+        first.pending ||
+        timeline.pending ||
+        !!chat.permissionChanges?.length
+      }
       working={session.working || timeline.starting || first.pending}
       load={timeline.pending || first.pending ? "success" : session.load}
-      events={
+      events={withPermissionChanges(
         first.pending
           ? [...first.events, ...timeline.events.slice(transcriptEvents.length)]
-          : timeline.events
-      }
+          : timeline.events,
+        chat.permissionChanges,
+      )}
       live
       empty={CHAT_EMPTY}
     />

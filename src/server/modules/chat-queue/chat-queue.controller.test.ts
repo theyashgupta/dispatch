@@ -44,6 +44,27 @@ void test("queue routes require a user and repeat edits and removals safely", as
   assert.equal((await request("GET", "/" + id, undefined, false)).status, 403);
   assert.equal((await request("GET", "/" + randomUUID())).status, 404);
   assert.deepEqual((await request("GET", "/" + id)).body, { state: "waiting" });
+  const permissionMode = "skip";
+  assert.equal(
+    (await request("PATCH", "/" + id, { text: "edit", rev: 1, permissionMode }))
+      .status,
+    400,
+  );
+  assert.equal(
+    (await request("POST", "/" + id + "/send", { rev: 1, permissionMode }))
+      .status,
+    400,
+  );
+  assert.equal(
+    (
+      await request("POST", "/release", {
+        sessionId: ownerId,
+        holdId: randomUUID(),
+        permissionMode,
+      })
+    ).status,
+    400,
+  );
   const list = "?owner=" + ownerId;
   assert.equal((await request("GET", list, undefined, false)).status, 403);
   assert.equal((await request("GET", list)).status, 200);

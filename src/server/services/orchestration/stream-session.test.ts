@@ -2495,3 +2495,17 @@ void test("a held message result cannot confirm a later effort choice", async (t
   assert.equal(stream.streamModelState(s.key)?.effort, "low");
   assert.equal(s.persistedEffort(), "high");
 });
+
+void test("background work belongs to the live child", async () => {
+  const s = await streamCard("helper", [
+    [{ type: "subagent", open: true }, { type: "result" }],
+  ]);
+  await stream.startStream(s.cardId, s.sessionId, s.launch(), "start");
+  await waitFor(
+    () => Promise.resolve(stream.streamHasBackgroundWork(s.sessionId)),
+    5000,
+    "helper",
+  );
+  await stream.stopStream(s.sessionId);
+  assert.equal(stream.streamHasBackgroundWork(s.sessionId), false);
+});

@@ -1019,3 +1019,28 @@ test("a permission change returns the same detail a second tab reads", async () 
   await svc.updateChatPermission(id, "auto");
   assert.equal(svc.getChat(id).permissionMode, "auto");
 });
+
+test("permission history survives a cold read, ignores retries and starts from a safe mode", async () => {
+  const id = "unknown-mode";
+  idleRow(id, env.root, false);
+  const row = table.rows.get(id);
+  assert.ok(row);
+  Reflect.set(row, "permissionMode", "unexpected");
+  assert.equal(svc.getChat(id).permissionMode, "ask");
+  await svc.updateChatPermission(id, "auto");
+  await svc.updateChatPermission(id, "auto");
+  await svc.updateChatPermission(id, "skip");
+  const saved = table.getChat(id);
+  assert.ok(saved);
+  const cold = "permission-reload";
+  table.rows.set(cold, { ...saved, id: cold });
+  const changes = svc.getChat(cold).permissionChanges;
+  assert.deepEqual(
+    changes?.map(({ from, to }) => [from, to]),
+    [
+      ["ask", "auto"],
+      ["auto", "skip"],
+    ],
+  );
+  assert.ok(changes?.every(({ at }) => Number.isFinite(Date.parse(at))));
+});

@@ -800,6 +800,8 @@ test("chat worktree data survives a reopen and old chats have no worktree", asyn
   const linked = {
     ...row,
     id: "linked",
+    permissionChanges: [{ from: row.permissionMode, to: "auto" as const, at }],
+    permissionMode: "auto" as const,
     folder: path.join(env.dispatchDir, "chats", "linked", "repo"),
     worktree: { repo, branch: "chat/12345678" },
   };

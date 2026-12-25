@@ -104,6 +104,58 @@ export interface PendingRequest {
 const isObject = (value: unknown): value is Json =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
+export function readBackgroundWork(
+  line: string,
+): { id: string; running: boolean }[] {
+  if (
+    !line.includes('"task_id"') &&
+    !line.includes('"tool_use"') &&
+    !line.includes('"tool_result"')
+  )
+    return [];
+  let row: unknown;
+  try {
+    row = JSON.parse(line);
+  } catch {
+    return [];
+  }
+  if (!isObject(row)) return [];
+  if (
+    row.type === "system" &&
+    typeof row.task_id === "string" &&
+    row.task_id &&
+    (row.subtype === "task_started" ||
+      row.subtype === "task_progress" ||
+      row.subtype === "task_notification")
+  ) {
+    return [
+      {
+        id: "task:" + row.task_id,
+        running: row.subtype !== "task_notification",
+      },
+    ];
+  }
+  if (!isObject(row.message) || !Array.isArray(row.message.content)) return [];
+  const changes: { id: string; running: boolean }[] = [];
+  for (const block of row.message.content) {
+    if (!isObject(block)) continue;
+    if (
+      row.type === "assistant" &&
+      block.type === "tool_use" &&
+      (block.name === "Task" || block.name === "Agent") &&
+      typeof block.id === "string"
+    )
+      changes.push({ id: "tool:" + block.id, running: true });
+    if (
+      row.type === "user" &&
+      block.type === "tool_result" &&
+      typeof block.tool_use_id === "string"
+    )
+      changes.push({ id: "tool:" + block.tool_use_id, running: false });
+  }
+  return changes;
+}
+
 const str = (value: unknown): string =>
   typeof value === "string" ? value : "";
 
@@ -370,7 +422,12 @@ export function sessionRules(suggestions: unknown[]): Json[] {
       (s): s is Json =>
         isObject(s) && s.type === "addRules" && s.behavior === "allow",
     )
-    .map((s) => ({ ...s, destination: "session" }));
+    .map(({ type, behavior, rules }) => ({
+      type,
+      behavior,
+      rules,
+      destination: "session",
+    }));
 }
 
 function ruleText(rules: Json[]): string {

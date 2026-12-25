@@ -28,6 +28,8 @@ import { DEFAULT_BOARD_KEY } from "../../../shared/board-key.js";
 import {
   chatCapRefusal,
   CHAT_PERMISSION_MODES,
+  chatPermissionMode,
+  CHAT_PERMISSION_BACKGROUND,
   CHAT_PERMISSION_BUSY,
   type ChatPermissionMode,
   CHAT_IDLE_STOP_MINUTES_DEFAULT,
@@ -100,6 +102,7 @@ import {
 import { interruptStreamOwner } from "../interrupt/index.js";
 import {
   ownedTranscriptPage,
+  transcriptHasBackgroundWork,
   setTranscriptOwner,
 } from "../../services/orchestration/session-transcript.js";
 import {
@@ -109,6 +112,7 @@ import {
   streamAccountId,
   streamBusy,
   streamLaunching,
+  streamHasBackgroundWork,
   streamStatus,
   type StreamLaunch,
   type StreamOwnerPort,
@@ -196,12 +200,10 @@ export function chatSettings(): ChatSettings {
 }
 
 function cacheChat(row: ChatRow): void {
-  if (
-    !CHAT_PERMISSION_MODES.includes(row.permissionMode) ||
+  row.permissionMode =
     sessionProvider(row) === "codex"
-  ) {
-    row.permissionMode = "ask";
-  }
+      ? "ask"
+      : chatPermissionMode(row.permissionMode);
   records.set(row.id, row);
 }
 
@@ -473,6 +475,12 @@ export function setChatPermissionMode(
       throw new ValidationError("invalid-permission-mode");
     if (chatBusy(id)) throw refusal("turn-running", CHAT_PERMISSION_BUSY);
     if (chat.permissionMode === mode) return;
+    const key = chatKey(id);
+    if (
+      streamHasBackgroundWork(key) ||
+      (streamStatus(id, key).alive && transcriptHasBackgroundWork(key))
+    )
+      throw refusal("background-work", CHAT_PERMISSION_BACKGROUND);
     const change = savePermissionMode(id, mode);
     stopping.set(
       id,
@@ -502,14 +510,24 @@ async function savePermissionMode(
   }
   const chat = requireChat(id);
   const previous = chat.permissionMode;
+  const history = chat.permissionChanges;
   try {
     await writeChat(id, (row) => {
       row.permissionMode = mode;
+      row.permissionChanges = [
+        ...(history ?? []),
+        {
+          from: previous,
+          to: mode,
+          at: new Date(chatStreamTools.now()).toISOString(),
+        },
+      ];
     });
     if (getChatRow(id)?.permissionMode !== mode)
       throw new InternalError("chat-permission-save-failed");
   } catch (error) {
     chat.permissionMode = previous;
+    chat.permissionChanges = history;
     throw error;
   }
   requireChat(id);

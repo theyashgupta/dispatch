@@ -312,6 +312,16 @@ test("GET /stream shows the request and POST /stream/requests/:requestId answers
     ).status,
     403,
   );
+  const injected = await call(
+    "POST",
+    `/chats/${id}/stream/requests/${requestId}`,
+    {
+      choice: "allow_session",
+      permissionMode: "skip",
+    },
+  );
+  assert.equal(injected.status, 400);
+  assert.equal((await call("GET", `/chats/${id}`)).json?.permissionMode, "ask");
   const busy = await call("PUT", `/chats/${id}/permission-mode`, {
     permissionMode: "auto",
   });
@@ -837,3 +847,53 @@ test("only the permission route changes the mode returned on the next read", asy
     await streamSvc.removeChat(UNKNOWN);
   }
 });
+
+test("an agent cannot set permissions through a local request or queued input", async () => {
+  const path = `/chats/${UNKNOWN}`;
+  assert.equal(
+    (
+      await bare(
+        path + "/permission-mode",
+        undefined,
+        { permissionMode: "skip" },
+        "PUT",
+      )
+    ).status,
+    403,
+  );
+  assert.equal(
+    (
+      await call("POST", path + "/input", {
+        delivery: "queue",
+        text: "next",
+        permissionMode: "skip",
+      })
+    ).status,
+    400,
+  );
+});
+
+for (const [source, header, value] of [
+  ["hook", "x-dispatch-token", "hook"],
+  ["tool server", "authorization", "Bearer tool"],
+]) {
+  test(`a ${source} credential cannot authorize a permission choice`, async () => {
+    for (const method of ["PUT", "POST"]) {
+      const path =
+        method === "PUT" ? `/chats/${UNKNOWN}/permission-mode` : "/chats";
+      const response = await fetch(base + path, {
+        method,
+        headers: {
+          "content-type": "application/json",
+          "sec-fetch-site": "same-origin",
+          [header]: value,
+        },
+        body: JSON.stringify({
+          permissionMode: "skip",
+          ...(method === "POST" && { text: "start" }),
+        }),
+      });
+      assert.equal(response.status, 403);
+    }
+  });
+}
