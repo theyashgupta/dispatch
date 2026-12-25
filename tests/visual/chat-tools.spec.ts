@@ -270,11 +270,7 @@ test("find stays with the browser while focus is beside a chat", async ({
   await expect(page.getByLabel("Find in chat")).toHaveCount(0);
 });
 
-test("an oversized paste from outside the answer box explains the refusal", async ({
-  page,
-}) => {
-  await page.goto(url.replace("#chat-tools", "#session-switch"));
-  await expect(page.locator("[data-request-panel]")).toBeVisible();
+async function pasteTooMuch(page: Page) {
   await page.evaluate(() => {
     if (document.activeElement instanceof HTMLElement)
       document.activeElement.blur();
@@ -289,5 +285,25 @@ test("an oversized paste from outside the answer box explains the refusal", asyn
     );
   });
   await expect(page.getByRole("alert")).toContainText("too long");
+}
+
+test("stashing a recalled prompt clears an oversized paste warning", async ({
+  page,
+}) => {
+  await open(page);
+  await box(page).press("ArrowUp");
+  await expect(box(page)).not.toHaveValue("");
+  await pasteTooMuch(page);
+  await box(page).press("ControlOrMeta+s");
+  await expect(box(page)).toHaveValue("");
+  await expect(page.getByRole("alert")).toHaveCount(0);
+});
+
+test("an oversized paste from outside the answer box explains the refusal", async ({
+  page,
+}) => {
+  await page.goto(url.replace("#chat-tools", "#session-switch"));
+  await expect(page.locator("[data-request-panel]")).toBeVisible();
+  await pasteTooMuch(page);
   await expect(box(page)).toHaveValue("");
 });

@@ -179,6 +179,7 @@ function composer(
   let focusCalls = 0;
   let menu: ComponentProps<typeof StashMenu> | undefined;
   let visibleFiles = 0;
+  let removeFile: () => void;
   let dropFiles!: (event: {
     dataTransfer: { types: string[]; files: File[] };
     preventDefault: () => void;
@@ -240,8 +241,10 @@ function composer(
         >(node)
       )
         return;
-      if (node.type === ComposerAttachmentStrip)
+      if (node.type === ComposerAttachmentStrip) {
         visibleFiles = node.props.attachments.length;
+        removeFile = () => node.props.onRemove(node.props.attachments[0].id);
+      }
       if (node.props.onDrop) dropFiles = node.props.onDrop;
       Children.forEach(node.props.children, inspect);
     }
@@ -447,6 +450,7 @@ function composer(
       act(() => pick(option));
     },
     visibleFiles: () => visibleFiles,
+    removeFile: () => act(() => removeFile()),
     dropFile() {
       act(() =>
         dropFiles({
@@ -1948,31 +1952,71 @@ test("a pending send cannot stash new typing before the refusal returns", async 
   assert.equal(c.field().value, "first\nsecond");
 });
 
-test("only the current offer is consumed, even when later offers have identical text", async (t) => {
-  const c = composer(t);
-  const preset = unsentPreset("returned");
-  c.render({ preset });
-  await c.key("s");
-  c.render({ preset });
-  assert.equal(c.field().value, "");
-  c.render({ preset: unsentPreset("returned") });
-  assert.equal(c.field().value, "returned");
-  await c.key("s");
-  c.render({ preset: null });
-  c.render({ preset });
-  assert.equal(c.field().value, "returned");
-  await c.key("s");
-  c.reload();
-  c.render({ preset: unsentPreset("returned") });
-  assert.equal(c.field().value, "returned");
+test("a stashed server return stays hidden until a send or a different return", async (t) => {
+  for (const [action, expected] of [
+    ["remount", ""],
+    ["reload", ""],
+    ["switch", ""],
+    ["toggle", ""],
+    ["send", "returned"],
+    ["different", "changed"],
+    ["Ask", "returned"],
+  ]) {
+    const draftKey = crypto.randomUUID();
+    const c = composer(t, false, draftKey);
+    const preset = unsentPreset("returned");
+    c.render({ preset });
+    await c.key("s");
+    assert.equal(c.field().value, "", action);
+    switch (action) {
+      case "remount":
+        c.remount(unsentPreset("returned"));
+        break;
+      case "reload":
+        c.reload();
+        c.render({ preset: unsentPreset("returned") });
+        break;
+      case "switch":
+        c.leave();
+        c.render({ draftKey: "another", preset });
+        assert.equal(c.field().value, "returned");
+        c.leave();
+        c.render({ draftKey, preset });
+        break;
+      case "toggle":
+        c.render({ preset: { text: "Ask about a finding" } });
+        c.type("");
+        c.render({ preset: null });
+        c.render({ preset });
+        break;
+      case "send":
+        c.type("next");
+        await c.key("Enter");
+        await c.finish(true);
+        assert.equal(c.field().value, "");
+        c.render({ preset: unsentPreset("returned") });
+        break;
+      case "different":
+        c.render({ preset: unsentPreset("changed") });
+        break;
+      case "Ask":
+        c.render({ preset: { text: "returned" } });
+        break;
+    }
+    assert.equal(c.field().value, expected, action);
+    if (action === "different" || action === "send") {
+      c.remount(preset);
+      assert.equal(c.field().value, "returned");
+    }
+  }
 });
 
 test("stashing my own draft does not suppress a later matching offer", async (t) => {
   const c = composer(t);
   c.type("mine");
-  c.render({ preset: { text: "other" } });
+  c.render({ preset: unsentPreset("other") });
   await c.key("s");
-  c.render({ preset: { text: "other" } });
+  c.remount(unsentPreset("other"));
   assert.equal(c.field().value, "other");
 });
 
@@ -2023,4 +2067,7 @@ test("an oversized file alone stays attached when nothing would be stashed", asy
   assert.equal(c.visibleFiles(), 1);
   assert.equal(c.stash(), undefined);
   assert.match(c.alerts(), /too large.*smaller/i);
+  c.removeFile();
+  assert.equal(c.visibleFiles(), 0);
+  assert.equal(c.alerts(), "");
 });

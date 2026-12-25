@@ -147,7 +147,7 @@ export function ChatComposer({
   model = null,
   account = null,
   draftKey,
-  preset = null,
+  preset: offered = null,
   restore = null,
   controls = null,
   placeholder,
@@ -167,6 +167,15 @@ export function ChatComposer({
       ? { label: `Message ${agent}`, placeholder: `Reply to ${agent}` }
       : DEFAULT_COMPOSER_LABELS;
   const [saved] = useState(() => openDraft(draftKey));
+  const [skipped, setSkipped] = useState(saved.stashedReturn);
+  const preset =
+    offered?.serverUnsent && offered.text === skipped ? null : offered;
+  useLayoutEffect(() => {
+    if (skipped && offered?.serverUnsent && offered.text !== skipped) {
+      saved.saveStashedReturn("");
+      setSkipped("");
+    }
+  }, [offered, saved, skipped]);
   const [submitting, setSubmitting] = useState(!!saved.inherited);
   const [restored, setRestored] = useState(!!saved.initial);
   const [localDraft, setDraft] = useState(
@@ -570,8 +579,14 @@ export function ChatComposer({
       answer.onSubmit(value);
       return;
     }
+    if (!lock?.files && sending.current) return;
+    if (skipped) {
+      saved.saveStashedReturn("");
+      setSkipped("");
+      // The offer already on screen predates this send.
+      setShownPreset(offered);
+    }
     if (lock?.files) return void onSend(lock.text, lock.files);
-    if (sending.current) return;
     restoreSend(undefined);
     sending.current = true;
     setSubmitting(true);
@@ -657,8 +672,15 @@ export function ChatComposer({
     preview: !!preview,
     setStashNote,
     clear: () => {
+      setPasteRefusal(null);
       if (preview) setPreview(null);
-      else edit("");
+      else {
+        if (preset?.serverUnsent && prompt === preset.text) {
+          saved.saveStashedReturn(prompt);
+          setSkipped(prompt);
+        }
+        edit("");
+      }
       drop(attachments.map((a) => a.id));
       setRefusals([]);
     },
@@ -800,7 +822,10 @@ export function ChatComposer({
         <ComposerAttachmentStrip
           attachments={answer ? [] : attachments}
           onRemove={(id) => {
-            if (!onStored || !(submitting || lock)) drop([id]);
+            if (!onStored || !(submitting || lock)) {
+              setStashNote(null);
+              drop([id]);
+            }
           }}
         />
         <Textarea

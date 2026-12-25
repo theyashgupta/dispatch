@@ -102,6 +102,7 @@ export function restoreDraft(id: string, text: string) {
 /** Share pending sends so remounting cannot bypass the send block. */
 export function openDraft(id?: string) {
   const key = id && "dsp.draft." + id;
+  const stashKey = id && "dsp.stashedReturn." + id;
   const tab = globalThis.window;
   const { pending, live, files }: Tab = tabs.get(tab) ?? {
     files: new Map(),
@@ -126,6 +127,10 @@ export function openDraft(id?: string) {
   }
   return {
     initial: stored,
+    stashedReturn: stashKey ? read(stashKey) : "",
+    saveStashedReturn(text: string) {
+      if (stashKey) write(stashKey, text);
+    },
     returnFiles(items: ComposerAttachment[]) {
       if (key && items.length) files.set(key, items);
     },
