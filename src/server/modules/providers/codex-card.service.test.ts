@@ -64,6 +64,7 @@ let turnId = "";
 const failStart = new Set<string>();
 const failStop = new Set<string>();
 let rejectTurn = false;
+let rejectOpenAndStop = false;
 let disconnect: () => void;
 const provider = createCodexProvider({
   server: {
@@ -139,6 +140,11 @@ const provider = createCodexProvider({
 lookupProvider("codex").stop = provider.stop;
 lookupProvider("codex").open = (input) => {
   assert.equal(input.claude, undefined);
+  if (rejectOpenAndStop) {
+    rejectOpenAndStop = false;
+    failStop.add(input.sessionId);
+    return Promise.reject(new Error("Cannot connect"));
+  }
   return provider.open(input);
 };
 const choice = {
@@ -157,6 +163,7 @@ async function started() {
   const c = await card();
   await startSession(c.id, choice.extraDirection, config, choice);
   assert.equal(c.read().startError, null);
+  assert.equal(c.read().provisioningIntent, undefined);
   assert.equal(c.session().provider, "codex");
   assert.equal(c.session().runtime, "stream");
   assert.equal(c.session().tmuxSession, undefined);
@@ -369,6 +376,7 @@ async function failedStart() {
   failStart.add(before.id);
   await startSession(c.id, "", config, choice);
   assert.ok(c.read().startError);
+  assert.equal(c.read().provisioningIntent, undefined);
   return { ...c, before };
 }
 
@@ -382,41 +390,151 @@ void test("Retry carries Codex through the dialog and refuses a blocked retry", 
     return Promise.resolve();
   };
   t.mock.method(sessionStarter, "start", capture);
-  await startCardFromDialog(c.id, { extraDirection: "" });
+  const retry = { extraDirection: "", provider: c.read().startError?.provider };
+  await startCardFromDialog(c.id, retry);
   assert.equal(providerId, "codex");
+  await startCardFromDialog(c.id, { extraDirection: "" });
+  assert.equal(providerId, undefined);
   await store.setBlockedBy(c.id, ["other"]);
-  await assert.rejects(
-    prepareCardStart(c.id, { extraDirection: "" }),
-    /blocked/i,
-  );
+  await assert.rejects(prepareCardStart(c.id, retry), /blocked/i);
 });
 
-void test("Retry of a failed new session retains the Codex choice", async () => {
+void test("which provider a start uses depends on the request and the existing thread", async () => {
   const c = await card();
-  await store.setStartError(c.id, {
-    provider: "codex",
-    newSession: true,
+  const first = structuredClone(c.read());
+  const error = {
     step: "preparing workspace",
     stderr: "Failed",
+    provider: "codex" as const,
+  };
+  const early = { ...first, startError: error };
+  const another = { ...first, startError: { ...error, newSession: true } };
+  const failed = await failedStart();
+  const late = structuredClone(failed.read());
+  const during = await card();
+  await store.setProvisioning(during.id, "Starting Codex…", {
+    provider: "codex",
+    sessionId: during.session().id,
   });
-  assert.equal(codexStart(c.read(), undefined, true), true);
-  await startSession(c.id, "", config, { newSession: true });
-  assert.equal(c.read().startError, null);
-  assert.equal(c.session().provider, "codex");
-  await stopStream(c.session().id);
+  await store.prepareCodexSession(during.id, during.session().id);
+  await store.setProvisioning(c.id, "Preparing workspace…", {
+    provider: "codex",
+    newSession: true,
+  });
+  await store.load();
+  const interrupted = c.read();
+  assert.equal(interrupted.startError?.step, "interrupted");
+  assert.equal(interrupted.startError?.newSession, true);
+  assert.equal(interrupted.provisioningIntent, undefined);
+  const prepared = during.read();
+  assert.equal(during.session().state, "stopped");
+  assert.equal(during.session().codexStopPending, true);
+  const thread = {
+    ...prepared,
+    sessions: [{ ...during.session(), claudeSessionId: randomUUID() }],
+  };
+  const claude = {
+    ...first,
+    sessions: [{ ...first.sessions![0], claudeSessionId: randomUUID() }],
+  };
+  const rows = [
+    ["first default", first, undefined, false, undefined, false],
+    ["first explicit", first, "codex", false, undefined, true],
+    [
+      "retry before preparation",
+      early,
+      early.startError.provider,
+      false,
+      undefined,
+      true,
+    ],
+    [
+      "retry after preparation",
+      late,
+      late.startError?.provider,
+      false,
+      undefined,
+      true,
+    ],
+    [
+      "retry new session",
+      another,
+      another.startError.provider,
+      true,
+      undefined,
+      true,
+    ],
+    [
+      "retry after restart",
+      interrupted,
+      interrupted.startError?.provider,
+      true,
+      undefined,
+      true,
+    ],
+    ["fresh without account", late, undefined, false, undefined, false],
+    ["fresh with account", late, undefined, false, "default", false],
+    ["no thread", prepared, undefined, false, undefined, false],
+    [
+      "retry interrupted open",
+      prepared,
+      prepared.startError?.provider,
+      false,
+      undefined,
+      true,
+    ],
+    ["existing Codex thread", thread, undefined, false, undefined, true],
+    [
+      "existing Claude conversation",
+      claude,
+      undefined,
+      false,
+      undefined,
+      false,
+    ],
+    ["refuse conversion", claude, "codex", false, undefined, /conversation/i],
+  ] as const;
+  for (const [name, record, provider, newSession, account, expected] of rows) {
+    const select = () =>
+      codexStart(record, provider, newSession, undefined, account);
+    if (expected instanceof RegExp) assert.throws(select, expected, name);
+    else assert.equal(select(), expected, name);
+  }
 });
 
-void test("a failed first open restores the session and leaves fresh starts free to use Claude", async () => {
+void test("failed undo retains the stopped Codex owner until Stop or Reset succeeds", async () => {
+  for (const newSession of [false, true]) {
+    const c = await card();
+    await flush();
+    rejectOpenAndStop = true;
+    await startSession(c.id, "", config, { ...choice, newSession });
+    assert.equal(c.read().startError?.provider, "codex");
+    assert.equal(c.read().startError?.newSession === true, newSession);
+    assert.equal(c.read().provisioningIntent, undefined);
+    const sessions = c.read().sessions!;
+    assert.equal(sessions.length, newSession ? 2 : 1);
+    const owner = sessions.at(-1)!;
+    assert.equal(owner.provider, "codex");
+    assert.equal(owner.state, "stopped");
+    assert.equal(owner.codexStopPending, true);
+    assert.equal(owner.runtime, "stream");
+    assert.equal(stops.at(-1), owner.id);
+    if (newSession) {
+      await store.moveCardManual(c.id, "done");
+      await stopDoneSession(c.id);
+      await assert.rejects(stopDoneSession(c.id), /no live session/);
+    } else {
+      assert.deepEqual(await resetCard(c.id), { ok: true });
+    }
+    assert.equal(stops.filter((key) => key === owner.id).length, 2);
+  }
+});
+
+void test("a failed first open restores the session and allows another Codex session", async () => {
   const c = await failedStart();
   assert.equal(c.session().provider, c.before.provider);
   assert.equal(c.session().runtime, c.before.runtime);
   assert.equal(c.session().agentLabel, c.before.agentLabel);
-  assert.equal(
-    codexStart(c.read(), undefined, false, undefined, "default"),
-    false,
-  );
-  assert.equal(codexStart({ ...c.read(), startError: null }, undefined), false);
-  assert.equal(codexStart(c.read(), undefined, true), false);
   await startSession(c.id, "", config, { ...choice, newSession: true });
   const second = c.session().id;
   assert.notEqual(second, c.before.id);

@@ -26,6 +26,7 @@ export const doneStopTools: DoneStopDeps = {
 
 function live(session: Session): boolean {
   return (
+    session.codexStopPending === true ||
     session.tmuxSession != null ||
     (session.runtime === "stream" && session.state !== "stopped")
   );

@@ -382,12 +382,19 @@ export async function startSession(
       requestedAccountId: opts?.account,
     };
 
+    const intent = codex
+      ? {
+          provider: "codex" as const,
+          ...(wantsNewSession && { newSession: true }),
+          sessionId: reserved?.sessionId ?? card.activeSessionId,
+        }
+      : undefined;
     const done: SagaStep[] = [];
     let currentStep: SagaStep | undefined;
     try {
       const memory = await waitForMemory(
         card.boardKey ?? DEFAULT_BOARD_KEY,
-        () => store.setProvisioning(cardId, "Waiting for memory…"),
+        () => store.setProvisioning(cardId, "Waiting for memory…", intent),
       );
       if (!memory.ok)
         throw new StartStepError(MEMORY_STEP, memory.reason, "config");
@@ -398,6 +405,7 @@ export async function startSession(
           codex && step.name === "starting claude"
             ? "Starting Codex…"
             : step.statusText,
+          intent,
         );
         await step.run(ctx);
         done.push(step);
@@ -445,11 +453,11 @@ export async function startSession(
       }
       if (reserved != null) {
         const reservedId = reserved.sessionId;
-        const thread =
-          codex &&
-          store.getCard(cardId)?.sessions?.find((s) => s.id === reservedId)
-            ?.claudeSessionId;
-        if (!thread) await store.rollbackReservedSession(cardId, reservedId);
+        const owner = store
+          .getCard(cardId)
+          ?.sessions?.find((s) => s.id === reservedId);
+        if (!codex || (!owner?.claudeSessionId && !owner?.codexStopPending))
+          await store.rollbackReservedSession(cardId, reservedId);
       }
       const startError = toStartError(
         err,

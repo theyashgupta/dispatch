@@ -994,9 +994,12 @@ const startClaude: SagaStep = {
   name: "starting claude",
   statusText: "Starting Claude…",
   async run(ctx) {
+    const current = store.getCard(ctx.card.id);
+    const sessionId = ctx.sessionId ?? current?.activeSessionId;
+    const target = current?.sessions?.find((s) => s.id === sessionId);
+    if (target?.codexStopPending)
+      await streamTools.stop(target.id, undefined, "codex");
     if (ctx.codex) {
-      const sessionId =
-        ctx.sessionId ?? store.getCard(ctx.card.id)?.activeSessionId;
       if (!sessionId) throw new Error("Missing Codex workspace.");
       ctx.beforeCodex = await store.prepareCodexSession(ctx.card.id, sessionId);
       const prepared = store
@@ -1015,19 +1018,16 @@ const startClaude: SagaStep = {
       };
       return;
     }
+    if (target?.provider === "codex" && !target.claudeSessionId)
+      await store.releaseCodexSession(ctx.card.id, target.id);
     const account = await resolveLaunchAccount(await startAccountOf(ctx));
     ctx.claudeAccountId = account.id;
     if (streamRuntimeWanted(ctx.card)) {
       await prepareStreamStart(ctx, account);
       return;
     }
-    const current = store.getCard(ctx.card.id);
-    const targetId = ctx.sessionId ?? current?.activeSessionId;
-    if (
-      targetId !== undefined &&
-      current?.sessions?.find((s) => s.id === targetId)?.runtime === "stream"
-    ) {
-      await store.setSessionRuntime(ctx.card.id, targetId, undefined);
+    if (target?.runtime === "stream") {
+      await store.setSessionRuntime(ctx.card.id, target.id, undefined);
     }
     ctx.releaseLogin = holdClaudeLogin(account.id);
     await launchClaude({
@@ -1052,17 +1052,28 @@ const startClaude: SagaStep = {
   async undo(ctx) {
     if (ctx.stream) {
       const { sessionId } = ctx.stream;
-      await streamTools.stop(sessionId).catch(() => {});
       if (ctx.beforeCodex) {
-        await store.rollbackCodexSession(ctx.card.id, ctx.beforeCodex);
+        let stopPending = false;
+        try {
+          await streamTools.stop(sessionId, undefined, "codex");
+        } catch {
+          stopPending = true;
+        }
+        await store.rollbackCodexSession(
+          ctx.card.id,
+          ctx.beforeCodex,
+          stopPending,
+        );
         const token = store
           .getCard(ctx.card.id)
           ?.sessions?.find((s) => s.id === sessionId)?.hookToken;
         if (token) registerHookToken(token, ctx.card.id, sessionId);
-      } else
+      } else {
+        await streamTools.stop(sessionId).catch(() => {});
         await store
           .setSessionRuntime(ctx.card.id, sessionId, undefined)
           .catch(() => {});
+      }
     }
     if (ctx.tmuxSessionCreated) {
       await killSession(`=dsp-${ctx.sessionName}`).catch(() => {});

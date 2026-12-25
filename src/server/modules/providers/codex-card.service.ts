@@ -17,12 +17,9 @@ export function codexStart(
   const active = newSession
     ? undefined
     : card.sessions?.find((s) => s.id === card.activeSessionId);
-  const existing = active && sessionProvider(active) === "codex";
-  const retry =
-    account === undefined &&
-    card.startError?.provider === "codex" &&
-    (card.startError.newSession === true) === (newSession === true);
-  if (!existing && provider !== "codex" && !retry) return false;
+  const existing =
+    active && sessionProvider(active) === "codex" && agentSessionId(active);
+  if (!existing && provider !== "codex") return false;
   if (card.blockedBy?.length)
     throw new ConflictError("Codex cannot start a blocked card.");
   if (isLoopCard(card))

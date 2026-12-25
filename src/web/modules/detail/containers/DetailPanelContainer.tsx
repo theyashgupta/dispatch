@@ -843,7 +843,10 @@ export function DetailPanelContainer() {
           cleanupCard(id).catch(console.error);
         }}
         onRetryStart={(card) => {
-          if (retryStartAction(card) === "dialog") {
+          if (
+            !card.startError?.provider &&
+            retryStartAction(card) === "dialog"
+          ) {
             onStartRequest({ cardId: card.id, newSession: true });
             return;
           }
@@ -851,6 +854,7 @@ export function DetailPanelContainer() {
             id: card.id,
             extraDirection: card.extraDirection ?? "",
             newSession: card.startError?.newSession === true,
+            provider: card.startError?.provider,
           })
             .then((result) => {
               if (!result.ok) toast.error(startRefusalText(result));
