@@ -22,31 +22,37 @@ interface ChatPictureDialogProps {
   restoreFocus: (key: string) => void;
 }
 
+function pictureKeys(pictures: GalleryItem[]) {
+  return new Set(pictures.map((item) => item.key));
+}
+
 export function ChatPictureDialog({
   pictures,
   initial,
   onClose,
   restoreFocus,
 }: ChatPictureDialogProps) {
-  const [viewer, setViewer] = useState<{
-    pictures: GalleryItem[];
-    selected: GalleryItem | undefined;
-    opener: GalleryItem | undefined;
-  }>(() => {
-    const selected = resolvePicture(pictures, initial, new Set());
+  const [viewer, setViewer] = useState(() => {
+    const knownKeys = pictureKeys(pictures);
+    const selected = {
+      item: resolvePicture(pictures, initial, knownKeys),
+      knownKeys,
+    };
     return { pictures, selected, opener: selected };
   });
   if (pictures !== viewer.pictures) {
-    const knownKeys = new Set(viewer.pictures.map((item) => item.key));
-    const follow = (item: GalleryItem | undefined) =>
-      item && resolvePicture(pictures, item, knownKeys);
+    const previousKeys = pictureKeys(viewer.pictures);
+    const follow = ({ item, knownKeys }: typeof viewer.selected) => ({
+      item: item && resolvePicture(pictures, item, knownKeys, previousKeys),
+      knownKeys,
+    });
     setViewer({
       pictures,
       selected: follow(viewer.selected),
       opener: follow(viewer.opener),
     });
   }
-  const current = viewer.selected;
+  const current = viewer.selected.item;
   useEffect(() => {
     if (!current) onClose();
   }, [current, onClose]);
@@ -76,7 +82,7 @@ export function ChatPictureDialog({
         }}
         onCloseAutoFocus={(event) => {
           event.preventDefault();
-          restoreFocus(viewer.opener?.key ?? initial.key);
+          restoreFocus(viewer.opener.item?.key ?? initial.key);
         }}
       >
         <ChatPictureContent
@@ -86,7 +92,10 @@ export function ChatPictureDialog({
           navigate={(step) =>
             setViewer({
               ...viewer,
-              selected: gallery[pictureIndex(gallery, current.key, step)],
+              selected: {
+                item: gallery[pictureIndex(gallery, current.key, step)],
+                knownKeys: pictureKeys(pictures),
+              },
             })
           }
           close={onClose}

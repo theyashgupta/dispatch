@@ -49,6 +49,7 @@ Line form: `- Area: limit (ticket or pull request; release)`. A mark of `(not ch
 
 ## Chat
 
+- Chat: For equal pictures, the viewer follows the first new match or the last earlier match. It can select the wrong message, especially if no stored picture marks where older history ends. It can miss a renamed copy with a different URL already listed when the viewer opens. If you open a queued preview while its stored copy is already listed, the viewer keeps the preview as an extra entry. (LOCAL-500; next)
 - Chat: File chips show the name only. T3 Code also offers a download. (LOCAL-458; next)
 - Chat: When you send the same picture under two names, both messages show the name that was first used last. (LOCAL-458; next)
 - Chat: A picture becomes unavailable when its workspace or review worktree is removed. (LOCAL-458; next)
