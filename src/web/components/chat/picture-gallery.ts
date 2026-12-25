@@ -44,31 +44,38 @@ export function resolvePicture(
   pictures: GalleryItem[],
   selected: GalleryItem,
   knownKeys: ReadonlySet<string>,
+  previousKeys = knownKeys,
 ) {
   const current = pictures.find((item) => item.key === selected.key);
   if (current || !selected.src) return current;
-  const added = pictures.filter((item) => !knownKeys.has(item.key));
-  const matches = added.filter((item) => item.src === selected.src);
-  const sameSource =
-    matches.find((item) => item.position === selected.position) ?? matches[0];
-  if (sameSource) return sameSource;
+  const stored = pictures.filter(
+    (item) =>
+      !item.key.startsWith("queue-") && !item.key.startsWith("pending-send:"),
+  );
   const preview = selected.src.startsWith("data:");
-  if (!preview && !selected.key.startsWith("queue-")) return undefined;
-  const samePositionAndSize = (item: GalleryItem) =>
-    item.position === selected.position && item.size === selected.size;
-  const candidates = added.filter(samePositionAndSize);
-  const match = candidates.find((item) => item.name === selected.name);
-  if (match) return match;
-  if (candidates.length === 1) return candidates[0];
-  for (let i = pictures.length - 1; i >= 0; i--) {
-    const item = pictures[i];
-    if (
-      item.src === selected.src ||
-      (samePositionAndSize(item) && item.name === selected.name)
-    )
-      return item;
+  const queued = selected.key.startsWith("queue-");
+  const baseline = preview || queued ? knownKeys : previousKeys;
+  const added = stored.filter((item) => !baseline.has(item.key));
+  const sameSource = (item: GalleryItem) => item.src === selected.src;
+  const samePosition = (item: GalleryItem) =>
+    item.position === selected.position;
+  let candidates = added.filter(sameSource);
+  if (candidates.length) {
+    const aligned = candidates.filter(samePosition);
+    if (aligned.length) candidates = aligned;
+  } else if (preview || queued) {
+    candidates = added.filter(
+      (item) => samePosition(item) && item.size === selected.size,
+    );
+    const named = candidates.filter((item) => item.name === selected.name);
+    if (named.length) candidates = named;
+    if (!candidates.length && !preview)
+      candidates = stored.filter(
+        (item) => samePosition(item) && sameSource(item),
+      );
   }
-  return preview ? selected : undefined;
+  const fresh = candidates.filter((item) => !previousKeys.has(item.key));
+  return fresh.at(-1) ?? candidates.at(-1) ?? (preview ? selected : undefined);
 }
 
 /**

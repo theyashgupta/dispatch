@@ -174,6 +174,32 @@ test("the viewer keeps showing the same message's picture while the list changes
     navigate?: boolean;
   }[] = [
     {
+      label: "an older copy cannot replace a preview during a delivery gap",
+      initial: liveA,
+      steps: [
+        [[old, liveA], liveA],
+        [[old], liveA],
+        [[old, storedA], storedA],
+      ],
+    },
+    ...[a, liveA].map((initial) => ({
+      label: "a renamed picture arrives before removal of " + initial.src,
+      initial,
+      steps: [
+        [[initial], initial],
+        [[renamed, initial], initial],
+        [[renamed], renamed],
+      ] satisfies [GalleryItem[], GalleryItem][],
+    })),
+    {
+      label: "a second queue entry cannot take the place of A",
+      initial: a,
+      steps: [
+        [[storedA, a], a],
+        [[storedA, b], storedA],
+      ],
+    },
+    {
       label: "the stored URL appears before the queue poll removes A",
       initial: a,
       steps: [
@@ -260,6 +286,8 @@ test("the viewer keeps showing the same message's picture while the list changes
   type Content = {
     children: ReactElement<{
       picture: GalleryItem;
+      count: number;
+      index: number;
       navigate: (step: -1 | 1) => void;
     }>;
     onCloseAutoFocus: (event: Event) => void;
@@ -294,6 +322,15 @@ test("the viewer keeps showing the same message's picture while the list changes
         content?.children.props.picture.key,
         expected.key,
         label + " step " + index,
+      );
+      const gallery = pictures.includes(expected)
+        ? pictures
+        : [...pictures, expected];
+      assert.equal(content?.children.props.count, gallery.length, label);
+      assert.equal(
+        content?.children.props.index,
+        gallery.indexOf(expected),
+        label,
       );
       if (navigate && index === 0)
         act(() => {
