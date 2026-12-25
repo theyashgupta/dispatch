@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { expectShot } from "./shot.js";
 
 const seeded = `http://127.0.0.1:${process.env.DISPATCH_VISUAL_PORT}`;
 
@@ -13,14 +14,12 @@ for (const theme of ["dark", "light"] as const) {
         page.getByRole("heading", { name: "Enter access code" }),
       ).toBeVisible();
       await page.locator("input[name=code]").blur();
-      await expect(page).toHaveScreenshot(`remote-login-${theme}-${width}.png`);
+      await expectShot(page, `remote-login-${theme}-${width}.png`);
 
       await page.getByRole("button", { name: "Continue" }).click();
       await expect(page.getByRole("alert")).toBeVisible();
       await page.locator("input[name=code]").blur();
-      await expect(page).toHaveScreenshot(
-        `remote-login-error-${theme}-${width}.png`,
-      );
+      await expectShot(page, `remote-login-error-${theme}-${width}.png`);
     });
   }
 }
