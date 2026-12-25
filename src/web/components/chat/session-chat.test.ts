@@ -1,3 +1,4 @@
+import { queuePictures } from "../../../shared/chat-queue.js";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createElement } from "react";
@@ -364,4 +365,77 @@ test("only a steerable running draft shows both actions", () => {
     renderChat(emptyStream, [], false, { composer, stop }),
     /aria-label="(?:Send|Steer message)"/,
   );
+});
+
+test("chat, card and review timelines render image-only history through the selected session", () => {
+  const attachment = {
+    id: "image",
+    name: "one.webp",
+    kind: "image" as const,
+    mime: "image/webp",
+    size: 12,
+  };
+  for (const sessionId of ["chat:one", "card-session", "review:one"]) {
+    const html = renderChat(undefined, [], false, {
+      sessionId,
+      events: [
+        {
+          type: "user",
+          id: "sent",
+          seq: 0,
+          text: "",
+          attachments: [attachment],
+        },
+      ],
+    });
+    assert.equal(html.match(/<img /g)?.length, 1);
+    assert.ok(
+      html.includes(
+        "/api/chat-attachments/" + encodeURIComponent(sessionId) + "/image",
+      ),
+    );
+    assert.doesNotMatch(html, /\[image\]|Attached files:/);
+  }
+});
+
+test("the first pending image has its composer preview before history arrives", () => {
+  const src = "data:image/gif;base64,R0lGODlh";
+  const html = renderChat(undefined, [], false, {
+    sessionId: "chat:one",
+    firstPreviews: { "pending-0": src },
+    events: [
+      {
+        id: "pending-send",
+        seq: 1,
+        type: "user",
+        text: "",
+        attachments: [
+          {
+            id: "pending-0",
+            name: "one.gif",
+            kind: "image",
+            mime: "image/gif",
+            size: 6,
+          },
+        ],
+      },
+    ],
+  });
+  assert.ok(html.includes('src="' + src + '"'));
+  assert.doesNotMatch(html, /chat-attachments\//);
+});
+
+test("queued pictures keep separate previews when their pending ids match", () => {
+  const html = renderChat(undefined, [], false, {
+    sessionId: "chat:one",
+    events: ["R0lGODlh", "R0lGODdh"].map((data, seq) => ({
+      id: "queue-" + seq,
+      seq,
+      type: "user",
+      text: "",
+      attachments: queuePictures([{ name: "one.gif", data }]),
+    })),
+  });
+  assert.ok(html.includes("data:image/gif;base64,R0lGODlh"));
+  assert.ok(html.includes("data:image/gif;base64,R0lGODdh"));
 });

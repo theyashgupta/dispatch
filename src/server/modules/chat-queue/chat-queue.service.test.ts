@@ -487,3 +487,21 @@ void test("a send releases held messages on cards and reviews", () => {
     assert.equal(queue.unsentText(key), null);
   }
 });
+
+test("queued attachment references omit private storage fields", () => {
+  const file = {
+    id: "pic",
+    kind: "image",
+    name: "one.png",
+    mime: "image/png",
+    size: 8,
+  };
+  queue.addMessage({
+    ...message("photos", "photos-1"),
+    files: [{ ...file, path: "/private", sha256: "digest" }],
+  });
+  assert.deepEqual(
+    queue.listQueue("owner").find((item) => item.id === "photos-1")?.files,
+    [file],
+  );
+});

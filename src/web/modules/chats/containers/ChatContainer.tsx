@@ -128,12 +128,13 @@ export function ChatContainer({ chat }: ChatContainerProps) {
       transcriptEvents,
       hasOlder,
       ended,
+      firstSend.attachments,
     );
     return {
       pending: pending !== null,
       events: withPendingSend(transcriptEvents, pending),
     };
-  }, [transcriptEvents, firstText, hasOlder, ended]);
+  }, [transcriptEvents, firstText, hasOlder, ended, firstSend.attachments]);
   const firstLanded =
     firstText !== null && session.load === "success" && !first.pending;
   const forgetFirst = firstSend.forget;
@@ -144,6 +145,7 @@ export function ChatContainer({ chat }: ChatContainerProps) {
   return (
     <SessionChat
       {...session}
+      firstPreviews={first.pending ? firstSend.previews : undefined}
       agentLabel={agentLabel}
       notes={
         queue && (

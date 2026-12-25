@@ -1,3 +1,4 @@
+import { matchAttachments } from "../../modules/chat-attachments/index.js";
 import {
   agentSessionId,
   sessionProvider,
@@ -261,6 +262,12 @@ async function assertInside(cache: Cache, file: string): Promise<void> {
   }
 }
 
+function attachmentMatcher(key: string, sessionId: string | null) {
+  const session = key.includes(":") ? key : sessionId;
+  return (text: string, digests: readonly string[]) =>
+    session ? matchAttachments(session, text, digests) : undefined;
+}
+
 function fresh(
   providerId: string,
   key: string,
@@ -292,6 +299,7 @@ function fresh(
       cwd,
       clearedFrom,
       hidden: hiddenOf(key),
+      matchAttachments: attachmentMatcher(key, sessionId),
       onUnknownType,
     }),
     agents: new Map<string, AgentReader>(),
@@ -704,6 +712,7 @@ async function readOlder(
     cwd: cache.cwd,
     from: mark.state,
     hidden: hiddenOf(cache.key),
+    matchAttachments: attachmentMatcher(cache.key, cache.sessionId),
     clearedFrom,
   });
   const stop = end + transcriptLimits.resultSlack;

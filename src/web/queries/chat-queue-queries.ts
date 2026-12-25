@@ -15,7 +15,11 @@ import {
 } from "../../shared/stream-session.js";
 import { streamKeys } from "./stream-queries.js";
 import { sendFailureCopy } from "../../shared/composer-state.js";
-import { showsQueue, type Delivery } from "../../shared/chat-queue.js";
+import {
+  queuePictures,
+  showsQueue,
+  type Delivery,
+} from "../../shared/chat-queue.js";
 import type { ApiFailure } from "@/lib/http";
 import type { StreamActionResult } from "./stream-api.js";
 import { changeQueue, listQueue, queueState } from "./chat-queue-api.js";
@@ -223,7 +227,7 @@ export function useChatQueue(
       return retry.current.id;
     },
     remember(id: string, text: string, uploads: SessionAttachmentUpload[]) {
-      const files = uploads.map(({ name }) => ({ name, kind: "file" }));
+      const files = queuePictures(uploads);
       client.setQueryData(queueOptions(owner).queryKey, (rows = []) =>
         rows.some((row) => row.id === id)
           ? rows

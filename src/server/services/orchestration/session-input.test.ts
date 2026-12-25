@@ -249,8 +249,8 @@ void test("a stream reply sends images as blocks and names saved PDF and text fi
     ],
   );
   assert.equal(result, "confirmed");
-  assert.deepEqual(uploadsOf(root).length, 1);
-  const [saved] = uploadsOf(root);
+  assert.equal(uploadsOf(root).length, 2);
+  const [saved] = uploadsOf(root).filter((name) => name.endsWith(".pdf"));
   assert.match(saved, /^[0-9a-f]{12}-spec\.pdf$/);
   assert.deepEqual(streamContent, [
     {
@@ -830,6 +830,42 @@ async function fakeStream(
     },
   };
 }
+
+void test("a steered Codex chat file appears in history after delivery", async (t) => {
+  const { getHistory } = await import("../../modules/providers/index.js");
+  const { matchAttachments } =
+    await import("../../modules/chat-attachments/index.js");
+  const sessionId = "chat:attachment";
+  const { ownerId, steers } = await fakeStream(t, sessionId);
+  const root = workspace("steer");
+  const result = await streamSendInput(
+    { ownerId, sessionId, provider: "codex", root },
+    "check",
+    [{ name: "notes.txt", data: b64(Buffer.from("notes")) }],
+    () => {},
+    { id: "with-file", delivery: "steer" },
+  );
+  assert.equal(result, "delivered");
+  assert.equal(steers.length, 1);
+  const mapper = getHistory("codex").mapper({
+    cwd: root,
+    matchAttachments: (text, digests) =>
+      matchAttachments(sessionId, text, digests),
+  });
+  const [event] = mapper.push(
+    JSON.stringify({
+      n: 1,
+      at: new Date().toISOString(),
+      chat: { op: "new", type: "user", id: "item", text: steers[0] },
+    }),
+  );
+  assert.ok(event?.type === "user");
+  assert.equal(event.text, "check");
+  assert.deepEqual(
+    event.attachments?.map((file) => file.name),
+    ["notes.txt"],
+  );
+});
 
 void test("cards and reviews queue", async (t) => {
   for (const [provider, owner, steersTurn] of [

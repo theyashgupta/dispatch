@@ -1179,3 +1179,75 @@ void test("each saved text block has its own row and a bounded prefix", () => {
   assert.equal(last.type, "assistant");
   assert.equal(last.text, text.slice(0, 65536) + "\n[truncated]");
 });
+
+test("an inline image joins its typed caption and file in a single sequence slot", () => {
+  const ref = {
+    id: "a",
+    name: "pic",
+    kind: "image" as const,
+    mime: "image/png",
+    size: 3,
+  };
+  const mapper = createTranscriptMapper({
+    cwd: "",
+    matchAttachments: (text, digests) => {
+      assert.equal(text, "caption\n\nAttached files: /work/note");
+      assert.deepEqual(digests, [
+        "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+      ]);
+      return { text: "caption", attachments: [ref] };
+    },
+  });
+  const content = [
+    { type: "text", text: "caption\n\nAttached files: /work/note" },
+    { type: "image", source: { type: "base64", data: "YWJj" } },
+  ];
+  const line = JSON.stringify({
+    uuid: "u",
+    type: "user",
+    message: { role: "user", content },
+  });
+  assert.deepEqual(mapper.push(line), [
+    { type: "user", text: "caption", id: "u:0", seq: 0, attachments: [ref] },
+  ]);
+  assert.equal(createTranscriptMapper({ cwd: "" }).push(line).length, 2);
+});
+
+test("a pasted tmux caption is unwrapped before looking up its saved path", () => {
+  const file = {
+    id: "one",
+    name: "note.txt",
+    kind: "text" as const,
+    mime: "text/plain",
+    size: 1,
+  };
+  const caption = "Line one.\nLine two.";
+  const body = caption + " Attached files: /work/.dispatch-uploads/note.txt";
+  const mapper = createTranscriptMapper({
+    cwd: "",
+    matchAttachments: (text) =>
+      text === body ? { text: caption, attachments: [file] } : undefined,
+  });
+  const content =
+    '\n\n<pasted_content id="3154">\n' +
+    body +
+    '\n</pasted_content id="3154">\n';
+  assert.deepEqual(
+    mapper.push(
+      JSON.stringify({
+        type: "user",
+        uuid: "paste",
+        message: { role: "user", content },
+      }),
+    ),
+    [
+      {
+        type: "user",
+        id: "paste:0",
+        seq: 0,
+        text: caption,
+        attachments: [file],
+      },
+    ],
+  );
+});

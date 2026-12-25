@@ -1,3 +1,4 @@
+import type { SessionAttachment } from "../../../../shared/session-attachments.js";
 import { providerUnavailable } from "../../../../shared/model-picker.js";
 import type { ChatDetail } from "../../../../shared/chats.js";
 import {
@@ -66,13 +67,23 @@ export function firstSendPending(
   events: readonly ChatEvent[],
   hasOlder: boolean,
   ended: boolean,
-): { text: string; after: number } | null {
-  if (firstText === null || firstText.trim() === "" || hasOlder || ended) {
+  attachments?: SessionAttachment[],
+): { text: string; after: number; attachments?: SessionAttachment[] } | null {
+  if (
+    firstText === null ||
+    (firstText.trim() === "" && !attachments?.length) ||
+    hasOlder ||
+    ended
+  ) {
     return null;
   }
   return events.some((e) => e.type === "user")
     ? null
-    : { text: firstText, after: 0 };
+    : {
+        text: firstText,
+        after: 0,
+        ...(attachments?.length && { attachments }),
+      };
 }
 
 /**

@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { safeAttachmentName, sniffAttachment } from "./session-attachments.js";
+import {
+  pendingAttachments,
+  attachmentDraft,
+  safeAttachmentName,
+  sniffAttachment,
+} from "./session-attachments.js";
 
 const bytes = (...parts: (number[] | string)[]) =>
   new Uint8Array(
@@ -54,4 +59,30 @@ test("safeAttachmentName takes the extension from the sniffed type and keeps it 
   const long = safeAttachmentName(`${"a".repeat(200)}.txt`, text);
   assert.equal(long.length, 120);
   assert.ok(long.endsWith(".txt"));
+});
+
+test("pending uploads use the bytes for type and omit their data", () => {
+  assert.deepEqual(
+    pendingAttachments([{ name: "pic.svg", data: "PHN2Zy8+" }]),
+    [
+      {
+        name: "pic.svg",
+        id: "pending-0",
+        kind: "text",
+        mime: "text/plain",
+        size: 6,
+      },
+    ],
+  );
+});
+
+test("only pictures have separate composer previews", () => {
+  const draft = attachmentDraft([
+    { name: "one.svg", data: "PHN2Zy8+" },
+    { name: "two.gif", data: "R0lGODlh" },
+  ]);
+  assert.deepEqual(draft.previews, {
+    "pending-1": "data:image/gif;base64,R0lGODlh",
+  });
+  assert.ok(!JSON.stringify(draft.attachments).includes("R0lGODlh"));
 });

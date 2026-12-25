@@ -10,7 +10,12 @@ import {
   type KeyboardEvent,
   type ReactNode,
 } from "react";
-import type { SessionAttachmentUpload } from "../../../shared/session-attachments.js";
+import { ChatAttachmentContext } from "./ChatAttachments";
+import {
+  attachmentDraft,
+  type SessionAttachment,
+  type SessionAttachmentUpload,
+} from "../../../shared/session-attachments.js";
 import type {
   ClearContext,
   CommandItem,
@@ -69,6 +74,7 @@ interface SessionChatProps {
   agentLabel?: string;
   statusBar?: SessionStatusBar;
   sessionId?: string;
+  firstPreviews?: Record<string, string>;
   load: "pending" | "error" | "success";
   found: boolean;
   history?: boolean;
@@ -114,6 +120,7 @@ interface SessionChatProps {
 export function SessionChat({
   statusBar,
   sessionId,
+  firstPreviews,
   load,
   found,
   history,
@@ -161,6 +168,8 @@ export function SessionChat({
   const [sent, setSent] = useState<{
     text: string;
     after: number;
+    attachments: SessionAttachment[];
+    previews: Record<string, string>;
     sessionId?: string;
   } | null>(null);
   const events = useMemo(
@@ -293,18 +302,24 @@ export function SessionChat({
     delivery?: Delivery,
   ): Promise<boolean> => {
     if (questionListed) return false;
-    if (delivery || (composer.enabled && composer.onStored))
+    if (
+      !attachments.length &&
+      (delivery || (composer.enabled && composer.onStored))
+    )
       return onSend(text, attachments, delivery);
+    const { attachments: files, previews } = attachmentDraft(attachments);
     const mine = {
       text,
+      attachments: files,
+      previews,
       after:
         transcriptEvents.filter((event) => !isPartialAnswer(event)).at(-1)
-          ?.seq ?? 0,
+          ?.seq ?? -1,
       sessionId,
     };
-    if (text.trim() !== "") setSent(mine);
+    if (text.trim() !== "" || files.length) setSent(mine);
     try {
-      return await onSend(text, attachments);
+      return await onSend(text, attachments, delivery);
     } finally {
       setSent((current) => (current === mine ? null : current));
     }
@@ -384,21 +399,31 @@ export function SessionChat({
           </EmptyHeader>
         </Empty>
       ) : (
-        <ChatMessageList
-          key={sessionId}
-          history={history ?? !live}
-          events={events}
-          hasOlder={hasOlder}
-          loadingOlder={loadingOlder}
-          onLoadOlder={onLoadOlder}
-          live={live}
-          localAnswers={localAnswers}
-          working={working}
-          requestOpen={requestOpen ?? request !== null}
-          activity={activity}
-          status={activityStatus}
-          focusable={escapeToLog}
-        />
+        <ChatAttachmentContext.Provider
+          value={{
+            sessionId,
+            previews:
+              sent && sent.sessionId === sessionId
+                ? sent.previews
+                : firstPreviews,
+          }}
+        >
+          <ChatMessageList
+            key={sessionId}
+            history={history ?? !live}
+            events={events}
+            hasOlder={hasOlder}
+            loadingOlder={loadingOlder}
+            onLoadOlder={onLoadOlder}
+            live={live}
+            localAnswers={localAnswers}
+            working={working}
+            requestOpen={requestOpen ?? request !== null}
+            activity={activity}
+            status={activityStatus}
+            focusable={escapeToLog}
+          />
+        </ChatAttachmentContext.Provider>
       )}
       <div
         data-request-open={request === null ? undefined : ""}
