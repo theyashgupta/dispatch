@@ -864,7 +864,7 @@ export function ChatComposer({
                 variant="primary"
                 size="icon-md"
                 className="size-9 rounded-(--radius-pill) motion-safe:transition-all motion-safe:duration-(--motion-fast) motion-safe:hover:scale-105 motion-safe:active:scale-95"
-                aria-label="Send"
+                aria-label={steering ? "Steer message" : "Send"}
                 title={
                   steering
                     ? `Click or press Enter to steer ${agent ?? "this turn"}. ${modifier}+click or ${modifier}+Enter to queue.`

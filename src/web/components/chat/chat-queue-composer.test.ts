@@ -74,7 +74,8 @@ for (const enabled of [false, true]) {
       function inspect(node: ReactNode) {
         if (!isValidElement<Field>(node)) return;
         if (node.props["data-composer"] !== undefined) field = node.props;
-        if (node.props["aria-label"] === "Send") sendButton = node.props;
+        if (node.props["aria-label"] === "Steer message")
+          sendButton = node.props;
         if (node.props.onDrop) drop = node.props.onDrop;
         Children.forEach(node.props.children, inspect);
       }

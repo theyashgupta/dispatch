@@ -418,6 +418,7 @@ export function SessionChat({
         <StreamRequests
           key={`requests:${sessionId}`}
           held={held}
+          agentLabel={agentLabel}
           stream={shown}
           draft={draft}
           onDraft={keepDraft}
@@ -519,6 +520,7 @@ function leaveRequest(
 }
 
 interface StreamRequestsProps {
+  agentLabel?: string;
   held: boolean;
   stream: SessionChatStream | null;
   draft: QuestionDraft;
@@ -527,6 +529,7 @@ interface StreamRequestsProps {
 }
 
 function StreamRequests({
+  agentLabel,
   held,
   stream: liveStream,
   draft: liveDraft,
@@ -568,7 +571,11 @@ function StreamRequests({
           key={request.id}
           closing={inert}
           onClosed={() => setLast(null)}
-          request={request}
+          request={
+            request.agent || !agentLabel
+              ? request
+              : { ...request, agent: agentLabel }
+          }
           pending={stream.answering === request.id}
           error={
             stream.answerError?.requestId === request.id

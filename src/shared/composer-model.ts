@@ -1,5 +1,6 @@
 import { REQUEST_OPEN_REASON } from "./composer-state.js";
 import {
+  CLAUDE_AGENT_LABEL,
   isSessionEffort,
   SESSION_EFFORTS,
   type SessionEffort,
@@ -8,8 +9,10 @@ import {
 } from "./session-model.js";
 
 export const NEXT_TURN_NOTE = "Applies to the next turn";
-export const TURN_RUNNING_REASON =
-  "Claude is working. Change the model after this turn.";
+function runningReason(agent = CLAUDE_AGENT_LABEL) {
+  return `${agent} is working. Change the model after this turn.`;
+}
+export const TURN_RUNNING_REASON = runningReason();
 export const DEFAULT_MODEL_LABEL = "Default model";
 
 const EFFORT_LABELS: Record<SessionEffort, string> = {
@@ -44,9 +47,12 @@ export function modelDisabledReason(input: {
   composer: { enabled: true } | { enabled: false; reason: string };
   turnRunning: boolean;
   busy: boolean;
+  agentLabel?: string;
 }): string | null {
   if (!input.composer.enabled) return input.composer.reason;
-  return input.turnRunning || input.busy ? TURN_RUNNING_REASON : null;
+  return input.turnRunning || input.busy
+    ? runningReason(input.agentLabel)
+    : null;
 }
 
 /**
@@ -58,29 +64,35 @@ export function modelLockNote(reason: string | null): string | null {
   return reason === REQUEST_OPEN_REASON ? null : reason;
 }
 
-export function modelResultCopy(result: SessionModelResult): string {
+export function modelResultCopy(
+  result: SessionModelResult,
+  agent = CLAUDE_AGENT_LABEL,
+): string {
   switch (result) {
     case "applied":
       return "Changed. Applies to the next turn.";
     case "sent":
-      return "Sent to Claude. Applies to the next turn.";
+      return `Sent to ${agent}. Applies to the next turn.`;
     case "saved":
       return "Saved. Applies when the terminal session restarts.";
     case "unconfirmed":
-      return "Sent, but Claude has not confirmed it. Check the Terminal tab.";
+      return `Sent, but ${agent} has not confirmed it. Check the Terminal tab.`;
   }
 }
 
-export function modelFailureCopy(failure: {
-  status: number;
-  error: string | null;
-  message?: string;
-}): string {
+export function modelFailureCopy(
+  failure: {
+    status: number;
+    error: string | null;
+    message?: string;
+  },
+  agent = CLAUDE_AGENT_LABEL,
+): string {
   switch (failure.error) {
     case "turn-running":
-      return TURN_RUNNING_REASON;
+      return runningReason(agent);
     case "session-state-refused":
-      return "Claude can't change the model in its current state.";
+      return `${agent} can't change the model in its current state.`;
     case "no-live-session":
       return "This session has no live process.";
     case "invalid-model":

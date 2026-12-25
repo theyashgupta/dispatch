@@ -6,6 +6,7 @@ import { cn } from "@/lib/utils";
 import { focusAfterRemove, queuePreview } from "./queued-messages";
 
 interface QueuedMessagesProps {
+  agentLabel?: string;
   rows: readonly QueueRow[];
   running?: boolean;
   defaultExpanded?: boolean;
@@ -17,6 +18,7 @@ interface QueuedMessagesProps {
 }
 
 export function QueuedMessages({
+  agentLabel,
   rows,
   running = false,
   defaultExpanded = false,
@@ -34,6 +36,7 @@ export function QueuedMessages({
     rows,
     expanded,
     running,
+    agentLabel,
   );
 
   useLayoutEffect(() => {

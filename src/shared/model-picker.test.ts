@@ -20,6 +20,22 @@ const state: SessionModelState = {
   busy: false,
 };
 
+test("the picker uses the session label and its provider icon", () => {
+  const [provider] = pickerProviders(state, "Codex");
+  assert.equal(provider.label, "Codex");
+  assert.equal(provider.icon, "codex");
+  const { providerId } = pickerSelection(state, "Codex");
+  assert.equal(providerId, provider.id);
+  assert.deepEqual(
+    pickToChoice(
+      { kind: "model", providerId, modelId: "gpt-5.5" },
+      state,
+      "Codex",
+    ),
+    { model: "gpt-5.5" },
+  );
+});
+
 test("pickerProviders lists one Claude provider with each model and its effort set", () => {
   const [claude, ...rest] = pickerProviders(state);
   assert.equal(rest.length, 0);

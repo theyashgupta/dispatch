@@ -61,6 +61,24 @@ test("modelDisabledReason puts the composer reason before a running turn", () =>
   );
 });
 
+test("model feedback names the session agent", () => {
+  const failure = (error: string) =>
+    modelFailureCopy({ status: 409, error }, "Codex");
+  assert.equal(
+    failure("turn-running"),
+    "Codex is working. Change the model after this turn.",
+  );
+  assert.equal(
+    failure("session-state-refused"),
+    "Codex can't change the model in its current state.",
+  );
+  assert.equal(
+    modelResultCopy("sent", "Codex"),
+    "Sent to Codex. Applies to the next turn.",
+  );
+  assert.match(modelResultCopy("unconfirmed", "Codex"), /Codex/);
+});
+
 test("modelLockNote drops only the open request reason", () => {
   assert.equal(modelLockNote(REQUEST_OPEN_REASON), null);
   assert.equal(modelLockNote(TURN_RUNNING_REASON), TURN_RUNNING_REASON);

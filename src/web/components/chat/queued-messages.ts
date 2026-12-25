@@ -1,7 +1,12 @@
+import { DEFAULT_AGENT_LABEL } from "../../../shared/stream-session.js";
 import type { QueueRow } from "../../../shared/chat-queue.js";
 import type { ChatEvent } from "../../../shared/transcript-events.js";
 
-function reasonText(state: "held" | "failed", reason: string | null) {
+function reasonText(
+  state: "held" | "failed",
+  reason: string | null,
+  agent: string,
+) {
   if (state === "held" && (reason === "not-sent" || reason === "file-missing"))
     return "an earlier message was not sent";
   switch (reason) {
@@ -24,11 +29,11 @@ function reasonText(state: "held" | "failed", reason: string | null) {
     case "file-missing":
       return "an attached file is missing";
     case "memory-pressure":
-      return "there is not enough free memory to start Claude";
+      return `there is not enough free memory to start ${agent}`;
     case "chat-cap-reached":
       return "the chat limit was reached";
     case "claude-missing":
-      return "Dispatch could not find Claude";
+      return `Dispatch could not find ${agent}`;
     case "account-renewal-stuck":
       return "account renewal stalled";
     case "account-unknown":
@@ -57,6 +62,7 @@ function reasonText(state: "held" | "failed", reason: string | null) {
 function queuePresentation(
   { state, reason }: Pick<QueueRow, "state" | "reason">,
   running: boolean,
+  agent: string,
 ) {
   switch (state) {
     case "waiting":
@@ -69,7 +75,7 @@ function queuePresentation(
     case "held":
       return {
         label: "Held",
-        detail: reasonText(state, reason),
+        detail: reasonText(state, reason, agent),
         send: running ? "Send next" : "Send now",
         copy: false,
       };
@@ -84,9 +90,9 @@ function queuePresentation(
       return {
         label:
           reason === "unknown"
-            ? "Claude possibly has this message"
+            ? `${agent} possibly has this message`
             : "Not sent",
-        detail: reasonText(state, reason),
+        detail: reasonText(state, reason, agent),
         send: "Send again",
         copy: reason === "unknown",
       };
@@ -104,9 +110,10 @@ export function queuePreview(
   rows: readonly QueueRow[],
   expanded: boolean,
   running = false,
+  agent = DEFAULT_AGENT_LABEL,
 ) {
   const items = rows.flatMap((row) => {
-    const presentation = queuePresentation(row, running);
+    const presentation = queuePresentation(row, running, agent);
     return presentation ? [{ row, presentation }] : [];
   });
   const collapsible = items.length > 3;

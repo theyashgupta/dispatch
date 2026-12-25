@@ -119,9 +119,11 @@ export function ChatContainer({ chat }: ChatContainerProps) {
   return (
     <SessionChat
       {...session}
+      agentLabel={status?.agentLabel}
       notes={
         queue && (
           <QueuedMessages
+            agentLabel={status?.agentLabel}
             rows={timeline.rows}
             running={running}
             onSend={(row) => queue.mutate({ action: "send", row })}

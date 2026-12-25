@@ -1,5 +1,8 @@
 import type { ChatDetail } from "../../../../shared/chats.js";
-import { sendFailureCopy } from "../../../../shared/composer-state.js";
+import {
+  sendFailureCopy,
+  type SendFailure,
+} from "../../../../shared/composer-state.js";
 import type { ChatEvent } from "../../../../shared/transcript-events.js";
 import type { Card, SupervisorState } from "../../../../shared/types.js";
 
@@ -76,16 +79,14 @@ export function firstSendPending(
  *
  * @remarks The server message comes first, because the cap and memory refusals carry their own text.
  */
-export function chatSendFailureCopy(failure: {
-  status: number;
-  error: string | null;
-  reason: string | null;
-  message?: string;
-}): string {
+export function chatSendFailureCopy(
+  failure: SendFailure,
+  agentLabel?: string,
+): string {
   if (failure.message !== undefined && failure.message !== "") {
     return failure.message;
   }
-  const copy = sendFailureCopy(failure);
+  const copy = sendFailureCopy(failure, agentLabel);
   const unknown =
     copy ===
     sendFailureCopy({ status: failure.status, error: null, reason: null });

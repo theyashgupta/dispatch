@@ -86,7 +86,8 @@ export function useClearContext({
       .then(async (result) => {
         if (queue && (result.ok || result.status === 409))
           await queue.refresh(result);
-        else if (!result.ok) toast.error(sendFailureCopy(result));
+        else if (!result.ok)
+          toast.error(sendFailureCopy(result, status?.agentLabel));
         if (stream) void refreshStream(owner);
       })
       .catch(() => {

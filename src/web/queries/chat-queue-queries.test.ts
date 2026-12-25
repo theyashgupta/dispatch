@@ -10,7 +10,7 @@ import {
 import { toast } from "sonner";
 import { type QueueRow, queueKinds } from "../../shared/chat-queue.js";
 import { queueMutation, useChatQueue } from "./chat-queue-queries.js";
-import { streamKeys } from "./stream-queries.js";
+import { modelKeys, streamKeys } from "./stream-queries.js";
 import { useSessionChat } from "./use-session-chat.js";
 
 const row: QueueRow = {
@@ -73,6 +73,13 @@ test("queue actions send the revision or hold and reload on conflicts", async (t
       ["/api/queue?owner=a%20b", undefined, undefined],
     ]);
   }
+  client.setQueryData(streamKeys.status({ chatId: "a b" }, "chat:a b"), {
+    agentLabel: "Codex",
+  });
+  error = "row-sent";
+  const result = await mutation.mutationFn({ action: "remove", row });
+  await mutation.onSettled(result);
+  assert.equal(notes.pop(), "Codex already has this message.");
   client.clear();
 });
 
@@ -86,6 +93,7 @@ function plain(
   client.setQueryData(streamKeys.status(owner, sessionId), {
     turn,
     canSteer,
+    agentLabel: canSteer ? "Codex" : undefined,
     alive: true,
     requests: [],
     queued: 1,
@@ -420,11 +428,29 @@ test("a sending receipt never creates a waiting row", async (t) => {
   assert.deepEqual(client.getQueryData(["chat-queue", "one"]), []);
 });
 
+test("a running chat names the session agent in the model control", (t) => {
+  const client = new QueryClient();
+  t.after(() => client.clear());
+  client.setQueryData(modelKeys.session({ chatId: "one" }, "chat:one"), {
+    model: "gpt-5.5",
+    options: [],
+    effort: null,
+    busy: false,
+    source: "cli",
+  });
+  const chat = plain(client, "running", true);
+  assert.equal(chat.model?.providers[0].label, "Codex");
+  assert.equal(
+    chat.model?.disabledReason,
+    "Codex is working. Change the model after this turn.",
+  );
+});
+
 test("a refused steer unlocks the draft without retrying", async (t) => {
   const client = new QueryClient();
   t.after(() => client.clear());
   const ids: string[] = [];
-  t.mock.method(toast, "error", () => undefined);
+  const errors = t.mock.method(toast, "error", () => undefined);
   t.mock.method(globalThis, "fetch", (url: string, init: RequestInit) => {
     if (!url.endsWith("/input"))
       return Promise.resolve(Response.json({ rows: [] }));
@@ -437,6 +463,7 @@ test("a refused steer unlocks the draft without retrying", async (t) => {
   });
   const chat = plain(client, "running", true);
   assert.equal(await chat.onSend("focus", [], "steer"), false);
+  assert.equal(errors.mock.callCount(), 0);
   assert.equal(ids.length, 1);
   assert.equal(await chat.onSend("edited", [], "steer"), false);
   assert.notEqual(ids[0], ids[1]);

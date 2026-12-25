@@ -162,19 +162,38 @@ for (const theme of ["light", "dark"] as const) {
             summary: "Update the test fixture",
             input: "fixture.ts",
             canAllowSession: false,
-            agent: "Helper",
+            agent: "Codex",
             at,
           };
-          const detail = { ...chat, folder: "/project" };
+          const model = "gpt-5.5";
+          const detail: ChatDetail = {
+            ...chat,
+            folder: "/project",
+            provider: "codex",
+            modelChoice: { model, effort: "high" },
+          };
           const responses = {
             ...json,
             "/api/chats": [detail],
             [base]: detail,
+            [base + "/model"]: {
+              model,
+              effort: "high",
+              options: [
+                {
+                  value: model,
+                  label: "GPT-5.5",
+                  efforts: ["low", "medium", "high", "xhigh"],
+                },
+              ],
+              source: "cli",
+              busy: running,
+            },
             [base + "/stream"]: {
               alive: true,
               turn: running ? "running" : "idle",
               canSteer: running,
-              agentLabel: "Helper",
+              agentLabel: "Codex",
               requests: state === "permission" ? [request] : [],
               queued: 0,
               terminal: false,
@@ -194,7 +213,10 @@ for (const theme of ["light", "dark"] as const) {
           );
           await openChat(page, theme, responses);
           const box = page.locator("[data-composer]");
-          const send = page.getByRole("button", { name: "Send", exact: true });
+          const send = page.getByRole("button", {
+            name: running ? "Steer message" : "Send",
+            exact: true,
+          });
           const stop = page.getByRole("button", { name: "Stop", exact: true });
           if (running) await expect(stop).toBeVisible();
           if (state === "permission")
@@ -223,12 +245,15 @@ for (const theme of ["light", "dark"] as const) {
           }
           if (state === "refused") {
             await send.click();
+            const refusal = "Your draft is still here";
             await expect(
-              page.getByText(/Your draft is still here/).first(),
+              page.getByRole("alert").filter({ hasText: refusal }),
             ).toBeVisible();
+            await expect(page.getByText(refusal)).toHaveCount(1);
             await expect(box).toHaveValue(draft);
             await expect(box).not.toHaveAttribute("data-send-pending", "true");
           }
+          await expect(page.getByText(/Claude/)).toHaveCount(0);
           if (["empty", "permission", "stopping"].includes(state))
             await expect(send).toHaveCount(0);
           else await expect(send).toBeVisible();

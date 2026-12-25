@@ -26,6 +26,24 @@ function presentation(state: QueueRow["state"], reason: string | null = null) {
   return queuePreview([row(1, state, reason)], false).visible[0]?.presentation;
 }
 
+test("queue warnings name the session agent", () => {
+  const rows = [
+    row(1, "failed", "unknown"),
+    row(2, "failed", "memory-pressure"),
+    row(3, "held", "claude-missing"),
+  ];
+  const { visible } = queuePreview(rows, true, false, "Codex");
+  assert.equal(
+    visible[0].presentation.label,
+    "Codex possibly has this message",
+  );
+  assert.equal(
+    visible[1].presentation.detail,
+    "there is not enough free memory to start Codex",
+  );
+  assert.equal(visible[2].presentation.detail, "Dispatch could not find Codex");
+});
+
 test("waiting and held rows offer different send actions", () => {
   assert.deepEqual(presentation("waiting"), {
     label: "Sends after this turn",

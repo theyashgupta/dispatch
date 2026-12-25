@@ -115,7 +115,7 @@ interface SessionChatInput {
   starting?: boolean;
   closed?: ComposerState | null;
   showStoredModelNote?: boolean;
-  sendFailureText?: (failure: SendFailure) => string;
+  sendFailureText?: (failure: SendFailure, agentLabel?: string) => string;
   onRestore: (sessionId: string, text: string) => void;
   onAnswered?: () => void;
   onSent?: (result: SendInputResult) => void;
@@ -155,6 +155,7 @@ export function useSessionChat({
 }: SessionChatInput) {
   const poll = useStreamStatusQuery(cardOf(undefined), shown, owner);
   const status = poll.data;
+  const agentLabel = status?.agentLabel;
   const card = cardOf(status?.turn);
   const isStream = isStreamCard(card);
   const asks = terminalAsks(card);
@@ -417,12 +418,13 @@ export function useSessionChat({
     modelState === undefined
       ? null
       : {
-          providers: pickerProviders(modelState),
-          selection: pickerSelection(modelState),
+          providers: pickerProviders(modelState, agentLabel),
+          selection: pickerSelection(modelState, agentLabel),
           disabledReason: modelDisabledReason({
             composer,
             turnRunning: streamRunning,
             busy: modelState.busy,
+            agentLabel,
           }),
           pending: chooseModel.isPending,
           note:
@@ -434,7 +436,7 @@ export function useSessionChat({
             void refreshModel(owner);
           },
           onPick: (pick) => {
-            const choice = pickToChoice(pick, modelState);
+            const choice = pickToChoice(pick, modelState, agentLabel);
             if (choice === null) return;
             setModelNote({ sessionId, note: null });
             void chooseModel
@@ -443,8 +445,14 @@ export function useSessionChat({
                 setModelNote({
                   sessionId,
                   note: result.ok
-                    ? { text: modelResultCopy(result.result), error: false }
-                    : { text: modelFailureCopy(result), error: true },
+                    ? {
+                        text: modelResultCopy(result.result, agentLabel),
+                        error: false,
+                      }
+                    : {
+                        text: modelFailureCopy(result, agentLabel),
+                        error: true,
+                      },
                 });
               });
           },
@@ -584,7 +592,7 @@ export function useSessionChat({
     if (queue && id && (result.ok || result.status === 409)) {
       await queue.refresh(
         !result.ok && result.error === "still-storing" ? undefined : result,
-        result.ok ? undefined : sendFailureText(result),
+        result.ok ? undefined : sendFailureText(result, agentLabel),
       );
     }
     if (queue && id) {
@@ -621,7 +629,7 @@ export function useSessionChat({
           result.error === "update-installing"
             ? (result.message ??
               "Dispatch is installing an update. Send again in a minute.")
-            : sendFailureText(result),
+            : sendFailureText(result, agentLabel),
         error: true,
       });
       return false;
@@ -691,7 +699,7 @@ export function useSessionChat({
     active && !isStream && resolved && terminal.endedAt === undefined;
   const transcriptWork =
     active && terminal.transcript && eventId !== observed.closedId;
-  const sessionStatus = chatStatus(card);
+  const sessionStatus = chatStatus(card, agentLabel);
   const submitting =
     submission !== null &&
     selected &&

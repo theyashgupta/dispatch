@@ -49,14 +49,12 @@ export type PickerPick =
   | { kind: "model"; providerId: string; modelId: string }
   | { kind: "option"; providerId: string; setId: string; value: string };
 
-const CLAUDE = {
-  id: "claude",
-  label: CLAUDE_AGENT_LABEL,
-  icon: "claude",
-} as const;
 const EFFORT_SET = "effort";
 
-export function pickerProviders(state: SessionModelState): PickerProvider[] {
+export function pickerProviders(
+  state: SessionModelState,
+  label = CLAUDE_AGENT_LABEL,
+): PickerProvider[] {
   const listed = state.options.map((o) => ({ id: o.value, label: o.label }));
   if (state.model !== null && !listed.some((m) => m.id === state.model)) {
     listed.push({ id: state.model, label: state.model });
@@ -80,11 +78,15 @@ export function pickerProviders(state: SessionModelState): PickerProvider[] {
             ],
     };
   });
-  return [{ ...CLAUDE, models }];
+  const id = label.toLowerCase();
+  return [{ id, label, icon: id, models }];
 }
 
-export function pickerSelection(state: SessionModelState): PickerSelection {
-  return { providerId: CLAUDE.id, modelId: state.model };
+export function pickerSelection(
+  state: SessionModelState,
+  label = CLAUDE_AGENT_LABEL,
+): PickerSelection {
+  return { providerId: label.toLowerCase(), modelId: state.model };
 }
 
 export function pickerSummary(
@@ -108,8 +110,9 @@ export function pickerSummary(
 export function pickToChoice(
   pick: PickerPick,
   state: SessionModelState,
+  label = CLAUDE_AGENT_LABEL,
 ): SessionModelChoice | null {
-  if (pick.providerId !== CLAUDE.id) return null;
+  if (pick.providerId !== label.toLowerCase()) return null;
   if (pick.kind === "model") {
     return pick.modelId === state.model ? null : { model: pick.modelId };
   }

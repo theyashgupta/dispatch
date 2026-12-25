@@ -9,6 +9,11 @@ import {
 } from "@tanstack/react-query";
 import { toast } from "sonner";
 import type { SessionAttachmentUpload } from "../../shared/session-attachments.js";
+import {
+  DEFAULT_AGENT_LABEL,
+  type StreamStatus,
+} from "../../shared/stream-session.js";
+import { streamKeys } from "./stream-queries.js";
 import { sendFailureCopy } from "../../shared/composer-state.js";
 import { showsQueue, type Delivery } from "../../shared/chat-queue.js";
 import type { ApiFailure } from "@/lib/http";
@@ -18,7 +23,6 @@ import { changeQueue, listQueue, queueState } from "./chat-queue-api.js";
 const changed = "The queue changed. Look at it and try again.";
 const conflicts: Record<string, string> = {
   "row-gone": "This message is no longer in the queue.",
-  "row-sent": "Claude already has this message.",
   "row-changed": changed,
   "hold-changed": changed,
   "queue-full": "The queue is full. Remove a message first.",
@@ -49,16 +53,29 @@ type Result = StreamActionResult | ApiFailure;
 export function queueMutation(client: QueryClient, owner: string) {
   const options = queueOptions(owner);
   const refresh = async (result: Result | undefined, fallback?: string) => {
-    if (result && !result.ok && result.status === 409) {
+    if (
+      result &&
+      !result.ok &&
+      result.status === 409 &&
+      result.error !== "steer-refused"
+    ) {
+      const status = client.getQueryData<StreamStatus>(
+        streamKeys.status({ chatId: owner }, "chat:" + owner),
+      );
+      const agent = status?.agentLabel ?? DEFAULT_AGENT_LABEL;
       const message =
         "body" in result
           ? (result.body as { message?: string } | null)?.message
           : result.message;
+      const conflict =
+        result.error === "row-sent"
+          ? `${agent} already has this message.`
+          : conflicts[result.error ?? ""];
       toast.error(
-        conflicts[result.error ?? ""] ??
+        conflict ??
           message ??
           fallback ??
-          sendFailureCopy({ ...result, reason: null }),
+          sendFailureCopy({ ...result, reason: null }, agent),
       );
     }
     await client.cancelQueries({ queryKey: options.queryKey });
