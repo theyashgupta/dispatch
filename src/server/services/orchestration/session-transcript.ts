@@ -115,7 +115,6 @@ interface Cache {
 }
 
 const caches = new Map<string, Cache>();
-
 const retracted = new Map<string, Set<string>>();
 
 /** The retracted user line ids of a transcript key; the same set each time, so mappers see later additions. */

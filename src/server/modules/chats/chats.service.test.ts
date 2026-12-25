@@ -1056,40 +1056,49 @@ const ready = { state: "ready", version: null, tested: true };
 const room = { atLimit: false, ordinaryUsageAllowed: true };
 const codex = streamSvc.chatStreamTools.lookupProvider("codex");
 
-test("an exhausted chain starts Codex in ask mode with a durable notice even if launch fails", async (t) => {
-  t.mock.method(streamSvc.chatStreamTools, "candidates", () =>
-    Promise.resolve([limited, { ...limited, id: "b" }]),
-  );
-  t.mock.method(codex, "detect", () => Promise.resolve(ready));
-  t.mock.method(codex.account, "usage", () => Promise.resolve(room));
-  t.mock.method(codex, "open", () => Promise.reject(new Error("offline")));
-  t.mock.method(streamSvc.chatStreamTools, "claudeTrusts", () =>
-    Promise.resolve(false),
-  );
-  const input = {
-    folder: fs.mkdtempSync(path.join(env.root, "untrusted-")),
-    permissionMode: "skip",
-    text: "hello",
-    modelChoice: { model: "remembered" },
-  } as const;
-  const before = table.rows.size;
-  await assert.rejects(svc.createChat(input), { code: CHAT_FOLDER_UNTRUSTED });
-  assert.equal(table.rows.size, before);
-  const chat = await svc.createChat({ ...input, trustFolder: true });
-  await failedRow(chat.id);
-  assert.equal(chat.provider, "codex");
-  assert.equal(chat.permissionMode, "ask");
-  assert.equal(table.getChat(chat.id)?.modelChoice, undefined);
-  const page = await streamSvc.chatTranscriptPage(chat.id, { limit: 10 });
-  assert.deepEqual(
-    page.events.map((e) => e.type),
-    ["notice"],
-  );
-  assert.equal(
-    page.events[0].type === "notice" && page.events[0].text,
-    "Claude is at its usage limit. This chat started on Codex. To use Claude, pick it in a new chat when the limit resets.",
-  );
-});
+for (const permissionMode of ["ask", "acceptEdits", "auto", "skip"] as const) {
+  test(`an exhausted chain starts Codex in ask mode with a durable notice after choosing ${permissionMode} even if launch fails`, async (t) => {
+    t.mock.method(streamSvc.chatStreamTools, "candidates", () =>
+      Promise.resolve([limited, { ...limited, id: "b" }]),
+    );
+    t.mock.method(codex, "detect", () => Promise.resolve(ready));
+    t.mock.method(codex.account, "usage", () => Promise.resolve(room));
+    t.mock.method(codex, "open", () => Promise.reject(new Error("offline")));
+    t.mock.method(streamSvc.chatStreamTools, "claudeTrusts", () =>
+      Promise.resolve(false),
+    );
+    const input = {
+      folder: fs.mkdtempSync(path.join(env.root, "untrusted-")),
+      permissionMode,
+      text: "hello",
+      modelChoice: { model: "remembered" },
+    };
+    const before = table.rows.size;
+    await assert.rejects(svc.createChat(input), {
+      code: CHAT_FOLDER_UNTRUSTED,
+    });
+    assert.equal(table.rows.size, before);
+    const chat = await svc.createChat({ ...input, trustFolder: true });
+    await failedRow(chat.id);
+    assert.equal(chat.provider, "codex");
+    assert.equal(chat.permissionMode, "ask");
+    assert.equal(table.getChat(chat.id)?.modelChoice, undefined);
+    const page = await streamSvc.chatTranscriptPage(chat.id, { limit: 10 });
+    assert.deepEqual(
+      page.events.map((e) => e.type),
+      ["notice"],
+    );
+    const notice =
+      "Claude is at its usage limit. This chat started on Codex. To use Claude, pick it in a new chat when the limit resets.";
+    assert.equal(
+      page.events[0].type === "notice" && page.events[0].text,
+      permissionMode === "ask"
+        ? notice
+        : notice +
+            " Permissions are Supervised, because Codex chats support only that mode.",
+    );
+  });
+}
 
 test("an available, unknown or reset Claude account prevents a Codex probe", async (t) => {
   const probe = t.mock.method(codex, "detect", () => Promise.resolve(ready));

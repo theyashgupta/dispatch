@@ -351,8 +351,14 @@ export function createChat(input: CreateChatInput): Promise<ChatDetail> {
   return withTurnAdmission(() => createAndSend(input));
 }
 
-const CODEX_NOTICE =
-  "Claude is at its usage limit. This chat started on Codex. To use Claude, pick it in a new chat when the limit resets.";
+function codexFallbackNotice(mode: CreateChatInput["permissionMode"]): string {
+  const notice =
+    "Claude is at its usage limit. This chat started on Codex. To use Claude, pick it in a new chat when the limit resets.";
+  return mode === "ask"
+    ? notice
+    : notice +
+        " Permissions are Supervised, because Codex chats support only that mode.";
+}
 
 async function claudeExhausted(): Promise<boolean> {
   const accounts = await chatStreamTools.candidates();
@@ -424,7 +430,7 @@ async function createAndSend(input: CreateChatInput): Promise<ChatDetail> {
   const moved = await useCodexFallback(input);
   const provider = moved ? "codex" : (input.provider ?? DEFAULT_PROVIDER_ID);
   const modelChoice = moved ? undefined : input.modelChoice;
-  const notice = moved ? CODEX_NOTICE : undefined;
+  const notice = moved ? codexFallbackNotice(input.permissionMode) : undefined;
   await checkedInput(
     input.text,
     input.attachments ?? [],
