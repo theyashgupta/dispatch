@@ -1,5 +1,8 @@
 import type { RewindState } from "../../../shared/transcript-events.js";
-import { issueChatTools } from "../../modules/tool-server/index.js";
+import {
+  issueChatTools,
+  revokeChatTools,
+} from "../../modules/tool-server/index.js";
 import path from "node:path";
 import { setViewSweep } from "../../adapters/markers/watcher.js";
 import { hasSession } from "../../shared/tmux/index.js";
@@ -1158,7 +1161,9 @@ async function spawnLive(
     const workspace =
       card?.sessions?.find((s) => s.id === sessionId)?.workspace ??
       card?.workspace;
-    const tools = issueChatTools(cardId, sessionId, provider.id);
+    const tools = stoppingIds.has(sessionId)
+      ? undefined
+      : issueChatTools(cardId, sessionId, provider.id);
     revokeTools = tools?.revoke;
     state.revokeTools = revokeTools;
     const argv = tools?.file
@@ -1852,6 +1857,7 @@ export async function stopStream(
   why?: string,
   persistedProvider?: string,
 ): Promise<void> {
+  if (sessionId.startsWith("chat:")) revokeChatTools(sessionId.slice(5));
   stoppingIds.add(sessionId);
   try {
     const entry =

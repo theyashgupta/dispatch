@@ -303,3 +303,9 @@ Line form: `- Area: limit (ticket or pull request; release)`. A mark of `(not ch
 - Other: `npm audit` still reports a moderate `semver` advisory (GHSA-rfgr-cjwv-66j6). (no reference; 4.28.6) (not checked again)
 - Other: The picture tests now also run when the long check fails. That run uses CI minutes. (no reference; 4.28.6)
 - Other: A tmux server and a terminal view process that run during the update keep `NODE_ENV=production` until they restart. Dispatch does not change the environment of a tmux server that runs. (LOCAL-450, #649; 4.29.1)
+
+## Tool server
+
+- Tool server: A different chat of the same user can read the Claude token file between the start of Claude and its first request. (LOCAL-503; next)
+- Tool server: The history mask does not hide a pure hex secret, a secret in a URL, or each random secret. (LOCAL-503; next)
+- Tool server: A Codex server that already runs keeps its old proxy exclusions until it restarts. (LOCAL-503; next)
