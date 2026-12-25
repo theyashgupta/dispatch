@@ -48,6 +48,7 @@ Line form: `- Area: limit (ticket or pull request; release)`. A mark of `(not ch
 ## Chat
 
 - Chat: While a provider switch is pending, send a message or cancel the switch before using Clear context or sending a command. (LOCAL-475; next)
+- Chat: If a handoff was interrupted or the current transcript is missing after a switch, send a message to restore context before using a command. (LOCAL-475; next)
 - Chat: After you confirm folder trust for a switch to Claude, send the draft again. Dispatch saves the choice and does not retry the message automatically. (LOCAL-475; next)
 - Chat: File chips show the name only. T3 Code also offers a download. (LOCAL-458; next)
 - Chat: When you send the same picture under two names, both messages show the name that was first used last. (LOCAL-458; next)

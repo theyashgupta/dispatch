@@ -63,6 +63,7 @@ const {
   removeChat,
   admitChat,
   chatStreamTools,
+  requireChat,
   sendChatInput,
   pickChatProvider,
   chatTranscriptPage,
@@ -528,6 +529,45 @@ test("commands cannot send history or change a saved pick in either direction", 
   }
 });
 
+test("clear cannot resend history during recovery in either direction", async () => {
+  for (const provider of ["claude", "codex"] as const) {
+    const { id, file, state } = chat(provider === "codex" ? "claude" : "codex");
+    fs.writeFileSync(
+      file,
+      provider === "codex" ? user("before", "safe") : codexLine("safe"),
+    );
+    await turn(id, provider, "next");
+    assert.equal(requireChat(id).pendingSwitch, undefined);
+    const delivered = fs.readFileSync(state, "utf8");
+    const pending = delivered.replace(/"delivered"/, '"pending"');
+    assert.notEqual(pending, delivered);
+    const before = [calls.length, stopped.length, table.writes.length];
+    for (const contents of [pending, delivered]) {
+      if (contents === delivered) {
+        const dir = provider === "codex" ? codex : project;
+        fs.unlinkSync(path.join(dir, nativeOf(id) + ".jsonl"));
+      }
+      fs.writeFileSync(state, contents);
+      const message = randomUUID();
+      const reason = "Send a message first to restore the chat context.";
+      await assert.rejects(
+        sendChatInput(id, "  /clear", [], false, { id: message }),
+        {
+          code: "handoff-command",
+          status: 409,
+          details: { reason, message: reason },
+        },
+      );
+      assert.equal(rows.has(message), false);
+      assert.equal(fs.readFileSync(state, "utf8"), contents);
+      assert.deepEqual(
+        [calls.length, stopped.length, table.writes.length],
+        before,
+      );
+    }
+  }
+});
+
 test("a missing required transcript gives a safe conflict before contacting the provider", async () => {
   const { id, row, state, native } = chat("codex");
   row.handoffSegments = 1;
@@ -564,6 +604,36 @@ test("a current provider model pick cancels the handoff and saves the model", as
   assert.equal(detail.pendingSwitch, undefined);
   assert.equal(detail.permissionMode, "skip");
   assert.deepEqual(detail.modelChoice, modelChoice);
+});
+
+test("a model change rechecks the turn and provider before cancelling a handoff", async (t) => {
+  const { modelTools } =
+    await import("../../services/orchestration/session-model.js");
+  for (const change of ["turn", "provider"]) {
+    const { id } = chat();
+    await pickChatProvider(id, { provider: "codex" });
+    const status = chatStreamTools.status(id, chatKey(id));
+    const save = t.mock.method(modelTools, "setStreamModel", () => {
+      if (change === "provider") requireChat(id).provider = "codex";
+      else {
+        t.mock.method(chatStreamTools, "status", () => ({
+          ...status,
+          turn: "running",
+        }));
+      }
+      return Promise.resolve();
+    });
+    await assert.rejects(
+      pickChatProvider(id, {
+        provider: "claude",
+        modelChoice: { model: "claude-sonnet-5-5" },
+      }),
+      { status: 409, code: "chat-busy" },
+    );
+    assert.equal(save.mock.callCount(), 1);
+    assert.deepEqual(requireChat(id).pendingSwitch, { provider: "codex" });
+    t.mock.restoreAll();
+  }
 });
 
 test("a queued handoff scans both directions before storing a message or contacting a provider", async () => {

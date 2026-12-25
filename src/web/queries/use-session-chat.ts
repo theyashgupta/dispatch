@@ -298,7 +298,7 @@ export function useSessionChat({
   );
   const modelState: SessionModelState | undefined =
     modelQuery.data ??
-    (picker?.switchable
+    (picker?.switchable && (picker.pendingSwitch || modelQuery.isError)
       ? {
           model: meters.model ?? null,
           effort: meters.effort ?? null,

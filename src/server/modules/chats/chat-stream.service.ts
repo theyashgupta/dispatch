@@ -465,9 +465,13 @@ export async function pickChatProvider(id: string, pick: PendingSwitch) {
     pick.modelChoice
   ) {
     await setChatModel(id, pick.modelChoice);
+    const current = requireChat(id);
+    assertSwitchIdle(current, pick);
+    if (sessionProvider(current) !== pick.provider)
+      throw refusal("chat-busy", "The provider changed. Pick a model again.");
   }
   await writeChat(id, (c) => {
-    if (sessionProvider(chat) === pick.provider) delete c.pendingSwitch;
+    if (sessionProvider(c) === pick.provider) delete c.pendingSwitch;
     else c.pendingSwitch = pick;
   });
 }
@@ -948,8 +952,6 @@ async function sendAdmitted(
   let switchingNow = false;
   try {
     const chat = requireChat(id);
-    if (chat.pendingSwitch && text.trimStart().startsWith("/"))
-      throw refusal("handoff-command", HANDOFF_COMMAND_REASON);
     if (switching.has(id))
       throw refusal("chat-busy", "Wait for the provider switch to finish.");
     const missing =
@@ -966,6 +968,13 @@ async function sendAdmitted(
           }
         : undefined);
     if (pick) {
+      if (text.trimStart().startsWith("/"))
+        throw refusal(
+          "handoff-command",
+          chat.pendingSwitch
+            ? HANDOFF_COMMAND_REASON
+            : "Send a message first to restore the chat context.",
+        );
       if (options.continuation)
         throw refusal("chat-busy", "Send a message to switch providers.");
       assertSwitchIdle(chat, pick, true);

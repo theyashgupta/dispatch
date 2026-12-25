@@ -1,4 +1,5 @@
 import { useRef, type ReactNode } from "react";
+import { HANDOFF_COMMAND_REASON } from "../../../../shared/chats.js";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -64,7 +65,7 @@ export function ChatRowMenu({
             title={clearDisabledReason ?? undefined}
             onSelect={onClearContext}
           >
-            {clearDisabledReason ? (
+            {clearDisabledReason === HANDOFF_COMMAND_REASON ? (
               <span className="flex max-w-60 flex-col">
                 Clear context
                 <span className="text-xs whitespace-normal">

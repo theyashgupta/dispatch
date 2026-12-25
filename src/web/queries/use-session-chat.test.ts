@@ -120,11 +120,13 @@ function read(
   }),
   page: TranscriptPage | null = PAGE,
   status: StreamStatus = ASKING,
-  model: SessionModelState = MODEL,
+  model: SessionModelState | null = MODEL,
 ): Output {
   const input = chatInput(over);
   client.setQueryData(streamKeys.status(input.owner, SESSION), status);
-  client.setQueryData(modelKeys.session(input.owner, SESSION), model);
+  if (model) {
+    client.setQueryData(modelKeys.session(input.owner, SESSION), model);
+  }
   const queryKey = transcriptKeys.pages(input.owner, SESSION);
   if (page === null)
     client
@@ -2390,6 +2392,32 @@ test("a plain chat keeps its normal turn and request locks and only blocks switc
       reason,
     );
   }
+});
+
+test("plain chats wait for the model unless a pick is pending or the read failed", () => {
+  const owner = { chatId: "one" };
+  const picker = { id: "claude", switchable: true, onOpen: () => {} };
+  const client = new QueryClient({
+    defaultOptions: { queries: { gcTime: Infinity, retryOnMount: false } },
+  });
+  const status: StreamStatus = { ...NO_REQUEST, turn: "idle" };
+  const loading = read({ owner, picker }, client, PAGE, status, null);
+  assert.equal(loading.chat.model, null);
+  const pending = read(
+    { owner, picker: { ...picker, pendingSwitch: { provider: "codex" } } },
+    client,
+    PAGE,
+    status,
+    null,
+  );
+  assert.equal(pending.chat.model?.selection.providerId, "codex");
+  client
+    .getQueryCache()
+    .build(client, { queryKey: modelKeys.session(owner, SESSION) })
+    .setState({ status: "error", error: new Error("Model unavailable") });
+  const failed = read({ owner, picker }, client, PAGE, status, null);
+  assert.equal(failed.chat.model?.selection.providerId, "claude");
+  client.clear();
 });
 
 test("selecting another provider only invokes the switch callback", (t) => {
