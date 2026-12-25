@@ -172,14 +172,16 @@ Line form: `- Area: limit (ticket or pull request; release)`. A mark of `(not ch
 
 ## Review
 
-- Review: Spend cap: A result with no cost can make the count too low. (LOCAL-411; 4.28.2)
+- Review: Spend cap: A result with no cost is not counted. This is not seen with the real CLI. (LOCAL-411; next)
 - Review: Spend cap: The cost that the cap timer counts is not limited to the budget, so it can be too high. (LOCAL-411; 4.28.2)
 - Review: Spend cap: After a failed write of the capped status, the partial usage of the stopped queued turn is not counted. From a reading of the code. (LOCAL-411; 4.28.2)
 - Review: Spend cap: A review that runs in tmux has no live cap on a done run. (LOCAL-411; 4.28.2)
 - Review: Spend cap: After a failed session cost write, the charge is counted only when a later result of the same conversation arrives. After a server restart it can be counted 2 times. (LOCAL-411; 4.28.2)
-- Review: Spend cap: The code assumes that a resumed Claude process reports the cost of the conversation before the resume. This is not checked with the real CLI. (LOCAL-411; 4.28.2)
 - Review: Spend cap: If the CLI does not carry the cost total of a conversation over a resume, a turn can be counted too low after 2 account moves. (LOCAL-411; 4.28.2)
-- Review: Spend cap: It is not verified that a Claude process that Dispatch stops saves its total. If it does not, Dispatch counts less than the real cost for that step. (LOCAL-411; 4.28.2)
+- Review: Spend cap: From a reading of the code, not from a run: a Claude process that Dispatch stops during a turn, or that ends with SIGKILL or with no signal, may not save its cost total. Dispatch then counts less than the real cost for that step. (LOCAL-411; next)
+- Review: Spend cap: From a reading of the code, not from a run: a resume on a second account may not carry the cost total. The count can then be too low. (LOCAL-411; next)
+- Review: Spend cap: From a reading of the code, not from a run: a terminal (tmux) conversation that resumes in the chat may bring its cost total with it. The terminal spend can then count 2 times. (LOCAL-411; next)
+- Review: Spend cap: From a reading of the code, not from a run: the CLI documentation says that a crash can set the cost fields to 0. A total of 0 resets the stored CLI total, so the next total counts whole and the review can stop early. (LOCAL-411; next)
 - Review: Spend cap: A cap stop with no result and then a resume can count the interrupted turn 2 times. This is inferred. (LOCAL-411; 4.28.2)
 - Review: Spend cap: The cap timer of an old run does nothing when a newer run exists. A review of the code reports that it can still cap the new run during Run again. No charge is lost. (LOCAL-411; 4.28.2)
 - Review: Spend cap: An old tmux review that moves to the stream can lose the spend since the last background check (15 seconds). (LOCAL-411; 4.28.2)
