@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { expectShot } from "./shot.js";
 
 const port = Number(process.env.DISPATCH_VISUAL_PORT ?? 48471) + 2;
 
@@ -85,7 +86,7 @@ for (const [state, width, colorScheme] of [
       expect(
         await page.evaluate(() => document.documentElement.scrollWidth),
       ).toBeLessThanOrEqual(width);
-      await expect(screen).toHaveScreenshot(`${name}.png`);
+      await expectShot(screen, `${name}.png`);
     });
   });
 }

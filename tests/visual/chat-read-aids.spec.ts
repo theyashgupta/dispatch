@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { expectShot } from "./shot.js";
 
 const port = Number(process.env.DISPATCH_VISUAL_PORT ?? 48471) + 2;
 const gallery = `http://127.0.0.1:${port}/gallery.html#chat-read-aids`;
@@ -65,12 +66,12 @@ for (const colorScheme of ["dark", "light"] as const) {
             .getByRole("log")
             .evaluate((el) => el.scrollWidth <= el.clientWidth),
         ).toBe(true);
-        await expect(rows).toHaveScreenshot(name + "-rest.png");
+        await expectShot(rows, name + "-rest.png");
         const before = await stream.boundingBox();
         await answer.getByText("Here is the summary.").hover();
         await expect(meta).toHaveCSS("opacity", "1");
         expect(await stream.boundingBox()).toEqual(before);
-        await expect(rows).toHaveScreenshot(name + "-hover.png");
+        await expectShot(rows, name + "-hover.png");
         const wrap = answer.getByRole("button", { name: "Wrap lines" }).first();
         await wrap.click();
         await expect(wrap).toHaveAttribute("aria-pressed", "true");
@@ -79,7 +80,7 @@ for (const colorScheme of ["dark", "light"] as const) {
           "pre-wrap",
         );
         await expect(stream.locator("pre")).toHaveCSS("white-space", "pre");
-        await expect(rows).toHaveScreenshot(name + "-wrap.png");
+        await expectShot(rows, name + "-wrap.png");
       });
     });
   }
