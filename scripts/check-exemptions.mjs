@@ -6,7 +6,7 @@ import { GATE_EXEMPTIONS, exemptFiles } from "./gate-exemptions.mjs";
 const DISABLE =
   /(?:\/\*\s*)?\b(?:eslint|oxlint)-disable(?:-next-line|-line)?\b/g;
 const GUARDED_RULE =
-  /^(?:(?:syntax|local|boundaries)\/|(?:[^\s,]+\/)?(?:exhaustive-deps|rules-of-hooks)$)/;
+  /^(?:(?:syntax|local|boundaries)\/|(?:[^\s,]+\/)?(?:exhaustive-deps|rules-of-hooks))/;
 
 export function checkEntries(exemptions, exists) {
   const problems = [];
@@ -39,7 +39,7 @@ export function findInlineDisables(rel, text) {
     const end = text.indexOf(match[0].startsWith("/*") ? "*/" : "\n", start);
     const rules = text
       .slice(start, end === -1 ? undefined : end)
-      .split("--")[0]
+      .split(/(?:^|\s)-(?:-|\s|$)/)[0]
       .split(/[\s,]+/)
       .map((rule) => rule.replace(/^["']|["']$/g, ""))
       .filter(Boolean);
