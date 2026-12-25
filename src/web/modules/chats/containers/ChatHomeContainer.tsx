@@ -1,17 +1,19 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouteContext, useRouter } from "@tanstack/react-router";
 import type { ChatPermissionMode } from "../../../../shared/chats.js";
+import { useLocalStorage } from "@/components/ui/hooks/use-local-storage";
 import {
-  isSessionEffort,
-  type SessionModelChoice,
-} from "../../../../shared/session-model.js";
-import {
-  pickerProviders,
-  pickerSelection,
-  pickToChoice,
+  catalogChoice,
+  catalogProviders,
+  DEFAULT_PROVIDER,
+  providerLabel,
   type ComposerModel,
+  type ProviderModels,
 } from "../../../../shared/model-picker.js";
-import { clientCommandAction } from "../../../../shared/chat-command-actions.js";
+import {
+  MODEL_COMMANDS,
+  clientCommandAction,
+} from "../../../../shared/chat-command-actions.js";
 import {
   BUILTIN_COMMANDS,
   resolveCommand,
@@ -33,6 +35,11 @@ import {
   createChatRequest,
   folderChoices,
   homeAccountId,
+  MODEL_MEMORY_KEY,
+  readMemory,
+  pruneMemory,
+  rememberModel,
+  resolveHomeModel,
   homeModelState,
   homeSendHeld,
   TRUST_FOLDER_TITLE,
@@ -44,11 +51,11 @@ import {
   worktreeRequest,
   worktreeFailure,
 } from "../domain/chat-worktree.js";
-import { DEFAULT_AGENT_LABEL } from "../../../../shared/stream-session.js";
 import { ticketPrefill } from "@/modules/chats/domain/chat-links";
 import { chatSendFailureCopy } from "@/modules/chats/domain/chat-state";
 import {
   useCreateChatMutation,
+  useProviderModels,
   useChatRepositoryQuery,
   useFromCardQuery,
 } from "@/modules/chats/queries/chats-queries";
@@ -96,12 +103,34 @@ export function ChatHomeContainer({
         : (workspaces[0] ?? null)
       : pickedFolder.folder;
   const [worktreeFolder, setWorktreeFolder] = useState<string | null>(null);
+  const [memory, store] = useLocalStorage(MODEL_MEMORY_KEY, readMemory);
+  const [picked, setPicked] = useState(false);
+  const [load] = useState(
+    () =>
+      memory.provider === "codex" ||
+      Object.keys(memory.choices).length > 0 ||
+      start?.model !== undefined ||
+      start?.effort !== undefined,
+  );
+  const models = useProviderModels(load);
+
+  useEffect(() => {
+    if (!models.catalog || models.loading) return;
+    const next = pruneMemory(models.catalog, memory);
+    if (next !== memory) store(next);
+  }, [models.catalog, models.loading, memory, store]);
+  const initial = picked ? undefined : start;
+  const resolvingLink = initial?.model !== undefined && models.loading;
+  const { model, selected } = homePicker(models.catalog);
+  const agentLabel = model.agentLabel;
+  const codex = model.selection.providerId === "codex";
   const repository = useChatRepositoryQuery(folder);
   const { option, note } = folderWorktree(
     folder,
     repository.data,
     worktreeFolder,
     repository.isError,
+    agentLabel,
   );
   const setFolder = (next: string | null) => {
     if (next !== folder) setWorktreeFolder(null);
@@ -123,12 +152,6 @@ export function ChatHomeContainer({
   );
   const [permissionMode, setPermissionMode] =
     useState<ChatPermissionMode>("ask");
-  const [modelChoice, setModelChoice] = useState<SessionModelChoice>({
-    ...(start?.model === undefined ? {} : { model: start.model }),
-    ...(start?.effort !== undefined && isSessionEffort(start.effort)
-      ? { effort: start.effort }
-      : {}),
-  });
   const [feedback, setFeedback] = useState<{
     text: string;
     error: boolean;
@@ -178,21 +201,56 @@ export function ChatHomeContainer({
         onPick: setAccountId,
       };
   const choices = folderChoices(workspaces, chats, folder);
-  const modelState = homeModelState(modelChoice);
+  function homePicker(list: ProviderModels[] | undefined) {
+    const selected = resolveHomeModel(list, memory, initial);
+    const catalog = list ?? [];
+    const active = catalog.find((p) => p.id === selected.provider);
+    const providerId = selected.provider;
+    const agentLabel = active?.label ?? providerLabel(providerId);
+    const modelState = homeModelState(selected.choice, active?.models);
+    const selection = { providerId, modelId: modelState.model };
+    const providers = catalogProviders(catalog, selection, modelState.effort);
+    if (!active)
+      providers.push({
+        id: providerId,
+        label: agentLabel,
+        icon: providerId,
+        models: [],
+      });
+    const model: ComposerModel = {
+      agentLabel,
+      providers,
+      selection,
+      disabledReason: null,
+      pending: false,
+      note: selected.fallback
+        ? { text: selected.fallback, error: false }
+        : null,
+      listMessage: models.listMessage,
+      onOpen: () => {
+        void models.refresh();
+      },
+      onPick: (pick) => {
+        const id = pick.providerId;
+        if (id !== DEFAULT_PROVIDER.id && id !== "codex") return;
+        const current =
+          id === selected.provider
+            ? selected.choice
+            : (memory.choices[id] ?? {});
+        const choice = catalogChoice(
+          pick,
+          catalog.find((p) => p.id === id),
+          current,
+        );
+        if (!choice) return;
+        setFeedback(null);
+        setPicked(true);
+        store(rememberModel(memory, id, choice));
+      },
+    };
 
-  const model: ComposerModel = {
-    providers: pickerProviders(modelState),
-    selection: pickerSelection(modelState),
-    disabledReason: null,
-    pending: false,
-    note: null,
-    onOpen: () => {},
-    onPick: (pick) => {
-      const choice = pickToChoice(pick, modelState);
-      if (choice !== null) setModelChoice((prev) => ({ ...prev, ...choice }));
-    },
-  };
-
+    return { model, selected };
+  }
   return (
     <ChatHome
       note={note}
@@ -201,8 +259,10 @@ export function ChatHomeContainer({
           runtime="stream"
           draftKey={fromCardId ? `new:${fromCardId}` : "new"}
           state={ENABLED}
+          commands={codex ? MODEL_COMMANDS : BUILTIN_COMMANDS}
           pending={
             create.isPending ||
+            resolvingLink ||
             homeSendHeld({
               fromCardId,
               folderPicked: pickedFolder !== null,
@@ -211,9 +271,9 @@ export function ChatHomeContainer({
             })
           }
           feedback={feedback}
-          placeholder={`Ask ${DEFAULT_AGENT_LABEL} anything, or describe a task`}
+          placeholder={`Ask ${agentLabel} anything, or describe a task`}
           model={model}
-          account={account}
+          account={codex ? null : account}
           preset={preset}
           controls={
             <>
@@ -229,13 +289,18 @@ export function ChatHomeContainer({
                 onBrowse={() => browser.onOpenChange(true)}
               />
               <ChatPermissionControl
-                mode={permissionMode}
+                mode={codex ? "ask" : permissionMode}
+                askOnly={codex}
                 onChange={setPermissionMode}
               />
             </>
           }
           onSend={async (text, attachments) => {
-            const command = resolveCommand(text, BUILTIN_COMMANDS);
+            if (resolvingLink) return false;
+            const command = resolveCommand(
+              text,
+              codex ? MODEL_COMMANDS : BUILTIN_COMMANDS,
+            );
             if (
               command.kind === "run" &&
               command.item.run === "client" &&
@@ -248,14 +313,18 @@ export function ChatHomeContainer({
                 });
                 return false;
               }
+              const control =
+                models.catalog === undefined
+                  ? homePicker(await models.refresh()).model
+                  : model;
               const action = clientCommandAction(
                 command.item.name,
                 command.args,
-                model,
+                control,
               );
               if (action.kind === "pick") {
                 setFeedback(null);
-                model.onPick(action.pick);
+                control.onPick(action.pick);
                 return true;
               }
               setFeedback({
@@ -265,6 +334,10 @@ export function ChatHomeContainer({
               return false;
             }
             setFeedback(null);
+            if (selected.error) {
+              setFeedback({ text: selected.error, error: true });
+              return false;
+            }
             const send = (picked: string | null, trustFolder: boolean) =>
               create.mutateAsync(
                 worktreeRequest(
@@ -274,7 +347,8 @@ export function ChatHomeContainer({
                     folder: picked,
                     trustFolder,
                     permissionMode,
-                    modelChoice,
+                    provider: selected.provider,
+                    modelChoice: selected.choice,
                     accountId,
                     fromCardId: fromCard?.id ?? null,
                   }),
@@ -283,7 +357,7 @@ export function ChatHomeContainer({
               );
             let result = await send(folder, false);
             const untrusted = untrustedFolder(result);
-            if (untrusted !== null) {
+            if (selected.provider !== "codex" && untrusted !== null) {
               if (!(await askTrust(untrusted))) return false;
               result = await send(untrusted, true);
             }
@@ -291,7 +365,7 @@ export function ChatHomeContainer({
               setFeedback({
                 text:
                   worktreeFailure(result.error, 0, result) ??
-                  chatSendFailureCopy(result),
+                  chatSendFailureCopy(result, agentLabel),
                 error: true,
               });
               return false;
