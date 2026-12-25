@@ -2332,12 +2332,17 @@ test("the permission menu refreshes on open and refusal and clears stale errors 
   });
   await page.goto(seeded + "/#/chat/" + CHAT_ID);
   await expect(page.locator("div.z-9999")).toHaveCount(0);
-  const button = page.getByRole("button", { name: /^Permissions:/ });
+  const button = page.getByRole("button", {
+    name: /^Permissions:/,
+    includeHidden: true,
+  });
   await expect(button).toHaveText("Supervised");
   detail.permissionMode = "auto";
   await button.click();
   await expect(button).toHaveText("Auto");
-  await page.getByRole("menuitemradio", { name: /Full access/ }).click();
+  const fullAccess = page.getByRole("menuitemradio", { name: /Full access/ });
+  await fullAccess.click();
+  await expect(fullAccess).toBeHidden();
   await expect(button).toHaveText("Auto-accept edits");
   const message = page.getByText(/Wait for the messages to finish/);
   await expect(message).toBeVisible();
