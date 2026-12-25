@@ -4,7 +4,7 @@ import {
   type ServerResponse,
 } from "node:http";
 import { once } from "node:events";
-import { ToolRegistry } from "./registry.service.js";
+import { ToolRegistry, clearToolFiles } from "./registry.service.js";
 import { callTool } from "./tools.service.js";
 
 const limit = 64 * 1024;
@@ -22,14 +22,19 @@ const tools = [
   inputSchema: { type: "object", properties: {}, additionalProperties: false },
 }));
 
-let active: ToolRegistry | undefined;
+let active: { registry: ToolRegistry; stop: () => void } | undefined;
 
 export function issueChatTools(owner: string, key: string, provider: string) {
   if (
-    key === "chat:" + owner &&
-    (provider === "claude" || provider === "codex")
+    key !== "chat:" + owner ||
+    (provider !== "claude" && provider !== "codex")
   )
-    return active?.issue(owner, provider);
+    return;
+  try {
+    return active?.registry.issue(owner, provider);
+  } catch {
+    console.warn("Cannot issue chat tools.");
+  }
 }
 
 function object(value: unknown): value is Record<string, unknown> {
@@ -47,7 +52,8 @@ async function handle(
     if (body !== undefined) res.setHeader("Content-Type", "application/json");
     res.end(JSON.stringify(body));
   }
-  if (req.headers.origin !== undefined) return finish(403);
+  if (req.headers.host !== registry.host || req.headers.origin !== undefined)
+    return finish(403);
   const header = req.headers.authorization;
   const chatId = registry.resolve(header);
   if (!chatId || !header) return finish(401);
@@ -56,6 +62,12 @@ async function handle(
     res.setHeader("Allow", "POST");
     return finish(405);
   }
+  if (
+    !/^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(
+      req.headers["content-type"] ?? "",
+    )
+  )
+    return finish(415);
   const chunks: Buffer[] = [];
   let size = 0;
   for await (const chunk of req.iterator({ destroyOnReturn: false })) {
@@ -78,7 +90,6 @@ async function handle(
       error: { code: -32700, message: "Parse error" },
     });
   }
-  const token = header.slice(7);
   if (!object(msg) || msg.jsonrpc !== "2.0" || typeof msg.method !== "string")
     return finish(400, {
       jsonrpc: "2.0",
@@ -88,8 +99,7 @@ async function handle(
   const { id, method, params } = msg;
   if (id === undefined && method.startsWith("notifications/"))
     return finish(202);
-  if (typeof id !== "number" && (typeof id !== "string" || id.includes(token)))
-    return finish(400);
+  if (typeof id !== "number" && typeof id !== "string") return finish(400);
   const result = (value: unknown) =>
     finish(200, { jsonrpc: "2.0", id, result: value });
   const error = (code: number, message: string) =>
@@ -124,23 +134,31 @@ async function handle(
       try {
         const text = await call(params.name, chatId);
         if (registry.resolve(header) !== chatId) return finish(401);
-        if (!text.includes(token))
-          return result({ content: [{ type: "text", text }] });
-      } catch {}
-      return result({
-        isError: true,
-        content: [{ type: "text", text: "Tool unavailable." }],
-      });
+        return result({ content: [{ type: "text", text }] });
+      } catch {
+        return result({
+          isError: true,
+          content: [{ type: "text", text: "Tool unavailable." }],
+        });
+      }
     }
     default:
       return error(-32601, "Method not found");
   }
 }
 
-export async function startToolServer(call = callTool) {
+export async function startToolServer(enabled = false, call = callTool) {
+  active?.stop();
+  try {
+    clearToolFiles();
+  } catch {
+    console.warn("Cannot remove stale chat tool files.");
+    return () => {};
+  }
+  if (!enabled) return () => {};
   let registry: ToolRegistry | undefined;
   let stopped = false;
-  const server = createServer((req, res) => {
+  const server = createServer({ joinDuplicateHeaders: true }, (req, res) => {
     if (!registry) {
       res.statusCode = 503;
       res.end();
@@ -154,7 +172,7 @@ export async function startToolServer(call = callTool) {
   function stop() {
     if (stopped) return;
     stopped = true;
-    if (active === registry) active = undefined;
+    if (active?.registry === registry) active = undefined;
     registry?.clear();
     registry = undefined;
     server.close();
@@ -166,8 +184,8 @@ export async function startToolServer(call = callTool) {
     const address = server.address();
     if (!address || typeof address === "string")
       throw new Error("Missing tool server address.");
-    registry = new ToolRegistry(`http://127.0.0.1:${address.port}/mcp`);
-    active = registry;
+    registry = new ToolRegistry(`127.0.0.1:${address.port}`);
+    active = { registry, stop };
     server.on("error", stop);
   } catch {
     stop();

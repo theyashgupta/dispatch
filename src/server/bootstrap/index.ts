@@ -27,7 +27,7 @@ import type { IncomingMessage, Server } from "node:http";
 import type { Duplex } from "node:stream";
 import express from "express";
 import { StartupError } from "./binary-check.js";
-import { loadConfig } from "./config.js";
+import { loadConfig, readToolServerEnabled } from "./config.js";
 import { store } from "../store/board.store.js";
 import { setBoardRepository } from "../store/board-repository.js";
 import { apiRouter } from "../routes/index.js";
@@ -539,7 +539,7 @@ export async function main(opts: MainOptions = {}): Promise<{ port: number }> {
 
   const desiredPort = opts.desiredPort ?? config.port ?? DEFAULT_PORT;
   const { server, port } = await listenWithFallback(app, desiredPort);
-  stopToolServer = await startToolServer();
+  stopToolServer = await startToolServer(readToolServerEnabled());
   markBooted();
   startServiceUpdates();
   console.log(

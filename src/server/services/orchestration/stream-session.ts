@@ -1061,7 +1061,6 @@ async function spawnLive(
       : undefined;
   const release = id === undefined ? undefined : holdClaudeLogin(id);
   let revokeTools: (() => void) | undefined;
-  let redactTools: ((text: string) => string) | undefined;
   try {
     if (id !== undefined) await waitForRenewal(id);
     if (shuttingDown) throw new ConflictError("session-busy");
@@ -1108,13 +1107,12 @@ async function spawnLive(
       card?.workspace;
     const tools = issueChatTools(cardId, sessionId, provider.id);
     revokeTools = tools?.revoke;
-    redactTools = tools?.redact;
     state.revokeTools = revokeTools;
     const argv = tools?.file
       ? [...launch.argv, "--mcp-config", tools.file]
       : launch.argv;
     const opening = provider.open({
-      ...(tools && { mcp: tools.mcp, redactTools }),
+      ...(tools?.mcp && { mcp: tools.mcp }),
       ...(card && {
         cardRepos: (workspace?.repos ?? []).map((r) => path.basename(r.path)),
       }),
@@ -1163,12 +1161,6 @@ async function spawnLive(
     return entry;
   } catch (error) {
     revokeTools?.();
-    if (
-      error instanceof Error &&
-      redactTools &&
-      redactTools(error.message) !== error.message
-    )
-      throw new Error("Cannot open chat tools.");
     throw error;
   } finally {
     release?.();

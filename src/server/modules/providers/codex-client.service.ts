@@ -40,10 +40,7 @@ export class CodexClient {
   version: string | null = null;
   constructor(
     private readonly path: string,
-    private readonly callbacks: CodexCallbacks & {
-      timeoutMs?: number;
-      redactTools?: OpenInput["redactTools"];
-    } = {},
+    private readonly callbacks: CodexCallbacks & { timeoutMs?: number } = {},
   ) {}
 
   async connect() {
@@ -148,7 +145,7 @@ export class CodexClient {
       params = {},
       result,
       error,
-    } = readMessage(this.callbacks.redactTools?.(text) ?? text, this.#pending);
+    } = readMessage(text, this.#pending);
     if (method !== undefined) {
       if (id !== undefined) {
         this.#open.add(id);

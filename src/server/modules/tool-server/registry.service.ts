@@ -1,5 +1,11 @@
-import { hash, randomBytes, randomUUID } from "node:crypto";
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { hash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
+import {
+  mkdirSync,
+  rmSync,
+  writeFileSync,
+  chmodSync,
+  lstatSync,
+} from "node:fs";
 import { join } from "node:path";
 import { DISPATCH_DIR } from "../../shared/config/index.js";
 
@@ -14,28 +20,30 @@ function remove(file?: string) {
   }
 }
 
-function redactor(digest: string) {
-  return (text: string) =>
-    text.replace(
-      /(?:Bearer +)?([\w-]{43})(?![\w-])/gi,
-      (match: string, token: string) =>
-        hash("sha256", token) === digest ? "[redacted]" : match,
-    );
+const directory = join(DISPATCH_DIR, "mcp-tools");
+
+export function clearToolFiles() {
+  rmSync(directory, { recursive: true, force: true });
 }
 
 export class ToolRegistry {
-  readonly #entries = new Map<string, Entry>();
-  constructor(private readonly url: string) {}
+  readonly #entries = new Map<Buffer, Entry>();
+  constructor(readonly host: string) {}
   resolve(header?: string) {
     const token = /^Bearer ([\w-]{43})$/i.exec(header ?? "")?.[1];
-    return token ? this.#entries.get(hash("sha256", token))?.chatId : undefined;
+    if (!token) return;
+    const candidate = hash("sha256", token, "buffer");
+    let chatId: string | undefined;
+    for (const [digest, entry] of this.#entries)
+      if (timingSafeEqual(candidate, digest)) chatId = entry.chatId;
+    return chatId;
   }
-  #revoke(digest: string) {
+  #revoke(digest: Buffer) {
     const entry = this.#entries.get(digest);
     this.#entries.delete(digest);
     remove(entry?.file);
   }
-  #cleanup(digest: string) {
+  #cleanup(digest: Buffer) {
     return () => this.#revoke(digest);
   }
   clear() {
@@ -46,15 +54,21 @@ export class ToolRegistry {
    * @remarks Adapted from T3 Code's McpSessionRegistry.
    */
   issue(chatId: string, provider: string) {
+    for (const [previous, entry] of this.#entries)
+      if (entry.chatId === chatId) this.#revoke(previous);
+    const url = `http://${this.host}/mcp`;
     const token = randomBytes(32).toString("base64url");
-    const digest = hash("sha256", token);
+    const digest = hash("sha256", token, "buffer");
     const headers = { Authorization: "Bearer " + token };
     let file: string | undefined;
     if (provider === "claude") {
-      mkdirSync(DISPATCH_DIR, { recursive: true, mode: 0o700 });
-      file = join(DISPATCH_DIR, "mcp-" + randomUUID() + ".json");
+      mkdirSync(directory, { recursive: true, mode: 0o700 });
+      if (!lstatSync(directory).isDirectory())
+        throw new Error("Invalid chat tool directory.");
+      chmodSync(directory, 0o700);
+      file = join(directory, randomUUID() + ".json");
       const config = {
-        mcpServers: { dispatch: { type: "http", url: this.url, headers } },
+        mcpServers: { dispatch: { type: "http", url, headers } },
       };
       try {
         writeFileSync(file, JSON.stringify(config), {
@@ -71,17 +85,11 @@ export class ToolRegistry {
         throw new Error("Cannot create the chat tool configuration.");
       }
     }
-    for (const [previous, entry] of this.#entries)
-      if (entry.chatId === chatId) this.#revoke(previous);
     this.#entries.set(digest, { chatId, file });
     return {
       file,
-      mcp:
-        provider === "codex"
-          ? { url: this.url, http_headers: headers }
-          : undefined,
+      mcp: provider === "codex" ? { url, http_headers: headers } : undefined,
       revoke: this.#cleanup(digest),
-      redact: redactor(digest),
     };
   }
 }

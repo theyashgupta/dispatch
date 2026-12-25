@@ -585,11 +585,11 @@ void test("a socket failure during fill blocks adoption until a new start", asyn
   ]);
 });
 
-test("thread configuration is outbound only, even when Codex echoes it during replay", async (t) => {
+test("thread start and resume preserve the original bytes without chat tools", async (t) => {
   const { encodeFrame, decodeFrames } = await import("./utils/index.js");
   const threadId = randomUUID();
   const mcp = { url: "/mcp", http_headers: { Authorization: "Bearer sample" } };
-  const configs: unknown[] = [];
+  const calls: string[] = [];
   const events: TurnDetails[] = [];
   t.mock.method(
     http,
@@ -613,25 +613,11 @@ test("thread configuration is outbound only, even when Codex echoes it during re
               frame.payload.toString(),
             ) as { method: string; id?: number; params?: { config?: unknown } };
             if (id === undefined) continue;
-            if (params?.config) configs.push([method, params.config]);
+            if (method === "thread/start" || method === "thread/resume")
+              calls.push(JSON.stringify(params));
             const result =
               method === "thread/turns/list"
-                ? {
-                    data: [
-                      {
-                        id: "old",
-                        status: "completed",
-                        items: [
-                          {
-                            type: "agentMessage",
-                            id: "answer",
-                            text: mcp.http_headers.Authorization,
-                          },
-                        ],
-                      },
-                    ],
-                    nextCursor: null,
-                  }
+                ? { data: [], nextCursor: null }
                 : { thread: { id: threadId }, model: "m" };
             peer.emit(
               "data",
@@ -662,28 +648,32 @@ test("thread configuration is outbound only, even when Codex echoes it during re
         stop: () => Promise.resolve(),
       },
     });
-    for (const nativeId of [undefined, threadId]) {
-      const session = await provider.open({
-        sessionId: "chat:a",
-        cwd: ".",
-        nativeId,
-        mcp,
-        redactTools: (text) => text.replaceAll("Bearer sample", "[redacted]"),
-        turn: () => ({ model: null, effort: null, permissionPolicy: [] }),
-        lookup: () => undefined,
-        onEvent: (e) => events.push(e),
-      });
-      await session.close();
+    for (const dispatch of [undefined, mcp]) {
+      for (const nativeId of [undefined, threadId]) {
+        const session = await provider.open({
+          sessionId: "chat:a",
+          cwd: ".",
+          nativeId,
+          ...(dispatch && { mcp: dispatch }),
+          turn: () => ({ model: null, effort: null, permissionPolicy: [] }),
+          lookup: () => undefined,
+          onEvent: (e) => events.push(e),
+        });
+        await session.close();
+      }
+      const policy = {
+        sandbox: "read-only",
+        approvalPolicy: "on-request",
+        approvalsReviewer: "user",
+      };
+      const extra = dispatch ? { config: { mcp_servers: { dispatch } } } : {};
+      assert.deepEqual(calls.splice(0), [
+        JSON.stringify({ ...extra, cwd: ".", ...policy }),
+        JSON.stringify({ ...extra, ...policy, threadId, excludeTurns: true }),
+      ]);
     }
-    assert.deepEqual(
-      configs,
-      ["thread/start", "thread/resume"].map((method) => [
-        method,
-        { mcp_servers: { dispatch: mcp } },
-      ]),
-    );
     const saved = readFileSync(log(threadId), "utf8");
-    assert.match(saved, /redacted/);
+    assert.ok(saved.length > 0);
     assert.doesNotMatch(saved + JSON.stringify(events), /Bearer sample/);
   } finally {
     t.mock.restoreAll();

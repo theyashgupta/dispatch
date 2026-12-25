@@ -231,10 +231,7 @@ export async function openCodexSession(
     const { socketPath } = await server.start(sessionId);
     client =
       deps.client?.(socketPath, callbacks) ??
-      new CodexClient(socketPath, {
-        ...callbacks,
-        redactTools: input.redactTools,
-      });
+      new CodexClient(socketPath, callbacks);
     await client.connect();
     if (transition === "restart_and_resume") {
       recorder = codexRecord.open(

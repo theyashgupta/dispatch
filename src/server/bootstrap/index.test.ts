@@ -1,3 +1,5 @@
+import { join } from "node:path";
+import { Readable } from "node:stream";
 import fs from "node:fs";
 import { Server } from "node:http";
 import { fakeBoardRepository } from "../test-support/fake-board-repository.js";
@@ -9,11 +11,19 @@ import assert from "node:assert/strict";
 import { isolateEnv } from "../test-support/fixtures.js";
 
 const env = isolateEnv();
-after(env.cleanup);
 const { mountApi } = await import("./index.js");
 const { serverVersionHeader } = await import("../modules/updates/index.js");
 const { remoteAuthRouter } = await import("../routes/remote-auth-gate.js");
 const express = (await import("express")).default;
+
+const { setBoardRepository } = await import("../store/board-repository.js");
+const { getProvider } = await import("../modules/providers/index.js");
+const { readToolServerEnabled } = await import("./config.js");
+const { startToolServer } = await import("../modules/tool-server/index.js");
+const { enqueueMessage } = await import("../modules/chat-queue/index.js");
+const stream = await import("../services/orchestration/stream-session.js");
+
+after(env.cleanup);
 
 test("version middleware runs before parsers can reject API requests", (t) => {
   const app = express();
@@ -77,12 +87,6 @@ function deferred<T>() {
   });
   return { promise, resolve };
 }
-const { setBoardRepository } = await import("../store/board-repository.js");
-const { getProvider } = await import("../modules/providers/index.js");
-const { startToolServer } = await import("../modules/tool-server/index.js");
-const { enqueueMessage } = await import("../modules/chat-queue/index.js");
-const stream = await import("../services/orchestration/stream-session.js");
-
 test("concurrent chat opens, a failed open, exit, close and queued relaunch own separate files", async (t) => {
   const repo = fakeBoardRepository({});
   const rows = new Map<string, QueueRow>();
@@ -111,59 +115,117 @@ test("concurrent chat opens, a failed open, exit, close and queued relaunch own 
     launch: () => Promise.resolve({ argv: ["fake"], env: {}, cwd: env.root }),
   });
   const paths: string[] = [];
+  const headers: string[] = [];
+  const folder = join(env.dispatchDir, "mcp-tools");
+  let listener: Server | undefined;
+  function ping(authorization: string) {
+    const req = Object.assign(
+      Readable.from([
+        Buffer.from(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "ping" })),
+      ]),
+      {
+        method: "POST",
+        url: "/mcp",
+        headers: {
+          authorization,
+          host: "127.0.0.1:12345",
+          "content-type": "application/json",
+        },
+      },
+    );
+    return new Promise<number>((resolve) => {
+      const res = {
+        statusCode: 200,
+        setHeader: () => {},
+        end: () => resolve(res.statusCode),
+      };
+      listener?.emit("request", req, res);
+    });
+  }
   let fail = false;
   let exit: (value: StreamExit) => void = () => assert.fail();
   const sent = deferred<void>();
-  t.mock.method(getProvider("claude"), "spawnStream", (argv: string[]) => {
-    if (argv.includes("--mcp-config")) {
-      const file = argv.at(-1);
-      assert.ok(file);
-      const data = JSON.parse(fs.readFileSync(file, "utf8")) as {
-        mcpServers: { dispatch: { headers: { Authorization: string } } };
+  t.mock.method(
+    getProvider("claude"),
+    "spawnStream",
+    (argv: string[], options: { env: Record<string, string> }) => {
+      assert.deepEqual(options.env, {});
+      if (argv.includes("--mcp-config")) {
+        const file = argv.at(-1);
+        assert.ok(file);
+        const data = JSON.parse(fs.readFileSync(file, "utf8")) as {
+          mcpServers: { dispatch: { headers: { Authorization: string } } };
+        };
+        assert.ok(
+          !argv
+            .join(" ")
+            .includes(data.mcpServers.dispatch.headers.Authorization.slice(7)),
+        );
+        headers.push(data.mcpServers.dispatch.headers.Authorization);
+        paths.push(file);
+      } else assert.equal(JSON.stringify(argv), JSON.stringify(["fake"]));
+      if (fail) throw new Error("failed");
+      const ended = deferred<StreamExit>();
+      exit = ended.resolve;
+      return {
+        exited: ended.promise,
+        stop: () => {
+          ended.resolve({ code: 0, signal: null });
+          return ended.promise;
+        },
+        write: (line: string) => {
+          if (line.includes("queued text")) sent.resolve();
+        },
       };
-      assert.ok(
-        !argv
-          .join(" ")
-          .includes(data.mcpServers.dispatch.headers.Authorization.slice(7)),
-      );
-      paths.push(file);
-    }
-    if (fail) throw new Error("failed");
-    const ended = deferred<StreamExit>();
-    exit = ended.resolve;
-    return {
-      exited: ended.promise,
-      stop: () => {
-        ended.resolve({ code: 0, signal: null });
-        return ended.promise;
-      },
-      write: (line: string) => {
-        if (line.includes("queued text")) sent.resolve();
-      },
-    };
-  });
+    },
+  );
   const send = () => stream.sendStream(owner, key, "hello", true);
-  await send();
-  assert.deepEqual(paths, []);
-  await stream.stopStream(key);
+
   t.mock.method(Server.prototype, "listen", function (this: Server) {
+    listener = this;
     queueMicrotask(() => this.emit("listening"));
     return this;
   });
   t.mock.method(Server.prototype, "address", () => ({ port: 12345 }));
-  const stop = await startToolServer();
+  const off = await startToolServer(readToolServerEnabled({}));
+  await send();
+  assert.deepEqual(paths, []);
+  assert.equal(fs.existsSync(folder), false);
+  await stream.stopStream(key);
+  off();
+  const stop = await startToolServer(
+    readToolServerEnabled({ DISPATCH_TOOL_SERVER: "1" }),
+  );
   t.after(stop);
+  fs.mkdirSync(env.dispatchDir, { recursive: true, mode: 0o700 });
+  fs.writeFileSync(folder, "blocked");
+  const warnings: unknown[][] = [];
+  const warn = t.mock.method(console, "warn", (...args: unknown[]) =>
+    warnings.push(args),
+  );
+  assert.equal(await send(), "sent");
+  assert.deepEqual(paths, []);
+  assert.deepEqual(
+    warnings.filter((args) => args[0] === "Cannot issue chat tools."),
+    [["Cannot issue chat tools."]],
+  );
+  warn.mock.restore();
+  await stream.stopStream(key);
+  fs.unlinkSync(folder);
   fail = true;
   await assert.rejects(send());
   assert.equal(paths.length, 1);
   assert.equal(fs.existsSync(paths[0]), false);
+  assert.equal(await ping(headers[0]), 401);
   fail = false;
   assert.deepEqual(await Promise.all([send(), send()]), ["sent", "queued"]);
   assert.equal(paths.length, 2);
   assert.ok(fs.existsSync(paths[1]));
+  assert.equal(await ping(headers[1]), 200);
   exit({ code: 1, signal: null });
   await Promise.resolve();
   assert.equal(fs.existsSync(paths[1]), false);
+  assert.equal(await ping(headers[1]), 401);
   enqueueMessage({
     ownerId: owner,
     sessionId: key,
@@ -178,4 +240,5 @@ test("concurrent chat opens, a failed open, exit, close and queued relaunch own 
   assert.ok(fs.existsSync(paths[2]));
   await stream.stopStream(key);
   assert.equal(fs.existsSync(paths[2]), false);
+  assert.equal(await ping(headers[2]), 401);
 });

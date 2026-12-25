@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import { join } from "node:path";
 import assert from "node:assert/strict";
 import test, { after } from "node:test";
 import { Server } from "node:http";
@@ -26,7 +28,7 @@ test("isolated MCP transport authenticates every call and never reports credenti
   t.mock.method(Server.prototype, "address", () => ({ port: 12345 }));
   let deleted = false;
   let header = "";
-  const stop = await startToolServer((name, id) => {
+  const stop = await startToolServer(true, (name, id) => {
     if (deleted) throw new Error(header);
     return Promise.resolve(name === "read_history" ? id : "[]");
   });
@@ -46,14 +48,23 @@ test("isolated MCP transport authenticates every call and never reports credenti
     method: string,
     params: unknown = {},
     authorization = header,
-    origin?: string,
-    id: unknown = method.startsWith("notifications/") ? undefined : 1,
+    headers: Record<string, string | undefined> = {},
   ) {
+    const id = method.startsWith("notifications/") ? undefined : 1;
     const req = Object.assign(
       Readable.from([
         Buffer.from(JSON.stringify({ jsonrpc: "2.0", method, params, id })),
       ]),
-      { url: "/mcp", method: "POST", headers: { authorization, origin } },
+      {
+        url: "/mcp",
+        method: "POST",
+        headers: {
+          authorization,
+          host: "127.0.0.1:12345",
+          "content-type": "application/json",
+          ...headers,
+        },
+      },
     );
     return new Promise<{ status: number; body: string }>((resolve) => {
       const res = {
@@ -64,10 +75,33 @@ test("isolated MCP transport authenticates every call and never reports credenti
       server?.emit("request", req, res);
     });
   }
-  for (const bad of ["", "Bearer wrong", old])
-    assert.equal((await post("ping", {}, bad)).status, 401);
-  assert.equal((await post("ping", {}, header, "")).status, 403);
+  for (const bad of ["", "Bearer wrong", old]) {
+    const refused = await post("ping", {}, bad);
+    assert.equal(refused.status, 401);
+    assert.equal(refused.body, "");
+  }
+  assert.equal((await post("ping", {}, header, { origin: "" })).status, 403);
+  for (const host of [
+    undefined,
+    "127.0.0.1",
+    "127.0.0.1:12346",
+    "127.0.0.2:12345",
+  ])
+    assert.equal((await post("ping", {}, header, { host })).status, 403);
+  for (const type of [undefined, "text/plain", "application/jsonp"])
+    assert.equal(
+      (await post("ping", {}, header, { "content-type": type })).status,
+      415,
+    );
   assert.equal((await post("ping", { large: "x".repeat(70000) })).status, 413);
+  assert.equal(
+    (
+      await post("ping", {}, header, {
+        "content-type": "application/json; charset=utf-8",
+      })
+    ).status,
+    200,
+  );
   assert.match((await post("initialize")).body, /protocolVersion/);
   assert.equal((await post("notifications/initialized")).status, 202);
   assert.match((await post("ping")).body, /"result":\{\}/);
@@ -86,14 +120,24 @@ test("isolated MCP transport authenticates every call and never reports credenti
   deleted = true;
   const failure = await post("tools/call", params);
   assert.match(failure.body, /"isError":true/);
-  assert.ok(
-    !JSON.stringify([
-      logs,
-      failure,
-      await post("ping", {}, header, undefined, header),
-    ]).includes(header.slice(7)),
-  );
+  for (const credential of [header, old, foreign])
+    assert.ok(!JSON.stringify([logs, failure]).includes(credential.slice(7)));
+  const child = issueChatTools("a", "chat:a", "codex");
+  assert.ok(child?.mcp);
+  const closing = child.mcp.http_headers.Authorization;
+  assert.equal((await post("ping", {}, closing)).status, 200);
+  child.revoke();
+  assert.equal((await post("ping", {}, closing)).status, 401);
+  const folder = join(env.dispatchDir, "mcp-tools");
   stop();
+  fs.mkdirSync(folder, { recursive: true });
+  fs.writeFileSync(join(folder, "stale.json"), "stale");
+  const restarted = await startToolServer(true);
+  t.after(restarted);
+  assert.equal(fs.existsSync(folder), false);
+  assert.equal((await post("ping", {}, foreign)).status, 401);
+  assert.ok(issue());
+  restarted();
   assert.equal(issue(), undefined);
 });
 
@@ -102,7 +146,22 @@ test("a bind failure leaves chats without tool options", async (t) => {
     queueMicrotask(() => this.emit("error", new Error("bind")));
     return this;
   });
-  const stop = await startToolServer();
+  const stop = await startToolServer(true);
   assert.equal(issueChatTools("a", "chat:a", "codex"), undefined);
   stop();
+});
+
+test("disabled startup removes crash files and never listens or issues", async (t) => {
+  const folder = join(env.dispatchDir, "mcp-tools");
+  fs.mkdirSync(folder, { recursive: true });
+  fs.writeFileSync(join(folder, "stale.json"), "stale");
+  const listen = t.mock.method(Server.prototype, "listen", () =>
+    assert.fail("unexpected listen"),
+  );
+  const stop = await startToolServer();
+  t.after(stop);
+  assert.equal(listen.mock.calls.length, 0);
+  for (const provider of ["codex", "claude"])
+    assert.equal(issueChatTools("a", "chat:a", provider), undefined);
+  assert.equal(fs.existsSync(folder), false);
 });
