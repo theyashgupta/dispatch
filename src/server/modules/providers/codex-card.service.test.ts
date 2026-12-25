@@ -1,7 +1,7 @@
 import test, { after, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { setImmediate as nextTick } from "node:timers/promises";
 import { installFakeTmux } from "../../test-support/fake-tmux.js";
@@ -11,6 +11,16 @@ import { agentSessionId } from "../../../shared/active-session.js";
 
 const env = isolateEnv();
 const fake = installFakeTmux(env);
+const fakeBinary = join(env.binDir, "tmux");
+writeFileSync(
+  fakeBinary,
+  readFileSync(fakeBinary, "utf8").replace(
+    "  has-session)",
+    `  has-session)
+    if [ -f "$state/probe-error.$name" ]; then echo "Too many open files" >&2; exit 1; fi
+    if [ -f "$state/dead.$name" ]; then echo "no such session" >&2; fi`,
+  ),
+);
 afterEach(() => {
   const log = join(fake.state, "calls.log");
   const calls = existsSync(log) ? readFileSync(log, "utf8") : "";
@@ -29,6 +39,8 @@ const { memoryWaitTools } =
 const { lookupProvider } = await import("./providers.service.js");
 const { createCodexProvider } = await import("./codex-provider.service.js");
 const {
+  interruptStreamTurn,
+  reapStreamViews,
   stopStream,
   sendStream,
   stopAllStreams,
@@ -44,14 +56,22 @@ const { moveOrQueue, chatStreamSessions } =
 const { failure } = await import("./utils/index.js");
 const { CodexOrphanGroupError } = await import("./codex-server.service.js");
 const { steps } = await import("../../services/orchestration/steps.js");
-const { codexStart } = await import("./codex-card.service.js");
+const { codexStart, codexViewTools } = await import("./codex-card.service.js");
 const { resetCard } = await import("../../services/orchestration/reset.js");
 const { stopDoneCard, stopDoneSession } =
   await import("../../services/orchestration/done-stop.js");
 const { cleanupWorkspace } =
   await import("../../services/orchestration/cleanup.js");
-const { resumeSession } =
+const { resumeSession, reconnectTerminal } =
   await import("../../services/orchestration/resume-session.js");
+const views = new Map<string, string>();
+codexViewTools.ensure = (name, id) => {
+  views.set(id, name);
+  return Promise.resolve(3456);
+};
+codexViewTools.kill = (name) => {
+  for (const [id, view] of views) if (view === name) views.delete(id);
+};
 const config = { workspaceRoot: env.root, linearApiKey: "", claudeArgs: "" };
 setOrchestrationConfig(config);
 memoryWaitTools.check = () => ({ ok: true });
@@ -76,14 +96,16 @@ function stopFault(key: string, result: StopResult) {
     stopErrors.set(key, new Error("Cannot stop the Codex process group."));
 }
 let disconnect: () => void;
+const codexPath = join(env.binDir, "codex");
 const provider = createCodexProvider({
   server: {
+    command: [codexPath],
     start: (key) => {
       starts.push(key);
       if (failStart.delete(key))
         return Promise.reject(new Error("Cannot open"));
       servers.add(key);
-      return Promise.resolve({ socketPath: "" });
+      return Promise.resolve({ socketPath: "/socket" });
     },
     stop: (key) => {
       stops.push(key);
@@ -183,6 +205,13 @@ async function started() {
   assert.equal(c.session().runtime, "stream");
   assert.equal(c.session().tmuxSession, undefined);
   assert.equal(c.session().hookToken, undefined);
+  assert.equal(Object.hasOwn(c.session(), "viewSession"), false);
+  assert.equal(views.has(c.session().id), false);
+  const log = join(fake.state, "calls.log");
+  if (existsSync(log))
+    assert.ok(
+      !readFileSync(log, "utf8").includes("dsp-codex-view-" + c.session().id),
+    );
   assert.equal(c.session().claudeAccountId, undefined);
   assert.equal(starts.at(-1), c.session().id);
   await nextTick();
@@ -248,6 +277,196 @@ void test("continue in terminal refuses Codex before stopping or changing the st
   assert.ok(!stops.includes(c.key));
   await stopStream(c.key);
 });
+async function openView(c: Awaited<ReturnType<typeof started>>) {
+  const name = "dsp-codex-view-" + c.key;
+  await Promise.all([reconnectTerminal(c.id), reconnectTerminal(c.id)]);
+  assert.equal(c.session().viewSession, name);
+  assert.equal(views.get(c.key), name);
+  assert.equal(c.session().tmuxSession, undefined);
+  assert.equal(c.read().tmuxSession, undefined);
+  assert.equal(c.read().ttydPort, 3456);
+  const calls = readFileSync(join(fake.state, "calls.log"), "utf8").split("\n");
+  const launches = calls.filter(
+    (line) => line.includes("new-session") && line.includes(name),
+  );
+  assert.equal(launches.length, 1);
+  assert.ok(
+    launches[0].endsWith(
+      [
+        "env",
+        "-u",
+        "DISPATCH_HOOK_TOKEN",
+        codexPath,
+        "resume",
+        agentSessionId(c.session()),
+        "--remote",
+        "unix:///socket",
+      ].join("\t"),
+    ),
+  );
+  assert.doesNotMatch(
+    launches[0],
+    /HOOK_TOKEN=|bypass|dangerously|trust-hooks/,
+  );
+}
+
+void test("a terminal without a thread refuses before launching", async () => {
+  const c = await card();
+  await store.prepareCodexSession(c.id, c.session().id);
+  await assert.rejects(reconnectTerminal(c.id), /thread/);
+  assert.equal(views.has(c.session().id), false);
+});
+
+void test("opening after stream close resumes the saved thread and web input waits for the terminal turn", async () => {
+  const c = await started();
+  finish("ok");
+  await flush();
+  await stopStream(c.key);
+  const count = prompts.length;
+  await openView(c);
+  await reconnectTerminal(c.id);
+  assert.equal(resumed.at(-1), agentSessionId(c.session()));
+  turnId = randomUUID();
+  notify("turn/started", { turn: { id: turnId } });
+  await flush();
+  assert.equal(await sendStream(c.id, c.key, "next"), "queued");
+  assert.equal(prompts.length, count);
+  finish("ok");
+  await flush();
+  assert.equal(prompts.at(-1), "next");
+  const calls = () =>
+    readFileSync(join(fake.state, "calls.log"), "utf8")
+      .split("\n")
+      .filter((line) => line.includes("dsp-codex-view-" + c.key));
+  assert.equal(
+    calls().filter((line) => line.includes("new-session")).length,
+    1,
+  );
+  const beforeStop = calls().length;
+  await stopStream(c.key);
+  assert.deepEqual(calls().slice(beforeStop), [
+    "kill-session\t-t\t=dsp-codex-view-" + c.key,
+  ]);
+  assert.equal(c.session().viewSession, undefined);
+  assert.equal(c.read().ttydPort, undefined);
+  assert.equal(views.has(c.key), false);
+});
+
+void test("interrupting the turn leaves the terminal and its draft in place until session stop", async () => {
+  const c = await started();
+  await openView(c);
+  const name = c.session().viewSession;
+  assert.ok(await interruptStreamTurn(c.id, c.key));
+  assert.equal(views.get(c.key), name);
+  assert.equal(c.session().viewSession, name);
+  assert.equal(c.read().ttydPort, 3456);
+  await stopStream(c.key);
+  assert.equal(views.has(c.key), false);
+  assert.equal(c.session().viewSession, undefined);
+  assert.equal(c.read().ttydPort, undefined);
+});
+
+void test("a failed probe preserves the live view and the sweep still closes a missing view", async () => {
+  const live = await started();
+  await openView(live);
+  const gone = await started();
+  await openView(gone);
+  const name = live.session().viewSession;
+  const missing = gone.session().viewSession;
+  assert.ok(name && missing);
+  await flush();
+  writeFileSync(join(fake.state, "probe-error." + name), "");
+  writeFileSync(join(fake.state, "dead." + missing), "");
+  const log = join(fake.state, "calls.log");
+  const before = readFileSync(log, "utf8").length;
+  await reapStreamViews();
+  const calls = readFileSync(log, "utf8").slice(before);
+  assert.ok(calls.includes("has-session\t-t\t=" + name));
+  assert.ok(!calls.includes("kill-session\t-t\t=" + name));
+  assert.equal(views.get(live.key), name);
+  assert.equal(live.session().viewSession, name);
+  assert.equal(live.read().ttydPort, 3456);
+  assert.equal(views.has(gone.key), false);
+  assert.equal(gone.session().viewSession, undefined);
+  assert.equal(gone.read().ttydPort, undefined);
+  await stopStream(live.key);
+  await stopStream(gone.key);
+});
+
+void test("quitting the TUI releases the port and permits a fresh view on the same stream", async () => {
+  const c = await started();
+  await openView(c);
+  const name = c.session().viewSession;
+  assert.ok(name);
+  await reapStreamViews();
+  assert.equal(views.get(c.key), name);
+  const dead = join(fake.state, "dead." + name);
+  writeFileSync(dead, "");
+  await reapStreamViews();
+  assert.equal(views.has(c.key), false);
+  assert.equal(c.session().viewSession, undefined);
+  assert.equal(c.read().ttydPort, undefined);
+  assert.ok(servers.has(c.key));
+  unlinkSync(dead);
+  await reconnectTerminal(c.id);
+  assert.equal(views.get(c.key), name);
+  assert.equal(c.read().ttydPort, 3456);
+  assert.equal(starts.filter((id) => id === c.key).length, 1);
+  const launches = readFileSync(join(fake.state, "calls.log"), "utf8")
+    .split("\n")
+    .filter((line) => line.includes("new-session") && line.includes(name));
+  assert.equal(launches.length, 2);
+  await stopStream(c.key);
+});
+
+void test("a slow terminal open cannot delay child close or hide a failed stop", async (t) => {
+  const c = await started();
+  await flush();
+  let release!: (port: number) => void;
+  const pending = new Promise<number>((resolve) => {
+    release = resolve;
+  });
+  let entered!: () => void;
+  const opening = new Promise<void>((resolve) => {
+    entered = resolve;
+  });
+  t.mock.method(codexViewTools, "ensure", (name: string, id: string) => {
+    views.set(id, name);
+    entered();
+    return pending;
+  });
+  failStop.add(c.key);
+  const refused = assert.rejects(reconnectTerminal(c.id), /session-changed/);
+  await opening;
+  const stopped = assert.rejects(
+    stopStream(c.key),
+    /Cannot verify the Codex process group/,
+  );
+  await nextTick();
+  const closedBeforePort = stops.includes(c.key);
+  release(3456);
+  await Promise.all([refused, stopped]);
+  assert.equal(closedBeforePort, true);
+  assert.equal(views.has(c.key), false);
+  assert.equal(c.session().viewSession, undefined);
+  assert.equal(c.read().ttydPort, undefined);
+  await stopStream(c.key, undefined, "codex");
+});
+
+void test("loading the board clears a stale view and leaves a session without a view unchanged", async () => {
+  const plain = await card();
+  const before = JSON.stringify(plain.session());
+  const c = await card();
+  const key = c.session().id;
+  await store.prepareCodexSession(c.id, key);
+  await store.setClaudeSessionId(c.id, key, randomUUID());
+  assert.ok(await store.setCodexView(c.id, key, "dsp-codex-view-" + key, 3456));
+  await store.load();
+  assert.equal(c.read().ttydPort, undefined);
+  assert.equal(c.session().viewSession, undefined);
+  assert.equal(JSON.stringify(plain.session()), before);
+});
+
 void test("web and auto turns report approvals, the last answer and both status markers", async () => {
   const done: string[] = [];
   setCardDone((_cardId, _sessionId, text) => {
@@ -292,6 +511,7 @@ void test("web and auto turns report approvals, the last answer and both status 
 });
 void test("a Codex session rejects account changes and a second live session, then resumes its thread after restart", async () => {
   const c = await started();
+  await openView(c);
   const { applyPendingAtLaunch, setMovedAccount } =
     await import("../../services/orchestration/session-model.js");
   await assert.rejects(applyPendingAtLaunch(c.id, c.key), /Codex/);
@@ -369,8 +589,12 @@ void test("a failed turn and a mid-turn disconnect both need attention", async (
   await sendStream(c.id, c.key, "again");
   await flush();
   assert.equal(c.read().column, "in_progress");
+  await openView(c);
   disconnect();
   await flush();
+  await stopStream(c.key);
+  assert.equal(views.has(c.key), false);
+  assert.equal(c.session().viewSession, undefined);
   assert.equal(c.read().column, "needs_input");
 });
 
@@ -849,12 +1073,20 @@ void test("Done, workspace deletion and shutdown each close the card app-server"
     sessionRuntime: "stream",
   });
   const done = await started();
+  await openView(done);
   await store.moveCardManual(done.id, "done");
   await stopDoneCard(done.id);
   const deleted = await started();
+  await openView(deleted);
   await cleanupWorkspace(deleted.id, deleted.key, { force: true });
   const live = await started();
+  await openView(live);
+  const reset = await started();
+  await openView(reset);
+  assert.deepEqual(await resetCard(reset.id), { ok: true });
+  assert.deepEqual([...views.keys()], [live.key]);
   await stopAllStreams();
+  assert.equal(views.size, 0);
   for (const { key } of [done, deleted, live])
     assert.equal(stops.filter((id) => id === key).length, 1);
 });
