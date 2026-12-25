@@ -42,6 +42,8 @@ const { moveOrQueue, chatStreamSessions } =
   await import("../../services/orchestration/session-account-apply.js");
 
 const { failure } = await import("./utils/index.js");
+const { CodexOrphanGroupError } = await import("./codex-server.service.js");
+const { steps } = await import("../../services/orchestration/steps.js");
 const { codexStart } = await import("./codex-card.service.js");
 const { resetCard } = await import("../../services/orchestration/reset.js");
 const { stopDoneCard, stopDoneSession } =
@@ -64,7 +66,15 @@ let turnId = "";
 const failStart = new Set<string>();
 const failStop = new Set<string>();
 let rejectTurn = false;
-let rejectOpenAndStop = false;
+type StopResult = "clean" | "orphan" | "other";
+let rejectOpen: StopResult | undefined;
+const stopErrors = new Map<string, Error>();
+const servers = new Set<string>();
+function stopFault(key: string, result: StopResult) {
+  if (result === "orphan") stopErrors.set(key, new CodexOrphanGroupError());
+  if (result === "other")
+    stopErrors.set(key, new Error("Cannot stop the Codex process group."));
+}
 let disconnect: () => void;
 const provider = createCodexProvider({
   server: {
@@ -72,14 +82,18 @@ const provider = createCodexProvider({
       starts.push(key);
       if (failStart.delete(key))
         return Promise.reject(new Error("Cannot open"));
+      servers.add(key);
       return Promise.resolve({ socketPath: "" });
     },
     stop: (key) => {
       stops.push(key);
+      const error = stopErrors.get(key);
+      if (error) return Promise.reject(error);
       if (failStop.delete(key))
         return Promise.reject(
           new Error("Cannot verify the Codex process group"),
         );
+      servers.delete(key);
       return Promise.resolve();
     },
   },
@@ -140,9 +154,10 @@ const provider = createCodexProvider({
 lookupProvider("codex").stop = provider.stop;
 lookupProvider("codex").open = (input) => {
   assert.equal(input.claude, undefined);
-  if (rejectOpenAndStop) {
-    rejectOpenAndStop = false;
-    failStop.add(input.sessionId);
+  if (rejectOpen) {
+    if (rejectOpen !== "orphan") servers.add(input.sessionId);
+    stopFault(input.sessionId, rejectOpen);
+    rejectOpen = undefined;
     return Promise.reject(new Error("Cannot connect"));
   }
   return provider.open(input);
@@ -506,7 +521,7 @@ void test("failed undo retains the stopped Codex owner until Stop or Reset succe
   for (const newSession of [false, true]) {
     const c = await card();
     await flush();
-    rejectOpenAndStop = true;
+    rejectOpen = "orphan";
     await startSession(c.id, "", config, { ...choice, newSession });
     assert.equal(c.read().startError?.provider, "codex");
     assert.equal(c.read().startError?.newSession === true, newSession);
@@ -519,6 +534,7 @@ void test("failed undo retains the stopped Codex owner until Stop or Reset succe
     assert.equal(owner.codexStopPending, true);
     assert.equal(owner.runtime, "stream");
     assert.equal(stops.at(-1), owner.id);
+    stopErrors.delete(owner.id);
     if (newSession) {
       await store.moveCardManual(c.id, "done");
       await stopDoneSession(c.id);
@@ -527,6 +543,131 @@ void test("failed undo retains the stopped Codex owner until Stop or Reset succe
       assert.deepEqual(await resetCard(c.id), { ok: true });
     }
     assert.equal(stops.filter((key) => key === owner.id).length, 2);
+  }
+});
+
+void test("a failed Codex start never blocks its Retry or leaves a second app-server", async (t) => {
+  const rows = [
+    ["same", "clean", "clean"],
+    ["same", "orphan", "orphan"],
+    ["same", "other", "other"],
+    ["new", "clean", "clean"],
+    ["new", "orphan", "orphan"],
+    ["new", "other", "other"],
+    ["new", "other", "clean"],
+    ["multiple", "other", "clean"],
+    ["restart", "orphan", "orphan"],
+    ["Claude", "orphan", "orphan"],
+  ] as const;
+  for (const [action, failure, retryStop] of rows) {
+    const label = [action, failure, retryStop].join(" / ");
+    const c = await card();
+    const newSession = action === "new" || action === "multiple";
+    const earlier: string[] = [];
+    await flush();
+    if (action === "multiple") {
+      rejectOpen = "orphan";
+      await startSession(c.id, "", config, choice);
+      await flush();
+      earlier.push(c.session().id);
+    }
+    rejectOpen = failure;
+    await startSession(c.id, "", config, { ...choice, newSession });
+    await flush();
+    assert.equal(c.read().startError?.provider, "codex", label);
+    const key = stops.at(-1)!;
+    const before = c.read().sessions!.map((s) => s.id);
+    const ordinal = c.read().nextSessionOrdinal;
+    assert.equal(
+      before.includes(key),
+      !newSession || failure !== "clean",
+      label,
+    );
+    if (action === "restart") {
+      await store.setProvisioning(c.id, "Starting Codex…", {
+        provider: "codex",
+        sessionId: key,
+      });
+      await store.load();
+      assert.equal(c.read().startError?.step, "interrupted");
+    }
+    if (retryStop === "clean") stopErrors.delete(key);
+    const stopCount = stops.length;
+    const startCount = starts.length;
+    if (action === "Claude") {
+      const launch = steps.find((step) => step.name === "starting claude")!;
+      t.mock.method(store, "releaseCodexSession", () =>
+        Promise.reject(new Error("Unexpected provider change")),
+      );
+      await assert.rejects(
+        launch.run({
+          card: c.read(),
+          identifier: c.id,
+          sessionName: c.id,
+          sessionId: key,
+          workspacePath: env.root,
+          extraDirection: "",
+          config,
+          createdWorkspaceDir: false,
+          createdWorktrees: [],
+          createdBranches: [],
+          tmuxSessionCreated: false,
+          restarted: true,
+          warnings: [],
+        }),
+        /Cannot verify the Codex process group/,
+      );
+      assert.deepEqual(stops.slice(stopCount), [key]);
+      assert.equal(c.session().provider, "codex");
+      stopErrors.delete(key);
+      continue;
+    }
+    const retry = c.read().startError!;
+    assert.equal(retry.provider, "codex", label);
+    await startSession(c.id, "", config, {
+      provider: retry.provider,
+      newSession: retry.newSession,
+    });
+    await flush();
+    assert.deepEqual(
+      stops.slice(stopCount),
+      newSession && failure !== "clean" ? [...earlier, key] : [],
+      label,
+    );
+    stopErrors.delete(key);
+    if (newSession && retryStop === "other") {
+      assert.match(c.read().startError?.stderr ?? "", /stop.*Codex/i);
+      assert.equal(c.read().startError?.provider, "codex");
+      assert.equal(c.read().startError?.newSession, true);
+      assert.deepEqual(
+        c.read().sessions!.map((s) => s.id),
+        before,
+      );
+      assert.equal(c.read().nextSessionOrdinal, ordinal);
+      assert.equal(starts.length, startCount);
+      assert.equal(c.read().sessions!.at(-1)?.codexStopPending, true);
+      await stopStream(key, undefined, "codex");
+      continue;
+    }
+    assert.equal(c.read().startError, null, label);
+    assert.equal(c.session().id === key, !newSession, label);
+    assert.deepEqual(starts.slice(startCount), [c.session().id], label);
+    const pending = c.read().sessions!.filter((s) => s.codexStopPending);
+    assert.deepEqual(
+      pending.map((s) => s.id),
+      newSession && retryStop === "orphan" ? [key] : earlier,
+      label,
+    );
+    assert.deepEqual(
+      c
+        .read()
+        .sessions!.filter((s) => servers.has(s.id))
+        .map((s) => s.id),
+      [c.session().id],
+      label,
+    );
+    for (const id of earlier) stopErrors.delete(id);
+    await stopStream(c.session().id);
   }
 });
 

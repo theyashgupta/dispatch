@@ -208,6 +208,7 @@ export interface BoardRepository {
     accountId: string,
   ): Promise<void>;
   markAccountStale(id: string, sessionId: string): Promise<void>;
+  clearCodexStopPending(id: string, sessionId: string): Promise<void>;
   releaseCodexSession(id: string, sessionId: string): Promise<void>;
   prepareCodexSession(
     id: string,

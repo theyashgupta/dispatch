@@ -997,8 +997,6 @@ const startClaude: SagaStep = {
     const current = store.getCard(ctx.card.id);
     const sessionId = ctx.sessionId ?? current?.activeSessionId;
     const target = current?.sessions?.find((s) => s.id === sessionId);
-    if (target?.codexStopPending)
-      await streamTools.stop(target.id, undefined, "codex");
     if (ctx.codex) {
       if (!sessionId) throw new Error("Missing Codex workspace.");
       ctx.beforeCodex = await store.prepareCodexSession(ctx.card.id, sessionId);
@@ -1018,6 +1016,8 @@ const startClaude: SagaStep = {
       };
       return;
     }
+    if (target?.codexStopPending)
+      await streamTools.stop(target.id, undefined, "codex");
     if (target?.provider === "codex" && !target.claudeSessionId)
       await store.releaseCodexSession(ctx.card.id, target.id);
     const account = await resolveLaunchAccount(await startAccountOf(ctx));

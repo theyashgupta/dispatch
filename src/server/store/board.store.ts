@@ -1990,6 +1990,16 @@ class BoardStore extends EventEmitter {
     });
   }
 
+  clearCodexStopPending(id: string, sessionId: string): Promise<void> {
+    return this.enqueue(() => {
+      const session = this.cards
+        .get(id)
+        ?.sessions?.find((s) => s.id === sessionId);
+      if (session) delete session.codexStopPending;
+      return [];
+    });
+  }
+
   /** A threadless session can change providers once its previous process group is gone. */
   releaseCodexSession(id: string, sessionId: string): Promise<void> {
     return this.enqueue(() => {
