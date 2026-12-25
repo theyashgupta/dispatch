@@ -563,16 +563,17 @@ export function useSessionChat({
     const result = await send.mutateAsync(input);
     if (queue && id && (result.ok || result.status === 409)) {
       await queue.refresh(
-        result,
+        !result.ok && result.error === "still-storing" ? undefined : result,
         result.ok ? undefined : sendFailureText(result),
       );
     }
     if (queue && id) {
       const code = result.ok ? result.result : result.error;
-      const lost = !result.ok && (!code || result.status >= 500);
-      const stored = queue.settle(id, lost ? null : code, result.ok || !!retry);
-      if (!stored && (lost || result.ok || retry || result.status === 409))
-        return false;
+      const httpStatus = result.ok ? 200 : result.status;
+      const final = [400, 404, 413].includes(httpStatus);
+      const answer = httpStatus >= 500 ? null : final ? "refused" : code;
+      const stored = queue.settle(id, answer, result.ok);
+      if (!stored && !final) return false;
       if (stored && code !== "delivered") queue.remember(id, text, attachments);
     }
     let read: Promise<void> | null = null;

@@ -263,15 +263,16 @@ test("leaving during a recalled send restores the prompt on a negative receipt",
 });
 for (const stored of [false, true]) {
   test(
-    "reload with files preserves text and explains missing bytes, stored=" +
-      stored,
+    stored
+      ? "a stored receipt clears the text after reload with files"
+      : "a missing receipt keeps the text and explains missing files",
     (t) => {
       const box = composer(t);
       box.reload(true, stored);
-      assert.equal(box.value(), "recalled");
-      assert.match(
-        box.notes(),
-        /The attached files did not survive the reload/,
+      assert.equal(box.value(), stored ? "" : "recalled");
+      assert.equal(
+        box.notes().includes("The attached files did not survive the reload"),
+        !stored,
       );
     },
   );

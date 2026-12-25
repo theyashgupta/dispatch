@@ -63,7 +63,7 @@ export function queueMutation(client: QueryClient, owner: string) {
     }
     await client.cancelQueries({ queryKey: options.queryKey });
     try {
-      return await client.fetchQuery(options);
+      await client.fetchQuery(options);
     } catch {
       toast.error("Dispatch could not read the queue.");
     }
@@ -134,19 +134,19 @@ export function useChatQueue(owner: string, sessionId: string) {
     waiter.current?.(false);
   }
   useEffect(() => leave, []);
-  function settle(id: string, state: string | null, again = true) {
+  function settle(id: string, state: string | null, ok = true) {
     const current = retry.current;
     if (!current || current.id !== id) return false;
     const code = state ?? "";
-    const stored = /^(waiting|held|sending|failed|delivered)$/.test(code);
-    const gone = /^(removed|row-gone|row-sent)$/.test(code);
+    const stored = ok && /^(waiting|held|sending|failed|delivered)$/.test(code);
+    const gone = /^(removed|row-gone|row-sent|refused)$/.test(code);
     const missing = !current.files && code === "missing";
-    if (!stored && !gone && !missing && (!code || again)) {
+    if (!stored && !gone && !missing) {
       setLock(current);
       return false;
     }
     if (!current.files) recover({ ...current, stored });
-    draftSend(key, null);
+    else if (!stored) draftSend(key, null);
     retry.current = null;
     setLock(null);
     waiter.current?.(stored);
@@ -160,8 +160,11 @@ export function useChatQueue(owner: string, sessionId: string) {
     networkMode: "always",
     queryFn: async ({ signal }) => {
       const id = lock?.id ?? "";
+      const posts = client.getMutationCache().findAll({ status: "pending" });
       const state = await queueState(id);
       if (state !== "missing") await options.refresh(undefined);
+      else if (posts.some((m) => (m.state.variables as Draft)?.id === id))
+        return state;
       if (!signal.aborted && state) settle(id, state);
       return state;
     },
@@ -213,6 +216,7 @@ export function useChatQueue(owner: string, sessionId: string) {
       );
     },
     stored: () => {
+      draftSend(key, null);
       recover(undefined);
       retry.current = null;
       hide(undefined);

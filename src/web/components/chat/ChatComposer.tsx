@@ -317,8 +317,7 @@ export function ChatComposer({
   if (recovery && recovery !== restoredSend) {
     restoreSend(recovery);
     const after = saved.afterReload();
-    const keep = !recovery.stored || recovery.hadFiles;
-    writeDraft(keep ? mergeReturn(recovery.text, after) : after);
+    writeDraft(recovery.stored ? after : mergeReturn(recovery.text, after));
   }
   useLayoutEffect(() => {
     if (!recovery) return;
@@ -437,6 +436,7 @@ export function ChatComposer({
     }
     if (lock?.files) return void onSend(lock.text, lock.files);
     if (sending.current) return;
+    restoreSend(undefined);
     sending.current = true;
     setSubmitting(true);
     const typed = value;
@@ -504,7 +504,7 @@ export function ChatComposer({
     ? lock.files
       ? "Dispatch did not answer, so this message is locked. Press Send to try the same message again."
       : "Dispatch did not answer, so this message is locked while the page asks if it was sent."
-    : restoredSend?.hadFiles
+    : restoredSend?.hadFiles && !restoredSend.stored
       ? "The attached files did not survive the reload. Attach them again before you send."
       : null;
   if (notice) feedback = { text: notice, error: true };
@@ -809,13 +809,14 @@ export function ChatComposer({
                 </span>
               </Button>
             )}
-            {stop !== null && !lock ? (
+            {stop !== null && (
               <StopButton
                 pending={stop.pending}
                 onStop={stop.onStop}
                 shortcut={!requestOpen}
               />
-            ) : (
+            )}
+            {(!stop || lock) && (
               <Button
                 variant="primary"
                 size="icon-md"
