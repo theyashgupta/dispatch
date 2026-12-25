@@ -29,8 +29,8 @@ const conflicts: Record<string, string> = {
   "row-gone": "This message is no longer in the queue.",
   "row-changed": changed,
   "hold-changed": changed,
-  "queue-full": "The queue is full. Remove a message first.",
-  "session-state-refused": "Answer the request above",
+  "session-state-refused":
+    "The session cannot take this message right now. Open its chat and try again when it is ready.",
 };
 
 function queueOptions(owner: string) {

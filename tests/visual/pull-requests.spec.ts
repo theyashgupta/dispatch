@@ -652,7 +652,10 @@ const screens: {
   {
     name: "pull-requests-review-chat-unsent",
     url: DETAIL_URL,
-    session: FINISHED,
+    session: {
+      ...FINISHED,
+      runs: FINISHED.runs.map((run) => ({ ...run, costUsd: run.capUsd })),
+    },
     ready: async (page) => {
       await page.route(
         (url) => url.pathname === "/api/queue",

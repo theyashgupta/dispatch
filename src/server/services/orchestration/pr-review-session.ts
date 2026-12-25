@@ -816,7 +816,7 @@ function onReviewUsage(
     );
   }, prReviewTools.capStopWaitMs);
   turn.capStop.unref();
-  void prReviewTools.interruptStream(id, reviewKey(id));
+  void prReviewTools.interruptStream(id, reviewKey(id), CAP_REASON);
 }
 
 /** Count the provisional cost and cap the run when no result follows the cap interrupt. See docs/adr/review-budget.md. */

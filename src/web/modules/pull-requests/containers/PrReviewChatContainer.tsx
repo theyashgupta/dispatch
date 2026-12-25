@@ -89,12 +89,7 @@ export function PrReviewChatContainer({
     },
   });
   const chatPreset = useReviewChatPreset(stream ? undefined : status, preset);
-  const capped = queueProps?.rows.some(
-    (row) =>
-      (row.state === "held" || row.state === "failed") &&
-      (row.reason === "cap-reached" ||
-        row.reason === "the spend cap was reached"),
-  );
+  const capped = run.status === "capped" || costUsd >= run.capUsd;
 
   const lastTurn = useRef(status?.turn);
   useEffect(() => {

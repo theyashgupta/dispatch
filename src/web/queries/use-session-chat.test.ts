@@ -1211,10 +1211,15 @@ function mountChat(
   t: TestContext,
   cardOf: Input["cardOf"],
   {
+    queued = false,
     autoSend = true,
     permission = false,
     ...over
-  }: Partial<Input> & { permission?: boolean; autoSend?: boolean } = {},
+  }: Partial<Input> & {
+    permission?: boolean;
+    autoSend?: boolean;
+    queued?: boolean;
+  } = {},
 ) {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const document = Object.assign(new EventTarget(), {
@@ -1253,7 +1258,8 @@ function mountChat(
   });
   let chat: Output["chat"];
   function Probe() {
-    chat = useSessionChat(input).chat;
+    const queue = useChatQueue("card-1", queued ? SESSION : undefined);
+    chat = useSessionChat(queued ? { ...input, queue } : input).chat;
     return null;
   }
   const render = () =>
@@ -1279,7 +1285,7 @@ function mountChat(
   globalThis.fetch = (url) =>
     (url instanceof Request ? url.url : url.toString()).endsWith("/input")
       ? response.promise
-      : Promise.resolve(Response.json({}));
+      : Promise.resolve(Response.json(queued ? { rows: [] } : {}));
   render();
   let sent: Promise<boolean>;
   if (autoSend && !permission)
@@ -1311,6 +1317,46 @@ function mountChat(
         await refresh.promise;
       }),
   };
+}
+
+for (const [error, reason] of [
+  ["run-in-progress", /still starting/],
+  ["session-busy", /still being typed/],
+  ["session-state-refused", /can't take input/],
+  ["session-changed", /changed session/],
+  ["queue-full", /queue is full/],
+] as const) {
+  test(
+    "a queued send refused with " + error + " keeps an editable draft",
+    async (t) => {
+      const view = mountChat(t, () => streamCard, {
+        autoSend: false,
+        queued: true,
+      });
+      const files = [{ name: "note.txt", data: "YQ==" }];
+      const bodies: { id: string; text: string; attachments: unknown }[] = [];
+      globalThis.fetch = (_, init) => {
+        const body = init?.body;
+        if (typeof body !== "string")
+          return Promise.resolve(Response.json({ rows: [] }));
+        bodies.push(JSON.parse(body) as (typeof bodies)[number]);
+        return Promise.resolve(Response.json({ error }, { status: 409 }));
+      };
+      await act(async () => {
+        assert.equal(await view.chat().onSend("check", files), false);
+      });
+      const { composer, sendFeedback } = view.chat();
+      assert.ok(composer.enabled);
+      assert.equal(composer.lock, null);
+      assert.match(sendFeedback?.text ?? "", reason);
+      await act(async () => {
+        assert.equal(await view.chat().onSend("edited", files), false);
+      });
+      assert.notEqual(bodies[0].id, bodies[1].id);
+      assert.equal(bodies[1].text, "edited");
+      assert.deepEqual(bodies[1].attachments, files);
+    },
+  );
 }
 
 test("a parked send shows work while the terminal resumes", async (t) => {

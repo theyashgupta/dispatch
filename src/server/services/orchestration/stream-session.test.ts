@@ -348,6 +348,57 @@ void test("a question sets needs_input and a mid-turn message is held until the 
   await stream.stopStream(s.sessionId);
 });
 
+void test("a cap interrupt holds stored messages with the cap reason before shutdown", async () => {
+  const s = await streamCard("cap-interrupt", [[{ type: "wait" }]]);
+  const queue = store.messageQueue();
+  await stream.startStream(s.cardId, s.sessionId, s.launch(), "review");
+  try {
+    queue.addMessage({
+      id: "cap-interrupt",
+      sessionId: s.sessionId,
+      ownerId: s.cardId,
+      state: "waiting",
+      text: "check again",
+      files: [],
+      system: false,
+    });
+    assert.equal(
+      await stream.interruptStream(s.cardId, s.sessionId, stream.CAP_REASON),
+      true,
+    );
+    const row = queue.records?.find("cap-interrupt");
+    assert.equal(row?.state, "held");
+    assert.equal(row?.reason, stream.CAP_REASON);
+  } finally {
+    await stream.stopStream(s.sessionId, stream.CAP_REASON);
+  }
+  assert.equal(queue.records?.find("cap-interrupt")?.reason, stream.CAP_REASON);
+});
+
+void test("a cap interrupt also explains messages held in memory", async () => {
+  const s = await streamCard("cached-cap", [[{ type: "wait" }]]);
+  await stream.startStream(s.cardId, s.sessionId, s.launch(), "review");
+  try {
+    assert.equal(
+      await stream.sendStream(s.cardId, s.sessionId, "later"),
+      "queued",
+    );
+    assert.equal(
+      await stream.interruptStream(s.cardId, s.sessionId, stream.CAP_REASON),
+      true,
+    );
+    const row = store
+      .messageQueue()
+      .records?.list(s.sessionId)
+      .find((r) => r.text === "later");
+    assert.equal(row?.state, "held");
+    assert.equal(row?.reason, stream.CAP_REASON);
+    assert.match(s.status().notice ?? "", /the spend cap was reached/);
+  } finally {
+    await stream.stopStream(s.sessionId);
+  }
+});
+
 void test("interrupt settles the open request and ends the turn idle", async () => {
   const s = await streamCard("interrupt", [
     [{ type: "ask", tool: "Bash", input: { command: "sleep 30" } }],

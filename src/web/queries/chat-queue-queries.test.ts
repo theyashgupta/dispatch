@@ -51,7 +51,10 @@ test("queue actions send the revision or hold and reload on conflicts", async (t
     ["row-changed", "The queue changed. Look at it and try again."],
     ["hold-changed", "The queue changed. Look at it and try again."],
     ["queue-full", "The queue is full. Remove a message first."],
-    ["session-state-refused", "Answer the request above"],
+    [
+      "session-state-refused",
+      "The session cannot take this message right now. Open its chat and try again when it is ready.",
+    ],
   ];
   for (const [code, message] of conflicts) {
     error = code;
@@ -359,10 +362,11 @@ test("non-queue refusals keep their explanation on sends and row actions", async
     await mutation.onSettled(
       await mutation.mutationFn({ action: "send", row }),
     );
-    assert.deepEqual(notes.splice(0), [
-      "Server says " + error,
-      "Server says " + error,
-    ]);
+    const message = "Server says " + error;
+    assert.deepEqual(
+      notes.splice(0),
+      error === "session-busy" ? [message] : [message, message],
+    );
   }
   assert.equal(reads, 8);
   client.clear();
@@ -529,4 +533,64 @@ test("an explicit spend cap refusal releases the lock and reports the cap", asyn
   assert.equal(await chat.onSend("check", []), false);
   assert.ok(chat.composer.enabled);
   assert.equal(chat.composer.wait?.(), undefined);
+});
+
+test("a refused Stop refreshes the queue and explains what was stopped", async (t) => {
+  const client = new QueryClient();
+  t.after(() => client.clear());
+  const notes: string[] = [];
+  t.mock.method(toast, "error", (text: string) => notes.push(text));
+  t.mock.method(globalThis, "fetch", (url: string) =>
+    Promise.resolve(
+      url.endsWith("/interrupt")
+        ? Response.json({ error: "session-changed" }, { status: 409 })
+        : Response.json({ rows: [row] }),
+    ),
+  );
+  await plain(client).stop?.onStop();
+  assert.deepEqual(notes, ["This card changed session. Nothing was stopped."]);
+  assert.deepEqual(client.getQueryData(["chat-queue", "one"]), [row]);
+});
+
+test("a refused card queue action does not assume a request is open", async (t) => {
+  const client = new QueryClient();
+  t.after(() => client.clear());
+  const notes: string[] = [];
+  t.mock.method(toast, "error", (text: string) => notes.push(text));
+  t.mock.method(globalThis, "fetch", () =>
+    Promise.resolve(Response.json({ rows: [] })),
+  );
+  const mutation = queueMutation(client, "card", "Codex", "s1");
+  await mutation.refresh({
+    ok: false,
+    status: 409,
+    error: "session-state-refused",
+  });
+  assert.deepEqual(notes, [
+    "The session cannot take this message right now. Open its chat and try again when it is ready.",
+  ]);
+});
+
+test("still storing keeps the original text, files and id locked for retry", async (t) => {
+  const client = new QueryClient();
+  t.after(() => client.clear());
+  const bodies: string[] = [];
+  t.mock.method(globalThis, "fetch", (url: string, init: RequestInit) => {
+    if (!url.endsWith("/input"))
+      return Promise.resolve(Response.json({ rows: [] }));
+    const body = init.body;
+    assert.ok(typeof body === "string");
+    bodies.push(body);
+    return Promise.resolve(
+      Response.json({ error: "still-storing" }, { status: 409 }),
+    );
+  });
+  const chat = plain(client);
+  assert.equal(
+    await chat.onSend("first", [{ name: "note.txt", data: "YQ==" }]),
+    false,
+  );
+  assert.equal(await chat.onSend("other", []), false);
+  assert.equal(bodies.length, 2);
+  assert.equal(bodies[0], bodies[1]);
 });

@@ -1568,8 +1568,9 @@ export function accountModelList(
 export function interruptStream(
   cardId: string,
   sessionId: string,
+  reason = STOP_REASON,
 ): Promise<boolean> {
-  return settle(() => interruptNow(cardId, sessionId, true) !== null);
+  return settle(() => interruptNow(cardId, sessionId, true, reason) !== null);
 }
 
 /**
@@ -1601,6 +1602,7 @@ function interruptNow(
   cardId: string,
   sessionId: string,
   keep: boolean,
+  reason = STOP_REASON,
 ): StreamInterrupt | null {
   const entry = streams.get(sessionId);
   if (entry?.cardId !== cardId || entry.turn !== "running") return null;
@@ -1613,14 +1615,15 @@ function interruptNow(
     (r) => !entry.held.some((h) => h.id === r.id),
   );
   holdAfterReadFailure(entry);
-  if (keep && extra.length) recordFailure(sessionId, undefined, STOP_REASON);
+  if (keep && (extra.length || (entry.held.length && reason === CAP_REASON)))
+    recordFailure(sessionId, undefined, reason);
   else
     settleMessages(
       sessionId,
       extra.map((r) => r.id),
       keep,
     );
-  const queue = dropHeld(entry, STOP_REASON, keep);
+  const queue = dropHeld(entry, reason, keep);
   if (!keep) for (const r of extra) if (r.text) queue.dropped.push(r.text);
   void entry.child.cancel();
   settleRequests(entry);

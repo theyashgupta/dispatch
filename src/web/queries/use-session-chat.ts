@@ -352,9 +352,10 @@ export function useSessionChat({
               sessionId,
               ...(queue ? { holdId: crypto.randomUUID() } : {}),
             })
-            .then((result) => {
+            .then(async (result) => {
               if (queue) {
-                void queue.refresh(result);
+                if (!result.ok) toast.error(streamActionFailureCopy(result));
+                await queue.refresh(undefined);
                 return;
               }
               if (!result.ok && result.error === "session-changed")
@@ -615,22 +616,25 @@ export function useSessionChat({
     };
     const result = await send.mutateAsync(input);
     queue?.refuse(!result.ok && result.status >= 400 && result.status < 500);
-    if (queue && id && (result.ok || result.status === 409)) {
-      await queue.refresh(
-        !result.ok &&
-          (result.error === "still-storing" || result.error === "cap-reached")
-          ? undefined
-          : result,
-        result.ok ? undefined : sendFailureText(result, agentLabel),
-      );
-    }
     if (queue && id) {
       const code = result.ok ? result.result : result.error;
       const httpStatus = result.ok ? 200 : result.status;
       const final =
         [400, 404, 413].includes(httpStatus) ||
-        code === "steer-refused" ||
-        code === "cap-reached";
+        (httpStatus === 409 &&
+          (code === "steer-refused" ||
+            code === "cap-reached" ||
+            code === "run-in-progress" ||
+            code === "session-busy" ||
+            code === "session-state-refused" ||
+            code === "session-changed" ||
+            code === "queue-full"));
+      if (result.ok || httpStatus === 409) {
+        await queue.refresh(
+          final || code === "still-storing" ? undefined : result,
+          result.ok ? undefined : sendFailureText(result, agentLabel),
+        );
+      }
       const answer = httpStatus >= 500 ? null : final ? "refused" : code;
       const stored = queue.settle(id, answer, result.ok);
       if (!stored && !final) return false;

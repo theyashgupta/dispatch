@@ -3353,7 +3353,7 @@ function capChild(
       usage(tokens);
       assert.deepEqual(
         interrupts.mock.calls.map((call) => call.arguments),
-        [[id, key]],
+        [[id, key, stream.CAP_REASON]],
         "Interrupt this child at the review cap",
       );
     },

@@ -344,3 +344,10 @@ test("a leading mention is refused only for tmux", () => {
   assert.equal(draftRefusal("see @src", BUILTIN_COMMANDS, "tmux"), null);
   assert.ok(draftRefusal("!x", BUILTIN_COMMANDS, "stream"));
 });
+
+test("a full queue explains how to make room for the draft", () => {
+  assert.equal(
+    sendFailureCopy({ status: 409, error: "queue-full", reason: null }),
+    "The queue is full. Remove a message first.",
+  );
+});

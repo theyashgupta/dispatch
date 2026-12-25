@@ -9,12 +9,14 @@ import type {
 } from "../../../../shared/pr-review.js";
 import { PrReviewChatContainer } from "./PrReviewChatContainer.js";
 
-test("review cap controls follow the stored reason even on reload", () => {
-  for (const [state, reason, capped] of [
-    ["held", "cap-reached", true],
-    ["failed", "the spend cap was reached", true],
-    ["failed", "unknown", false],
-    ["held", "restart", false],
+test("review cap controls follow the current run across a restart and a raise", () => {
+  for (const [state, reason, status, costUsd, capUsd, turnCostUsd, capped] of [
+    ["held", "restart", "capped", 2, 3, 0, true],
+    ["held", "restart", "done", 3, 3, 0, true],
+    ["failed", "unknown", "done", 4, 3, 0, true],
+    ["held", "restart", "running", 2, 3, 1, true],
+    ["held", "cap-reached", "done", 3, 6, 0, false],
+    ["failed", "the spend cap was reached", "running", 3, 6, 0, false],
   ] as const) {
     const client = new QueryClient();
     client.setQueryData(
@@ -37,6 +39,7 @@ test("review cap controls follow the stored reason even on reload", () => {
       runtime: "stream",
       agentLabel: "Codex",
       runs: [],
+      turnCostUsd,
     } as unknown as PrReviewSession;
     const html = renderToStaticMarkup(
       createElement(
@@ -44,7 +47,7 @@ test("review cap controls follow the stored reason even on reload", () => {
         { client },
         createElement(PrReviewChatContainer, {
           session,
-          run: { costUsd: 0, capUsd: 3 } as ReviewRun,
+          run: { status, costUsd, capUsd } as ReviewRun,
           shown: true,
           raiseCap: "Raise cap",
           gone: null,

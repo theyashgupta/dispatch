@@ -194,6 +194,8 @@ export function sendFailureCopy(
       return `${agent} can't take input right now${why}.`;
     case "session-changed":
       return SESSION_CHANGED_NOTE;
+    case "queue-full":
+      return "The queue is full. Remove a message first.";
     case "session-busy":
       if (failure.message?.trim()) return failure.message;
       return "Another message is still being typed. Try again in a moment.";
