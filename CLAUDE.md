@@ -70,7 +70,7 @@ The `PreToolUse` hook also denies some edits before they happen. `scripts/check-
 ## Check rule
 
 1. In a card session, run `npm run check:light` and each changed test file one time. CI of the pull request runs the heavy checks. See `docs/standards/card-checks.md`.
-   The check slot refuses `typecheck`, `lint:typed`, `check` and `test` in a card session. Use `DISPATCH_ALLOW_HEAVY_CHECKS=1` only in the ship session or for work outside a card.
+   The check slot refuses `typecheck`, `lint:typed`, `check` and `test` in a card session. In a ship session or on a release card, set `DISPATCH_CHECK_CLASS=ship` for the check command. Use `DISPATCH_ALLOW_HEAVY_CHECKS=1` only in the ship session or for work outside a card.
 2. Outside a card session, run `env -u NODE_ENV npm run check`. It waits for the check slot of `scripts/with-check-slot.mjs`. A wait is normal.
 3. The slot has two classes. Short: `lint`, `lint:eslint-rest`, `lint:typed`, `lint:fix`, `typecheck` and `test:file` (one test file). Long: all other gated scripts, for example `check` and `test`. The take order is: a ship check, then a long step that was passed over 3 times, then a short step, then a long step. A step never interrupts the step that runs.
 4. Run one heavy command at a time. The `write-tests` skill has the details of the unit and timing passes.

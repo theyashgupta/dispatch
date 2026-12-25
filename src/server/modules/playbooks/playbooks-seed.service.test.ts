@@ -92,6 +92,7 @@ void test("the Release seed has a when line and the release steps", () => {
     "record-flow",
     "inline player",
     "npm pkg set version=",
+    "run the check command with DISPATCH_CHECK_CLASS=ship in its environment",
     "chore(release): v",
     "NEEDS_INPUT status line",
     "ship the bump pull request",
@@ -117,6 +118,20 @@ void test("a Release file of the orchestrator era is rewritten with the current 
     "18c03c4d6e9c9b5deec474de8857e9ef3eaa5280ac752ff2973292b4a147fbec",
   );
   write("release", oldRelease);
+  await seedPlaybooks();
+  assert.equal(read("release"), releaseSeed);
+});
+
+void test("the Release seed without the ship class upgrades", async () => {
+  const previous = releaseSeed.replace(
+    " with DISPATCH_CHECK_CLASS=ship in its environment",
+    "",
+  );
+  assert.equal(
+    sha256(previous),
+    "3b600e8f5aaba6c6c395e9f0a85d6946d764aef405553b78d4c28357f005d6e8",
+  );
+  write("release", previous);
   await seedPlaybooks();
   assert.equal(read("release"), releaseSeed);
 });

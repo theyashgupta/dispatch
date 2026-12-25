@@ -253,7 +253,7 @@ when: One release card that the user starts. Bump the version, draft the notes, 
 
 ## Workflow
 Read the extra direction first: it names the next version, or the bump (patch, minor or major) to apply to the current version.
-1. On the session branch, run npm pkg set version=<version> with the next version, run npm install so the lock file takes the same version, run the check command, and commit chore(release): v<version>.
+1. On the session branch, run npm pkg set version=<version> with the next version, run npm install so the lock file takes the same version, run the check command with DISPATCH_CHECK_CLASS=ship in its environment, and commit chore(release): v<version>.
 2. Draft the release notes with the release-notes skill: the user problem first, then the limits and the upgrade notes.
 3. Record the demo with the record-flow skill and make the GIF and the MP4.
 4. Never push, tag or open a pull request yourself. End with the NEEDS_INPUT status line and ask the user to ship the bump pull request.
@@ -292,7 +292,10 @@ const RETIRED_SEED_HASHES: Readonly<Record<string, readonly string[]>> = {
   "write-code-directly": [
     "6cd92780a37c31f451a1113f9e4173802eaf693d0ab9fcb028fb67f98dfaf451",
   ],
-  release: ["18c03c4d6e9c9b5deec474de8857e9ef3eaa5280ac752ff2973292b4a147fbec"],
+  release: [
+    "18c03c4d6e9c9b5deec474de8857e9ef3eaa5280ac752ff2973292b4a147fbec",
+    "3b600e8f5aaba6c6c395e9f0a85d6946d764aef405553b78d4c28357f005d6e8",
+  ],
 };
 
 const REMOVED_SEED_HASHES: Readonly<Record<string, readonly string[]>> = {
