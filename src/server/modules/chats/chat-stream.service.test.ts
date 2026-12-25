@@ -1262,7 +1262,7 @@ for (const passed of [false, true]) {
         state: "usage_limit_wait",
         limitRecovery: { resetAt: c.resetAt, autoResume: true },
       });
-      mockChatProvider(t, id, c.sent);
+      mockChatProvider(t, svc.requireChat(id), c.sent);
       if (passed) c.advance();
       const close = await svc.startChats();
       try {
@@ -1358,12 +1358,12 @@ test("a live move takes the armed continuation even if its timer wakes during th
 
 function mockChatProvider(
   t: import("node:test").TestContext,
-  id: string,
+  chat: Pick<ChatRow, "provider">,
   sent: string[],
   delivered?: () => void,
 ) {
   const provider = svc.chatStreamTools.lookupProvider(
-    svc.requireChat(id).provider ?? "claude",
+    chat.provider ?? "claude",
   );
   const open: typeof provider.open = (args) => {
     const session: Awaited<ReturnType<typeof provider.open>> = {
@@ -1400,7 +1400,7 @@ async function openLimitedStream(
   id: string,
   sent: string[],
 ) {
-  const mock = mockChatProvider(t, id, sent);
+  const mock = mockChatProvider(t, svc.requireChat(id), sent);
   await stream.startStream(
     id,
     svc.chatKey(id),
@@ -1616,7 +1616,9 @@ for (const [withId, outcome, initiallyArmed, stop, continues] of [
       limitRecovery: initial,
     });
     const delivered = gate();
-    const provider = mockChatProvider(t, id, c.sent, () => delivered.open());
+    const provider = mockChatProvider(t, svc.requireChat(id), c.sent, () =>
+      delivered.open(),
+    );
     if (initiallyArmed)
       await svc.setChatRecovery(id, { ...initial, autoResume: true });
     c.advance();
@@ -2031,4 +2033,94 @@ test("exit after the limited result leaves the armed timer alone", async (t) => 
   c.advance();
   await c.fire();
   assert.deepEqual(c.sent, ["Continue."]);
+});
+
+test("a chat keeps its opening notice after the thread arrives and removes both logs on delete", async (t) => {
+  const provider = svc.chatStreamTools.lookupProvider("codex");
+  t.mock.method(provider, "stop", () => Promise.resolve(), {});
+  const id = await newChat({ provider: "codex" });
+  const row = {
+    ...svc.requireChat(id),
+    id: "12345678-1234-4234-8234-123456789abc",
+  };
+  await svc.insertChat(row, "Moved");
+  const read = () => svc.chatTranscriptPage(row.id, { limit: 10 });
+  assert.equal((await read()).events[0]?.type, "notice");
+  await svc.insertChat({ ...row, claudeSessionId: SID });
+  const dir = path.join(env.dispatchDir, "codex-events");
+  const file = path.join(dir, SID + ".jsonl");
+  fs.writeFileSync(
+    file,
+    JSON.stringify({
+      n: 1,
+      at: row.createdAt,
+      chat: { op: "new", id: "first", type: "user", text: "hello" },
+    }) + "\n",
+  );
+  assert.deepEqual(
+    (await read()).events.map((e) => e.type),
+    ["notice", "user"],
+  );
+  const explicit = await svc.chatTranscriptPage(id, { limit: 10 });
+  assert.equal(explicit.events.length, 0);
+  await svc.removeChat(row.id);
+  assert.equal(fs.existsSync(file), false);
+  assert.equal(fs.existsSync(path.join(dir, row.id + ".jsonl")), false);
+});
+
+test("a chat started on Codex at the Claude limit resumes only on Codex", async (t) => {
+  const { createChat } = await import("./chats.service.js");
+  useStoredQueue(t);
+  const c = recoveryClock(t, true);
+  const codex = svc.chatStreamTools.lookupProvider("codex");
+  t.mock.method(svc.chatStreamTools, "candidates", () =>
+    Promise.resolve([
+      { id: "a", state: "limited", limitedUntil: c.resetAt, buckets: [] },
+    ]),
+  );
+  t.mock.method(codex, "detect", () =>
+    Promise.resolve({ state: "ready", version: null, tested: true }),
+  );
+  t.mock.method(codex.account, "usage", () =>
+    Promise.resolve({ atLimit: false, ordinaryUsageAllowed: true }),
+  );
+  const claudeLaunch = t.mock.method(svc.chatStreamTools, "resolveClaude", () =>
+    Promise.resolve(null),
+  );
+  const delivered = gate();
+  const provider = mockChatProvider(t, { provider: "codex" }, c.sent, () =>
+    delivered.open(),
+  );
+  const chat = await createChat({ permissionMode: "ask", text: "hello" });
+  made.push(chat.id);
+  assert.equal(chat.provider, "codex");
+  await delivered.wait;
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  assert.equal(c.timers.size, 0);
+  const open = provider.mock.calls[0].arguments[0];
+  open.onEvent?.({
+    type: "turn.ended",
+    sessionId: open.sessionId,
+    turnId: "turn",
+    seq: 1,
+    at: c.resetAt,
+    status: "failed",
+    code: "limit",
+    failure: {
+      kind: "limit",
+      code: "limit",
+      message: "Limit",
+      retry: "at",
+      retryAt: c.resetAt,
+    },
+  });
+  await svc.setChatRecovery(chat.id, { resetAt: c.resetAt, autoResume: true });
+  open.onExit?.({ code: 0, signal: null });
+  c.advance();
+  await c.fire();
+  await c.fire();
+  assert.equal(claudeLaunch.mock.callCount(), 0);
+  assert.equal(provider.mock.callCount(), 2);
+  assert.deepEqual(c.sent, ["Continue."]);
+  assert.equal(c.timers.size, 0);
 });
