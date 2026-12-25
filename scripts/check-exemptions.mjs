@@ -3,8 +3,10 @@ import { existsSync, readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { GATE_EXEMPTIONS, exemptFiles } from "./gate-exemptions.mjs";
 
-const DISABLE = /\b(?:eslint|oxlint)-disable(?:-next-line|-line)?\b(.*)$/;
-const GUARDED_RULE = /(?:^|[\s,])(?:syntax|local|boundaries)\//;
+const DISABLE =
+  /(?:\/\*\s*)?\b(?:eslint|oxlint)-disable(?:-next-line|-line)?\b/g;
+const GUARDED_RULE =
+  /^(?:(?:syntax|local|boundaries)\/|(?:[^\s,]+\/)?(?:exhaustive-deps|rules-of-hooks)$)/;
 
 export function checkEntries(exemptions, exists) {
   const problems = [];
@@ -26,20 +28,27 @@ export function checkEntries(exemptions, exists) {
 }
 
 /**
- * List the lines of a file that disable a syntax, local or boundaries rule inline, or disable all rules.
+ * List the lines of a file that disable a guarded rule inline, or disable all rules.
  *
- * @remarks A bare disable comment turns off the guarded rules too, so it fails the same way.
+ * @remarks A disabled hook check also stops the oxlint React compiler rules in the function, so it is guarded too.
  */
 export function findInlineDisables(rel, text) {
-  return text.split("\n").flatMap((line, index) => {
-    const match = DISABLE.exec(line);
-    if (!match) return [];
-    const rules = match[1]
-      .replace(/\*\/.*$/, "")
+  const problems = new Set();
+  for (const match of text.matchAll(DISABLE)) {
+    const start = match.index + match[0].length;
+    const end = text.indexOf(match[0].startsWith("/*") ? "*/" : "\n", start);
+    const rules = text
+      .slice(start, end === -1 ? undefined : end)
       .split("--")[0]
-      .trim();
-    return !rules || GUARDED_RULE.test(rules) ? [`${rel}:${index + 1}`] : [];
-  });
+      .split(/[\s,]+/)
+      .map((rule) => rule.replace(/^["']|["']$/g, ""))
+      .filter(Boolean);
+    if (!rules.length || rules.some((rule) => GUARDED_RULE.test(rule))) {
+      const line = text.slice(0, match.index).split("\n").length;
+      problems.add(`${rel}:${line}`);
+    }
+  }
+  return [...problems];
 }
 
 function main() {

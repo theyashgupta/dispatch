@@ -84,7 +84,11 @@ const rule = {
         for (const c of sc.getAllComments()) {
           if (c.type === "Hashbang" || c.type === "Shebang") continue;
           if (/^\s*(?:eslint|global)\b/.test(c.value)) continue;
-          if (/^\s*oxlint-disable(?:-next-line|-line)?(?:\s|$)/.test(c.value))
+          if (
+            /^\s*oxlint-(?:enable|disable(?:-next-line|-line)?)(?:\s|$)/.test(
+              c.value,
+            )
+          )
             continue;
           if (c.type === "Line" && /^\/\s*<reference\b/.test(c.value)) continue;
           if (c.type === "Line" && EXTERNAL_FACT_TOKEN.test(c.value)) continue;

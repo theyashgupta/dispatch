@@ -49,15 +49,46 @@ void test("an inline disable of a guarded rule fails", () => {
   ]);
 });
 
-void test("a bare disable fails", () => {
-  assert.deepEqual(findInlineDisables("a.ts", "/* eslint-disable */"), [
-    "a.ts:1",
-  ]);
+for (const linter of ["eslint", "oxlint"]) {
+  for (const form of ["disable", "disable-line", "disable-next-line"]) {
+    const directive = `${linter}-${form}`;
+    void test(`${directive} rejects blanket and hook rule disables`, () => {
+      for (const rules of [
+        "",
+        "-- reason",
+        "react/exhaustive-deps",
+        "react-hooks/exhaustive-deps",
+        "exhaustive-deps",
+        "react/rules-of-hooks",
+        "react-hooks/rules-of-hooks",
+        "rules-of-hooks",
+        "no-console,react/rules-of-hooks -- reason",
+        "react/refs, exhaustive-deps, no-console",
+      ]) {
+        const line =
+          form === "disable"
+            ? `/* ${directive} ${rules} */`
+            : `// ${directive} ${rules}`;
+        assert.deepEqual(findInlineDisables("a.ts", line), ["a.ts:1"], line);
+      }
+    });
+  }
+}
+
+void test("a hook rule anywhere in a block disable fails", () => {
+  const text = [
+    "/* eslint-disable no-console,",
+    "   react-hooks/exhaustive-deps */",
+    "/* oxlint-disable no-console */ /* oxlint-disable rules-of-hooks */",
+  ].join("\n");
+  assert.deepEqual(findInlineDisables("a.ts", text), ["a.ts:1", "a.ts:3"]);
 });
 
 void test("a disable of another rule passes", () => {
   const text = [
     "// eslint-disable-next-line @typescript-eslint/no-explicit-any",
+    "// oxlint-disable-next-line react/refs -- react/rules-of-hooks is only in the reason",
+    "/* eslint-disable react-hooks/exhaustive-deps-extra */",
     "// oxlint-disable-next-line no-console -- syntax/ is named only in the reason",
   ].join("\n");
   assert.deepEqual(findInlineDisables("a.ts", text), []);

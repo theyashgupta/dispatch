@@ -51,6 +51,7 @@ const fixtures: Record<string, string> = {
   "viewer/fixture-body.ts": `export function sample() {\n/** Nested */\nconst n = 1; return n; }`,
   "viewer/fixture-attached.ts": `/** Attached */\nexport const count = 1;`,
   "components/ui/fixture-comment.tsx": `// Plain comment\nexport const count = 1;`,
+  "viewer/FixtureEnable.tsx": `/* oxlint-disable react/refs */\n/* oxlint-enable react/refs */\nexport const count = 1;`,
   "viewer/FixtureDirective.tsx": `import { useRef } from "react";\n// oxlint-disable-next-line react/refs -- exercise the directive exemption\nexport function Sample() { const ref = useRef(0); return <p>{ref.current}</p>; }`,
   "modules/fixture-a/index.ts": `export { AView } from "./views/AView";\nexport { aLabel } from "./queries/a-queries";\n`,
   "modules/fixture-a/views/AView.tsx": `import { AContainer } from "../containers/AContainer";\n\nexport function AView() {\n  return <AContainer />;\n}\n`,
@@ -773,6 +774,7 @@ for (const file of [
   "viewer/fixture-attached.ts",
   "components/ui/fixture-comment.tsx",
   "viewer/FixtureDirective.tsx",
+  "viewer/FixtureEnable.tsx",
 ]) {
   void test(`oxlint accepts the comment in ${file}`, () => {
     assert.deepEqual(oxResults.get(`src/web/${file}`) ?? [], []);
