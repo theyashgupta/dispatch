@@ -149,6 +149,9 @@ for (const theme of ["light", "dark"] as const) {
         "draft",
         "long",
         "attachment",
+        "uploading",
+        "failed",
+        "many",
         "permission",
         "stopping",
         "refused",
@@ -247,18 +250,66 @@ for (const theme of ["light", "dark"] as const) {
               page.getByText(/may not have been delivered/),
             ).toBeVisible();
           const draft = "Check the expiry date before changing the fixture.";
-          if (running && !["empty", "permission", "attachment"].includes(state))
+          if (
+            running &&
+            ![
+              "empty",
+              "permission",
+              "attachment",
+              "uploading",
+              "failed",
+              "many",
+            ].includes(state)
+          )
             await box.fill(state === "long" ? draft.repeat(40) : draft);
-          if (state === "attachment") {
+          if (["attachment", "uploading", "failed", "many"].includes(state)) {
+            await page.route("**/api/chat-uploads?*", (route) => {
+              if (state === "uploading") return;
+              if (state === "failed")
+                return route.fulfill({ status: 500, json: {} });
+              const name = new URL(route.request().url()).searchParams.get(
+                "name",
+              );
+              return route.fulfill({
+                json: {
+                  name,
+                  uploadId: name,
+                  kind: "text",
+                  mime: "text/plain",
+                  size: 5,
+                },
+              });
+            });
             await page
               .locator('input[type="file"]')
               .first()
-              .setInputFiles({
-                name: "notes.txt",
-                mimeType: "text/plain",
-                buffer: Buffer.from("notes"),
-              });
-            await expect(page.getByText("notes.txt")).toBeVisible();
+              .setInputFiles(
+                Array.from({ length: state === "many" ? 100 : 1 }, (_, i) => ({
+                  name:
+                    state === "many"
+                      ? "revision-".repeat(12) + i + ".txt"
+                      : "notes.txt",
+                  mimeType: "text/plain",
+                  buffer: Buffer.from("notes"),
+                })),
+              );
+            const strip = page.getByRole("list", { name: "Attached files" });
+            await expect(strip.getByRole("listitem")).toHaveCount(
+              state === "many" ? 100 : 1,
+            );
+            if (state === "failed")
+              await expect(
+                page.getByRole("button", {
+                  name: "Retry upload for notes.txt",
+                }),
+              ).toBeVisible();
+            if (state === "uploading" || state === "failed")
+              await expect(send).toBeDisabled();
+            else await expect(send).toBeEnabled();
+            if (state === "many")
+              expect(
+                await strip.evaluate((el) => el.scrollHeight > el.clientHeight),
+              ).toBe(true);
           }
           if (state === "stopping") {
             await stop.click();
