@@ -149,7 +149,6 @@ export const HELD_BYTES_MAX = 20 * 1024 * 1024;
 interface QueuePort {
   steer?(
     input: QueueMessage,
-    delivery?: Delivery,
   ): ((finish: (result: SteerResult) => void) => void) | undefined;
   running(sessionId: string): boolean;
   check(owner: string, session: string, retry: boolean): void;
@@ -401,14 +400,13 @@ function storeSteer(
         change(saved, { state: "delivered", reason: null });
         return;
       }
-      const holdId = stopSince(key, arrival);
+      if (stopSince(key, arrival)) return;
       change(saved, {
-        state: holdId ? "held" : "waiting",
-        reason: holdId ? "stopped" : null,
-        holdId,
+        state: "waiting",
+        reason: null,
         position: last(db.list(key)),
       });
-      if (!holdId) port.pump(ownerId, key);
+      port.pump(ownerId, key);
     } catch {
       console.warn("[stream] steer result write failed");
     }
@@ -431,12 +429,11 @@ export function enqueueMessage(
   const { sessionId: key, id, ownerId } = input;
   const known = knownMessage(id, key);
   if (known) return known;
+  const steer = delivery === "steer" ? port.steer?.(input) : undefined;
   port.check(ownerId, key, false);
   const db = records();
   flush(key);
   const holdId = stopSince(key, arrival);
-  const steer =
-    delivery === "queue" ? undefined : port.steer?.(input, delivery);
   if (steer) {
     if (holdId) throw new ConflictError("steer-refused");
     return storeSteer(input, steer, arrival);

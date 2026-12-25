@@ -455,9 +455,7 @@ export async function streamSendInput(
   if (
     !options.id &&
     target.provider === "codex" &&
-    (options.delivery === "steer" ||
-      (!options.delivery &&
-        sessionTools.streamStatus(target.ownerId, target.sessionId).canSteer))
+    options.delivery === "steer"
   )
     options = { ...options, id: randomUUID() };
   if (options.id) {
@@ -541,11 +539,9 @@ export async function userSendInput(
     throw new ConflictError("session-changed");
   if (
     !id &&
+    delivery === "steer" &&
     isStreamCard(card) &&
-    sessionProvider(liveSession(card)) === "codex" &&
-    (delivery === "steer" ||
-      (!delivery &&
-        sessionTools.streamStatus(card.id, liveSession(card).id).canSteer))
+    sessionProvider(liveSession(card)) === "codex"
   )
     id = randomUUID();
   if (id && isStreamCard(card)) {

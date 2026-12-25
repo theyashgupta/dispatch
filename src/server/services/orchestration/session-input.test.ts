@@ -723,14 +723,18 @@ void test("review steers share one cost and retain lost text", async (t) => {
     setContextMax: done,
   });
   const calls: string[] = [];
+  let opening: Promise<void> | undefined;
   let end!: () => void;
   const open: typeof provider.open = (input) => {
     const child: ProviderSession = {
       nativeId: "thread",
-      canSteer: true,
-      send: () => {
-        calls.push("start");
-        return Promise.resolve({ turnId: "turn" });
+      get canSteer() {
+        return !opening;
+      },
+      async send(content) {
+        calls.push(typeof content === "string" ? content : "files");
+        await opening;
+        return { turnId: "turn" };
       },
       steer: (id, text, finish) => {
         calls.push(text);
@@ -795,4 +799,36 @@ void test("review steers share one cost and retain lost text", async (t) => {
   store.messageQueue().sweepQueue();
   assert.match(status().notice ?? "", /unread/);
   assert.equal(await send("unread"), "failed");
+
+  let release!: () => void;
+  opening = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await t.test("a steer after turn end starts a normal turn", async () => {
+    assert.equal(await send("next"), "waiting");
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    assert.deepEqual(calls, ["start", "seen", "unread", "next"]);
+  });
+  await t.test("a steer during turn/start waits", async () => {
+    assert.equal(status().canSteer, false);
+    assert.equal(await send("early"), "waiting");
+    assert.equal(status().queued, 1);
+    assert.equal(calls.length, 4);
+  });
+  release();
+  opening = undefined;
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  await t.test("missing delivery during a running turn queues", async () => {
+    assert.equal(status().canSteer, true);
+    const result = await streamSendInput(
+      { ownerId, sessionId, provider: "codex", root: env.root },
+      "plain",
+      [],
+      () => {},
+      { id: "plain" },
+    );
+    assert.equal(result, "waiting");
+    assert.equal(status().queued, 2);
+    assert.equal(calls.length, 4);
+  });
 });

@@ -323,9 +323,12 @@ export async function openCodexSession(
               error instanceof Error &&
               "kind" in error &&
               error.kind !== "transport" &&
-              /no active turn|turn (?:is )?not active|expected[_ ]?turn[_ ]?id.*(?:mismatch|does not match)|turn id mismatch|expected turn .*but (?:got|found)/i.test(
-                error.message,
-              );
+              (error.message === "no active turn to steer" ||
+                error.message === "cannot steer a review turn" ||
+                error.message === "cannot steer a compact turn" ||
+                /^expected active turn id `[^`]+` but found `[^`]+`$/.test(
+                  error.message,
+                ));
             if (declined && !closed && beforeStop === interrupts) {
               steers.delete(id);
               report("declined");

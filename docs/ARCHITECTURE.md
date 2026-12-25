@@ -196,11 +196,13 @@ Mount prefix: `/api`.
 
 Card, chat and review input share the optional `delivery` field and message `id`.
 During a running turn with `canSteer`, Enter or Send steers the turn. Mod+Enter
-or Mod+click queues the message. Codex receives `turn/steer` with the active
-turn id. Only a matching `userMessage.clientId` confirms delivery. Dispatch
-keeps the text on an uncertain result and appends an explicitly declined
-steer to the queue tail. Stop refuses new steers. Other runtimes keep their
-normal input path.
+or Mod+click queues the message. Only explicit `delivery: "steer"` requests
+can steer. While a turn starts or after it ends, normal queue or send behavior
+applies. Codex receives `turn/steer` with the active turn id. Only a matching
+`userMessage.clientId` confirms delivery. Dispatch keeps the text on an
+uncertain result and appends an explicitly declined steer to the queue tail.
+Stop refuses new steers and prevents late refusals from requeuing messages.
+Other runtimes keep their normal input path.
 
 Mount prefix: `/api`.
 

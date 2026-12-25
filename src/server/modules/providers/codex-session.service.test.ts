@@ -43,7 +43,7 @@ async function memory(
   onEvent: (e: TurnEvent) => void,
   options: {
     fail?: boolean;
-    steerOutcome?: string;
+    steerError?: string;
     hold?: Promise<void>;
     startError?: Error;
     resume?: boolean;
@@ -94,20 +94,11 @@ async function memory(
           return result;
         },
         steerTurn: () => {
-          if (options.steerOutcome === "timeout")
+          if (options.steerError === "timeout")
             return Promise.reject(failure("transport", "timeout", "Timeout"));
-          if (
-            options.steerOutcome === "inactive" ||
-            options.steerOutcome === "mismatch"
-          )
+          if (options.steerError)
             return Promise.reject(
-              rpcFailure({
-                code: -32600,
-                message:
-                  options.steerOutcome === "inactive"
-                    ? "no active turn"
-                    : "expectedTurnId mismatch",
-              }),
+              rpcFailure({ code: -32600, message: options.steerError }),
             );
           return Promise.resolve({ turnId: id });
         },
@@ -568,17 +559,42 @@ void test("only clientId confirms a live steer", async (t) => {
   assert.equal(events.filter((e) => e.type === "turn.ended").length, 1);
 });
 
-for (const outcome of [
-  "complete",
-  "failed",
-  "stop",
-  "crash",
-  "timeout",
-  "inactive",
-  "mismatch",
-]) {
+void test("only explicit Codex refusals allow a steer to be queued", async () => {
+  for (const [steerError, expected] of [
+    ["expected active turn id `X` but found `Y`", "declined"],
+    ["no active turn to steer", "declined"],
+    ["cannot steer a review turn", "declined"],
+    ["cannot steer a compact turn", "declined"],
+    ["unexpected server error", "unknown"],
+  ] as const) {
+    const d = await memory(() => {}, { steerError });
+    await d.session.send("first", turn);
+    const results: string[] = [];
+    d.session.steer!("second", "focus", (r) => results.push(r));
+    await Promise.resolve();
+    d.ok();
+    assert.deepEqual(results, [expected], steerError);
+    assert.equal(d.calls.length, 1);
+    await d.session.close();
+  }
+});
+
+void test("a refusal arriving after Stop cannot requeue a steer", async () => {
+  const d = await memory(() => {}, { steerError: "no active turn to steer" });
+  await d.session.send("first", turn);
+  const results: string[] = [];
+  d.session.steer!("second", "focus", (r) => results.push(r));
+  await d.session.cancel();
+  d.error();
+  assert.deepEqual(results, ["unknown"]);
+  await d.session.close();
+});
+
+for (const outcome of ["complete", "failed", "stop", "crash", "timeout"]) {
   void test(`unread steer on ${outcome}`, async () => {
-    const d = await memory(() => {}, { steerOutcome: outcome });
+    const d = await memory(() => {}, {
+      steerError: outcome === "timeout" ? outcome : undefined,
+    });
     await d.session.send("first", turn);
     const results: string[] = [];
     const send = () =>
@@ -592,9 +608,7 @@ for (const outcome of [
     } else if (outcome === "complete") d.ok();
     else if (outcome === "failed") d.error();
     else if (outcome === "crash") await d.exit();
-    assert.deepEqual(results, [
-      ["inactive", "mismatch"].includes(outcome) ? "declined" : "unknown",
-    ]);
+    assert.deepEqual(results, ["unknown"]);
     assert.equal(d.calls.length, 1);
     await d.session.close();
   });

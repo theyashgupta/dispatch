@@ -405,6 +405,21 @@ for (const delivery of ["steer", "queue"] as const) {
   });
 }
 
+test("a sending receipt never creates a waiting row", async (t) => {
+  const client = new QueryClient();
+  t.after(() => client.clear());
+  t.mock.method(globalThis, "fetch", (url: string) =>
+    Promise.resolve(
+      Response.json(
+        url.endsWith("/input") ? { result: "sending" } : { rows: [] },
+      ),
+    ),
+  );
+  const chat = plain(client, "running", true);
+  assert.equal(await chat.onSend("focus", []), true);
+  assert.deepEqual(client.getQueryData(["chat-queue", "one"]), []);
+});
+
 test("a refused steer unlocks the draft without retrying", async (t) => {
   const client = new QueryClient();
   t.after(() => client.clear());

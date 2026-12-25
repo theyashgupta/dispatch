@@ -1471,6 +1471,7 @@ export function streamStatus(cardId: string, sessionId: string): StreamStatus {
       canSteer:
         !!entry?.child.canSteer &&
         !entry.interrupted &&
+        !entry.stopping &&
         entry.turn === "running",
       agentLabel: lookupProvider(session.provider).label,
     }),
@@ -1916,25 +1917,19 @@ export function queueTextTarget(owner: string, key: string) {
 }
 
 setQueuePort({
-  steer(input, delivery) {
+  steer(input) {
     const entry = streams.get(input.sessionId);
-    if (!entry?.child.steer) {
-      if (
-        delivery === "steer" &&
-        findSession(input.ownerId, input.sessionId)?.provider === "codex"
-      )
-        throw new ConflictError("steer-refused");
-      return;
-    }
-    if (entry.interrupted || entry.requests.size)
+    if (!entry?.child.steer) return;
+    if (entry.interrupted || entry.stopping)
       throw new ConflictError("steer-refused");
-    if (entry.turn !== "running") {
-      if (delivery === "steer") throw new ConflictError("steer-refused");
+    if (
+      entry.turn !== "running" ||
+      entry.requests.size ||
+      !entry.child.canSteer
+    )
       return;
-    }
-    if (!entry.child.canSteer) throw new ConflictError("steer-refused");
     const text = checkedContent(input);
-    if (typeof text !== "string") throw new ConflictError("steer-refused");
+    if (typeof text !== "string") return;
     return (finish) => entry.child.steer!(input.id, text, finish);
   },
   prepare(owner, key) {

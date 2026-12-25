@@ -595,7 +595,7 @@ export function useSessionChat({
       const answer = httpStatus >= 500 ? null : final ? "refused" : code;
       const stored = queue.settle(id, answer, result.ok);
       if (!stored && !final) return false;
-      if (stored && code !== "delivered" && delivery !== "steer")
+      if (stored && code === "waiting" && delivery !== "steer")
         queue.remember(id, text, attachments);
     }
     let read: Promise<void> | null = null;

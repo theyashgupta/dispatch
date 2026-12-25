@@ -420,7 +420,7 @@ void test("steers preserve waiting order and the sending slot", () => {
     },
   });
   queue.addMessage({ ...message(key, "active"), state: "sending" });
-  queue.enqueueMessage(message(key, "before"), 0, "queue");
+  assert.equal(queue.enqueueMessage(message(key, "before")), "waiting");
   const send = (id: string) =>
     queue.enqueueMessage(message(key, id), 0, "steer");
   assert.equal(send("accepted"), "sending");
@@ -446,6 +446,12 @@ void test("steers preserve waiting order and the sending slot", () => {
     ["before", "during", "declined"],
   );
   assert.equal(calls, 3);
+  send("late");
+  queue.holdMessages("owner", key, "stop-steer", true);
+  results.get("late")!("declined");
+  assert.equal(send("late"), "failed");
+  assert.equal(row("late")?.text, "late");
+  assert.equal(calls, 4);
 });
 
 void test("a stream with no steer capability keeps the message waiting", () => {
