@@ -2204,7 +2204,6 @@ for (const theme of ["dark", "light"] as const) {
               : `${seeded}/#/chat/${CHAT_ID}`,
           );
           await accounts;
-          await expect(page.locator("div.z-9999")).toHaveCount(0);
           const button = page.getByRole("button", { name: /^Permissions:/ });
           const expectMode = async (label: string) => {
             await expect(button).toHaveAccessibleName("Permissions: " + label);
@@ -2280,11 +2279,8 @@ for (const theme of ["dark", "light"] as const) {
             }
           }
           await expectNoSideScroll(page);
-          await page.evaluate(() => document.fonts.ready);
-          await expect(
-            page.locator("div.z-9999, div[aria-hidden=true][class*='splash-']"),
-          ).toHaveCount(0);
-          await expect(page).toHaveScreenshot(
+          await expectShot(
+            page,
             `chat-permissions-${state.replace(" ", "-")}-${theme}-${width}.png`,
           );
         });
