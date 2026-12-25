@@ -400,6 +400,68 @@ void test("card sends and Stops refuse a stale session before changing the queue
   assert.equal(row(holdId)?.system, 1);
 });
 
+void test("a stored retry answers before a session or runtime change can refuse or type it", async (t) => {
+  const card = await store.createLocalCard(SBX, "retry", "");
+  const sessionId = await store.mintHookChannel(card.id, randomUUID());
+  assert.ok(sessionId);
+  await store.setSessionRuntime(card.id, sessionId, "stream");
+  const id = randomUUID();
+  const other = randomUUID();
+  const post = sessionPost(card.id);
+  const body = { id, sessionId, text: "retry" };
+  queue.addMessage({
+    ...body,
+    ownerId: card.id,
+    files: [],
+    state: "waiting",
+    system: false,
+  });
+  const original = store.getCard(card.id);
+  const session = original?.sessions?.find((s) => s.id === sessionId);
+  assert.ok(original && session);
+  const getCard = store.getCard.bind(store);
+  let terminal = false;
+  let activeSessionId: string = other;
+  t.mock.method(store, "getCard", (key: string) => {
+    if (key !== card.id) return getCard(key);
+    const active = { ...session, id: activeSessionId };
+    if (terminal) {
+      delete active.runtime;
+      active.tmuxSession = "pane";
+    }
+    return {
+      ...original,
+      activeSessionId,
+      sessions:
+        activeSessionId === other && !terminal ? [session, active] : [active],
+    };
+  });
+  const row = queueReader(t);
+  const before = row(id);
+  assert.deepEqual(await post("input", body), {
+    status: 200,
+    body: { result: "waiting" },
+  });
+  assert.deepEqual(row(id), before);
+  queue.holdMessages(card.id, sessionId, randomUUID(), false);
+  const held = row(id);
+  terminal = true;
+  assert.deepEqual(await post("input", body), {
+    status: 200,
+    body: { result: "held" },
+  });
+  assert.deepEqual(await post("input", { ...body, id: randomUUID() }), {
+    status: 409,
+    body: { error: "session-changed" },
+  });
+  activeSessionId = sessionId;
+  assert.deepEqual(await post("input", body), {
+    status: 200,
+    body: { result: "held" },
+  });
+  assert.deepEqual(row(id), held);
+});
+
 void test("a busy card accepts Stop with holdId and a repeat returns the receipt", async (t) => {
   const row = queueReader(t);
   const card = await store.createLocalCard(SBX, "busy", "");

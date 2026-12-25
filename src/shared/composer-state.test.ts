@@ -351,3 +351,10 @@ test("a full queue explains how to make room for the draft", () => {
     "The queue is full. Remove a message first.",
   );
 });
+
+test("a terminal conflict explains how to resume chat", () => {
+  assert.match(
+    sendFailureCopy({ status: 409, error: "terminal-open", reason: null }),
+    /Close the terminal/,
+  );
+});

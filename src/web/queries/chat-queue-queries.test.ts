@@ -332,7 +332,7 @@ test("retrying a removed message sends it with a fresh id", async (t) => {
   client.clear();
 });
 
-test("non-queue refusals keep their explanation on sends and row actions", async (t) => {
+test("send refusals use inline feedback and row actions keep their toast", async (t) => {
   const client = new QueryClient();
   const notes: string[] = [];
   t.mock.method(toast, "error", (message: string) => notes.push(message));
@@ -363,10 +363,7 @@ test("non-queue refusals keep their explanation on sends and row actions", async
       await mutation.mutationFn({ action: "send", row }),
     );
     const message = "Server says " + error;
-    assert.deepEqual(
-      notes.splice(0),
-      error === "session-busy" ? [message] : [message, message],
-    );
+    assert.deepEqual(notes.splice(0), [message]);
   }
   assert.equal(reads, 8);
   client.clear();

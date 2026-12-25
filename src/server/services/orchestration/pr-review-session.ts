@@ -825,7 +825,7 @@ async function capStopTimedOut(id: string, turn: LiveTurn): Promise<void> {
   liveTurns.delete(id);
   const current = known.get(id);
   if (current && lastRun(current)?.id !== turn.runId) return;
-  const stopped = prReviewTools.stopStream(reviewKey(id));
+  const stopped = prReviewTools.stopStream(reviewKey(id), CAP_REASON);
   const amount = turnUsageCost(turn.usage);
   try {
     const session = await updateSession(id, (s) => ({

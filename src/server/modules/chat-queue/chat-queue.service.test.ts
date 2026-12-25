@@ -408,6 +408,26 @@ void test("boot retries recover only pre-boot user rows of existing listed chats
   assert.equal(row("later-review")?.state, "waiting");
 });
 
+void test("a retry cannot read another card's receipt by supplying its session id", () => {
+  queue.addMessage(message("private-session", "private-message"));
+  assert.throws(
+    () => queue.knownMessage("private-message", "private-session", "other"),
+    /id-conflict/,
+  );
+});
+
+void test("a cap hold applies to the first message even if nothing was waiting", () => {
+  const key = "review:cap";
+  queue.setQueuePort({
+    running: () => false,
+    check: () => "the spend cap was reached",
+    pump: () => assert.fail("held message reached the stream"),
+    prepare: () => Promise.resolve(),
+  });
+  assert.equal(queue.enqueueMessage(message(key, "new-at-cap")), "held");
+  assert.equal(row("new-at-cap")?.reason, "the spend cap was reached");
+});
+
 void test("steers preserve waiting order and the sending slot", () => {
   const key = "chat:steer";
   const results = new Map<

@@ -199,6 +199,8 @@ export function sendFailureCopy(
     case "session-busy":
       if (failure.message?.trim()) return failure.message;
       return "Another message is still being typed. Try again in a moment.";
+    case "terminal-open":
+      return "The session is open in a terminal. Close the terminal and send again.";
     case "no-live-session":
       return "This session has no live terminal.";
     case "invalid-text":

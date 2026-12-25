@@ -229,6 +229,7 @@ interface LiveStream {
   tracked?: { id: string; turnId?: string; accepted?: boolean };
   answered?: { id: string; turnId: string };
   heldStop?: boolean;
+  capStop?: boolean;
   deferredIdle?: boolean;
   queueReadFailed?: boolean;
   turnText: string | null;
@@ -648,17 +649,25 @@ function endTurn(
   if (candidate && !claimed)
     dropHeld(entry, "Dispatch could not save the queue");
   if (!advance) {
-    const why = entry.interrupted
-      ? STOP_REASON
-      : budget
-        ? CAP_REASON
-        : "the turn failed";
+    const why = entry.capStop
+      ? CAP_REASON
+      : entry.interrupted
+        ? STOP_REASON
+        : budget
+          ? CAP_REASON
+          : "the turn failed";
     dropHeld(entry, why);
     if (stored)
       recordFailure(
         entry.sessionId,
         undefined,
-        entry.limited ? "usage-limit" : budget ? "cap-reached" : why,
+        entry.capStop
+          ? CAP_REASON
+          : entry.limited
+            ? "usage-limit"
+            : budget
+              ? "cap-reached"
+              : why,
       );
   }
   if (frame.isError && !entry.interrupted && !entry.limited) {
@@ -1232,7 +1241,7 @@ function storeMessage(
     files: attachments,
     system: system || continuation,
     clearHeld: !system && !showsQueue(entry.sessionId),
-    state: entry.turn === "running" ? "waiting" : "sending",
+    state: entry.capStop || entry.turn === "running" ? "waiting" : "sending",
   });
   return id;
 }
@@ -1282,6 +1291,11 @@ function writeMessage(
     attachments,
     continuation,
   );
+  if (entry.capStop) {
+    recordFailure(entry.sessionId, undefined, CAP_REASON);
+    notices.set(entry.sessionId, `${unsentText(1)}: ${CAP_REASON}.`);
+    return "queued";
+  }
   const message = { id, content, typed, files };
   if (entry.turn === "running") {
     entry.held.push(message);
@@ -1608,6 +1622,7 @@ function interruptNow(
   if (entry?.cardId !== cardId || entry.turn !== "running") return null;
   if (!keep && entry.interrupted) return null;
   if (entry.provider.id === "codex") recordStop(sessionId);
+  if (reason === CAP_REASON) entry.capStop = true;
   markInterrupted(entry);
   const trackedId = finishInterrupted(entry);
   entry.heldStop = !keep;
@@ -1921,6 +1936,7 @@ function abandon(entry: LiveStream, reason: string) {
 
 export function holdStream(owner: string, key: string, id: string) {
   const entry = streams.get(key);
+  if (entry?.capStop) return { stopped: false, restoreText: null };
   const stopped =
     entry?.cardId === owner && entry.turn === "running" && !entry.interrupted;
   let receipt;
@@ -2168,6 +2184,9 @@ setQueuePort({
   check(owner, key, retry) {
     checkStreamTarget(owner, key, retry);
     portOf(key).checkQueue?.(owner, key, retry);
+    if (!streams.get(key)?.capStop) return;
+    if (retry) throw new ConflictError("cap-reached");
+    return CAP_REASON;
   },
   pump,
   running(key) {

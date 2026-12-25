@@ -155,7 +155,7 @@ interface QueuePort {
     input: QueueMessage,
   ): ((finish: (result: SteerResult) => void) => void) | undefined;
   running(sessionId: string): boolean;
-  check(owner: string, session: string, retry: boolean): void;
+  check(owner: string, session: string, retry: boolean): string | void;
   pump(owner: string, session: string): void;
   prepare(owner: string, key: string): Promise<void>;
 }
@@ -292,10 +292,14 @@ export function messageState(id: string) {
   if (!row || row.system) throw new NotFoundError("row-gone");
   return steering.has(id) ? "sending" : row.state;
 }
-export function knownMessage(id: string, key: string) {
+export function knownMessage(id: string, key: string, ownerId?: string) {
   const row = records().find(id);
-  if (row && (row.sessionId !== key || row.system))
+  if (row && (row.system || (ownerId !== undefined && row.ownerId !== ownerId)))
     throw new ConflictError("id-conflict");
+  if (row && row.sessionId !== key)
+    throw new ConflictError(
+      ownerId === undefined ? "id-conflict" : "session-changed",
+    );
   return steering.has(id) ? "sending" : row?.state;
 }
 function change(row: QueueRow, patch: Partial<QueueRow>) {
@@ -446,11 +450,12 @@ export function enqueueMessage(
   if (known) return known;
   const stop = stopSince(key, arrival);
   if (stop && delivery === "steer") throw new ConflictError("steer-refused");
-  const steer = delivery === "steer" ? port.steer?.(input) : undefined;
-  port.check(ownerId, key, false);
+  const holdReason = port.check(ownerId, key, false);
+  const steer =
+    !holdReason && delivery === "steer" ? port.steer?.(input) : undefined;
   const db = records();
   flush(key);
-  const holdId = stop?.holdId ?? null;
+  const holdId = holdReason ? randomUUID() : (stop?.holdId ?? null);
   if (steer) return storeSteer(input, steer, arrival);
   db.transaction(() => {
     const rows = db.list(key);
@@ -464,14 +469,14 @@ export function enqueueMessage(
       rev: 1,
       state: holdId ? "held" : input.state,
       holdId,
-      reason: holdId ? "stopped" : null,
+      reason: holdId ? holdReason || "stopped" : null,
       position: port.running(key) || !releasing ? last(rows) : first(rows),
     });
     if (releasing) releaseHeld(rows);
     if (holdId && showsQueue(key))
       for (const row of rows)
         if (row.state === "held" && row.holdId !== holdId)
-          change(row, { holdId });
+          change(row, { holdId, reason: holdReason || row.reason });
   });
   pendingReadHolds.get(key)?.add(input.id);
   if (holdId) return "held" as const;

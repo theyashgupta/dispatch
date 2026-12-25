@@ -78,20 +78,25 @@ sessionInputRouter.post("/sessions/:cardId/input", async (req, res) => {
   const terminal = active?.runtime !== "stream" && active?.tmuxSession;
   const { text, attachments, id, sessionId, delivery } = parseOrThrow(
     cardInputBodySchema,
-    terminal && body && typeof body === "object" && "id" in body
+    terminal &&
+      body &&
+      typeof body === "object" &&
+      "id" in body &&
+      !z.uuid().safeParse(body.id).success
       ? { ...body, id: undefined }
       : body,
   );
-  if (sessionId !== undefined && sessionId !== card.activeSessionId)
-    throw new ConflictError("session-changed");
-  const messageId = active?.runtime === "stream" ? id : undefined;
-  if (messageId && active) {
-    const result = knownMessage(messageId, active.id);
+  const target = sessionId ?? active?.id;
+  if (id && target) {
+    const result = knownMessage(id, target, cardId);
     if (result) {
       res.json({ result });
       return;
     }
   }
+  if (sessionId !== undefined && sessionId !== card.activeSessionId)
+    throw new ConflictError("session-changed");
+  const messageId = active?.runtime === "stream" ? id : undefined;
   if (card.activeSessionId !== undefined) {
     await resumeBeforeInput(card);
     await settleCardMove(cardId, card.activeSessionId);
@@ -104,8 +109,14 @@ sessionInputRouter.post("/sessions/:cardId/input", async (req, res) => {
       !settled.sessions?.some(
         (s) => s.id === active?.id && s.runtime === "stream",
       ))
-  )
+  ) {
+    const result = target && knownMessage(messageId, target, cardId);
+    if (result) {
+      res.json({ result });
+      return;
+    }
     throw new ConflictError("session-changed");
+  }
   res.json({
     result: await userSendInput(
       settled,

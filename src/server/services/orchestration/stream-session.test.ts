@@ -2293,7 +2293,7 @@ async function resultStream(
     send: (text: string) => stream.sendStream(s.cardId, key, text),
     choose: (choice: { effort: "low" | "high" }) =>
       stream.setStreamModel(s.cardId, key, choice),
-    cancel: () => stream.interruptStream(s.cardId, key),
+    cancel: (reason?: string) => stream.interruptStream(s.cardId, key, reason),
     result: (fields: object = {}) =>
       line({ type: "result", subtype: "success", ...fields }),
     crash: () => {
@@ -2349,6 +2349,15 @@ void test("a spend cap without cost ends the budget before the state write", asy
   const s = await resultStream(t);
   s.result(cappedResult);
   assert.deepEqual(s.calls, [["budget"], ["state", "api_error", false]]);
+});
+
+void test("the result keeps the spend cap reason for a message arriving during cancellation", async (t) => {
+  const s = await resultStream(t);
+  assert.equal(await s.cancel(stream.CAP_REASON), true);
+  assert.equal(await s.send("after cap"), "queued");
+  s.result();
+  assert.match(s.status().notice ?? "", /the spend cap was reached/);
+  assert.equal(s.status().queued, 0);
 });
 
 void test("a cancelled spend cap still ends the budget and drops messages queued after cancel", async (t) => {

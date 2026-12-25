@@ -52,6 +52,57 @@ type Post = {
 const owner = { chatId: "one" },
   sessionId = "chat:one",
   key = "dsp.send." + sessionId;
+const conflicts: { error: string; message?: string; shown: RegExp }[] = [
+  {
+    error: "update-installing",
+    shown: /Dispatch is installing an update. Send again in a minute/,
+  },
+  {
+    error: "update-installing",
+    message: "Update in progress. Send again soon.",
+    shown: /Update in progress. Send again soon/,
+  },
+  {
+    error: "worktree-missing",
+    message: "The working folder is missing.",
+    shown: /working folder is missing/,
+  },
+  { error: "terminal-open", shown: /Close the terminal/ },
+  { error: "no-live-session", shown: /no live terminal/ },
+  { error: "run-in-progress", shown: /still starting/ },
+  { error: "session-busy", shown: /still being typed/ },
+  { error: "session-state-refused", shown: /can't take input/ },
+  { error: "session-changed", shown: /changed session/ },
+  { error: "queue-full", shown: /queue is full/ },
+  { error: "cap-reached", shown: /spend cap/ },
+  { error: "steer-refused", shown: /cannot take a message/ },
+  { error: "id-conflict", shown: /Couldn't send the message/ },
+  { error: "no-stream-session", shown: /Couldn't send the message/ },
+  {
+    error: "uploads-refused",
+    message: "Cannot save files.",
+    shown: /Cannot save files/,
+  },
+  {
+    error: "resume-refused",
+    message: "Cannot resume this session.",
+    shown: /The saved conversation could not be resumed\. The session is still parked\./,
+  },
+  {
+    error: "stream-running",
+    message: "A session is running.",
+    shown: /A session is running/,
+  },
+  { error: "memory-pressure", message: "Close an app.", shown: /Close an app/ },
+  { error: "chat-cap-reached", message: "Stop a chat.", shown: /Stop a chat/ },
+  { error: "provider-not-ready", shown: /could not be checked/ },
+  { error: "still-storing", shown: /Press Send to try the same message again/ },
+  {
+    error: "future-refusal",
+    message: "Please retry later.",
+    shown: /Please retry later/,
+  },
+];
 const columns = [
   "leave",
   "reload",
@@ -254,8 +305,9 @@ test("composer delivery table keeps one id and the right draft through each tran
     const text = row === "recall" ? "recalled" : "hello";
     const draft = row === "recall" ? "unfinished" : "";
     const files = row === "file" ? ["a.txt"] : [];
-    for (const column of columns) {
-      const label = row + " / " + column;
+    for (const column of [...columns, ...(row === "file" ? conflicts : [])]) {
+      const label =
+        row + " / " + (typeof column === "object" ? column.error : column);
       storage.clear();
       posts.length = 0;
       errors.length = 0;
@@ -307,7 +359,15 @@ test("composer delivery table keeps one id and the right draft through each tran
         if (locked) assert.ok(stop && send, cell);
       }
       check("send", 1, text, files, false);
-      if (column === "leave") {
+      if (typeof column === "object") {
+        const { error, message, shown } = column;
+        await respond(Response.json({ error, message }, { status: 409 }));
+        const locked = error === "still-storing";
+        check("409", 1, text, files, locked);
+        assert.equal(storage.has(key), locked, label);
+        assert.match(notes.join(" "), shown, label);
+        assert.deepEqual(errors, [], label);
+      } else if (column === "leave") {
         await leave();
         receipt = "missing";
         await mount();
@@ -443,7 +503,7 @@ test("composer delivery table keeps one id and the right draft through each tran
                 };
           await respond(Response.json(body, { status }));
           const stored = column === "stored" || column === "typed-stored",
-            final = [400, 404, 413].includes(status);
+            final = [400, 404, 413].includes(status) || column === 409;
           const locked = !stored && !final && column !== "removed";
           check(
             "retry answer",

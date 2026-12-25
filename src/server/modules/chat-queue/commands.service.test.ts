@@ -133,6 +133,52 @@ async function fakeStream(
 
 const stream = await import("../../services/orchestration/stream-session.js");
 const input = await import("../../services/orchestration/session-input.js");
+for (const result of [true, false]) {
+  void test(
+    "a cap stop holds old and arriving messages " +
+      (result ? "through the result" : "through timeout"),
+    async (t) => {
+      const key = "review:" + randomUUID();
+      const s = await fakeStream(t, key);
+      const first = randomUUID();
+      const later = randomUUID();
+      assert.equal(await s.add(first), "waiting");
+      assert.equal(
+        await stream.interruptStream("owner", key, stream.CAP_REASON),
+        true,
+      );
+      assert.equal(await s.add(later), "held");
+      assert.equal(await s.legacy("legacy during cap"), "queued");
+      const held = () => {
+        const legacy = queue
+          .sessionRows(key)
+          .find((r) => r.text === "legacy during cap");
+        assert.equal(legacy?.state, "held");
+        assert.equal(legacy?.reason, stream.CAP_REASON);
+        for (const id of [first, later]) {
+          assert.equal(row(id)?.state, "held");
+          assert.equal(row(id)?.reason, stream.CAP_REASON);
+        }
+        assert.ok(row(first)?.hold_id);
+        assert.equal(row(first)?.hold_id, row(later)?.hold_id);
+        assert.deepEqual(s.sent, ["running"]);
+      };
+      held();
+      assert.equal(s.hold(randomUUID()).stopped, false);
+      held();
+      const group = row(first)?.hold_id;
+      assert.ok(typeof group === "string");
+      await assert.rejects(queue.release(key, group), /cap-reached/);
+      if (result) {
+        s.result();
+        assert.equal(await s.add(randomUUID()), "held");
+      }
+      await s.stop(stream.CAP_REASON);
+      held();
+    },
+  );
+}
+
 void test("hold receipts survive retries and release preserves order after Stop", async (t) => {
   const key = "review:order",
     s = await fakeStream(t, key);

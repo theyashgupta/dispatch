@@ -4066,6 +4066,11 @@ for (const [number, again, name] of [
     const stops = t.mock.method(svc.prReviewTools, "stopStream", {});
 
     await fireCapTimer(t);
+    if (!again)
+      assert.deepEqual(stops.mock.calls[0].arguments, [
+        child.key,
+        stream.CAP_REASON,
+      ]);
 
     const latest = (await svc.getReview(id)).runs.at(-1)!;
     assert.equal(latest.id, run.id);

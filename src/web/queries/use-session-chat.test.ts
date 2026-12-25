@@ -1319,45 +1319,21 @@ function mountChat(
   };
 }
 
-for (const [error, reason] of [
-  ["run-in-progress", /still starting/],
-  ["session-busy", /still being typed/],
-  ["session-state-refused", /can't take input/],
-  ["session-changed", /changed session/],
-  ["queue-full", /queue is full/],
-] as const) {
-  test(
-    "a queued send refused with " + error + " keeps an editable draft",
-    async (t) => {
-      const view = mountChat(t, () => streamCard, {
-        autoSend: false,
-        queued: true,
-      });
-      const files = [{ name: "note.txt", data: "YQ==" }];
-      const bodies: { id: string; text: string; attachments: unknown }[] = [];
-      globalThis.fetch = (_, init) => {
-        const body = init?.body;
-        if (typeof body !== "string")
-          return Promise.resolve(Response.json({ rows: [] }));
-        bodies.push(JSON.parse(body) as (typeof bodies)[number]);
-        return Promise.resolve(Response.json({ error }, { status: 409 }));
-      };
-      await act(async () => {
-        assert.equal(await view.chat().onSend("check", files), false);
-      });
-      const { composer, sendFeedback } = view.chat();
-      assert.ok(composer.enabled);
-      assert.equal(composer.lock, null);
-      assert.match(sendFeedback?.text ?? "", reason);
-      await act(async () => {
-        assert.equal(await view.chat().onSend("edited", files), false);
-      });
-      assert.notEqual(bodies[0].id, bodies[1].id);
-      assert.equal(bodies[1].text, "edited");
-      assert.deepEqual(bodies[1].attachments, files);
-    },
+test("an install refusal restores the queued card draft and displays the update notice", async (t) => {
+  const view = mountChat(t, () => streamCard, { queued: true });
+  await view.reply(409, {
+    error: "update-installing",
+    reason: "",
+    message: "Dispatch is installing an update. Send again in a minute.",
+  });
+  const { composer, sendFeedback } = view.chat();
+  assert.ok(composer.enabled);
+  assert.equal(composer.lock, null);
+  assert.equal(
+    sendFeedback?.text,
+    "Dispatch is installing an update. Send again in a minute.",
   );
-}
+});
 
 test("a parked send shows work while the terminal resumes", async (t) => {
   const parked = {
