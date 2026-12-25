@@ -152,7 +152,9 @@ export function useStreamInterruptMutation() {
       cardId: ChatOwner;
       sessionId: string | undefined;
       holdId?: string;
-    }) => postStreamInterrupt(vars.cardId, vars.sessionId, vars.holdId),
+      runId?: string;
+    }) =>
+      postStreamInterrupt(vars.cardId, vars.sessionId, vars.holdId, vars.runId),
     onSettled: (_data, _error, vars) => invalidate(vars.cardId),
   });
 }

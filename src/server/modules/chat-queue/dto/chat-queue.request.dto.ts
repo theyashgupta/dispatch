@@ -20,6 +20,18 @@ export const releaseBody = z.strictObject({
   sessionId: key,
   holdId: z.uuid("invalid-hold-id"),
 });
-export const holdBody = z.object({
-  holdId: z.uuid("invalid-hold-id").optional(),
-});
+export const holdBody = z.discriminatedUnion(
+  "force",
+  [
+    z.object({
+      force: z.literal(false).optional(),
+      holdId: z.uuid("invalid-hold-id").optional(),
+    }),
+    z.object({
+      force: z.literal(true),
+      sessionId: key,
+      runId: key,
+    }),
+  ],
+  "invalid-interrupt",
+);

@@ -205,6 +205,7 @@ export interface StreamInterrupt {
 }
 
 interface LiveStream {
+  runId?: string;
   viewOpening?: Promise<void>;
   view?: { name: string };
   startFinished?: Promise<void>;
@@ -1190,6 +1191,7 @@ function beginTurn(
   current: string | null,
 ): void {
   entry.answerStream.clear();
+  entry.runId = randomUUID();
   entry.turn = "running";
   entry.turnText = typed;
   entry.live = newLiveTurn();
@@ -1664,6 +1666,7 @@ export function streamStatus(cardId: string, sessionId: string): StreamStatus {
     alive: entry !== undefined,
     ...(contextMax === undefined ? {} : { contextMax }),
     turn: entry?.turn ?? "idle",
+    ...(entry?.turn === "running" && { runId: entry.runId }),
     queued: queuedCount(sessionId, entry?.held.length ?? 0),
     requests: entry
       ? [...entry.requests.values()].map(({ view }) =>
@@ -1809,6 +1812,28 @@ export async function stopStream(
   } finally {
     stoppingIds.delete(sessionId);
   }
+}
+
+/** The child can serve several turns, so match the run before starting the close. */
+export async function forceStopStream(
+  owner: string,
+  sessionId: string,
+  runId: string,
+): Promise<boolean> {
+  const entry = streams.get(sessionId);
+  if (
+    !entry ||
+    entry.cardId !== owner ||
+    entry.runId !== runId ||
+    entry.turn !== "running" ||
+    entry.stopping
+  )
+    return false;
+  markInterrupted(entry);
+  await stopStream(sessionId);
+  if (!streams.has(sessionId))
+    await entry.port.setState(owner, sessionId, "idle", true);
+  return true;
 }
 
 export async function stopAllStreams(): Promise<void> {

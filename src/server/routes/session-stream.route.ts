@@ -171,20 +171,36 @@ sessionStreamRouter.post(
   async (req, res) => {
     const params = parseOrThrow(cardParamsSchema, req.params);
     const target = parseOrThrow(interruptSchema, req.body);
-    const session = chatSession(params.cardId, target?.sessionId);
+    const input = parseOrThrow(holdBody, req.body ?? {});
     const card = boardRepository.getCard(params.cardId);
     if (!card) throw new NotFoundError("unknown-card");
+    if (
+      input.force &&
+      (card.activeSessionId !== input.sessionId ||
+        !card.sessions?.some(
+          (s) =>
+            s.id === input.sessionId &&
+            (s.runtime === "stream" || s.tmuxSession),
+        ))
+    ) {
+      res.json({ stopped: false, restoreText: null });
+      return;
+    }
+    const session = chatSession(params.cardId, target?.sessionId);
     const holdId =
-      session.runtime === "stream"
-        ? parseOrThrow(holdBody, req.body ?? {}).holdId
-        : undefined;
+      session.runtime === "stream" && !input.force ? input.holdId : undefined;
     const checkSession = () => {
       if (chatSession(card.id, session.id).runtime !== session.runtime)
         throw new ConflictError("session-changed");
     };
     const body: InterruptResult = holdId
       ? holdStream(card.id, session.id, holdId)
-      : await interruptCard(card, session, checkSession);
+      : await interruptCard(
+          card,
+          session,
+          checkSession,
+          input.force ? input.runId : undefined,
+        );
     res.status(200).json(body);
   },
 );

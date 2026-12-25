@@ -531,15 +531,15 @@ export function ChatComposer({
     stop?.pending !== true &&
     refusal === null &&
     (answer ? hasSendableContent(value, 0) : lock ? !!lock.files : hasDraft);
-  const steering =
+  const followUp =
     state.enabled &&
-    state.canSteer &&
     stop &&
     !stop.pending &&
     !requestOpen &&
     !answer &&
     !lock &&
     hasDraft;
+  const steering = followUp && state.enabled && state.canSteer;
   const mac = /Mac|iPhone|iPad/.test(globalThis.navigator?.platform ?? "");
   const modifier = mac ? "⌘" : "Ctrl";
   const send = (event: { metaKey: boolean; ctrlKey: boolean }) => {
@@ -572,7 +572,11 @@ export function ChatComposer({
     if (!keepDraft) writeDraft(preview ? (current) => current : "");
     if (!onStored) commit(held.current.filter((a) => !sentIds.includes(a.id)));
     const alternate = mac ? event.metaKey : event.ctrlKey;
-    const delivery = steering ? (alternate ? "queue" : "steer") : undefined;
+    const delivery = followUp
+      ? steering && !alternate
+        ? "steer"
+        : "queue"
+      : undefined;
     void onSend(text, uploads, delivery)
       .catch(() => false)
       .then(async (ok) => {
@@ -986,9 +990,10 @@ export function ChatComposer({
                 pending={stop.pending}
                 onStop={stop.onStop}
                 shortcut={!requestOpen}
+                paired={Boolean(followUp || lock)}
               />
             )}
-            {(!stop || lock || steering) && (
+            {(!stop || lock || followUp) && (
               <Button
                 variant="primary"
                 size="icon-md"
@@ -997,7 +1002,9 @@ export function ChatComposer({
                 title={
                   steering
                     ? `Click or press Enter to steer ${agent ?? "this turn"}. ${modifier}+click or ${modifier}+Enter to queue.`
-                    : undefined
+                    : followUp
+                      ? "Queue this message for the next turn"
+                      : undefined
                 }
                 aria-busy={pending || undefined}
                 disabled={!canSend}

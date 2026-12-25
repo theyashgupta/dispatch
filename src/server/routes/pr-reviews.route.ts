@@ -464,14 +464,21 @@ prReviewsRouter.post(
   async (req, res) => {
     const id = reviewId(req.params);
     const key = await reviewChatKey(id);
-    const holdId = parseOrThrow(holdBody, req.body ?? {}).holdId;
-    const body: InterruptResult = holdId
-      ? holdStream(id, key, holdId)
-      : await interruptStreamOwner({
-          ownerId: id,
-          sessionId: key,
-          transcriptKey: key,
-        });
+    const input = parseOrThrow(holdBody, req.body ?? {});
+    const body: InterruptResult =
+      input.force && input.sessionId !== key
+        ? { stopped: false, restoreText: null }
+        : !input.force && input.holdId
+          ? holdStream(id, key, input.holdId)
+          : await interruptStreamOwner(
+              {
+                ownerId: id,
+                sessionId: key,
+                transcriptKey: key,
+              },
+              undefined,
+              input.force ? input.runId : undefined,
+            );
     res.status(200).json(body);
   },
 );

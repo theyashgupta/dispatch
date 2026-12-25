@@ -131,3 +131,15 @@ void test("an unknown card or session emits no change event", async () => {
     store.off("change", onChange);
   }
 });
+
+void test("detaching a forced terminal preserves the session and checks its name", async () => {
+  const id = await cardWithSession("terminal-stop");
+  const sessionId = store.getCard(id)?.activeSessionId;
+  assert.ok(sessionId);
+  await store.detachSessionTerminal(id, sessionId, "other");
+  assert.equal(store.getCard(id)?.tmuxSession, "dsp-terminal-stop");
+  await store.detachSessionTerminal(id, sessionId, "dsp-terminal-stop");
+  assert.equal(store.getCard(id)?.tmuxSession, undefined);
+  assert.equal(store.getCard(id)?.activeSessionId, sessionId);
+  assert.equal(store.getCard(id)?.sessions?.[0].state, "released");
+});

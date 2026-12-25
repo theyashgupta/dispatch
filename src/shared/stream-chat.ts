@@ -30,7 +30,11 @@ export interface SessionChatStream {
   } | null;
   notice: string | null;
   noticeLabel?: string;
-  stop: { pending: boolean; onStop: () => void } | null;
+  stop: {
+    pending: boolean;
+    onStop: () => void;
+    onForceStop?: () => void;
+  } | null;
   hint: string | null;
   terminalAction: TerminalAction | null;
   terminalPending: boolean;

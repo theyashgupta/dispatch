@@ -818,14 +818,22 @@ export function answerChat(
 export function interruptChat(
   id: string,
   holdId?: string,
+  force?: { sessionId: string; runId: string },
 ): Promise<InterruptResult> {
   requireChat(id);
-  if (holdId) return Promise.resolve(holdStream(id, chatKey(id), holdId));
-  return interruptStreamOwner({
-    ownerId: id,
-    sessionId: chatKey(id),
-    transcriptKey: chatKey(id),
-  });
+  if (force && force.sessionId !== chatKey(id))
+    return Promise.resolve({ stopped: false, restoreText: null });
+  if (holdId && !force)
+    return Promise.resolve(holdStream(id, chatKey(id), holdId));
+  return interruptStreamOwner(
+    {
+      ownerId: id,
+      sessionId: chatKey(id),
+      transcriptKey: chatKey(id),
+    },
+    undefined,
+    force?.runId,
+  );
 }
 
 export function chatModelState(

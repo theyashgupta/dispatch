@@ -415,3 +415,31 @@ for (const action of ["answer", "model"]) {
     }
   });
 }
+
+test("force targets the same session and run on all three interrupt routes", async () => {
+  serve(200, { stopped: true, restoreText: null });
+  for (const owner of ["card", { chatId: "one" }, { reviewId: "two" }]) {
+    await postStreamInterrupt(owner, "session", undefined, "run");
+    const body = calls.at(-1)?.init?.body;
+    assert.equal(typeof body, "string");
+    assert.deepEqual(typeof body === "string" && JSON.parse(body), {
+      sessionId: "session",
+      force: true,
+      runId: "run",
+    });
+  }
+});
+
+test("a second tab settles from its next poll after force", async () => {
+  const options = streamStatusQueryOptions("card", "session");
+  const second = new QueryClient();
+  second.setQueryData(options.queryKey, STATUS);
+  serve(200, { stopped: true, restoreText: null });
+  await postStreamInterrupt("card", "session", undefined, "run");
+  serve(200, { ...STATUS, alive: false, turn: "idle" });
+  assert.equal(
+    (await second.fetchQuery({ ...options, staleTime: 0 })).turn,
+    "idle",
+  );
+  second.clear();
+});

@@ -49,6 +49,9 @@ const boot = async (
   state: SessionModelState = model,
   extra: object = {},
   requests: object[] = [],
+  transcript = page0,
+  running = false,
+  canSteer = false,
 ) => {
   const posts: unknown[] = [];
   await page.clock.install({ time: now });
@@ -73,7 +76,7 @@ const boot = async (
   );
   await page.route(
     (u) => u.pathname === `/api/sessions/${cardId}/transcript`,
-    (route) => route.fulfill({ json: page0 }),
+    (route) => route.fulfill({ json: transcript }),
   );
   await page.route(
     (u) => u.pathname === `/api/sessions/${cardId}/transcript/stream`,
@@ -85,7 +88,9 @@ const boot = async (
       route.fulfill({
         json: {
           alive: true,
-          turn: "idle",
+          turn: running ? "running" : "idle",
+          runId: running ? "active" : undefined,
+          canSteer,
           queued: 0,
           terminal: false,
           notice: null,
@@ -760,6 +765,111 @@ for (const theme of ["light", "dark"] as const) {
           await page.evaluate(() => document.fonts.ready);
           await expect(page).toHaveScreenshot(
             `composer-files-${state}-${theme}-${width}.png`,
+          );
+        });
+      }
+    });
+  }
+}
+
+for (const theme of ["light", "dark"] as const) {
+  for (const width of [1440, 390]) {
+    test.describe(`live composer ${theme} ${width}`, () => {
+      test.use({ colorScheme: theme, viewport: { width, height: 900 } });
+      for (const state of [
+        "queue",
+        "steer",
+        "stopping",
+        "force",
+        "error",
+        "many",
+        "long",
+      ]) {
+        test(state, async ({ page }) => {
+          await page.addInitScript(
+            (value) => localStorage.setItem("dsp.theme", value),
+            theme,
+          );
+          const running = ["queue", "steer", "stopping", "force"].includes(
+            state,
+          );
+          const events = [...page0.events];
+          if (!running) {
+            if (state === "many")
+              events.push({
+                id: "old",
+                seq: 3,
+                type: "error",
+                text: "The connection closed.",
+              });
+            events.push({
+              id: "latest",
+              seq: 4,
+              type: "error",
+              text:
+                state === "long"
+                  ? "The service could not read the following file. " +
+                    "directory/".repeat(110)
+                  : "The service did not respond.",
+            });
+          }
+          await boot(
+            page,
+            model,
+            {},
+            [],
+            { ...page0, events },
+            running,
+            state === "steer",
+          );
+          await expect(
+            page.locator("div.z-9999, div[aria-hidden=true][class*='splash-']"),
+          ).toHaveCount(0);
+          if (running) {
+            await page.route(
+              (url) =>
+                url.pathname === `/api/sessions/${cardId}/stream/interrupt`,
+              (route) =>
+                route.fulfill({ json: { stopped: true, restoreText: null } }),
+            );
+            const stop = page.getByRole("button", {
+              name: "Stop",
+              exact: true,
+            });
+            await expect(stop).toBeVisible();
+            await page
+              .locator("textarea[data-composer]")
+              .fill("Check the latest changes.");
+            await expect(
+              page.getByRole("button", {
+                name: state === "steer" ? "Steer message" : "Send",
+                exact: true,
+              }),
+            ).toBeVisible();
+            await expect(
+              page.getByRole("button", { name: "Force stop" }),
+            ).toHaveCount(0);
+            if (state === "stopping" || state === "force") {
+              await stop.click();
+              await expect(
+                page.getByRole("button", { name: "Stopping" }),
+              ).toBeDisabled();
+              if (state === "force") {
+                await page.clock.fastForward(10000);
+                await expect(
+                  page.getByRole("button", { name: "Force stop" }),
+                ).toBeVisible();
+                await expect(stop).toBeEnabled();
+              }
+            }
+          } else {
+            await expect(
+              page.getByRole("alert").getByRole("button", { name: "Dismiss" }),
+            ).toBeVisible();
+          }
+          await page.evaluate(() => document.fonts.ready);
+          await expect(page).toHaveScreenshot(
+            `composer-${state}-${theme}-${width}.png`,
           );
         });
       }

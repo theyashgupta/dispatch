@@ -17,6 +17,7 @@ import {
   retractTranscriptLine,
 } from "../../services/orchestration/session-transcript.js";
 import {
+  forceStopStream,
   interruptStreamTurn,
   type StreamInterrupt,
   streamRestoreText,
@@ -26,6 +27,8 @@ import {
   sessionOf,
   terminalMoveActive,
 } from "../../services/orchestration/supervisor-record.js";
+import { withCardLock } from "../../services/orchestration/card-lock.js";
+import { killSessionProcesses } from "../../services/orchestration/cleanup.js";
 import { waitFor } from "../../services/orchestration/supervisor-send.js";
 import {
   recordedTurnState,
@@ -116,10 +119,20 @@ function givenBack(
 export function interruptStreamOwner(
   target: InterruptTarget,
   checkSession?: () => void,
+  runId?: string,
 ): Promise<InterruptResult> {
   return once(target.ownerId, () =>
     withCardBusy(target.ownerId, async () => {
       checkSession?.();
+      if (runId !== undefined)
+        return {
+          stopped: await forceStopStream(
+            target.ownerId,
+            target.sessionId,
+            runId,
+          ),
+          restoreText: null,
+        };
       const stop = await interruptStreamTurn(target.ownerId, target.sessionId);
       if (stop === null) return NOTHING;
       const ended = await waitFor(
@@ -152,6 +165,7 @@ export function interruptCard(
   card: Card,
   session: Session,
   checkSession?: () => void,
+  runId?: string,
 ): Promise<InterruptResult> {
   return session.runtime === "stream"
     ? interruptStreamOwner(
@@ -161,8 +175,50 @@ export function interruptCard(
           transcriptKey: card.id,
         },
         checkSession,
+        runId,
       )
-    : interruptPane(card, session, checkSession);
+    : runId !== undefined
+      ? forcePane(card, session, runId, checkSession)
+      : interruptPane(card, session, checkSession);
+}
+
+export const forceTools = { kill: killSessionProcesses };
+
+function forcePane(
+  card: Card,
+  session: Session,
+  runId: string,
+  checkSession?: () => void,
+) {
+  return once(card.id, () =>
+    withCardBusy(card.id, async () => {
+      const result = await withCardLock(card.id, async () => {
+        const name = session.tmuxSession;
+        if (!name || card.activeSessionId !== session.id) return NOTHING;
+        const pane = await readPane(`=${name}:`);
+        if (!pane.busy && !pane.permissionDialog) return NOTHING;
+        checkSession?.();
+        const live = sessionOf(card.id, session.id);
+        if (
+          !live ||
+          live.tmuxSession !== name ||
+          terminalMoveActive(live) ||
+          (live.turnStartedAt ?? live.stateSince) !== runId ||
+          (live.state !== "working" && live.state !== "permission_prompt") ||
+          recordedTurnState(card.id, session.id) === "idle"
+        )
+          return NOTHING;
+        await forceTools.kill(name);
+        dropQuestions(session.id);
+        clearChatSend(card.id);
+        await recordTurnStopped(card.id, session.id, name);
+        await closePermissionWait(card.id, session.id);
+        await settleCard(card.id, "Stopped by you", "user");
+        return { stopped: true, restoreText: null };
+      });
+      return result === "busy" ? NOTHING : result;
+    }),
+  );
 }
 
 const MAX_CLEARS = 32;

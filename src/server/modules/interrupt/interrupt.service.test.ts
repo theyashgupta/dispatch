@@ -1098,3 +1098,65 @@ void test("tmux: a command that changes transcripts restores only from the new f
   });
   assert.deepEqual(await shown(c.id), []);
 });
+
+void test("force parks only the same busy terminal and keeps the saved conversation", async (t) => {
+  const { forceTools } = await import("./interrupt.service.js");
+  const kill = t.mock.method(forceTools, "kill", () => Promise.resolve());
+  const c = await tmuxCard("tm-force", BUSY_PANE);
+  const sessionId = store.getCard(c.id)?.activeSessionId;
+  assert.ok(sessionId);
+  const runId = "2026-01-01T00:00:00.000Z";
+  await store.setClaudeSessionId(c.id, sessionId, "saved");
+  await store.setSessionStateIfSession(c.id, sessionId, "working");
+  await store.setTurnStarted(c.id, sessionId, runId);
+  const card = store.getCard(c.id);
+  const session = card?.sessions?.[0];
+  assert.ok(card && session);
+  const force = (id: string) => interruptCard(card, session, undefined, id);
+  assert.equal((await force("earlier")).stopped, false);
+  assert.equal((await force(runId)).stopped, true);
+  const parked = store.getCard(c.id)?.sessions?.[0];
+  assert.equal(kill.mock.callCount(), 1);
+  assert.equal(parked?.state, "released");
+  assert.equal(parked?.turnStartedAt, undefined);
+  assert.equal(parked?.tmuxSession, undefined);
+  assert.equal(parked?.claudeSessionId, "saved");
+  assert.equal((await force(runId)).stopped, false);
+});
+
+void test("force closes the matching stream and reports queued messages", async () => {
+  const c = await createStreamCard("stream-force");
+  const scenario = path.join(env.root, "force.json");
+  fs.writeFileSync(
+    scenario,
+    JSON.stringify({ turns: [[{ type: "ask", tool: "Read", input: {} }]] }),
+  );
+  await startStream(
+    c.id,
+    c.sessionId,
+    {
+      argv: fakeStreamArgv(script),
+      cwd: env.root,
+      env: { FAKE_CLAUDE_STREAM_SCENARIO: scenario },
+    },
+    "first",
+  );
+  const { sendStream } =
+    await import("../../services/orchestration/stream-session.js");
+  const status = () => streamStatus(c.id, c.sessionId);
+  const runId = status().runId;
+  assert.ok(runId);
+  const target = { ownerId: c.id, sessionId: c.sessionId, transcriptKey: c.id };
+  const force = (id: string) => interruptStreamOwner(target, undefined, id);
+  assert.equal((await force("old")).stopped, false);
+  assert.equal(status().runId, runId);
+  assert.equal(
+    await sendStream(c.id, c.sessionId, "next", false, "next"),
+    "queued",
+  );
+  assert.equal((await force(runId)).stopped, true);
+  assert.equal(status().turn, "idle");
+  assert.equal(status().alive, false);
+  assert.ok(status().notice || status().unsent);
+  assert.equal((await force(runId)).stopped, false);
+});

@@ -80,11 +80,14 @@ export function recordTurnEvent(
 export async function recordTurnStopped(
   cardId: string,
   sessionId: string,
+  stoppedTerminal?: string,
 ): Promise<void> {
   recordTurnEvent(cardId, sessionId, "Stop", undefined);
   stopped.add(keyOf(cardId, sessionId));
   await store.setTurnEnded(cardId, sessionId, new Date().toISOString());
-  await store.setSessionStateIfSession(cardId, sessionId, "idle");
+  if (stoppedTerminal)
+    await store.detachSessionTerminal(cardId, sessionId, stoppedTerminal);
+  else await store.setSessionStateIfSession(cardId, sessionId, "idle");
 }
 
 export function turnStopped(cardId: string, sessionId: string): boolean {

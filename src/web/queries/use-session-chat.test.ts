@@ -2350,3 +2350,64 @@ test("idle and paused command reads do not hold the composer", () => {
     );
   }
 });
+
+for (const outcome of ["idle", "switch", "restart", "timeout", "new run"]) {
+  test(`Stop follows the running turn through ${outcome}`, async (t) => {
+    const view = mountChat(t, () => streamCard, { autoSend: false });
+    const key = streamKeys.status("card-1", SESSION);
+    view.client.setQueryData(key, { ...NO_REQUEST, runId: "one" });
+    view.render();
+    const requests: unknown[] = [];
+    globalThis.fetch = (_url, init) => {
+      if (typeof init?.body === "string") requests.push(JSON.parse(init.body));
+      if (outcome === "restart") return Promise.reject(new Error("offline"));
+      return Promise.resolve(
+        Response.json({ stopped: true, restoreText: null }),
+      );
+    };
+    const stop = view.chat().stop;
+    assert.ok(stop);
+    assert.equal(stop.onForceStop, undefined);
+    await view.refresh();
+    await act(async () => {
+      await Promise.all([stop.onStop(), stop.onStop()]);
+    });
+    assert.equal(requests.length, 1);
+    assert.equal(view.chat().stop?.pending, true);
+    act(() => t.mock.timers.tick(9999));
+    assert.equal(view.chat().stop?.onForceStop, undefined);
+    if (outcome === "switch") {
+      view.input.sessionId = "other";
+      view.input.cardOf = () => ({ ...streamCard, activeSessionId: "other" });
+      view.client.setQueryData(
+        streamKeys.status("card-1", "other"),
+        NO_REQUEST,
+      );
+    } else if (outcome !== "timeout") {
+      view.client.setQueryData(
+        key,
+        outcome === "new run"
+          ? { ...NO_REQUEST, runId: "two" }
+          : { ...NO_REQUEST, alive: outcome !== "restart", turn: "idle" },
+      );
+    }
+    view.render();
+    act(() => t.mock.timers.tick(1));
+    assert.ok(!view.chat().stop?.pending);
+    if (outcome === "timeout") {
+      const force = view.chat().stop?.onForceStop;
+      assert.ok(force);
+      await act(async () => {
+        await force();
+      });
+      assert.deepEqual(requests[1], {
+        sessionId: SESSION,
+        force: true,
+        runId: "one",
+      });
+    } else {
+      assert.equal(view.chat().stop?.onForceStop, undefined);
+      assert.equal(requests.length, 1);
+    }
+  });
+}

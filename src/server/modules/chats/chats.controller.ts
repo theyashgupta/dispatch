@@ -190,9 +190,11 @@ chatsRouter.post(
   "/chats/:id/stream/interrupt",
   requireUserFetch,
   async (req, res) => {
+    const input = parseOrThrow(holdBody, req.body ?? {});
     const body: ChatInterruptResponse = await interruptChat(
       chatId(req.params),
-      parseOrThrow(holdBody, req.body ?? {}).holdId,
+      input.force ? undefined : input.holdId,
+      input.force ? input : undefined,
     );
     res.status(200).json(body);
   },

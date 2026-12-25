@@ -342,7 +342,7 @@ test("a refused steer is announced once in the composer", () => {
   assert.match(html, /role="alert"[^>]*>The turn cannot take a message/);
 });
 
-test("only a steerable running draft shows both actions", () => {
+test("a running draft offers steer or queue alongside Stop", () => {
   const stop = { pending: false, onStop() {} };
   const draft = { preset: { text: "Check this" }, stop };
   const composer = { enabled: true as const, canSteer: true };
@@ -357,9 +357,9 @@ test("only a steerable running draft shows both actions", () => {
   assert.match(renderChat(emptyStream), /aria-label="Send"/);
   assert.match(render(false), /steer Helper.*click.*Enter.*queue/);
   assert.doesNotMatch(render(true), /aria-label="(?:Send|Steer message)"/);
-  assert.doesNotMatch(
+  assert.match(
     renderChat(emptyStream, [], false, draft),
-    /steer|aria-label="Send"/i,
+    /aria-label="Stop".*aria-label="Send".*Queue/s,
   );
   assert.doesNotMatch(
     renderChat(emptyStream, [], false, { composer, stop }),
@@ -438,4 +438,27 @@ test("queued pictures keep separate previews when their pending ids match", () =
   });
   assert.ok(html.includes("data:image/gif;base64,R0lGODlh"));
   assert.ok(html.includes("data:image/gif;base64,R0lGODdh"));
+});
+
+test("only the latest error after the prompt appears twice, including the log", () => {
+  const errors: ChatEvent[] = [
+    { type: "error", id: "a", seq: 2, text: "First failure" },
+    { type: "error", id: "b", seq: 3, text: "Last failure" },
+  ];
+  const html = renderChat(undefined, errors, false, { agentLabel: "Helper" });
+  assert.equal(html.split("First failure").length, 2);
+  assert.equal(html.split("Last failure").length, 3);
+  assert.match(html, /Helper.*Dismiss.*<textarea/s);
+  assert.doesNotMatch(
+    renderChat(undefined, [
+      ...errors,
+      { type: "user", id: "c", seq: 4, text: "Retry" },
+    ]),
+    /Dismiss/,
+  );
+  for (const load of ["pending", "success"] as const)
+    assert.doesNotMatch(
+      renderChat(undefined, [], false, { load, events: [] }),
+      /Dismiss/,
+    );
 });

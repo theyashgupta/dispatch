@@ -1,6 +1,6 @@
 import type { Delivery } from "../../shared/chat-queue.js";
 import { toast } from "sonner";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   MODEL_COMMANDS,
   clientCommandAction,
@@ -130,6 +130,40 @@ interface SessionChatInput {
     hidden?: boolean;
     moving: boolean;
     move: (accountId: string) => Promise<MoveSessionAccountResult>;
+  };
+}
+
+/**
+ * The interrupt response can arrive before the agent stops or never arrive at all.
+ *
+ * @remarks Adapted from T3 Code ComposerPrimaryActions and useForceStopThread (MIT).
+ */
+function useStopPhase(key: string | null) {
+  const [phase, setPhase] = useState<{ key: string; timedOut: boolean } | null>(
+    null,
+  );
+  const pending = useRef<string | null>(null);
+  if (phase && phase.key !== key) setPhase(null);
+  useEffect(() => {
+    if (!phase || phase.timedOut) return;
+    const timer = setTimeout(() => {
+      pending.current = null;
+      setPhase({ ...phase, timedOut: true });
+    }, 10_000);
+    return () => {
+      clearTimeout(timer);
+      pending.current = null;
+    };
+  }, [phase]);
+  return {
+    pending: phase?.key === key && !phase.timedOut,
+    timedOut: phase?.key === key && phase.timedOut,
+    begin: () => {
+      if (key === null || pending.current === key) return false;
+      pending.current = key;
+      setPhase({ key, timedOut: false });
+      return true;
+    },
   };
 }
 
@@ -334,10 +368,36 @@ export function useSessionChat({
       : shown &&
         sessionId === card.activeSessionId &&
         terminalRequests?.[0]?.kind === "permission";
+  const terminalSession = (card.sessions ?? card.sessionSummaries)?.find(
+    (s) => s.id === sessionId,
+  );
+  const runId = isStream
+    ? status?.runId
+    : (terminalSession?.turnStartedAt ?? terminalSession?.stateSince);
+  const phase = useStopPhase(
+    canStop ? JSON.stringify([card.id, sessionId, runId]) : null,
+  );
+  const stopFailure = `Could not stop ${agentLabel || "the agent"}. Try again.`;
   const stopControl = canStop
     ? {
-        pending: interrupt.isPending,
+        pending: phase.pending,
+        onForceStop:
+          phase.timedOut && runId && sessionId
+            ? () => {
+                if (!phase.begin()) return Promise.resolve();
+                return interrupt
+                  .mutateAsync({ cardId: owner, sessionId, runId })
+                  .then((result) => {
+                    if (queue) void queue.refresh(result);
+                    if (!result.ok) toast.error(stopFailure);
+                  })
+                  .catch(() => {
+                    toast.error(stopFailure);
+                  });
+              }
+            : undefined,
         onStop: () => {
+          if (!phase.begin()) return Promise.resolve();
           return interrupt
             .mutateAsync({
               cardId: owner,

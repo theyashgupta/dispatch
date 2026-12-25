@@ -426,3 +426,19 @@ void test("a terminal interrupt needs a user fetch before it can dismiss a permi
   assert.equal(res.status, 403);
   assert.deepEqual(held.replies, []);
 });
+
+void test("force refuses a missing turn and ignores a replaced or ended session", async () => {
+  const c = await tmuxCard("force-target");
+  const route = `${c.stream}/interrupt`;
+  const input = { sessionId: c.sessionId, force: true };
+  assert.equal((await call(route, "POST", input)).status, 400);
+  const stale = { ...input, runId: "old" };
+  await store.setSessionRuntime(c.id, c.sessionId, "stream");
+  await store.detachSessionTerminal(c.id, c.sessionId);
+  assert.deepEqual((await call(route, "POST", stale)).body, {
+    stopped: false,
+    restoreText: null,
+  });
+  await switchToSibling(c.id);
+  assert.equal((await call(route, "POST", stale)).status, 200);
+});

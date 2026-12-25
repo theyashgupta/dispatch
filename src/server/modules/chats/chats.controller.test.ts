@@ -342,6 +342,11 @@ test("POST /input sends and POST /stream/interrupt stops the turn", async () => 
     },
   );
   await streamUntil(id, (s) => s.turn === "running", "running");
+  assert.equal(
+    (await call("POST", `/chats/${id}/stream/interrupt`, { force: true }))
+      .status,
+    400,
+  );
   for (const site of [undefined, "cross-site"]) {
     const res = await bare(`/chats/${id}/stream/interrupt`, site, {});
     assert.equal(res.status, 403, String(site));

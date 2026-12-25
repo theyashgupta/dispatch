@@ -396,6 +396,11 @@ test("a review chat question is answered through the requests route, and Stop en
     5000,
     "the chat turn set the run running",
   );
+  assert.equal(
+    (await call("POST", `/pr-reviews/${ID}/stream/interrupt`, { force: true }))
+      .status,
+    400,
+  );
   for (const site of [undefined, "cross-site"]) {
     const res = await bare(`/pr-reviews/${ID}/stream/interrupt`, site, {});
     assert.equal(res.status, 403, String(site));

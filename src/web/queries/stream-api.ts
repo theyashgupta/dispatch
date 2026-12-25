@@ -107,17 +107,20 @@ export async function postStreamInterrupt(
   owner: ChatOwner,
   sessionId?: string,
   holdId?: string,
+  runId?: string,
 ): Promise<
   ({ ok: true } & InterruptResult) | Extract<StreamActionResult, { ok: false }>
 > {
   const result = await streamAction<Partial<InterruptResult> | null>(
     `${streamPath(owner)}/interrupt`,
     "POST",
-    typeof owner === "string" && sessionId !== undefined
-      ? { sessionId }
-      : holdId
-        ? { holdId }
-        : undefined,
+    runId !== undefined
+      ? { sessionId, force: true, runId }
+      : typeof owner === "string" && sessionId !== undefined
+        ? { sessionId }
+        : holdId
+          ? { holdId }
+          : undefined,
   );
   return result.ok
     ? {

@@ -49,10 +49,10 @@ test("an idle composer shows Send and no Stop", () => {
   assert.doesNotMatch(out, /aria-label="Stop"|Esc to stop/);
 });
 
-test("a pending stop disables the button", () => {
+test("a pending stop names and disables the button", () => {
   const out = html({ pending: true, onStop: () => undefined });
   assert.match(
     out,
-    /<button[^>]*disabled=""[^>]*aria-label="Stop"|<button[^>]*aria-label="Stop"[^>]*disabled=""/,
+    /<button[^>]*disabled=""[^>]*aria-label="Stopping"|<button[^>]*aria-label="Stopping"[^>]*disabled=""/,
   );
 });

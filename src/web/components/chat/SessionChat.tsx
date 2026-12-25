@@ -10,6 +10,7 @@ import {
   type KeyboardEvent,
   type ReactNode,
 } from "react";
+import { ChatErrorBanner } from "./ChatErrorBanner";
 import { ChatAttachmentContext } from "./ChatAttachments";
 import {
   attachmentDraft,
@@ -110,7 +111,7 @@ interface SessionChatProps {
   draftKey?: string;
   preset?: { text: string; serverUnsent?: boolean } | null;
   restore?: { id: number; text: string } | null;
-  stop?: { pending: boolean; onStop: () => void } | null;
+  stop?: SessionChatStream["stop"];
   empty?: { title: string; description: string };
   escapeToLog?: boolean;
   commands?: readonly CommandItem[];
@@ -491,6 +492,32 @@ export function SessionChat({
           events={events}
           live={live}
         />
+        {load === "success" && (
+          <ChatErrorBanner
+            key={sessionId}
+            events={events}
+            agentLabel={agentLabel}
+          />
+        )}
+        {stopSource?.onForceStop && (
+          <div
+            role="status"
+            className="flex items-center justify-between gap-(--space-sm) text-sm"
+          >
+            <span>
+              {agentLabel || "The agent"} is still working. Force stop ends this
+              turn.
+            </span>
+            <Button
+              variant="danger"
+              size="sm"
+              className="shrink-0"
+              onClick={stopSource.onForceStop}
+            >
+              Force stop
+            </Button>
+          </div>
+        )}
         {notice == null && (
           <div ref={inputBox} className="contents">
             <ChatComposer

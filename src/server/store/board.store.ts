@@ -2132,16 +2132,31 @@ class BoardStore extends EventEmitter {
   }
 
   /**
-   * Clear the tmux name and ttyd port of a stream session after its terminal ended.
+   * Keep the selected session when its terminal ends.
    *
-   * @remarks Column-preserving and never touches `sessionLost`, because the stream session
-   * behind the terminal is still the card's live session.
+   * @remarks A stream remains live. A stopped terminal keeps the conversation for the next message.
    */
-  detachSessionTerminal(id: string, sessionId: string): Promise<void> {
+  detachSessionTerminal(
+    id: string,
+    sessionId: string,
+    stoppedTerminal?: string,
+  ): Promise<void> {
     return this.enqueue(() => {
       const card = this.cards.get(id);
       const session = card?.sessions?.find((s) => s.id === sessionId);
-      if (card && session?.runtime === "stream") {
+      if (!card || !session) return [];
+      if (stoppedTerminal !== undefined) {
+        if (
+          session.runtime === "stream" ||
+          session.tmuxSession !== stoppedTerminal
+        )
+          return [];
+        writeSessionState(session, "released");
+        session.stateSince = new Date().toISOString();
+        delete session.stateReason;
+        this.clearHookToken(card, sessionId);
+      }
+      if (session.runtime === "stream" || stoppedTerminal !== undefined) {
         this.setActiveSession(
           card,
           {

@@ -224,7 +224,11 @@ export interface BoardRepository {
     sessionId: string,
     runtime: SessionRuntime | undefined,
   ): Promise<void>;
-  detachSessionTerminal(id: string, sessionId: string): Promise<void>;
+  detachSessionTerminal(
+    id: string,
+    sessionId: string,
+    stoppedTerminal?: string,
+  ): Promise<void>;
   setSessionContextMax(
     id: string,
     sessionId: string,

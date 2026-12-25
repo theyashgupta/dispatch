@@ -63,6 +63,7 @@ for (const enabled of [false, true]) {
       });
       let field!: Field;
       let sendButton: Field | undefined;
+      let canSteer = true;
       let mode: string | undefined;
       let drop!: NonNullable<Field["onDrop"]>;
       let stored = false;
@@ -74,7 +75,7 @@ for (const enabled of [false, true]) {
       function inspect(node: ReactNode) {
         if (!isValidElement<Field>(node)) return;
         if (node.props["data-composer"] !== undefined) field = node.props;
-        if (node.props["aria-label"] === "Steer message")
+        if (node.props["aria-label"] === (canSteer ? "Steer message" : "Send"))
           sendButton = node.props;
         if (node.props.onDrop) drop = node.props.onDrop;
         Children.forEach(node.props.children, inspect);
@@ -84,7 +85,7 @@ for (const enabled of [false, true]) {
           ChatComposer({
             state: {
               enabled: true,
-              canSteer: true,
+              canSteer,
               onStored: showsQueue(enabled ? "chat:one" : "review:one")
                 ? () => {
                     stored = true;
@@ -108,7 +109,7 @@ for (const enabled of [false, true]) {
         act(() => field.onChange({ target: { value } }));
       };
       assert.equal(Boolean(sendButton), false);
-      type("hello");
+      canSteer = false;
       await act(async () => {
         drop({
           dataTransfer: {
@@ -119,6 +120,9 @@ for (const enabled of [false, true]) {
         });
         await Promise.resolve();
       });
+      assert.equal(Boolean(sendButton), true);
+      canSteer = true;
+      type("hello");
       const click = (queued: boolean) => {
         const button = sendButton;
         assert.ok(button?.onClick);
@@ -153,6 +157,14 @@ for (const enabled of [false, true]) {
       });
       assert.equal(mode, enabled ? "queue" : "steer");
       if (!enabled) assert.equal(field.value, "hello\nlater");
+      canSteer = false;
+      sendButton = undefined;
+      type("queue this");
+      await act(async () => {
+        click(false);
+        await response;
+      });
+      assert.equal(mode, "queue");
     },
   );
 }

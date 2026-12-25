@@ -1213,3 +1213,17 @@ test("a refused Codex send preserves the thread when the log is missing", async 
     await svc.removeChat(id);
   }
 });
+
+test("a force request for an old chat run is harmless", async () => {
+  const id = await newChat();
+  assert.deepEqual(
+    await svc.interruptChat(id, undefined, {
+      sessionId: svc.chatKey(id),
+      runId: "old",
+    }),
+    {
+      stopped: false,
+      restoreText: null,
+    },
+  );
+});
