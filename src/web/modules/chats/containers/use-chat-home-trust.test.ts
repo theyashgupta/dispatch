@@ -23,6 +23,7 @@ import {
   RouterContextProvider,
 } from "@tanstack/react-router";
 import type { ChatComposer } from "@/components/chat/ChatComposer";
+import { openDraft } from "@/components/chat/composer-draft";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { ChatHomeContainer } from "./ChatHomeContainer.js";
 import { chatsKeys } from "../queries/chats-queries.js";
@@ -136,13 +137,14 @@ async function leaveHome(
     },
   ];
   const drafts = new Map<string, string>();
+  const sessionStorage = (items: Map<string, string>) => ({
+    getItem: (key: string) => items.get(key) ?? null,
+    setItem: (key: string, value: string) => items.set(key, value),
+    removeItem: (key: string) => items.delete(key),
+  });
   const window = Object.assign(new EventTarget(), {
     document,
-    sessionStorage: {
-      getItem: (key: string) => drafts.get(key) ?? null,
-      setItem: (key: string, value: string) => drafts.set(key, value),
-      removeItem: (key: string) => drafts.delete(key),
-    },
+    sessionStorage: sessionStorage(drafts),
     localStorage: {
       getItem: () => saved,
       setItem: (_key: string, value: string) => {
@@ -168,6 +170,7 @@ async function leaveHome(
     for (const name of ["window", "document", "IS_REACT_ACT_ENVIRONMENT"])
       Reflect.deleteProperty(globalThis, name);
   });
+  let delayed: Promise<Response> | undefined;
   let succeed = false;
   let requests = 0;
   let body: unknown;
@@ -197,6 +200,7 @@ async function leaveHome(
     if (typeof init?.body === "string") body = JSON.parse(init.body);
     if (init?.method === "POST") {
       requests++;
+      if (delayed) return delayed;
       if (scenario === "refused")
         return Promise.resolve(
           Response.json(
@@ -365,6 +369,113 @@ async function leaveHome(
           render(++key);
           await Promise.resolve();
         });
+      const pickKey = "dsp.draft.model.new";
+      const files = [{ name: "a.txt", data: "QQ==" }];
+      for (const [row, refused] of [
+        ["refused here", true],
+        ["refused while away", true],
+        ["return before refusal", true],
+        ["accepted while away", false],
+        ["pick again", false],
+        ["pick another model", false],
+        ["pick in another tab", false],
+      ] as const) {
+        drafts.clear();
+        saved = null;
+        await remount();
+        assert.equal(await submit("/model a"), true, row);
+        const draft = openDraft("new");
+        const settle = draft.begin(false, false);
+        let respond!: (value: Response) => void;
+        delayed = new Promise<Response>((resolve) => {
+          respond = resolve;
+        });
+        let pending!: Promise<boolean>;
+        await act(async () => {
+          pending = send("", files);
+          await Promise.resolve();
+        });
+        if (row !== "refused here") act(() => root.render(null));
+        const other = new Map<string, string>();
+        if (row === "pick in another tab") {
+          Object.assign(globalThis, {
+            window: Object.assign(new EventTarget(), window, {
+              sessionStorage: sessionStorage(other),
+            }),
+          });
+          await remount();
+          assert.equal(await submit("/model a"), true, row);
+        }
+        const repick = row === "pick again" || row === "pick another model";
+        if (repick || row === "return before refusal") {
+          await remount();
+          if (repick) {
+            drafts.set("dsp.draft.new", "next");
+            const same = row === "pick again";
+            act(() => {
+              props.model?.onPick({
+                kind: "model",
+                providerId: same ? "claude" : "codex",
+                modelId: same ? "a" : "b",
+              });
+            });
+            assert.equal(props.model?.selection.modelId, same ? "a" : "b", row);
+          }
+        }
+        const current = drafts.get(pickKey);
+        assert.ok(current, row);
+        await act(async () => {
+          respond(
+            refused
+              ? Response.json({ error: "invalid-model" }, { status: 400 })
+              : Response.json({ id: "created" }),
+          );
+          assert.equal(await pending, !refused, row);
+        });
+        if (row === "pick in another tab") {
+          Object.assign(globalThis, { window });
+          assert.ok(other.has(pickKey), row);
+        }
+        delayed = undefined;
+        if (refused && row !== "refused here")
+          draft.returnFiles([
+            {
+              id: "1",
+              name: "a.txt",
+              size: 1,
+              kind: "text",
+              bytes: new Uint8Array([65]),
+              url: null,
+            },
+          ]);
+        settle(!refused);
+        if (row === "refused while away") await remount();
+        if (!refused) {
+          assert.equal(drafts.get(pickKey), repick ? current : undefined, row);
+          continue;
+        }
+        if (row !== "refused here")
+          assert.equal(openDraft("new").takeFiles().length, 1, row);
+        assert.ok(drafts.has(pickKey), row);
+        succeed = true;
+        await act(async () => {
+          assert.equal(await send("", files), true, row);
+        });
+        succeed = false;
+        assert.deepEqual(
+          body,
+          {
+            text: "",
+            attachments: files,
+            folder: "/repo",
+            provider: "claude",
+            permissionMode: "ask",
+            modelChoice: { model: "a" },
+          },
+          row,
+        );
+        assert.equal(drafts.has(pickKey), false, row);
+      }
       for (const [row, kept] of [
         ["remount with text", true],
         ["remount without text", false],
@@ -417,7 +528,7 @@ async function leaveHome(
             permissionMode: "ask",
             ...(kept || draftLink.model || draftLink.effort
               ? { provider: "claude" }
-              : {}),
+              : { modelRemembered: true }),
             modelChoice: kept ? { model: "a" } : { model: "a", ...draftLink },
           },
           row,

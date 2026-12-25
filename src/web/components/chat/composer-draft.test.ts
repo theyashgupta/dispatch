@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { openDraft, unsentPreset } from "./composer-draft.js";
+import {
+  hasDraftFilesOrPendingSend,
+  openDraft,
+  unsentPreset,
+} from "./composer-draft.js";
 
 test("composers opened before either send share the window's pending sends", (t) => {
   Object.assign(globalThis, {
@@ -91,4 +95,34 @@ test("unsentPreset creates a preset only for returned text", () => {
 test("unsentPreset preserves the returned lines", () => {
   const text = "first\n\nsecond";
   assert.deepEqual(unsentPreset(text), { text, serverUnsent: true });
+});
+
+test("checking a draft for pending sends or returned files is local to a tab and leaves files intact", (t) => {
+  const tab = { sessionStorage: { getItem: () => null } };
+  Object.assign(globalThis, { window: tab });
+  t.after(() => {
+    Reflect.deleteProperty(globalThis, "window");
+  });
+  const draft = openDraft("new");
+  assert.equal(hasDraftFilesOrPendingSend("new"), false);
+  const finish = draft.begin(false, false);
+  assert.equal(hasDraftFilesOrPendingSend("new"), true);
+  assert.equal(hasDraftFilesOrPendingSend("other"), false);
+  Object.assign(globalThis, { window: { ...tab } });
+  assert.equal(hasDraftFilesOrPendingSend("new"), false);
+  Object.assign(globalThis, { window: tab });
+  draft.returnFiles([
+    {
+      id: "1",
+      name: "a.txt",
+      size: 1,
+      kind: "text",
+      bytes: new Uint8Array([65]),
+      url: null,
+    },
+  ]);
+  finish(false);
+  assert.equal(hasDraftFilesOrPendingSend("new"), true);
+  assert.equal(openDraft("new").takeFiles().length, 1);
+  assert.equal(hasDraftFilesOrPendingSend("new"), false);
 });

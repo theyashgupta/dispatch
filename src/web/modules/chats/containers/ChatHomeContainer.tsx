@@ -24,6 +24,7 @@ import {
   type ComposerAccount,
 } from "../../../../shared/composer-account.js";
 import { useAccountsQuery } from "@/queries/accounts-queries";
+import { hasDraftFilesOrPendingSend } from "@/components/chat/composer-draft";
 import { ChatComposer } from "@/components/chat/ChatComposer";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { FolderBrowserDialog } from "@/components/FolderBrowserDialog";
@@ -67,6 +68,18 @@ import {
 
 const ENABLED = { enabled: true } as const;
 
+const pickIds = new WeakMap<Window, Map<string, symbol>>();
+
+/** A late send can outlive its composer, but never its tab. */
+function draftPickIds(tab: Window) {
+  let ids = pickIds.get(tab);
+  if (!ids) {
+    ids = new Map<string, symbol>();
+    pickIds.set(tab, ids);
+  }
+  return ids;
+}
+
 export interface ChatStart {
   folder?: string;
   model?: string;
@@ -105,15 +118,17 @@ export function ChatHomeContainer({
   const [worktreeFolder, setWorktreeFolder] = useState<string | null>(null);
   const [memory, store] = useLocalStorage(MODEL_MEMORY_KEY, readMemory);
   const draftKey = fromCardId ? `new:${fromCardId}` : "new";
+  const tab = globalThis.window;
   const pickKey = "dsp.draft.model." + draftKey;
   const [picked, setPicked] = useState(() => {
     try {
-      const raw = window.sessionStorage.getItem(pickKey);
+      const raw = tab.sessionStorage.getItem(pickKey);
       if (!raw) return null;
       const stored: unknown = JSON.parse(raw);
       if (
         (fromCardId ||
-          window.sessionStorage.getItem("dsp.draft." + draftKey)?.trim()) &&
+          hasDraftFilesOrPendingSend(draftKey) ||
+          tab.sessionStorage.getItem("dsp.draft." + draftKey)?.trim()) &&
         stored &&
         typeof stored === "object" &&
         "pick" in stored &&
@@ -121,7 +136,8 @@ export function ChatHomeContainer({
         ("effort" in stored ? stored.effort : undefined) === start?.effort
       )
         return readMemory(stored.pick);
-      window.sessionStorage.removeItem(pickKey);
+      draftPickIds(tab).delete(pickKey);
+      tab.sessionStorage.removeItem(pickKey);
     } catch {
       return null;
     }
@@ -129,6 +145,8 @@ export function ChatHomeContainer({
   });
   function savePick(next: typeof picked) {
     setPicked(next);
+    if (next) draftPickIds(tab).set(pickKey, Symbol());
+    else draftPickIds(tab).delete(pickKey);
     try {
       if (next) {
         const stored = {
@@ -136,8 +154,8 @@ export function ChatHomeContainer({
           model: start?.model,
           effort: start?.effort,
         };
-        window.sessionStorage.setItem(pickKey, JSON.stringify(stored));
-      } else window.sessionStorage.removeItem(pickKey);
+        tab.sessionStorage.setItem(pickKey, JSON.stringify(stored));
+      } else tab.sessionStorage.removeItem(pickKey);
     } catch {
       return;
     }
@@ -398,6 +416,8 @@ export function ChatHomeContainer({
                   option?.checked === true,
                 ),
               );
+            const ids = draftPickIds(tab);
+            const sentPick = ids.get(pickKey);
             let result = await send(folder, false);
             const untrusted = untrustedFolder(result);
             if (selected.provider !== "codex" && untrusted !== null) {
@@ -413,7 +433,7 @@ export function ChatHomeContainer({
               });
               return false;
             }
-            savePick(null);
+            if (ids.get(pickKey) === sentPick) savePick(null);
             void router.navigate({
               href: pageLocation(
                 { page: "chat", id: result.chat.id },

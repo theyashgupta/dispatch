@@ -7,6 +7,7 @@ import {
   CHAT_FOLDER_UNTRUSTED_REASON,
   chatCapRefusal,
 } from "../../../shared/chats.js";
+import { settingsModelOptions } from "../../../shared/session-model.js";
 import { DEFAULT_BOARD_KEY } from "../../../shared/board-key.js";
 import { TRANSCRIPT_PAGE_MAX } from "../../../shared/transcript-events.js";
 import type { Board, BoardKey, Card } from "../../../shared/types.js";
@@ -1034,6 +1035,7 @@ test("an exhausted chain starts Codex in ask mode with a durable notice even if 
     permissionMode: "skip",
     text: "hello",
     modelChoice: { model: "remembered" },
+    modelRemembered: true,
   } as const;
   const before = table.rows.size;
   await assert.rejects(svc.createChat(input), { code: CHAT_FOLDER_UNTRUSTED });
@@ -1052,6 +1054,46 @@ test("an exhausted chain starts Codex in ask mode with a durable notice even if 
     page.events[0].type === "notice" && page.events[0].text,
     "Claude is at its usage limit. This chat started on Codex. To use Claude, pick it in a new chat when the limit resets.",
   );
+});
+
+test("only remembered choices allow automatic fallback", async (t) => {
+  t.mock.method(streamSvc.chatStreamTools, "candidates", () =>
+    Promise.resolve([limited]),
+  );
+  t.mock.method(codex, "detect", () => Promise.resolve(ready));
+  t.mock.method(codex.account, "usage", () => Promise.resolve(room));
+  const model = settingsModelOptions()[0].value;
+  const effort = "low";
+  const stopBeforeLaunch: typeof table.putChat = () =>
+    Promise.reject(new Error("stop before launch"));
+  const write = t.mock.method(table, "putChat", stopBeforeLaunch);
+  for (const [input, provider] of [
+    [{}, "codex"],
+    [{ modelChoice: {} }, "codex"],
+    [{ modelChoice: { model } }, "claude"],
+    [{ modelChoice: { effort } }, "claude"],
+    [{ modelChoice: { model }, modelRemembered: false }, "claude"],
+    [{ modelChoice: { model }, modelRemembered: true }, "codex"],
+    [{ modelChoice: { effort }, modelRemembered: true }, "codex"],
+    [
+      { provider: "claude", modelChoice: { model }, modelRemembered: true },
+      "claude",
+    ],
+  ] as const) {
+    await assert.rejects(
+      svc.createChat({ text: "hello", permissionMode: "ask", ...input }),
+      /stop before launch/,
+    );
+    const row = write.mock.calls.at(-1)?.arguments[0];
+    assert.ok(row);
+    assert.equal(row.provider, provider);
+    assert.deepEqual(
+      row.modelChoice,
+      "modelChoice" in input && provider === "claude"
+        ? input.modelChoice
+        : undefined,
+    );
+  }
 });
 
 test("an available, unknown or reset Claude account prevents a Codex probe", async (t) => {

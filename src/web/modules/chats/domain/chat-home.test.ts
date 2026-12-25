@@ -157,6 +157,7 @@ test("createChatRequest leaves out the scratch folder, an empty model choice and
       permissionMode: "skip",
       folder: "/code/a",
       modelChoice: { effort: "low" },
+      modelRemembered: true,
       attachments: [{ name: "a.png", data: "AA==" }],
     },
   );
@@ -455,9 +456,10 @@ test("only a draft or linked Claude choice pins the provider", () => {
     attachments: [],
     modelChoice: { model: "a" },
   } satisfies Parameters<typeof createChatRequest>[0];
-  assert.equal(createChatRequest(request).provider, undefined);
-  assert.equal(
-    createChatRequest({ ...request, explicitProvider: true }).provider,
-    "claude",
-  );
+  const remembered = createChatRequest(request);
+  assert.equal(remembered.provider, undefined);
+  assert.equal(remembered.modelRemembered, true);
+  const picked = createChatRequest({ ...request, explicitProvider: true });
+  assert.equal(picked.provider, "claude");
+  assert.equal("modelRemembered" in picked, false);
 });

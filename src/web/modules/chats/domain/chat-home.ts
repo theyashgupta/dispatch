@@ -276,8 +276,12 @@ export function createChatRequest(input: {
   fromCardId?: string | null;
 }): CreateChatRequest {
   const codex = input.provider === "codex";
+  const explicit = codex || input.explicitProvider;
+  const hasChoice =
+    input.modelChoice.model !== undefined ||
+    input.modelChoice.effort !== undefined;
   return {
-    ...(codex || input.explicitProvider ? { provider: input.provider } : {}),
+    ...(explicit ? { provider: input.provider } : {}),
     text: input.text,
     ...(input.fromCardId == null ? {} : { fromCardId: input.fromCardId }),
     permissionMode: codex ? "ask" : input.permissionMode,
@@ -286,10 +290,8 @@ export function createChatRequest(input: {
     ...(!codex && input.folder !== null && input.trustFolder === true
       ? { trustFolder: true }
       : {}),
-    ...(input.modelChoice.model === undefined &&
-    input.modelChoice.effort === undefined
-      ? {}
-      : { modelChoice: input.modelChoice }),
+    ...(hasChoice ? { modelChoice: input.modelChoice } : {}),
+    ...(hasChoice && !explicit ? { modelRemembered: true } : {}),
     ...(input.attachments.length === 0
       ? {}
       : { attachments: input.attachments }),

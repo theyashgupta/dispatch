@@ -38,6 +38,17 @@ test("a minimal create body parses with no folder", () => {
   );
 });
 
+test("create accepts only a boolean for modelRemembered", () => {
+  for (const modelRemembered of [true, false]) {
+    const body = { ...OK, modelChoice: { effort: "low" }, modelRemembered };
+    assert.deepEqual(createChatSchema.parse(body), body);
+  }
+  assert.equal(
+    codeOf({ ...OK, modelRemembered: "true" }),
+    "invalid-model-choice",
+  );
+});
+
 test("each field refuses a bad value with its own code", () => {
   assert.equal(codeOf({ ...OK, folder: "  " }), "invalid-folder");
   assert.equal(codeOf({ ...OK, folder: "x".repeat(4097) }), "invalid-folder");

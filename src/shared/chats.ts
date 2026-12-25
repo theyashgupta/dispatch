@@ -125,6 +125,7 @@ export interface CreateChatRequest {
   trustFolder?: boolean;
   permissionMode: ChatPermissionMode;
   modelChoice?: SessionModelChoice;
+  modelRemembered?: boolean;
   accountId?: string;
   text: string;
   attachments?: SessionAttachmentUpload[];

@@ -19,6 +19,12 @@ type Tab = {
 };
 const tabs = new WeakMap<Window, Tab>();
 
+export function hasDraftFilesOrPendingSend(id: string): boolean {
+  const tab = tabs.get(globalThis.window);
+  const key = "dsp.draft." + id;
+  return !!tab && (tab.files.has(key) || tab.pending.has(key));
+}
+
 function read(key: string): string {
   try {
     return window.sessionStorage.getItem(key) ?? "";

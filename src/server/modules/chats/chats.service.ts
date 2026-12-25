@@ -356,6 +356,9 @@ async function claudeExhausted(): Promise<boolean> {
 async function useCodexFallback(input: CreateChatInput): Promise<boolean> {
   if (
     input.provider !== undefined ||
+    (input.modelRemembered !== true &&
+      (input.modelChoice?.model !== undefined ||
+        input.modelChoice?.effort !== undefined)) ||
     input.accountId !== undefined ||
     !CHAT_PERMISSION_MODES.includes(input.permissionMode) ||
     input.text.trimStart().startsWith("/")

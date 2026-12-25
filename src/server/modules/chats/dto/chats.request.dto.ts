@@ -114,6 +114,7 @@ export const createChatSchema = z
       trustFolder: z.boolean("invalid-trust-folder").optional(),
       permissionMode: z.enum(CHAT_PERMISSION_MODES, "invalid-permission-mode"),
       modelChoice: modelChoiceSchema.optional(),
+      modelRemembered: z.boolean("invalid-model-choice").optional(),
       accountId: accountIdSchema.optional(),
       text: z
         .string("invalid-text")
