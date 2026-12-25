@@ -305,7 +305,7 @@ export default function ViewerDoc({
   const [activeId, setActiveId] = useState<string | null>(null);
 
   const headingIdsPlugin = useMemo(() => {
-    // eslint-disable-next-line react-hooks/refs -- the plugin records headings as a side channel and the effect below reads them after commit
+    // oxlint-disable-next-line react/refs -- the plugin records headings as a side channel and the effect below reads them after commit
     const transform = rehypeHeadingIds((found) => {
       headingsRef.current = found;
     });

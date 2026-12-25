@@ -440,8 +440,9 @@ export default {
     restriction: "off",
     nursery: "off",
   },
-  plugins: ["eslint", "typescript"],
+  plugins: ["eslint", "typescript", "react"],
   jsPlugins: [
+    { name: "local", specifier: "./eslint-local/comments-jsdoc-only.js" },
     { name: "syntax", specifier: "./eslint-local/restricted-syntax.js" },
   ],
   ignorePatterns: [
@@ -486,7 +487,33 @@ export default {
       files: ["src/server/**/*.ts", "src/shared/**/*.ts"],
       env: { node: true },
     },
-    { files: ["src/web/**/*.{ts,tsx}"], env: { browser: true } },
+    {
+      files: ["src/web/**/*.{ts,tsx}"],
+      env: { browser: true },
+      rules: {
+        "react/rules-of-hooks": "error",
+        "react/exhaustive-deps": "warn",
+        "react/static-components": "error",
+        "react/use-memo": "error",
+        "react/preserve-manual-memoization": "error",
+        "react/incompatible-library": "warn",
+        "react/refs": "error",
+        "react/set-state-in-effect": "warn",
+        "react/error-boundaries": "error",
+        "react/set-state-in-render": "error",
+        "react/unsupported-syntax": "warn",
+      },
+    },
+    {
+      files: ["src/server/**/*.ts", "src/shared/**/*.ts", "src/web/**/*.ts"],
+      excludeFiles: ["src/web/components/ui/**"],
+      rules: { "local/comments-jsdoc-only": "error" },
+    },
+    {
+      files: ["src/web/**/*.tsx"],
+      excludeFiles: ["src/web/components/ui/**"],
+      rules: { "local/comments-jsdoc-only": ["error", { allowJsdoc: false }] },
+    },
 
     {
       files: ["src/server/**/*.ts"],

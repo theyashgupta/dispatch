@@ -1,6 +1,6 @@
 # Comment Standard
 
-The comment-hygiene standard for `src/` TypeScript and TSX code in Dispatch. This document is the source of truth; the lint configuration (`comments-jsdoc-only` custom rule and `eslint-plugin-jsdoc` in the ESLint rest pass, plus the oxlint rules `no-inline-comments` and `no-warning-comments`) is written to enforce it verbatim. The comment rules (`comments-jsdoc-only`, `no-inline-comments`, `no-warning-comments`) are enforced at `error` severity and gate `npm run check`; only the `jsdoc/*` shape rules remain advisory (`warn`) because "non-obvious" is reviewer judgment.
+Oxlint enforces the comment standard for TypeScript and TSX in `src/`. The rules `local/comments-jsdoc-only`, `no-inline-comments` and `no-warning-comments` run at `error` and gate `npm run check`. ESLint runs the `jsdoc/*` shape rules at `warn` because reviewers decide which code needs an explanation.
 
 ## Principle
 
@@ -23,7 +23,7 @@ The code in this repo had mostly genuine why/invariant rationale (tmux traps, th
    _Enforcement: review; rules 2–5 make most violations structurally impossible._
 
 2. **The only permitted comment form is a JSDoc block (`/** … */`) immediately above a function, hook, exported const, type, or util declaration.** Every other comment is a violation. In `src/web/**/*.tsx`, JSDoc is ALSO disallowed — component files carry zero comments, and component rationale homes in `docs/ARCHITECTURE.md` instead.
-   _Enforcement: custom `comments-jsdoc-only` rule — allow `Block` comments whose text starts with `*` AND that immediately precede a declaration node; flag everything else. The tsx carve-out is the `allowJsdoc: false` scoping of that rule in `eslint.config.ts`._
+   _Enforcement: custom `comments-jsdoc-only` rule — allow `Block` comments whose text starts with `*` AND that immediately precede a declaration node; flag everything else. The tsx carve-out is the `allowJsdoc: false` scoping of that rule in `oxlint.config.ts`._
 
 3. **Zero comments inside function or component bodies.** No explanatory lines inside a React component's JSX or logic, no block comments between statements. If a body needs explanation, either (a) extract a well-named function or variable, (b) move the rationale to the declaration's JSDoc `@remarks`, or (c) move a cross-cutting invariant to `docs/ARCHITECTURE.md`.
    _Enforcement: custom `comments-jsdoc-only` rule — flag any comment whose range falls inside a function, arrow, or JSX body._
@@ -68,7 +68,7 @@ The code in this repo had mostly genuine why/invariant rationale (tmux traps, th
 
 ## Enforcement summary
 
-Stock ESLint cannot express "only JSDoc, nothing else": comments are not AST nodes selectable by `no-restricted-syntax`. Rules 2, 3, and 5 therefore need a small custom flat-config rule (`Program:exit` + `sourceCode.getAllComments()`, ~20–30 lines). This is build configuration, not application code, so it lives alongside `eslint.config.ts` rather than in `src/`. Rules 4, 6, and 7 are covered by oxlint `no-inline-comments` and `no-warning-comments`, and by `eslint-plugin-jsdoc` in the ESLint rest pass; rule 8's mechanical part is `jsdoc/check-alignment`, its wording is review. The comment-form rules (2–5, 7) are enforced at `error` and gate the build; the `jsdoc/*` shape rules stay `warn` (reviewer judgment).
+Comments are outside the syntax tree that `no-restricted-syntax` checks. Oxlint loads `eslint-local/comments-jsdoc-only.js` as a JavaScript plugin for rules 2, 3 and 5. It reads all comments at `Program:exit`. Oxlint checks rules 4 and 7 with `no-inline-comments` and `no-warning-comments`. ESLint runs `eslint-plugin-jsdoc` for rule 6 and checks alignment for rule 8. Reviewers check the wording.
 
 | Rule                               | Mechanism                                                                                                            |
 | ---------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
