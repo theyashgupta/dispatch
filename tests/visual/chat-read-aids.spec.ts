@@ -168,7 +168,7 @@ for (const colorScheme of ["light", "dark"] as const) {
         const button = (name: string) =>
           page.getByRole("button", { name, exact: true });
         const shot = async (state: string) => {
-          await expect(page).toHaveScreenshot(name + "-" + state + ".png");
+          await expectShot(page, name + "-" + state + ".png");
         };
         const log = page.getByRole("log");
         const fold = button("Worked for 7s");
