@@ -2,6 +2,7 @@ export {
   chatAccountSchema,
   chatModelSchema,
   chatParamsSchema,
+  chatPermissionSchema,
   chatSettingsSchema,
   createChatSchema,
   repositoryQuerySchema,

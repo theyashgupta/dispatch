@@ -1213,3 +1213,218 @@ test("a refused Codex send preserves the thread when the log is missing", async 
     await svc.removeChat(id);
   }
 });
+
+test("a running turn, queued send and open request keep the child and mode", async () => {
+  for (const ask of [false, true]) {
+    scenario([
+      [
+        ask
+          ? { type: "ask", tool: "Bash", input: { command: "ls" } }
+          : { type: "wait" },
+      ],
+    ]);
+    const id = await newChat();
+    await svc.sendChatInput(id, "start", []);
+    await running(id, ask ? 1 : 0);
+    await assert.rejects(svc.setChatPermissionMode(id, "auto"), {
+      status: 409,
+    });
+    if (!ask) {
+      assert.equal(await svc.sendChatInput(id, "later", []), "queued");
+      await assert.rejects(svc.setChatPermissionMode(id, "skip"), {
+        status: 409,
+      });
+    }
+    assert.equal(svc.chatStreamStatus(id).alive, true);
+    assert.equal(table.rows.get(id)?.permissionMode, "ask");
+  }
+});
+
+test("a send in flight refuses a mode change", async (t) => {
+  scenario([[{ type: "result" }]]);
+  const id = await newChat();
+  const launch = gate();
+  t.mock.method(svc.chatStreamTools, "prepareAccountDir", () => launch.wait);
+  const send = svc.sendChatInput(id, "start", []);
+  try {
+    await assert.rejects(svc.setChatPermissionMode(id, "auto"), {
+      status: 409,
+    });
+  } finally {
+    launch.open();
+    await send;
+  }
+  await idleAlive(id);
+  assert.equal(svc.requireChat(id).permissionMode, "ask");
+});
+
+test("a concurrent send resumes with the saved mode and retry leaves the new child alive", async () => {
+  scenario([[{ type: "result" }]]);
+  const id = await newChat();
+  await svc.sendChatInput(id, "start", []);
+  await idleAlive(id);
+  seedTranscript(id);
+  const entered = gate();
+  const release = gate();
+  let stops = 0;
+  svc.chatStreamTools.stopStream = async (key) => {
+    stops++;
+    entered.open();
+    await release.wait;
+    await realStop(key);
+  };
+  const save = svc.setChatPermissionMode(id, "acceptEdits");
+  await entered.wait;
+  const send = svc.sendChatInput(id, "next", []);
+  release.open();
+  await save;
+  assert.equal(table.rows.get(id)?.permissionMode, "acceptEdits");
+  await send;
+  await idleAlive(id);
+  const [, argv] = launches();
+  assert.equal(argv[argv.indexOf("--resume") + 1], SID);
+  assert.equal(argv[argv.indexOf("--permission-mode") + 1], "acceptEdits");
+  await svc.setChatPermissionMode(id, "acceptEdits");
+  assert.equal(stops, 1);
+  assert.equal(svc.chatStreamStatus(id).alive, true);
+});
+
+test("two tabs, a pending account and a cold read keep the last mode", async () => {
+  scenario([[{ type: "result" }]]);
+  const id = await newChat({ pendingClaudeAccountId: ACCOUNT_B });
+  await Promise.all([
+    svc.setChatPermissionMode(id, "skip"),
+    svc.setChatPermissionMode(id, "auto"),
+  ]);
+  assert.equal(svc.requireChat(id).permissionMode, "auto");
+  const row = table.rows.get(id);
+  assert.ok(row);
+  assert.equal(row.pendingClaudeAccountId, ACCOUNT_B);
+  const cold = await newChat();
+  table.rows.set(cold, { ...row, id: cold, state: "working" });
+  await svc.markLostTurns();
+  await svc.sendChatInput(cold, "next", []);
+  await idleAlive(cold);
+  assert.equal(resolved.at(-1), ACCOUNT_B);
+  assert.ok(launches()[0].includes("auto"));
+});
+
+test("a mode change and account move both persist", async () => {
+  const id = await newChat();
+  await Promise.all([
+    svc.moveChatAccount(id, ACCOUNT_B),
+    svc.setChatPermissionMode(id, "auto"),
+  ]);
+  assert.equal(table.rows.get(id)?.pickedAccountId, ACCOUNT_B);
+  assert.equal(table.rows.get(id)?.permissionMode, "auto");
+});
+
+test("a failed stop or surviving child cannot commit a different mode", async () => {
+  scenario([[{ type: "result" }]]);
+  const id = await newChat();
+  await svc.sendChatInput(id, "start", []);
+  await idleAlive(id);
+  for (const fail of [true, false]) {
+    svc.chatStreamTools.stopStream = () =>
+      fail ? Promise.reject(new Error("failed")) : Promise.resolve();
+    await assert.rejects(svc.setChatPermissionMode(id, "skip"), {
+      code: "chat-permission-stop-failed",
+    });
+    assert.equal(svc.requireChat(id).permissionMode, "ask");
+    assert.equal(table.rows.get(id)?.permissionMode, "ask");
+  }
+  assert.equal(launches().length, 1);
+});
+
+test("deleting during a permission change never restores the chat", async () => {
+  scenario([[{ type: "result" }]]);
+  const id = await newChat();
+  await svc.sendChatInput(id, "start", []);
+  await idleAlive(id);
+  const entered = gate();
+  const release = gate();
+  svc.chatStreamTools.stopStream = async (key) => {
+    entered.open();
+    await release.wait;
+    await realStop(key);
+  };
+  const save = svc.setChatPermissionMode(id, "auto");
+  await entered.wait;
+  const remove = svc.removeChat(id);
+  release.open();
+  await assert.rejects(save, { status: 404 });
+  await remove;
+  assert.equal(table.rows.has(id), false);
+  assert.equal(svc.chatRecord(id), undefined);
+});
+
+test("a usage limit ends the turn and a mode change sends no continuation", async () => {
+  scenario([
+    [
+      { type: "rate_limit", status: "rejected" },
+      { type: "result", error: true, text: "usage limit" },
+    ],
+  ]);
+  const id = await newChat();
+  await svc.sendChatInput(id, "start", []);
+  await waitFor(
+    () => Promise.resolve(svc.requireChat(id).state === "usage_limit_wait"),
+    5000,
+    "limit",
+  );
+  await svc.setChatPermissionMode(id, "auto");
+  assert.equal(svc.chatStreamStatus(id).alive, false);
+  assert.equal(launches().length, 1);
+  assert.equal(table.rows.get(id)?.permissionMode, "auto");
+});
+
+test("Codex only accepts supervised mode", async () => {
+  const id = await newChat({ provider: "codex" });
+  for (const mode of ["auto", "skip", "acceptEdits"] as const) {
+    await assert.rejects(svc.setChatPermissionMode(id, mode), { status: 400 });
+  }
+  await svc.setChatPermissionMode(id, "ask");
+  assert.equal(table.rows.get(id)?.permissionMode, "ask");
+});
+
+test("a write that did not reach storage leaves the previous mode in memory", async (t) => {
+  const id = await newChat();
+  t.mock.method(table, "putChat", () => Promise.resolve());
+  await assert.rejects(svc.setChatPermissionMode(id, "skip"), {
+    code: "chat-permission-save-failed",
+  });
+  assert.equal(svc.requireChat(id).permissionMode, "ask");
+});
+
+test("a permission change without a child affects the next launch without a stop", async () => {
+  scenario([[{ type: "result" }]]);
+  const id = await newChat();
+  let calls = 0;
+  svc.chatStreamTools.stopStream = () => {
+    calls++;
+    return Promise.resolve();
+  };
+  await svc.setChatPermissionMode(id, "auto");
+  assert.equal(calls, 0);
+  await svc.sendChatInput(id, "start", []);
+  await idleAlive(id);
+  const [argv] = launches();
+  assert.equal(argv[argv.indexOf("--permission-mode") + 1], "auto");
+  assert.equal(argv.includes(DEFAULT_CLAUDE_ARGS), false);
+});
+
+test("a corrupt mode on a recovered chat returns to supervised launches", async () => {
+  scenario([[{ type: "result" }]]);
+  const id = await newChat();
+  const row = table.rows.get(id);
+  assert.ok(row);
+  row.state = "working";
+  Reflect.set(row, "permissionMode", "bypassPermissions");
+  await svc.markLostTurns();
+  assert.equal(svc.requireChat(id).permissionMode, "ask");
+  await svc.sendChatInput(id, "start", []);
+  await idleAlive(id);
+  const [argv] = launches();
+  assert.equal(argv[argv.indexOf("--permission-mode") + 1], "manual");
+  assert.equal(argv.includes(DEFAULT_CLAUDE_ARGS), false);
+});

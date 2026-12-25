@@ -1,10 +1,11 @@
-import type { ChatPermissionMode } from "../../../../shared/chats.js";
 import { DEFAULT_CLAUDE_ARGS } from "../../../../shared/types.js";
 
 const PERMISSION_MODE_FLAG = "--permission-mode";
 const ASK_MODE = "manual";
 const PERMISSION_FLAGS = new Set([DEFAULT_CLAUDE_ARGS, PERMISSION_MODE_FLAG]);
-const ASK_DROPPED_FLAGS = new Set([
+const OPTIONAL_BYPASS = "--allow-dangerously-skip-permissions";
+const RESTRICTED_FLAGS = new Set([
+  OPTIONAL_BYPASS,
   ...PERMISSION_FLAGS,
   "--allowedTools",
   "--allowed-tools",
@@ -17,13 +18,20 @@ function withoutFlags(
   const kept: string[] = [];
   for (let i = 0; i < args.length; i += 1) {
     const arg = args[i];
-    if (!names.has(arg.split("=", 1)[0])) kept.push(arg);
-    else if (
-      arg !== DEFAULT_CLAUDE_ARGS &&
-      !arg.includes("=") &&
-      !(args[i + 1] ?? "-").startsWith("-")
-    ) {
+    const name = arg.split("=", 1)[0];
+    if (!names.has(name)) {
+      kept.push(arg);
+      continue;
+    }
+    if (
+      arg.includes("=") ||
+      name === DEFAULT_CLAUDE_ARGS ||
+      name === OPTIONAL_BYPASS
+    )
+      continue;
+    while (!(args[i + 1] ?? "-").startsWith("-")) {
       i += 1;
+      if (name === PERMISSION_MODE_FLAG) break;
     }
   }
   return kept;
@@ -36,14 +44,14 @@ function withoutFlags(
  */
 export function chatClaudeArgs(
   configured: readonly string[],
-  mode: ChatPermissionMode,
+  mode: unknown,
 ): string[] {
   if (mode === "skip") {
     return [...withoutFlags(configured, PERMISSION_FLAGS), DEFAULT_CLAUDE_ARGS];
   }
   return [
-    ...withoutFlags(configured, ASK_DROPPED_FLAGS),
+    ...withoutFlags(configured, RESTRICTED_FLAGS),
     PERMISSION_MODE_FLAG,
-    ASK_MODE,
+    mode === "acceptEdits" || mode === "auto" ? mode : ASK_MODE,
   ];
 }

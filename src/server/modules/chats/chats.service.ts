@@ -44,6 +44,7 @@ import {
   requireChat,
   chatKey,
   sendChatInput,
+  setChatPermissionMode,
 } from "./chat-stream.service.js";
 import {
   boardFolders,
@@ -141,6 +142,14 @@ export function listChats(): ChatSummary[] {
   return chatOrder(
     listChatRows().flatMap((row) => chatRecord(row.id) ?? []),
   ).map(toSummary);
+}
+
+export async function updateChatPermission(
+  id: string,
+  mode: ChatDetail["permissionMode"],
+): Promise<ChatDetail> {
+  await setChatPermissionMode(id, mode);
+  return getChat(id);
 }
 
 /**

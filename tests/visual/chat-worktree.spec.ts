@@ -231,7 +231,7 @@ async function expectWorktreeHeader(
   name: string,
   path: string,
   shortName: string,
-  permission = "Ask before edits",
+  permission = "Supervised",
 ) {
   await page.evaluate(() => document.fonts.ready);
   const branchName = page.getByTitle(name, { exact: true });
@@ -429,7 +429,7 @@ for (const theme of ["light", "dark"] as const) {
             longBranch,
             path,
             longFolderName,
-            "Skip permission prompts",
+            "Full access",
           );
           await expectEllipsis(branchName);
           await expectEllipsis(folderName);

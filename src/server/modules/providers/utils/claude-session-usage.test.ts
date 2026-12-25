@@ -43,6 +43,7 @@ test("only main assistant usage contributes tokens", () => {
 test("permission values stay neutral", () => {
   for (const [permissionMode, expected] of Object.entries({
     default: "ask",
+    auto: "auto",
     acceptEdits: "acceptEdits",
     plan: "plan",
     bypassPermissions: "skip",

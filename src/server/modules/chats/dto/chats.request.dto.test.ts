@@ -8,6 +8,7 @@ import {
 } from "../../../../shared/orchestrator-limits.js";
 import { MARKER_ERROR } from "../../../shared/http/index.js";
 import {
+  chatPermissionSchema,
   chatAccountSchema,
   chatParamsSchema,
   chatSettingsSchema,
@@ -234,5 +235,27 @@ test("discard only accepts a positive safe integer in decimal notation", async (
       () => deleteChatSchema.parse({ worktree: "remove", discard }),
       /invalid-discard/,
     );
+  }
+});
+
+test("create and mode change accept only supported permissions", () => {
+  for (const permissionMode of ["ask", "auto", "acceptEdits", "skip"]) {
+    assert.equal(codeOf({ ...OK, permissionMode }), null);
+    assert.equal(
+      codeOf({ ...OK, permissionMode, provider: "codex" }),
+      permissionMode === "ask" ? null : "invalid-permission-mode",
+    );
+    assert.ok(chatPermissionSchema.safeParse({ permissionMode }).success);
+    assert.equal(
+      updateChatSchema.safeParse({ title: "new", permissionMode }).success,
+      false,
+    );
+  }
+  for (const body of [
+    {},
+    { permissionMode: "bad" },
+    { permissionMode: "ask", title: "new" },
+  ]) {
+    assert.equal(chatPermissionSchema.safeParse(body).success, false);
   }
 });

@@ -2104,3 +2104,177 @@ test("a permission answer leaves the next request without a focused option", asy
     { choice: "deny", message: "Leave the file alone\nRead only" },
   ]);
 });
+
+for (const theme of ["dark", "light"] as const) {
+  for (const width of [1440, 390]) {
+    test.describe(`${theme} ${width} permission mode`, () => {
+      test.use({ colorScheme: theme, viewport: { width, height: 900 } });
+      for (const state of [
+        "idle",
+        "new chat",
+        "menu",
+        "running",
+        "request",
+        "saving",
+        "failed",
+        "codex",
+        "long",
+      ] as const) {
+        test(state, async ({ page }) => {
+          await page.clock.install({ time: now });
+          await page.clock.setFixedTime(now);
+          await page.addInitScript(
+            (value) => localStorage.setItem("dsp.theme", value),
+            theme,
+          );
+          const base = `/api/chats/${CHAT_ID}`;
+          const codex = state === "codex";
+          const running = state === "running" || state === "request";
+          const detail: ChatDetail = {
+            ...DETAIL,
+            state:
+              state === "request"
+                ? "permission_prompt"
+                : running
+                  ? "working"
+                  : "idle",
+            permissionMode: "ask",
+            provider: codex ? "codex" : undefined,
+          };
+          await chatRoutes(page, [detail]);
+          await page.route("**/api/**", (route) =>
+            route.request().method() === "GET"
+              ? route.fallback()
+              : route.abort(),
+          );
+          await page.route("**" + base, (route) =>
+            route.fulfill({ json: detail }),
+          );
+          await page.route("**" + base + "/stream", (route) =>
+            route.fulfill({
+              json: {
+                ...STATUS,
+                turn: running ? "running" : "idle",
+                requests: state === "request" ? STATUS.requests : [],
+                ...(codex && { provider: "codex", agentLabel: "Codex" }),
+              },
+            }),
+          );
+          if (codex) {
+            await page.route("**/api/providers/models", (route) =>
+              route.fulfill({
+                json: [
+                  {
+                    id: "codex",
+                    label: "Codex",
+                    state: "ready",
+                    models: [
+                      { value: "gpt-5", label: "GPT-5", efforts: ["high"] },
+                    ],
+                  },
+                ],
+              }),
+            );
+            await page.route("**" + base + "/model", (route) =>
+              route.fulfill({
+                json: { ...MODEL, model: "gpt-5", options: [] },
+              }),
+            );
+            await page.route("**" + base + "/transcript*", (route) =>
+              route.fulfill({
+                json: {
+                  found: true,
+                  sessionId: CHAT_ID,
+                  format: { unknownCount: 0 },
+                  events: [],
+                  hasOlder: false,
+                  generation: "chat",
+                  rev: 1,
+                },
+              }),
+            );
+          }
+          await page.route("**" + base + "/permission-mode", (route) => {
+            expect(route.request().method()).toBe("PUT");
+            expect(route.request().postDataJSON()).toEqual({
+              permissionMode: state === "long" ? "acceptEdits" : "auto",
+            });
+            if (state === "long") {
+              detail.permissionMode = "acceptEdits";
+              return route.fulfill({ json: detail });
+            }
+            if (state === "saving") return;
+            return route.fulfill({
+              status: 500,
+              json: { error: "chat-permission-save-failed" },
+            });
+          });
+          const accounts = page.waitForResponse("**/api/accounts");
+          await page.goto(
+            state === "new chat"
+              ? `${seeded}/#/chat`
+              : `${seeded}/#/chat/${CHAT_ID}`,
+          );
+          await accounts;
+          await expect(page.locator("div.z-9999")).toHaveCount(0);
+          const button = page.getByRole("button", { name: /^Permissions:/ });
+          await expect(button).toBeVisible();
+          if (running || codex) await expect(button).toBeDisabled();
+          else await expect(button).toBeEnabled();
+          if (codex) {
+            await expect(button).toHaveText("Supervised");
+            await expect(
+              page.getByRole("textbox", { name: "Message Codex" }),
+            ).toBeVisible();
+          }
+          if (state === "long") {
+            await button.click();
+            await page
+              .getByRole("menuitemradio", { name: /Auto-accept edits/ })
+              .click();
+            await expect(button).toHaveText("Auto-accept edits");
+            await expect(
+              page.locator("p").getByText("Auto-accept edits", { exact: true }),
+            ).toBeVisible();
+          }
+          if (running)
+            await expect(
+              page.getByText(
+                "Stop the current turn to change the permission mode.",
+              ),
+            ).toBeVisible();
+          if (state === "request")
+            await expect(
+              page.locator("[data-request-panel]").first(),
+            ).toBeVisible();
+          if (
+            state === "menu" ||
+            state === "new chat" ||
+            state === "saving" ||
+            state === "failed"
+          ) {
+            await button.click();
+            const items = page.getByRole("menuitemradio");
+            await expect(items).toHaveCount(4);
+            if (state === "failed" || state === "saving") {
+              await items.filter({ hasText: "routine actions" }).click();
+              await expect(
+                page.getByText(
+                  state === "saving"
+                    ? "Saving permissions…"
+                    : "Could not save permissions. Try again.",
+                ),
+              ).toBeVisible();
+            }
+          }
+          await expectNoSideScroll(page);
+          await page.evaluate(() => document.fonts.ready);
+          await expect(page).toHaveScreenshot(
+            `chat-permissions-${state.replace(" ", "-")}-${theme}-${width}.png`,
+            { mask: [page.locator('[role="status"][aria-live="polite"]')] },
+          );
+        });
+      }
+    });
+  }
+}

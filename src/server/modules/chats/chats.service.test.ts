@@ -1007,3 +1007,15 @@ for (const count of [0, 1]) {
     assert.ok(fs.existsSync(path.join(chat.folder, "late")));
   });
 }
+
+test("a permission change returns the same detail a second tab reads", async () => {
+  const id = "permission-change";
+  idleRow(id, env.root, false);
+  const before = svc.getChat(id);
+  const changed = await svc.updateChatPermission(id, "acceptEdits");
+  assert.equal(before.permissionMode, "ask");
+  assert.equal(changed.permissionMode, "acceptEdits");
+  assert.deepEqual(svc.getChat(id), changed);
+  await svc.updateChatPermission(id, "auto");
+  assert.equal(svc.getChat(id).permissionMode, "auto");
+});

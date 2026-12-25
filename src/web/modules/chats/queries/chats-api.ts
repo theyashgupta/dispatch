@@ -2,6 +2,7 @@ import type { ProviderModels } from "../../../../shared/model-picker.js";
 import type { WorktreeDelete } from "../domain/chat-worktree.js";
 import type {
   ChatDetail,
+  ChatPermissionMode,
   ChatRepository,
   ChatWorktreeStatus,
   DeleteChatResponse,
@@ -56,15 +57,35 @@ function refusalOf(result: {
   };
 }
 
-export async function updateChat(
+export function updateChat(
   id: string,
   request: UpdateChatRequest,
 ): Promise<UpdateChatResult> {
+  return writeDetail(id, { method: "PATCH", request });
+}
+
+export function setChatPermissionMode(
+  id: string,
+  permissionMode: ChatPermissionMode,
+) {
+  return writeDetail(id, { method: "PUT", request: { permissionMode } });
+}
+
+async function writeDetail(
+  id: string,
+  {
+    method,
+    request,
+  }:
+    | { method: "PATCH"; request: UpdateChatRequest }
+    | { method: "PUT"; request: { permissionMode: ChatPermissionMode } },
+): Promise<UpdateChatResult> {
+  const suffix = method === "PUT" ? "/permission-mode" : "";
   try {
     const result = await http<ChatDetail>(
-      `/api/chats/${encodeURIComponent(id)}`,
+      `/api/chats/${encodeURIComponent(id)}${suffix}`,
       {
-        method: "PATCH",
+        method,
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(request),
       },

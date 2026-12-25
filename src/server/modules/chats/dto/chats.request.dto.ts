@@ -105,6 +105,13 @@ export const deleteChatSchema = z.object({
 }) satisfies z.ZodType<DeleteChatRequest>;
 export type DeleteChatInput = z.infer<typeof deleteChatSchema>;
 
+export const chatPermissionSchema = z.strictObject(
+  {
+    permissionMode: z.enum(CHAT_PERMISSION_MODES, "invalid-permission-mode"),
+  },
+  { error: "invalid-permission-mode" },
+);
+
 export const createChatSchema = z
   .strictObject(
     {
@@ -112,7 +119,7 @@ export const createChatSchema = z
       folder: repositoryQuerySchema.shape.folder.optional(),
       worktree: z.boolean("invalid-worktree").optional(),
       trustFolder: z.boolean("invalid-trust-folder").optional(),
-      permissionMode: z.enum(CHAT_PERMISSION_MODES, "invalid-permission-mode"),
+      permissionMode: chatPermissionSchema.shape.permissionMode,
       modelChoice: modelChoiceSchema.optional(),
       accountId: accountIdSchema.optional(),
       text: z

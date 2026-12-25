@@ -173,8 +173,10 @@ export function untrustedFolder(result: {
 export const RECENT_FOLDERS_MAX = 5;
 
 export const PERMISSION_LABELS: Record<ChatPermissionMode, string> = {
-  ask: "Ask before edits",
-  skip: "Skip permission prompts",
+  ask: "Supervised",
+  acceptEdits: "Auto-accept edits",
+  auto: "Auto",
+  skip: "Full access",
 };
 
 export function folderLabel(folder: string | null): string {

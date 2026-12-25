@@ -439,3 +439,10 @@ test("queued pictures keep separate previews when their pending ids match", () =
   assert.ok(html.includes("data:image/gif;base64,R0lGODlh"));
   assert.ok(html.includes("data:image/gif;base64,R0lGODdh"));
 });
+
+test("an optional control appears in the composer", () => {
+  assert.match(
+    renderChat(undefined, [], false, { controls: "Extra control" }),
+    /<textarea[\s\S]*Extra control/,
+  );
+});

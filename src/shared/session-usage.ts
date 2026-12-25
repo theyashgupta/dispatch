@@ -87,6 +87,7 @@ export function usageWindows(
 export function permissionText(mode: Mode): string {
   return {
     ask: "Ask",
+    auto: "Auto",
     acceptEdits: "Accept edits",
     plan: "Plan",
     skip: "Skip permissions",

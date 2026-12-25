@@ -1003,7 +1003,7 @@ type SessionTokens = {
   cacheWrite: number;
   output: number;
 };
-type SessionPermission = "ask" | "acceptEdits" | "plan" | "skip";
+type SessionPermission = "ask" | "acceptEdits" | "auto" | "plan" | "skip";
 
 export interface SessionUsage {
   model: string | null;

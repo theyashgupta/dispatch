@@ -2,12 +2,17 @@ import type { SessionAttachmentUpload } from "./session-attachments.js";
 import type { SessionModelChoice } from "./session-model.js";
 import type { BoardKey, SupervisorState } from "./types.js";
 
-export type ChatPermissionMode = "ask" | "skip";
+export type ChatPermissionMode = "ask" | "acceptEdits" | "auto" | "skip";
 
 export const CHAT_PERMISSION_MODES: readonly ChatPermissionMode[] = [
   "ask",
+  "acceptEdits",
+  "auto",
   "skip",
 ];
+
+export const CHAT_PERMISSION_BUSY =
+  "Stop the current turn to change the permission mode.";
 
 export const CHAT_TITLE_MAX = 80;
 

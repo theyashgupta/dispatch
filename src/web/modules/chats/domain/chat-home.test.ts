@@ -62,10 +62,12 @@ test("chatFolderText shows the scratch label for a scratch chat, else the path",
   );
 });
 
-test("PERMISSION_LABELS names both modes", () => {
+test("PERMISSION_LABELS names the four modes", () => {
   assert.deepEqual(PERMISSION_LABELS, {
-    ask: "Ask before edits",
-    skip: "Skip permission prompts",
+    ask: "Supervised",
+    acceptEdits: "Auto-accept edits",
+    auto: "Auto",
+    skip: "Full access",
   });
 });
 

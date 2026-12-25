@@ -27,6 +27,9 @@ import {
 import { DEFAULT_BOARD_KEY } from "../../../shared/board-key.js";
 import {
   chatCapRefusal,
+  CHAT_PERMISSION_MODES,
+  CHAT_PERMISSION_BUSY,
+  type ChatPermissionMode,
   CHAT_IDLE_STOP_MINUTES_DEFAULT,
   CHAT_PROCESS_CAP_DEFAULT,
   CHAT_RESUME_LOST_NOTICE,
@@ -192,13 +195,23 @@ export function chatSettings(): ChatSettings {
   };
 }
 
+function cacheChat(row: ChatRow): void {
+  if (
+    !CHAT_PERMISSION_MODES.includes(row.permissionMode) ||
+    sessionProvider(row) === "codex"
+  ) {
+    row.permissionMode = "ask";
+  }
+  records.set(row.id, row);
+}
+
 /** The record of a chat, from memory after the first read. See docs/adr/chat-records.md. */
 export function chatRecord(id: string): ChatRow | undefined {
   if (deleted.has(id)) return undefined;
   const cached = records.get(id);
   if (cached) return cached;
   const row = getChatRow(id);
-  if (row) records.set(id, row);
+  if (row) cacheChat(row);
   return row;
 }
 
@@ -286,7 +299,7 @@ export function chatTranscriptFile(
 
 export async function insertChat(row: ChatRow): Promise<void> {
   await putChatRow({ ...row });
-  records.set(row.id, row);
+  cacheChat(row);
 }
 
 /** The chats that have a process or a process that starts. See docs/adr/chat-admission.md. */
@@ -439,6 +452,67 @@ async function moveNow(id: string, accountId: string, name: string) {
       console.warn(`[chats] continue after a move failed: ${String(err)}`);
     });
   }
+}
+
+/**
+ * Keep the conversation for the next launch after a permission change.
+ *
+ * @remarks Adapted from T3 Code Orchestrator and ProviderSessionTransitionPolicy. A running turn needs its child, and a send must wait until the replacement mode is durable.
+ */
+export function setChatPermissionMode(
+  id: string,
+  mode: ChatPermissionMode,
+): Promise<void> {
+  return serialMove(id, async () => {
+    for (let p = stopping.get(id); p; p = stopping.get(id)) await p;
+    const chat = requireChat(id);
+    if (
+      !CHAT_PERMISSION_MODES.includes(mode) ||
+      (sessionProvider(chat) === "codex" && mode !== "ask")
+    )
+      throw new ValidationError("invalid-permission-mode");
+    if (chatBusy(id)) throw refusal("turn-running", CHAT_PERMISSION_BUSY);
+    if (chat.permissionMode === mode) return;
+    const change = savePermissionMode(id, mode);
+    stopping.set(
+      id,
+      change.catch(() => {}),
+    );
+    try {
+      await change;
+    } finally {
+      stopping.delete(id);
+    }
+  });
+}
+
+async function savePermissionMode(
+  id: string,
+  mode: ChatPermissionMode,
+): Promise<void> {
+  const key = chatKey(id);
+  if (streamStatus(id, key).alive) {
+    try {
+      await chatStreamTools.stopStream(key);
+    } catch {
+      throw new InternalError("chat-permission-stop-failed");
+    }
+    if (streamStatus(id, key).alive || streamLaunching(key))
+      throw new InternalError("chat-permission-stop-failed");
+  }
+  const chat = requireChat(id);
+  const previous = chat.permissionMode;
+  try {
+    await writeChat(id, (row) => {
+      row.permissionMode = mode;
+    });
+    if (getChatRow(id)?.permissionMode !== mode)
+      throw new InternalError("chat-permission-save-failed");
+  } catch (error) {
+    chat.permissionMode = previous;
+    throw error;
+  }
+  requireChat(id);
 }
 
 export type ChatMoveOutcome = "moved" | "queued" | "same";
@@ -637,7 +711,11 @@ async function chatLaunch(
 }
 
 const chatStreamPort: StreamOwnerPort = {
+  checkQueue(id) {
+    if (stopping.has(id)) throw new ConflictError("session-busy");
+  },
   async prepareQueue(id) {
+    for (let p = stopping.get(id); p; p = stopping.get(id)) await p;
     const chat = requireChat(id);
     if (chat.worktree) await assertChatWorktreePresent(chat);
     if (!streamStatus(id, chatKey(id)).alive && !streamLaunching(chatKey(id)))
@@ -935,7 +1013,7 @@ export function markLostTurns(): Promise<void> {
   );
   return Promise.all(
     lost.map((row) => {
-      records.set(row.id, row);
+      cacheChat(row);
       return writeChat(row.id, (c) => {
         c.state = "idle";
         c.turnLost = true;

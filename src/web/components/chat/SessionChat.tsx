@@ -107,6 +107,7 @@ interface SessionChatProps {
   move?: MoveToChatBarProps | null;
   notice?: ReactNode;
   notes?: ReactNode;
+  controls?: ReactNode;
   draftKey?: string;
   preset?: { text: string; serverUnsent?: boolean } | null;
   restore?: { id: number; text: string } | null;
@@ -149,6 +150,7 @@ export function SessionChat({
   move = null,
   notice = null,
   notes = null,
+  controls,
   draftKey,
   preset = null,
   restore = null,
@@ -495,6 +497,7 @@ export function SessionChat({
           <div ref={inputBox} className="contents">
             <ChatComposer
               key={sessionId}
+              controls={controls}
               prompts={prompts}
               state={asking === null ? composer : { enabled: true }}
               pending={

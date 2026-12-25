@@ -46,6 +46,7 @@ function mode(value: unknown): SessionUsage["permissionMode"] {
   switch (value) {
     case "default":
       return "ask";
+    case "auto":
     case "acceptEdits":
     case "plan":
       return value;

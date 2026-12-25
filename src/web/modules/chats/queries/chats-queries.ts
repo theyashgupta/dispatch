@@ -11,6 +11,7 @@ import {
 } from "@tanstack/react-query";
 import type {
   ChatSummary,
+  ChatPermissionMode,
   CreateChatRequest,
   UpdateChatRequest,
 } from "../../../../shared/chats.js";
@@ -29,6 +30,7 @@ import {
   getChatWorktree,
   type DeleteChatInput,
   moveChatAccount,
+  setChatPermissionMode,
   updateChat,
   type CreateChatResult,
   type DeleteChatResult,
@@ -61,6 +63,28 @@ export function updateChatMutationOptions(queryClient: QueryClient) {
       await queryClient.invalidateQueries({ queryKey: chatsKeys.list });
     },
   };
+}
+
+export function permissionMutationOptions(queryClient: QueryClient) {
+  return {
+    mutationFn: ({
+      id,
+      permissionMode,
+    }: {
+      id: string;
+      permissionMode: ChatPermissionMode;
+    }) => setChatPermissionMode(id, permissionMode),
+    onSuccess: async (result: UpdateChatResult) => {
+      if (!result.ok) return;
+      const queryKey = chatsKeys.detail(result.chat.id);
+      await queryClient.cancelQueries({ queryKey });
+      queryClient.setQueryData(queryKey, result.chat);
+    },
+  };
+}
+
+export function usePermissionMutation() {
+  return useMutation(permissionMutationOptions(useQueryClient()));
 }
 
 export function useUpdateChatMutation() {

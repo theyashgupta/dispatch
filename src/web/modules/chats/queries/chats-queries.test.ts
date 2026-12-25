@@ -23,6 +23,7 @@ import {
   createChatMutationOptions,
   deleteChatMutationOptions,
   moveChatAccountMutationOptions,
+  permissionMutationOptions,
   updateChatMutationOptions,
 } from "./chats-queries.js";
 
@@ -526,5 +527,30 @@ test("the provider catalog uses one GET and does not poll or retry", async () =>
   reply(500, {});
   await assert.rejects(client.fetchQuery(options));
   assert.equal(calls.length, 2);
+  client.clear();
+});
+
+test("the permission write updates the detail and preserves it on refusal", async () => {
+  const client = new QueryClient();
+  const mutation = permissionMutationOptions(client);
+  const saved = { ...DETAIL, permissionMode: "auto" };
+  reply(200, saved);
+  const result = await mutation.mutationFn({
+    id: "a/b",
+    permissionMode: "auto",
+  });
+  await mutation.onSuccess(result);
+  assert.equal(calls[0].url, "/api/chats/a%2Fb/permission-mode");
+  assert.equal(calls[0].init?.method, "PUT");
+  assert.equal(calls[0].init?.body, JSON.stringify({ permissionMode: "auto" }));
+  assert.deepEqual(client.getQueryData(chatsKeys.detail(DETAIL.id)), saved);
+  reply(409, { error: "turn-running" });
+  const refused = await mutation.mutationFn({
+    id: DETAIL.id,
+    permissionMode: "skip",
+  });
+  await mutation.onSuccess(refused);
+  assert.equal(refused.ok, false);
+  assert.deepEqual(client.getQueryData(chatsKeys.detail(DETAIL.id)), saved);
   client.clear();
 });

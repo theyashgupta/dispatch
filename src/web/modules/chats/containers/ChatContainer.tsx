@@ -10,7 +10,11 @@ import {
   providerLabel,
 } from "../../../../shared/model-picker.js";
 import type { QueueRow } from "../../../../shared/chat-queue.js";
-import type { ChatDetail } from "../../../../shared/chats.js";
+import { ChatPermissionControl } from "@/modules/chats/components/ChatPermissionControl";
+import {
+  CHAT_PERMISSION_BUSY,
+  type ChatDetail,
+} from "../../../../shared/chats.js";
 import { withPendingSend } from "../../../../shared/chat-groups.js";
 import { restoreDraft } from "@/components/chat/composer-draft";
 import { queueTimeline } from "@/components/chat/queued-messages";
@@ -20,6 +24,7 @@ import { SessionChat } from "@/components/chat/SessionChat";
 import {
   CHAT_EMPTY,
   chatCard,
+  chatMark,
   chatSendFailureCopy,
   chatSessionId,
   firstSendPending,
@@ -28,6 +33,7 @@ import {
   useChatFirstSend,
   useProviderModels,
   useMoveChatAccountMutation,
+  usePermissionMutation,
   useRefreshChat,
 } from "@/modules/chats/queries/chats-queries";
 import { useSessionChat } from "@/queries/use-session-chat";
@@ -42,6 +48,7 @@ export function ChatContainer({ chat }: ChatContainerProps) {
   const refresh = () => {
     void refreshChat(chat.id);
   };
+  const permission = usePermissionMutation();
   const moveAccount = useMoveChatAccountMutation();
   const sessionId = chatSessionId(chat.id);
   const provider = chat.provider ?? DEFAULT_PROVIDER.id;
@@ -142,9 +149,33 @@ export function ChatContainer({ chat }: ChatContainerProps) {
     if (firstLanded) forgetFirst();
   }, [firstLanded, forgetFirst]);
 
+  const reason =
+    running || session.requestOpen || (!status && chatMark(chat.state) !== null)
+      ? CHAT_PERMISSION_BUSY
+      : session.sendPending ||
+          timeline.starting ||
+          first.pending ||
+          (status?.queued ?? 0) > 0
+        ? "Wait for the messages to finish before changing permissions."
+        : undefined;
   return (
     <SessionChat
       {...session}
+      controls={
+        <ChatPermissionControl
+          mode={chat.permissionMode}
+          askOnly={provider === "codex"}
+          saving={permission.isPending}
+          reason={reason}
+          conflict={
+            permission.data?.ok === false && permission.data.status === 409
+          }
+          failed={permission.isError || permission.data?.ok === false}
+          onChange={(permissionMode) =>
+            permission.mutate({ id: chat.id, permissionMode })
+          }
+        />
+      }
       firstPreviews={first.pending ? firstSend.previews : undefined}
       agentLabel={agentLabel}
       notes={

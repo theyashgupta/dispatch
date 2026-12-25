@@ -111,7 +111,7 @@ after(async () => {
 });
 
 async function call(
-  method: "GET" | "POST" | "PATCH" | "DELETE",
+  method: "GET" | "PUT" | "POST" | "PATCH" | "DELETE",
   route: string,
   body?: unknown,
 ): Promise<{ status: number; json: Record<string, unknown> | null }> {
@@ -134,9 +134,10 @@ function bare(
   route: string,
   site: string | undefined,
   body: unknown,
+  method = "POST",
 ): Promise<Response> {
   return fetch(base + route, {
-    method: "POST",
+    method,
     headers: {
       "content-type": "application/json",
       ...(site === undefined ? {} : { "sec-fetch-site": site }),
@@ -310,6 +311,14 @@ test("GET /stream shows the request and POST /stream/requests/:requestId answers
       })
     ).status,
     403,
+  );
+  const busy = await call("PUT", `/chats/${id}/permission-mode`, {
+    permissionMode: "auto",
+  });
+  assert.equal(busy.status, 409);
+  assert.equal(
+    busy.json?.reason,
+    "Stop the current turn to change the permission mode.",
   );
   const still = await call("GET", `/chats/${id}/stream`);
   assert.deepEqual(
@@ -761,4 +770,70 @@ test("chat detail keeps the stored conversation id private", async () => {
       accountPinned: false,
     },
   });
+});
+
+test("only a user can choose wider permissions and every mode update needs a user", async () => {
+  const path = `/chats/${UNKNOWN}/permission-mode`;
+  const invalid = await bare("/chats", undefined, {
+    permissionMode: "unknown",
+    text: "hi",
+  });
+  assert.equal(invalid.status, 403);
+  for (const permissionMode of ["ask", "auto", "acceptEdits", "skip"]) {
+    if (permissionMode !== "ask") {
+      const post = await bare("/chats", undefined, {
+        text: "hi",
+        permissionMode,
+      });
+      assert.equal(post.status, 403);
+    }
+    const put = await bare(path, "cross-site", { permissionMode }, "PUT");
+    assert.equal(put.status, 403);
+  }
+  assert.equal(
+    (await call("PUT", path, { permissionMode: "bad" })).status,
+    400,
+  );
+  assert.equal(
+    (await call("PUT", path, { permissionMode: "auto" })).status,
+    404,
+  );
+});
+
+test("only the permission route changes the mode returned on the next read", async () => {
+  const route = `/chats/${UNKNOWN}`;
+  const now = new Date().toISOString();
+  await streamSvc.insertChat({
+    id: UNKNOWN,
+    title: "chat",
+    folder: env.root,
+    scratch: false,
+    state: "idle",
+    turnLost: false,
+    cost: 0,
+    permissionMode: "ask",
+    createdAt: now,
+    updatedAt: now,
+    lastMessageAt: now,
+  });
+  try {
+    assert.equal(
+      (await call("PATCH", route, { pinned: true, permissionMode: "skip" }))
+        .status,
+      400,
+    );
+    for (const permissionMode of ["auto", "acceptEdits", "skip", "ask"]) {
+      const saved = await call("PUT", route + "/permission-mode", {
+        permissionMode,
+      });
+      assert.equal(saved.status, 200);
+      assert.equal(saved.json?.permissionMode, permissionMode);
+      assert.equal(
+        (await call("GET", route)).json?.permissionMode,
+        permissionMode,
+      );
+    }
+  } finally {
+    await streamSvc.removeChat(UNKNOWN);
+  }
 });

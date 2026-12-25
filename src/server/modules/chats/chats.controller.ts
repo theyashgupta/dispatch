@@ -45,11 +45,13 @@ import {
   readChatSettings,
   saveChatSettings,
   updateChat,
+  updateChatPermission,
 } from "./chats.service.js";
 import {
   chatAccountSchema,
   chatModelSchema,
   chatParamsSchema,
+  chatPermissionSchema,
   chatSettingsSchema,
   createChatSchema,
   deleteChatSchema,
@@ -83,8 +85,15 @@ chatsRouter.get("/chats", (_req, res) => {
 });
 
 chatsRouter.post("/chats", async (req, res) => {
-  const input = parseOrThrow(createChatSchema, req.body);
-  if (input.permissionMode === "skip") assertUserFetch(req);
+  const body: unknown = req.body;
+  if (
+    body &&
+    typeof body === "object" &&
+    "permissionMode" in body &&
+    body.permissionMode !== "ask"
+  )
+    assertUserFetch(req);
+  const input = parseOrThrow(createChatSchema, body);
   res
     .status(200)
     .json(
@@ -107,6 +116,16 @@ chatsRouter.get("/chats/:id/worktree", async (req, res) => {
 
 chatsRouter.get("/chats/:id", (req, res) => {
   res.status(200).json(getChat(chatId(req.params)));
+});
+
+chatsRouter.put("/chats/:id/permission-mode", async (req, res) => {
+  assertUserFetch(req);
+  const id = chatId(req.params);
+  const { permissionMode } = parseOrThrow(chatPermissionSchema, req.body);
+  const chat = await orFail("chat-permission-save-failed", () =>
+    updateChatPermission(id, permissionMode),
+  );
+  res.status(200).json(chat);
 });
 
 chatsRouter.patch("/chats/:id", async (req, res) => {

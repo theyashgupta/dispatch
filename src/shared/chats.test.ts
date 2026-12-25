@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { chatCapRefusal } from "./chats.js";
+import { CHAT_PERMISSION_MODES, chatCapRefusal } from "./chats.js";
 
 test("chatCapRefusal names the configured cap", () => {
   assert.equal(
@@ -18,4 +18,13 @@ test("chatCapRefusal uses the singular form for a cap of 1", () => {
     chatCapRefusal(1),
     "1 chat is working. Wait for it to finish, or stop it.",
   );
+});
+
+test("the chat permission menu starts supervised", () => {
+  assert.deepEqual(CHAT_PERMISSION_MODES, [
+    "ask",
+    "acceptEdits",
+    "auto",
+    "skip",
+  ]);
 });

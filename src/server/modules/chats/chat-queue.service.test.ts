@@ -185,3 +185,24 @@ void test("Stop during chat worktree validation holds the incoming send", async 
   }
   await chats.removeChat(id);
 });
+
+void test("a waiting message blocks a permission change without a live turn", async () => {
+  const id = await createChat();
+  queue.addMessage({
+    ownerId: id,
+    sessionId: chats.chatKey(id),
+    id: randomUUID(),
+    state: "waiting",
+    system: false,
+    text: "next",
+    files: [],
+  });
+  try {
+    await assert.rejects(chats.setChatPermissionMode(id, "auto"), {
+      status: 409,
+    });
+    assert.equal(chats.requireChat(id).permissionMode, "ask");
+  } finally {
+    await chats.removeChat(id);
+  }
+});

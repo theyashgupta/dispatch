@@ -53,3 +53,35 @@ test("a skip chat drops a configured permission mode and keeps the skip flag onc
     DEFAULT_CLAUDE_ARGS,
   ]);
 });
+
+test("only explicit permission choices can widen a launch", () => {
+  const args = [
+    DEFAULT_CLAUDE_ARGS,
+    "--allowedTools",
+    "Edit",
+    "--allowed-tools=Bash",
+    "--permission-mode=bypassPermissions",
+  ];
+  for (const mode of ["auto", "acceptEdits"] as const) {
+    assert.deepEqual(chatClaudeArgs(args, mode), ["--permission-mode", mode]);
+  }
+  assert.deepEqual(chatClaudeArgs(args, "unknown"), ASK);
+});
+
+test("restricted modes remove all configured tool names and the optional bypass switch", () => {
+  for (const mode of ["ask", "acceptEdits", "auto"]) {
+    assert.deepEqual(
+      chatClaudeArgs(
+        [
+          "--allow-dangerously-skip-permissions",
+          "--allowedTools",
+          "Edit",
+          "Write",
+          "--verbose",
+        ],
+        mode,
+      ),
+      ["--verbose", "--permission-mode", mode === "ask" ? "manual" : mode],
+    );
+  }
+});

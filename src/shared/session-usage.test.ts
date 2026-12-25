@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  permissionText,
   emptySessionUsage,
   contextUsed,
   contextLevel,
@@ -152,4 +153,8 @@ test("budget spend replaces an identical cost but keeps a different session cost
     }).items.map((item) => item.text);
   assert.deepEqual(amounts(3), ["$3.00 of $10.00"]);
   assert.deepEqual(amounts(1), ["$3.00 of $10.00", "$1.00"]);
+});
+
+test("automatic permissions have a readable label", () => {
+  assert.equal(permissionText("auto"), "Auto");
 });
