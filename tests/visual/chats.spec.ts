@@ -2150,6 +2150,8 @@ for (const theme of ["dark", "light"] as const) {
           if (state === "unknown mode")
             Reflect.set(detail, "permissionMode", "unexpected");
           await chatRoutes(page, [detail]);
+          await page.route((url) => url.pathname === "/api/stream", holdOpen);
+          await mockAccounts(page, now);
           await page.route("**/api/**", (route) =>
             route.request().method() === "GET"
               ? route.fallback()
@@ -2227,6 +2229,14 @@ for (const theme of ["dark", "light"] as const) {
           await expect(page.locator("div.z-9999")).toHaveCount(0);
           const button = page.getByRole("button", { name: /^Permissions:/ });
           await expect(button).toBeVisible();
+          if (width > 390)
+            await expect(
+              page.locator('[data-slot="sidebar-footer"] [role="status"]'),
+            ).toBeEmpty();
+          if (!codex && state !== "new chat")
+            await expect(
+              page.getByText("Want me to open a pull request?"),
+            ).toBeVisible();
           if (state === "permission line")
             await expect(
               page.getByText("Permissions changed from Supervised to Auto.", {
@@ -2289,9 +2299,11 @@ for (const theme of ["dark", "light"] as const) {
           }
           await expectNoSideScroll(page);
           await page.evaluate(() => document.fonts.ready);
+          await expect(
+            page.locator("div.z-9999, div[aria-hidden=true][class*='splash-']"),
+          ).toHaveCount(0);
           await expect(page).toHaveScreenshot(
             `chat-permissions-${state.replace(" ", "-")}-${theme}-${width}.png`,
-            { mask: [page.locator('[role="status"][aria-live="polite"]')] },
           );
         });
       }
