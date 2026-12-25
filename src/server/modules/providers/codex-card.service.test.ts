@@ -665,6 +665,7 @@ void test("which provider a start uses depends on the request and the existing t
   const interrupted = c.read();
   assert.equal(interrupted.startError?.step, "interrupted");
   assert.equal(interrupted.startError?.newSession, true);
+  assert.equal(interrupted.startError?.sessionId, undefined);
   assert.equal(interrupted.provisioningIntent, undefined);
   const prepared = during.read();
   assert.equal(during.session().state, "stopped");
@@ -679,6 +680,7 @@ void test("which provider a start uses depends on the request and the existing t
   };
   const rows = [
     ["first default", first, undefined, false, undefined, false],
+    ["first Claude", first, "claude", false, undefined, false],
     ["first explicit", first, "codex", false, undefined, true],
     [
       "retry before preparation",
@@ -714,6 +716,8 @@ void test("which provider a start uses depends on the request and the existing t
     ],
     ["fresh without account", late, undefined, false, undefined, false],
     ["fresh with account", late, undefined, false, "default", false],
+    ["threadless Claude choice", prepared, "claude", false, undefined, false],
+    ["new Claude session", thread, "claude", true, undefined, false],
     ["no thread", prepared, undefined, false, undefined, false],
     [
       "retry interrupted open",
@@ -742,6 +746,75 @@ void test("which provider a start uses depends on the request and the existing t
   }
 });
 
+void test("a Claude start cannot change a Codex thread", async () => {
+  const c = await started();
+  await flush();
+  const before = structuredClone(c.read());
+  await assert.rejects(
+    startCardFromDialog(c.id, { extraDirection: "", provider: "claude" }),
+    /Codex.*new session.*Claude/i,
+  );
+  assert.deepEqual(c.read(), before);
+  await stopStream(c.key);
+});
+
+void test("Retry returns to the failed Codex session after Claude becomes active", async (t) => {
+  const c = await card();
+  const key = c.session().id;
+  const sibling = await store.reserveNewSession(c.id, c.id);
+  assert.ok(sibling);
+  await store.setSessionRuntime(c.id, sibling.sessionId, "stream");
+  await store.setSessionStateIfSession(c.id, sibling.sessionId, "idle");
+  await flush();
+  for (const restart of [false, true]) {
+    rejectOpen = "other";
+    await startSession(c.id, "", config, choice);
+    await flush();
+    assert.equal(c.session().id, sibling.sessionId);
+    assert.equal(c.read().startError?.sessionId, key);
+    if (restart) {
+      await store.setProvisioning(c.id, "Starting Codex…", {
+        provider: "codex",
+        sessionId: key,
+      });
+      await store.load();
+      assert.equal(c.read().startError?.step, "interrupted");
+      assert.equal(c.read().startError?.sessionId, key);
+    }
+    await store.setBlockedBy(c.id, ["other"]);
+    await assert.rejects(startCardFromDialog(c.id, choice), /blocked/i);
+    await store.setBlockedBy(c.id, []);
+    await assert.rejects(
+      startCardFromDialog(c.id, { ...choice, inheritFrom: key }),
+      /inheritance requires a new session/,
+    );
+    assert.equal(c.session().id, sibling.sessionId);
+  }
+  stopErrors.delete(key);
+  const starter = t.mock.method(sessionStarter, "start");
+  await startCardFromDialog(c.id, choice);
+  await starter.mock.calls[0].result;
+  assert.equal(c.read().startError, null);
+  assert.equal(c.session().id, key);
+  assert.equal(starts.at(-1), key);
+  await stopStream(key);
+});
+
+void test("Retry ignores a missing Codex session", async () => {
+  const c = await card();
+  const key = c.session().id;
+  await store.setStartError(c.id, {
+    provider: "codex",
+    sessionId: randomUUID(),
+    step: "interrupted",
+    stderr: "Interrupted",
+  });
+  await prepareCardStart(c.id, choice);
+  await startSession(c.id, "", config, choice);
+  assert.equal(starts.at(-1), key);
+  await stopStream(key);
+});
+
 void test("failed undo retains the stopped Codex owner until Stop or Reset succeeds", async () => {
   for (const newSession of [false, true]) {
     const c = await card();
@@ -750,6 +823,10 @@ void test("failed undo retains the stopped Codex owner until Stop or Reset succe
     await startSession(c.id, "", config, { ...choice, newSession });
     assert.equal(c.read().startError?.provider, "codex");
     assert.equal(c.read().startError?.newSession === true, newSession);
+    assert.equal(
+      c.read().startError?.sessionId,
+      newSession ? undefined : c.session().id,
+    );
     assert.equal(c.read().provisioningIntent, undefined);
     const sessions = c.read().sessions!;
     assert.equal(sessions.length, newSession ? 2 : 1);
@@ -914,6 +991,7 @@ void test("start, send and resume on session one must stop a pending second serv
       await startSession(c.id, "", config);
       assert.match(c.read().startError?.stderr ?? "", /stop.*Codex/i);
       assert.equal(c.read().startError?.newSession, false);
+      assert.equal(c.read().startError?.sessionId, c.key);
     } else if (action === "send") {
       await assert.rejects(sendStream(c.id, c.key, "again"), /stop.*Codex/i);
     } else {

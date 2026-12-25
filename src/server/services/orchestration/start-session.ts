@@ -92,6 +92,25 @@ export class ParkedStartError extends ConflictError {
   }
 }
 
+/** Check the failed session before a Retry changes the active session. */
+function retryTarget(
+  card: Card,
+  provider: CardStartInput["provider"],
+  newSession?: boolean,
+): Card {
+  const id = card.startError?.sessionId;
+  if (provider !== "codex" || newSession || !id || id === card.activeSessionId)
+    return card;
+  const target = card.sessions?.find((s) => s.id === id);
+  if (!target) return card;
+  return {
+    ...card,
+    activeSessionId: id,
+    workspace: target.workspace,
+    workspacePath: target.workspacePath,
+  };
+}
+
 function startTarget(card: Card) {
   const activeRecord = card.sessions?.find(
     (s) => s.id === card.activeSessionId,
@@ -119,11 +138,12 @@ function toStartError(
   err: unknown,
   stepName: string,
   newSession: boolean,
-  codex: boolean,
+  intent: Card["provisioningIntent"],
 ): StartError {
   const base = {
     ...(newSession && { newSession: true }),
-    ...(codex && { provider: "codex" as const }),
+    ...(intent && { provider: intent.provider }),
+    ...(!newSession && intent?.sessionId && { sessionId: intent.sessionId }),
   };
   if (err instanceof StartStepError) {
     return {
@@ -232,6 +252,7 @@ export async function startSession(
     inheritFrom?: string;
     account?: string;
     provider?: "codex";
+    expectedCodex?: boolean;
   },
 ): Promise<void> {
   const hold = backgroundTurn();
@@ -252,14 +273,31 @@ export async function startSession(
 
     const playbookName = opts?.playbook ?? card.startIntent?.playbook;
 
-    const { activeRecord, name } = startTarget(card);
-    const codex = codexStart(
-      card,
-      opts?.provider,
-      wantsNewSession,
-      opts?.inheritFrom,
-      opts?.account,
-    );
+    const target = retryTarget(card, opts?.provider, wantsNewSession);
+    const { activeRecord, name } = startTarget(target);
+    let codex: boolean;
+    try {
+      codex = codexStart(
+        target,
+        opts?.provider,
+        wantsNewSession,
+        opts?.inheritFrom,
+        opts?.account,
+      );
+      if (opts?.expectedCodex !== undefined && codex !== opts.expectedCodex)
+        throw new ConflictError(
+          "The active session uses a different provider. Try again.",
+        );
+    } catch (err) {
+      if (opts?.expectedCodex === undefined || !(err instanceof ConflictError))
+        throw err;
+      console.warn("[start-session] start refused:", err);
+      return;
+    }
+    if (target !== card && activeRecord) {
+      await store.switchActiveSession(cardId, activeRecord.id);
+      if (card.activeSessionId !== activeRecord.id) return;
+    }
     let sessionName = name;
     if (
       codex &&
@@ -272,6 +310,7 @@ export async function startSession(
       settleReason = "Start failed: " + stderr;
       await store.setStartError(cardId, {
         provider: "codex",
+        ...(!wantsNewSession && activeRecord && { sessionId: activeRecord.id }),
         step: "stopping previous Codex session",
         stderr,
         variant: "generic",
@@ -483,7 +522,7 @@ export async function startSession(
         err,
         currentStep?.name ?? "starting",
         wantsNewSession,
-        codex,
+        intent,
       );
       if (reserved || card.sessionLost) {
         const ended = reserved?.sessionId ?? card.activeSessionId;
@@ -502,7 +541,7 @@ export async function startSession(
 }
 
 export interface CardStartInput {
-  provider?: "codex" | undefined;
+  provider?: "claude" | "codex" | undefined;
   extraDirection: string;
   playbook?: string | undefined;
   crossSessionInbound?: CrossSessionInbound | undefined;
@@ -567,7 +606,7 @@ export async function prepareCardStart(
   input: CardStartInput,
 ): Promise<Config> {
   const { playbook, newSession, inheritFrom, workspace } = input;
-  const card = actionableCard(id);
+  const card = retryTarget(actionableCard(id), input.provider, newSession);
 
   codexStart(card, input.provider, newSession, inheritFrom, input.accountId);
   if (card.paused) throw new ConflictError("card-paused");
@@ -703,15 +742,19 @@ export async function commitCardStart(
   }
   const current = store.getCard(id);
   assertBoardNotDeleting(current?.boardKey);
+  const target =
+    current && retryTarget(current, input.provider, input.newSession);
   const codex =
-    current &&
+    target &&
     codexStart(
-      current,
+      target,
       input.provider,
       input.newSession,
       input.inheritFrom,
       input.accountId,
     );
+  if (target !== current && target?.activeSessionId)
+    await store.switchActiveSession(id, target.activeSessionId);
   if (input.workspace) await store.setCardWorkspace(id, input.workspace);
   await beforeStart?.();
   assertBoardNotDeleting(store.getCard(id)?.boardKey);
@@ -720,7 +763,8 @@ export async function commitCardStart(
     crossSessionInbound: input.crossSessionInbound,
     newSession: input.newSession,
     inheritFrom: input.inheritFrom,
-    ...(codex && { provider: "codex" }),
+    expectedCodex: codex,
+    ...(codex && input.provider === "codex" && { provider: "codex" }),
     account: input.accountId,
   });
   if (codex)
