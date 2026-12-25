@@ -104,9 +104,47 @@ export function ChatHomeContainer({
       : pickedFolder.folder;
   const [worktreeFolder, setWorktreeFolder] = useState<string | null>(null);
   const [memory, store] = useLocalStorage(MODEL_MEMORY_KEY, readMemory);
-  const [picked, setPicked] = useState(false);
+  const draftKey = fromCardId ? `new:${fromCardId}` : "new";
+  const pickKey = "dsp.draft.model." + draftKey;
+  const [picked, setPicked] = useState(() => {
+    try {
+      const raw = window.sessionStorage.getItem(pickKey);
+      if (!raw) return null;
+      const stored: unknown = JSON.parse(raw);
+      if (
+        (fromCardId ||
+          window.sessionStorage.getItem("dsp.draft." + draftKey)?.trim()) &&
+        stored &&
+        typeof stored === "object" &&
+        "pick" in stored &&
+        ("model" in stored ? stored.model : undefined) === start?.model &&
+        ("effort" in stored ? stored.effort : undefined) === start?.effort
+      )
+        return readMemory(stored.pick);
+      window.sessionStorage.removeItem(pickKey);
+    } catch {
+      return null;
+    }
+    return null;
+  });
+  function savePick(next: typeof picked) {
+    setPicked(next);
+    try {
+      if (next) {
+        const stored = {
+          pick: next,
+          model: start?.model,
+          effort: start?.effort,
+        };
+        window.sessionStorage.setItem(pickKey, JSON.stringify(stored));
+      } else window.sessionStorage.removeItem(pickKey);
+    } catch {
+      return;
+    }
+  }
   const [load] = useState(
     () =>
+      picked !== null ||
       memory.provider === "codex" ||
       Object.keys(memory.choices).length > 0 ||
       start?.model !== undefined ||
@@ -202,7 +240,7 @@ export function ChatHomeContainer({
       };
   const choices = folderChoices(workspaces, chats, folder);
   function homePicker(list: ProviderModels[] | undefined) {
-    const selected = resolveHomeModel(list, memory, initial);
+    const selected = resolveHomeModel(list, picked ?? memory, initial);
     const catalog = list ?? [];
     const active = catalog.find((p) => p.id === selected.provider);
     const providerId = selected.provider;
@@ -244,8 +282,9 @@ export function ChatHomeContainer({
         );
         if (!choice) return;
         setFeedback(null);
-        setPicked(true);
-        store(rememberModel(memory, id, choice));
+        const next = rememberModel(memory, id, choice);
+        savePick(next);
+        store(next);
       },
     };
 
@@ -257,7 +296,7 @@ export function ChatHomeContainer({
       composer={
         <ChatComposer
           runtime="stream"
-          draftKey={fromCardId ? `new:${fromCardId}` : "new"}
+          draftKey={draftKey}
           state={ENABLED}
           commands={codex ? MODEL_COMMANDS : BUILTIN_COMMANDS}
           pending={
@@ -338,16 +377,20 @@ export function ChatHomeContainer({
               setFeedback({ text: selected.error, error: true });
               return false;
             }
-            const send = (picked: string | null, trustFolder: boolean) =>
+            const send = (path: string | null, trustFolder: boolean) =>
               create.mutateAsync(
                 worktreeRequest(
                   createChatRequest({
                     text,
                     attachments,
-                    folder: picked,
+                    folder: path,
                     trustFolder,
                     permissionMode,
                     provider: selected.provider,
+                    explicitProvider:
+                      picked !== null ||
+                      start?.model !== undefined ||
+                      start?.effort !== undefined,
                     modelChoice: selected.choice,
                     accountId,
                     fromCardId: fromCard?.id ?? null,
@@ -370,6 +413,7 @@ export function ChatHomeContainer({
               });
               return false;
             }
+            savePick(null);
             void router.navigate({
               href: pageLocation(
                 { page: "chat", id: result.chat.id },
