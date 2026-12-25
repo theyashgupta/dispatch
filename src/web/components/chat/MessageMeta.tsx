@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { messageTime } from "../../../shared/message-time.js";
 import { CopyButtonControl } from "@/components/CopyButton";
 import { useCopy } from "@/components/ui/hooks/use-copy";
@@ -13,9 +14,10 @@ interface MessageMetaProps {
   at?: string;
   text: string;
   user: boolean;
+  children?: ReactNode;
 }
 
-export function MessageMeta({ at, text, user }: MessageMetaProps) {
+export function MessageMeta({ at, text, user, children }: MessageMetaProps) {
   const { copy, status } = useCopy();
   const time = messageTime(at);
   return (
@@ -34,6 +36,7 @@ export function MessageMeta({ at, text, user }: MessageMetaProps) {
           onCopy={() => void copy(text)}
         />
       )}
+      {children}
       {time && (
         <TooltipProvider>
           <Tooltip>

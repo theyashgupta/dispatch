@@ -547,13 +547,21 @@ test("only eligible sent messages offer an edit and a busy chat disables it", ()
   function row(editable: boolean, disabled: boolean) {
     return renderToStaticMarkup(
       createElement(ChatEventRow, {
-        event: { ...event, editable },
+        event: { ...event, editable, at: "2025-03-05T12:31:00Z" },
         edit: { disabled, open: () => {} },
       }),
     );
   }
   assert.doesNotMatch(row(false, false), /Edit from here/);
-  assert.match(row(true, false), /Edit from here/);
+  const meta = row(true, false)
+    .split("<div")
+    .find((part) => part.includes("group-hover/message:opacity-100"));
+  assert.ok(meta);
+  assert.match(meta, /group-focus-within\/message:opacity-100/);
+  assert.match(meta, /pointer-coarse:opacity-100/);
+  assert.match(meta, /aria-label="Edit from here"/);
+  assert.match(meta, /aria-label="Copy message"/);
+  assert.match(meta, /<time /);
   assert.match(
     row(true, true),
     /<button[^>]*disabled[^>]*Edit from here|<button[^>]*Edit from here[^>]*disabled/,

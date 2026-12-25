@@ -625,7 +625,7 @@ export function SessionChat({
           title="Edit from here?"
           description="This message and all later messages will leave the chat. This message will return to your draft. Your files will keep all changes."
           cancelLabel="Cancel"
-          confirmLabel="Revert and keep changes"
+          confirmLabel="Edit from here"
           pending={rewind.pending}
           confirmDisabled={disabled}
           error={choice.error}

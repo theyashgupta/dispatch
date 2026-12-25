@@ -2133,23 +2133,29 @@ for (const theme of ["dark", "light"] as const) {
           const sent = "Add a test for links that expire at midnight.";
           const draft = "Use the existing clock fixture.";
           await openStatusChat(page, theme, width, emptySessionUsage(), sent);
-          const edit = page.getByRole("button", { name: "Edit from here" });
+          const log = page.getByRole("log", { name: "Session conversation" });
+          const edit = log.getByRole("button", { name: "Edit from here" });
           await expect(edit).toBeEnabled();
           await expect(edit).toBeInViewport();
           const composer = page.getByRole("textbox", {
             name: "Message Claude",
           });
-          if (state !== "button") {
+          if (state === "button") {
+            await log.getByText(sent, { exact: true }).hover();
+          } else {
             await composer.fill(draft);
             await edit.click();
             const dialog = page.getByRole("alertdialog", {
               name: "Edit from here?",
             });
             await expect(dialog).toBeVisible();
+            const confirm = dialog.getByRole("button", {
+              name: "Edit from here",
+              exact: true,
+            });
+            await expect(confirm).toBeVisible();
             if (state === "restored") {
-              await dialog
-                .getByRole("button", { name: "Revert and keep changes" })
-                .click();
+              await confirm.click();
               await expect(dialog).toHaveCount(0);
               await expect(edit).toHaveCount(0);
               await expect(composer).toHaveValue(draft + "\n\n" + sent);

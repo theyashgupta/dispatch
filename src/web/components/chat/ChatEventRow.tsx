@@ -159,7 +159,7 @@ function EventRow({
       return (
         <div className="group/message flex max-w-4/5 min-w-0 flex-col items-end self-end">
           <UserBubble {...event} />
-          <div className="flex max-w-full flex-wrap items-center justify-end gap-1">
+          <MessageMeta user text={event.text} at={event.at}>
             {edit && event.editable && (
               <Button
                 type="button"
@@ -167,15 +167,14 @@ function EventRow({
                 size="icon-sm"
                 aria-label="Edit from here"
                 title="Edit from here"
-                className="text-muted-foreground"
+                className="size-6 text-muted-foreground"
                 disabled={edit.disabled}
                 onClick={() => edit.open(event)}
               >
                 <Pencil aria-hidden="true" />
               </Button>
             )}
-            <MessageMeta user text={event.text} at={event.at} />
-          </div>
+          </MessageMeta>
         </div>
       );
     case "assistant":
