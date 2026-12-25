@@ -12,7 +12,6 @@ This is the one copy of the rule. Put this file word for word into each subagent
 ## Only CI runs
 
 The check slot refuses `typecheck`, `lint:typed`, `check` and `test` in a card session. GitHub CI runs them.
-In a ship session or on a release card, set `DISPATCH_CHECK_CLASS=ship` for the check command.
 Use `DISPATCH_ALLOW_HEAVY_CHECKS=1` only in the ship session or for work outside a card.
 
 Do not run these on the Mac: `typecheck`, `lint:typed`, `deadcode`, `comment-ratchet`, `check`,

@@ -45,6 +45,8 @@ const seededSlugs = (): string[] =>
 await seedPlaybooks();
 const all = await loadPlaybooks();
 const releaseSeed = read("release");
+const releaseChecks =
+  "If the repository limits checks in a card session, run only the permitted checks and the changed test files. Otherwise, run the check command. CI runs the full check on the bump pull request.";
 const oldRelease = releaseSeed
   .replace(
     /^when: .*$/m,
@@ -92,7 +94,7 @@ void test("the Release seed has a when line and the release steps", () => {
     "record-flow",
     "inline player",
     "npm pkg set version=",
-    "run the check command with DISPATCH_CHECK_CLASS=ship in its environment",
+    releaseChecks,
     "chore(release): v",
     "NEEDS_INPUT status line",
     "ship the bump pull request",
@@ -122,11 +124,13 @@ void test("a Release file of the orchestrator era is rewritten with the current 
   assert.equal(read("release"), releaseSeed);
 });
 
-void test("the Release seed without the ship class upgrades", async () => {
-  const previous = releaseSeed.replace(
-    " with DISPATCH_CHECK_CLASS=ship in its environment",
-    "",
-  );
+void test("the Release seed with an unconditional check upgrades", async () => {
+  const previous = releaseSeed
+    .replace("then run npm install", "run npm install")
+    .replace(
+      `. ${releaseChecks} Commit`,
+      ", run the check command, and commit",
+    );
   assert.equal(
     sha256(previous),
     "3b600e8f5aaba6c6c395e9f0a85d6946d764aef405553b78d4c28357f005d6e8",

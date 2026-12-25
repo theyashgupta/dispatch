@@ -405,7 +405,6 @@ function checkStop({ env, payload, dirty, block, scripts, notice, report }) {
     const childEnv = { ...process.env, CLAUDE_PROJECT_DIR: dir };
     delete childEnv.DISPATCH_SKIP_STOP_CHECK;
     delete childEnv.DISPATCH_CARD_ID;
-    delete childEnv.DISPATCH_CHECK_CLASS;
     delete childEnv.CI;
     delete childEnv.DISPATCH_ALLOW_HEAVY_CHECKS;
     const run = spawnSync(process.execPath, [stopHook], {

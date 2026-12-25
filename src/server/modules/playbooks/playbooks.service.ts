@@ -253,7 +253,7 @@ when: One release card that the user starts. Bump the version, draft the notes, 
 
 ## Workflow
 Read the extra direction first: it names the next version, or the bump (patch, minor or major) to apply to the current version.
-1. On the session branch, run npm pkg set version=<version> with the next version, run npm install so the lock file takes the same version, run the check command with DISPATCH_CHECK_CLASS=ship in its environment, and commit chore(release): v<version>.
+1. On the session branch, run npm pkg set version=<version> with the next version, then run npm install so the lock file takes the same version. If the repository limits checks in a card session, run only the permitted checks and the changed test files. Otherwise, run the check command. CI runs the full check on the bump pull request. Commit chore(release): v<version>.
 2. Draft the release notes with the release-notes skill: the user problem first, then the limits and the upgrade notes.
 3. Record the demo with the record-flow skill and make the GIF and the MP4.
 4. Never push, tag or open a pull request yourself. End with the NEEDS_INPUT status line and ask the user to ship the bump pull request.
