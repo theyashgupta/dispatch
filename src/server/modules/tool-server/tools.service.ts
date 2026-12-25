@@ -1,3 +1,5 @@
+import { maskHistorySecrets } from "../../shared/utils/index.js";
+
 type Probe = {
   detect(): Promise<{ state: string }>;
   models(): Promise<unknown[]>;
@@ -29,7 +31,8 @@ export async function callTool(
   chatId: string,
   readHistory: HistoryReader,
 ) {
-  if (name === "read_history") return readHistory(chatId);
+  if (name === "read_history")
+    return maskHistorySecrets(await readHistory(chatId));
   const { providerIds, lookupProvider } = await import("../providers/index.js");
   return JSON.stringify(await capabilities(providerIds(), lookupProvider));
 }
