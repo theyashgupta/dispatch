@@ -160,7 +160,7 @@ const provider = createCodexProvider({
     };
   },
 });
-lookupProvider("codex").stop = provider.stop;
+lookupProvider("codex").stop = (sessionId) => provider.stop!(sessionId);
 lookupProvider("codex").open = (input) => {
   assert.equal(input.claude, undefined);
   if (rejectOpen) {
