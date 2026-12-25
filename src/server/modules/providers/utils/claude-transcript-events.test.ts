@@ -1212,3 +1212,76 @@ test("an inline image joins its typed caption and file in a single sequence slot
   ]);
   assert.equal(createTranscriptMapper({ cwd: "" }).push(line).length, 2);
 });
+
+test("a pasted tmux caption is unwrapped before looking up its saved path", () => {
+  const file = {
+    id: "one",
+    name: "note.txt",
+    kind: "text" as const,
+    mime: "text/plain",
+    size: 1,
+  };
+  const caption = "Line one.\nLine two.";
+  const body = caption + " Attached files: /work/.dispatch-uploads/note.txt";
+  const mapper = createTranscriptMapper({
+    cwd: "",
+    matchAttachments: (text) =>
+      text === body ? { text: caption, attachments: [file] } : undefined,
+  });
+  const content =
+    '\n\n<pasted_content id="3154">\n' +
+    body +
+    '\n</pasted_content id="3154">\n';
+  assert.deepEqual(
+    mapper.push(
+      JSON.stringify({
+        type: "user",
+        uuid: "paste",
+        message: { role: "user", content },
+      }),
+    ),
+    [
+      {
+        type: "user",
+        id: "paste:0",
+        seq: 0,
+        text: caption,
+        attachments: [file],
+      },
+    ],
+  );
+});
+
+test("repeated transcript lines do not advance the matching image occurrence", () => {
+  const mapper = createTranscriptMapper({
+    cwd: "",
+    matchAttachments: (text, digests, counts) => ({
+      text,
+      attachments: [
+        {
+          id: "image-" + (counts?.get(digests[0]) ?? 0),
+          name: "pic",
+          size: 3,
+          kind: "image",
+          mime: "image/png",
+        },
+      ],
+    }),
+  });
+  const picture = (uuid: string) =>
+    JSON.stringify({
+      type: "user",
+      uuid,
+      message: {
+        role: "user",
+        content: [
+          { type: "text", text: "caption" },
+          { type: "image", source: { type: "base64", data: "YWJj" } },
+        ],
+      },
+    });
+  mapper.push(picture("one"));
+  assert.deepEqual(mapper.push(picture("one")), []);
+  const [next] = mapper.push(picture("two"));
+  assert.equal(next.type === "user" && next.attachments?.[0].id, "image-1");
+});

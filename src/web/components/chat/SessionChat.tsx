@@ -11,7 +11,7 @@ import {
 } from "react";
 import { ChatAttachmentContext } from "./ChatAttachments";
 import {
-  pendingAttachments,
+  attachmentDraft,
   type SessionAttachment,
   type SessionAttachmentUpload,
 } from "../../../shared/session-attachments.js";
@@ -68,6 +68,7 @@ interface SessionChatProps {
   agentLabel?: string;
   statusBar?: SessionStatusBar;
   sessionId?: string;
+  firstPreviews?: Record<string, string>;
   load: "pending" | "error" | "success";
   found: boolean;
   history?: boolean;
@@ -112,6 +113,7 @@ interface SessionChatProps {
 export function SessionChat({
   statusBar,
   sessionId,
+  firstPreviews,
   load,
   found,
   history,
@@ -291,13 +293,7 @@ export function SessionChat({
     if (questionListed) return false;
     if (composer.enabled && composer.onStored && !attachments.length)
       return onSend(text, attachments);
-    const files = pendingAttachments(attachments);
-    const previews: Record<string, string> = {};
-    files.forEach((file, i) => {
-      if (file.kind === "image")
-        previews[file.id] =
-          "data:" + file.mime + ";base64," + attachments[i].data;
-    });
+    const { attachments: files, previews } = attachmentDraft(attachments);
     const mine = {
       text,
       attachments: files,
@@ -393,7 +389,9 @@ export function SessionChat({
           value={{
             sessionId,
             previews:
-              sent?.sessionId === sessionId ? sent?.previews : undefined,
+              sent && sent.sessionId === sessionId
+                ? sent.previews
+                : firstPreviews,
           }}
         >
           <ChatMessageList

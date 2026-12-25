@@ -52,6 +52,7 @@ function UserBubble({
         id={bodyId}
         className={cn(
           "wrap-anywhere whitespace-pre-wrap",
+          !!attachments?.length && !!text && "mt-(--space-sm)",
           folds && !expanded && "line-clamp-6",
         )}
       >

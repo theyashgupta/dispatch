@@ -111,3 +111,13 @@ export function pendingAttachments(
     };
   });
 }
+
+export function attachmentDraft(uploads: SessionAttachmentUpload[]) {
+  const attachments = pendingAttachments(uploads);
+  const previews: Record<string, string> = {};
+  attachments.forEach((file, i) => {
+    if (file.kind === "image")
+      previews[file.id] = "data:" + file.mime + ";base64," + uploads[i].data;
+  });
+  return { attachments, previews };
+}

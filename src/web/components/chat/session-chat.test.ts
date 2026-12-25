@@ -335,3 +335,30 @@ test("chat, card and review timelines render image-only history through the sele
     assert.doesNotMatch(html, /\[image\]|Attached files:/);
   }
 });
+
+test("the first pending image has its composer preview before history arrives", () => {
+  const src = "data:image/gif;base64,R0lGODlh";
+  const html = renderChat(undefined, [], false, {
+    sessionId: "chat:one",
+    firstPreviews: { "pending-0": src },
+    events: [
+      {
+        id: "pending-send",
+        seq: 1,
+        type: "user",
+        text: "",
+        attachments: [
+          {
+            id: "pending-0",
+            name: "one.gif",
+            kind: "image",
+            mime: "image/gif",
+            size: 6,
+          },
+        ],
+      },
+    ],
+  });
+  assert.ok(html.includes('src="' + src + '"'));
+  assert.doesNotMatch(html, /chat-attachments\//);
+});

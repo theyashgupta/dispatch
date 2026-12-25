@@ -836,3 +836,50 @@ test("session attachments survive reopen and disappear on session or owner delet
   queue.records?.delete("card", true);
   assert.deepEqual(queue.attachments?.list("b"), []);
 });
+
+test("image sends follow claim order even when one saved image is reused", () => {
+  const db = openBoardDb();
+  const sessionId = "chat:order";
+  const first = {
+    id: "a",
+    name: "a.png",
+    kind: "image" as const,
+    mime: "image/png",
+    size: 8,
+  };
+  const second = { ...first, id: "b", name: "b.png" };
+  db.queue.attachments?.save(
+    sessionId,
+    "order",
+    [first, second].map((file) => ({
+      ...file,
+      path: "/work/.dispatch-uploads/" + file.name,
+      sha256: "same",
+    })),
+  );
+  for (const [id, files] of [
+    ["later", [first]],
+    ["earlier", [second, first]],
+  ] as const) {
+    db.queue.addMessage({
+      id,
+      files,
+      sessionId,
+      ownerId: "order",
+      state: "waiting",
+      text: "",
+      system: false,
+    });
+  }
+  db.queue.finishTurn(sessionId, "earlier");
+  db.queue.finishTurn(sessionId, "later");
+  db.queue.finishTurn(sessionId);
+  assert.deepEqual(
+    openBoardDb()
+      .queue.attachments?.list(sessionId, true)
+      .map((file) => file.id),
+    ["b", "a", "a"],
+  );
+  db.queue.records?.delete(sessionId);
+  assert.deepEqual(db.queue.attachments?.list(sessionId, true), []);
+});

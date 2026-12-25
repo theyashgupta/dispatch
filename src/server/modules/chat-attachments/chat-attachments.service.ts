@@ -57,8 +57,9 @@ export function matchAttachments(
   sessionId: string,
   text: string,
   digests: readonly string[],
+  counts?: ReadonlyMap<string, number>,
 ) {
-  const rows = listAttachments(sessionId);
+  const rows = listAttachments(sessionId, digests.length > 0);
   const attachments: SessionAttachment[] = [];
   const marker = "Attached files: ";
   const start = text.lastIndexOf(marker);
@@ -76,10 +77,14 @@ export function matchAttachments(
     else if (attachments.length)
       text = text.slice(0, start).replace(/(?:\n\n| )$/, "");
   }
+  const blockCounts = new Map<string, number>();
   for (const digest of digests) {
-    const image = rows.find(
+    const images = rows.filter(
       (file) => file.kind === "image" && file.sha256 === digest,
     );
+    const index = blockCounts.get(digest) ?? counts?.get(digest) ?? 0;
+    blockCounts.set(digest, index + 1);
+    const image = images[index] ?? images.at(-1);
     if (!image) return undefined;
     attachments.push(reference(image));
   }

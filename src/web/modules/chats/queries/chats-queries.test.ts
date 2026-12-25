@@ -310,6 +310,7 @@ test("an accepted chat goes into the detail cache and the list reads again", asy
   assert.deepEqual(client.getQueryData(chatsKeys.firstSend("c1")), {
     text: "Fix it",
     attachments: [],
+    previews: {},
   });
   assert.equal(client.getQueryState(chatsKeys.list)?.isInvalidated, true);
 });
@@ -326,6 +327,7 @@ test("a created chat keeps its first message until the queue loads", async () =>
   assert.deepEqual(client.getQueryData(chatsKeys.firstSend("c1")), {
     text: "Fix it",
     attachments: [],
+    previews: {},
   });
 });
 
@@ -455,7 +457,7 @@ test("a missing worktree always sends the prune request", async () => {
   }
 });
 
-test("first send keeps only public attachment metadata until the queue loads", async () => {
+test("first send keeps a separate in-memory image preview until the queue loads", async () => {
   const client = new QueryClient();
   await createChatMutationOptions(client).onSuccess(
     { ok: true, chat: DETAIL },
@@ -467,6 +469,7 @@ test("first send keeps only public attachment metadata until the queue loads", a
   );
   assert.deepEqual(client.getQueryData(chatsKeys.firstSend("c1")), {
     text: "",
+    previews: { "pending-0": "data:image/gif;base64,R0lGODlh" },
     attachments: [
       {
         name: "one.gif",

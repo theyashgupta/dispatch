@@ -82,6 +82,7 @@ type EditDetail = Extract<ToolDetail, { kind: "edit" }>;
 
 export interface MapperState {
   seq: number;
+  imageCounts?: ReadonlyMap<string, number>;
   reportedCost: number;
   pendingCost?: number;
   compaction?: Extract<ChatEvent, { type: "compaction" }>;
@@ -257,11 +258,15 @@ function taskNotices(text: string): ChatEventBody[] {
   });
 }
 
+function unwrapPasted(raw: string) {
+  const unwrapped = raw.replace(PASTED, "$2");
+  return unwrapped === raw ? raw : unwrapped.trim();
+}
+
 /** Map one user text to its event bodies. See docs/adr/transcript-events.md. */
 function userTextBodies(raw: string, origin: string): ChatEventBody[] {
   if (origin === "task-notification") return taskNotices(raw.trimStart());
-  const unwrapped = raw.replace(PASTED, "$2");
-  const text = unwrapped === raw ? raw : unwrapped.trim();
+  const text = unwrapPasted(raw);
   if (text !== raw && /^\s*<pasted_content[ >]/.test(raw))
     return [{ type: "user", text: cap(text) }];
   const trimmed = text.trimStart();
@@ -313,12 +318,14 @@ export function createTranscriptMapper(opts: {
   matchAttachments?: (
     text: string,
     digests: readonly string[],
+    imageCounts?: ReadonlyMap<string, number>,
   ) => { text: string; attachments: SessionAttachment[] } | undefined;
 }): TranscriptMapper {
   const prefix = opts.cwd === "" ? null : opts.cwd.replace(/\/+$/, "") + "/";
   const ids = new Set<string>();
   const tools = new Map<string, ToolEvent>();
   let seq = opts.from?.seq ?? 0;
+  let imageCounts = opts.from?.imageCounts;
   let unknownCount = 0;
   let reportedCost = opts.from?.reportedCost ?? 0;
   let pendingCost = opts.from?.pendingCost;
@@ -542,7 +549,7 @@ export function createTranscriptMapper(opts: {
     return tool;
   }
 
-  function attachedUser(content: unknown) {
+  function attachedUser(content: unknown, repeated = false) {
     if (!opts.matchAttachments || opts.sidechain) return;
     const parts: unknown[] =
       typeof content === "string"
@@ -564,9 +571,16 @@ export function createTranscriptMapper(opts: {
         digests.push(hash("sha256", Buffer.from(part.source.data, "base64")));
       } else return;
     }
-    const text = texts.join("\n");
+    const text = unwrapPasted(texts.join("\n"));
     if (!digests.length && !text.includes("Attached files: ")) return;
-    return opts.matchAttachments(text, digests);
+    const matched = opts.matchAttachments(text, digests, imageCounts);
+    if (matched && digests.length && !repeated) {
+      const next = new Map(imageCounts);
+      for (const digest of digests)
+        next.set(digest, (next.get(digest) ?? 0) + 1);
+      imageCounts = next;
+    }
+    return matched;
   }
 
   function user(entry: Json): ChatEvent[] {
@@ -575,7 +589,9 @@ export function createTranscriptMapper(opts: {
     const content = isObject(entry.message) ? entry.message.content : undefined;
     const origin = isObject(entry.origin) ? str(entry.origin.kind) : "";
     const matched =
-      origin === "task-notification" ? undefined : attachedUser(content);
+      origin === "task-notification"
+        ? undefined
+        : attachedUser(content, ids.has(uuid + ":0"));
     if (matched) {
       const event = make(
         uuid + ":0",
@@ -761,6 +777,7 @@ export function createTranscriptMapper(opts: {
       afterHidden = false;
       if (type === "user") {
         if (opts.hidden?.has(str(entry.uuid))) {
+          if (isObject(entry.message)) attachedUser(entry.message.content);
           afterHidden = true;
           return [];
         }
@@ -806,6 +823,7 @@ export function createTranscriptMapper(opts: {
     state(): MapperState {
       return {
         seq,
+        ...(imageCounts && { imageCounts }),
         reportedCost,
         pendingCost,
         ...(compaction ? { compaction: { ...compaction } } : {}),

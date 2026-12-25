@@ -260,8 +260,11 @@ async function assertInside(cache: Cache, file: string): Promise<void> {
 
 function attachmentMatcher(key: string, sessionId: string | null) {
   const session = key.includes(":") ? key : sessionId;
-  return (text: string, digests: readonly string[]) =>
-    session ? matchAttachments(session, text, digests) : undefined;
+  return (
+    text: string,
+    digests: readonly string[],
+    counts?: ReadonlyMap<string, number>,
+  ) => (session ? matchAttachments(session, text, digests, counts) : undefined);
 }
 
 function fresh(

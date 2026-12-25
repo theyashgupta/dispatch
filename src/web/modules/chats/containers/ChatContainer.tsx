@@ -120,6 +120,7 @@ export function ChatContainer({ chat }: ChatContainerProps) {
   return (
     <SessionChat
       {...session}
+      firstPreviews={first.pending ? firstSend.previews : undefined}
       notes={
         queue && (
           <QueuedMessages

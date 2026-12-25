@@ -1,5 +1,5 @@
 import {
-  pendingAttachments,
+  attachmentDraft,
   type SessionAttachment,
 } from "../../../../shared/session-attachments.js";
 import {
@@ -168,7 +168,7 @@ export function createChatMutationOptions(queryClient: QueryClient) {
       const id = result.chat.id;
       queryClient.setQueryData(chatsKeys.firstSend(id), {
         text: request.text,
-        attachments: pendingAttachments(request.attachments ?? []),
+        ...attachmentDraft(request.attachments ?? []),
       });
       await queryClient.invalidateQueries({ queryKey: chatsKeys.list });
     },
@@ -179,16 +179,19 @@ export function createChatMutationOptions(queryClient: QueryClient) {
 export function useChatFirstSend(id: string): {
   text: string | null;
   attachments?: SessionAttachment[];
+  previews?: Record<string, string>;
   forget: () => void;
 } {
   const queryClient = useQueryClient();
   const first = queryClient.getQueryData<{
     text: string;
     attachments: SessionAttachment[];
+    previews: Record<string, string>;
   }>(chatsKeys.firstSend(id));
   return {
     text: first?.text ?? null,
     attachments: first?.attachments,
+    previews: first?.previews,
     forget: () =>
       queryClient.removeQueries({
         queryKey: chatsKeys.firstSend(id),

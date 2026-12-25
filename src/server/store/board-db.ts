@@ -137,7 +137,7 @@ export interface StoredAttachment extends SessionAttachment {
 export interface QueueStore {
   attachments?: {
     save(sessionId: string, ownerId: string, files: StoredAttachment[]): void;
-    list(sessionId: string): StoredAttachment[];
+    list(sessionId: string, inSendOrder?: boolean): StoredAttachment[];
     find(sessionId: string, id: string): StoredAttachment | undefined;
   };
   records?: QueueRecords;
@@ -394,6 +394,13 @@ function messageQueue(db: DatabaseSync): QueueStore {
   const insert = db.prepare(`INSERT INTO queued_messages
     (id,session_id,owner_id,text,files,position,state,system,created_at,updated_at)
     SELECT ?,?,?,?,?,coalesce(max(position),0)+1,?,?,?,? FROM queued_messages WHERE session_id=?`);
+  const recordImages =
+    db.prepare(`INSERT INTO chat_image_sends(session_id,message_id,slot,attachment_id)
+    SELECT q.session_id,q.id,f.key,a.id
+    FROM queued_messages q, json_each(q.files) f
+    JOIN chat_attachments a ON a.session_id=q.session_id AND a.id=json_extract(f.value,'$.id')
+    WHERE q.id=? AND a.kind='image' ORDER BY f.key
+    ON CONFLICT(session_id,message_id,slot) DO NOTHING`);
   const clearHeld =
     db.prepare(`UPDATE queued_messages SET state='removed', text='', files='[]', rev=rev+1, updated_at=?
     WHERE session_id=? AND state='held'`);
@@ -476,6 +483,7 @@ function messageQueue(db: DatabaseSync): QueueStore {
         now,
         now,
       );
+      if (row.state === "sending" && row.files.length) recordImages.run(row.id);
       if (row.state === "removed" || row.state === "delivered")
         trim.run(row.sessionId);
     },
@@ -524,7 +532,14 @@ function messageQueue(db: DatabaseSync): QueueStore {
           )
           .get(sessionId, id) as unknown as StoredAttachment | undefined;
       },
-      list(sessionId) {
+      list(sessionId, inSendOrder) {
+        if (inSendOrder)
+          return db
+            .prepare(`SELECT a.id,a.name,a.kind,a.mime,a.size,a.sha256,a.path
+          FROM chat_attachments a LEFT JOIN chat_image_sends s
+          ON s.session_id=a.session_id AND s.attachment_id=a.id
+          WHERE a.session_id=? ORDER BY s.seq IS NULL, s.seq, a.rowid`)
+            .all(sessionId) as unknown as StoredAttachment[];
         return db
           .prepare(
             "SELECT id,name,kind,mime,size,sha256,path FROM chat_attachments WHERE session_id=? ORDER BY rowid",
@@ -561,6 +576,7 @@ function messageQueue(db: DatabaseSync): QueueStore {
           now,
           sessionId,
         );
+        if (state === "sending" && files.length) recordImages.run(id);
         if (
           (input.clearHeld ?? !system) &&
           clearHeld.run(now, sessionId).changes
@@ -573,9 +589,10 @@ function messageQueue(db: DatabaseSync): QueueStore {
       return withTxn(db, () => {
         const now = Date.now();
         finishSending(sessionId, now);
-        return (
-          next === undefined || claim.run(now, sessionId, next).changes === 1
-        );
+        if (next === undefined) return true;
+        if (claim.run(now, sessionId, next).changes !== 1) return false;
+        recordImages.run(next);
+        return true;
       });
     },
     dropMessages(sessionId, ids, keep) {
@@ -1074,6 +1091,16 @@ export function openBoardDb(): BoardDb {
       size INTEGER NOT NULL, sha256 TEXT NOT NULL, path TEXT NOT NULL,
       PRIMARY KEY(session_id,id), UNIQUE(session_id,path,sha256)
     );
+    CREATE TABLE IF NOT EXISTS chat_image_sends (
+      seq INTEGER PRIMARY KEY,
+      session_id TEXT NOT NULL,
+      message_id TEXT NOT NULL,
+      slot INTEGER NOT NULL,
+      attachment_id TEXT NOT NULL,
+      UNIQUE(session_id,message_id,slot),
+      FOREIGN KEY(session_id,attachment_id) REFERENCES chat_attachments(session_id,id) ON DELETE CASCADE
+    );
+    CREATE INDEX IF NOT EXISTS chat_image_order ON chat_image_sends(session_id,attachment_id,seq);
     CREATE TABLE IF NOT EXISTS queued_messages (
       id TEXT PRIMARY KEY NOT NULL,
       session_id TEXT NOT NULL,

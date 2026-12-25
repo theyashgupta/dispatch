@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   pendingAttachments,
+  attachmentDraft,
   safeAttachmentName,
   sniffAttachment,
 } from "./session-attachments.js";
@@ -73,4 +74,15 @@ test("pending uploads use the bytes for type and omit their data", () => {
       },
     ],
   );
+});
+
+test("only pictures have separate composer previews", () => {
+  const draft = attachmentDraft([
+    { name: "one.svg", data: "PHN2Zy8+" },
+    { name: "two.gif", data: "R0lGODlh" },
+  ]);
+  assert.deepEqual(draft.previews, {
+    "pending-1": "data:image/gif;base64,R0lGODlh",
+  });
+  assert.ok(!JSON.stringify(draft.attachments).includes("R0lGODlh"));
 });
