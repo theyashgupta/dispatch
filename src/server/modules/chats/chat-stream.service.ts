@@ -197,6 +197,8 @@ const lastActive = new Map<string, number>();
 const sending = new Map<string, number>();
 const stopping = new Map<string, Promise<void>>();
 const deleted = new Set<string>();
+/** Separate snapshots keep children blocked across overlapping worktree checks. */
+const deletingParents = new Set<ChatRow>();
 const moves = new Map<string, Promise<unknown>>();
 const limited = new Set<string>();
 let admission: Promise<unknown> = Promise.resolve();
@@ -259,13 +261,15 @@ export async function withChatDeletion<T>(
     remove: (afterStop?: () => Promise<void>) => Promise<ChatRow>,
   ) => Promise<T>,
 ): Promise<T> {
-  const chat = { ...requireChat(id) };
-  deleted.add(id);
+  const parent = { ...requireChat(id) };
+  deletingParents.add(parent);
+  let removing = false;
   try {
-    return await run(chat, remove);
+    return await run(parent, remove);
   } finally {
-    deleted.delete(id);
-    if (records.has(id)) {
+    deletingParents.delete(parent);
+    if (removing) deleted.delete(id);
+    if (removing && records.has(id)) {
       await writeChat(id, () => {}).catch(() => {
         console.warn("[chats] kept record write failed");
       });
@@ -273,7 +277,10 @@ export async function withChatDeletion<T>(
   }
 
   async function remove(afterStop?: () => Promise<void>): Promise<ChatRow> {
+    const chat = { ...requireChat(id) };
     const key = chatKey(id);
+    removing = true;
+    deleted.add(id);
     try {
       const cancelling = calls.stop(id);
       if (cancelling) await cancelling;
@@ -650,11 +657,14 @@ async function chatLaunch(
 ): Promise<StreamLaunch> {
   const record = requireChat(id);
   function checkParent() {
-    if (record.parent && deleted.has(record.parent.chatId))
+    if (!record.parent) return;
+    for (const parent of deletingParents) {
+      if (parent.id !== record.parent.chatId) continue;
       throw refusal(
         "parent-chat-deleting",
         "Wait for the parent chat to finish deleting before sending a message.",
       );
+    }
   }
   checkParent();
   const providerId = sessionProvider(record);

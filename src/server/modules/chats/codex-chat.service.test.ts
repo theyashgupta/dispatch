@@ -330,6 +330,90 @@ async function storedChat(
   return id;
 }
 
+void test("a refused worktree delete keeps the chat readable and its queue moving during the check", async (t) => {
+  const { tempRepoWithWorkspace } =
+    await import("../../test-support/git-fixtures.js");
+  const { withChatWorktree } = await import("./chat-worktree.service.js");
+  const id = await storedChat(t);
+  const { repo, root: fixture } = await tempRepoWithWorkspace();
+  t.after(() => rmSync(fixture, { recursive: true, force: true }));
+  await withChatWorktree(id, repo, (folder, worktree) =>
+    stream.changeChat(id, (chat) => {
+      chat.folder = folder;
+      chat.worktree = worktree;
+    }),
+  );
+  const folder = stream.requireChat(id).folder;
+  await fsp.writeFile(join(folder, "dirty"), "data");
+  let finish = () => {};
+  const open = (args: OpenInput) => {
+    const session: TestSession = {
+      nativeId: args.nativeId ?? randomUUID(),
+      events: {
+        [Symbol.asyncIterator]: () => ({
+          next: () => Promise.resolve({ done: true, value: undefined }),
+        }),
+      },
+      terminal: () => null,
+      history: () => Promise.resolve({ events: [], cursor: null }),
+      configure: (options) => Promise.resolve(options),
+      answer: () => assert.fail("unexpected answer"),
+      send() {
+        const turnId = randomUUID();
+        const base = { sessionId: args.sessionId, turnId, at: "" };
+        args.onEvent?.({
+          ...base,
+          seq: 1,
+          type: "turn.started",
+          source: "chat",
+        });
+        finish = () =>
+          args.onEvent?.({
+            ...base,
+            seq: 2,
+            type: "turn.ended",
+            status: "completed",
+            code: "success",
+          });
+        return Promise.resolve({ turnId });
+      },
+      cancel: () => Promise.resolve({ stopped: true, restoreText: null }),
+      close() {
+        args.onExit?.({ code: null, signal: null });
+        return Promise.resolve();
+      },
+    };
+    args.onOpen?.(session);
+    return Promise.resolve(session);
+  };
+  t.mock.method(provider, "open", open);
+  await stream.sendChatInput(id, "first", [], false, { id: randomUUID() });
+  await setImmediate();
+  const next = randomUUID();
+  await stream.sendChatInput(id, "next", [], false, { id: next });
+  const queued = () => store.messageQueue().records?.find(next);
+  assert.equal(queued()?.state, "waiting");
+  let visible: string | undefined;
+  const lstat = fsp.lstat;
+  t.mock.method(
+    fsp,
+    "lstat",
+    (path: string) => {
+      if (path === folder) {
+        visible = stream.chatRecord(id)?.id;
+        finish();
+      }
+      return lstat(path);
+    },
+    { times: 1 },
+  );
+  await assert.rejects(chats.deleteChat(id, { worktree: "remove" }), {
+    code: "worktree-dirty",
+  });
+  assert.equal(visible, id);
+  assert.equal(queued()?.state, "sending");
+});
+
 void test("a failed provider stop warns once and does not prevent deletion", async (t) => {
   const id = await storedChat(t, "ready", () =>
     Promise.reject(new Error("unavailable")),
