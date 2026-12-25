@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import type { ProviderSession } from "../../modules/providers/index.js";
 import type { Card, Session } from "../../../shared/types.js";
 import { TERMINAL_ONLY_REASON } from "../../../shared/chat-commands.js";
 import { isolateEnv } from "../../test-support/fixtures.js";
@@ -15,14 +16,16 @@ const { setBoardRepository } = await import("../../store/board-repository.js");
 const { fakeBoardRepository } =
   await import("../../test-support/fake-board-repository.js");
 let readCard: () => Card | undefined = () => undefined;
-setBoardRepository(
-  fakeBoardRepository({
-    appendOrchestrationEvent: (e) => ({ ...e, id: 1 }),
-    getCard: () => readCard(),
-  }),
-);
+const repository = fakeBoardRepository({
+  appendOrchestrationEvent: (e) => ({ ...e, id: 1 }),
+  getCard: () => readCard(),
+});
+setBoardRepository(repository);
+const { getProvider, lookupProvider } =
+  await import("../../modules/providers/index.js");
 const {
   cardCommands,
+  checkedInput,
   lastChatSend,
   sessionTools,
   streamSendInput,
@@ -649,4 +652,147 @@ void test("a terminal draft explains how to send again and gets no key", async (
     details: { reason: "Send or clear the draft in the terminal first." },
   });
   assert.doesNotMatch(keyLog(), /send-keys/);
+});
+
+for (const stream of [false, true]) {
+  void test(stream ? "Claude queues" : "tmux types once", async (t) => {
+    const card = {
+      id: "card",
+      activeSessionId: "s",
+      sessions: [
+        {
+          id: "s",
+          provider: "claude",
+          state: "working",
+          ...(stream ? { runtime: "stream" } : { tmuxSession: "pane" }),
+        },
+      ],
+    } as unknown as Card;
+    t.mock.method(getProvider("claude").pane, "captureForInput", () =>
+      Promise.resolve({ pane: "ready" }),
+    );
+    const send = t.mock.method(sessionTools, "send", () =>
+      Promise.resolve("confirmed"),
+    );
+    const write = t.mock.method(sessionTools, "sendStream", () =>
+      Promise.resolve("queued"),
+    );
+    t.mock.method(sessionTools, "streamStatus", () => ({ requests: [] }));
+    assert.equal(
+      await userSendInput(card, "text", [], undefined, undefined, 0, "steer"),
+      stream ? "queued" : "confirmed",
+    );
+    assert.equal(send.mock.callCount(), stream ? 0 : 1);
+    assert.equal(write.mock.callCount(), stream ? 1 : 0);
+  });
+}
+
+void test("a steer cannot bypass image refusal", async () => {
+  const data = Buffer.from("89504e470d0a1a0a0101010101010101", "hex").toString(
+    "base64",
+  );
+  await assert.rejects(
+    checkedInput("x", [{ name: "x.png", data }], env.root, "stream", "codex"),
+    /images|attachment/,
+  );
+});
+
+void test("review steers share one cost and retain lost text", async (t) => {
+  const { store } = await import("../../store/board.store.js");
+  const stream = await import("./stream-session.js");
+  await store.load();
+  setBoardRepository(
+    fakeBoardRepository({ messageQueue: () => store.messageQueue() }),
+  );
+  const sessionId = "review:steer";
+  const ownerId = "owner";
+  const provider = lookupProvider("codex");
+  const done = () => Promise.resolve();
+  const launch = { argv: [], env: {}, cwd: env.root };
+  const costs: number[] = [];
+  stream.setStreamOwner("review", {
+    find: () => ({ provider: "codex", terminal: false, turnLost: false }),
+    isStarting: () => false,
+    launch: () => Promise.resolve(launch),
+    setModelChoice: done,
+    setState: done,
+    addCost: (_, __, cost) => {
+      costs.push(cost);
+      return done();
+    },
+    setContextMax: done,
+  });
+  const calls: string[] = [];
+  let end!: () => void;
+  const open: typeof provider.open = (input) => {
+    const child: ProviderSession = {
+      nativeId: "thread",
+      canSteer: true,
+      send: () => {
+        calls.push("start");
+        return Promise.resolve({ turnId: "turn" });
+      },
+      steer: (id, text, finish) => {
+        calls.push(text);
+        finish(id === "seen" ? "delivered" : "unknown");
+      },
+      close: done,
+      events: {
+        [Symbol.asyncIterator]: () => ({
+          next: () => Promise.resolve({ done: true, value: undefined }),
+        }),
+      },
+      configure: (options) => Promise.resolve(options),
+      answer: done,
+      terminal: () => null,
+      history: () => Promise.resolve({ events: [], cursor: null }),
+      cancel: () => Promise.resolve({ stopped: true, restoreText: null }),
+    };
+    end = () =>
+      input.onEvent?.({
+        type: "turn.ended",
+        turnId: "turn",
+        status: "completed",
+        code: "success",
+        costTotalUsd: 1,
+        sessionId,
+        at: new Date().toISOString(),
+        seq: 1,
+      });
+    input.onOpen?.(child);
+    return Promise.resolve(child);
+  };
+  t.mock.method(provider, "open", open);
+  t.after(async () => {
+    try {
+      await stream.stopStream(sessionId);
+    } finally {
+      setBoardRepository(repository);
+    }
+  });
+  await stream.startStream(ownerId, sessionId, launch, "start");
+  const status = () => stream.streamStatus(ownerId, sessionId);
+  assert.equal(status().canSteer, true);
+  const send = (id: string) =>
+    streamSendInput(
+      { ownerId, sessionId, provider: "codex", root: env.root },
+      id,
+      [],
+      () => {},
+      { id, delivery: "steer" },
+    );
+  assert.equal(await send("seen"), "delivered");
+  assert.equal(await send("seen"), "delivered");
+  assert.equal(await send("unread"), "failed");
+  await stream.interruptStreamTurn(ownerId, sessionId);
+  assert.equal(status().canSteer, false);
+  await assert.rejects(send("after-stop"), { code: "steer-refused" });
+  end();
+  assert.deepEqual(costs, [1]);
+  assert.equal(status().queued, 0);
+  assert.match(status().notice ?? "", /may not have been delivered.*unread/s);
+  assert.deepEqual(calls, ["start", "seen", "unread"]);
+  store.messageQueue().sweepQueue();
+  assert.match(status().notice ?? "", /unread/);
+  assert.equal(await send("unread"), "failed");
 });

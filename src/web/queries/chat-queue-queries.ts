@@ -10,7 +10,7 @@ import {
 import { toast } from "sonner";
 import type { SessionAttachmentUpload } from "../../shared/session-attachments.js";
 import { sendFailureCopy } from "../../shared/composer-state.js";
-import { showsQueue } from "../../shared/chat-queue.js";
+import { showsQueue, type Delivery } from "../../shared/chat-queue.js";
 import type { ApiFailure } from "@/lib/http";
 import type { StreamActionResult } from "./stream-api.js";
 import { changeQueue, listQueue, queueState } from "./chat-queue-api.js";
@@ -84,7 +84,10 @@ export function queueMutation(client: QueryClient, owner: string) {
 }
 
 type Draft = { id: string; text: string; hadFiles: boolean };
-type Snapshot = Draft & { files?: SessionAttachmentUpload[] };
+type Snapshot = Draft & {
+  files?: SessionAttachmentUpload[];
+  delivery?: Delivery;
+};
 function draftSend(key: string, value?: Draft | null) {
   try {
     const store = window.sessionStorage;
@@ -185,11 +188,11 @@ export function useChatQueue(owner: string, sessionId: string) {
     retry,
     mutate,
     refresh: options.refresh,
-    begin(text: string, files: SessionAttachmentUpload[]) {
+    begin(text: string, files: SessionAttachmentUpload[], delivery?: Delivery) {
       const id = retry.current?.id ?? crypto.randomUUID(),
         hadFiles = !!files.length;
       if (!retry.current) started.current = Date.now();
-      retry.current ??= { id, text, files, hadFiles };
+      retry.current ??= { id, text, files, hadFiles, delivery };
       draftSend(key, retry.current);
       hide(retry.current.id);
       return retry.current.id;

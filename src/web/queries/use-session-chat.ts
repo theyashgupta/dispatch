@@ -1,3 +1,4 @@
+import type { Delivery } from "../../shared/chat-queue.js";
 import { toast } from "sonner";
 import { useEffect, useMemo, useState } from "react";
 import { clientCommandAction } from "../../shared/chat-command-actions.js";
@@ -270,7 +271,7 @@ export function useSessionChat({
     question === null || question.mode === "checking"
       ? null
       : question.requests;
-  const composer =
+  const baseComposer =
     closed ??
     composerState(
       card,
@@ -278,6 +279,14 @@ export function useSessionChat({
       question?.mode ?? null,
     );
 
+  const composer =
+    baseComposer.enabled && isStream && (status?.canSteer || status?.agentLabel)
+      ? {
+          ...baseComposer,
+          canSteer: status.canSteer && streamRunning,
+          agentLabel: status.agentLabel,
+        }
+      : baseComposer;
   const modelState = useSessionModelQuery(
     { ...card, claudeAccountId: accountInput.id },
     shown,
@@ -501,10 +510,12 @@ export function useSessionChat({
   const onSend = async (
     text: string,
     attachments: SessionAttachmentUpload[],
+    delivery?: Delivery,
   ): Promise<boolean> => {
     if (!composer.enabled) return false;
     const retry = queue?.retry.current;
     if (retry && !retry.files) return false;
+    delivery = retry?.delivery ?? delivery;
     text = retry?.text ?? text;
     attachments = retry?.files ?? attachments;
     setAnswerError(null);
@@ -557,12 +568,15 @@ export function useSessionChat({
       accepted: false,
     };
     if (!queue && !turnRunning) setSubmission(attempt);
-    const id = queue?.begin(text, attachments);
+    const id =
+      queue?.begin(text, attachments, delivery) ??
+      (delivery ? crypto.randomUUID() : undefined);
     const input = {
       cardId: owner,
       sessionId,
       text,
       attachments,
+      ...(delivery ? { delivery } : {}),
       ...(id ? { id } : {}),
     };
     const result = await send.mutateAsync(input);
@@ -576,11 +590,13 @@ export function useSessionChat({
     if (queue && id) {
       const code = result.ok ? result.result : result.error;
       const httpStatus = result.ok ? 200 : result.status;
-      const final = [400, 404, 413].includes(httpStatus);
+      const final =
+        [400, 404, 413].includes(httpStatus) || code === "steer-refused";
       const answer = httpStatus >= 500 ? null : final ? "refused" : code;
       const stored = queue.settle(id, answer, result.ok);
       if (!stored && !final) return false;
-      if (stored && code !== "delivered") queue.remember(id, text, attachments);
+      if (stored && code !== "delivered" && delivery !== "steer")
+        queue.remember(id, text, attachments);
     }
     let read: Promise<void> | null = null;
     if (!queue && result.ok && isStream && sessionId !== undefined) {

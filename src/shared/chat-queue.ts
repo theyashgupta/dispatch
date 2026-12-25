@@ -1,3 +1,6 @@
+export type Delivery = "steer" | "queue";
+export type SteerResult = "delivered" | "declined" | "unknown";
+
 export interface QueueRow {
   id: string;
   ownerId: string;

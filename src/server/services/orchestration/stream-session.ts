@@ -13,6 +13,7 @@ import {
   endMessage,
   settleMessages,
   heldText,
+  steerNotice,
   setQueuePort,
   holdMessages,
   waitingRows,
@@ -1457,6 +1458,8 @@ export function streamStatus(cardId: string, sessionId: string): StreamStatus {
   const entry = streams.get(sessionId);
   const contextMax = entry?.contextMax ?? session?.contextMax;
   const stored = notices.get(sessionId);
+  const uncertain =
+    session?.provider === "codex" ? steerNotice(sessionId) : null;
   const notice =
     entry === undefined &&
     stored !== undefined &&
@@ -1464,6 +1467,13 @@ export function streamStatus(cardId: string, sessionId: string): StreamStatus {
       ? (session?.endedNotice ?? stored)
       : stored;
   return {
+    ...(session?.provider === "codex" && {
+      canSteer:
+        !!entry?.child.canSteer &&
+        !entry.interrupted &&
+        entry.turn === "running",
+      agentLabel: lookupProvider(session.provider).label,
+    }),
     alive: entry !== undefined,
     ...(contextMax === undefined ? {} : { contextMax }),
     turn: entry?.turn ?? "idle",
@@ -1476,8 +1486,9 @@ export function streamStatus(cardId: string, sessionId: string): StreamStatus {
         )
       : [],
     terminal: session?.terminal ?? false,
-    notice:
-      notice === undefined
+    notice: uncertain
+      ? [notice, uncertain].filter(Boolean).join("\n")
+      : notice === undefined
         ? session?.turnLost
           ? TURN_LOST_NOTICE.replace(
               "Claude",
@@ -1710,7 +1721,7 @@ export function holdStream(owner: string, key: string, id: string) {
   return { stopped: receipt.stopped, restoreText: null };
 }
 
-function checkedContent(row: QueueRow): UserContent {
+function checkedContent(row: Pick<QueueRow, "files" | "text">): UserContent {
   const paths: string[] = [];
   const images: Exclude<UserContent, string> = [];
   for (const file of row.files) {
@@ -1905,6 +1916,27 @@ export function queueTextTarget(owner: string, key: string) {
 }
 
 setQueuePort({
+  steer(input, delivery) {
+    const entry = streams.get(input.sessionId);
+    if (!entry?.child.steer) {
+      if (
+        delivery === "steer" &&
+        findSession(input.ownerId, input.sessionId)?.provider === "codex"
+      )
+        throw new ConflictError("steer-refused");
+      return;
+    }
+    if (entry.interrupted || entry.requests.size)
+      throw new ConflictError("steer-refused");
+    if (entry.turn !== "running") {
+      if (delivery === "steer") throw new ConflictError("steer-refused");
+      return;
+    }
+    if (!entry.child.canSteer) throw new ConflictError("steer-refused");
+    const text = checkedContent(input);
+    if (typeof text !== "string") throw new ConflictError("steer-refused");
+    return (finish) => entry.child.steer!(input.id, text, finish);
+  },
   prepare(owner, key) {
     return portOf(key).prepareQueue?.(owner, key) ?? Promise.resolve();
   },

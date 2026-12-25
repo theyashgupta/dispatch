@@ -258,6 +258,23 @@ export class CodexClient {
       ...policy(mode, cwd, approval),
     });
   }
+  /**
+   * Bind follow-up input to the turn the caller observed.
+   * @remarks Adapted from T3 Code's CodexAdapter.steerTurn.
+   */
+  steerTurn(
+    threadId: string,
+    expectedTurnId: string,
+    text: string,
+    clientUserMessageId: string,
+  ) {
+    return this.#call<{ turnId: string }>("turn/steer", {
+      threadId,
+      expectedTurnId,
+      input: [{ type: "text", text, text_elements: [] }],
+      clientUserMessageId,
+    });
+  }
   interruptTurn(threadId: string, turnId: string) {
     return this.#call("turn/interrupt", { threadId, turnId });
   }

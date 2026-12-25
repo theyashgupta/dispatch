@@ -31,6 +31,8 @@ export interface StreamRequest {
 }
 
 export interface StreamStatus {
+  canSteer?: boolean;
+  agentLabel?: string;
   sessionId?: string;
   contextMax?: number;
   alive: boolean;

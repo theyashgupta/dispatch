@@ -76,11 +76,16 @@ test("queue actions send the revision or hold and reload on conflicts", async (t
   client.clear();
 });
 
-function plain(client: QueryClient, turn: "running" | "idle" = "running") {
+function plain(
+  client: QueryClient,
+  turn: "running" | "idle" = "running",
+  canSteer = false,
+) {
   const owner = { chatId: "one" };
   const sessionId = "chat:one";
   client.setQueryData(streamKeys.status(owner, sessionId), {
     turn,
+    canSteer,
     alive: true,
     requests: [],
     queued: 1,
@@ -372,3 +377,52 @@ for (const enabled of [false, true]) {
     client.clear();
   });
 }
+
+for (const delivery of ["steer", "queue"] as const) {
+  test(`a manual retry keeps the ${delivery} choice and id`, async (t) => {
+    const client = new QueryClient();
+    t.after(() => client.clear());
+    const sent: { id: string; delivery: string }[] = [];
+    t.mock.method(globalThis, "fetch", (url: string, init: RequestInit) => {
+      if (!url.endsWith("/input"))
+        return Promise.resolve(Response.json({ rows: [] }));
+      const body = init.body;
+      if (typeof body !== "string") return assert.fail();
+      sent.push(JSON.parse(body) as (typeof sent)[number]);
+      if (sent.length === 1) return Promise.reject(new Error("lost reply"));
+      const result = delivery === "steer" ? "sending" : "waiting";
+      return Promise.resolve(Response.json({ result }));
+    });
+    const chat = plain(client, "running", true);
+    assert.ok(chat.composer.enabled && chat.composer.canSteer);
+    assert.equal(await chat.onSend("focus", [], delivery), false);
+    assert.equal(await chat.onSend("focus", []), true);
+    assert.equal(sent[0].delivery, delivery);
+    assert.deepEqual(sent[1], sent[0]);
+    assert.ok(sent[0].id);
+    const rows = client.getQueryData<QueueRow[]>(["chat-queue", "one"]);
+    assert.equal(rows?.length, delivery === "steer" ? 0 : 1);
+  });
+}
+
+test("a refused steer unlocks the draft without retrying", async (t) => {
+  const client = new QueryClient();
+  t.after(() => client.clear());
+  const ids: string[] = [];
+  t.mock.method(toast, "error", () => undefined);
+  t.mock.method(globalThis, "fetch", (url: string, init: RequestInit) => {
+    if (!url.endsWith("/input"))
+      return Promise.resolve(Response.json({ rows: [] }));
+    const body = init.body;
+    if (typeof body !== "string") return assert.fail();
+    ids.push((JSON.parse(body) as { id: string }).id);
+    return Promise.resolve(
+      Response.json({ error: "steer-refused" }, { status: 409 }),
+    );
+  });
+  const chat = plain(client, "running", true);
+  assert.equal(await chat.onSend("focus", [], "steer"), false);
+  assert.equal(ids.length, 1);
+  assert.equal(await chat.onSend("edited", [], "steer"), false);
+  assert.notEqual(ids[0], ids[1]);
+});

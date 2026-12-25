@@ -16,10 +16,14 @@ interface Field {
   children?: ReactNode;
   "data-composer"?: string;
   "data-has-attachments"?: boolean;
+  "aria-label"?: string;
+  onClick?: (event: { ctrlKey: boolean; metaKey: boolean }) => void;
   value: string;
   onChange: (event: { target: { value: string } }) => void;
   onKeyDown: (event: {
     key: string;
+    metaKey?: boolean;
+    ctrlKey?: boolean;
     nativeEvent: object;
     preventDefault: () => void;
   }) => void;
@@ -58,6 +62,8 @@ for (const enabled of [false, true]) {
           Reflect.deleteProperty(globalThis, key);
       });
       let field!: Field;
+      let sendButton: Field | undefined;
+      let mode: string | undefined;
       let drop!: NonNullable<Field["onDrop"]>;
       let stored = false;
       let resolve!: (ok: boolean) => void;
@@ -68,6 +74,7 @@ for (const enabled of [false, true]) {
       function inspect(node: ReactNode) {
         if (!isValidElement<Field>(node)) return;
         if (node.props["data-composer"] !== undefined) field = node.props;
+        if (node.props["aria-label"] === "Send") sendButton = node.props;
         if (node.props.onDrop) drop = node.props.onDrop;
         Children.forEach(node.props.children, inspect);
       }
@@ -76,15 +83,18 @@ for (const enabled of [false, true]) {
           ChatComposer({
             state: {
               enabled: true,
+              canSteer: true,
               onStored: showsQueue(enabled ? "chat:one" : "review:one")
                 ? () => {
                     stored = true;
                   }
                 : undefined,
             },
+            stop: { pending: false, onStop() {} },
             pending: false,
             feedback: null,
-            onSend: (text, files) => {
+            onSend: (text, files, delivery) => {
+              mode = delivery;
               sent.push(text, ...files.map((f) => f.name));
               return response;
             },
@@ -96,6 +106,7 @@ for (const enabled of [false, true]) {
       const type = (value: string) => {
         act(() => field.onChange({ target: { value } }));
       };
+      assert.equal(Boolean(sendButton), false);
       type("hello");
       await act(async () => {
         drop({
@@ -107,13 +118,21 @@ for (const enabled of [false, true]) {
         });
         await Promise.resolve();
       });
-      act(() =>
+      const click = (queued: boolean) => {
+        const button = sendButton;
+        assert.ok(button?.onClick);
+        button.onClick({ ctrlKey: queued, metaKey: queued });
+      };
+      const enter = (queued: boolean) =>
         field.onKeyDown({
           key: "Enter",
+          ctrlKey: queued,
+          metaKey: queued,
           nativeEvent: {},
           preventDefault: () => undefined,
-        }),
-      );
+        });
+      act(() => (enabled ? enter(false) : click(true)));
+      assert.equal(mode, enabled ? "steer" : "queue");
       assert.deepEqual(sent, ["hello", "note.txt"]);
       assert.equal(field.value, enabled ? "hello" : "");
       assert.equal(!!field["data-has-attachments"], enabled);
@@ -126,6 +145,13 @@ for (const enabled of [false, true]) {
       assert.equal(field.value, enabled ? "later" : "hello\nlater");
       assert.equal(!!field["data-has-attachments"], !enabled);
       assert.equal(stored, enabled);
+      await act(async () => {
+        if (enabled) enter(true);
+        else click(false);
+        await response;
+      });
+      assert.equal(mode, enabled ? "queue" : "steer");
+      if (!enabled) assert.equal(field.value, "hello\nlater");
     },
   );
 }

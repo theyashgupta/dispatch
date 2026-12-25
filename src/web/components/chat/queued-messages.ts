@@ -74,6 +74,13 @@ function queuePresentation(
         copy: false,
       };
     case "failed":
+      if (reason === "steer-unknown")
+        return {
+          label: "This message may not have been delivered",
+          detail: "",
+          send: "Send again",
+          copy: true,
+        };
       return {
         label:
           reason === "unknown"

@@ -1,3 +1,4 @@
+import type { SteerResult } from "../../../../shared/chat-queue.js";
 import type { ActivityItem } from "../../../../shared/session-activity.js";
 import type { CodexCallbacks } from "./codex.js";
 import type { ChatEvent } from "../../../../shared/transcript-events.js";
@@ -271,6 +272,8 @@ export interface OpenInput {
 }
 
 export interface ProviderSession {
+  readonly canSteer?: boolean;
+  steer?(id: string, text: string, finish: (result: SteerResult) => void): void;
   readonly nativeId: string;
   readonly events: AsyncIterable<SessionEvent>;
   send(input: UserContent, turn: TurnOptions): Promise<{ turnId: string }>;

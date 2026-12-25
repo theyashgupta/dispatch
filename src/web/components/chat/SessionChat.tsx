@@ -1,3 +1,4 @@
+import type { Delivery } from "../../../shared/chat-queue.js";
 import { answerAllowed, requestPanel } from "../../../shared/chat-motion.js";
 import { useMediaQuery } from "@/components/ui/hooks/use-media-query";
 import { sessionAgentLabel } from "../../../shared/server-version.js";
@@ -81,6 +82,7 @@ interface SessionChatProps {
   onSend: (
     text: string,
     attachments: SessionAttachmentUpload[],
+    delivery?: Delivery,
   ) => Promise<boolean>;
   onOpenTerminal?: () => void;
   stream?: SessionChatStream | null;
@@ -280,9 +282,11 @@ export function SessionChat({
   const send = async (
     text: string,
     attachments: SessionAttachmentUpload[],
+    delivery?: Delivery,
   ): Promise<boolean> => {
     if (questionListed) return false;
-    if (composer.enabled && composer.onStored) return onSend(text, attachments);
+    if (delivery || (composer.enabled && composer.onStored))
+      return onSend(text, attachments, delivery);
     const mine = {
       text,
       after:
@@ -472,6 +476,7 @@ export function SessionChat({
               placeholder={answer === null ? undefined : "Type your own answer"}
               onDraftChange={onDraftChange}
               answer={answer}
+              agentLabel={agentLabel}
               onSend={send}
               onOpenTerminal={onOpenTerminal}
               status={status}

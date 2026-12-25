@@ -1,5 +1,9 @@
 import { randomUUID } from "node:crypto";
-import { showsQueue } from "../../../shared/chat-queue.js";
+import {
+  showsQueue,
+  type Delivery,
+  type SteerResult,
+} from "../../../shared/chat-queue.js";
 import { ConflictError, NotFoundError } from "../../shared/errors/index.js";
 import { withTurnAdmission } from "../updates/index.js";
 import {
@@ -12,6 +16,7 @@ interface PendingChanges {
   hold: string[];
   remove: string[];
 }
+const steering = new Map<string, string>();
 const pending = new Map<string, PendingChanges>();
 const pendingReadHolds = new Map<string, Set<string>>();
 
@@ -32,6 +37,8 @@ function recordStop(sessionId: string, holdId: string) {
 }
 
 function clearPending(key: string) {
+  for (const [id, session] of steering)
+    if (session === key) steering.delete(id);
   lastStop.delete(key);
   pending.delete(key);
   pendingReadHolds.delete(key);
@@ -140,6 +147,10 @@ export const HELD_MAX = 10;
 export const HELD_BYTES_MAX = 20 * 1024 * 1024;
 
 interface QueuePort {
+  steer?(
+    input: QueueMessage,
+    delivery?: Delivery,
+  ): ((finish: (result: SteerResult) => void) => void) | undefined;
   running(sessionId: string): boolean;
   check(owner: string, session: string, retry: boolean): void;
   pump(owner: string, session: string): void;
@@ -235,7 +246,11 @@ export function sessionRows(key: string) {
 export function listQueue(owner: string) {
   return readRows(owner, true)
     .filter(
-      (r) => !r.system && r.state !== "removed" && r.state !== "delivered",
+      (r) =>
+        !steering.has(r.id) &&
+        !r.system &&
+        r.state !== "removed" &&
+        r.state !== "delivered",
     )
     .map((r) => ({
       ...r,
@@ -268,13 +283,13 @@ export function messageState(id: string) {
   const row = records().find(id);
   if (!row && storing.has(id)) throw new ConflictError("still-storing");
   if (!row || row.system) throw new NotFoundError("row-gone");
-  return row.state;
+  return steering.has(id) ? "sending" : row.state;
 }
 export function knownMessage(id: string, key: string) {
   const row = records().find(id);
   if (row && (row.sessionId !== key || row.system))
     throw new ConflictError("id-conflict");
-  return row?.state;
+  return steering.has(id) ? "sending" : row?.state;
 }
 function change(row: QueueRow, patch: Partial<QueueRow>) {
   const next = { ...row, ...patch };
@@ -292,6 +307,7 @@ function change(row: QueueRow, patch: Partial<QueueRow>) {
   return next.state;
 }
 function target(id: string) {
+  if (steering.has(id)) throw new ConflictError("row-sent");
   const row = records().find(id);
   if (!row || row.system)
     throw new ConflictError("row-gone", { state: "removed" });
@@ -331,7 +347,87 @@ function last(rows: QueueRow[]) {
   return (rows.at(-1)?.position ?? 0) + 1;
 }
 
-export function enqueueMessage(input: QueueMessage, arrival = stopCount()) {
+export function steerNotice(key: string) {
+  if (showsQueue(key)) return null;
+  try {
+    const texts = sessionRows(key)
+      .filter(
+        (r) =>
+          r.state === "failed" &&
+          r.reason === "steer-unknown" &&
+          !steering.has(r.id),
+      )
+      .map((r) => [r.text, ...r.files.map((f) => f.name)].join("\n"));
+    return texts.length
+      ? "This message may not have been delivered.\n" + texts.join("\n\n")
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Persist uncertainty before writing so a crash cannot replay a steer or claim the turn slot. */
+function storeSteer(
+  input: QueueMessage,
+  send: (finish: (result: SteerResult) => void) => void,
+  arrival: number,
+) {
+  const { id, sessionId: key, ownerId } = input;
+  const db = records();
+  const row: QueueRow = {
+    ...input,
+    state: "failed",
+    reason: "steer-unknown",
+    holdId: null,
+    position: last(db.list(key)),
+    rev: 1,
+  };
+  db.onDelete = clearPending;
+  db.save(row);
+  steering.set(id, key);
+  function finish(result: SteerResult) {
+    steering.delete(id);
+    if (result === "unknown") return;
+    try {
+      const saved = db.find(id);
+      if (
+        saved?.sessionId !== key ||
+        saved.rev !== row.rev ||
+        saved.reason !== "steer-unknown" ||
+        saved.state !== "failed"
+      )
+        return;
+      if (result === "delivered") {
+        change(saved, { state: "delivered", reason: null });
+        return;
+      }
+      const holdId = stopSince(key, arrival);
+      change(saved, {
+        state: holdId ? "held" : "waiting",
+        reason: holdId ? "stopped" : null,
+        holdId,
+        position: last(db.list(key)),
+      });
+      if (!holdId) port.pump(ownerId, key);
+    } catch {
+      console.warn("[stream] steer result write failed");
+    }
+  }
+  try {
+    send(finish);
+  } catch (error) {
+    steering.delete(id);
+    change(row, { state: "removed", reason: null });
+    throw error;
+  }
+  return messageState(id);
+}
+
+export function enqueueMessage(
+  input: QueueMessage,
+  arrival = stopCount(),
+  delivery?: Delivery,
+) {
   const { sessionId: key, id, ownerId } = input;
   const known = knownMessage(id, key);
   if (known) return known;
@@ -339,6 +435,12 @@ export function enqueueMessage(input: QueueMessage, arrival = stopCount()) {
   const db = records();
   flush(key);
   const holdId = stopSince(key, arrival);
+  const steer =
+    delivery === "queue" ? undefined : port.steer?.(input, delivery);
+  if (steer) {
+    if (holdId) throw new ConflictError("steer-refused");
+    return storeSteer(input, steer, arrival);
+  }
   db.transaction(() => {
     const rows = db.list(key);
     capacity(rows, input);

@@ -1,3 +1,4 @@
+import type { Delivery } from "../../../shared/chat-queue.js";
 import {
   storeFailedFirst,
   deleteQueue,
@@ -719,7 +720,12 @@ export function sendChatInput(
   text: string,
   uploads: SessionAttachmentUpload[],
   first = false,
-  options: { id?: string; continuation?: boolean; arrival?: number } = {},
+  options: {
+    id?: string;
+    continuation?: boolean;
+    arrival?: number;
+    delivery?: Delivery;
+  } = {},
 ): Promise<InputResult> {
   if (first) options = { ...options, id };
   const arrival = options.arrival ?? stopCount();
@@ -741,7 +747,12 @@ async function sendAdmitted(
   id: string,
   text: string,
   uploads: SessionAttachmentUpload[],
-  options: { id?: string; continuation?: boolean; arrival: number },
+  options: {
+    id?: string;
+    continuation?: boolean;
+    arrival: number;
+    delivery?: Delivery;
+  },
 ): Promise<InputResult> {
   for (let p = stopping.get(id); p; p = stopping.get(id)) await p;
   sending.set(id, (sending.get(id) ?? 0) + 1);

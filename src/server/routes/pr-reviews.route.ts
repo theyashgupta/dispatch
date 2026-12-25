@@ -482,6 +482,7 @@ prReviewsRouter.post("/pr-reviews/:id/input", async (req, res) => {
     text,
     attachments,
     id: messageId,
+    delivery,
   } = parseOrThrow(inputBodySchema, req.body);
   res.status(200).json({
     result: await sendReviewInput(
@@ -490,6 +491,7 @@ prReviewsRouter.post("/pr-reviews/:id/input", async (req, res) => {
       attachments ?? [],
       messageId,
       arrival,
+      delivery,
     ),
   });
 });

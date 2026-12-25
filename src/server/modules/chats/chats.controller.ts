@@ -150,6 +150,7 @@ chatsRouter.post("/chats/:id/input", async (req, res) => {
     text,
     attachments,
     id: messageId,
+    delivery,
   } = parseOrThrow(inputBodySchema, req.body);
   const body: ChatInputResponse = {
     result: await orFail(
@@ -158,6 +159,7 @@ chatsRouter.post("/chats/:id/input", async (req, res) => {
         sendChatInput(id, text, attachments ?? [], false, {
           id: messageId,
           arrival,
+          delivery,
         }),
       "[chats] send failed:",
     ),

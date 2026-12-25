@@ -20,6 +20,8 @@ import type { Card, SupervisorState } from "./types.js";
 export type ComposerState =
   | {
       enabled: true;
+      canSteer?: boolean;
+      agentLabel?: string;
       parkedNotice?: string;
       onStored?: () => void;
       lock?: { text: string; files?: SessionAttachmentUpload[] } | null;
@@ -177,6 +179,8 @@ export function sendFailureCopy(failure: SendFailure): string {
         parkRefusalText(failure.reason, failure.message) ??
         PARK_REFUSALS["resume-failed"]
       );
+    case "steer-refused":
+      return "The turn cannot take a message. Your draft is still here.";
     case "session-state-refused":
       return `Claude can't take input right now${why}.`;
     case "session-changed":

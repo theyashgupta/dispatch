@@ -247,6 +247,23 @@ async function fakeStream(t: TestContext, key: string) {
   };
 }
 
+void test("a Claude stream queues a steer request", async (t) => {
+  const key = "review:plain";
+  const s = await fakeStream(t, key);
+  assert.ok(!s.status().canSteer);
+  assert.equal(
+    queue.enqueueMessage({ ...message(key, "follow"), files: [] }, 0, "steer"),
+    "waiting",
+  );
+  assert.deepEqual(s.sent, ["running"]);
+  assert.equal(s.status().queued, 1);
+  s.result();
+  await new Promise(setImmediate);
+  assert.deepEqual(s.sent, ["running", "follow"]);
+  s.result();
+  await new Promise(setImmediate);
+});
+
 void test("a failed claim returns the entire queue to the composer", async (t) => {
   const s = await fakeStream(t, "review:claim");
   await s.send("first");
@@ -383,4 +400,63 @@ void test("boot retries recover only pre-boot user rows of existing listed chats
   assert.equal(row("orphan"), undefined);
   assert.equal(row("later")?.state, "waiting");
   assert.equal(row("later-review")?.state, "waiting");
+});
+
+void test("steers preserve waiting order and the sending slot", () => {
+  const key = "chat:steer";
+  const results = new Map<
+    string,
+    (r: "delivered" | "unknown" | "declined") => void
+  >();
+  let calls = 0;
+  queue.setQueuePort({
+    running: () => true,
+    check() {},
+    pump() {},
+    prepare: () => Promise.resolve(),
+    steer: (input) => (finish) => {
+      calls++;
+      results.set(input.id, finish);
+    },
+  });
+  queue.addMessage({ ...message(key, "active"), state: "sending" });
+  queue.enqueueMessage(message(key, "before"), 0, "queue");
+  const send = (id: string) =>
+    queue.enqueueMessage(message(key, id), 0, "steer");
+  assert.equal(send("accepted"), "sending");
+  assert.equal(send("accepted"), "sending");
+  assert.equal(calls, 1);
+  assert.equal(queue.messageState("accepted"), "sending");
+  assert.ok(!queue.listQueue("owner").some((r) => r.id === "accepted"));
+  results.get("accepted")!("delivered");
+  assert.equal(send("accepted"), "delivered");
+  assert.equal(row("accepted")?.text, "");
+  assert.equal(row("active")?.state, "sending");
+  send("lost");
+  results.get("lost")!("unknown");
+  assert.equal(send("lost"), "failed");
+  assert.equal(row("lost")?.text, "lost");
+  assert.equal(row("lost")?.reason, "steer-unknown");
+  send("declined");
+  queue.enqueueMessage(message(key, "during"), 0, "queue");
+  results.get("declined")!("declined");
+  assert.equal(send("declined"), "waiting");
+  assert.deepEqual(
+    queue.waitingRows(key)?.map((r) => r.id),
+    ["before", "during", "declined"],
+  );
+  assert.equal(calls, 3);
+});
+
+void test("a stream with no steer capability keeps the message waiting", () => {
+  queue.setQueuePort({
+    running: () => true,
+    check() {},
+    pump() {},
+    prepare: () => Promise.resolve(),
+  });
+  assert.equal(
+    queue.enqueueMessage(message("chat:plain", "plain"), 0, "steer"),
+    "waiting",
+  );
 });

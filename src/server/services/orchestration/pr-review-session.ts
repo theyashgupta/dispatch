@@ -1,3 +1,4 @@
+import type { Delivery } from "../../../shared/chat-queue.js";
 import {
   deleteQueue,
   knownMessage,
@@ -1564,6 +1565,7 @@ export async function sendReviewInput(
   uploads: SessionAttachmentUpload[],
   messageId?: string,
   arrival = stopCount(),
+  delivery?: Delivery,
 ): Promise<InputResult> {
   if (messageId) {
     const known = knownMessage(messageId, reviewKey(id));
@@ -1590,7 +1592,7 @@ export async function sendReviewInput(
           });
         }
       },
-      { id: messageId, arrival },
+      { id: messageId, arrival, delivery },
     );
   };
   return messageId

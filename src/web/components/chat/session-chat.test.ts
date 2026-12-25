@@ -304,3 +304,27 @@ test("an unrelated send error stays hidden when the composer is disabled or repl
     assert.ok(!html.includes(text));
   }
 });
+
+test("only a steerable running draft shows both actions", () => {
+  const stop = { pending: false, onStop() {} };
+  const draft = { preset: { text: "Check this" }, stop };
+  const composer = { enabled: true as const, canSteer: true };
+  const render = (pending: boolean) =>
+    renderChat(emptyStream, [], false, {
+      ...draft,
+      composer,
+      agentLabel: "Helper",
+      stop: { ...stop, pending },
+    });
+  assert.match(render(false), /aria-label="Send"/);
+  assert.match(render(false), /steer Helper.*click.*Enter.*queue/);
+  assert.doesNotMatch(render(true), /aria-label="Send"/);
+  assert.doesNotMatch(
+    renderChat(emptyStream, [], false, draft),
+    /steer|aria-label="Send"/,
+  );
+  assert.doesNotMatch(
+    renderChat(emptyStream, [], false, { composer, stop }),
+    /aria-label="Send"/,
+  );
+});

@@ -177,6 +177,7 @@ export async function fakeCodex(options: Options = {}) {
     }
     if (method === "turn/start")
       reply({ turn: { id: approval.params.turnId } });
+    else if (method === "turn/steer") reply({ turnId: params.expectedTurnId });
     else if (method === "thread/settings/update") reply({});
     else reply({ thread: { id: threadId }, sandbox: policy });
   }

@@ -547,7 +547,9 @@ function messageQueue(db: DatabaseSync): QueueStore {
       withTxn(db, () => {
         const exists = db.prepare("SELECT 1 FROM chats WHERE id=?");
         const discard = db.prepare(
-          "DELETE FROM queued_messages WHERE id=? AND (? OR state IN ('waiting','held','sending','failed'))",
+          `DELETE FROM queued_messages WHERE id=? AND
+          (? OR state IN ('waiting','held','sending') OR
+          (state='failed' AND reason IS NOT 'steer-unknown'))`,
         );
         const recover = db.prepare(`UPDATE queued_messages SET
           state=CASE WHEN state='sending' THEN 'failed' ELSE 'held' END,

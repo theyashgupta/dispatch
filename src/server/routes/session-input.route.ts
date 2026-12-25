@@ -48,6 +48,7 @@ const attachmentSchema = z.strictObject(
 export const inputBodySchema = z
   .strictObject(
     {
+      delivery: z.enum(["steer", "queue"], "invalid-delivery").optional(),
       id: z.uuid("invalid-id").optional(),
       text: z.string("invalid-text").max(SESSION_INPUT_MAX, "invalid-text"),
       attachments: z
@@ -73,7 +74,7 @@ sessionInputRouter.post("/sessions/:cardId/input", async (req, res) => {
   const active = card.sessions?.find((s) => s.id === card.activeSessionId);
   const body: unknown = req.body;
   const terminal = active?.runtime !== "stream" && active?.tmuxSession;
-  const { text, attachments, id, sessionId } = parseOrThrow(
+  const { text, attachments, id, sessionId, delivery } = parseOrThrow(
     cardInputBodySchema,
     terminal && body && typeof body === "object" && "id" in body
       ? { ...body, id: undefined }
@@ -111,6 +112,7 @@ sessionInputRouter.post("/sessions/:cardId/input", async (req, res) => {
       messageId,
       sessionId,
       arrival,
+      delivery,
     ),
   });
 });

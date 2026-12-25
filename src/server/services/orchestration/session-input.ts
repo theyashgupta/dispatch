@@ -1,4 +1,5 @@
-import { hash } from "node:crypto";
+import type { Delivery } from "../../../shared/chat-queue.js";
+import { hash, randomUUID } from "node:crypto";
 import {
   enqueueMessage,
   stopCount,
@@ -444,8 +445,21 @@ export async function streamSendInput(
   text: string,
   uploads: SessionAttachmentUpload[],
   accepts: () => void,
-  options: { id?: string; continuation?: boolean; arrival?: number } = {},
+  options: {
+    id?: string;
+    continuation?: boolean;
+    arrival?: number;
+    delivery?: Delivery;
+  } = {},
 ): Promise<InputResult> {
+  if (
+    !options.id &&
+    target.provider === "codex" &&
+    (options.delivery === "steer" ||
+      (!options.delivery &&
+        sessionTools.streamStatus(target.ownerId, target.sessionId).canSteer))
+  )
+    options = { ...options, id: randomUUID() };
   if (options.id) {
     const arrival = options.arrival ?? stopCount();
     const id = options.id;
@@ -485,6 +499,7 @@ export async function streamSendInput(
               })),
             },
             arrival,
+            options.delivery,
           ),
         );
       });
@@ -520,9 +535,19 @@ export async function userSendInput(
   id?: string,
   sessionId?: string,
   arrival = stopCount(),
+  delivery?: Delivery,
 ): Promise<InputResult> {
   if (sessionId !== undefined && sessionId !== card.activeSessionId)
     throw new ConflictError("session-changed");
+  if (
+    !id &&
+    isStreamCard(card) &&
+    sessionProvider(liveSession(card)) === "codex" &&
+    (delivery === "steer" ||
+      (!delivery &&
+        sessionTools.streamStatus(card.id, liveSession(card).id).canSteer))
+  )
+    id = randomUUID();
   if (id && isStreamCard(card)) {
     const session = liveSession(card);
     return streamSendInput(
@@ -539,7 +564,7 @@ export async function userSendInput(
           throw new ConflictError("session-changed");
         assertStreamAccepts(card, session);
       },
-      { id, arrival },
+      { id, arrival, delivery },
     );
   }
   return withTurnAdmission(async () => {

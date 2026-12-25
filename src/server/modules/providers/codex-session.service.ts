@@ -1,3 +1,4 @@
+import type { SteerResult } from "../../../shared/chat-queue.js";
 import { randomUUID } from "node:crypto";
 import type { SessionModelOption } from "../../../shared/session-model.js";
 import {
@@ -28,6 +29,7 @@ type Client = Pick<
   | "resumeThread"
   | "listTurns"
   | "startTurn"
+  | "steerTurn"
   | "interruptTurn"
   | "answer"
 >;
@@ -68,6 +70,16 @@ export async function openCodexSession(
   let seq = 0;
   let active: string | undefined;
   let pending: (() => void)[] | undefined;
+  const steers = new Map<string, (result: SteerResult) => void>();
+  function settleSteer(id: string, result: SteerResult) {
+    const finish = steers.get(id);
+    steers.delete(id);
+    finish?.(result);
+  }
+  function endSteers() {
+    for (const id of steers.keys()) settleSteer(id, "unknown");
+  }
+  let interrupts = 0;
   let stopping = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const requests = new Map<string, CodexId>();
@@ -88,6 +100,8 @@ export async function openCodexSession(
           event = { ...event };
           delete event.code;
         }
+        if (event.status === "cancelled") interrupts++;
+        endSteers();
         active = undefined;
         requests.clear();
         stopping = false;
@@ -123,6 +137,7 @@ export async function openCodexSession(
   function close(error?: CodexFailure) {
     if (closed) return closing;
     closed = true;
+    endSteers();
     clearTimeout(timer);
     const reason =
       error ?? failure("transport", "closed", "Codex session closed.");
@@ -163,10 +178,43 @@ export async function openCodexSession(
     if (pending) pending.push(apply);
     else apply();
   }
+  function confirmItem(item: unknown) {
+    if (
+      item &&
+      typeof item === "object" &&
+      "type" in item &&
+      item.type === "userMessage" &&
+      "clientId" in item &&
+      typeof item.clientId === "string"
+    )
+      settleSteer(item.clientId, "delivered");
+  }
   const callbacks: CodexCallbacks = {
     onFailure: fail,
     onNotification: (message) =>
-      receive(() => recorder?.onNotification?.(message)),
+      receive(() => {
+        const { method, params } = message;
+        if (active && params.threadId === nativeId) {
+          if (
+            (method === "item/started" || method === "item/completed") &&
+            params.turnId === active
+          )
+            confirmItem(params.item);
+          if (method === "turn/completed") {
+            const turn = params.turn;
+            if (
+              turn &&
+              typeof turn === "object" &&
+              "id" in turn &&
+              turn.id === active &&
+              "items" in turn &&
+              Array.isArray(turn.items)
+            )
+              turn.items.forEach(confirmItem);
+          }
+        }
+        recorder?.onNotification?.(message);
+      }),
     onRequest: (message) =>
       receive(() => {
         requestId = message.id;
@@ -244,10 +292,46 @@ export async function openCodexSession(
       },
       cancel() {
         if (active || pending) {
+          interrupts++;
           stopping = true;
           interrupt();
         }
         return Promise.resolve({ stopped: true, restoreText: null });
+      },
+      get canSteer() {
+        return !!active && !closed && !stopping && !requests.size;
+      },
+      steer(id, text, finish) {
+        if (!active || !session.canSteer)
+          throw new ConflictError("steer-refused");
+        if (steers.has(id)) return;
+        const expected = active;
+        const beforeStop = interrupts;
+        let outcome: SteerResult | undefined;
+        function report(result: SteerResult) {
+          if (outcome === "delivered" || outcome === result) return;
+          outcome = result;
+          finish(result);
+        }
+        steers.set(id, report);
+        void client.steerTurn(nativeId, expected, text, id).then(
+          (reply) => {
+            if (reply?.turnId !== expected) report("unknown");
+          },
+          (error: unknown) => {
+            const declined =
+              error instanceof Error &&
+              "kind" in error &&
+              error.kind !== "transport" &&
+              /no active turn|turn (?:is )?not active|expected[_ ]?turn[_ ]?id.*(?:mismatch|does not match)|turn id mismatch|expected turn .*but (?:got|found)/i.test(
+                error.message,
+              );
+            if (declined && !closed && beforeStop === interrupts) {
+              steers.delete(id);
+              report("declined");
+            } else report("unknown");
+          },
+        );
       },
       async send(content, turn) {
         if (closed || pending || active)

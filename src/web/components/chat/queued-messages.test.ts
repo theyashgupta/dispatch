@@ -137,3 +137,11 @@ test("leaving the preview without removal does not move focus", () => {
   assert.equal(focusAfterRemove(0, 0, "delivered"), undefined);
   assert.equal(focusAfterRemove(1, 2, "waiting"), undefined);
 });
+
+test("unconfirmed steers retain text and offer a manual retry", () => {
+  assert.match(
+    presentation("failed", "steer-unknown")!.label,
+    /may not have been delivered/,
+  );
+  assert.equal(presentation("failed", "steer-unknown")?.copy, true);
+});
