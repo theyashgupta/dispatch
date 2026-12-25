@@ -126,6 +126,7 @@ Line form: `- Area: limit (ticket or pull request; release)`. A mark of `(not ch
 
 ## Board
 
+- Board: When shell jobs and agents run together, the park refusal shows the first task label and the agent and wake counts. The session does not store a shell job count. (LOCAL-498; next)
 - Board: A group member that got its session before 4.28.4 still shows these controls, which the server refuses: Continue in terminal, Back to chat, the automatic terminal reconnect, Switch to chat view, the session switcher, Stop on a Done member, the editor buttons, Retry cleanup and the Workspaces buttons. Unwind the group, then the card acts as a normal card. (no reference; 4.28.4) (not checked again)
 - Board: A group member that got its session before 4.28.4 can keep a live session in **Done** with no cleanup date. (no reference; 4.28.4) (not checked again)
 - Board: A card that had a session cannot join a group again until Reset, also after Unwind. (no reference; 4.28.4) (not checked again)
