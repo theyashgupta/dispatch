@@ -64,6 +64,8 @@ const columns = [
   500,
   401,
   409,
+  "typed-413",
+  "typed-stored",
 ] as const;
 
 test("composer delivery table keeps one id and the right draft through each transition", async (t) => {
@@ -315,6 +317,8 @@ test("composer delivery table keeps one id and the right draft through each tran
         assert.equal(storage.has(key), false, label);
         assert.doesNotMatch(notes.join(" "), /Attach them again/, label);
       } else {
+        const typed = column === "typed-413" || column === "typed-stored";
+        if (typed) act(() => field.onChange({ target: { value: "next" } }));
         await respond();
         check("lost", 1, text, files, true);
         if (column === "reload") {
@@ -353,24 +357,28 @@ test("composer delivery table keeps one id and the right draft through each tran
           const status =
             typeof column === "number"
               ? column
-              : column === "still-storing"
-                ? 409
-                : 200;
+              : column === "typed-413"
+                ? 413
+                : column === "typed-stored"
+                  ? 200
+                  : column === "still-storing"
+                    ? 409
+                    : 200;
           const body =
             status === 200
-              ? { result: column === "stored" ? "waiting" : column }
+              ? { result: column === "removed" ? column : "waiting" }
               : {
                   error: column === "still-storing" ? column : "failed",
                   reason: "Reason " + column,
                 };
           await respond(Response.json(body, { status }));
-          const stored = column === "stored",
+          const stored = column === "stored" || column === "typed-stored",
             final = [400, 404, 413].includes(status);
           const locked = !stored && !final && column !== "removed";
           check(
             "retry answer",
             2,
-            stored ? draft : text,
+            typed ? (stored ? "next" : text + "\nnext") : stored ? draft : text,
             stored ? [] : files,
             locked,
           );

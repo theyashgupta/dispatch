@@ -471,7 +471,7 @@ export function ChatComposer({
             drop(sentIds);
             setRefusals([]);
             onStored();
-          }
+          } else if (mounted.current) saved.refused(text);
           return;
         }
         setPreview(null);

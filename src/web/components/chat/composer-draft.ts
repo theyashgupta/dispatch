@@ -129,6 +129,9 @@ export function openDraft(id?: string) {
       };
     },
     restore,
+    refused(text: string) {
+      if (remainder !== undefined && !stored.includes(text)) restore(text);
+    },
     inherited: inherited?.done.then((text) => {
       if (!edited && text !== null) stored = text;
       return edited ? null : text;
