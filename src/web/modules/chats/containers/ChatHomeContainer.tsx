@@ -70,7 +70,6 @@ const ENABLED = { enabled: true } as const;
 
 const pickIds = new WeakMap<Window, Map<string, symbol>>();
 
-/** A late send can outlive its composer, but never its tab. */
 function draftPickIds(tab: Window) {
   let ids = pickIds.get(tab);
   if (!ids) {
