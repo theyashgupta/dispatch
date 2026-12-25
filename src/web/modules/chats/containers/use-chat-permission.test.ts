@@ -76,3 +76,13 @@ test("the chat composer uses the stored mode and explains the turn lock", () => 
   assert.match(html, /Supervised/);
   assert.equal(html.includes(DEFAULT_PROVIDER.label), false);
 });
+
+test("the permission reason sits above the composer and outside its controls", () => {
+  const html = render("running");
+  const reason = html.indexOf(
+    "Stop the current turn to change the permission mode.",
+  );
+  const input = html.indexOf("data-composer=");
+  const button = html.indexOf("Permissions: Auto-accept edits");
+  assert.ok(reason >= 0 && reason < input && input < button);
+});

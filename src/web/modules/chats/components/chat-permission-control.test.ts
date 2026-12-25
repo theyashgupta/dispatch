@@ -2,7 +2,10 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { ChatPermissionControl } from "./ChatPermissionControl.js";
+import {
+  ChatPermissionControl,
+  ChatPermissionStatus,
+} from "./ChatPermissionControl.js";
 
 function render(props: Partial<Parameters<typeof ChatPermissionControl>[0]>) {
   return renderToStaticMarkup(
@@ -20,27 +23,37 @@ test("a restricted chat only shows Supervised", () => {
   assert.doesNotMatch(html, /Auto|Full access/);
 });
 
-test("the mode control explains a disabled or failed change", () => {
-  const busy = render({ reason: "Finish the turn." });
+test("the disabled mode control leaves the message outside the row", () => {
+  const busy = render({ disabled: true });
   assert.match(busy, /disabled/);
-  assert.match(busy, /Finish the turn/);
+  assert.doesNotMatch(busy, /role="(?:status|alert)"/);
+});
+
+test("permission feedback announces progress, reasons and failures", () => {
+  const status = (props: Parameters<typeof ChatPermissionStatus>[0]) =>
+    renderToStaticMarkup(createElement(ChatPermissionStatus, props));
+  assert.equal(status({}), "");
   assert.match(
-    render({ failed: true, errorCode: "messages-waiting" }),
+    status({ reason: "Finish the turn." }),
+    /role="status".*Finish the turn/,
+  );
+  assert.match(status({ saving: true }), /role="status".*Saving permissions…/);
+  assert.match(status({ failed: true }), /role="alert".*Try again/);
+  assert.match(
+    status({ failed: true, errorCode: "messages-waiting" }),
     /Wait for the messages/,
   );
   assert.match(
-    render({ failed: true, errorCode: "turn-running" }),
+    status({ failed: true, errorCode: "turn-running" }),
     /Stop the current turn/,
   );
   assert.match(
-    render({ failed: true, errorCode: "model-pending" }),
+    status({ failed: true, errorCode: "model-pending" }),
     /model change/,
   );
-  assert.match(render({ failed: true, errorCode: "other" }), /Try again/);
-  assert.match(render({ saving: true }), /Saving/);
-  assert.match(render({ failed: true }), /Try again/);
+  assert.match(status({ failed: true, errorCode: "other" }), /Try again/);
   assert.match(
-    render({ failed: true, errorCode: "background-work" }),
+    status({ failed: true, errorCode: "background-work" }),
     /Wait for background work to finish/,
   );
 });

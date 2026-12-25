@@ -10,7 +10,10 @@ import {
   providerLabel,
 } from "../../../../shared/model-picker.js";
 import type { QueueRow } from "../../../../shared/chat-queue.js";
-import { ChatPermissionControl } from "@/modules/chats/components/ChatPermissionControl";
+import {
+  ChatPermissionControl,
+  ChatPermissionStatus,
+} from "@/modules/chats/components/ChatPermissionControl";
 import {
   CHAT_PERMISSION_BUSY,
   CHAT_PERMISSION_WAIT,
@@ -190,13 +193,8 @@ export function ChatContainer({ chat }: ChatContainerProps) {
         <ChatPermissionControl
           mode={chat.permissionMode}
           askOnly={provider === "codex"}
-          saving={permission.isPending}
-          reason={reason}
+          disabled={permission.isPending || !!reason}
           onOpen={refresh}
-          errorCode={
-            permission.data?.ok === false ? permission.data.error : null
-          }
-          failed={failed}
           onChange={(permissionMode) =>
             permission.mutate(
               { id: chat.id, permissionMode },
@@ -213,22 +211,32 @@ export function ChatContainer({ chat }: ChatContainerProps) {
       firstPreviews={first.pending ? firstSend.previews : undefined}
       agentLabel={agentLabel}
       notes={
-        queue && (
-          <QueuedMessages
-            agentLabel={agentLabel}
-            rows={timeline.rows}
-            running={running}
-            onSend={(row) => queue.mutate({ action: "send", row })}
-            onSendQueue={(row) => queue.mutate({ action: "release", row })}
-            onRemove={(row) => queue.mutate({ action: "remove", row })}
-            onCopy={(text) => void navigator.clipboard.writeText(text)}
-            onFocusComposer={() =>
-              document
-                .querySelector<HTMLTextAreaElement>("[data-composer]")
-                ?.focus()
+        <>
+          {queue && (
+            <QueuedMessages
+              agentLabel={agentLabel}
+              rows={timeline.rows}
+              running={running}
+              onSend={(row) => queue.mutate({ action: "send", row })}
+              onSendQueue={(row) => queue.mutate({ action: "release", row })}
+              onRemove={(row) => queue.mutate({ action: "remove", row })}
+              onCopy={(text) => void navigator.clipboard.writeText(text)}
+              onFocusComposer={() =>
+                document
+                  .querySelector<HTMLTextAreaElement>("[data-composer]")
+                  ?.focus()
+              }
+            />
+          )}
+          <ChatPermissionStatus
+            saving={permission.isPending}
+            reason={reason}
+            errorCode={
+              permission.data?.ok === false ? permission.data.error : null
             }
+            failed={failed}
           />
-        )
+        </>
       }
       found={
         session.found ||
