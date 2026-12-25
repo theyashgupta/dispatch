@@ -604,7 +604,7 @@ test("Answer in terminal of a held question releases it, then opens the terminal
       },
     })[0];
     chat.stream?.answerInTerminal?.onOpen("hook:t1");
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await new Promise<void>((resolve) => setImmediate(resolve));
     assert.deepEqual(urls, [
       "/api/sessions/card-1/stream/requests/hook%3At1/release",
     ]);
@@ -2349,4 +2349,66 @@ test("idle and paused command reads do not hold the composer", () => {
       false,
     );
   }
+});
+
+test("a plain chat opens a disabled provider list with the live reason", () => {
+  for (const [status, reason] of [
+    [ASKING, /request/i],
+    [{ ...ASKING, requests: [] }, /turn/i],
+    [{ ...ASKING, turn: "idle", requests: [], queued: 1 }, /messages/i],
+  ] as const) {
+    const { chat } = read(
+      {
+        owner: { chatId: "one" },
+        picker: {
+          id: "claude",
+          switchable: true,
+          onOpen: () => {},
+          catalog: [
+            { id: "codex", label: "Codex", state: "ready", models: [] },
+          ],
+        },
+      },
+      undefined,
+      PAGE,
+      { ...status, requests: [...status.requests] },
+    );
+    assert.equal(chat.model?.disabledReason, null);
+    assert.match(
+      chat.model?.providers.find((p) => p.id === "codex")?.disabledReason ?? "",
+      reason,
+    );
+  }
+});
+
+test("selecting another provider only invokes the switch callback", (t) => {
+  const picks: unknown[] = [];
+  const fetch = t.mock.method(globalThis, "fetch", () =>
+    Promise.reject(new Error("Unexpected request")),
+  );
+  const { chat } = read(
+    {
+      owner: { chatId: "one" },
+      picker: {
+        id: "claude",
+        switchable: true,
+        onOpen: () => {},
+        onSwitch: (pick) => picks.push(pick),
+        catalog: [
+          {
+            id: "codex",
+            label: "Codex",
+            state: "ready",
+            models: [{ value: "m", label: "Model", efforts: [] }],
+          },
+        ],
+      },
+    },
+    undefined,
+    PAGE,
+    { ...NO_REQUEST, turn: "idle", queued: 0 },
+  );
+  chat.model?.onPick({ kind: "model", providerId: "codex", modelId: "m" });
+  assert.deepEqual(picks, [{ provider: "codex", modelChoice: { model: "m" } }]);
+  assert.equal(fetch.mock.callCount(), 0);
 });

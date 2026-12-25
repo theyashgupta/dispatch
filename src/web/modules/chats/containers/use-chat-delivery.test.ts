@@ -56,6 +56,7 @@ const columns = [
   "leave",
   "reload",
   "stored",
+  "handoff-secret",
   "still-storing",
   "removed",
   400,
@@ -431,19 +432,23 @@ test("composer delivery table keeps one id and the right draft through each tran
                 ? 413
                 : column === "typed-stored"
                   ? 200
-                  : column === "still-storing"
+                  : column === "still-storing" || column === "handoff-secret"
                     ? 409
                     : 200;
           const body =
             status === 200
               ? { result: column === "removed" ? column : "waiting" }
               : {
-                  error: column === "still-storing" ? column : "failed",
+                  error:
+                    column === "still-storing" || column === "handoff-secret"
+                      ? column
+                      : "failed",
                   reason: "Reason " + column,
                 };
           await respond(Response.json(body, { status }));
           const stored = column === "stored" || column === "typed-stored",
-            final = [400, 404, 413].includes(status);
+            final =
+              column === "handoff-secret" || [400, 404, 413].includes(status);
           const locked = !stored && !final && column !== "removed";
           check(
             "retry answer",

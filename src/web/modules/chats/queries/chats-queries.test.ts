@@ -23,6 +23,7 @@ import {
   createChatMutationOptions,
   deleteChatMutationOptions,
   moveChatAccountMutationOptions,
+  pickChatProviderMutationOptions,
   updateChatMutationOptions,
 } from "./chats-queries.js";
 
@@ -465,5 +466,31 @@ test("the provider catalog uses one GET and does not poll or retry", async () =>
   reply(500, {});
   await assert.rejects(client.fetchQuery(options));
   assert.equal(calls.length, 2);
+  client.clear();
+});
+
+test("a provider pick posts only the selection and preserves conflict text", async () => {
+  const client = new QueryClient();
+  const mutation = pickChatProviderMutationOptions(client);
+  const pick = {
+    provider: "claude",
+    modelChoice: { model: "a" },
+    trustFolder: true,
+  } as const;
+  reply(204, null);
+  const input = { id: "a b", pick };
+  const result = await mutation.mutationFn(input);
+  assert.deepEqual(result, { ok: true });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].url, "/api/chats/a%20b/provider");
+  assert.equal(calls[0].init?.method, "POST");
+  assert.equal(calls[0].init?.body, JSON.stringify(pick));
+  reply(409, { error: "chat-busy", reason: "Answer first." });
+  assert.deepEqual(await mutation.mutationFn(input), {
+    ok: false,
+    status: 409,
+    error: "chat-busy",
+    reason: "Answer first.",
+  });
   client.clear();
 });

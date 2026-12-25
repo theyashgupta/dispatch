@@ -304,3 +304,17 @@ test("an unrelated send error stays hidden when the composer is disabled or repl
     assert.ok(!html.includes(text));
   }
 });
+
+test("a switch divider precedes a failed first turn and preserves the input", () => {
+  const html = renderChat(undefined, [
+    {
+      id: "switch",
+      seq: 2,
+      type: "provider_switch",
+      fromModel: "Alpha",
+      toModel: "Beta",
+    },
+    { id: "failed", seq: 3, type: "error", text: "Turn failed" },
+  ]);
+  assert.match(html, /Context handoff.*Alpha.*Beta.*Turn failed.*textarea/s);
+});

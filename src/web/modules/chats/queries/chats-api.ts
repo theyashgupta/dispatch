@@ -2,6 +2,7 @@ import type { ProviderModels } from "../../../../shared/model-picker.js";
 import type { WorktreeDelete } from "../domain/chat-worktree.js";
 import type {
   ChatDetail,
+  PendingSwitch,
   ChatRepository,
   ChatWorktreeStatus,
   DeleteChatResponse,
@@ -195,4 +196,26 @@ export async function getProviderModels() {
   const result = await http<ProviderModels[]>("/api/providers/models");
   if (!result.ok) throw httpError("getProviderModels", result);
   return result.data;
+}
+
+export async function pickChatProvider({
+  id,
+  pick,
+}: {
+  id: string;
+  pick: PendingSwitch;
+}): Promise<{ ok: true } | ChatRefusal> {
+  try {
+    const result = await http<null>(
+      `/api/chats/${encodeURIComponent(id)}/provider`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(pick),
+      },
+    );
+    return result.ok ? { ok: true } : refusalOf(result);
+  } catch {
+    return { ok: false, status: 0, error: null, reason: null };
+  }
 }

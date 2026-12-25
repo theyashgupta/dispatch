@@ -520,8 +520,14 @@ export function ChatComposer({
     setActive(0);
     edit(next.text);
   };
-  const refusal =
-    answer || commandOpen ? null : draftRefusal(value, commands, runtime);
+  const refusal = answer
+    ? null
+    : model?.selection.providerId === "codex" &&
+        attachments.some((a) => a.kind === "image")
+      ? `${model.agentLabel ?? "Codex"} does not accept images. Remove the image or change provider.`
+      : commandOpen
+        ? null
+        : draftRefusal(value, commands, runtime);
   const canSend =
     state.enabled &&
     !pending &&

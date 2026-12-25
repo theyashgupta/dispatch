@@ -1,3 +1,4 @@
+import type { SessionModelState } from "../../shared/session-model.js";
 import { toast } from "sonner";
 import { useEffect, useMemo, useState } from "react";
 import {
@@ -198,7 +199,9 @@ export function useSessionChat({
     capabilities,
     searchFiles,
   } = useChatCommands(owner, shown, sessionId);
-  const commands = picker?.id === "codex" ? MODEL_COMMANDS : availableCommands;
+  const selectedProvider = picker?.pendingSwitch?.provider ?? picker?.id;
+  const commands =
+    selectedProvider === "codex" ? MODEL_COMMANDS : availableCommands;
   const send = useSendInputMutation();
   const clear = useClearContext({
     owner,
@@ -287,11 +290,23 @@ export function useSessionChat({
       question?.mode ?? null,
     );
 
-  const modelState = useSessionModelQuery(
+  const modelQuery = useSessionModelQuery(
     { ...card, claudeAccountId: accountInput.id },
     shown,
     owner,
-  ).data;
+  );
+  const modelState: SessionModelState | undefined =
+    modelQuery.data ??
+    (picker?.switchable
+      ? {
+          model: meters.model ?? null,
+          effort: meters.effort ?? null,
+          busy: false,
+          options:
+            picker.catalog?.find((p) => p.id === picker.id)?.models ?? [],
+          source: "settings",
+        }
+      : undefined);
   const refreshModel = useRefreshSessionModel();
   const chooseModel = useSessionModelMutation();
   const [modelNote, setModelNote] = useState<{
@@ -412,7 +427,30 @@ export function useSessionChat({
           onTerminalAction: () => {},
         };
 
-  const control = modelState ? sessionPicker(modelState, picker) : null;
+  const switchBlocked =
+    requests.length || !composer.enabled
+      ? "Answer the open request first."
+      : streamRunning ||
+          modelState?.busy ||
+          send.isPending ||
+          (!status && card.state === "working")
+        ? "Wait for the current turn to finish."
+        : status?.queued ||
+            queue?.rows?.some(
+              (r) =>
+                r.state === "waiting" ||
+                r.state === "held" ||
+                r.state === "sending",
+            )
+          ? "Send or delete the queued messages first."
+          : undefined;
+  const control = modelState
+    ? sessionPicker(
+        modelState,
+        picker,
+        picker?.switchable ? switchBlocked : undefined,
+      )
+    : null;
   const agentLabel = control?.agentLabel;
   const storedNote = showStoredModelNote ? modelState?.note : undefined;
   const model: ComposerModel | null =
@@ -422,13 +460,16 @@ export function useSessionChat({
           agentLabel,
           providers: control.providers,
           selection: control.selection,
-          disabledReason: modelDisabledReason({
-            composer,
-            turnRunning: streamRunning,
-            busy: modelState.busy,
-            agentLabel,
-          }),
-          pending: chooseModel.isPending,
+          listMessage: picker?.listMessage,
+          disabledReason: picker?.switchable
+            ? null
+            : modelDisabledReason({
+                composer,
+                turnRunning: streamRunning,
+                busy: modelState.busy,
+                agentLabel,
+              }),
+          pending: chooseModel.isPending || !!picker?.switching,
           note:
             (modelNote.sessionId === sessionId ? modelNote.note : null) ??
             (storedNote === undefined
@@ -439,6 +480,13 @@ export function useSessionChat({
             void refreshModel(owner);
           },
           onPick: (pick) => {
+            const next = control.switchPick?.(pick);
+            if (next && picker?.onSwitch) {
+              setModelNote({ sessionId, note: null });
+              setFeedback(null);
+              picker.onSwitch(next);
+              return;
+            }
             const choice = control.choice(pick);
             if (choice === null) return;
             setModelNote({ sessionId, note: null });
@@ -523,7 +571,7 @@ export function useSessionChat({
     text: string,
     attachments: SessionAttachmentUpload[],
   ): Promise<boolean> => {
-    if (!composer.enabled) return false;
+    if (!composer.enabled || picker?.switching) return false;
     const retry = queue?.retry.current;
     if (retry && !retry.files) return false;
     text = retry?.text ?? text;
@@ -588,7 +636,22 @@ export function useSessionChat({
     };
     const result = await send.mutateAsync(input);
     queue?.refuse(!result.ok && result.status >= 400 && result.status < 500);
-    if (queue && id && (result.ok || result.status === 409)) {
+    const switchRefused =
+      !result.ok &&
+      result.status === 409 &&
+      ([
+        "handoff-secret",
+        "queue-read-failed",
+        "provider-not-ready",
+        "folder-untrusted",
+        "handoff-failed",
+      ].includes(result.error ?? "") ||
+        (picker?.pendingSwitch && result.error !== "still-storing"));
+    if (
+      queue &&
+      id &&
+      (result.ok || (result.status === 409 && !switchRefused))
+    ) {
       await queue.refresh(
         !result.ok && result.error === "still-storing" ? undefined : result,
         result.ok ? undefined : sendFailureText(result),
@@ -597,7 +660,7 @@ export function useSessionChat({
     if (queue && id) {
       const code = result.ok ? result.result : result.error;
       const httpStatus = result.ok ? 200 : result.status;
-      const final = [400, 404, 413].includes(httpStatus);
+      const final = switchRefused || [400, 404, 413].includes(httpStatus);
       const answer = httpStatus >= 500 ? null : final ? "refused" : code;
       const stored = queue.settle(id, answer, result.ok);
       if (!stored && !final) return false;
@@ -721,6 +784,8 @@ export function useSessionChat({
   return {
     card,
     status,
+    switchBlocked,
+    clearFeedback: () => setFeedback(null),
     questionOpen: question !== null,
     chat: {
       statusBar,
@@ -744,7 +809,7 @@ export function useSessionChat({
         queue && composer.enabled
           ? { ...composer, ...queue.delivery, onStored: queue.stored }
           : composer,
-      sendPending: send.isPending,
+      sendPending: send.isPending || !!picker?.switching,
       sendFeedback: feedback,
       clearConfirm: clear.confirm,
       onLoadOlder: () => {

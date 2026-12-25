@@ -1,3 +1,4 @@
+import type { PendingSwitch } from "./chats.js";
 import {
   CLAUDE_AGENT_LABEL,
   SESSION_EFFORTS,
@@ -36,6 +37,12 @@ export interface ProviderModels {
   models: SessionModelOption[];
 }
 export interface SessionPicker {
+  switchable?: boolean;
+  pendingSwitch?: PendingSwitch;
+  memory?: Partial<Record<PendingSwitch["provider"], SessionModelChoice>>;
+  switching?: boolean;
+  listMessage?: string;
+  onSwitch?: (pick: PendingSwitch) => void;
   id: string;
   catalog?: ProviderModels[];
   onOpen: () => void;
@@ -191,12 +198,18 @@ export function catalogChoice(
   return { model: option.value, ...(effort === undefined ? {} : { effort }) };
 }
 
+/**
+ * Defer changes across providers until a message is sent.
+ * @remarks Adapted from T3 Code useApplyThreadModelPick so an open session keeps its native model until the handoff.
+ */
 export function sessionPicker(
   state: SessionModelState,
   picker?: SessionPicker,
+  blocked?: string,
 ) {
   if (!picker)
     return {
+      switchPick: undefined,
       agentLabel: undefined,
       onApplied: undefined,
       providers: pickerProviders(state),
@@ -226,21 +239,62 @@ export function sessionPicker(
     p.id === id ? provider : p,
   );
   if (!catalog.includes(provider)) catalog.push(provider);
-  const selection = { providerId: id, modelId: state.model };
+  const pending = picker.switchable ? picker.pendingSwitch : undefined;
+  const selection = {
+    providerId: pending?.provider ?? id,
+    modelId: pending ? (pending.modelChoice?.model ?? null) : state.model,
+  };
+  const target = catalog.find((p) => p.id === selection.providerId);
+  const providers = catalogProviders(
+    catalog,
+    selection,
+    pending ? (pending.modelChoice?.effort ?? null) : state.effort,
+    picker.switchable ? undefined : id,
+  );
+  if (picker.switchable && blocked) {
+    for (const row of providers) {
+      if (row.id !== id || !pending) row.disabledReason ??= blocked;
+    }
+  }
+  function switchPick(pick: PickerPick): PendingSwitch | null {
+    const provider = pick.providerId;
+    if (!picker?.switchable || (provider !== "claude" && provider !== "codex"))
+      return null;
+    if (provider === id) return pending ? { provider } : null;
+    if (blocked) return null;
+    const source =
+      pending?.provider === provider
+        ? pending.modelChoice
+        : picker.memory?.[provider];
+    const modelChoice = catalogChoice(
+      pick,
+      catalog.find((p) => p.id === provider),
+      source ?? {},
+    );
+    return modelChoice
+      ? {
+          provider,
+          modelChoice,
+          ...(pending?.trustFolder ? { trustFolder: true } : {}),
+        }
+      : null;
+  }
   const selectedChoice = (pick: PickerPick) =>
     catalogChoice(pick, provider, {
       model: state.model ?? undefined,
       effort: state.effort ?? undefined,
     });
   return {
-    agentLabel: provider.label,
+    agentLabel: target?.label ?? providerLabel(selection.providerId),
     selection,
-    providers: catalogProviders(catalog, selection, state.effort, id),
+    switchPick,
+    providers,
     onApplied(pick: PickerPick) {
       const selected = selectedChoice(pick);
       if (selected) picker.onApplied?.(selected);
     },
     choice(pick: PickerPick): SessionModelChoice | null {
+      if (pending || blocked) return null;
       if (
         pick.kind === "model"
           ? pick.modelId === state.model

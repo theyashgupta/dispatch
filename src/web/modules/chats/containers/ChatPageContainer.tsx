@@ -12,7 +12,7 @@ import {
 } from "@/modules/chats/domain/chat-home";
 import { chatHeaderLinks } from "@/modules/chats/domain/chat-links";
 import { ClearContextDialog } from "@/components/chat/ClearContextDialog";
-import { chatCard } from "@/modules/chats/domain/chat-state";
+import { chatCard, chatPermission } from "@/modules/chats/domain/chat-state";
 import { useClearContext } from "@/queries/use-clear-context";
 import { useChatQuery } from "@/modules/chats/queries/chats-queries";
 import { ChatContainer } from "./ChatContainer";
@@ -61,7 +61,7 @@ export function ChatPageContainer({ id }: ChatPageContainerProps) {
           title={chat.title}
           folder={chatFolderText(chat)}
           branch={chat.worktree?.branch}
-          permission={PERMISSION_LABELS[chat.permissionMode]}
+          permission={PERMISSION_LABELS[chatPermission(chat)]}
           pinned={chat.pinnedAt !== undefined}
           renaming={actions.renamingId === chat.id}
           onRename={() => actions.startRename(chat.id)}

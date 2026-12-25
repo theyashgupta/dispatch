@@ -25,6 +25,7 @@ import {
   getChatWorktree,
   type DeleteChatInput,
   moveChatAccount,
+  pickChatProvider,
   updateChat,
   type CreateChatResult,
   type DeleteChatResult,
@@ -271,4 +272,20 @@ export function useProviderModels(load: boolean) {
         .refetch()
         .then((result) => (result.isError ? undefined : result.data)),
   };
+}
+
+export function pickChatProviderMutationOptions(client: QueryClient) {
+  return {
+    mutationFn: pickChatProvider,
+    onSuccess: async (
+      result: Awaited<ReturnType<typeof pickChatProvider>>,
+      { id }: Parameters<typeof pickChatProvider>[0],
+    ) => {
+      if (result.ok)
+        await client.invalidateQueries({ queryKey: chatsKeys.detail(id) });
+    },
+  };
+}
+export function usePickChatProviderMutation() {
+  return useMutation(pickChatProviderMutationOptions(useQueryClient()));
 }

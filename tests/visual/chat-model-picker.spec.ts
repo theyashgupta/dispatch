@@ -5,8 +5,12 @@ import { holdOpen } from "./pull-requests-fixture.js";
 const id = "33333333-3333-4333-8333-333333333333";
 const base = "/api/chats/" + id;
 const port = Number(process.env.DISPATCH_VISUAL_PORT ?? 48471);
-const states = ["ready", "not ready", "locked"] as const;
-async function mockModels(page: Page, state: (typeof states)[number]) {
+const states = ["ready", "not ready", "started"] as const;
+const switches = ["pending", "divider", "limit", "secret", "failed"] as const;
+async function mockModels(
+  page: Page,
+  state: (typeof states)[number] | (typeof switches)[number],
+) {
   const models = Array.from({ length: 20 }, (_, i) => ({
     value: `m${i}`,
     label:
@@ -29,11 +33,18 @@ async function mockModels(page: Page, state: (typeof states)[number]) {
     },
   ];
   const at = "2026-01-01T00:00:00Z";
+  const switched = state === "divider" || state === "failed";
   const chat = {
     id,
     provider: "codex",
     title: "Explain the retry policy",
-    state: "idle",
+    state:
+      state === "limit"
+        ? "usage_limit_wait"
+        : state === "failed"
+          ? "api_error"
+          : "idle",
+    cost: 0,
     folder: "/repo",
     scratch: false,
     lastMessageAt: at,
@@ -46,7 +57,8 @@ async function mockModels(page: Page, state: (typeof states)[number]) {
   };
   const data: Record<string, unknown> = {
     "/api/providers/models": providers,
-    "/api/chats": state === "locked" ? [chat] : [],
+    "/api/chats": state === "ready" || state === "not ready" ? [] : [chat],
+    "/api/queue": { rows: [] },
     "/api/accounts": { accounts: [] },
     "/api/workspace-folders": { folders: [], lastUsed: null },
     [base]: chat,
@@ -70,13 +82,62 @@ async function mockModels(page: Page, state: (typeof states)[number]) {
       sessionId: id,
       generation: "g",
       rev: 1,
-      events: [],
+      events: [
+        { id: "one", seq: 1, type: "user", text: "Explain the retry policy." },
+        {
+          id: "two",
+          seq: 2,
+          type: "assistant",
+          text: "Requests retry twice after a timeout.",
+        },
+        ...(switched
+          ? [
+              {
+                id: "three",
+                seq: 3,
+                type: "provider_switch",
+                fromModel: "Model A",
+                toModel:
+                  "Model-with-an-exceptionally-long-name-for-a-small-screen",
+              },
+              {
+                id: "four",
+                seq: 4,
+                type: "user",
+                text: "What happens after that?",
+              },
+              {
+                id: "five",
+                seq: 5,
+                type: state === "failed" ? "error" : "assistant",
+                text:
+                  state === "failed"
+                    ? "Codex could not start the turn."
+                    : "The request fails.",
+              },
+            ]
+          : []),
+      ],
       hasOlder: false,
       format: { unknownCount: 0 },
     },
   };
   await page.route("**/api/**", (route) => {
     const path = new URL(route.request().url()).pathname;
+    if (route.request().method() === "POST" && path === base + "/provider") {
+      const pick: unknown = route.request().postDataJSON();
+      data[base] = { ...chat, pendingSwitch: pick };
+      return route.fulfill({ status: 204 });
+    }
+    if (
+      state === "secret" &&
+      path === base + "/input" &&
+      route.request().method() === "POST"
+    )
+      return route.fulfill({
+        status: 409,
+        json: { error: "handoff-secret", message: "Secret in message 0" },
+      });
     if (route.request().method() !== "GET") return route.abort();
     if (path === "/api/stream" || path === base + "/transcript/stream")
       return holdOpen();
@@ -85,35 +146,145 @@ async function mockModels(page: Page, state: (typeof states)[number]) {
       : route.fallback();
   });
 }
+async function pickClaude(page: Page) {
+  await page.getByRole("button", { name: /^Model: Codex Model 1/ }).click();
+  await page.getByRole("tab", { name: "Claude" }).click();
+  await page.getByRole("option", { name: /Model A/ }).click();
+}
+
+test("a trust confirmation saves the pick without retrying the refused draft", async ({
+  page,
+}) => {
+  await mockModels(page, "started");
+  const posts: string[] = [];
+  await page.route("**" + base + "/input", (route) => {
+    posts.push("input");
+    return route.fulfill({
+      status: 409,
+      json: {
+        error: "folder-untrusted",
+        folder: "/repo",
+        message: "Confirm that you trust this folder.",
+      },
+    });
+  });
+  await page.route("**" + base + "/provider", (route) => {
+    posts.push(route.request().postData() ?? "");
+    return route.fallback();
+  });
+  await page.goto(`http://127.0.0.1:${port}/#/chat/${id}`);
+  const draft = page.locator("[data-composer]");
+  await draft.fill("Continue the explanation.");
+  await pickClaude(page);
+  const stay = page.getByRole("button", { name: "Stay on Codex" });
+  await expect(stay).toBeEnabled();
+  await draft.press("Enter");
+  const dialog = page.getByRole("alertdialog", { name: "Trust this folder?" });
+  await expect(dialog).toContainText("/repo");
+  const saved = page.waitForResponse("**" + base + "/provider");
+  await dialog.getByRole("button", { name: "Trust and start" }).click();
+  await saved;
+  await expect(stay).toBeEnabled();
+  expect(posts).toHaveLength(3);
+  expect(posts[1]).toBe("input");
+  expect(JSON.parse(posts[0])).toEqual({
+    provider: "claude",
+    modelChoice: { model: "a" },
+  });
+  expect(JSON.parse(posts[2])).toEqual({
+    provider: "claude",
+    modelChoice: { model: "a" },
+    trustFolder: true,
+  });
+  await expect(draft).toHaveValue("Continue the explanation.");
+});
+
 for (const colorScheme of ["light", "dark"] as const) {
   for (const width of [1440, 390]) {
     test.describe(`Chat models ${colorScheme} ${width}`, () => {
       test.use({ colorScheme, viewport: { width, height: 844 } });
+      for (const state of switches) {
+        test(state, async ({ page }) => {
+          await mockModels(page, state);
+          await page.goto(`http://127.0.0.1:${port}/#/chat/${id}`);
+          await expect(page.locator("html")).toHaveAttribute(
+            "data-theme",
+            colorScheme,
+          );
+          await expect(
+            page.getByText("Requests retry twice after a timeout."),
+          ).toBeVisible();
+          const trigger = page.getByRole("button", {
+            name: /^Model: Codex Model 1/,
+          });
+          await expect(trigger).toBeEnabled();
+          const draft = page.locator("[data-composer]");
+          if (state === "pending" || state === "secret") {
+            await draft.fill("Describe the last attempt.");
+            await pickClaude(page);
+            await expect(
+              page.getByRole("button", { name: "Stay on Codex" }),
+            ).toBeEnabled();
+            if (state === "pending") {
+              await page.reload();
+              await expect(
+                page.getByText("Context handoff pending"),
+              ).toBeVisible();
+            } else {
+              await draft.press("Enter");
+              await expect(page.getByText("Secret in message 0")).toBeVisible();
+            }
+            await expect(draft).toHaveValue("Describe the last attempt.");
+            await expect(draft).toBeEditable();
+          } else if (state === "limit") {
+            await expect(
+              page.getByRole("button", { name: "Continue on Claude" }),
+            ).toBeEnabled();
+          } else {
+            await expect(page.getByText(/Context handoff/)).toBeVisible();
+            if (state === "failed")
+              await expect(
+                page.getByText("Codex could not start the turn."),
+              ).toBeVisible();
+          }
+          await page.evaluate(() => document.fonts.ready);
+          await expect(page).toHaveScreenshot(
+            `chat-switch-${state}-${colorScheme}-${width}.png`,
+          );
+          if (state === "failed" || state === "limit") {
+            if (state === "failed") await pickClaude(page);
+            else
+              await page
+                .getByRole("button", { name: "Continue on Claude" })
+                .click();
+            await expect(
+              page.getByText("Context handoff pending"),
+            ).toBeVisible();
+          }
+        });
+      }
       for (const state of states) {
         test(state, async ({ page }) => {
           await mockModels(page, state);
-          const locked = state === "locked";
+          const started = state === "started";
           await page.goto(
-            `http://127.0.0.1:${port}/#/chat${locked ? "/" + id : ""}`,
+            `http://127.0.0.1:${port}/#/chat${started ? "/" + id : ""}`,
           );
           await expect(page.locator("html")).toHaveAttribute(
             "data-theme",
             colorScheme,
           );
           const trigger = page.getByRole("button", { name: /^Model:/ });
-          if (locked)
+          if (started)
             await expect(trigger).toHaveAccessibleName(/Codex Model 1/);
           await trigger.click();
           await page
-            .getByRole("tab", { name: locked ? "Claude" : "Codex" })
+            .getByRole("tab", { name: started ? "Claude" : "Codex" })
             .click();
-          if (locked) {
-            await expect(
-              page.getByText("A started chat stays on its provider"),
-            ).toBeVisible();
+          if (started) {
             await expect(
               page.getByRole("option", { name: /Model A/ }),
-            ).toBeDisabled();
+            ).toBeEnabled();
           } else if (state === "not ready") {
             await expect(
               page.getByText(/Codex is not signed in/),

@@ -2,12 +2,26 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocalStorage } from "@/components/ui/hooks/use-local-storage";
 import {
   MODEL_MEMORY_KEY,
+  TRUST_FOLDER_TITLE,
+  trustFolderBody,
+  untrustedFolder,
+  pruneMemory,
   readMemory,
   rememberModel,
 } from "@/modules/chats/domain/chat-home";
-import { DEFAULT_PROVIDER } from "../../../../shared/model-picker.js";
+import { PanelAlert } from "@/components/chat/PanelNotice";
+import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { ChatHandoff } from "@/modules/chats/components/ChatHandoff";
+import {
+  DEFAULT_PROVIDER,
+  providerLabel,
+} from "../../../../shared/model-picker.js";
 import type { QueueRow } from "../../../../shared/chat-queue.js";
-import type { ChatDetail } from "../../../../shared/chats.js";
+import {
+  CHAT_FOLDER_UNTRUSTED,
+  type PendingSwitch,
+  type ChatDetail,
+} from "../../../../shared/chats.js";
 import { withPendingSend } from "../../../../shared/chat-groups.js";
 import { restoreDraft } from "@/components/chat/composer-draft";
 import { queueTimeline } from "@/components/chat/queued-messages";
@@ -17,6 +31,7 @@ import { SessionChat } from "@/components/chat/SessionChat";
 import {
   CHAT_EMPTY,
   chatCard,
+  chatPermission,
   chatSendFailureCopy,
   chatSessionId,
   firstSendPending,
@@ -24,6 +39,7 @@ import {
 import {
   useChatFirstSend,
   useProviderModels,
+  usePickChatProviderMutation,
   useMoveChatAccountMutation,
   useRefreshChat,
 } from "@/modules/chats/queries/chats-queries";
@@ -44,12 +60,64 @@ export function ChatContainer({ chat }: ChatContainerProps) {
   const queue = useChatQueue(chat.id, sessionId);
   const provider = chat.provider ?? DEFAULT_PROVIDER.id;
   const [memory, store] = useLocalStorage(MODEL_MEMORY_KEY, readMemory);
-  const models = useProviderModels(provider === "codex");
-  const { chat: session, status } = useSessionChat({
+  const pending = chat.pendingSwitch;
+  const selected = pending?.provider ?? provider;
+  const other = provider === "codex" ? DEFAULT_PROVIDER.id : "codex";
+  const limited = chat.state === "usage_limit_wait";
+  const models = useProviderModels(
+    provider === "codex" || limited || !!pending,
+  );
+  const alternative = models.catalog?.find((p) => p.id === other);
+  const mutation = usePickChatProviderMutation();
+  const [trust, setTrust] = useState<{
+    folder: string;
+    pick: PendingSwitch;
+  } | null>(null);
+  const [pickError, setPickError] = useState<string | null>(null);
+  function pickProvider(pick: PendingSwitch) {
+    if (mutation.isPending) return;
+    setTrust(null);
+    setPickError(null);
+    void mutation.mutateAsync({ id: chat.id, pick }).then((result) => {
+      if (!result.ok) {
+        const folder = untrustedFolder(result);
+        if (folder && pick.provider === "claude" && !pick.trustFolder)
+          setTrust({ folder, pick });
+        setPickError(
+          result.message ||
+            result.reason ||
+            "Could not save the provider. Try again.",
+        );
+        return;
+      }
+      const choice =
+        pick.provider === provider ? chat.modelChoice : pick.modelChoice;
+      store(
+        choice?.model
+          ? rememberModel(memory, pick.provider, choice)
+          : { ...memory, provider: pick.provider },
+      );
+    });
+  }
+  const {
+    chat: session,
+    status,
+    switchBlocked,
+    clearFeedback,
+  } = useSessionChat({
     onRestore: restoreDraft,
     picker: {
       id: provider,
-      onApplied: (choice) => store(rememberModel(memory, provider, choice)),
+      switchable: true,
+      pendingSwitch: pending,
+      switching: mutation.isPending,
+      memory: memory.choices,
+      listMessage: models.listMessage,
+      onSwitch: pickProvider,
+      onApplied: (choice) => {
+        setPickError(null);
+        store(rememberModel(memory, provider, choice));
+      },
       catalog: models.catalog,
       onOpen: () => {
         void models.refresh();
@@ -65,17 +133,29 @@ export function ChatContainer({ chat }: ChatContainerProps) {
       model: chat.modelChoice?.model,
       effort: chat.modelChoice?.effort,
       folder: chat.folder,
-      permissionMode: chat.permissionMode,
+      permissionMode: chatPermission(chat),
     },
     cardOf: (turn) => chatCard(chat, turn),
     shown: true,
     isLive: (current) => current?.alive === true,
     showStoredModelNote: false,
-    sendFailureText: chatSendFailureCopy,
+    sendFailureText: (failure) =>
+      chatSendFailureCopy(failure, providerLabel(selected)),
     onAnswered: refresh,
-    onSent: refresh,
+    onSent: (result) => {
+      setPickError(null);
+      if (
+        !result.ok &&
+        result.error === CHAT_FOLDER_UNTRUSTED &&
+        pending?.provider === "claude" &&
+        !pending.trustFolder
+      ) {
+        setTrust({ folder: chat.worktree?.repo ?? chat.folder, pick: pending });
+      }
+      refresh();
+    },
     account: {
-      hidden: provider === "codex",
+      hidden: selected === "codex",
       id: chat.claudeAccountId,
       pendingId: chat.pendingClaudeAccountId,
       moving: moveAccount.isPending,
@@ -141,21 +221,58 @@ export function ChatContainer({ chat }: ChatContainerProps) {
       {...session}
       agentLabel={session.model?.agentLabel}
       notes={
-        queue && (
-          <QueuedMessages
-            rows={timeline.rows}
-            running={running}
-            onSend={(row) => queue.mutate({ action: "send", row })}
-            onSendQueue={(row) => queue.mutate({ action: "release", row })}
-            onRemove={(row) => queue.mutate({ action: "remove", row })}
-            onCopy={(text) => void navigator.clipboard.writeText(text)}
-            onFocusComposer={() =>
-              document
-                .querySelector<HTMLTextAreaElement>("[data-composer]")
-                ?.focus()
-            }
+        <>
+          {queue && (
+            <QueuedMessages
+              rows={timeline.rows}
+              running={running}
+              onSend={(row) => queue.mutate({ action: "send", row })}
+              onSendQueue={(row) => queue.mutate({ action: "release", row })}
+              onRemove={(row) => queue.mutate({ action: "remove", row })}
+              onCopy={(text) => void navigator.clipboard.writeText(text)}
+              onFocusComposer={() =>
+                document
+                  .querySelector<HTMLTextAreaElement>("[data-composer]")
+                  ?.focus()
+              }
+            />
+          )}
+          {pickError && <PanelAlert>{pickError}</PanelAlert>}
+          <ChatHandoff
+            from={providerLabel(provider)}
+            to={alternative?.label ?? providerLabel(other)}
+            pending={!!pending}
+            limited={limited}
+            ready={alternative?.state === "ready" && !models.loading}
+            disabled={mutation.isPending || !!switchBlocked}
+            onPick={() => {
+              clearFeedback();
+              if (pending) pickProvider({ provider });
+              else
+                pickProvider({
+                  provider: other,
+                  modelChoice: pruneMemory(models.catalog ?? [], memory)
+                    .choices[other],
+                });
+            }}
           />
-        )
+          {trust && (
+            <ConfirmDialog
+              label={TRUST_FOLDER_TITLE}
+              title={TRUST_FOLDER_TITLE}
+              description={trustFolderBody(trust.folder)}
+              descriptionClassName="wrap-anywhere"
+              cancelLabel="Cancel"
+              confirmLabel="Trust and start"
+              pending={mutation.isPending}
+              onClose={() => setTrust(null)}
+              onConfirm={() => {
+                clearFeedback();
+                pickProvider({ ...trust.pick, trustFolder: true });
+              }}
+            />
+          )}
+        </>
       }
       found={session.found || first.pending || timeline.pending}
       working={session.working || timeline.starting || first.pending}

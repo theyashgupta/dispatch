@@ -86,11 +86,13 @@ export function chatSendFailureCopy(
   },
   agentLabel = "Agent",
 ): string {
-  if (failure.error === "provider-not-ready")
-    return providerUnavailable(agentLabel, failure.reason);
   if (failure.message !== undefined && failure.message !== "") {
     return failure.message;
   }
+  if (failure.error === "provider-not-ready")
+    return providerUnavailable(agentLabel, failure.reason);
+  if (failure.error === "session-state-refused")
+    return failure.reason || `${agentLabel} cannot take input right now.`;
   if (failure.error === "invalid-model")
     return "This model is unavailable. Choose another model and send again.";
   if (failure.error === "invalid-effort")
@@ -100,4 +102,24 @@ export function chatSendFailureCopy(
     copy ===
     sendFailureCopy({ status: failure.status, error: null, reason: null });
   return unknown && failure.reason !== null ? failure.reason : copy;
+}
+
+export function chatPermission(
+  chat: Pick<ChatDetail, "provider" | "pendingSwitch" | "permissionMode">,
+) {
+  return (chat.pendingSwitch?.provider ?? chat.provider) === "codex"
+    ? "ask"
+    : chat.permissionMode;
+}
+
+/**
+ * Keep a saved handoff visible even if the catalog goes offline.
+ * @remarks Adapted from T3 Code usePendingHandoffRow and modelFallbackBannerItem. Only an available alternative can resolve a limit.
+ */
+export function handoffNotice(
+  pending: boolean,
+  limited: boolean,
+  ready: boolean,
+) {
+  return pending ? "pending" : limited && ready ? "limit" : null;
 }

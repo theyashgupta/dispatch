@@ -1788,3 +1788,29 @@ test("a file-only refusal reaches a draft that reopened during send", async (t) 
   assert.ok(c.field()["data-has-attachments"]);
   assert.equal(c.visibleFiles(), 1);
 });
+
+test("a Codex pick keeps an image draft but blocks sending it until the provider changes", async (t) => {
+  const c = composer(t);
+  c.type("Describe this");
+  await c.paste(new File(["GIF89a"], "picture.gif"));
+  c.render({
+    model: {
+      agentLabel: "Codex",
+      selection: { providerId: "codex", modelId: null },
+      providers: [],
+      disabledReason: null,
+      note: null,
+      pending: false,
+      onPick: () => {},
+      onOpen: () => {},
+    },
+  });
+  await c.key("Enter");
+  assert.deepEqual(c.sent, []);
+  assert.equal(c.visibleFiles(), 1);
+  assert.equal(c.box.value, "Describe this");
+  c.render({ model: null });
+  await c.key("Enter");
+  assert.deepEqual(c.uploaded, [["picture.gif"]]);
+  await c.finish(true);
+});

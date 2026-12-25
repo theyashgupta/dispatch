@@ -299,3 +299,55 @@ test("a started Claude chat keeps its unlisted current model and all efforts", (
     null,
   );
 });
+
+test("plain sessions defer provider and effort picks and can cancel after a reload", () => {
+  const codex: ProviderModels = {
+    id: "codex",
+    label: "Codex",
+    state: "ready",
+    models: [{ value: "b", label: "B", efforts: ["fast", "slow"] }],
+  };
+  const picker = {
+    id: "claude",
+    switchable: true,
+    catalog: [codex],
+    memory: { codex: { effort: "fast" } },
+    onOpen: () => {},
+  };
+  const pick = { kind: "model", providerId: "codex", modelId: "b" } as const;
+  const current = sessionPicker(state, picker);
+  assert.equal(current.providers[0].disabledReason, undefined);
+  const pendingSwitch = current.switchPick?.(pick);
+  assert.deepEqual(pendingSwitch, {
+    provider: "codex",
+    modelChoice: { model: "b", effort: "fast" },
+  });
+  assert.ok(pendingSwitch);
+  const pending = sessionPicker(state, { ...picker, pendingSwitch });
+  assert.deepEqual(pending.selection, { providerId: "codex", modelId: "b" });
+  assert.equal(pending.agentLabel, "Codex");
+  assert.deepEqual(
+    pending.switchPick?.({
+      kind: "option",
+      providerId: "codex",
+      setId: "effort",
+      value: "slow",
+    }),
+    { provider: "codex", modelChoice: { model: "b", effort: "slow" } },
+  );
+  assert.deepEqual(
+    pending.switchPick?.({
+      kind: "model",
+      providerId: "claude",
+      modelId: state.options[0].value,
+    }),
+    { provider: "claude" },
+  );
+  assert.equal(
+    sessionPicker(state, {
+      ...picker,
+      catalog: [{ ...codex, state: "error" }],
+    }).switchPick?.(pick),
+    null,
+  );
+});

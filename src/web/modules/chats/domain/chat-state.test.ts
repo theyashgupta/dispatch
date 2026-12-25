@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import type { ChatEvent } from "../../../../shared/transcript-events.js";
 import {
   chatCard,
+  chatPermission,
   chatMark,
   chatSendFailureCopy,
   chatSessionId,
@@ -157,4 +158,38 @@ test("provider refusals name the agent and explain the state", () => {
       expected,
     );
   }
+});
+
+test("switch refusals preserve server detail and pending Codex always asks", () => {
+  for (const error of [
+    "provider-not-ready",
+    "handoff-secret",
+    "queue-read-failed",
+    "folder-untrusted",
+  ]) {
+    assert.equal(
+      chatSendFailureCopy({
+        status: 409,
+        error,
+        reason: "error",
+        message: "Server detail",
+      }),
+      "Server detail",
+    );
+  }
+  assert.equal(
+    chatPermission({
+      permissionMode: "skip",
+      pendingSwitch: { provider: "codex" },
+    }),
+    "ask",
+  );
+  assert.equal(
+    chatPermission({
+      permissionMode: "skip",
+      provider: "codex",
+      pendingSwitch: { provider: "claude" },
+    }),
+    "skip",
+  );
 });

@@ -29,7 +29,7 @@ function Divider({ text }: { text: string }) {
   return (
     <div className="flex items-center gap-(--space-sm) py-(--space-xs) text-xs text-muted-foreground">
       <Separator className="flex-1" />
-      <span className="shrink-0">{text}</span>
+      <span className="min-w-0 text-center wrap-anywhere">{text}</span>
       <Separator className="flex-1" />
     </div>
   );
@@ -191,6 +191,12 @@ function EventRow({
         <div className="px-(--space-xs) text-sm wrap-anywhere whitespace-pre-wrap text-muted-foreground">
           {event.text}
         </div>
+      );
+    case "provider_switch":
+      return (
+        <Divider
+          text={`Context handoff · ${event.fromModel} → ${event.toModel}`}
+        />
       );
     case "context_cleared":
       return <Divider text="Context cleared" />;
