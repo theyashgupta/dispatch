@@ -16,6 +16,7 @@ import {
 import { createTranscriptMapper } from "../../src/server/modules/providers/index.js";
 import { mockAccounts } from "./accounts-fixture.js";
 import { holdOpen } from "./pull-requests-fixture.js";
+import { expectShot } from "./shot.js";
 
 const seeded = `http://127.0.0.1:${process.env.DISPATCH_VISUAL_PORT}`;
 const now = Date.parse(process.env.DISPATCH_VISUAL_NOW ?? "");
@@ -314,7 +315,7 @@ async function shot(page: Page, name: string) {
     };
   });
   try {
-    await expect(page).toHaveScreenshot(name + ".png");
+    await expectShot(page, name + ".png");
   } finally {
     const disconnected = await monitor.evaluate((stop) => stop());
     await monitor.dispose();
