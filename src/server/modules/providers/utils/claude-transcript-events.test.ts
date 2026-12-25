@@ -1251,37 +1251,3 @@ test("a pasted tmux caption is unwrapped before looking up its saved path", () =
     ],
   );
 });
-
-test("repeated transcript lines do not advance the matching image occurrence", () => {
-  const mapper = createTranscriptMapper({
-    cwd: "",
-    matchAttachments: (text, digests, counts) => ({
-      text,
-      attachments: [
-        {
-          id: "image-" + (counts?.get(digests[0]) ?? 0),
-          name: "pic",
-          size: 3,
-          kind: "image",
-          mime: "image/png",
-        },
-      ],
-    }),
-  });
-  const picture = (uuid: string) =>
-    JSON.stringify({
-      type: "user",
-      uuid,
-      message: {
-        role: "user",
-        content: [
-          { type: "text", text: "caption" },
-          { type: "image", source: { type: "base64", data: "YWJj" } },
-        ],
-      },
-    });
-  mapper.push(picture("one"));
-  assert.deepEqual(mapper.push(picture("one")), []);
-  const [next] = mapper.push(picture("two"));
-  assert.equal(next.type === "user" && next.attachments?.[0].id, "image-1");
-});

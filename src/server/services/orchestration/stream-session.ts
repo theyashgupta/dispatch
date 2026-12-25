@@ -180,7 +180,6 @@ interface HeldMessage {
 }
 
 export interface StreamInterrupt {
-  imageMessageId?: string;
   trackedId?: string;
   turnText: string | null;
   files: {
@@ -1061,7 +1060,7 @@ async function spawnLive(
  */
 async function sentFiles(
   providerId: string,
-  path: string | null,
+  key: string,
   content: UserContent,
 ): Promise<StreamInterrupt["files"]> {
   const text = textParts(content).join(" ");
@@ -1072,6 +1071,7 @@ async function sentFiles(
           block.type === "image" ? [block.source.data] : [],
         );
   if (!data.length && !text.startsWith("Attached files: ")) return null;
+  const path = (await locateTranscript(key))?.path ?? null;
   const before = path
     ? await getHistory(providerId).readFrom(path, 0, 0)
     : null;
@@ -1280,18 +1280,10 @@ export async function sendStream(
     if (session.terminal) throw new ConflictError("terminal-open");
     assertSettled(cardId, sessionId);
     let files: StreamInterrupt["files"] = null;
-    if (
-      !fromSystem &&
-      (typed === "" || attachments.some((file) => file.kind === "image"))
-    ) {
+    if (!fromSystem && typed === "") {
       files = await sentFiles(
         session.provider,
-        (
-          await locateTranscript(
-            portOf(sessionId) === cardPort ? cardId : sessionId,
-            sessionId,
-          )
-        )?.path ?? null,
+        portOf(sessionId) === cardPort ? cardId : sessionId,
         content,
       );
       if (!findSession(cardId, sessionId)) {
@@ -1424,7 +1416,6 @@ function interruptNow(
   if (!keep && entry.interrupted) return null;
   markInterrupted(entry);
   const trackedId = finishInterrupted(entry);
-  const imageMessageId = trackedId ?? entry.currentId;
   entry.heldStop = !keep;
   const extra = reconcileWaiting(entry).filter(
     (r) => !entry.held.some((h) => h.id === r.id),
@@ -1442,7 +1433,6 @@ function interruptNow(
   void entry.child.cancel();
   settleRequests(entry);
   const stopped = {
-    ...(entry.files?.images.length && imageMessageId ? { imageMessageId } : {}),
     ...(trackedId ? { trackedId } : {}),
     turnText: entry.provider.id === "codex" ? null : entry.turnText,
     files: entry.files,
@@ -1794,11 +1784,7 @@ function checkStreamTarget(owner: string, key: string, retry: boolean) {
   return record;
 }
 
-async function writeStored(
-  entry: LiveStream,
-  row: QueueRow,
-  completed?: string,
-) {
+function writeStored(entry: LiveStream, row: QueueRow, completed?: string) {
   const key = row.sessionId;
   let content: UserContent;
   try {
@@ -1809,28 +1795,13 @@ async function writeStored(
     entry.held = [];
     return;
   }
-  let files: StreamInterrupt["files"] = null;
-  const location =
-    typeof content !== "string" && entry.provider.id !== "codex"
-      ? locateTranscript(entry.port === cardPort ? entry.cardId : key, key)
-      : undefined;
-  if (location) {
-    files = await sentFiles(entry.provider.id, (await location).path, content);
-    if (blocked(entry) || streams.get(key) !== entry) return;
-    checkStreamTarget(entry.cardId, key, false);
-    const latest = waitingRows(key)?.[0];
-    if (latest?.id !== row.id || latest.rev !== row.rev) {
-      pump(entry.cardId, key, completed);
-      return;
-    }
-  }
   if (!claimMessage(row.id, completed)) return;
   const tracked: NonNullable<LiveStream["tracked"]> = {
     id: row.id,
   };
   entry.tracked = tracked;
   notices.delete(key);
-  beginTurn(entry, row.text, files, textParts(content).join(" "));
+  beginTurn(entry, row.text, null, textParts(content).join(" "));
   void entry.child.send(content, turnOptions(entry)).then(
     ({ turnId }) => {
       tracked.turnId = turnId;
@@ -1913,7 +1884,7 @@ function pump(owner: string, key: string, completed?: string) {
         entry.held = entry.held.filter((h) => h !== legacy);
         sendMessage(entry, legacy);
       } else dropHeld(entry, "Dispatch could not save the queue");
-    } else await writeStored(entry, row, completed);
+    } else writeStored(entry, row, completed);
   }).catch((error: unknown) => {
     console.warn("[stream] queue claim failed");
     try {

@@ -3,7 +3,6 @@ import { hash } from "node:crypto";
 import type { InterruptResult } from "../../../shared/stream-session.js";
 import type { Card, Session } from "../../../shared/types.js";
 import { capturePane, sendKeys } from "../../shared/tmux/index.js";
-import { forgetImageSend } from "../chat-queue/index.js";
 import { permissionDialog } from "../providers/index.js";
 import { closePermissionWait, settleCard } from "../card-status/index.js";
 import { dropQuestions } from "../questions/index.js";
@@ -65,42 +64,34 @@ async function once(
   }
 }
 
-interface TranscriptBoundary {
-  path: string | null;
-  offset: number;
-  imageBytes?: number;
-}
-
 export async function transcriptLines(
   target: InterruptTarget,
-  boundary: TranscriptBoundary | null = null,
+  boundary: {
+    path: string | null;
+    offset: number;
+    imageBytes?: number;
+  } | null = null,
 ): Promise<string[]> {
-  return (await readLines(target, boundary)) ?? [];
-}
-
-async function readLines(
-  target: InterruptTarget,
-  boundary: TranscriptBoundary | null,
-): Promise<string[] | null> {
   const where = await locateTranscript(target.transcriptKey, target.sessionId);
-  if (!where?.path) return boundary?.path ? null : [];
+  if (!where?.path) return [];
   const offset = boundary?.path === where.path ? boundary.offset : 0;
   const tail = await getHistory(where.provider).readLines(
     where.path,
     offset,
     boundary?.imageBytes,
   );
-  return tail?.lines ?? null;
+  return tail?.lines ?? [];
 }
 
 /** The typed text to give back. See docs/adr/interrupt-drafts.md. */
 function givenBack(
   target: InterruptTarget,
-  work: ReturnType<typeof claudeTurnWork>,
+  lines: string[],
   typed: string | null,
   files: StreamInterrupt["files"] = null,
 ): string | null {
   if (typed === null) return null;
+  const work = claudeTurnWork(lines);
   if (work.worked || work.userId === null) return null;
   if (typed === "") {
     const images = work.userImages ?? [];
@@ -140,21 +131,15 @@ export function interruptStreamOwner(
         interruptTiming.pollMs,
       );
       const queuedAfterUpload = stop.turnText === "" && stop.dropped.length > 0;
-      let first: string | null = null;
-      if (
-        ended &&
-        stop.turnText !== null &&
-        (!queuedAfterUpload || stop.imageMessageId)
-      ) {
-        const lines = await readLines(target, stop.files);
-        if (lines) {
-          const work = claudeTurnWork(lines);
-          if (stop.imageMessageId && work.userId === null)
-            forgetImageSend(target.sessionId, stop.imageMessageId);
-          if (!queuedAfterUpload)
-            first = givenBack(target, work, stop.turnText, stop.files);
-        }
-      }
+      const first =
+        ended && stop.turnText !== null && !queuedAfterUpload
+          ? givenBack(
+              target,
+              await transcriptLines(target, stop.files),
+              stop.turnText,
+              stop.files,
+            )
+          : null;
       return {
         stopped: true,
         restoreText: streamRestoreText(target.sessionId, stop, first),
@@ -261,8 +246,7 @@ function interruptPane(
       let restoreText = draft;
       if (send && (draft === null || draft === send.text)) {
         const lines = await transcriptLines(target, send);
-        restoreText =
-          givenBack(target, claudeTurnWork(lines), send.text) ?? draft;
+        restoreText = givenBack(target, lines, send.text) ?? draft;
       }
       return { stopped: true, restoreText };
     }),

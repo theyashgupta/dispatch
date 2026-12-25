@@ -41,6 +41,7 @@ Line form: `- Area: limit (ticket or pull request; release)`. A mark of `(not ch
 ## Chat
 
 - Chat: File chips show the name only. T3 Code also offers a download. (LOCAL-458; next)
+- Chat: When you send the same picture under two names, both messages show the newest name. (LOCAL-458; next)
 - Chat: A picture becomes unavailable when its workspace or review worktree is removed. (LOCAL-458; next)
 - Chat: Old messages without attachment records keep their original placeholders and file paths. (LOCAL-458; next)
 

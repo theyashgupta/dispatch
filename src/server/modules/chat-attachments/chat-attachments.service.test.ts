@@ -61,96 +61,38 @@ test("only unchanged regular raster uploads under the real uploads folder are re
   assert.equal(await readPicture(file), null);
 });
 
-test("inline matches advance within a single message and across previous occurrences", async () => {
-  const { setBoardRepository } =
-    await import("../../store/board-repository.js");
-
-  const files = ["one", "two", "three"].map((id) => ({
-    id,
-    name: id + ".gif",
-    kind: "image" as const,
-    mime: "image/gif",
-    size: 6,
-    path: "/work/.dispatch-uploads/" + id,
-    sha256: "same",
-  }));
-  const { openBoardDb } = await import("../../store/board-db.js");
-  const db = openBoardDb();
-  setBoardRepository(fakeBoardRepository({ messageQueue: () => db.queue }));
-  db.queue.attachments?.save("repeat", "one", files);
-  const matched = matchAttachments(
-    "repeat",
-    "",
-    ["same", "same"],
-    new Map([["same", 1]]),
-  );
-  assert.deepEqual(
-    matched?.attachments.map((item) => item.name),
-    ["two.gif", "three.gif"],
-  );
-});
-
-test("a picture shows the name of the send that the transcript line belongs to", async () => {
+test("pictures with the same digest use the newest name in their session", async () => {
   const { setBoardRepository } =
     await import("../../store/board-repository.js");
   const { openBoardDb } = await import("../../store/board-db.js");
   const { queue } = openBoardDb();
   setBoardRepository(fakeBoardRepository({ messageQueue: () => queue }));
-  const { records, attachments } = queue;
-  assert.ok(records && attachments);
-  for (const [outcome, retry, expected] of [
-    ["delivered", false, ["a.png", "b.png"]],
-    ["failed", false, ["b.png"]],
-    ["failed", true, ["b.png", "a.png"]],
-    ["removed", false, ["b.png"]],
-    ["unknown", false, ["a.png", "b.png"]],
-    ["unknown", true, ["b.png", "a.png"]],
+  const picture = (name: string, sha256 = "same") => ({
+    id: name,
+    name,
+    sha256,
+    kind: "image" as const,
+    mime: "image/png",
+    size: 8,
+    path: "/work/.dispatch-uploads/" + name,
+  });
+  const first = picture("z.png");
+  queue.attachments?.save("one", "owner", [
+    first,
+    picture("a.png"),
+    picture("b.png", "other"),
+  ]);
+  queue.attachments?.save("two", "owner", [picture("foreign.png")]);
+  for (const [session, text, digests, expected] of [
+    ["one", "", ["same", "same"], ["a.png", "a.png"]],
+    ["one", "", ["other", "same"], ["b.png", "a.png"]],
+    ["one", "Attached files: " + first.path, [], ["a.png"]],
+    ["two", "", ["same"], ["foreign.png"]],
   ] as const) {
-    const sessionId = outcome + (retry ? "-retry" : "");
-    const files = ["a.png", "b.png"].map((name) => ({
-      id: sessionId + name,
-      name,
-      kind: "image" as const,
-      mime: "image/png",
-      size: 8,
-      path: "/work/.dispatch-uploads/" + name,
-      sha256: "same",
-    }));
-    attachments.save(sessionId, sessionId, files);
-    for (const file of files)
-      queue.addMessage({
-        id: file.id,
-        sessionId,
-        ownerId: sessionId,
-        files: [file],
-        text: "",
-        system: false,
-        state: "waiting",
-      });
-    const [a, b] = files;
-    queue.finishTurn(sessionId, a.id);
-    const row = records.find(a.id);
-    assert.ok(row);
-    records.save({
-      ...row,
-      state: outcome === "unknown" ? "failed" : outcome,
-      reason: outcome === "unknown" ? "unknown" : null,
-    });
-    queue.finishTurn(sessionId, b.id);
-    if (retry) {
-      records.save({ ...row, state: "waiting" });
-      queue.finishTurn(sessionId, a.id);
-    }
-    queue.finishTurn(sessionId);
-    const result = matchAttachments(
-      sessionId,
-      "",
-      expected.map(() => "same"),
-    );
+    const matched = matchAttachments(session, text, digests);
     assert.deepEqual(
-      result?.attachments.map((file) => file.name),
+      matched?.attachments.map((file) => file.name),
       expected,
-      sessionId,
     );
   }
 });

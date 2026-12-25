@@ -7,11 +7,8 @@ export function saveAttachments(
 ) {
   boardRepository.messageQueue().attachments?.save(sessionId, ownerId, files);
 }
-export function listAttachments(sessionId: string, inSendOrder = false) {
-  return (
-    boardRepository.messageQueue().attachments?.list(sessionId, inSendOrder) ??
-    []
-  );
+export function listAttachments(sessionId: string) {
+  return boardRepository.messageQueue().attachments?.list(sessionId) ?? [];
 }
 export function findAttachment(sessionId: string, id: string) {
   return boardRepository.messageQueue().attachments?.find(sessionId, id);

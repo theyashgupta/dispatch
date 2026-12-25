@@ -82,7 +82,6 @@ type EditDetail = Extract<ToolDetail, { kind: "edit" }>;
 
 export interface MapperState {
   seq: number;
-  imageCounts?: ReadonlyMap<string, number>;
   reportedCost: number;
   pendingCost?: number;
   compaction?: Extract<ChatEvent, { type: "compaction" }>;
@@ -318,14 +317,12 @@ export function createTranscriptMapper(opts: {
   matchAttachments?: (
     text: string,
     digests: readonly string[],
-    imageCounts?: ReadonlyMap<string, number>,
   ) => { text: string; attachments: SessionAttachment[] } | undefined;
 }): TranscriptMapper {
   const prefix = opts.cwd === "" ? null : opts.cwd.replace(/\/+$/, "") + "/";
   const ids = new Set<string>();
   const tools = new Map<string, ToolEvent>();
   let seq = opts.from?.seq ?? 0;
-  let imageCounts = opts.from?.imageCounts;
   let unknownCount = 0;
   let reportedCost = opts.from?.reportedCost ?? 0;
   let pendingCost = opts.from?.pendingCost;
@@ -549,7 +546,7 @@ export function createTranscriptMapper(opts: {
     return tool;
   }
 
-  function attachedUser(content: unknown, repeated = false) {
+  function attachedUser(content: unknown) {
     if (!opts.matchAttachments || opts.sidechain) return;
     const parts: unknown[] =
       typeof content === "string"
@@ -573,14 +570,7 @@ export function createTranscriptMapper(opts: {
     }
     const text = unwrapPasted(texts.join("\n"));
     if (!digests.length && !text.includes("Attached files: ")) return;
-    const matched = opts.matchAttachments(text, digests, imageCounts);
-    if (matched && digests.length && !repeated) {
-      const next = new Map(imageCounts);
-      for (const digest of digests)
-        next.set(digest, (next.get(digest) ?? 0) + 1);
-      imageCounts = next;
-    }
-    return matched;
+    return opts.matchAttachments(text, digests);
   }
 
   function user(entry: Json): ChatEvent[] {
@@ -589,9 +579,7 @@ export function createTranscriptMapper(opts: {
     const content = isObject(entry.message) ? entry.message.content : undefined;
     const origin = isObject(entry.origin) ? str(entry.origin.kind) : "";
     const matched =
-      origin === "task-notification"
-        ? undefined
-        : attachedUser(content, ids.has(uuid + ":0"));
+      origin === "task-notification" ? undefined : attachedUser(content);
     if (matched) {
       const event = make(
         uuid + ":0",
@@ -777,7 +765,6 @@ export function createTranscriptMapper(opts: {
       afterHidden = false;
       if (type === "user") {
         if (opts.hidden?.has(str(entry.uuid))) {
-          if (isObject(entry.message)) attachedUser(entry.message.content);
           afterHidden = true;
           return [];
         }
@@ -823,7 +810,6 @@ export function createTranscriptMapper(opts: {
     state(): MapperState {
       return {
         seq,
-        ...(imageCounts && { imageCounts }),
         reportedCost,
         pendingCost,
         ...(compaction ? { compaction: { ...compaction } } : {}),
