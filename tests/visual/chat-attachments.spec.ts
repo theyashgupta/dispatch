@@ -152,6 +152,53 @@ for (const theme of ["light", "dark"] as const) {
           await expect(page).toHaveScreenshot(
             `chat-attachments-${state}-${theme}-${width}.png`,
           );
+          if (state === "long-name") return;
+          const opener = page.getByRole("button", {
+            name: "Open picture icon.png",
+          });
+          await opener.focus();
+          await opener.press("Enter");
+          const dialog = page.getByRole("dialog", { name: "icon.png" });
+          const next = dialog.getByRole("button", { name: "Next picture" });
+          if (state === "unavailable") {
+            await expect(dialog.getByText(/Picture unavailable/)).toBeVisible();
+          } else if (state === "image-only") {
+            await expect(dialog).toBeVisible();
+            await expect(next).toHaveCount(0);
+          } else {
+            const viewport = dialog.getByRole("region", {
+              name: "icon.png, zoomable picture",
+            });
+            await expect(viewport.getByRole("img")).toBeVisible();
+            await expect(page).toHaveScreenshot(
+              `chat-attachments-large-${theme}-${width}.png`,
+            );
+            await viewport.click();
+            await expect(dialog.getByText("200% zoom")).toBeAttached();
+            await expect(page).toHaveScreenshot(
+              `chat-attachments-zoomed-${theme}-${width}.png`,
+            );
+            await viewport.press("0");
+            await viewport.press("ArrowLeft");
+            await expect(
+              page.getByRole("dialog", { name: "alternate.png" }),
+            ).toBeVisible();
+            await page.keyboard.press("ArrowRight");
+            await expect(dialog).toBeVisible();
+            await expect(viewport.getByRole("img")).toBeVisible();
+            await viewport.press("Enter");
+            await expect(dialog.getByText("200% zoom")).toBeAttached();
+            await next.click();
+            await expect(
+              page
+                .getByRole("dialog", { name: "alternate.png" })
+                .getByText("100% zoom"),
+            ).toBeAttached();
+            await page.keyboard.press("ArrowRight");
+            await expect(dialog).toBeVisible();
+          }
+          await page.keyboard.press("Escape");
+          await expect(opener).toBeFocused();
         });
       }
     });
