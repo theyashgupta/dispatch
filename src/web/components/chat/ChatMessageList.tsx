@@ -1,3 +1,4 @@
+import { finalAnswerIds } from "../../../shared/chat-answers.js";
 import {
   useCallback,
   useEffect,
@@ -101,6 +102,10 @@ export function ChatMessageList({
   const anchor = useRef<{ id: string; top: number } | null>(null);
   const events = useMemo(() => hideNoReplyTurns(allEvents), [allEvents]);
   const active = working || requestOpen;
+  const answers = useMemo(
+    () => finalAnswerIds(events, active),
+    [events, active],
+  );
   const items = useMemo(
     () => groupChatEvents(events, active, live),
     [events, active, live],
@@ -340,6 +345,7 @@ export function ChatMessageList({
                 />
               ) : (
                 <ChatItemRow
+                  finalAnswer={answers.has(item.id)}
                   item={item}
                   openIds={openIds}
                   onOpenChange={toggleGroup}

@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createElement } from "react";
@@ -80,4 +81,27 @@ test("streamed blocks render like the whole document even with an open fence", (
     );
     assert.equal(split, html(source));
   }
+});
+
+test("only a known language fence gets syntax spans, even before closing", () => {
+  const code = "const point = 42";
+  for (const streaming of [true, false]) {
+    const out = renderToStaticMarkup(
+      createElement(Markdown, { source: "~~~ts\n" + code, streaming }),
+    );
+    assert.match(out, /hljs-keyword">const/);
+    assert.match(out, /hljs-number">42/);
+  }
+  for (const lang of ["", "unknown-language"])
+    assert.doesNotMatch(html("~~~" + lang + "\n" + code), /hljs-keyword/);
+});
+
+test("each Markdown processor gets the same prebuilt highlight transformer", () => {
+  const source = readFileSync(
+    new URL("./Markdown.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.match(source, /^const highlight = rehypeHighlight\(\);/m);
+  assert.match(source, /^const rehypePlugins = \[\(\) => highlight\];/m);
+  assert.match(source, /rehypePlugins=\{rehypePlugins\}/);
 });

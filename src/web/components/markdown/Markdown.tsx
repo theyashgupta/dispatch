@@ -2,7 +2,8 @@ import { markdownSources } from "../../../shared/markdown-stream-blocks.js";
 import { memo, useMemo } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { CopyButton } from "@/components/CopyButton";
+import rehypeHighlight from "rehype-highlight";
+import { CodeBlock } from "./CodeBlock";
 import { Checkbox } from "@/components/ui/checkbox";
 import { ImageWithFallback } from "@/components/icons/ImageWithFallback";
 import { cn } from "@/lib/utils";
@@ -46,6 +47,10 @@ function renderImage(src: unknown, alt: string | undefined, base?: string) {
     </a>
   );
 }
+
+const remarkPlugins = [remarkGfm];
+const highlight = rehypeHighlight();
+const rehypePlugins = [() => highlight];
 
 const components: Components = {
   h1: ({ children }) => (
@@ -132,23 +137,11 @@ const components: Components = {
       className="mr-1.5 align-middle"
     />
   ),
-  pre: ({ node, children }) => (
-    <div
-      className={cn(
-        BLOCK,
-        "group/copy relative min-h-9 rounded-md border border-border bg-card pr-10",
-      )}
-    >
-      <pre className="relative m-0 overflow-x-auto px-3 py-2 font-mono">
-        {children}
-      </pre>
-      {node && <CopyButton source={node} />}
-    </div>
-  ),
-  code: ({ children }) => (
+  pre: CodeBlock,
+  code: ({ children, className }) => (
     <code
       className={
-        typeof children === "string" && children.includes("\n")
+        className || (typeof children === "string" && children.includes("\n"))
           ? "border-0 bg-transparent p-0 font-mono text-(length:--font-code)"
           : "rounded-sm border border-border bg-card px-1 py-0.5 font-mono text-(length:--font-code) text-foreground"
       }
@@ -198,7 +191,12 @@ const MarkdownBlock = memo(function MarkdownBlock({
   return (
     <>
       {separator ? "\n" : null}
-      <ReactMarkdown remarkPlugins={[remarkGfm]} skipHtml components={resolved}>
+      <ReactMarkdown
+        remarkPlugins={remarkPlugins}
+        rehypePlugins={rehypePlugins}
+        skipHtml
+        components={resolved}
+      >
         {text}
       </ReactMarkdown>
     </>

@@ -1,3 +1,4 @@
+import { MessageMeta } from "./MessageMeta";
 import {
   REVEAL_INTERVAL_MS,
   revealLength,
@@ -39,7 +40,7 @@ function UserBubble({ text }: { text: string }) {
   const bodyId = useId();
   const folds = foldsUserMessage(text);
   return (
-    <Card className="max-w-4/5 gap-0 self-end rounded-2xl border-0 p-(--space-md) text-base shadow-none">
+    <Card className="max-w-full gap-0 rounded-2xl border-0 p-(--space-md) text-base shadow-none">
       <div
         id={bodyId}
         className={cn(
@@ -65,15 +66,31 @@ function UserBubble({ text }: { text: string }) {
   );
 }
 
-function PartialAnswer({ text }: { text: string }) {
-  const reduced = useMediaQuery("(prefers-reduced-motion: reduce)");
+interface AssistantAnswerProps {
+  text: string;
+  streaming: boolean;
+}
+
+function AssistantAnswer({ text, streaming }: AssistantAnswerProps) {
+  const [streamed, setStreamed] = useState(streaming);
+  if (streaming && !streamed) setStreamed(true);
+  return streamed ? (
+    <StreamedAnswer text={text} streaming={streaming} />
+  ) : (
+    <Markdown source={text} />
+  );
+}
+
+function StreamedAnswer({ text, streaming }: AssistantAnswerProps) {
+  const showAll =
+    useMediaQuery("(prefers-reduced-motion: reduce)") || !streaming;
   const [shown, setShown] = useState(() =>
-    typeof window === "undefined" || reduced
+    typeof window === "undefined" || showAll
       ? text.length
       : Math.max(1, revealLength(0, text.length, 0)),
   );
-  const length = reduced ? text.length : revealLength(shown, text.length, 0);
-  if (reduced && shown !== length) setShown(length);
+  const length = showAll ? text.length : revealLength(shown, text.length, 0);
+  if (showAll && shown !== length) setShown(length);
   const clock = useRef<number | null>(null);
   useLayoutEffect(() => {
     if (length >= text.length) {
@@ -108,23 +125,37 @@ function PartialAnswer({ text }: { text: string }) {
 
 function EventRow({
   event,
+  finalAnswer = false,
   running = false,
   localAnswer,
 }: {
   event: ChatEvent;
+  finalAnswer?: boolean;
   running?: boolean;
   localAnswer?: StreamAnswer;
 }) {
   switch (event.type) {
     case "user":
-      return <UserBubble text={event.text} />;
+      return (
+        <div className="group/message flex max-w-4/5 min-w-0 flex-col items-end self-end">
+          <UserBubble text={event.text} />
+          <MessageMeta user text={event.text} at={event.at} />
+        </div>
+      );
     case "assistant":
       return (
-        <div className="min-w-0 px-(--space-xs) py-0.5 text-base wrap-anywhere">
-          {event.partial && !event.ended ? (
-            <PartialAnswer text={event.text} />
-          ) : (
-            <Markdown source={event.text} />
+        <div
+          className={cn(
+            "group/message min-w-0 px-(--space-xs) pt-0.5 text-base wrap-anywhere",
+            !finalAnswer && "pb-0.5",
+          )}
+        >
+          <AssistantAnswer
+            text={event.text}
+            streaming={!!event.partial && !event.ended}
+          />
+          {finalAnswer && (
+            <MessageMeta user={false} text={event.text} at={event.at} />
           )}
         </div>
       );
