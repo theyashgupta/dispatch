@@ -470,3 +470,47 @@ test("partial text uses the ordinary assistant row and stable event id", () => {
     render([]),
   );
 });
+
+test("the list passes final answer state through the item row even while another turn runs", () => {
+  const events = [
+    ...EVERY_KIND.slice(0, 4),
+    ev("final", { type: "assistant", text: "Final" }),
+    ev("next", { type: "user", text: "Again" }),
+    ev("last", { type: "assistant", text: "Last" }),
+  ];
+  for (const extra of [{ working: true }, { requestOpen: true }, {}]) {
+    const html = render(events, extra);
+    assert.equal(
+      html.match(/aria-label="Copy answer"/g)?.length,
+      extra.working || extra.requestOpen ? 1 : 2,
+    );
+    assert.match(html, /Final<\/p>.*aria-label="Copy answer"/s);
+    assert.equal(html.match(/aria-label="Copy message"/g)?.length, 2);
+  }
+});
+
+test("folding a user row leaves the copy control and time reachable", () => {
+  const event = {
+    ...ev("long", { type: "user", text: "word ".repeat(400) }),
+    at: "2025-03-05T12:00:00Z",
+  };
+  const html = renderToStaticMarkup(createElement(ChatEventRow, { event }));
+  assert.match(html, /Show more/);
+  assert.match(html, /aria-label="Copy message"/);
+  assert.match(html, /<time/);
+});
+
+test("the read aids gallery uses the conversation list with a streaming fence", () => {
+  const gallery = readFileSync(
+    new URL("../../gallery-main.tsx", import.meta.url),
+    "utf8",
+  );
+  const scene = gallery.slice(
+    gallery.indexOf("function ChatReadAids"),
+    gallery.indexOf("function ChatMotion"),
+  );
+  assert.match(gallery, /#chat-read-aids/);
+  assert.match(scene, /<ChatMessageList/);
+  assert.match(scene, /partial: true/);
+  assert.match(scene, /~~~js/);
+});

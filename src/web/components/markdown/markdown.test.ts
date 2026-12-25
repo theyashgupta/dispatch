@@ -81,3 +81,16 @@ test("streamed blocks render like the whole document even with an open fence", (
     assert.equal(split, html(source));
   }
 });
+
+test("only a known language fence gets syntax spans, even before closing", () => {
+  const code = "const point = 42";
+  for (const streaming of [true, false]) {
+    const out = renderToStaticMarkup(
+      createElement(Markdown, { source: "~~~ts\n" + code, streaming }),
+    );
+    assert.match(out, /hljs-keyword">const/);
+    assert.match(out, /hljs-number">42/);
+  }
+  for (const lang of ["", "unknown-language"])
+    assert.doesNotMatch(html("~~~" + lang + "\n" + code), /hljs-keyword/);
+});

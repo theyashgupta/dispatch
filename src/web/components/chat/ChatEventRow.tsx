@@ -1,3 +1,4 @@
+import { MessageMeta } from "./MessageMeta";
 import {
   REVEAL_INTERVAL_MS,
   revealLength,
@@ -39,7 +40,7 @@ function UserBubble({ text }: { text: string }) {
   const bodyId = useId();
   const folds = foldsUserMessage(text);
   return (
-    <Card className="max-w-4/5 gap-0 self-end rounded-2xl border-0 p-(--space-md) text-base shadow-none">
+    <Card className="max-w-full gap-0 rounded-2xl border-0 p-(--space-md) text-base shadow-none">
       <div
         id={bodyId}
         className={cn(
@@ -108,23 +109,33 @@ function PartialAnswer({ text }: { text: string }) {
 
 function EventRow({
   event,
+  finalAnswer = false,
   running = false,
   localAnswer,
 }: {
   event: ChatEvent;
+  finalAnswer?: boolean;
   running?: boolean;
   localAnswer?: StreamAnswer;
 }) {
   switch (event.type) {
     case "user":
-      return <UserBubble text={event.text} />;
+      return (
+        <div className="group/message flex max-w-4/5 min-w-0 flex-col items-end self-end">
+          <UserBubble text={event.text} />
+          <MessageMeta user text={event.text} at={event.at} />
+        </div>
+      );
     case "assistant":
       return (
-        <div className="min-w-0 px-(--space-xs) py-0.5 text-base wrap-anywhere">
+        <div className="group/message min-w-0 px-(--space-xs) py-0.5 text-base wrap-anywhere">
           {event.partial && !event.ended ? (
             <PartialAnswer text={event.text} />
           ) : (
             <Markdown source={event.text} />
+          )}
+          {finalAnswer && (
+            <MessageMeta user={false} text={event.text} at={event.at} />
           )}
         </div>
       );
