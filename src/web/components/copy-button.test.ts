@@ -41,6 +41,7 @@ test("message controls keep failure feedback in the row", () => {
       }),
     );
     assert.ok(html.includes('aria-label="' + label + '"'));
+    assert.match(html, /<button [^>]*class="[^"]*\bsize-6\b/);
     assert.match(html, /Copy failed/);
     assert.doesNotMatch(html, /absolute/);
   }

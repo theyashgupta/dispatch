@@ -144,7 +144,12 @@ function EventRow({
       );
     case "assistant":
       return (
-        <div className="group/message min-w-0 px-(--space-xs) py-0.5 text-base wrap-anywhere">
+        <div
+          className={cn(
+            "group/message min-w-0 px-(--space-xs) pt-0.5 text-base wrap-anywhere",
+            !finalAnswer && "pb-0.5",
+          )}
+        >
           <AssistantAnswer
             text={event.text}
             streaming={!!event.partial && !event.ended}

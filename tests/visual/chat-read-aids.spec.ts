@@ -27,7 +27,36 @@ for (const colorScheme of ["dark", "light"] as const) {
         await page.evaluate(async () => {
           await document.fonts.ready;
         });
-        const meta = answer.locator("time").locator("..");
+        const timestamp = answer.locator("time");
+        await expect(timestamp).toHaveText("12:31 PM");
+        await expect(timestamp).toHaveAccessibleName(
+          "12:31 PM, 5th March 2025",
+        );
+        for (const time of await rows.locator("time").all()) {
+          const dimensions = await time.evaluate((element) => {
+            const meta = element.parentElement;
+            const body = meta?.previousElementSibling;
+            const message = meta?.parentElement;
+            const next = element.closest("[data-event-id]")?.nextElementSibling;
+            const button = meta?.querySelector("button");
+            if (!body || !message || !next || !button)
+              throw new Error("Missing message controls");
+            const box = button.getBoundingClientRect();
+            return {
+              added:
+                message.getBoundingClientRect().bottom -
+                body.getBoundingClientRect().bottom,
+              width: box.width,
+              height: box.height,
+              clearance: next.getBoundingClientRect().top - box.bottom,
+            };
+          });
+          expect(dimensions.added).toBeLessThanOrEqual(24);
+          expect(dimensions.width).toBeGreaterThanOrEqual(24);
+          expect(dimensions.height).toBeGreaterThanOrEqual(24);
+          expect(dimensions.clearance).toBeGreaterThanOrEqual(0);
+        }
+        const meta = timestamp.locator("..");
         await expect(meta).toHaveCSS("opacity", "0");
         expect(
           await rows

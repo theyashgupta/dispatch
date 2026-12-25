@@ -40,6 +40,7 @@ export function CopyButtonControl({
         size="icon-sm"
         className={cn(
           "motion-reduce:transition-none",
+          (label === "Copy answer" || label === "Copy message") && "size-6",
           label === "Copy command" && "absolute top-1 right-1",
           label === "Copy command" &&
             !status &&

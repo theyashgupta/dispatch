@@ -15,3 +15,21 @@ test("an old or malformed date leaves a named, focusable copy action", () => {
     assert.match(html, /pointer-coarse/);
   }
 });
+
+test("both message types reserve one compact row and expose the full date to screen readers", () => {
+  for (const user of [true, false]) {
+    const html = renderToStaticMarkup(
+      createElement(MessageMeta, {
+        at: "2025-03-05T12:31:00",
+        text: "Hello",
+        user,
+      }),
+    );
+    const row = html.split(">")[0];
+    assert.match(row, /\bh-6\b/);
+    assert.doesNotMatch(row, /\b(?:mt|mb|my|gap-y)-/);
+    assert.match(row, /opacity-0/);
+    assert.match(html, /<time [^>]*aria-label="[^"]+, 5th March 2025"/);
+    assert.doesNotMatch(html, />[^<]*2025[^<]*<\/time>/);
+  }
+});

@@ -17,11 +17,11 @@ interface MessageMetaProps {
 
 export function MessageMeta({ at, text, user }: MessageMetaProps) {
   const { copy, status } = useCopy();
-  const time = messageTime(at, new Date());
+  const time = messageTime(at);
   return (
     <div
       className={cn(
-        "mt-1 flex items-center gap-1 text-xs text-muted-foreground",
+        "relative flex h-6 shrink-0 items-center gap-x-(--space-xs) text-xs text-muted-foreground",
         user && "flex-row-reverse",
         !status &&
           "opacity-0 group-focus-within/message:opacity-100 group-hover/message:opacity-100 pointer-coarse:opacity-100",
@@ -38,8 +38,9 @@ export function MessageMeta({ at, text, user }: MessageMetaProps) {
             <TooltipTrigger asChild>
               <time
                 dateTime={at}
+                aria-label={time.tooltip}
                 tabIndex={0}
-                className="rounded-sm tabular-nums focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                className="rounded-sm whitespace-nowrap tabular-nums focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
               >
                 {time.label}
               </time>

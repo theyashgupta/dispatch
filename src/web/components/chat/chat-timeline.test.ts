@@ -530,3 +530,14 @@ test("a background turn leaves the completed answer's button in place", () => {
   );
   assert.equal(html.match(/aria-label="Copy answer"/g)?.length, 1);
 });
+
+test("final answers and user bubbles leave no extra vertical spacing around metadata", () => {
+  for (const type of ["user", "assistant"] as const) {
+    const event = ev(type, { type, text: "Hello" });
+    const html = renderToStaticMarkup(
+      createElement(ChatEventRow, { event, finalAnswer: true }),
+    );
+    assert.doesNotMatch(html.split(">")[0], /\b(?:pb|py|gap|gap-y)-/);
+    assert.match(html, /aria-label="Copy (answer|message)"/);
+  }
+});

@@ -2,20 +2,30 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { messageTime } from "./message-time.js";
 
-const now = new Date(2025, 2, 6, 0, 10);
 test("missing or invalid timestamps have no display", () => {
   for (const at of [undefined, "", "invalid"])
-    assert.equal(messageTime(at, now), null);
+    assert.equal(messageTime(at), null);
 });
-test("relative dates use local calendar boundaries", () => {
-  const today = messageTime("2025-03-06T00:05:00", now);
-  assert.ok(today);
-  assert.equal(today.tooltip, today.label + ", 6th March 2025");
-  const yesterday = messageTime("2025-03-05T00:05:00", now);
-  assert.equal(yesterday?.label, "yesterday at " + today.label);
-  assert.equal(yesterday?.tooltip, today.label + ", 5th March 2025");
+
+test("the same local clock time has the same label across days and years", () => {
+  const clock = new Intl.DateTimeFormat(undefined, {
+    hour: "numeric",
+    minute: "2-digit",
+  });
+  const label = clock.format(new Date(2025, 2, 6, 12, 31));
+  for (const [date, full] of [
+    ["2025-03-06", "6th March 2025"],
+    ["2025-03-05", "5th March 2025"],
+    ["2024-12-31", "31st December 2024"],
+  ]) {
+    assert.deepEqual(messageTime(date + "T12:31:00"), {
+      label,
+      tooltip: label + ", " + full,
+    });
+  }
 });
-test("older dates include the year only across years and use English ordinals in the tooltip", () => {
+
+test("the full date in the tooltip uses English ordinals", () => {
   for (const day of [
     "1st",
     "2nd",
@@ -29,10 +39,8 @@ test("older dates include the year only across years and use English ordinals in
     "31st",
   ]) {
     const date = new Date(2025, 0, parseInt(day, 10));
-    const time = messageTime(date.toISOString(), now);
+    const time = messageTime(date.toISOString());
     assert.ok(time);
     assert.ok(time.tooltip.endsWith(day + " January 2025"));
-    assert.doesNotMatch(time.label, /2025/);
   }
-  assert.match(messageTime("2024-12-31T12:00:00", now)?.label ?? "", /2024/);
 });
