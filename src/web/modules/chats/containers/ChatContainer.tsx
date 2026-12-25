@@ -51,7 +51,6 @@ export function ChatContainer({ chat }: ChatContainerProps) {
       id: provider,
       onApplied: (choice) => store(rememberModel(memory, provider, choice)),
       catalog: models.catalog,
-      listMessage: models.listMessage,
       onOpen: () => {
         void models.refresh();
       },

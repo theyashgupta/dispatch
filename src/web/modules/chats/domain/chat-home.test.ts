@@ -347,3 +347,43 @@ test("Codex requests omit account and trust and require ask", () => {
     },
   );
 });
+
+test("Claude links keep effort alone and unlisted models for server validation", () => {
+  const catalog: ProviderModels[] = [
+    {
+      id: "claude",
+      label: "Claude",
+      state: "ready",
+      models: [{ value: "a", label: "A", efforts: ["low"] }],
+    },
+  ];
+  for (const input of [
+    { effort: "high" },
+    { model: "custom" },
+    { model: "custom", effort: "high" },
+  ]) {
+    const result = resolveHomeModel(catalog, readMemory(null), input);
+    assert.equal(result.error, null);
+    assert.deepEqual(result.choice, input);
+  }
+});
+test("empty and missing catalogs keep the saved Codex choice", () => {
+  const choice = { model: "b", effort: "slow" };
+  const memory = rememberModel(readMemory(null), "codex", choice);
+  const empty: ProviderModels = {
+    id: "codex",
+    label: "Codex",
+    state: "ready",
+    models: [],
+  };
+  assert.equal(pruneMemory([empty], memory), memory);
+  for (const catalog of [
+    [],
+    [empty],
+    [{ ...empty, id: "claude", label: "Claude" }],
+  ]) {
+    const result = resolveHomeModel(catalog, memory);
+    assert.equal(result.provider, "codex");
+    assert.deepEqual(result.choice, choice);
+  }
+});

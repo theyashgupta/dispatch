@@ -120,10 +120,11 @@ function read(
   }),
   page: TranscriptPage | null = PAGE,
   status: StreamStatus = ASKING,
+  model: SessionModelState = MODEL,
 ): Output {
   const input = chatInput(over);
   client.setQueryData(streamKeys.status(input.owner, SESSION), status);
-  client.setQueryData(modelKeys.session(input.owner, SESSION), MODEL);
+  client.setQueryData(modelKeys.session(input.owner, SESSION), model);
   const queryKey = transcriptKeys.pages(input.owner, SESSION);
   if (page === null)
     client
@@ -2231,7 +2232,7 @@ test("a started chat locks the provider and uses its label during a turn", () =>
             id: "codex",
             label: "Codex",
             state: "ready",
-            models: [{ value: "b", label: "B", efforts: ["fast"] }],
+            models: [{ value: "other", label: "Other", efforts: [] }],
           },
         ],
         onOpen: () => {},
@@ -2240,6 +2241,7 @@ test("a started chat locks the provider and uses its label during a turn", () =>
     undefined,
     PAGE,
     NO_REQUEST,
+    { ...MODEL, options: [{ value: "b", label: "B", efforts: ["fast"] }] },
   );
   assert.equal(chat.model?.selection.providerId, "codex");
   assert.equal(

@@ -37,7 +37,6 @@ export interface ProviderModels {
 export interface SessionPicker {
   id: string;
   catalog?: ProviderModels[];
-  listMessage?: string;
   onOpen: () => void;
   onApplied?: (choice: SessionModelChoice) => void;
 }
@@ -119,6 +118,13 @@ const unavailable = {
   error: "could not be checked.",
 };
 
+export function providerUnavailable(
+  label: string,
+  state: Exclude<ProviderModels["state"], "ready">,
+) {
+  return `${label} ${unavailable[state]}`;
+}
+
 /**
  * Keep started chats on their original provider even if its catalog disappears.
  * @remarks Adapted from T3 Code ChatView.logic.ts.
@@ -135,11 +141,11 @@ export function catalogProviders(
       ? "A started chat stays on its provider"
       : state === "ready"
         ? undefined
-        : `${label} ${unavailable[state]}`;
+        : providerUnavailable(label, state);
     return {
       id,
       label,
-      icon: "bot",
+      icon: id,
       disabledReason,
       settings: !other && state !== "ready",
       models: models.map((m) =>
@@ -177,9 +183,7 @@ export function catalogChoice(
     return { model: option.value, effort: pick.value };
   }
   const effort =
-    option.value === current.model &&
-    current.effort !== undefined &&
-    option.efforts.includes(current.effort)
+    current.effort !== undefined && option.efforts.includes(current.effort)
       ? current.effort
       : option.defaultEffort;
   if (effort !== undefined && !option.efforts.includes(effort))
@@ -199,18 +203,19 @@ export function sessionPicker(
       choice: (pick: PickerPick) => pickToChoice(pick, state),
     };
   const { id } = picker;
-  const catalog = picker.catalog ?? [
-    {
-      id,
-      label: providerLabel(id),
-      state: "ready" as const,
-      models: state.options,
-    },
-  ];
-  const provider = catalog.find((p) => p.id === id);
+  const provider: ProviderModels = {
+    id,
+    label: providerLabel(id),
+    state: "ready",
+    models: state.options,
+  };
+  const catalog = (picker.catalog ?? []).map((p) =>
+    p.id === id ? provider : p,
+  );
+  if (!catalog.includes(provider)) catalog.push(provider);
   const selection = { providerId: id, modelId: state.model };
   return {
-    agentLabel: provider?.label ?? providerLabel(id),
+    agentLabel: provider.label,
     selection,
     providers: catalogProviders(catalog, selection, state.effort, id),
     choice(pick: PickerPick): SessionModelChoice | null {
@@ -222,6 +227,7 @@ export function sessionPicker(
         return null;
       const next = catalogChoice(pick, provider, {
         model: state.model ?? undefined,
+        effort: state.effort ?? undefined,
       });
       if (!next) return null;
       return pick.kind === "option" ? { effort: pick.value } : next;

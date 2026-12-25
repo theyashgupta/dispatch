@@ -3,6 +3,7 @@ import { test } from "node:test";
 import type { SessionModelState } from "./session-model.js";
 import {
   catalogProviders,
+  catalogChoice,
   sessionPicker,
   type ProviderModels,
   isPickerShortcut,
@@ -141,7 +142,8 @@ test("started choices reject unlisted models and locked providers, and send open
     ],
   };
   const picker = { id: provider.id, catalog: [provider], onOpen: () => {} };
-  const control = sessionPicker(state, picker);
+  const session = { ...state, options: provider.models };
+  const control = sessionPicker(session, picker);
   assert.equal(
     control.choice({ kind: "model", providerId: "claude", modelId: "b" }),
     null,
@@ -154,7 +156,7 @@ test("started choices reject unlisted models and locked providers, and send open
     control.choice({ kind: "model", providerId: "codex", modelId: "b" }),
     { model: "b", effort: "fast" },
   );
-  const current = sessionPicker({ ...state, model: "b" }, picker);
+  const current = sessionPicker({ ...session, model: "b" }, picker);
   assert.deepEqual(
     current.choice({
       kind: "option",
@@ -173,4 +175,75 @@ test("started choices reject unlisted models and locked providers, and send open
     }),
     null,
   );
+});
+
+test("the session owns its models when the catalog differs or omits its provider", () => {
+  const own: ProviderModels = {
+    id: "claude",
+    label: "Claude",
+    state: "error",
+    models: [],
+  };
+  const other: ProviderModels = {
+    ...own,
+    id: "codex",
+    label: "Codex",
+    state: "ready",
+  };
+  for (const catalog of [[own, other], [other], undefined]) {
+    const control = sessionPicker(state, {
+      id: "claude",
+      catalog,
+      onOpen: () => {},
+    });
+    const row = control.providers.find((p) => p.id === "claude");
+    assert.equal(row?.icon, "claude");
+    assert.deepEqual(
+      row?.models.map((m) => m.id),
+      state.options.map((m) => m.value),
+    );
+    assert.deepEqual(
+      control.choice({
+        kind: "model",
+        providerId: "claude",
+        modelId: state.options[1].value,
+      }),
+      { model: state.options[1].value },
+    );
+  }
+});
+test("switching models keeps a supported effort before the default", () => {
+  const provider: ProviderModels = {
+    id: "codex",
+    label: "Codex",
+    state: "ready",
+    models: [
+      {
+        value: "b",
+        label: "B",
+        efforts: ["fast", "slow"],
+        defaultEffort: "fast",
+      },
+      { value: "c", label: "C", efforts: [] },
+    ],
+  };
+  const pick = { kind: "model", modelId: "b", providerId: "codex" } as const;
+  const current = { model: "a", effort: "slow" };
+  assert.deepEqual(catalogChoice(pick, provider, current), {
+    model: "b",
+    effort: "slow",
+  });
+  assert.deepEqual(
+    catalogChoice(pick, provider, { ...current, effort: "invalid" }),
+    { model: "b", effort: "fast" },
+  );
+  assert.deepEqual(
+    catalogChoice({ ...pick, modelId: "c" }, provider, current),
+    { model: "c" },
+  );
+  const control = sessionPicker(
+    { ...state, ...current, options: provider.models },
+    { id: "codex", onOpen: () => {} },
+  );
+  assert.deepEqual(control.choice(pick), { model: "b", effort: "slow" });
 });

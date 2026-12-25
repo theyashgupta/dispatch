@@ -85,6 +85,10 @@ export function chatSendFailureCopy(failure: {
   if (failure.message !== undefined && failure.message !== "") {
     return failure.message;
   }
+  if (failure.error === "invalid-model")
+    return "This model is unavailable. Choose another model and send again.";
+  if (failure.error === "invalid-effort")
+    return "This effort is unavailable. Choose another effort and send again.";
   const copy = sendFailureCopy(failure);
   const unknown =
     copy ===

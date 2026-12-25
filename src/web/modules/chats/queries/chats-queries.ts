@@ -266,7 +266,6 @@ export function useProviderModels(load: boolean) {
         ? "Could not load models. Reopen to try again."
         : undefined,
     loading: query.isFetching,
-    failed: query.isError,
     refresh: () =>
       query
         .refetch()

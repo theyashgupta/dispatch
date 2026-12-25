@@ -309,11 +309,6 @@ export function ComposerModelControl({
               <ProviderIcon icon={summary.provider.icon} className="size-4" />
             )
           )}
-          {model.providers.length > 1 && summary.provider && (
-            <span className="max-w-16 truncate max-sm:sr-only">
-              {summary.provider.label}
-            </span>
-          )}
           {withStatus ? (
             <span className="grid min-w-0 text-foreground">
               <span className="col-start-1 row-start-1 line-clamp-1 text-left break-all whitespace-normal">
@@ -335,7 +330,7 @@ export function ComposerModelControl({
             </span>
           )}
           {summary.option !== null && (
-            <span className="max-w-20 shrink-0 truncate">{summary.option}</span>
+            <span className="shrink-0">{summary.option}</span>
           )}
           <ChevronDown aria-hidden="true" />
         </Button>

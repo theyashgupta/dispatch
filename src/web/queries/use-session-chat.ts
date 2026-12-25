@@ -416,7 +416,6 @@ export function useSessionChat({
       ? null
       : {
           agentLabel,
-          listMessage: picker?.listMessage,
           providers: control.providers,
           selection: control.selection,
           disabledReason: modelDisabledReason({

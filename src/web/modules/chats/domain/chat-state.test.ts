@@ -130,3 +130,14 @@ test("firstSendPending shows nothing without a first message or with older pages
 test("firstSendPending drops the row at once when the process ended with a notice", () => {
   assert.equal(firstSendPending("Fix it", [], false, true), null);
 });
+
+test("model and effort refusals explain which choice to change without a server message", () => {
+  for (const field of ["model", "effort"]) {
+    const text = chatSendFailureCopy({
+      status: 400,
+      error: "invalid-" + field,
+      reason: null,
+    });
+    assert.ok(text.includes(field));
+  }
+});

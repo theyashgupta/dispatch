@@ -40,10 +40,30 @@ test("home refuses a saved effort that is absent from the list", (t) =>
 test("home refuses an unsupported effort from a link", (t) =>
   leaveHome(t, false, "link"));
 
+for (const scenario of [
+  "loading",
+  "failed",
+  "fallback",
+  "url",
+  "trigger",
+] as const)
+  test("home model selection during " + scenario, (t) =>
+    leaveHome(t, false, scenario),
+  );
+
 async function leaveHome(
   t: TestContext,
   leaveEarly: boolean,
-  scenario?: "picker" | "memory" | "link" | "error",
+  scenario?:
+    | "picker"
+    | "memory"
+    | "link"
+    | "error"
+    | "loading"
+    | "failed"
+    | "fallback"
+    | "url"
+    | "trigger",
 ) {
   const router = createRouter({
     routeTree: createRootRoute(),
@@ -62,11 +82,15 @@ async function leaveHome(
     defaultOptions: { queries: { enabled: false, retry: false } },
   });
   const document = new EventTarget();
+  const remembered =
+    scenario === "loading" || scenario === "failed" || scenario === "fallback";
   let saved =
-    scenario === "memory"
+    scenario === "memory" || remembered
       ? JSON.stringify({
           provider: "codex",
-          choices: { codex: { model: "b", effort: "removed" } },
+          choices: {
+            codex: { model: "b", effort: remembered ? "slow" : "removed" },
+          },
         })
       : null;
   const catalog = [
@@ -79,7 +103,7 @@ async function leaveHome(
     {
       id: "codex",
       label: "Codex",
-      state: "ready",
+      state: scenario === "fallback" ? "not-logged-in" : "ready",
       models: [
         {
           value: "b",
@@ -127,13 +151,22 @@ async function leaveHome(
   t.mock.method(globalThis, "fetch", (_url: string, init?: RequestInit) => {
     if (_url === "/api/providers/models") {
       reads++;
-      if (scenario === "error")
+      if (scenario === "loading")
+        return waiting.then(() => Response.json(catalog));
+      if (scenario === "error" || scenario === "failed")
         return Promise.resolve(Response.json({}, { status: 500 }));
       return Promise.resolve(Response.json(catalog));
     }
     if (typeof init?.body === "string") body = JSON.parse(init.body);
     if (init?.method === "POST") {
       requests++;
+      if (remembered || scenario === "url")
+        return Promise.resolve(
+          Response.json(
+            { error: "invalid-model", message: "Model refused" },
+            { status: 400 },
+          ),
+        );
       if (scenario === "error")
         return Promise.resolve(
           Response.json({ error: "failed" }, { status: 500 }),
@@ -153,6 +186,7 @@ async function leaveHome(
     const home = ChatHomeContainer({
       start: {
         folder: "/repo",
+        ...(scenario === "url" ? { model: "custom", effort: "high" } : {}),
         ...(scenario === "link" ? { model: "b", effort: "removed" } : {}),
       },
     }) as ReactElement<{
@@ -179,6 +213,41 @@ async function leaveHome(
     ),
   );
   if (scenario) {
+    if (scenario === "trigger") {
+      assert.equal(reads, 0);
+      assert.equal(props.model?.providers[0]?.icon, "claude");
+      assert.equal(props.model?.selection.modelId, null);
+      return;
+    }
+    if (scenario === "loading" || scenario === "url") {
+      try {
+        assert.equal(props.pending, false);
+        await act(async () => {
+          void send("hello", []);
+          await Promise.resolve();
+        });
+        assert.equal(requests, 1);
+        assert.equal(reads, scenario === "url" ? 0 : 1);
+        assert.deepEqual(body, {
+          text: "hello",
+          folder: "/repo",
+          permissionMode: "ask",
+          ...(scenario === "url"
+            ? { modelChoice: { model: "custom", effort: "high" } }
+            : {
+                provider: "codex",
+                modelChoice: { model: "b", effort: "slow" },
+              }),
+        });
+        assert.equal(props.feedback?.text, "Model refused");
+      } finally {
+        await act(() => {
+          reply();
+          return waiting;
+        });
+      }
+      return;
+    }
     reply();
     const submit = async (text: string) => {
       let result = false;
@@ -187,6 +256,30 @@ async function leaveHome(
       });
       return result;
     };
+    if (scenario === "failed" || scenario === "fallback") {
+      await act(async () => {
+        await Promise.resolve();
+      });
+      if (scenario === "fallback") {
+        assert.equal(props.model?.selection.providerId, "claude");
+        assert.match(
+          props.model?.note?.text ?? "",
+          /Codex.*not signed in.*Claude/i,
+        );
+      } else {
+        assert.equal(props.model?.selection.providerId, "codex");
+        await submit("hello");
+        assert.deepEqual(body, {
+          text: "hello",
+          folder: "/repo",
+          provider: "codex",
+          permissionMode: "ask",
+          modelChoice: { model: "b", effort: "slow" },
+        });
+        assert.equal(props.feedback?.text, "Model refused");
+      }
+      return;
+    }
     if (scenario === "picker" || scenario === "link") assert.equal(reads, 0);
     if (scenario === "error") {
       await act(async () => {
@@ -206,7 +299,8 @@ async function leaveHome(
     }
     if (scenario !== "picker") {
       await act(async () => {
-        await client.refetchQueries({ queryKey: ["providers", "models"] });
+        if (scenario === "link") props.model?.onOpen();
+        await Promise.resolve();
       });
       assert.equal(await submit("hello"), false);
       assert.match(props.feedback?.text ?? "", /effort/i);

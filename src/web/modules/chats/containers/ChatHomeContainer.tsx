@@ -197,26 +197,27 @@ export function ChatHomeContainer({
   function homePicker(catalog: ProviderModels[]) {
     const selected = resolveHomeModel(catalog, memory, initial);
     const active = catalog.find((p) => p.id === selected.provider);
-    const waiting =
-      models.catalog === undefined && !models.failed && catalog.length === 0;
-    const providerId = waiting ? memory.provider : selected.provider;
+    const providerId = selected.provider;
     const agentLabel = active?.label ?? providerLabel(providerId);
     const modelState = homeModelState(selected.choice, active?.models);
-    const selection = {
-      providerId,
-      modelId:
-        modelState.model ??
-        (waiting
-          ? (initial?.model ?? memory.choices[memory.provider]?.model ?? null)
-          : null),
-    };
+    const selection = { providerId, modelId: modelState.model };
+    const providers = catalogProviders(catalog, selection, modelState.effort);
+    if (!active)
+      providers.push({
+        id: providerId,
+        label: agentLabel,
+        icon: providerId,
+        models: [],
+      });
     const model: ComposerModel = {
       agentLabel,
-      providers: catalogProviders(catalog, selection, modelState.effort),
+      providers,
       selection,
       disabledReason: null,
       pending: false,
-      note: null,
+      note: selected.fallback
+        ? { text: selected.fallback, error: false }
+        : null,
       listMessage: models.listMessage,
       onOpen: () => {
         void models.refresh();
@@ -225,7 +226,9 @@ export function ChatHomeContainer({
         const id = pick.providerId;
         if (id !== DEFAULT_PROVIDER.id && id !== "codex") return;
         const current =
-          pick.kind === "option" ? selected.choice : (memory.choices[id] ?? {});
+          id === selected.provider
+            ? selected.choice
+            : (memory.choices[id] ?? {});
         const choice = catalogChoice(
           pick,
           catalog.find((p) => p.id === id),
@@ -250,7 +253,6 @@ export function ChatHomeContainer({
           commands={codex ? MODEL_COMMANDS : BUILTIN_COMMANDS}
           pending={
             create.isPending ||
-            (load && models.loading) ||
             homeSendHeld({
               fromCardId,
               folderPicked: pickedFolder !== null,
@@ -321,20 +323,8 @@ export function ChatHomeContainer({
               return false;
             }
             setFeedback(null);
-            const resolved =
-              models.catalog === undefined &&
-              !models.failed &&
-              (memory.choices[memory.provider] ||
-                initial?.model !== undefined ||
-                initial?.effort !== undefined)
-                ? resolveHomeModel(
-                    (await models.refresh()) ?? [],
-                    memory,
-                    initial,
-                  )
-                : selected;
-            if (resolved.error) {
-              setFeedback({ text: resolved.error, error: true });
+            if (selected.error) {
+              setFeedback({ text: selected.error, error: true });
               return false;
             }
             const send = (picked: string | null, trustFolder: boolean) =>
@@ -346,8 +336,8 @@ export function ChatHomeContainer({
                     folder: picked,
                     trustFolder,
                     permissionMode,
-                    provider: resolved.provider,
-                    modelChoice: resolved.choice,
+                    provider: selected.provider,
+                    modelChoice: selected.choice,
                     accountId,
                     fromCardId: fromCard?.id ?? null,
                   }),
@@ -356,7 +346,7 @@ export function ChatHomeContainer({
               );
             let result = await send(folder, false);
             const untrusted = untrustedFolder(result);
-            if (resolved.provider !== "codex" && untrusted !== null) {
+            if (selected.provider !== "codex" && untrusted !== null) {
               if (!(await askTrust(untrusted))) return false;
               result = await send(untrusted, true);
             }

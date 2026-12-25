@@ -3,7 +3,10 @@ import { test } from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { PickerProvider } from "../../../shared/model-picker.js";
-import { ModelPickerPanel } from "./ComposerModelControl.js";
+import {
+  ComposerModelControl,
+  ModelPickerPanel,
+} from "./ComposerModelControl.js";
 
 const providers: PickerProvider[] = [
   {
@@ -107,4 +110,24 @@ test("the picker explains loading, errors and empty results without offering a c
     assert.ok(out.includes(listMessage ?? "No models available."));
     assert.doesNotMatch(out, /role="option"/);
   }
+});
+
+test("the started trigger keeps the provider mark and only the model and effort as visible text", () => {
+  const out = renderToStaticMarkup(
+    createElement(ComposerModelControl, {
+      withStatus: true,
+      model: {
+        providers,
+        selection: { providerId: "claude", modelId: "m-a" },
+        pending: false,
+        disabledReason: null,
+        note: null,
+        onOpen: () => {},
+        onPick: () => {},
+      },
+    }),
+  );
+  assert.match(out, /data-provider-icon="claude"/);
+  assert.match(out, /aria-label="Model: Claude Model A, effort High"/);
+  assert.doesNotMatch(out, />Claude</);
 });

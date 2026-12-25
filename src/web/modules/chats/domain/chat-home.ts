@@ -14,6 +14,7 @@ import type {
 
 import {
   DEFAULT_PROVIDER,
+  providerUnavailable,
   type ProviderModels,
 } from "../../../../shared/model-picker.js";
 
@@ -68,6 +69,7 @@ export function pruneMemory(catalog: ProviderModels[], memory: Memory): Memory {
     if (
       !saved ||
       !provider ||
+      provider.models.length === 0 ||
       provider.models.some((m) => m.value === saved.model)
     )
       continue;
@@ -104,30 +106,40 @@ export function resolveHomeModel(
             p.state === "ready" && p.models.some((m) => m.value === requested),
         );
   const preferred = match?.id ?? memory.provider;
+  const codex =
+    preferred === "codex" ? catalog.find((p) => p.id === "codex") : undefined;
+  const fallback =
+    codex && codex.state !== "ready"
+      ? `${providerUnavailable(codex.label, codex.state)} Using ${DEFAULT_PROVIDER.label} instead.`
+      : null;
   const provider: Provider =
-    preferred === "codex" &&
-    catalog.some((p) => p.id === preferred && p.state === "ready")
-      ? "codex"
-      : DEFAULT_PROVIDER.id;
+    preferred === "codex" && !fallback ? "codex" : DEFAULT_PROVIDER.id;
   const entry = catalog.find((p) => p.id === provider && p.state === "ready");
   const saved = memory.choices[provider];
-  const option = entry?.models.find(
-    (m) => m.value === (requested ?? saved?.model),
-  );
+  const model = requested ?? saved?.model;
+  const option = entry?.models.find((m) => m.value === model);
+  const listed = (entry?.models.length ?? 0) > 0;
+  const keepModel =
+    option !== undefined ||
+    !listed ||
+    (provider === DEFAULT_PROVIDER.id && requested !== undefined);
   const effort =
     start?.effort ??
-    (option && option.value === saved?.model ? saved.effort : undefined) ??
+    (keepModel && model === saved?.model ? saved?.effort : undefined) ??
     (option?.defaultEffort && option.efforts.includes(option.defaultEffort)
       ? option.defaultEffort
       : undefined);
-  const choice: SessionModelChoice = option
-    ? { model: option.value, ...(effort === undefined ? {} : { effort }) }
-    : {};
+  const choice: SessionModelChoice = {
+    ...(keepModel && model !== undefined ? { model } : {}),
+    ...(effort !== undefined ? { effort } : {}),
+  };
   const error =
-    effort !== undefined && !option?.efforts.includes(effort)
+    effort !== undefined &&
+    listed &&
+    (option ? !option.efforts.includes(effort) : provider === "codex")
       ? `The selected model does not support effort "${effort}". Choose a model and effort from the list.`
       : null;
-  return { provider, choice, error };
+  return { provider, choice, error, fallback };
 }
 
 export const SCRATCH_FOLDER_LABEL = "Scratch folder";
