@@ -18,12 +18,18 @@ import {
   CHAT_FOLDER_UNTRUSTED,
   CHAT_FOLDER_UNTRUSTED_REASON,
   CHAT_TITLE_MAX,
+  CHAT_PERMISSION_MODES,
 } from "../../../shared/chats.js";
 import { hasDispatchMarker } from "../../../shared/marker-key.js";
 import { ITEM_DESCRIPTION_MAX } from "../../../shared/orchestrator-limits.js";
 import { TRANSCRIPT_PAGE_MAX } from "../../../shared/transcript-events.js";
 import { canonicalAccountId } from "../../services/orchestration/claude-accounts.js";
-import { checkedInput } from "../../services/orchestration/session-input.js";
+import { selectAccount } from "../../services/domain/account-selection.js";
+import { expireLimit } from "../../services/domain/account-state.js";
+import {
+  checkedInput,
+  decodeAttachments,
+} from "../../services/orchestration/session-input.js";
 import { createTicket } from "../../services/orchestration/ticket-create.js";
 import { DISPATCH_DIR, patchConfig } from "../../shared/config/index.js";
 import { ConflictError, ValidationError } from "../../shared/errors/index.js";
@@ -331,14 +337,57 @@ export function createChat(input: CreateChatInput): Promise<ChatDetail> {
   return withTurnAdmission(() => createAndSend(input));
 }
 
+const CODEX_NOTICE =
+  "Claude is at its usage limit. This chat started on Codex. To use Claude, pick it in a new chat when the limit resets.";
+
+async function claudeExhausted(): Promise<boolean> {
+  const accounts = await chatStreamTools.candidates();
+  const now = new Date(chatStreamTools.now());
+  const chain = accounts.map((entry) => ({
+    id: entry.id,
+    ...expireLimit(entry, now),
+  }));
+  return (
+    chain.some((entry) => entry.state === "limited") &&
+    selectAccount(chain, now).exhausted
+  );
+}
+
+async function useCodexFallback(input: CreateChatInput): Promise<boolean> {
+  if (
+    input.provider !== undefined ||
+    input.accountId !== undefined ||
+    !CHAT_PERMISSION_MODES.includes(input.permissionMode) ||
+    input.text.trimStart().startsWith("/")
+  )
+    return false;
+
+  try {
+    if (!(await claudeExhausted())) return false;
+    const files = decodeAttachments(input.attachments ?? []);
+    if (files.some((file) => file.type.kind === "image")) return false;
+    const codex = chatStreamTools.lookupProvider("codex");
+    if ((await codex.detect()).state !== "ready") return false;
+    const usage = await codex.account.usage();
+    return (
+      usage?.atLimit === false &&
+      usage.ordinaryUsageAllowed !== false &&
+      (await claudeExhausted())
+    );
+  } catch {
+    return false;
+  }
+}
+
 async function createAndSend(input: CreateChatInput): Promise<ChatDetail> {
-  const provider = input.provider ?? DEFAULT_PROVIDER_ID;
-  if (provider === "codex") {
+  if (input.provider === "codex") {
     if (input.permissionMode !== "ask")
       throw new ValidationError("invalid-permission-mode");
     if (input.accountId !== undefined)
       throw new ValidationError("invalid-account");
-    const { state } = await chatStreamTools.lookupProvider(provider).detect();
+    const { state } = await chatStreamTools
+      .lookupProvider(input.provider)
+      .detect();
     if (state !== "ready")
       throw new ConflictError("provider-not-ready", { reason: state });
   }
@@ -351,13 +400,17 @@ async function createAndSend(input: CreateChatInput): Promise<ChatDetail> {
     : input.folder === undefined
       ? undefined
       : await pickedFolder(input.folder);
-  if (picked !== undefined && provider === "claude") {
+  if (picked !== undefined && input.provider !== "codex") {
     await assertFolderTrusted(
       picked,
       input.trustFolder === true,
       input.accountId,
     );
   }
+  const moved = await useCodexFallback(input);
+  const provider = moved ? "codex" : (input.provider ?? DEFAULT_PROVIDER_ID);
+  const modelChoice = moved ? undefined : input.modelChoice;
+  const notice = moved ? CODEX_NOTICE : undefined;
   await checkedInput(
     input.text,
     input.attachments ?? [],
@@ -369,8 +422,7 @@ async function createAndSend(input: CreateChatInput): Promise<ChatDetail> {
     throw new ValidationError("unknown-card");
   }
   const id = randomUUID();
-  if (input.modelChoice)
-    await assertNewChatModel(id, input.modelChoice, provider);
+  if (modelChoice) await assertNewChatModel(id, modelChoice, provider);
   if (input.accountId !== undefined) await assertUsableAccount(input.accountId);
   await admitChat(id, provider);
 
@@ -380,8 +432,8 @@ async function createAndSend(input: CreateChatInput): Promise<ChatDetail> {
     id,
     title: chatTitle(input.text),
     scratch: picked === undefined,
-    permissionMode: input.permissionMode,
-    ...(input.modelChoice ? { modelChoice: input.modelChoice } : {}),
+    permissionMode: moved ? "ask" : input.permissionMode,
+    ...(modelChoice ? { modelChoice } : {}),
     ...(input.accountId === undefined
       ? {}
       : { pickedAccountId: canonicalAccountId(input.accountId) }),
@@ -395,10 +447,11 @@ async function createAndSend(input: CreateChatInput): Promise<ChatDetail> {
   };
   if (input.worktree && picked) {
     await withChatWorktree(id, picked, (folder, worktree) =>
-      insertChat({ ...row, folder, worktree }),
+      insertChat({ ...row, folder, worktree }, notice),
     );
   } else {
-    await insertChat({ ...row, folder: picked ?? (await scratchFolder(id)) });
+    const folder = picked ?? (await scratchFolder(id));
+    await insertChat({ ...row, folder }, notice);
   }
   try {
     await sendChatInput(id, input.text, input.attachments ?? [], true);

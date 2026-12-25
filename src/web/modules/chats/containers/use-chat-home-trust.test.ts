@@ -25,6 +25,7 @@ import {
 import type { ChatComposer } from "@/components/chat/ChatComposer";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { ChatHomeContainer } from "./ChatHomeContainer.js";
+import { chatsKeys } from "../queries/chats-queries.js";
 
 test("leaving chat home refuses an open trust request", (t) =>
   leaveHome(t, false));
@@ -41,6 +42,7 @@ test("home refuses an unsupported effort from a link", (t) =>
   leaveHome(t, false, "link"));
 
 for (const scenario of [
+  "draft",
   "loading",
   "failed",
   "fallback",
@@ -59,6 +61,7 @@ async function leaveHome(
   t: TestContext,
   leaveEarly: boolean,
   scenario?:
+    | "draft"
     | "picker"
     | "memory"
     | "link"
@@ -132,8 +135,14 @@ async function leaveHome(
       ],
     },
   ];
+  const drafts = new Map<string, string>();
   const window = Object.assign(new EventTarget(), {
     document,
+    sessionStorage: {
+      getItem: (key: string) => drafts.get(key) ?? null,
+      setItem: (key: string, value: string) => drafts.set(key, value),
+      removeItem: (key: string) => drafts.delete(key),
+    },
     localStorage: {
       getItem: () => saved,
       setItem: (_key: string, value: string) => {
@@ -159,6 +168,7 @@ async function leaveHome(
     for (const name of ["window", "document", "IS_REACT_ACT_ENVIRONMENT"])
       Reflect.deleteProperty(globalThis, name);
   });
+  let succeed = false;
   let requests = 0;
   let body: unknown;
   let reads = 0;
@@ -194,7 +204,8 @@ async function leaveHome(
             { status: 409 },
           ),
         );
-      if (remembered)
+      if (succeed) return Promise.resolve(Response.json({ id: "created" }));
+      if (remembered || ["picker", "draft", "effort"].includes(scenario ?? ""))
         return Promise.resolve(
           Response.json(
             { error: "invalid-model", message: "Model refused" },
@@ -216,10 +227,14 @@ async function leaveHome(
   let send!: ComponentProps<typeof ChatComposer>["onSend"];
   let props!: ComponentProps<typeof ChatComposer>;
   let open = false;
+  let draftLink: { model?: string; effort?: string } = {};
+  let fromCardId: string | undefined;
   function Probe() {
     const home = ChatHomeContainer({
+      fromCardId,
       start: {
         folder: "/repo",
+        ...draftLink,
         ...(scenario === "effort" ? { effort: "high" } : {}),
         ...(scenario === "url" || scenario === "urlFailed"
           ? { model: "custom", effort: "high" }
@@ -237,18 +252,18 @@ async function leaveHome(
     );
     return null;
   }
-  act(() =>
+  const render = (key: number) =>
     root.render(
       createElement(
         QueryClientProvider,
         { client },
         createElement(RouterContextProvider<typeof router>, {
           router,
-          children: createElement(Probe),
+          children: createElement(Probe, { key }),
         }),
       ),
-    ),
-  );
+    );
+  act(() => render(0));
   if (scenario) {
     if (scenario === "trigger") {
       assert.equal(reads, 0);
@@ -288,7 +303,19 @@ async function leaveHome(
         });
       }
       assert.equal(props.pending, false);
-      if (scenario === "effort") return;
+      if (scenario === "effort") {
+        await act(async () => {
+          await send("hello", []);
+        });
+        assert.deepEqual(body, {
+          text: "hello",
+          folder: "/repo",
+          permissionMode: "ask",
+          provider: "claude",
+          modelChoice: { effort: "high" },
+        });
+        return;
+      }
     }
     if (
       scenario === "loading" ||
@@ -307,13 +334,11 @@ async function leaveHome(
           text: "hello",
           folder: "/repo",
           permissionMode: "ask",
-          ...(scenario === "urlFailed" ? { provider: "codex" } : {}),
-          ...(scenario !== "loading"
-            ? { modelChoice: { model: "custom", effort: "high" } }
-            : {
-                provider: "codex",
-                modelChoice: { model: "b", effort: "slow" },
-              }),
+          provider: scenario === "url" ? "claude" : "codex",
+          modelChoice:
+            scenario === "loading"
+              ? { model: "b", effort: "slow" }
+              : { model: "custom", effort: "high" },
         });
         assert.equal(props.feedback?.text, "Model refused");
       } finally {
@@ -332,6 +357,74 @@ async function leaveHome(
       });
       return result;
     };
+    if (scenario === "draft") {
+      t.mock.method(router, "navigate", () => Promise.resolve());
+      let key = 0;
+      const remount = () =>
+        act(async () => {
+          render(++key);
+          await Promise.resolve();
+        });
+      for (const [row, kept] of [
+        ["remount with text", true],
+        ["remount without text", false],
+        ["remount with card prefill", true],
+        ["different model", false],
+        ["different effort", false],
+        ["clear and retype", true],
+        ["successful send", false],
+        ["refused send", true],
+      ] as const) {
+        drafts.clear();
+        saved = null;
+        fromCardId = row === "remount with card prefill" ? "card-1" : undefined;
+        if (fromCardId)
+          client.setQueryData(chatsKeys.fromCard(fromCardId), {
+            card: { id: fromCardId, title: "hello" },
+          });
+        draftLink = row === "remount with text" ? { model: "custom" } : {};
+        await remount();
+        assert.equal(await submit("/model a"), true, row);
+        if (!fromCardId && row !== "remount without text")
+          drafts.set("dsp.draft.new", "hello");
+        if (row === "different model") draftLink = { model: "custom" };
+        if (row === "different effort") draftLink = { effort: "low" };
+        if (row === "clear and retype") {
+          drafts.delete("dsp.draft.new");
+          act(() => render(key));
+          drafts.set("dsp.draft.new", "hello");
+          act(() => render(key));
+        } else if (row === "successful send" || row === "refused send") {
+          succeed = row === "successful send";
+          assert.equal(await submit("hello"), succeed, row);
+          succeed = false;
+        } else await remount();
+        if (fromCardId) assert.equal(props.preset?.text, "hello");
+        assert.ok(props.draftKey);
+        assert.equal(
+          drafts.has("dsp.draft.model." + props.draftKey),
+          kept,
+          row,
+        );
+        body = undefined;
+        await submit("hello");
+        assert.deepEqual(
+          body,
+          {
+            text: "hello",
+            folder: "/repo",
+            ...(fromCardId ? { fromCardId } : {}),
+            permissionMode: "ask",
+            ...(kept || draftLink.model || draftLink.effort
+              ? { provider: "claude" }
+              : {}),
+            modelChoice: kept ? { model: "a" } : { model: "a", ...draftLink },
+          },
+          row,
+        );
+      }
+      return;
+    }
     if (scenario === "failed" || scenario === "fallback") {
       await act(async () => {
         await Promise.resolve();
@@ -402,6 +495,14 @@ async function leaveHome(
       props.model?.providers[0].models[0].optionSets[0].value,
       "low",
     );
+    assert.equal(await submit("hello"), false);
+    assert.deepEqual(body, {
+      text: "hello",
+      provider: "claude",
+      permissionMode: "ask",
+      folder: "/repo",
+      modelChoice: { model: "a", effort: "low" },
+    });
     pick("codex", "b");
     assert.equal(
       props.model?.providers[1].models[0].optionSets[0].value,
@@ -409,9 +510,9 @@ async function leaveHome(
     );
     assert.equal(await submit("/effort removed"), false);
     assert.match(props.feedback?.text ?? "", /effort/i);
-    assert.equal(requests, 0);
-    assert.equal(await submit("hello"), false);
     assert.equal(requests, 1);
+    assert.equal(await submit("hello"), false);
+    assert.equal(requests, 2);
     assert.deepEqual(body, {
       text: "hello",
       provider: "codex",

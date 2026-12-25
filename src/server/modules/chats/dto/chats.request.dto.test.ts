@@ -47,6 +47,10 @@ test("each field refuses a bad value with its own code", () => {
     "invalid-permission-mode",
   );
   assert.equal(
+    codeOf({ ...OK, permissionMode: "plan" }),
+    "invalid-permission-mode",
+  );
+  assert.equal(
     codeOf({ ...OK, modelChoice: { model: "a b" } }),
     "invalid-model",
   );
