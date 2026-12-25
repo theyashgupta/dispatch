@@ -1,6 +1,5 @@
 import { useState } from "react";
-import type { ChatWorktree } from "../../../../shared/chats.js";
-import { DEFAULT_AGENT_LABEL } from "../../../../shared/stream-session.js";
+import type { ChatSummary, ChatWorktree } from "../../../../shared/chats.js";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
@@ -15,6 +14,7 @@ import {
 
 interface ChatDeleteDialogProps {
   chat: {
+    provider?: ChatSummary["provider"];
     title: string;
     folder: string;
     scratch: boolean;
@@ -43,12 +43,7 @@ export function ChatDeleteDialog({
   const [choice, setChoice] = useState<WorktreeDelete["worktree"]>("keep");
   const [approved, setApproved] = useState<number | null>(null);
   const view = worktreeDeleteState(status, choice, approved);
-  const copy = chat.worktree
-    ? {
-        title: "Delete this chat?",
-        description: `${chat.mark ? `${DEFAULT_AGENT_LABEL} stops first. ` : ""}Dispatch deletes the chat "${chat.title}". This cannot be undone. ${view.missingNotice ? "The conversation file stays." : `The conversation file and the branch ${chat.worktree.branch} stay.`}`,
-      }
-    : deleteChatCopy(chat);
+  const copy = deleteChatCopy(chat, view.missingNotice !== null);
   if (chat.unsent)
     copy.description += ` Messages that were not sent are deleted too: ${chat.unsent}.`;
   return (

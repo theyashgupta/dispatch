@@ -34,11 +34,14 @@ export function chatStatus(
     | "sessions"
     | "sessionSummaries"
   >,
+  agentLabel?: string,
 ): { label: string; tone: SessionTone } | null {
   if (!hasLiveSession(card)) {
     return { label: "Session finished", tone: "muted" };
   }
   if (card.paused != null) return SESSION_STATES.paused;
+  if (card.state === "shell_prompt" && agentLabel)
+    return { ...SESSION_STATES.shell_prompt, label: `${agentLabel} exited` };
   if (card.state === "working" && !isStreamCard(card)) {
     const session = (card.sessions ?? card.sessionSummaries)?.find(
       (s) => s.id === card.activeSessionId,

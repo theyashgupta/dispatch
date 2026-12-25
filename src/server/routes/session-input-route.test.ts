@@ -438,3 +438,15 @@ void test("a busy card accepts Stop with holdId and a repeat returns the receipt
     assert.equal(row(later)?.state, "waiting");
   });
 });
+
+void test("all input routes accept only steer and queue delivery", async () => {
+  const { inputBodySchema } = await import("./session-input.route.js");
+  for (const delivery of ["steer", "queue"]) {
+    const body = { text: "focus", delivery };
+    assert.deepEqual(inputBodySchema.parse(body), body);
+  }
+  assert.equal(
+    inputBodySchema.safeParse({ text: "x", delivery: "now" }).success,
+    false,
+  );
+});

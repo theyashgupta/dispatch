@@ -22,7 +22,14 @@ import {
 
 type ChatRef = Pick<
   ChatSummary,
-  "id" | "title" | "folder" | "scratch" | "worktree" | "state" | "pinnedAt"
+  | "id"
+  | "provider"
+  | "title"
+  | "folder"
+  | "scratch"
+  | "worktree"
+  | "state"
+  | "pinnedAt"
 >;
 
 function refusalText(refusal: ChatRefusal): string {
