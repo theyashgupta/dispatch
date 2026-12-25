@@ -406,7 +406,9 @@ for (const action of ["answer", "model"]) {
       if (action === "answer")
         await postStreamAnswer(owner, "r", { choice: "deny" }, "a");
       else await postSessionModel(owner, { effort: "low" }, "a");
-      assert.deepEqual(JSON.parse(String(calls.at(-1)?.init?.body)), {
+      const body = calls.at(-1)?.init?.body;
+      assert.ok(typeof body === "string");
+      assert.deepEqual(JSON.parse(body), {
         ...(action === "answer" ? { choice: "deny" } : { effort: "low" }),
         ...(typeof owner === "string" ? { sessionId: "a" } : {}),
       });
