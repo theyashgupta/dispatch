@@ -52,7 +52,7 @@ import {
 import { composerState } from "../../../../shared/composer-state.js";
 import { chatStatus } from "../../../../shared/chat-view.js";
 
-test("a capped review needs a refused send or a held or failed message to show Raise cap", () => {
+test("Raise cap shows after a refused send, or when a capped run holds a message", () => {
   const restarted = { state: "held", reason: "restart" } as const;
   const failed = { state: "failed", reason: "cap-reached" } as const;
   for (const [status, cost, refusedAt, rows, expected] of [
@@ -65,7 +65,7 @@ test("a capped review needs a refused send or a held or failed message to show R
     ["capped", 2, null, [restarted], true],
     ["done", 3, null, [restarted], true],
     ["done", 4, null, [{ state: "waiting" }, failed], true],
-    ["running", 2, 3, [], false],
+    ["running", 2, 3, [], true],
     ["done", 2, null, [restarted], false],
     ["done", 2, null, [failed], false],
   ] as const) {

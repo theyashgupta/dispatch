@@ -153,6 +153,7 @@ for (const colorScheme of ["light", "dark"] as const) {
             expect(
               await page.evaluate(() => document.documentElement.scrollWidth),
             ).toBeLessThanOrEqual(width);
+            await page.mouse.move(0, 0);
             if (pictures[kind].includes(state))
               await expect(page).toHaveScreenshot(
                 `queue-${kind}-${state}-${colorScheme}-${width}.png`,

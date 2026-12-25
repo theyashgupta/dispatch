@@ -79,8 +79,8 @@ export function showsChatCapNote(
   rows: readonly Pick<QueueRow, "state">[] = [],
 ): boolean {
   return (
-    (run.status === "capped" || costUsd >= run.capUsd) &&
-    (cappedAt === run.capUsd ||
+    cappedAt === run.capUsd ||
+    ((run.status === "capped" || costUsd >= run.capUsd) &&
       rows.some(({ state }) => state === "held" || state === "failed"))
   );
 }
