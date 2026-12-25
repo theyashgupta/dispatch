@@ -79,6 +79,30 @@ test("an answer error stays visible when the next poll removes the request", () 
   assert.doesNotMatch(html, /data-request-panel/);
 });
 
+test("permission panels fall back to the session label", () => {
+  const html = renderChat(
+    {
+      ...emptyStream,
+      requests: [
+        {
+          id: "permission",
+          kind: "permission",
+          toolName: "Edit",
+          summary: "Update the fixture",
+          input: "",
+          canAllowSession: false,
+          at: "t",
+        },
+      ],
+    },
+    [],
+    false,
+    { agentLabel: "Codex" },
+  );
+  assert.match(html, /Codex asks for permission/);
+  assert.doesNotMatch(html, /Claude/);
+});
+
 test("the single request slot shows the first item of a mixed queue", () => {
   const titles = {
     permission: "asks for permission",
@@ -304,6 +328,43 @@ test("an unrelated send error stays hidden when the composer is disabled or repl
     });
     assert.ok(!html.includes(text));
   }
+});
+
+test("a refused steer is announced once in the composer", () => {
+  const text = "The turn cannot take a message. Your draft is still here.";
+  const html = renderChat(emptyStream, [], false, {
+    composer: { enabled: true, canSteer: true },
+    preset: { text: "Check this" },
+    stop: { pending: false, onStop() {} },
+    sendFeedback: { text, error: true },
+  });
+  assert.equal(html.split(text).length, 2);
+  assert.match(html, /role="alert"[^>]*>The turn cannot take a message/);
+});
+
+test("only a steerable running draft shows both actions", () => {
+  const stop = { pending: false, onStop() {} };
+  const draft = { preset: { text: "Check this" }, stop };
+  const composer = { enabled: true as const, canSteer: true };
+  const render = (pending: boolean) =>
+    renderChat(emptyStream, [], false, {
+      ...draft,
+      composer,
+      agentLabel: "Helper",
+      stop: { ...stop, pending },
+    });
+  assert.match(render(false), /aria-label="Steer message"/);
+  assert.match(renderChat(emptyStream), /aria-label="Send"/);
+  assert.match(render(false), /steer Helper.*click.*Enter.*queue/);
+  assert.doesNotMatch(render(true), /aria-label="(?:Send|Steer message)"/);
+  assert.doesNotMatch(
+    renderChat(emptyStream, [], false, draft),
+    /steer|aria-label="Send"/i,
+  );
+  assert.doesNotMatch(
+    renderChat(emptyStream, [], false, { composer, stop }),
+    /aria-label="(?:Send|Steer message)"/,
+  );
 });
 
 test("chat, card and review timelines render image-only history through the selected session", () => {

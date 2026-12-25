@@ -1,7 +1,10 @@
 import type { SessionAttachment } from "../../../../shared/session-attachments.js";
 import { providerUnavailable } from "../../../../shared/model-picker.js";
 import type { ChatDetail } from "../../../../shared/chats.js";
-import { sendFailureCopy } from "../../../../shared/composer-state.js";
+import {
+  sendFailureCopy,
+  type SendFailure,
+} from "../../../../shared/composer-state.js";
 import type { ChatEvent } from "../../../../shared/transcript-events.js";
 import type { Card, SupervisorState } from "../../../../shared/types.js";
 
@@ -89,16 +92,11 @@ export function firstSendPending(
  * @remarks The server message comes first, because the cap and memory refusals carry their own text.
  */
 export function chatSendFailureCopy(
-  failure: {
-    status: number;
-    error: string | null;
-    reason: string | null;
-    message?: string;
-  },
-  agentLabel = "Agent",
+  failure: SendFailure,
+  agentLabel?: string,
 ): string {
   if (failure.error === "provider-not-ready")
-    return providerUnavailable(agentLabel, failure.reason);
+    return providerUnavailable(agentLabel ?? "Agent", failure.reason);
   if (failure.message !== undefined && failure.message !== "") {
     return failure.message;
   }
@@ -106,7 +104,7 @@ export function chatSendFailureCopy(
     return "This model is unavailable. Choose another model and send again.";
   if (failure.error === "invalid-effort")
     return "This effort is unavailable. Choose another effort and send again.";
-  const copy = sendFailureCopy(failure);
+  const copy = sendFailureCopy(failure, agentLabel);
   const unknown =
     copy ===
     sendFailureCopy({ status: failure.status, error: null, reason: null });

@@ -1,4 +1,5 @@
 import {
+  DEFAULT_AGENT_LABEL,
   hasLiveSession,
   isStreamCard,
   STREAM_DENY_MESSAGE_MAX,
@@ -171,10 +172,15 @@ export function terminalQuestion({
 
 export function streamNotice(
   card: Pick<Card, "stateReason">,
-  status: Pick<StreamStatus, "notice"> | undefined,
+  status: Pick<StreamStatus, "notice" | "agentLabel"> | undefined,
+  fallbackAgentLabel?: string,
 ): string | null {
   if (status?.notice != null && status.notice !== "") return status.notice;
-  return card.stateReason === "turn_lost" ? TURN_LOST_NOTICE : null;
+  if (card.stateReason !== "turn_lost") return null;
+  const agentLabel = status?.agentLabel ?? fallbackAgentLabel;
+  return agentLabel
+    ? TURN_LOST_NOTICE.replace(DEFAULT_AGENT_LABEL, agentLabel)
+    : TURN_LOST_NOTICE;
 }
 
 export function queuedHint(queued: number): string | null {

@@ -1,4 +1,4 @@
-import type { QueueRow } from "../../shared/chat-queue.js";
+import type { Delivery, QueueRow } from "../../shared/chat-queue.js";
 import type { SessionAttachmentUpload } from "../../shared/session-attachments.js";
 import type { TranscriptPage } from "../../shared/transcript-events.js";
 import { http, httpError } from "@/lib/http";
@@ -65,6 +65,7 @@ export async function postSessionInput(
   attachments: readonly SessionAttachmentUpload[] = [],
   sessionId?: string,
   id?: string,
+  delivery?: Delivery,
 ): Promise<SendInputResult> {
   try {
     const result = await http<{
@@ -75,6 +76,7 @@ export async function postSessionInput(
       body: JSON.stringify({
         text,
         id,
+        delivery,
         ...(attachments.length === 0 ? {} : { attachments }),
         ...(typeof owner === "string" && sessionId !== undefined
           ? { sessionId }

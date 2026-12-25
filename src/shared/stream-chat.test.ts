@@ -51,6 +51,13 @@ test("the status polls only for a live stream card whose chat shows on a visible
 });
 
 test("the notice prefers the status notice, then the lost turn", () => {
+  assert.match(
+    streamNotice(
+      { stateReason: "turn_lost" },
+      { notice: null, agentLabel: "Codex" },
+    ) ?? "",
+    /while Codex was working/,
+  );
   assert.equal(streamNotice({}, undefined), null);
   assert.equal(streamNotice({}, { notice: null }), null);
   assert.equal(

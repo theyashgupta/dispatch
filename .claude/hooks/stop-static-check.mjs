@@ -39,13 +39,18 @@ function shouldCheck(payload, env, projectDir) {
  * @remarks
  * The steps run in their own process group, so the timeout sends SIGTERM to the group, which the slot gate forwards to its command, and SIGKILL 5 seconds later if the group is still open. The slot wait limit is set 30 seconds below the timeout, so a busy slot gives up with exit 75 before the hook is killed only when the steps before it end within those 30 seconds. A timeout or a spawn error resolves with a null code.
  */
-function runSteps(projectDir) {
+async function runSteps(projectDir) {
+  const { cardCheckGate } = await import("../../scripts/card-check-gate.mjs");
+  const steps = STEPS.filter(
+    (step) =>
+      cardCheckGate({ ...process.env, npm_lifecycle_event: step }) === null,
+  );
   const env = { ...process.env };
   delete env.NODE_ENV;
   env.DISPATCH_CHECK_WAIT_SECONDS = String(
     Math.max(0, Math.floor(TIMEOUT_MS / 1000) - 30),
   );
-  const child = spawn(STEPS.map((step) => `npm run ${step}`).join(" && "), {
+  const child = spawn(steps.map((step) => `npm run ${step}`).join(" && "), {
     cwd: projectDir,
     env,
     shell: true,

@@ -55,6 +55,16 @@ test("chatCard marks a lost turn so the chat shows the lost turn notice", () => 
   );
 });
 
+test("a refused chat send names the session agent", () => {
+  assert.equal(
+    chatSendFailureCopy(
+      { status: 409, error: "session-state-refused", reason: null },
+      "Codex",
+    ),
+    "Codex can't take input right now.",
+  );
+});
+
 test("chatSendFailureCopy shows the server message first", () => {
   assert.equal(
     chatSendFailureCopy({

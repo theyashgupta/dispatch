@@ -6,6 +6,7 @@ import {
   needsFreshThread,
   recordHandoffSegment,
 } from "../handoff/index.js";
+import type { Delivery } from "../../../shared/chat-queue.js";
 import {
   storeFailedFirst,
   sessionRows,
@@ -782,15 +783,18 @@ const chatStreamPort: StreamOwnerPort = {
   checkQueue(id, _key, retry, selected) {
     const chat = requireChat(id);
     if (
-      retry &&
-      (switching.has(id) || chat.pendingSwitch || needsFreshThread(chat))
+      chat.pendingSwitch ||
+      (retry && (switching.has(id) || needsFreshThread(chat)))
     )
       throw refusal(
         "chat-busy",
         "Send a new message to finish the provider switch.",
       );
-    if (retry && chat.handoffSegments && selected?.state === "failed")
+    if (retry && chat.handoffSegments && selected?.state === "failed") {
+      if (typedLine(selected.text).startsWith("/"))
+        throw refusal("handoff-command", HANDOFF_COMMAND_REASON);
       checkHandoffMessage(selected.files, selected.text);
+    }
     rejectQueuedImages(chat, selected?.id);
   },
   async prepareQueue(id) {
@@ -904,7 +908,12 @@ export function sendChatInput(
   text: string,
   uploads: SessionAttachmentUpload[],
   first = false,
-  options: { id?: string; continuation?: boolean; arrival?: number } = {},
+  options: {
+    id?: string;
+    continuation?: boolean;
+    arrival?: number;
+    delivery?: Delivery;
+  } = {},
 ): Promise<InputResult> {
   if (first) options = { ...options, id };
   const arrival = options.arrival ?? stopCount();
@@ -932,7 +941,12 @@ async function sendAdmitted(
   id: string,
   text: string,
   uploads: SessionAttachmentUpload[],
-  options: { id?: string; continuation?: boolean; arrival: number },
+  options: {
+    id?: string;
+    continuation?: boolean;
+    arrival: number;
+    delivery?: Delivery;
+  },
 ): Promise<InputResult> {
   for (let p = stopping.get(id); p; p = stopping.get(id)) await p;
   sending.set(id, (sending.get(id) ?? 0) + 1);

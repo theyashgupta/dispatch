@@ -1,3 +1,4 @@
+import type { Delivery } from "../../shared/chat-queue.js";
 import { toast } from "sonner";
 import { useEffect, useMemo, useState } from "react";
 import {
@@ -37,6 +38,7 @@ import {
   type SendFailure,
 } from "../../shared/composer-state.js";
 import {
+  providerLabel,
   sessionPicker,
   type SessionPicker,
   type ComposerModel,
@@ -117,7 +119,7 @@ interface SessionChatInput {
   starting?: boolean;
   closed?: ComposerState | null;
   showStoredModelNote?: boolean;
-  sendFailureText?: (failure: SendFailure) => string;
+  sendFailureText?: (failure: SendFailure, agentLabel?: string) => string;
   onRestore: (sessionId: string, text: string) => void;
   onAnswered?: () => void;
   onSent?: (result: SendInputResult) => void;
@@ -158,6 +160,8 @@ export function useSessionChat({
 }: SessionChatInput) {
   const poll = useStreamStatusQuery(cardOf(undefined), shown, owner);
   const status = poll.data;
+  const fallbackAgentLabel = picker ? providerLabel(picker.id) : undefined;
+  const agentLabel = status?.agentLabel ?? fallbackAgentLabel;
   const card = cardOf(status?.turn);
   const isStream = isStreamCard(card);
   const asks = terminalAsks(card);
@@ -201,6 +205,7 @@ export function useSessionChat({
   const commands = picker?.id === "codex" ? MODEL_COMMANDS : availableCommands;
   const send = useSendInputMutation();
   const clear = useClearContext({
+    fallbackAgentLabel,
     owner,
     cardOf,
     shown,
@@ -279,7 +284,7 @@ export function useSessionChat({
     question === null || question.mode === "checking"
       ? null
       : question.requests;
-  const composer =
+  const baseComposer =
     closed ??
     composerState(
       card,
@@ -287,6 +292,14 @@ export function useSessionChat({
       question?.mode ?? null,
     );
 
+  const composer =
+    baseComposer.enabled && isStream && (status?.canSteer || agentLabel)
+      ? {
+          ...baseComposer,
+          canSteer: status?.canSteer === true && streamRunning,
+          agentLabel,
+        }
+      : baseComposer;
   const modelState = useSessionModelQuery(
     { ...card, claudeAccountId: accountInput.id },
     shown,
@@ -403,7 +416,7 @@ export function useSessionChat({
                 }));
               });
           },
-          notice: streamNotice(card, status),
+          notice: streamNotice(card, status, fallbackAgentLabel),
           stop: stopControl,
           hint: queue ? null : queuedHint(status?.queued ?? 0),
           terminalAction: null,
@@ -412,8 +425,9 @@ export function useSessionChat({
           onTerminalAction: () => {},
         };
 
-  const control = modelState ? sessionPicker(modelState, picker) : null;
-  const agentLabel = control?.agentLabel;
+  const control = modelState
+    ? sessionPicker(modelState, picker, status?.provider)
+    : null;
   const storedNote = showStoredModelNote ? modelState?.note : undefined;
   const model: ComposerModel | null =
     modelState === undefined || !control
@@ -522,10 +536,12 @@ export function useSessionChat({
   const onSend = async (
     text: string,
     attachments: SessionAttachmentUpload[],
+    delivery?: Delivery,
   ): Promise<boolean> => {
     if (!composer.enabled) return false;
     const retry = queue?.retry.current;
     if (retry && !retry.files) return false;
+    delivery = retry?.delivery ?? delivery;
     text = retry?.text ?? text;
     attachments = retry?.files ?? attachments;
     setAnswerError(null);
@@ -578,12 +594,15 @@ export function useSessionChat({
       accepted: false,
     };
     if (!queue && !turnRunning) setSubmission(attempt);
-    const id = queue?.begin(text, attachments);
+    const id =
+      queue?.begin(text, attachments, delivery) ??
+      (delivery ? crypto.randomUUID() : undefined);
     const input = {
       cardId: owner,
       sessionId,
       text,
       attachments,
+      ...(delivery ? { delivery } : {}),
       ...(id ? { id } : {}),
     };
     const result = await send.mutateAsync(input);
@@ -591,18 +610,21 @@ export function useSessionChat({
     if (queue && id && (result.ok || result.status === 409)) {
       await queue.refresh(
         !result.ok && result.error === "still-storing" ? undefined : result,
-        result.ok ? undefined : sendFailureText(result),
+        result.ok ? undefined : sendFailureText(result, agentLabel),
       );
     }
     if (queue && id) {
       const code = result.ok ? result.result : result.error;
       const httpStatus = result.ok ? 200 : result.status;
       const final =
-        [400, 404, 413].includes(httpStatus) || code === "handoff-command";
+        [400, 404, 413].includes(httpStatus) ||
+        code === "handoff-command" ||
+        code === "steer-refused";
       const answer = httpStatus >= 500 ? null : final ? "refused" : code;
       const stored = queue.settle(id, answer, result.ok);
       if (!stored && !final) return false;
-      if (stored && code !== "delivered") queue.remember(id, text, attachments);
+      if (stored && code === "waiting" && delivery !== "steer")
+        queue.remember(id, text, attachments);
     }
     let read: Promise<void> | null = null;
     if (!queue && result.ok && isStream && sessionId !== undefined) {
@@ -627,7 +649,7 @@ export function useSessionChat({
           result.error === "update-installing"
             ? (result.message ??
               "Dispatch is installing an update. Send again in a minute.")
-            : sendFailureText(result),
+            : sendFailureText(result, agentLabel),
         error: true,
       });
       return false;
@@ -700,7 +722,7 @@ export function useSessionChat({
     active && !isStream && resolved && terminal.endedAt === undefined;
   const transcriptWork =
     active && terminal.transcript && eventId !== observed.closedId;
-  const sessionStatus = chatStatus(card);
+  const sessionStatus = chatStatus(card, agentLabel);
   const submitting =
     submission !== null &&
     selected &&
