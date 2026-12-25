@@ -159,11 +159,28 @@ export async function timing(run, files) {
   return 0;
 }
 
+/**
+ * Keep the files of one shard, or all files when `spec` is not set.
+ *
+ * @remarks `spec` is `<index>/<count>` with an index from 1. A spec that selects no shard returns null, so a typing error in the CI matrix cannot pass with zero tests.
+ */
+export function shard(files, spec) {
+  if (!spec) return files;
+  const [index, count] = spec.split("/").map(Number);
+  if (!Number.isInteger(index) || !Number.isInteger(count)) return null;
+  if (index < 1 || index > count) return null;
+  return files.filter((_, position) => position % count === index - 1);
+}
+
 function tests(run) {
   const [mode, ...files] = process.argv.slice(2);
   if (mode === "unit") return unit(run);
   if (mode === "timing" && !files.length) {
-    return timing(run, TIMING_FILES.filter(allowed));
+    const spec = process.env.DISPATCH_TIMING_SHARD;
+    const selected = shard(TIMING_FILES.filter(allowed), spec);
+    if (selected) return timing(run, selected);
+    console.error(`DISPATCH_TIMING_SHARD must be <index>/<count>: ${spec}`);
+    return 2;
   }
   if ((mode === "file" || mode === "timing") && files.length) {
     if (!files.every(allowed)) return 2;
