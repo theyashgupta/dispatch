@@ -1110,6 +1110,8 @@ class BoardStore extends EventEmitter {
           card.startError = {
             ...(intent && { provider: intent.provider }),
             ...(intent?.newSession && { newSession: true }),
+            ...(!intent?.newSession &&
+              intent?.sessionId && { sessionId: intent.sessionId }),
             step: "interrupted",
             stderr:
               "The server restarted while this start was still provisioning. Any partially-created worktrees or session were left in place. Retry to reconcile and continue.",

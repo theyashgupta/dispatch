@@ -281,6 +281,8 @@ Line form: `- Area: limit (ticket or pull request; release)`. A mark of `(not ch
 - Codex: Codex event log: After a failed write the log stays off until it opens again. Events still go out. (no reference; 4.28.3) (not checked again)
 - Codex: Codex event log: With an empty log, the usage of a cancelled turn can count 1 old call. (no reference; 4.28.3) (not checked again)
 - Codex: Codex event log: A `turn/started` event before the `turn/start` reply gives the source `terminal`. (no reference; 4.28.3)
+- Codex: From a reading of the code, not from a run: If you change the active session of a card while its start waits for memory or prepares the worktree, the start can continue on the new session with the wrong provider. (LOCAL-496; next)
+- Codex: If the active session changes to a different provider just after a start request, Dispatch refuses the start. The reason shows only in the server log. (LOCAL-496; next)
 
 ## Other
 
