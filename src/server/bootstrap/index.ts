@@ -1,6 +1,10 @@
 import { sweepQueue } from "../modules/chat-queue/index.js";
 import { ALL_BOARDS } from "../../shared/board-key.js";
 import {
+  isTestProcess,
+  sweepOverrideWarning,
+} from "../../shared/test-process.js";
+import {
   serverVersionHeader,
   startAutoUpdate,
   markStarting,
@@ -406,6 +410,11 @@ export function startServiceUpdates(
  */
 export async function main(opts: MainOptions = {}): Promise<{ port: number }> {
   markStarting();
+  const warning = sweepOverrideWarning(
+    isTestProcess(),
+    process.env.DISPATCH_TEST_SWEEP,
+  );
+  if (warning) console.warn(warning);
   const preflight = await probePreflight();
   if (preflight.node.ok) {
     console.log(
