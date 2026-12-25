@@ -2,6 +2,7 @@ import type { Delivery } from "../../../shared/chat-queue.js";
 import {
   deleteQueue,
   knownMessage,
+  withMessageStorage,
   stopCount,
 } from "../../modules/chat-queue/index.js";
 import {
@@ -849,6 +850,18 @@ function dropTurnUsage(id: string): void {
   if (turn && turn.capStop === undefined) turn.usage = newTurnUsage();
 }
 
+function costAfterResult(
+  session: PrReviewSession,
+  delta: number,
+  total?: number,
+) {
+  const cost = session.cost ?? 0;
+  return (
+    cost +
+    (total === undefined ? delta : turnCost(session.childTotal ?? cost, total))
+  );
+}
+
 /** Add the cost of one turn to the session and set the run cost of the last run. See docs/adr/review-budget.md. */
 async function addReviewCost(
   id: string,
@@ -869,13 +882,9 @@ async function addReviewCost(
   try {
     await serial(id, async () => {
       const s = await getReview(id);
-      const amount =
-        total === undefined
-          ? delta
-          : turnCost(s.childTotal ?? s.cost ?? 0, total);
       const session = {
         ...s,
-        cost: (s.cost ?? 0) + amount,
+        cost: costAfterResult(s, delta, total),
         childTotal: total ?? s.childTotal,
         contextMax: contextMax ?? s.contextMax,
         costCountedAt: new Date().toISOString(),
@@ -1375,18 +1384,7 @@ export const reviewStreamPort: StreamOwnerPort = {
   async prepareQueue(id) {
     await streamReview(id);
   },
-  checkQueue(id, key, retry) {
-    assertRunAvailable(id);
-    const session = known.get(id);
-    const run = session && lastRun(session);
-    if (
-      retry &&
-      session &&
-      run &&
-      (run.status === "capped" || run.capUsd <= runCost(session, run))
-    )
-      throw new ConflictError("cap-reached");
-  },
+  checkQueue: assertRunAvailable,
   find(id) {
     const s = known.get(id);
     if (s?.runtime !== "stream" || s.state === "stopped") return undefined;
@@ -1427,6 +1425,16 @@ export const reviewStreamPort: StreamOwnerPort = {
     })),
   setClaudeSessionId: (id, _key, claudeSessionId) =>
     updateSession(id, (s) => ({ ...s, claudeSessionId })),
+  reachesCap(id, total) {
+    const session = known.get(id);
+    const run = session && lastRun(session);
+    if (!session || !run) return false;
+    const cost = costAfterResult(session, 0, total);
+    return (
+      run.status === "capped" ||
+      runCost({ ...session, cost }, run) >= run.capUsd
+    );
+  },
   budgetEnded: (id) => capReview(id),
   usage: (id, _key, event) => onReviewUsage(id, event),
   exited: (id, _key, midTurn) => {
@@ -1570,9 +1578,9 @@ export async function sendReviewInput(
   if (messageId) {
     const known = knownMessage(messageId, reviewKey(id));
     if (known) return known;
-    assertRunAvailable(id);
   }
   const send = async () => {
+    if (messageId) assertRunAvailable(id);
     const session = await streamReview(id);
     const key = reviewKey(id);
     return streamSendInput(
@@ -1596,7 +1604,7 @@ export async function sendReviewInput(
     );
   };
   return messageId
-    ? send()
+    ? withMessageStorage(messageId, send)
     : once(`run:${id}`, "run-in-progress", RUN_WAIT, send);
 }
 

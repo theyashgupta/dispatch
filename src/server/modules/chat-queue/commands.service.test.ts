@@ -72,6 +72,7 @@ async function fakeStream(
   stream.setStreamOwner(key.startsWith("chat:") ? "chat" : "review", {
     prepareQueue,
     checkQueue: (...args) => reviewStreamPort.checkQueue?.(...args),
+    reachesCap: (...args) => reviewStreamPort.reachesCap?.(...args) ?? false,
     find: () => ({ provider: "claude", terminal: false, turnLost: false }),
     isStarting: () => false,
     launch: () => (cold ? gate : Promise.resolve(launch)),
@@ -440,16 +441,16 @@ void test("a missing review record removes its queue", async () => {
   await assert.rejects(getReview(id));
   assert.equal(row(receipt), undefined);
 });
-void test("Add acknowledges the row before launch and records a cap refusal", async (t) => {
+void test("a cap refusal during launch holds the queue without failing its first row", async (t) => {
   const s = await fakeStream(t, "review:cold", true),
     id = randomUUID();
   assert.equal(await s.add(id), "waiting");
   assert.equal(row(id)?.state, "waiting");
   s.deny();
   await new Promise<void>((resolve) => setImmediate(resolve));
-  assert.equal(row(id)?.state, "failed");
-  assert.equal(row(id)?.reason, "cap-reached");
-  assert.equal(await s.add(id), "failed");
+  assert.equal(row(id)?.state, "held");
+  assert.equal(row(id)?.reason, stream.CAP_REASON);
+  assert.equal(await s.add(id), "held");
   assert.deepEqual(s.sent, []);
 });
 void test("waiting system messages count in status but stay out of queue commands", async (t) => {

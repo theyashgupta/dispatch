@@ -1,5 +1,9 @@
 import { fileSearchHandlers } from "../modules/file-search/index.js";
-import { stopCount, knownMessage } from "../modules/chat-queue/index.js";
+import {
+  stopCount,
+  knownMessage,
+  withMessageStorage,
+} from "../modules/chat-queue/index.js";
 import { resumeBeforeInput } from "../modules/sessions/index.js";
 import { Router } from "express";
 import { z } from "zod";
@@ -97,28 +101,25 @@ sessionInputRouter.post("/sessions/:cardId/input", async (req, res) => {
   if (sessionId !== undefined && sessionId !== card.activeSessionId)
     throw new ConflictError("session-changed");
   const messageId = active?.runtime === "stream" ? id : undefined;
-  if (card.activeSessionId !== undefined) {
-    await resumeBeforeInput(card);
-    await settleCardMove(cardId, card.activeSessionId);
-  }
-  const settled = boardRepository.getCard(cardId);
-  if (!settled) throw new NotFoundError("unknown-card");
-  if (
-    messageId &&
-    (settled.activeSessionId !== active?.id ||
-      !settled.sessions?.some(
-        (s) => s.id === active?.id && s.runtime === "stream",
-      ))
-  ) {
-    const result = target && knownMessage(messageId, target, cardId);
-    if (result) {
-      res.json({ result });
-      return;
+  const result = await withMessageStorage(messageId, async () => {
+    if (card.activeSessionId !== undefined) {
+      await resumeBeforeInput(card);
+      await settleCardMove(cardId, card.activeSessionId);
     }
-    throw new ConflictError("session-changed");
-  }
-  res.json({
-    result: await userSendInput(
+    const settled = boardRepository.getCard(cardId);
+    if (!settled) throw new NotFoundError("unknown-card");
+    if (
+      messageId &&
+      (settled.activeSessionId !== active?.id ||
+        !settled.sessions?.some(
+          (s) => s.id === active?.id && s.runtime === "stream",
+        ))
+    ) {
+      const receipt = target && knownMessage(messageId, target, cardId);
+      if (receipt) return receipt;
+      throw new ConflictError("session-changed");
+    }
+    return userSendInput(
       settled,
       text,
       attachments,
@@ -126,8 +127,9 @@ sessionInputRouter.post("/sessions/:cardId/input", async (req, res) => {
       sessionId,
       arrival,
       delivery,
-    ),
+    );
   });
+  res.json({ result });
 });
 
 sessionInputRouter.get(

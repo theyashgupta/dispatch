@@ -199,6 +199,34 @@ export function sendFailureCopy(
     case "session-busy":
       if (failure.message?.trim()) return failure.message;
       return "Another message is still being typed. Try again in a moment.";
+    case "uploads-refused":
+      return `Dispatch couldn't save the attachments${why}. Check the session folder and try again.`;
+    case "id-conflict":
+      return "Dispatch matched this send to another message. Check the chat before trying again.";
+    case "still-storing":
+      return "Dispatch is still saving this message. Wait for it to finish.";
+    case "no-stream-session":
+      return "This review uses a terminal. Open it to send your message.";
+    case "stream-running":
+      return "The session is already running. Refresh the chat and try again.";
+    case "update-installing":
+      return (
+        failure.message ??
+        "Dispatch is installing an update. Send again in a minute."
+      );
+    case "invalid-delivery":
+      return "This delivery option is unavailable. Refresh the chat and try again.";
+    case "invalid-id":
+      return "Dispatch couldn't identify this message. Refresh the chat and try again.";
+    case "invalid-card-id":
+    case "unknown-card":
+      return "Dispatch couldn't find this card. Reopen it from the board.";
+    case "invalid sessionId":
+    case "unknown-session":
+      return "Dispatch couldn't find this session. Reopen the chat.";
+    case "invalid review":
+    case "not-found":
+      return "Dispatch couldn't find this review. Reopen the pull request.";
     case "terminal-open":
       return "The session is open in a terminal. Close the terminal and send again.";
     case "no-live-session":
@@ -216,6 +244,8 @@ export function sendFailureCopy(
     case "run-in-progress":
       return "Dispatch is still starting the last message or a new run. Try again in a moment.";
     default:
+      if (failure.message?.trim()) return failure.message;
+      if (failure.reason?.trim()) return failure.reason;
       return failure.status === 0
         ? "Couldn't reach Dispatch. Try again."
         : "Couldn't send the message. Try again.";

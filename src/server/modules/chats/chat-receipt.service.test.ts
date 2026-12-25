@@ -95,5 +95,5 @@ void test("a receipt during worktree validation distinguishes still storing from
     status: 200,
     body: { state: "waiting" },
   });
-  assert.equal(queue.storing.has(id), false);
+  await queue.withMessageStorage(id, () => Promise.resolve());
 });

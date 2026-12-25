@@ -76,8 +76,8 @@ const conflicts: { error: string; message?: string; shown: RegExp }[] = [
   { error: "queue-full", shown: /queue is full/ },
   { error: "cap-reached", shown: /spend cap/ },
   { error: "steer-refused", shown: /cannot take a message/ },
-  { error: "id-conflict", shown: /Couldn't send the message/ },
-  { error: "no-stream-session", shown: /Couldn't send the message/ },
+  { error: "id-conflict", shown: /another message/ },
+  { error: "no-stream-session", shown: /terminal/ },
   {
     error: "uploads-refused",
     message: "Cannot save files.",
@@ -86,7 +86,8 @@ const conflicts: { error: string; message?: string; shown: RegExp }[] = [
   {
     error: "resume-refused",
     message: "Cannot resume this session.",
-    shown: /The saved conversation could not be resumed\. The session is still parked\./,
+    shown:
+      /The saved conversation could not be resumed\. The session is still parked\./,
   },
   {
     error: "stream-running",

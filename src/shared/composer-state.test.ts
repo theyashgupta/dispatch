@@ -358,3 +358,67 @@ test("a terminal conflict explains how to resume chat", () => {
     /Close the terminal/,
   );
 });
+
+test("card and review send refusals explain the server response", () => {
+  const cases: [number, string, RegExp, (string | null)?, string?][] = [
+    [400, "invalid-card-id", /card/],
+    [400, "invalid sessionId", /session/],
+    [400, "invalid review", /review/],
+    [404, "unknown-session", /session/],
+    [409, "memory-pressure", /low memory/, "low memory"],
+    [
+      409,
+      "uploads-refused",
+      /the session has no worktree/,
+      "the session has no worktree",
+    ],
+    [
+      409,
+      "update-installing",
+      /installing an update/,
+      null,
+      "Dispatch is installing an update. Send again in a minute.",
+    ],
+    [
+      409,
+      "worktree-missing",
+      /Folder missing/,
+      "Folder missing.",
+      "Folder missing.",
+    ],
+    [409, "resume-refused", /no saved conversation/, "no-conversation"],
+    [409, "session-state-refused", /session is paused/, "session is paused"],
+    [409, "session-changed", /changed session/],
+    [409, "session-busy", /still being typed/],
+    [409, "no-live-session", /no live terminal/],
+    [409, "no-stream-session", /terminal/],
+    [409, "terminal-open", /Close the terminal/],
+    [409, "queue-full", /queue is full/],
+    [409, "still-storing", /saving/],
+    [409, "id-conflict", /another message/],
+    [409, "steer-refused", /cannot take a message/],
+    [
+      409,
+      "run-in-progress",
+      /still starting/,
+      null,
+      "Wait until the new run starts.",
+    ],
+    [409, "cap-reached", /spend cap/],
+    [409, "account-renewal-stuck", /login renewal/],
+    [409, "stream-running", /already running/],
+    [400, "invalid-text", /empty/, "empty"],
+    [400, "invalid-attachment", /not base64/, "not base64"],
+    [400, "command-unsupported", /terminal/, TERMINAL_ONLY_REASON],
+    [400, "invalid-id", /message/],
+    [400, "invalid-delivery", /delivery/],
+    [404, "unknown-card", /card/],
+    [404, "not-found", /review/],
+    [409, "new-refusal", /Retry after sign-in/, null, "Retry after sign-in."],
+  ];
+  for (const [status, error, expected, reason = null, message] of cases) {
+    const text = sendFailureCopy({ status, error, reason, message }, "Codex");
+    assert.notEqual(text, "Couldn't send the message. Try again.", error);
+    assert.match(text, expected, error);
+  }
+});

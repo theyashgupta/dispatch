@@ -3,7 +3,7 @@ import {
   storeFailedFirst,
   deleteQueue,
   knownMessage,
-  storing,
+  withMessageStorage,
   stopCount,
 } from "../chat-queue/index.js";
 import { holdStream } from "../../services/orchestration/stream-session.js";
@@ -733,14 +733,11 @@ export function sendChatInput(
     const known = knownMessage(options.id, chatKey(id));
     if (known) return Promise.resolve(known);
   }
-  const key = options.id;
-  if (key && storing.has(key)) throw new ConflictError("still-storing");
-  if (key) storing.add(key);
-  return withTurnAdmission(() =>
-    sendAdmitted(id, text, uploads, { ...options, arrival }),
-  ).finally(() => {
-    if (key) storing.delete(key);
-  });
+  return withMessageStorage(options.id, () =>
+    withTurnAdmission(() =>
+      sendAdmitted(id, text, uploads, { ...options, arrival }),
+    ),
+  );
 }
 
 async function sendAdmitted(

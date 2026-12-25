@@ -533,3 +533,20 @@ test("queued attachment references omit private storage fields", () => {
     [file],
   );
 });
+
+void test("only the first writer owns the receipt and a failed write releases it", async () => {
+  const id = "pending-write";
+  await assert.rejects(
+    queue.withMessageStorage(id, async () => {
+      assert.throws(() => queue.messageState(id), /still-storing/);
+      await assert.rejects(
+        queue.withMessageStorage(id, () => Promise.resolve()),
+        /still-storing/,
+      );
+      assert.throws(() => queue.messageState(id), /still-storing/);
+      throw new Error("failed write");
+    }),
+    /failed write/,
+  );
+  assert.throws(() => queue.messageState(id), /row-gone/);
+});

@@ -3603,6 +3603,10 @@ for (const [number, record, fail] of [
     await entered.promise;
     await port.setContextMax(id, key, 200_000);
     assert.equal(stream.streamStatus(id, key).queued, 0);
+    if (record === "cap") {
+      assert.equal(stream.streamStatus(id, key).turn, "idle");
+      await queuedIdle.promise;
+    }
     const directory =
       record === "session cost"
         ? insideReviews(id)

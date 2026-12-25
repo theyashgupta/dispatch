@@ -285,7 +285,23 @@ export function failedFirstText(id: string) {
   const row = records().find(id);
   return row?.ownerId === id && row.state === "failed" ? row.text : undefined;
 }
-export const storing = new Set<string>();
+const storing = new Set<string>();
+
+/** A reloaded composer must wait for the original request even before the first queue write. */
+export async function withMessageStorage<T>(
+  id: string | undefined,
+  send: () => Promise<T>,
+): Promise<T> {
+  if (!id) return send();
+  if (storing.has(id)) throw new ConflictError("still-storing");
+  storing.add(id);
+  try {
+    return await send();
+  } finally {
+    storing.delete(id);
+  }
+}
+
 export function messageState(id: string) {
   const row = records().find(id);
   if (!row && storing.has(id)) throw new ConflictError("still-storing");

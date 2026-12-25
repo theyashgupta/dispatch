@@ -512,3 +512,79 @@ void test("all input routes accept only steer and queue delivery", async () => {
     false,
   );
 });
+
+for (const kind of ["card", "review"]) {
+  void test(
+    kind + " receipt remains pending throughout upload validation",
+    async (t) => {
+      const fs = (await import("node:fs/promises")).default;
+      const { UploadsRefusedError } =
+        await import("../services/infra/session-uploads.js");
+      const id = randomUUID();
+      const root = await fs.mkdtemp(path.join(env.root, "receipt-"));
+      let route: string;
+      if (kind === "review") {
+        const review = "acme__receipt__12";
+        const dir = path.join(env.dispatchDir, "reviews", review);
+        await fs.mkdir(dir, { recursive: true });
+        await fs.writeFile(
+          path.join(dir, "session.json"),
+          JSON.stringify({
+            id: review,
+            runtime: "stream",
+            state: "live",
+            worktreePath: root,
+          }),
+        );
+        route = "/pr-reviews/" + review + "/input";
+      } else {
+        const card = await store.createLocalCard(SBX, "receipt", "");
+        const key = await store.mintHookChannel(card.id, randomUUID());
+        assert.ok(key);
+        await store.setSessionRuntime(card.id, key, "stream");
+        const getCard = store.getCard.bind(store);
+        t.mock.method(store, "getCard", (key: string) => {
+          const current = getCard(key);
+          return current && key === card.id
+            ? { ...current, workspacePath: root }
+            : current;
+        });
+        route = "/sessions/" + card.id + "/input";
+      }
+      let enter!: () => void, release!: () => void;
+      const saving = new Promise<void>((resolve) => {
+        enter = resolve;
+      });
+      const resume = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const realpath = fs.realpath;
+      t.mock.method(fs, "realpath", async (file: string) => {
+        if (file !== root) return realpath(file);
+        enter();
+        await resume;
+        throw new UploadsRefusedError("Cannot save files.");
+      });
+      const receipt = () =>
+        fetch(base + "/queue/" + id, {
+          headers: { "sec-fetch-site": "same-origin" },
+        });
+      const pending = call(route, {
+        id,
+        text: "hello",
+        attachments: [{ name: "a.txt", data: "YQ==" }],
+      });
+      try {
+        assert.equal(await Promise.race([saving, pending]), undefined);
+        const response = await receipt();
+        assert.equal(response.status, 409);
+        assert.deepEqual(await response.json(), { error: "still-storing" });
+      } finally {
+        release();
+        await pending;
+      }
+      assert.equal((await pending).body.error, "uploads-refused");
+      assert.equal((await receipt()).status, 404);
+    },
+  );
+}

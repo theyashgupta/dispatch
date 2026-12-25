@@ -169,6 +169,8 @@ export interface StreamOwnerPort {
     sessionId: string,
     toolName: string | null,
   ): Promise<unknown>;
+  /** The next queue claim must see the cap before the asynchronous cost write begins. */
+  reachesCap?(ownerId: string, total?: number): boolean;
   budgetEnded?(ownerId: string, sessionId: string): Promise<unknown>;
   usage?(
     ownerId: string,
@@ -554,6 +556,8 @@ function recordUsage(
 ): Promise<unknown> | undefined {
   entry.contextMax = contextMax ?? entry.contextMax;
   if (totalCostUsd !== null) {
+    if (entry.port.reachesCap?.(entry.cardId, totalCostUsd))
+      entry.capStop = true;
     const delta = turnCost(entry.lastTotalCost, totalCostUsd);
     entry.lastTotalCost = totalCostUsd;
     const costWrite = entry.port.addCost(
@@ -628,7 +632,10 @@ function endTurn(
   const stored = hasStoredWaiting(entry);
   const state = resultState(frame, entry);
   const budget = frame.subtype === BUDGET_END;
+  if (budget && entry.sessionId.startsWith("review:")) entry.capStop = true;
+  const costWrite = recordUsage(entry, frame.totalCostUsd, contextMax);
   const advance =
+    !entry.capStop &&
     state === "idle" &&
     (stored
       ? (!entry.interrupted || entry.heldStop) && !budget && !entry.limited
@@ -636,7 +643,6 @@ function endTurn(
   if (!stored || !advance) entry.requests.clear();
   entry.deferredIdle = entry.requests.size > 0;
   if (!entry.requests.size) permissionWait(entry, null);
-  const costWrite = recordUsage(entry, frame.totalCostUsd, contextMax);
   const handoff = stored && advance && !entry.requests.size;
   if (!handoff && completed) recordResult(completed, true);
   const candidate =
@@ -649,26 +655,24 @@ function endTurn(
   if (candidate && !claimed)
     dropHeld(entry, "Dispatch could not save the queue");
   if (!advance) {
-    const why = entry.capStop
-      ? CAP_REASON
-      : entry.interrupted
+    if (entry.capStop) {
+      if (stored || entry.held.length)
+        recordFailure(entry.sessionId, undefined, CAP_REASON);
+      dropHeld(entry, CAP_REASON);
+    } else {
+      const why = entry.interrupted
         ? STOP_REASON
         : budget
           ? CAP_REASON
           : "the turn failed";
-    dropHeld(entry, why);
-    if (stored)
-      recordFailure(
-        entry.sessionId,
-        undefined,
-        entry.capStop
-          ? CAP_REASON
-          : entry.limited
-            ? "usage-limit"
-            : budget
-              ? "cap-reached"
-              : why,
-      );
+      dropHeld(entry, why);
+      if (stored)
+        recordFailure(
+          entry.sessionId,
+          undefined,
+          entry.limited ? "usage-limit" : budget ? "cap-reached" : why,
+        );
+    }
   }
   if (frame.isError && !entry.interrupted && !entry.limited) {
     const earlier = notices.get(entry.sessionId);
@@ -2073,7 +2077,12 @@ function writeStored(entry: LiveStream, row: QueueRow, completed?: string) {
 }
 
 function blocked(entry: LiveStream) {
-  return entry.turn === "running" || entry.requests.size > 0 || entry.stopping;
+  return (
+    entry.capStop ||
+    entry.turn === "running" ||
+    entry.requests.size > 0 ||
+    entry.stopping
+  );
 }
 
 function pump(owner: string, key: string, completed?: string) {
@@ -2099,6 +2108,8 @@ function pump(owner: string, key: string, completed?: string) {
         if (remaining === null) holdUnreadQueue(key, []);
         const head = remaining?.[0];
         if (!head) return;
+        if (error instanceof HttpError && error.code === "cap-reached")
+          return recordFailure(key, undefined, CAP_REASON);
         recordFailure(
           key,
           head.id,
@@ -2183,8 +2194,9 @@ setQueuePort({
   },
   check(owner, key, retry) {
     checkStreamTarget(owner, key, retry);
-    portOf(key).checkQueue?.(owner, key, retry);
-    if (!streams.get(key)?.capStop) return;
+    const ownerPort = portOf(key);
+    ownerPort.checkQueue?.(owner, key, retry);
+    if (!streams.get(key)?.capStop && !ownerPort.reachesCap?.(owner)) return;
     if (retry) throw new ConflictError("cap-reached");
     return CAP_REASON;
   },

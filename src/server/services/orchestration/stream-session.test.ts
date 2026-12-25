@@ -1195,10 +1195,10 @@ void test("a card chat that is stopped with a permission open leaves Needs input
   await column(s.cardId, "in_progress");
 });
 
-void test("a review result without a total saves the window and leaves the cap stop to count provisional usage", async (t) => {
+async function prepareReview(number: number) {
   const review = await import("./pr-review-session.js");
   const records = await import("../../store/review.store.js");
-  const id = "acme__api__92";
+  const id = "acme__api__" + number;
   const key = "review:" + id;
   const headSha = "a".repeat(40);
   const cwd = fs.mkdtempSync(path.join(env.root, "review-"));
@@ -1206,7 +1206,7 @@ void test("a review result without a total saves the window and leaves the cap s
     id,
     owner: "acme",
     repo: "api",
-    number: 92,
+    number,
     author: "dev",
     isMine: false,
     repoPath: cwd,
@@ -1234,6 +1234,11 @@ void test("a review result without a total saves the window and leaves the cap s
     edits: {},
   });
   await review.getReview(id);
+  return { review, records, id, key, cwd };
+}
+
+void test("a review result without a total saves the window and leaves the cap stop to count provisional usage", async (t) => {
+  const { review, records, id, key, cwd } = await prepareReview(92);
   const scenario = path.join(cwd, "scenario.json");
   fs.writeFileSync(
     scenario,
@@ -2226,13 +2231,15 @@ void test("live tokens sum only running usage deltas and reset at the next turn"
 async function resultStream(
   t: TestContext,
   onUser?: (content: string) => void,
+  reviewId?: string,
 ) {
   const { getProvider } = await import("../../modules/providers/index.js");
   const adapter = getProvider("claude");
   const s = await streamCard("result-order", []);
   let persistedEffort: string | undefined;
-  const key = `result:${s.sessionId}`;
-  const status = () => stream.streamStatus(s.cardId, key);
+  const owner = reviewId ?? s.cardId;
+  const key = reviewId ? "review:" + reviewId : `result:${s.sessionId}`;
+  const status = () => stream.streamStatus(owner, key);
   const calls: unknown[] = [];
   const waits: (string | null)[] = [];
   const record = (...args: unknown[]) => Promise.resolve(calls.push(args));
@@ -2280,7 +2287,7 @@ async function resultStream(
     exited: (_, __, midTurn) => record("exit", midTurn),
   });
   t.after(() => stream.stopStream(key));
-  await stream.startStream(s.cardId, key, s.launch(), "first");
+  await stream.startStream(owner, key, s.launch(), "first");
   calls.length = 0;
   const line = (frame: object) => receive(JSON.stringify(frame));
   return {
@@ -2290,10 +2297,10 @@ async function resultStream(
     calls,
     waits,
     line,
-    send: (text: string) => stream.sendStream(s.cardId, key, text),
+    send: (text: string) => stream.sendStream(owner, key, text),
     choose: (choice: { effort: "low" | "high" }) =>
-      stream.setStreamModel(s.cardId, key, choice),
-    cancel: (reason?: string) => stream.interruptStream(s.cardId, key, reason),
+      stream.setStreamModel(owner, key, choice),
+    cancel: (reason?: string) => stream.interruptStream(owner, key, reason),
     result: (fields: object = {}) =>
       line({ type: "result", subtype: "success", ...fields }),
     crash: () => {
@@ -2332,6 +2339,66 @@ void test("an effort result writes cost, starts working and sends one held messa
 });
 
 const cappedResult = { subtype: "error_max_budget_usd", is_error: true };
+
+void test("each review cap holds waiting and arriving rows before shutdown", async (t) => {
+  for (const [number, cause] of [
+    [93, "usage"],
+    [94, "total"],
+    [95, "budget"],
+  ] as const) {
+    await t.test(cause, async (sub) => {
+      const { review, id, key } = await prepareReview(number);
+      const s = await resultStream(sub, undefined, id);
+      const before = crypto.randomUUID();
+      const during = crypto.randomUUID();
+      let stopping!: () => void;
+      const stopped = new Promise<void>((resolve) => {
+        stopping = resolve;
+      });
+      sub.mock.method(review.prReviewTools, "stopStream", () => {
+        stopping();
+        return Promise.resolve();
+      });
+      assert.equal(
+        await review.sendReviewInput(id, "waiting", [], before),
+        "waiting",
+      );
+      if (cause === "usage")
+        review.reviewStreamPort.usage?.(id, key, {
+          type: "usage",
+          seq: 1,
+          at: "2026-12-01T00:00:00.000Z",
+          sessionId: key,
+          from: "message",
+          messageId: "over",
+          model: "claude-opus-5-5",
+          usage: { output_tokens: 1000000 },
+        });
+      s.result(
+        cause === "budget"
+          ? cappedResult
+          : { total_cost_usd: cause === "total" ? 1 : 0.1 },
+      );
+      assert.equal(
+        await review.sendReviewInput(id, "during", [], during),
+        "held",
+      );
+      await stopped;
+      await stream.stopStream(key, stream.CAP_REASON);
+      assert.deepEqual(s.calls, []);
+      const after = crypto.randomUUID();
+      assert.equal(
+        await review.sendReviewInput(id, "after", [], after),
+        "held",
+      );
+      for (const rowId of [before, during, after]) {
+        const row = store.messageQueue().records?.find(rowId);
+        assert.equal(row?.state, "held");
+        assert.equal(row?.reason, stream.CAP_REASON);
+      }
+    });
+  }
+});
 
 void test("a spend cap writes cost then error state before ending the budget", async (t) => {
   const s = await resultStream(t);
