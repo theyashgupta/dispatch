@@ -410,3 +410,48 @@ test.describe("turn changes exit", () => {
     );
   });
 });
+
+test("an open stream fold follows its work when an earlier prompt loads", async ({
+  page,
+}) => {
+  await page.goto(
+    timeline.replace("#chat-timeline", "?paged=stream#chat-timeline"),
+  );
+  const fold = page.getByRole("button", { name: "Worked", exact: true });
+  await fold.dispatchEvent("click");
+  await expect(fold).toHaveAttribute("aria-expanded", "true");
+  await page
+    .getByRole("button", { name: "Load earlier" })
+    .dispatchEvent("click");
+  await expect(page.locator('[data-event-id="fold:paged-user"]')).toHaveCount(
+    1,
+  );
+  await expect(fold).toHaveAttribute("aria-expanded", "true");
+  await fold.dispatchEvent("click");
+  await expect(fold).toHaveAttribute("aria-expanded", "false");
+});
+
+test("an empty working mount waits for history before restoring the saved row", async ({
+  page,
+}) => {
+  await page.goto(timeline.replace("#chat-timeline", "?cold=1#chat-timeline"));
+  const log = page.getByRole("log");
+  const row = log.locator('[data-event-id="12"]');
+  const click = async (name: string) =>
+    page.getByRole("button", { name, exact: true }).click();
+  await row.evaluate((el) => el.scrollIntoView({ block: "start" }));
+  const jump = page.getByRole("button", { name: /Jump to latest/ });
+  await expect(jump).toBeVisible();
+  const top = () => row.evaluate((el) => el.getBoundingClientRect().top);
+  const before = await top();
+  await click("Switch");
+  await click("Empty");
+  await click("Switch");
+  await expect(log).toBeVisible();
+  await expect(log.locator("[data-event-id]")).toHaveCount(0);
+  await click("Stream");
+  await expect
+    .poll(async () => Math.abs((await top()) - before))
+    .toBeLessThanOrEqual(1);
+  await expect(jump).toBeVisible();
+});

@@ -57,7 +57,6 @@ interface ReadingPosition {
   anchor: ScrollAnchor | null;
   awaySeq: number | null;
   choices: ReadonlyMap<string, boolean>;
-  idleFolds: ReadonlySet<string>;
 }
 
 const scrollPositions = new Map<string, ReadingPosition>();
@@ -139,11 +138,12 @@ function restoreAnchor(
   content: HTMLElement,
   anchor: ScrollAnchor | null,
 ) {
-  if (!anchor) return;
+  if (!anchor) return true;
   const row = rowOf(content, anchor.id);
-  if (!row) return;
+  if (!row) return false;
   const delta = offsetInView(scroller, row) - anchor.top;
   if (Math.abs(delta) >= 0.5) scroller.scrollTop += delta;
+  return true;
 }
 
 export function ChatMessageList({
@@ -184,29 +184,16 @@ export function ChatMessageList({
   const [choices, setChoices] = useState<ReadonlyMap<string, boolean>>(
     () => saved?.choices ?? new Map(),
   );
-  const [idleFolds, setIdleFolds] = useState<ReadonlySet<string>>(
-    () => saved?.idleFolds ?? new Set(),
-  );
-  const remembered = active ? idleFolds : undefined;
   const folds = useMemo(
-    () => deriveTurnFolds(allEvents, active, live, remembered),
-    [allEvents, active, live, remembered],
+    () => deriveTurnFolds(allEvents, active, live),
+    [allEvents, active, live],
   );
-  if (!active) {
-    const keys = Array.from(folds.values(), (fold) => fold.key);
-    if (keys.some((key) => !idleFolds.has(key)))
-      setIdleFolds(new Set([...idleFolds, ...keys]));
-  }
-  const { items, rows, expandedFolds, hidden } = useMemo(() => {
+  const { items, rows, expandedFolds } = useMemo(() => {
     const expandedFolds = new Set<string>();
     const hidden = new Set<string>();
     const footers = new Set<string>();
     for (const fold of folds.values()) {
-      if (
-        choices.get(fold.key) ??
-        (fold.boundaryKey && choices.get(fold.boundaryKey))
-      )
-        expandedFolds.add(fold.key);
+      if (fold.ids.some((id) => choices.get(id))) expandedFolds.add(fold.key);
       else for (const key of fold.hidden) hidden.add(key);
       if (fold.footer) footers.add(fold.footer);
     }
@@ -227,15 +214,12 @@ export function ChatMessageList({
         rows.push({
           kind: "fold",
           id: fold.key,
-          ids:
-            fold.boundaryKey && fold.boundaryKey !== fold.key
-              ? [fold.key, fold.boundaryKey]
-              : [fold.key],
+          ids: fold.ids,
           start: event.id,
         });
       if (item && event.type !== "user") rows.push(item);
     }
-    return { items, rows, expandedFolds, hidden };
+    return { items, rows, expandedFolds };
   }, [events, active, live, folds, choices]);
   const reduced = useMediaQuery("(prefers-reduced-motion: reduce)");
   const [batch, setBatch] = useState(() =>
@@ -259,13 +243,7 @@ export function ChatMessageList({
     () => subagentSummary(events, live)?.label ?? null,
     [events, live],
   );
-  const [initialAnchor] = useState(() => {
-    if (saved?.pinned || !saved?.anchor) return null;
-    const { id } = saved.anchor;
-    return hidden.has(id) || rows.some((row) => row.ids.includes(id))
-      ? saved.anchor
-      : null;
-  });
+  const initialAnchor = saved?.pinned ? null : (saved?.anchor ?? null);
   const atBottom = useRef(initialAnchor === null);
   const anchor = useRef(initialAnchor);
   const [awaySeq, setAwaySeq] = useState<number | null>(
@@ -280,10 +258,9 @@ export function ChatMessageList({
         anchor: atBottom.current ? null : anchor.current,
         awaySeq: atBottom.current ? null : readThrough,
         choices,
-        idleFolds,
       });
     };
-  }, [sessionId, choices, idleFolds, firstId, readThrough]);
+  }, [sessionId, choices, firstId, readThrough]);
   const newCount = awaySeq === null ? 0 : newMessageCount(events, awaySeq);
   const openIds = useMemo(
     () => openGroupIds(items, active, choices, live),
@@ -350,8 +327,12 @@ export function ChatMessageList({
     const content = contentRef.current;
     if (!scroller || !content || !firstId) return;
     if (atBottom.current) follow(scroller, arrival);
-    else {
-      restoreAnchor(scroller, content, anchor.current);
+    else if (!restoreAnchor(scroller, content, anchor.current)) {
+      atBottom.current = true;
+      anchor.current = null;
+      setAwaySeq(null);
+      follow(scroller, false);
+    } else {
       lastTop.current = scroller.scrollTop;
       anchor.current = visibleAnchor(scroller, content);
     }
@@ -360,7 +341,7 @@ export function ChatMessageList({
   useEffect(() => {
     const scroller = scrollRef.current;
     const content = contentRef.current;
-    if (scroller == null || content == null) return;
+    if (scroller == null || content == null || !firstId) return;
     const observer = new ResizeObserver(() => {
       if (!atBottom.current && scroller.scrollTop === lastTop.current)
         restoreAnchor(scroller, content, anchor.current);
@@ -374,7 +355,7 @@ export function ChatMessageList({
     observer.observe(content);
     observer.observe(scroller);
     return () => observer.disconnect();
-  }, [follow]);
+  }, [follow, firstId]);
 
   const jumpToLatest = () => {
     const scroller = scrollRef.current;
@@ -580,7 +561,7 @@ export function ChatMessageList({
           />
         </div>
       </div>
-      {awaySeq !== null && (
+      {firstId && awaySeq !== null && (
         <div className="pointer-events-none absolute inset-x-0 bottom-(--space-md) flex justify-center motion-safe:animate-fade-in">
           <Button
             variant="secondary"

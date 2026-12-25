@@ -1738,11 +1738,21 @@ function ChatTimeline() {
         edit(50 + i, "report" + i + ".ts"),
       ),
     );
-  if (new URLSearchParams(location.search).has("paged")) {
-    events.unshift(
-      { type: "thinking", id: "paged-work", seq: -2, text: "Checking." },
-      { type: "turn", id: "paged-end", seq: -1, durationMs: 2000 },
-    );
+  const params = new URLSearchParams(location.search);
+  if (params.has("paged")) {
+    if (params.get("paged") !== "stream")
+      events.unshift({
+        type: "turn",
+        id: "paged-end",
+        seq: -1,
+        durationMs: 2000,
+      });
+    events.unshift({
+      type: "thinking",
+      id: "paged-work",
+      seq: -2,
+      text: "Checking.",
+    });
     if (older)
       events.unshift({
         type: "user",
@@ -1835,7 +1845,7 @@ function ChatTimeline() {
               ? []
               : events
         }
-        working={stream && !other}
+        working={!other && (stream || (mode === "Empty" && params.has("cold")))}
         history={!stream}
         live
         found

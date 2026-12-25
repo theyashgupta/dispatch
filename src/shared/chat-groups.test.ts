@@ -548,7 +548,7 @@ test("a finished turn retains the reply, failures, requests and notices", () => 
   assert.deepEqual(fold?.hidden, ["progress", "ok"]);
 });
 
-test("turn folds follow boundaries, activity and folds seen while idle", () => {
+test("turn folds follow the loaded turn boundaries and current activity", () => {
   const work = [user("start"), thinking("work")];
   const reply: ChatEvent = {
     type: "assistant",
@@ -567,45 +567,46 @@ test("turn folds follow boundaries, activity and folds seen while idle", () => {
   const next = user("next");
   const pending = user("pending-send");
   const queue = user("queue-one");
-  const idle = new Set(
-    Array.from(deriveTurnFolds(work, false, true).values(), (fold) => fold.key),
-  );
+  const terminal = [end, ...work, reply];
   const cases: [
     name: string,
     events: ChatEvent[],
     active: boolean,
     expected: string[],
-    seen?: ReadonlySet<string>,
   ][] = [
-    ["interim text while active", [...work, reply], true, []],
-    ["Codex steer", [...work, reply, next], true, []],
-    ["Claude steer", [...work, partial, next], true, []],
-    ["pending while working", [...work, pending], true, []],
-    ["queued while working", [...work, queue], true, []],
-    ["send after idle, pending", [...work, pending], true, ["start"], idle],
-    ["send after idle, queue", [...work, queue], true, ["start"], idle],
+    ["terminal tab switch mid turn", terminal, false, []],
+    ["permission gap", [end, ...work, read("check")], false, []],
+    ["terminal steer", [...terminal, next], true, []],
+    ["terminal steer then idle", [...terminal, next], false, ["start"]],
+    ["terminal pending send", [...terminal, pending], true, []],
+    ["terminal queue", [...terminal, queue], false, []],
+    ["hard end", [...work, end], true, ["start"]],
+    ["turn on an older page", [thinking("old"), end, ...work], false, ["old"]],
+    ["idle stream", [...work, reply], false, ["start"]],
     [
-      "send after idle, landed",
-      [...work, next, thinking("new")],
+      "background wake after idle stream",
+      [...work, reply, thinking("wake")],
+      true,
+      [],
+    ],
+    ["stream send pending", [...work, reply, pending], true, ["start"]],
+    [
+      "stream send landed",
+      [...work, reply, next, read("new")],
       true,
       ["start"],
-      idle,
     ],
-    ["turn event", [...work, end], true, ["start"]],
-    ["idle without a turn event", work, false, ["start"]],
-    ["idle after steer", [...work, partial, next], false, ["start"]],
+    ["stream user closes work", [...work, next], true, ["start"]],
+    ["pending before reply", [...work, pending], true, []],
+    ["pending during partial", [...work, partial, pending], true, []],
     [
-      "background work after a turn event",
-      [...work, end, thinking("wake"), reply],
+      "pending after ended reply",
+      [...work, { ...partial, ended: true }, pending],
       true,
       ["start"],
     ],
-    [
-      "turn on an older page",
-      [thinking("work"), end, next, read("later")],
-      true,
-      ["work"],
-    ],
+    ["stream queue", [...work, reply, queue], true, []],
+    ["stream partial", [...work, partial], false, []],
     [
       "context cleared",
       [...work, { type: "context_cleared", id: "clear", seq: seq++ }],
@@ -630,23 +631,9 @@ test("turn folds follow boundaries, activity and folds seen while idle", () => {
       false,
       [],
     ],
-    [
-      "late rows after stopped turn",
-      [...work, { ...end, stopped: true }, read("late"), reply],
-      false,
-      [],
-    ],
-    ["reload while active", [...work, next, thinking("new")], true, []],
-    ["partial", [...work, partial], false, []],
-    [
-      "ended text while active",
-      [...work, { ...partial, ended: true }],
-      true,
-      [],
-    ],
   ];
-  for (const [name, events, active, expected, seen] of cases) {
-    const folds = deriveTurnFolds(events, active, true, seen);
+  for (const [name, events, active, expected] of cases) {
+    const folds = deriveTurnFolds(events, active, true);
     assert.deepEqual([...folds.keys()], expected, name);
   }
 });
@@ -698,7 +685,7 @@ test("the prompt identifies a fold before and after its turn row lands, with a b
   const folds = deriveTurnFolds(page, false, true);
   assert.deepEqual(folds.get("partial")?.hidden, ["partial"]);
   assert.equal(folds.get("partial")?.label, "Worked for 3.2s");
-  assert.deepEqual(folds.get("wake")?.hidden, ["wake"]);
+  assert.equal(folds.has("wake"), false);
   const full = deriveTurnFolds(
     [user("start"), read("prior"), ...page],
     true,

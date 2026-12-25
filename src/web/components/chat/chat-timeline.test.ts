@@ -640,8 +640,9 @@ test("a paged turn can fold without its user and a wake has its own row", () => 
     ev("response", { type: "assistant", text: "Finished" }),
   ]);
   assert.match(html, /Worked for 2s/);
-  assert.equal(html.match(/Worked/g)?.length, 2);
-  assert.doesNotMatch(html, /data-event-id="(?:end|wake)"/);
+  assert.equal(html.match(/Worked/g)?.length, 1);
+  assert.doesNotMatch(html, /data-event-id="end"/);
+  assert.match(html, /data-event-id="wake"/);
   assert.match(html, /Finished/);
 });
 

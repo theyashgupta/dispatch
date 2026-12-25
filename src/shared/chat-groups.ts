@@ -453,7 +453,7 @@ interface TurnFold {
   label: string;
   hidden: string[];
   key: string;
-  boundaryKey?: string;
+  ids: string[];
   added: number;
   removed: number;
   files?: () => FileEdit[];
@@ -502,15 +502,14 @@ export function deriveTurnFolds(
   events: ChatEvent[],
   active: boolean,
   live: boolean,
-  idleFolds?: ReadonlySet<string>,
 ) {
   const folds = new Map<string, TurnFold>();
+  const hasTurnEnds = events.some((event) => event.type === "turn");
   const top = events.filter(
-    (event) =>
-      event.parent === undefined &&
-      event.id !== "pending-send" &&
-      !event.id.startsWith("queue-"),
+    (event) => event.parent === undefined && !event.id.startsWith("queue-"),
   );
+  const pending = top.at(-1)?.id === "pending-send";
+  if (pending) top.pop();
   let remainingUsers = top.reduce(
     (count, event) => (event.type === "user" ? count + 1 : count),
     0,
@@ -527,17 +526,19 @@ export function deriveTurnFolds(
     const first = turn[0];
     const last = turn.at(-1);
     if (!first || !last) return;
-    const boundaryKey = reason === "boundary" ? "fold:" + last.id : undefined;
+    if (reason === "user" && hasTurnEnds && active) return;
+    if (reason === "tail") {
+      if (
+        hasTurnEnds ||
+        turn.some((e) => e.type === "assistant" && e.partial && !e.ended)
+      )
+        return;
+      if (active && !(pending && last.type === "assistant" && last.text.trim()))
+        return;
+    }
     const key =
-      first.type === "user"
-        ? "fold:" + first.id
-        : (boundaryKey ?? "fold:" + first.id);
-    if (!boundaryKey && active && !idleFolds?.has(key)) return;
-    if (
-      reason === "tail" &&
-      turn.some((e) => e.type === "assistant" && e.partial && !e.ended)
-    )
-      return;
+      "fold:" +
+      (first.type !== "user" && reason === "boundary" ? last.id : first.id);
     const stopped = isStoppedTurn(last);
     const visible = hideNoReplyTurns(turn);
     const answer = visible.filter((e) => e.type === "assistant").at(-1);
@@ -616,7 +617,7 @@ export function deriveTurnFolds(
       label,
       hidden,
       key,
-      boundaryKey,
+      ids: turn.map((event) => "fold:" + event.id),
       added,
       removed,
       files: edits.length ? () => turnFiles(edits) : undefined,
