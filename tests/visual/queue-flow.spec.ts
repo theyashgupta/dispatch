@@ -135,6 +135,7 @@ test("Stop holds a waiting message until Send now", async ({
   server,
 }) => {
   await enqueue(page, second);
+  await expect(page.getByText("Working on it").first()).toBeVisible();
   await stop(page).click();
   const held = row(page, second);
   await expect(held).toContainText("Held: you stopped the turn");
@@ -207,6 +208,7 @@ test.describe("server restart", () => {
   test("restart distinguishes a turn awaiting a reply from a waiting message", async ({
     page,
     server,
+    chat,
   }) => {
     await enqueue(page, second);
     await enqueue(page, third);
@@ -214,9 +216,10 @@ test.describe("server restart", () => {
     await expect.poll(() => server.messages()).toEqual([first, second]);
     await expect(row(page, second)).toHaveCount(0);
     await expect(row(page, third)).toContainText("Sends after this turn");
+    await page.goto("about:blank");
     await server.stop();
     await server.start();
-    await page.reload();
+    await page.goto(server.origin + "/#/chat/" + chat.id);
     await expect(row(page, third)).toContainText("Held: Dispatch restarted");
     const uncertain = row(page, second);
     await expect(

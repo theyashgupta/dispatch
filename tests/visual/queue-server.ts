@@ -172,6 +172,7 @@ export class QueueServer {
     writeFileSync(this.log, "");
     const turns = [
       [
+        { type: "message", text: "Working on it" },
         { type: "text", text: "Working on it" },
         { type: "wait", file: this.gate },
         { type: "text", text: "First complete" },
