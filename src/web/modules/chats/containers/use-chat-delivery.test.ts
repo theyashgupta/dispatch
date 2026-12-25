@@ -66,6 +66,9 @@ const columns = [
   409,
   "typed-413",
   "typed-stored",
+  "gone-413",
+  "gone-stored",
+  "gone-lost",
 ] as const;
 
 test("composer delivery table keeps one id and the right draft through each transition", async (t) => {
@@ -316,6 +319,35 @@ test("composer delivery table keeps one id and the right draft through each tran
         check("consumed after question", 1, draft, [], false);
         assert.equal(storage.has(key), false, label);
         assert.doesNotMatch(notes.join(" "), /Attach them again/, label);
+      } else if (
+        column === "gone-413" ||
+        column === "gone-stored" ||
+        column === "gone-lost"
+      ) {
+        await leave();
+        const stored = column === "gone-stored";
+        receipt = stored ? "waiting" : "missing";
+        await respond(
+          column === "gone-413"
+            ? Response.json({ error: "too-large" }, { status: 413 })
+            : stored
+              ? Response.json({ result: "waiting" })
+              : undefined,
+        );
+        await mount();
+        await poll();
+        check(
+          "answer after leave",
+          1,
+          stored ? draft : draft ? text + "\n" + draft : text,
+          column === "gone-413" ? files : [],
+          false,
+        );
+        assert.equal(
+          notes.join(" ").includes("Attach them again"),
+          row === "file" && column === "gone-lost",
+          label,
+        );
       } else {
         const typed = column === "typed-413" || column === "typed-stored";
         if (typed) act(() => field.onChange({ target: { value: "next" } }));

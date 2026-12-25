@@ -53,7 +53,7 @@ export const modelKeys = {
 export function streamStatusQueryOptions(owner: ChatOwner, sessionId: string) {
   return queryOptions({
     queryKey: streamKeys.status(owner, sessionId),
-    queryFn: () => getStreamStatus(owner),
+    queryFn: () => getStreamStatus(owner, sessionId),
     refetchInterval: STREAM_POLL_MS,
     staleTime: 0,
   });
@@ -100,7 +100,8 @@ export function useClearUnsentAfterSend() {
         queryKey,
         staleTime: 0,
         retry: false,
-        queryFn: () => getStreamStatus(owner, { signal: controller.signal }),
+        queryFn: () =>
+          getStreamStatus(owner, sessionId, { signal: controller.signal }),
       });
     } catch {
       client.getQueryCache().find(filters)?.invalidate();
@@ -116,8 +117,15 @@ export function useStreamAnswerMutation() {
     mutationFn: (vars: {
       cardId: ChatOwner;
       requestId: string;
+      sessionId: string | undefined;
       answer: StreamAnswer;
-    }) => postStreamAnswer(vars.cardId, vars.requestId, vars.answer),
+    }) =>
+      postStreamAnswer(
+        vars.cardId,
+        vars.requestId,
+        vars.answer,
+        vars.sessionId,
+      ),
     onSettled: (_data, _error, vars) => invalidate(vars.cardId),
   });
 }
@@ -229,8 +237,11 @@ export function useRefreshSessionModel() {
 export function useSessionModelMutation() {
   const invalidate = useRefreshSessionModel();
   return useMutation({
-    mutationFn: (vars: { cardId: ChatOwner; choice: SessionModelChoice }) =>
-      postSessionModel(vars.cardId, vars.choice),
+    mutationFn: (vars: {
+      cardId: ChatOwner;
+      sessionId: string | undefined;
+      choice: SessionModelChoice;
+    }) => postSessionModel(vars.cardId, vars.choice, vars.sessionId),
     onSettled: (_data, _error, vars) => invalidate(vars.cardId),
   });
 }

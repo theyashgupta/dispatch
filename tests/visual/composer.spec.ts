@@ -157,7 +157,9 @@ test("picking another model closes the picker and sends one change", async ({
   await openMenu(page);
   await page.getByRole("option", { name: /Sonnet 5\.5/ }).click();
   await expect(picker(page)).toBeHidden();
-  await expect.poll(() => posts).toEqual([{ model: "claude-sonnet-5-5" }]);
+  await expect
+    .poll(() => posts)
+    .toEqual([{ model: "claude-sonnet-5-5", sessionId: "v-prog-session" }]);
 });
 
 test("picking an effort level sends one effort change", async ({ page }) => {
@@ -165,7 +167,9 @@ test("picking an effort level sends one effort change", async ({ page }) => {
   await openMenu(page);
   await page.getByRole("radio", { name: "Low" }).click();
   await expect(picker(page)).toBeHidden();
-  await expect.poll(() => posts).toEqual([{ effort: "low" }]);
+  await expect
+    .poll(() => posts)
+    .toEqual([{ effort: "low", sessionId: "v-prog-session" }]);
 });
 
 test("search narrows the model list and Enter picks the match", async ({
@@ -177,7 +181,9 @@ test("search narrows the model list and Enter picks the match", async ({
   await expect(page.getByRole("option")).toHaveCount(1);
   await page.keyboard.press("Enter");
   await expect(picker(page)).toBeHidden();
-  await expect.poll(() => posts).toEqual([{ model: "claude-sonnet-5-5" }]);
+  await expect
+    .poll(() => posts)
+    .toEqual([{ model: "claude-sonnet-5-5", sessionId: "v-prog-session" }]);
 });
 
 test("Cmd+Shift+M opens and closes the model picker", async ({ page }) => {

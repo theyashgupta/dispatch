@@ -387,3 +387,31 @@ test("a busy review shows the server message for model and effort picks", async 
     );
   }
 });
+
+test("status from another session cannot replace the cached turn", async () => {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  const options = streamStatusQueryOptions("card", "a");
+  client.setQueryData(options.queryKey, STATUS);
+  serve(200, { ...STATUS, sessionId: "b" });
+  await assert.rejects(client.fetchQuery(options), /session-changed/);
+  assert.deepEqual(client.getQueryData(options.queryKey), STATUS);
+});
+
+for (const action of ["answer", "model"]) {
+  test(action + " names the session only for cards", async () => {
+    serve(200, { result: "applied" });
+    for (const owner of ["card", { chatId: "chat" }, { reviewId: "review" }]) {
+      if (action === "answer")
+        await postStreamAnswer(owner, "r", { choice: "deny" }, "a");
+      else await postSessionModel(owner, { effort: "low" }, "a");
+      const body = calls.at(-1)?.init?.body;
+      assert.ok(typeof body === "string");
+      assert.deepEqual(JSON.parse(body), {
+        ...(action === "answer" ? { choice: "deny" } : { effort: "low" }),
+        ...(typeof owner === "string" ? { sessionId: "a" } : {}),
+      });
+    }
+  });
+}

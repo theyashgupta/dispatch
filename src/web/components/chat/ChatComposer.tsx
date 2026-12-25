@@ -253,7 +253,7 @@ export function ChatComposer({
   );
   const appliedRestore = useRef(restore?.id ?? null);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     mounted.current = true;
     const live = urls.current;
     return () => {
@@ -268,30 +268,43 @@ export function ChatComposer({
     setAttachments(next);
   };
 
+  const restoreFiles = useCallback((items: ComposerAttachment[]) => {
+    const back = items.filter((a) => !held.current.some((h) => h.id === a.id));
+    if (back.length > 0) {
+      commit([
+        ...back.map((a) => {
+          const url =
+            a.kind === "image"
+              ? URL.createObjectURL(new Blob([a.bytes as BlobPart]))
+              : null;
+          if (url !== null) urls.current.add(url);
+          return { ...a, url };
+        }),
+        ...held.current,
+      ]);
+    }
+  }, []);
+
+  useLayoutEffect(() => {
+    restoreFiles(saved.takeFiles());
+    let live = true;
+    void saved.inherited?.then(() => {
+      if (live) restoreFiles(saved.takeFiles());
+    });
+    return () => {
+      live = false;
+    };
+  }, [saved, restoreFiles]);
+
   const receive = useCallback(
     (text: string) => {
       writeDraft((current) =>
         mergeReturn(text, followServer ? serverDraft : current),
       );
-      const back = attachmentsToRestore(text, lastSent.current).filter(
-        (a) => !held.current.some((h) => h.id === a.id),
-      );
-      if (back.length > 0) {
-        commit([
-          ...back.map((a) => {
-            const url =
-              a.kind === "image"
-                ? URL.createObjectURL(new Blob([a.bytes as BlobPart]))
-                : null;
-            if (url !== null) urls.current.add(url);
-            return { ...a, url };
-          }),
-          ...held.current,
-        ]);
-      }
+      restoreFiles(attachmentsToRestore(text, lastSent.current));
       setFocusTick((n) => n + 1);
     },
-    [followServer, serverDraft, writeDraft],
+    [followServer, serverDraft, writeDraft, restoreFiles],
   );
 
   useLayoutEffect(() => saved.listen(receive), [saved, receive]);
@@ -462,6 +475,8 @@ export function ChatComposer({
       .then(async (ok) => {
         if (!ok && mounted.current && state.enabled)
           ok = (await state.wait?.()) ?? false;
+        if (!ok && !mounted.current && (!onStored || state.refused?.current))
+          saved.returnFiles(sent);
         const untouched = settle(ok);
         if (onStored) {
           if (ok) {
@@ -491,7 +506,10 @@ export function ChatComposer({
           writeDraft((current) =>
             current === "" ? typed : `${typed}\n${current}`,
           );
-        commit([...sent, ...held.current]);
+        commit([
+          ...sent.filter((a) => !held.current.some((h) => h.id === a.id)),
+          ...held.current,
+        ]);
       })
       .finally(() => {
         sending.current = false;
@@ -504,7 +522,7 @@ export function ChatComposer({
     ? lock.files
       ? "Dispatch did not answer, so this message is locked. Press Send to try the same message again."
       : "Dispatch did not answer, so this message is locked while the page asks if it was sent."
-    : restoredSend?.hadFiles && !restoredSend.stored
+    : restoredSend?.hadFiles && !restoredSend.stored && !attachments.length
       ? "The attached files did not survive the reload. Attach them again before you send."
       : null;
   if (notice) feedback = { text: notice, error: true };

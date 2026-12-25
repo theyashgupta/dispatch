@@ -25,6 +25,7 @@ export type ComposerState =
       lock?: { text: string; files?: SessionAttachmentUpload[] } | null;
       wait?: () => Promise<boolean> | undefined;
       recovery?: { text: string; hadFiles: boolean; stored: boolean };
+      refused?: { current: boolean };
     }
   | { enabled: false; reason: string; permission: boolean };
 

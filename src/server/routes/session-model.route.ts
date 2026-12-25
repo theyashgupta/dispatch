@@ -13,6 +13,7 @@ import {
   parseOrThrow,
   unknownFieldError,
 } from "../shared/http/index.js";
+import { sessionBodySchema } from "./cards-schemas.js";
 import { canonicalCardParam } from "./parse-input.js";
 
 export const sessionModelRouter = Router({ caseSensitive: true });
@@ -40,6 +41,10 @@ export const choiceBodySchema = z
     message: "invalid-model-choice",
   });
 
+const cardChoiceSchema = choiceBodySchema.safeExtend({
+  sessionId: sessionBodySchema.shape.sessionId.optional(),
+});
+
 sessionModelRouter.get("/sessions/:cardId/model", (req, res) => {
   const { cardId } = parseOrThrow(cardParamsSchema, req.params);
   const card = boardRepository.getCard(cardId);
@@ -51,8 +56,10 @@ sessionModelRouter.post("/sessions/:cardId/model", async (req, res) => {
   const { cardId } = parseOrThrow(cardParamsSchema, req.params);
   const card = boardRepository.getCard(cardId);
   if (!card) throw new NotFoundError("unknown-card");
-  const choice = parseOrThrow(choiceBodySchema, req.body);
-  res.status(200).json({ result: await setSessionModel(card, choice) });
+  const { sessionId, ...choice } = parseOrThrow(cardChoiceSchema, req.body);
+  res
+    .status(200)
+    .json({ result: await setSessionModel(card, choice, sessionId) });
 });
 
 sessionModelRouter.use(httpErrorHandler);

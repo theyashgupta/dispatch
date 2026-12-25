@@ -127,6 +127,7 @@ export function useChatQueue(owner: string, sessionId: string) {
   const [recovery, recover] = useState<Snapshot & { stored: boolean }>();
   const [hidden, hide] = useState<string>();
   const retry = useRef(lock);
+  const refused = useRef(false);
   const started = useRef(0);
   const waiter = useRef<((ok: boolean) => void) | undefined>(undefined);
   function leave() {
@@ -179,7 +180,8 @@ export function useChatQueue(owner: string, sessionId: string) {
     rows: data,
     hidden: hidden ?? lock?.id,
     settle,
-    delivery: { lock, recovery, wait },
+    delivery: { lock, recovery, wait, refused },
+    refuse: (value: boolean) => void (refused.current = value),
     retry,
     mutate,
     refresh: options.refresh,

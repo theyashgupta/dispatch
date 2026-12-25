@@ -365,7 +365,12 @@ export function useSessionChat({
               (r) => r.id === requestId,
             )?.toolUseId;
             void answer
-              .mutateAsync({ cardId: owner, requestId, answer: choice })
+              .mutateAsync({
+                cardId: owner,
+                sessionId,
+                requestId,
+                answer: choice,
+              })
               .then((result) => {
                 onAnswered?.();
                 if (!result.ok) {
@@ -424,7 +429,7 @@ export function useSessionChat({
             if (choice === null) return;
             setModelNote({ sessionId, note: null });
             void chooseModel
-              .mutateAsync({ cardId: owner, choice })
+              .mutateAsync({ cardId: owner, sessionId, choice })
               .then((result) => {
                 setModelNote({
                   sessionId,
@@ -561,6 +566,7 @@ export function useSessionChat({
       ...(id ? { id } : {}),
     };
     const result = await send.mutateAsync(input);
+    queue?.refuse(!result.ok && result.status >= 400 && result.status < 500);
     if (queue && id && (result.ok || result.status === 409)) {
       await queue.refresh(
         !result.ok && result.error === "still-storing" ? undefined : result,
