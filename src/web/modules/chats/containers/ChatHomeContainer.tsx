@@ -105,7 +105,13 @@ export function ChatHomeContainer({
   const [worktreeFolder, setWorktreeFolder] = useState<string | null>(null);
   const [memory, store] = useLocalStorage(MODEL_MEMORY_KEY, readMemory);
   const [picked, setPicked] = useState(false);
-  const [load] = useState(() => memory.provider === "codex");
+  const [load] = useState(
+    () =>
+      memory.provider === "codex" ||
+      Object.keys(memory.choices).length > 0 ||
+      start?.model !== undefined ||
+      start?.effort !== undefined,
+  );
   const models = useProviderModels(load);
 
   useEffect(() => {
@@ -114,7 +120,8 @@ export function ChatHomeContainer({
     if (next !== memory) store(next);
   }, [models.catalog, models.loading, memory, store]);
   const initial = picked ? undefined : start;
-  const { model, selected } = homePicker(models.catalog ?? []);
+  const resolvingLink = initial?.model !== undefined && models.loading;
+  const { model, selected } = homePicker(models.catalog);
   const agentLabel = model.agentLabel;
   const codex = model.selection.providerId === "codex";
   const repository = useChatRepositoryQuery(folder);
@@ -194,8 +201,9 @@ export function ChatHomeContainer({
         onPick: setAccountId,
       };
   const choices = folderChoices(workspaces, chats, folder);
-  function homePicker(catalog: ProviderModels[]) {
-    const selected = resolveHomeModel(catalog, memory, initial);
+  function homePicker(list: ProviderModels[] | undefined) {
+    const selected = resolveHomeModel(list, memory, initial);
+    const catalog = list ?? [];
     const active = catalog.find((p) => p.id === selected.provider);
     const providerId = selected.provider;
     const agentLabel = active?.label ?? providerLabel(providerId);
@@ -253,6 +261,7 @@ export function ChatHomeContainer({
           commands={codex ? MODEL_COMMANDS : BUILTIN_COMMANDS}
           pending={
             create.isPending ||
+            resolvingLink ||
             homeSendHeld({
               fromCardId,
               folderPicked: pickedFolder !== null,
@@ -286,6 +295,7 @@ export function ChatHomeContainer({
             </>
           }
           onSend={async (text, attachments) => {
+            if (resolvingLink) return false;
             const command = resolveCommand(
               text,
               codex ? MODEL_COMMANDS : BUILTIN_COMMANDS,
@@ -304,7 +314,7 @@ export function ChatHomeContainer({
               }
               const control =
                 models.catalog === undefined
-                  ? homePicker((await models.refresh()) ?? []).model
+                  ? homePicker(await models.refresh()).model
                   : model;
               const action = clientCommandAction(
                 command.item.name,
@@ -354,7 +364,7 @@ export function ChatHomeContainer({
               setFeedback({
                 text:
                   worktreeFailure(result.error, 0, result) ??
-                  chatSendFailureCopy(result),
+                  chatSendFailureCopy(result, agentLabel),
                 error: true,
               });
               return false;

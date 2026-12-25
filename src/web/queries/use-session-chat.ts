@@ -441,11 +441,7 @@ export function useSessionChat({
             void chooseModel
               .mutateAsync({ cardId: owner, sessionId, choice })
               .then((result) => {
-                if (result.ok)
-                  picker?.onApplied?.({
-                    model: modelState.model ?? undefined,
-                    ...choice,
-                  });
+                if (result.ok) control.onApplied?.(pick);
                 setModelNote({
                   sessionId,
                   note: result.ok

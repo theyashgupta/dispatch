@@ -1,3 +1,4 @@
+import { providerUnavailable } from "../../../../shared/model-picker.js";
 import type { ChatDetail } from "../../../../shared/chats.js";
 import { sendFailureCopy } from "../../../../shared/composer-state.js";
 import type { ChatEvent } from "../../../../shared/transcript-events.js";
@@ -76,12 +77,17 @@ export function firstSendPending(
  *
  * @remarks The server message comes first, because the cap and memory refusals carry their own text.
  */
-export function chatSendFailureCopy(failure: {
-  status: number;
-  error: string | null;
-  reason: string | null;
-  message?: string;
-}): string {
+export function chatSendFailureCopy(
+  failure: {
+    status: number;
+    error: string | null;
+    reason: string | null;
+    message?: string;
+  },
+  agentLabel = "Agent",
+): string {
+  if (failure.error === "provider-not-ready")
+    return providerUnavailable(agentLabel, failure.reason);
   if (failure.message !== undefined && failure.message !== "") {
     return failure.message;
   }

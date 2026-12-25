@@ -141,3 +141,20 @@ test("model and effort refusals explain which choice to change without a server 
     assert.ok(text.includes(field));
   }
 });
+
+test("provider refusals name the agent and explain the state", () => {
+  for (const [reason, expected] of [
+    ["not-installed", "Helper is not installed."],
+    ["not-logged-in", "Helper is not signed in."],
+    ["too-old", "Helper version is too old."],
+    ["error", "Helper could not be checked."],
+  ] as const) {
+    assert.equal(
+      chatSendFailureCopy(
+        { status: 409, error: "provider-not-ready", reason },
+        "Helper",
+      ),
+      expected,
+    );
+  }
+});

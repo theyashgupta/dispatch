@@ -1,5 +1,6 @@
 import {
   CLAUDE_AGENT_LABEL,
+  SESSION_EFFORTS,
   type SessionModelOption,
   type SessionModelChoice,
   type SessionModelState,
@@ -111,18 +112,17 @@ function pickerModel(
       : [],
   };
 }
-const unavailable = {
-  "not-installed": "is not installed.",
-  "not-logged-in": "is not signed in.",
-  "too-old": "needs an update.",
-  error: "could not be checked.",
-};
-
-export function providerUnavailable(
-  label: string,
-  state: Exclude<ProviderModels["state"], "ready">,
-) {
-  return `${label} ${unavailable[state]}`;
+export function providerUnavailable(label: string, state: string | null) {
+  switch (state) {
+    case "not-installed":
+      return `${label} is not installed.`;
+    case "not-logged-in":
+      return `${label} is not signed in.`;
+    case "too-old":
+      return `${label} version is too old.`;
+    default:
+      return `${label} could not be checked.`;
+  }
 }
 
 /**
@@ -198,26 +198,48 @@ export function sessionPicker(
   if (!picker)
     return {
       agentLabel: undefined,
+      onApplied: undefined,
       providers: pickerProviders(state),
       selection: pickerSelection(state),
       choice: (pick: PickerPick) => pickToChoice(pick, state),
     };
   const { id } = picker;
+  const models = [...state.options];
+  if (
+    id === DEFAULT_PROVIDER.id &&
+    state.model !== null &&
+    !models.some((m) => m.value === state.model)
+  ) {
+    models.push({
+      value: state.model,
+      label: state.model,
+      efforts: [...SESSION_EFFORTS],
+    });
+  }
   const provider: ProviderModels = {
     id,
     label: providerLabel(id),
     state: "ready",
-    models: state.options,
+    models,
   };
   const catalog = (picker.catalog ?? []).map((p) =>
     p.id === id ? provider : p,
   );
   if (!catalog.includes(provider)) catalog.push(provider);
   const selection = { providerId: id, modelId: state.model };
+  const selectedChoice = (pick: PickerPick) =>
+    catalogChoice(pick, provider, {
+      model: state.model ?? undefined,
+      effort: state.effort ?? undefined,
+    });
   return {
     agentLabel: provider.label,
     selection,
     providers: catalogProviders(catalog, selection, state.effort, id),
+    onApplied(pick: PickerPick) {
+      const selected = selectedChoice(pick);
+      if (selected) picker.onApplied?.(selected);
+    },
     choice(pick: PickerPick): SessionModelChoice | null {
       if (
         pick.kind === "model"
@@ -225,11 +247,14 @@ export function sessionPicker(
           : pick.value === state.effort
       )
         return null;
-      const next = catalogChoice(pick, provider, {
-        model: state.model ?? undefined,
-        effort: state.effort ?? undefined,
-      });
+      const next = selectedChoice(pick);
       if (!next) return null;
+      if (
+        id === DEFAULT_PROVIDER.id &&
+        pick.kind === "model" &&
+        next.effort === state.effort
+      )
+        return { model: pick.modelId };
       return pick.kind === "option" ? { effort: pick.value } : next;
     },
   };

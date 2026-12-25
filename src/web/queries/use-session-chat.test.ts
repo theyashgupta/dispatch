@@ -2275,3 +2275,31 @@ test("chat effort commands stay local with an empty provider command list", asyn
   assert.equal(fetch.mock.callCount(), 0);
   client.clear();
 });
+
+test("a Claude model change remembers the effort without posting another effort turn", async (t) => {
+  const applied = deferred<unknown>();
+  let body: unknown;
+  t.mock.method(globalThis, "fetch", (_url: string, init?: RequestInit) => {
+    if (typeof init?.body === "string") body = JSON.parse(init.body);
+    return Promise.resolve(Response.json({ result: "applied" }));
+  });
+  const { chat } = read(
+    {
+      owner: { chatId: "c" },
+      picker: { id: "claude", onOpen: () => {}, onApplied: applied.resolve },
+    },
+    undefined,
+    PAGE,
+    { ...NO_REQUEST, turn: "idle" },
+    {
+      ...MODEL,
+      model: "old",
+      effort: "high",
+      options: [{ value: "next", label: "Next", efforts: ["high"] }],
+    },
+  );
+  assert.ok(chat.model);
+  chat.model.onPick({ kind: "model", providerId: "claude", modelId: "next" });
+  assert.deepEqual(await applied.promise, { model: "next", effort: "high" });
+  assert.deepEqual(body, { model: "next" });
+});

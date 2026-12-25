@@ -1,3 +1,4 @@
+import { clientCommandAction } from "./chat-command-actions.js";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { SessionModelState } from "./session-model.js";
@@ -246,4 +247,55 @@ test("switching models keeps a supported effort before the default", () => {
     { id: "codex", onOpen: () => {} },
   );
   assert.deepEqual(control.choice(pick), { model: "b", effort: "slow" });
+});
+
+test("a Claude model change omits an unchanged effort and sends a different default", () => {
+  const options = [
+    {
+      value: "next",
+      label: "Next",
+      efforts: ["high", "low"],
+      defaultEffort: "low",
+    },
+  ];
+  const pick = {
+    kind: "model",
+    modelId: "next",
+    providerId: "claude",
+  } as const;
+  const picker = { id: "claude", onOpen: () => {} };
+  assert.deepEqual(sessionPicker({ ...state, options }, picker).choice(pick), {
+    model: "next",
+  });
+  assert.deepEqual(
+    sessionPicker({ ...state, options, effort: "max" }, picker).choice(pick),
+    { model: "next", effort: "low" },
+  );
+});
+
+test("a started Claude chat keeps its unlisted current model and all efforts", () => {
+  const control = sessionPicker(
+    { ...state, model: "custom" },
+    { id: "claude", onOpen: () => {} },
+  );
+  const current = control.providers[0].models.find((m) => m.id === "custom");
+  assert.deepEqual(
+    current?.optionSets[0].choices.map((c) => c.value),
+    ["low", "medium", "high", "xhigh", "max"],
+  );
+  const action = clientCommandAction("effort", "max", {
+    ...control,
+    pending: false,
+    disabledReason: null,
+    note: null,
+    onOpen: () => {},
+    onPick: () => {},
+  });
+  assert.equal(action.kind, "pick");
+  if (action.kind === "pick")
+    assert.deepEqual(control.choice(action.pick), { effort: "max" });
+  assert.equal(
+    control.choice({ kind: "model", providerId: "claude", modelId: "other" }),
+    null,
+  );
 });

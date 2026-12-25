@@ -6,10 +6,11 @@ import {
 } from "../../../../shared/chats.js";
 import type { SessionAttachmentUpload } from "../../../../shared/session-attachments.js";
 import { DEFAULT_CLAUDE_ACCOUNT_ID } from "../../../../shared/types.js";
-import type {
-  SessionModelOption,
-  SessionModelChoice,
-  SessionModelState,
+import {
+  isSessionEffort,
+  type SessionModelOption,
+  type SessionModelChoice,
+  type SessionModelState,
 } from "../../../../shared/session-model.js";
 
 import {
@@ -93,7 +94,7 @@ export function rememberModel(
 }
 
 export function resolveHomeModel(
-  catalog: ProviderModels[],
+  catalog: ProviderModels[] | undefined,
   memory: Memory,
   start?: SessionModelChoice,
 ) {
@@ -101,20 +102,23 @@ export function resolveHomeModel(
   const match =
     requested === undefined
       ? undefined
-      : catalog.find(
+      : catalog?.find(
           (p) =>
             p.state === "ready" && p.models.some((m) => m.value === requested),
         );
-  const preferred = match?.id ?? memory.provider;
+  const preferred =
+    requested === undefined || catalog === undefined
+      ? memory.provider
+      : (match?.id ?? DEFAULT_PROVIDER.id);
   const codex =
-    preferred === "codex" ? catalog.find((p) => p.id === "codex") : undefined;
+    preferred === "codex" ? catalog?.find((p) => p.id === "codex") : undefined;
   const fallback =
     codex && codex.state !== "ready"
       ? `${providerUnavailable(codex.label, codex.state)} Using ${DEFAULT_PROVIDER.label} instead.`
       : null;
   const provider: Provider =
     preferred === "codex" && !fallback ? "codex" : DEFAULT_PROVIDER.id;
-  const entry = catalog.find((p) => p.id === provider && p.state === "ready");
+  const entry = catalog?.find((p) => p.id === provider && p.state === "ready");
   const saved = memory.choices[provider];
   const model = requested ?? saved?.model;
   const option = entry?.models.find((m) => m.value === model);
@@ -123,8 +127,12 @@ export function resolveHomeModel(
     option !== undefined ||
     !listed ||
     (provider === DEFAULT_PROVIDER.id && requested !== undefined);
+  const linkedEffort = start?.effort;
+  const validEffort =
+    linkedEffort !== undefined &&
+    (isSessionEffort(linkedEffort) || option?.efforts.includes(linkedEffort));
   const effort =
-    start?.effort ??
+    (validEffort ? linkedEffort : undefined) ??
     (keepModel && model === saved?.model ? saved?.effort : undefined) ??
     (option?.defaultEffort && option.efforts.includes(option.defaultEffort)
       ? option.defaultEffort

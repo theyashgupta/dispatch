@@ -301,7 +301,7 @@ test("provider picks survive switching, URL overrides memory and stale picks fal
     "fast",
   );
   assert.match(
-    resolveHomeModel(catalog, memory, { effort: "bad" }).error ?? "",
+    resolveHomeModel(catalog, memory, { effort: "high" }).error ?? "",
     /effort/i,
   );
   assert.match(
@@ -386,4 +386,62 @@ test("empty and missing catalogs keep the saved Codex choice", () => {
     assert.equal(result.provider, "codex");
     assert.deepEqual(result.choice, choice);
   }
+});
+
+test("unlisted links use Claude even when Codex is remembered", () => {
+  const memory = rememberModel(readMemory(null), "codex", {
+    model: "b",
+    effort: "fast",
+  });
+  const catalog: ProviderModels[] = [
+    {
+      id: "codex",
+      label: "Codex",
+      state: "ready",
+      models: [{ value: "b", label: "B", efforts: ["fast", "slow"] }],
+    },
+  ];
+  const result = resolveHomeModel(catalog, memory, {
+    model: "custom",
+    effort: "high",
+  });
+  assert.equal(result.provider, "claude");
+  assert.deepEqual(result.choice, { model: "custom", effort: "high" });
+  assert.equal(result.error, null);
+});
+
+test("links ignore unknown effort strings but retain advertised open efforts", () => {
+  const catalog: ProviderModels[] = [
+    {
+      id: "codex",
+      label: "Codex",
+      state: "ready",
+      models: [
+        {
+          value: "b",
+          label: "B",
+          efforts: ["fast", "slow"],
+          defaultEffort: "fast",
+        },
+      ],
+    },
+  ];
+  const memory = readMemory(null);
+  assert.deepEqual(
+    resolveHomeModel(catalog, memory, { effort: "unknown" }).choice,
+    {},
+  );
+  assert.deepEqual(
+    resolveHomeModel(catalog, memory, { model: "b", effort: "unknown" }).choice,
+    { model: "b", effort: "fast" },
+  );
+  assert.deepEqual(
+    resolveHomeModel(catalog, memory, { model: "b", effort: "slow" }).choice,
+    { model: "b", effort: "slow" },
+  );
+  assert.match(
+    resolveHomeModel(catalog, memory, { model: "b", effort: "high" }).error ??
+      "",
+    /effort/i,
+  );
 });

@@ -95,3 +95,23 @@ test("commands refuse disabled providers", () => {
     text: "Unavailable",
   });
 });
+
+test("bare Claude commands keep their example hints in chat", () => {
+  const control = model({ agentLabel: "Claude" });
+  assert.deepEqual(clientCommandAction("model", "", control), {
+    kind: "hint",
+    text: "Name a model, for example /model opus",
+  });
+  assert.deepEqual(clientCommandAction("effort", "", control), {
+    kind: "hint",
+    text: "Name a level, for example /effort high",
+  });
+  const codex = model({
+    agentLabel: "Codex",
+    selection: { providerId: "codex", modelId: null },
+  });
+  assert.deepEqual(clientCommandAction("model", "", codex), {
+    kind: "hint",
+    text: "Name a model from the list.",
+  });
+});

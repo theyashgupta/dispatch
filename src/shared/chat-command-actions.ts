@@ -34,7 +34,7 @@ export function clientCommandAction(
   model: ComposerModel | null,
 ): ClientCommandAction {
   const effort = name === "effort";
-  if (args === "" && model?.agentLabel)
+  if (args === "" && model?.selection.providerId === "codex")
     return {
       kind: "hint",
       text: effort
