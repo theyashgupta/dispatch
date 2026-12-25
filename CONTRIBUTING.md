@@ -128,9 +128,12 @@ publishes as public through `publishConfig.access` in `package.json` and `--acce
 4. The [`publish.yml`](.github/workflows/publish.yml) workflow fires on the `v*` tag. It runs
    `npm ci --ignore-scripts` and `npm run build`, checks that the calendar helper is in the build, and runs
    `npm publish --access public`. Pushing to `main` or creating the tag file alone does not publish. Only a
-   pushed tag does. If the `publish` job returns `success`, the publish succeeded even if the run is red,
-   but any other result for that job means the publish failed. Confirm the new version with
-   `npm view @theyashgupta/dispatch version`.
+   pushed tag does. When the run finishes, check the `publish` job. If the job result is `success`,
+   the publish succeeded even if the run conclusion is `failure`. In this case, do not rerun the workflow.
+   The “Re-run failed jobs” option also runs `publish` again. npm rejects a version that already exists.
+   For any other job result, check npm before you report a failure. Use
+   `npm view @theyashgupta/dispatch@<version> version` to confirm the exact version.
+   The publish failed only if npm does not have that version.
 
 The milestone number equals the public release tag.
 
