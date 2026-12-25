@@ -400,17 +400,17 @@ async function createAndSend(input: CreateChatInput): Promise<ChatDetail> {
     : input.folder === undefined
       ? undefined
       : await pickedFolder(input.folder);
-  const moved = await useCodexFallback(input);
-  const provider = moved ? "codex" : (input.provider ?? DEFAULT_PROVIDER_ID);
-  const modelChoice = moved ? undefined : input.modelChoice;
-  const notice = moved ? CODEX_NOTICE : undefined;
-  if (picked !== undefined && provider === "claude") {
+  if (picked !== undefined && input.provider !== "codex") {
     await assertFolderTrusted(
       picked,
       input.trustFolder === true,
       input.accountId,
     );
   }
+  const moved = await useCodexFallback(input);
+  const provider = moved ? "codex" : (input.provider ?? DEFAULT_PROVIDER_ID);
+  const modelChoice = moved ? undefined : input.modelChoice;
+  const notice = moved ? CODEX_NOTICE : undefined;
   await checkedInput(
     input.text,
     input.attachments ?? [],

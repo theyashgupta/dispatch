@@ -41,6 +41,7 @@ test("home refuses an unsupported effort from a link", (t) =>
   leaveHome(t, false, "link"));
 
 for (const scenario of [
+  "draft",
   "loading",
   "failed",
   "fallback",
@@ -59,6 +60,7 @@ async function leaveHome(
   t: TestContext,
   leaveEarly: boolean,
   scenario?:
+    | "draft"
     | "picker"
     | "memory"
     | "link"
@@ -132,8 +134,14 @@ async function leaveHome(
       ],
     },
   ];
+  const drafts = new Map<string, string>();
   const window = Object.assign(new EventTarget(), {
     document,
+    sessionStorage: {
+      getItem: (key: string) => drafts.get(key) ?? null,
+      setItem: (key: string, value: string) => drafts.set(key, value),
+      removeItem: (key: string) => drafts.delete(key),
+    },
     localStorage: {
       getItem: () => saved,
       setItem: (_key: string, value: string) => {
@@ -159,6 +167,7 @@ async function leaveHome(
     for (const name of ["window", "document", "IS_REACT_ACT_ENVIRONMENT"])
       Reflect.deleteProperty(globalThis, name);
   });
+  let succeed = false;
   let requests = 0;
   let body: unknown;
   let reads = 0;
@@ -194,7 +203,8 @@ async function leaveHome(
             { status: 409 },
           ),
         );
-      if (remembered || scenario === "picker")
+      if (succeed) return Promise.resolve(Response.json({ id: "created" }));
+      if (remembered || ["picker", "draft", "effort"].includes(scenario ?? ""))
         return Promise.resolve(
           Response.json(
             { error: "invalid-model", message: "Model refused" },
@@ -237,18 +247,18 @@ async function leaveHome(
     );
     return null;
   }
-  act(() =>
+  const render = (key: number) =>
     root.render(
       createElement(
         QueryClientProvider,
         { client },
         createElement(RouterContextProvider<typeof router>, {
           router,
-          children: createElement(Probe),
+          children: createElement(Probe, { key }),
         }),
       ),
-    ),
-  );
+    );
+  act(() => render(0));
   if (scenario) {
     if (scenario === "trigger") {
       assert.equal(reads, 0);
@@ -288,7 +298,19 @@ async function leaveHome(
         });
       }
       assert.equal(props.pending, false);
-      if (scenario === "effort") return;
+      if (scenario === "effort") {
+        await act(async () => {
+          await send("hello", []);
+        });
+        assert.deepEqual(body, {
+          text: "hello",
+          folder: "/repo",
+          permissionMode: "ask",
+          provider: "claude",
+          modelChoice: { effort: "high" },
+        });
+        return;
+      }
     }
     if (
       scenario === "loading" ||
@@ -330,6 +352,34 @@ async function leaveHome(
       });
       return result;
     };
+    if (scenario === "draft") {
+      t.mock.method(router, "navigate", () => Promise.resolve());
+      const request = {
+        text: "hello",
+        folder: "/repo",
+        permissionMode: "ask",
+        modelChoice: { model: "a" },
+      };
+      assert.equal(await submit("/model a"), true);
+      drafts.set("dsp.draft.new", "hello");
+      act(() => render(1));
+      assert.equal(await submit("hello"), false);
+      assert.deepEqual(body, { ...request, provider: "claude" });
+      act(() => render(2));
+      succeed = true;
+      assert.equal(await submit("hello"), true);
+      assert.deepEqual(body, { ...request, provider: "claude" });
+      succeed = false;
+      act(() => render(3));
+      await submit("hello");
+      assert.deepEqual(body, request);
+      assert.equal(await submit("/model a"), true);
+      act(() => props.onDraftClear?.());
+      act(() => render(4));
+      await submit("hello");
+      assert.deepEqual(body, request);
+      return;
+    }
     if (scenario === "failed" || scenario === "fallback") {
       await act(async () => {
         await Promise.resolve();

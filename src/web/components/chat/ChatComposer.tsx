@@ -92,6 +92,7 @@ interface ChatComposerProps {
   pending: boolean;
   feedback: { text: string; error: boolean } | null;
   onDraftChange?: (present: boolean) => void;
+  onDraftClear?: () => void;
   onSend: (
     text: string,
     attachments: SessionAttachmentUpload[],
@@ -127,6 +128,7 @@ export function ChatComposer({
   pending: sendPending,
   feedback,
   onDraftChange,
+  onDraftClear,
   onSend,
   onOpenTerminal,
   status = null,
@@ -507,6 +509,7 @@ export function ChatComposer({
     saved.edit(
       onStored ? text : !text.trim() || text === preset?.text ? "" : text,
     );
+    if (!text.trim() && !held.current.length) onDraftClear?.();
     writeDraft(text);
   };
   const pickCommand = (item: CommandItem) => {
@@ -718,7 +721,9 @@ export function ChatComposer({
         <ComposerAttachmentStrip
           attachments={answer ? [] : attachments}
           onRemove={(id) => {
-            if (!onStored || !(submitting || lock)) drop([id]);
+            if (onStored && (submitting || lock)) return;
+            drop([id]);
+            if (!draft.trim() && !held.current.length) onDraftClear?.();
           }}
         />
         <Textarea

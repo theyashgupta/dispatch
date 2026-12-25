@@ -1026,11 +1026,19 @@ test("an exhausted chain starts Codex in ask mode with a durable notice even if 
   t.mock.method(codex, "detect", () => Promise.resolve(ready));
   t.mock.method(codex.account, "usage", () => Promise.resolve(room));
   t.mock.method(codex, "open", () => Promise.reject(new Error("offline")));
-  const chat = await svc.createChat({
+  t.mock.method(streamSvc.chatStreamTools, "claudeTrusts", () =>
+    Promise.resolve(false),
+  );
+  const input = {
+    folder: fs.mkdtempSync(path.join(env.root, "untrusted-")),
     permissionMode: "skip",
     text: "hello",
     modelChoice: { model: "remembered" },
-  });
+  } as const;
+  const before = table.rows.size;
+  await assert.rejects(svc.createChat(input), { code: CHAT_FOLDER_UNTRUSTED });
+  assert.equal(table.rows.size, before);
+  const chat = await svc.createChat({ ...input, trustFolder: true });
   await failedRow(chat.id);
   assert.equal(chat.provider, "codex");
   assert.equal(chat.permissionMode, "ask");

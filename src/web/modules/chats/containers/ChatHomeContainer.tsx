@@ -104,9 +104,28 @@ export function ChatHomeContainer({
       : pickedFolder.folder;
   const [worktreeFolder, setWorktreeFolder] = useState<string | null>(null);
   const [memory, store] = useLocalStorage(MODEL_MEMORY_KEY, readMemory);
-  const [picked, setPicked] = useState(false);
+  const draftKey = fromCardId ? `new:${fromCardId}` : "new";
+  const pickKey = "dsp.draft.model." + draftKey;
+  const [picked, setPicked] = useState(() => {
+    try {
+      const raw = window.sessionStorage.getItem(pickKey);
+      return raw ? readMemory(JSON.parse(raw)) : null;
+    } catch {
+      return null;
+    }
+  });
+  function savePick(next: typeof picked) {
+    setPicked(next);
+    try {
+      if (next) window.sessionStorage.setItem(pickKey, JSON.stringify(next));
+      else window.sessionStorage.removeItem(pickKey);
+    } catch {
+      return;
+    }
+  }
   const [load] = useState(
     () =>
+      picked !== null ||
       memory.provider === "codex" ||
       Object.keys(memory.choices).length > 0 ||
       start?.model !== undefined ||
@@ -202,7 +221,7 @@ export function ChatHomeContainer({
       };
   const choices = folderChoices(workspaces, chats, folder);
   function homePicker(list: ProviderModels[] | undefined) {
-    const selected = resolveHomeModel(list, memory, initial);
+    const selected = resolveHomeModel(list, picked ?? memory, initial);
     const catalog = list ?? [];
     const active = catalog.find((p) => p.id === selected.provider);
     const providerId = selected.provider;
@@ -244,8 +263,9 @@ export function ChatHomeContainer({
         );
         if (!choice) return;
         setFeedback(null);
-        setPicked(true);
-        store(rememberModel(memory, id, choice));
+        const next = rememberModel(memory, id, choice);
+        savePick(next);
+        store(next);
       },
     };
 
@@ -257,7 +277,8 @@ export function ChatHomeContainer({
       composer={
         <ChatComposer
           runtime="stream"
-          draftKey={fromCardId ? `new:${fromCardId}` : "new"}
+          draftKey={draftKey}
+          onDraftClear={() => savePick(null)}
           state={ENABLED}
           commands={codex ? MODEL_COMMANDS : BUILTIN_COMMANDS}
           pending={
@@ -348,7 +369,10 @@ export function ChatHomeContainer({
                     trustFolder,
                     permissionMode,
                     provider: selected.provider,
-                    explicitProvider: picked || start?.model !== undefined,
+                    explicitProvider:
+                      picked !== null ||
+                      start?.model !== undefined ||
+                      start?.effort !== undefined,
                     modelChoice: selected.choice,
                     accountId,
                     fromCardId: fromCard?.id ?? null,
@@ -371,6 +395,7 @@ export function ChatHomeContainer({
               });
               return false;
             }
+            savePick(null);
             void router.navigate({
               href: pageLocation(
                 { page: "chat", id: result.chat.id },
