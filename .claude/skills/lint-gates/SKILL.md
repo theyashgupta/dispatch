@@ -36,7 +36,7 @@ Prefer oxlint to ESLint. Use ESLint only for `boundaries`, `check-file`, `jsdoc`
 
 1. Put the decision in a pure exported function. Only `main` reads git or the disk.
 2. Add `scripts/<name>.test.mjs` with a red case, a green case and an exemption case.
-3. Add the script to `check:unlocked` in `package.json`, before `test:timing`.
+3. Add the script to `check:gates` in `package.json`.
 4. A script that a hook also calls fails open on bad input.
 
 ## Step 3: add an exemption

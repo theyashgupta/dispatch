@@ -1,7 +1,13 @@
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import test from "node:test";
-import { cancellation, createRunner, nodeTest, timing } from "./run-tests.mjs";
+import {
+  cancellation,
+  createRunner,
+  nodeTest,
+  shard,
+  timing,
+} from "./run-tests.mjs";
 
 test("nodeTest replaces inherited production and preserves development", (t) => {
   const previous = process.env.NODE_ENV;
@@ -31,6 +37,16 @@ test("timing reports two paths in one argument on one line", async (t) => {
       ],
     ],
   );
+});
+
+test("shards cover each file once and reject a bad spec", () => {
+  const files = ["a", "b", "c", "d", "e"];
+  assert.deepEqual(shard(files, undefined), files);
+  assert.deepEqual(shard(files, "1/2"), ["a", "c", "e"]);
+  assert.deepEqual(shard(files, "2/2"), ["b", "d"]);
+  for (const spec of ["0/2", "3/2", "1", "a/b", "1.5/2"]) {
+    assert.equal(shard(files, spec), null, spec);
+  }
 });
 
 test("forward once and exit immediately on the next signal", () => {
