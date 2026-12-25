@@ -169,7 +169,7 @@ test("an enabled chat retries the same files and text with one id and Stop gets 
   await chat.stop?.onStop();
   assert.ok(bodies[0].id);
   assert.equal(bodies[0].id, bodies[1].id);
-  assert.notEqual(bodies[1].id, bodies[2].id);
+  assert.deepEqual(bodies[2], bodies[0]);
   assert.ok(bodies[3].holdId);
   client.clear();
 });
@@ -281,6 +281,8 @@ test("retrying a removed message sends it with a fresh id", async (t) => {
   });
   const chat = plain(client);
   assert.equal(await chat.onSend("retry", []), false);
+  assert.equal(await chat.onSend("retry", []), false);
+  assert.equal(ids.length, 2);
   assert.equal(await chat.onSend("retry", []), true);
   assert.equal(ids.length, 3);
   assert.equal(ids[0], ids[1]);

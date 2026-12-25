@@ -21,9 +21,20 @@ ignore the legacy field.
 
 The page caches the first text until the queue or transcript shows it.
 A row can leave the list before the transcript catches up. Keep its copy
-until a user event arrives or the receipt confirms removal. Look up a
-reloaded draft separately because a 404 can precede the original write.
-Reuse the id for unchanged text even when the browser lost the files.
+until a user event arrives or the receipt confirms removal.
+
+After a lost reply, lock the composer and retry the original id, text and
+files. A stored receipt completes the original send and preserves later
+edits. Removal unlocks the draft for a new send. While a write is in
+flight, a receipt with no row returns `still-storing` so the page keeps
+polling.
+
+Save the id, text and presence of files in session storage before the
+request. Reopening the chat checks the receipt before allowing another
+send. A missing row releases the draft with a fresh id on the next Send.
+File bytes stay in memory only. If files were attached, retain the text
+and warn that the files need to be attached again. The server forgets
+an id after 50 later messages.
 
 Keep a migrated text in the old field for rollback until delivery or removal.
 A temporary SQLite trigger clears it in the same write. A later chat snapshot

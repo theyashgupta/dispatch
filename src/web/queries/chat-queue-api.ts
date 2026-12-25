@@ -15,7 +15,7 @@ export async function queueState(id: string) {
     "/api/queue/" + encodeURIComponent(id),
   );
   if (result.ok) return result.data.state;
-  if (result.status === 404) return "missing";
+  if (result.status === 404 && result.error === "row-gone") return "missing";
   throw httpError("queueState", result);
 }
 

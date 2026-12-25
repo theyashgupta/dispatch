@@ -51,14 +51,19 @@ for (const state of ["held", "delivered"] as const) {
           Reflect.deleteProperty(globalThis, key);
       });
       let id = "";
+      let stored = false;
+      const bodies: string[] = [];
       t.mock.method(globalThis, "fetch", (url: string, init: RequestInit) => {
         if (url.endsWith("/input")) {
+          bodies.push(String(init.body));
           id = (JSON.parse(String(init.body)) as { id: string }).id;
           return Promise.reject(new Error("lost response"));
         }
         if (url.startsWith("/api/queue/"))
           return Promise.resolve(
-            Response.json({ error: "row-gone" }, { status: 404 }),
+            stored
+              ? Response.json({ state })
+              : Response.json({ error: "row-gone" }, { status: 404 }),
           );
         return Promise.resolve(Response.json({ rows: [] }));
       });
@@ -74,9 +79,10 @@ for (const state of ["held", "delivered"] as const) {
           createElement(QueryClientProvider, { client }, createElement(Probe)),
         );
       act(render);
+      let feedback: unknown;
       let send!: ReturnType<typeof useSessionChat>["chat"]["onSend"];
       function Session() {
-        send = useSessionChat({
+        const session = useSessionChat({
           owner: { chatId: row.ownerId },
           sessionId: row.sessionId,
           queue,
@@ -96,7 +102,9 @@ for (const state of ["held", "delivered"] as const) {
             moving: false,
             move: () => Promise.resolve({ ok: true, outcome: "same" }),
           },
-        }).chat.onSend;
+        }).chat;
+        send = session.onSend;
+        feedback = session.sendFeedback;
         return null;
       }
       renderToString(
@@ -110,21 +118,27 @@ for (const state of ["held", "delivered"] as const) {
       const query = client.getQueryCache().find({ queryKey: key });
       assert.ok(query);
       assert.equal(query.state.data, "missing");
-      const { refetchInterval } = query.options as {
-        refetchInterval?: (q: { state: { data: unknown } }) => number | false;
-      };
-      assert.ok(refetchInterval);
-      assert.equal(refetchInterval(query), 2000);
-      assert.equal(refetchInterval({ state: { data: undefined } }), 2000);
-      assert.equal(refetchInterval({ state: { data: state } }), false);
-      act(() => {
-        client.setQueryData(key, state);
-        if (state === "held")
-          client.setQueryData(["chat-queue", "one"], [{ ...row, id, state }]);
-        render();
+      assert.equal(
+        (query.options as { refetchInterval?: number }).refetchInterval,
+        2000,
+      );
+      assert.equal(queue.delivery.lock?.text, "yes");
+      const done = queue.delivery.wait();
+      await act(async () => {
+        assert.equal(
+          await send("another", [{ name: "new.txt", data: "YQ==" }]),
+          false,
+        );
+        assert.equal(await send("yes", []), false);
       });
-      assert.equal(queue.hidden, undefined);
-      assert.equal(queue.accepted, "yes");
+      assert.deepEqual(bodies, [bodies[0], bodies[0], bodies[0]]);
+      stored = true;
+      await act(async () => {
+        await client.refetchQueries({ queryKey: key });
+      });
+      assert.equal(await done, true);
+      assert.equal(queue.delivery.lock, null);
+      assert.equal(feedback, null);
       act(() => queue.stored());
       act(() => {
         assert.notEqual(queue.begin("yes", []), id);

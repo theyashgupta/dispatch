@@ -1,3 +1,4 @@
+import type { SessionAttachmentUpload } from "./session-attachments.js";
 import { RENEWAL_STUCK_CODE, RENEWAL_STUCK_MESSAGE } from "./account-chain.js";
 import { agentSessionId } from "./active-session.js";
 import {
@@ -21,7 +22,9 @@ export type ComposerState =
       enabled: true;
       parkedNotice?: string;
       onStored?: () => void;
-      acceptedText?: string;
+      lock?: { text: string; files?: SessionAttachmentUpload[] } | null;
+      wait?: () => Promise<boolean> | undefined;
+      recovery?: { text: string; hadFiles: boolean; stored: boolean };
     }
   | { enabled: false; reason: string; permission: boolean };
 

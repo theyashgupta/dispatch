@@ -498,6 +498,10 @@ export function useSessionChat({
     attachments: SessionAttachmentUpload[],
   ): Promise<boolean> => {
     if (!composer.enabled) return false;
+    const retry = queue?.retry.current;
+    if (retry && !retry.files) return false;
+    text = retry?.text ?? text;
+    attachments = retry?.files ?? attachments;
     setAnswerError(null);
     const command = resolveCommand(text, commands);
     if (
@@ -548,7 +552,7 @@ export function useSessionChat({
       accepted: false,
     };
     if (!queue && !turnRunning) setSubmission(attempt);
-    let id = queue?.begin(text, attachments);
+    const id = queue?.begin(text, attachments);
     const input = {
       cardId: owner,
       sessionId,
@@ -556,21 +560,20 @@ export function useSessionChat({
       attachments,
       ...(id ? { id } : {}),
     };
-    let result = await send.mutateAsync(input);
-    if (queue && result.ok && result.result === "removed") {
-      queue.stored();
-      id = queue.begin(text, attachments);
-      result = await send.mutateAsync({ ...input, id });
-    }
-    if (queue && id && !result.ok && result.status !== 409)
-      queue.uncertain(id, text);
+    const result = await send.mutateAsync(input);
     if (queue && id && (result.ok || result.status === 409)) {
       await queue.refresh(
         result,
         result.ok ? undefined : sendFailureText(result),
       );
-      if (!result.ok) return false;
-      if (result.result !== "delivered") queue.remember(id, text, attachments);
+    }
+    if (queue && id) {
+      const code = result.ok ? result.result : result.error;
+      const lost = !result.ok && (!code || result.status >= 500);
+      const stored = queue.settle(id, lost ? null : code, result.ok || !!retry);
+      if (!stored && (lost || result.ok || retry || result.status === 409))
+        return false;
+      if (stored && code !== "delivered") queue.remember(id, text, attachments);
     }
     let read: Promise<void> | null = null;
     if (!queue && result.ok && isStream && sessionId !== undefined) {
@@ -708,11 +711,7 @@ export function useSessionChat({
           : sessionStatus,
       composer:
         queue && composer.enabled
-          ? {
-              ...composer,
-              onStored: queue.stored,
-              acceptedText: queue.accepted,
-            }
+          ? { ...composer, ...queue.delivery, onStored: queue.stored }
           : composer,
       sendPending: send.isPending,
       sendFeedback: feedback,

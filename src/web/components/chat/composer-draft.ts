@@ -133,9 +133,11 @@ export function openDraft(id?: string) {
       if (!edited && text !== null) stored = text;
       return edited ? null : text;
     }),
+    afterReload: () => (key ? read("after." + key) : ""),
     remaining: () => remainder,
     edit(text: string) {
       edits?.edit(text);
+      if (key && edits) write("after." + key, edits.remaining());
       if (inherited) inherited.changed = true;
       edited = true;
       if (!key) return;
@@ -146,6 +148,7 @@ export function openDraft(id?: string) {
     begin(parked: boolean, recall: boolean, submitted?: string) {
       edits = submitted === undefined ? undefined : draftEdits(submitted);
       const sent = stored;
+      if (key && edits) write("after." + key, recall ? sent : "");
       prefix = parked || recall ? "" : sent;
       unsent = parked || recall ? sent : "";
       edited = false;

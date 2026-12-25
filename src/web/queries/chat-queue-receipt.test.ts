@@ -21,10 +21,17 @@ const row: QueueRow = {
 const list = ["chat-queue", row.ownerId];
 const receipt = ["draft-receipt", row.id];
 
-async function reload(t: TestContext, state: "waiting" | "removed") {
+async function reload(
+  t: TestContext,
+  state: "waiting" | "removed" | "missing",
+  hadFiles = false,
+) {
   const values = new Map([
     ["dsp.draft.chat:one", row.text],
-    ["dsp.send.chat:one", row.id + row.text],
+    [
+      "dsp.send.chat:one",
+      JSON.stringify({ id: row.id, text: row.text, hadFiles }),
+    ],
   ]);
   const client = new QueryClient();
   const document = Object.assign(new EventTarget(), { body: {} });
@@ -32,6 +39,7 @@ async function reload(t: TestContext, state: "waiting" | "removed") {
     document,
     sessionStorage: {
       getItem: (key: string) => values.get(key) ?? null,
+      removeItem: (key: string) => values.delete(key),
       setItem: (key: string, value: string) => values.set(key, value),
     },
     HTMLIFrameElement: class {},
@@ -92,17 +100,21 @@ async function reload(t: TestContext, state: "waiting" | "removed") {
     await Promise.resolve();
   });
   assert.deepEqual(client.getQueryData(list), []);
-  assert.equal(queue.accepted, undefined);
+  assert.equal(queue.delivery.lock?.id, row.id);
   if (state === "removed") {
     act(() => {
       client.setQueryData(list, [row]);
       render();
     });
-    assert.equal(queue.accepted, undefined);
+    assert.equal(queue.delivery.lock?.id, row.id);
   }
   ready = true;
   await act(async () => {
-    reply(Response.json({ state }));
+    reply(
+      state === "missing"
+        ? Response.json({ error: "row-gone" }, { status: 404 })
+        : Response.json({ state }),
+    );
     await pending;
   });
   act(render);
@@ -112,13 +124,32 @@ async function reload(t: TestContext, state: "waiting" | "removed") {
 test("a waiting receipt after reload cannot settle before its row is in the list", async (t) => {
   const { queue, rowsAtReceipt } = await reload(t, "waiting");
   assert.deepEqual(rowsAtReceipt, [row]);
-  assert.equal(queue.accepted, row.text);
+  assert.equal(queue.delivery.recovery?.stored, true);
   assert.equal(queue.hidden, undefined);
 });
-test("a removed receipt after Stop keeps the draft and original id for the retry", async (t) => {
+test("a removed receipt releases the draft and the next Send gets a fresh id", async (t) => {
   const { queue } = await reload(t, "removed");
-  assert.equal(queue.accepted, undefined);
+  assert.equal(queue.delivery.lock, null);
+  assert.equal(queue.delivery.recovery?.stored, false);
   act(() => {
-    assert.equal(queue.begin(row.text, []), row.id);
+    assert.notEqual(queue.begin(row.text, []), row.id);
   });
 });
+for (const state of ["missing", "waiting"] as const) {
+  test(
+    "after reload a new file with equal text cannot inherit the " +
+      state +
+      " receipt",
+    async (t) => {
+      const { queue } = await reload(t, state, true);
+      assert.equal(queue.delivery.lock, null);
+      assert.equal(queue.delivery.recovery?.hadFiles, true);
+      act(() => {
+        assert.notEqual(
+          queue.begin(row.text, [{ name: "new", data: "Yg==" }]),
+          row.id,
+        );
+      });
+    },
+  );
+}

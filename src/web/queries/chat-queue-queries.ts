@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   queryOptions,
   useMutation,
@@ -83,33 +83,21 @@ export function queueMutation(client: QueryClient, owner: string) {
   };
 }
 
-/** A reload loses file bytes, so only the text can identify the pending draft. */
-function draftSend(session: string) {
-  const key = "dsp.send." + session;
-  return {
-    read() {
-      try {
-        const raw = window.sessionStorage.getItem(key);
-        const text =
-          window.sessionStorage.getItem("dsp.draft." + session) ?? "";
-        if (raw && raw.length >= 36 && raw.slice(36) === text)
-          return { id: raw.slice(0, 36), text };
-      } catch {
-        return;
-      }
-    },
-    save(id?: string, text = "") {
-      try {
-        if (id) window.sessionStorage.setItem(key, id + text);
-        else window.sessionStorage.removeItem(key);
-      } catch {
-        return;
-      }
-    },
-  };
+type Draft = { id: string; text: string; hadFiles: boolean };
+type Snapshot = Draft & { files?: SessionAttachmentUpload[] };
+function draftSend(key: string, value?: Draft | null) {
+  try {
+    const store = window.sessionStorage;
+    if (value === undefined)
+      return JSON.parse(store.getItem(key) ?? "null") as Snapshot | null;
+    if (value)
+      store.setItem(key, JSON.stringify(value, ["id", "text", "hadFiles"]));
+    else store.removeItem(key);
+  } catch {
+    return;
+  }
 }
 
-/** A missing draft receipt can predate storage. Only look up removals after a listed row disappears. */
 export function useRemovedCopies(ids: string[]) {
   const results = useQueries({
     queries: ids.map((id) => ({
@@ -134,61 +122,70 @@ export function useChatQueue(owner: string, sessionId: string) {
     enabled,
     refetchInterval: 2000,
   });
-  const draft = draftSend(sessionId);
-  const [saved, reset] = useState(() => (enabled ? draft.read() : undefined));
-  const receipt = useQuery({
-    queryKey: ["draft-receipt", saved?.id],
-    enabled: !!saved,
+  const key = "dsp.send." + sessionId;
+  const [lock, setLock] = useState(() => (enabled ? draftSend(key) : null));
+  const [recovery, recover] = useState<Snapshot & { stored: boolean }>();
+  const [hidden, hide] = useState<string>();
+  const retry = useRef(lock);
+  const started = useRef(0);
+  const waiter = useRef<((ok: boolean) => void) | undefined>(undefined);
+  function leave() {
+    if (retry.current?.files) retry.current = null;
+    waiter.current?.(false);
+  }
+  useEffect(() => leave, []);
+  function settle(id: string, state: string | null, again = true) {
+    const current = retry.current;
+    if (!current || current.id !== id) return false;
+    const code = state ?? "";
+    const stored = /^(waiting|held|sending|failed|delivered)$/.test(code);
+    const gone = /^(removed|row-gone|row-sent)$/.test(code);
+    const missing = !current.files && code === "missing";
+    if (!stored && !gone && !missing && (!code || again)) {
+      setLock(current);
+      return false;
+    }
+    if (!current.files) recover({ ...current, stored });
+    draftSend(key, null);
+    retry.current = null;
+    setLock(null);
+    waiter.current?.(stored);
+    if (!stored) hide(undefined);
+    return stored;
+  }
+  useQuery({
+    queryKey: ["draft-receipt", lock?.id],
+    enabled: !!lock,
     retry: false,
     networkMode: "always",
-    queryFn: async () => {
-      const id = saved?.id ?? "";
+    queryFn: async ({ signal }) => {
+      const id = lock?.id ?? "";
       const state = await queueState(id);
-      if (state === "missing" || state === "removed") return state;
-      const rows = await options.refresh(undefined);
-      return state === "delivered" || rows?.some((row) => row.id === id)
-        ? state
-        : "missing";
+      if (state !== "missing") await options.refresh(undefined);
+      if (!signal.aborted && state) settle(id, state);
+      return state;
     },
-    refetchInterval: ({ state }) =>
-      !state.data || state.data === "missing" ? 2000 : false,
+    refetchInterval: 2000,
   });
-  const accepted =
-    saved &&
-    !receipt.isPending &&
-    receipt.data !== "removed" &&
-    ((receipt.data && receipt.data !== "missing") ||
-      data?.some((row) => row.id === saved.id));
-  const [hidden, hide] = useState<string>();
-  const retry = useRef<{ key: string; id: string; started: number } | null>(
-    null,
-  );
+  function wait() {
+    if (!retry.current) return;
+    return new Promise<boolean>((r) => void (waiter.current = r));
+  }
   if (!enabled) return undefined;
   return {
     rows: data,
-    hidden: hidden ?? (accepted ? undefined : saved?.id),
-    accepted: accepted ? saved?.text : undefined,
+    hidden: hidden ?? lock?.id,
+    settle,
+    delivery: { lock, recovery, wait },
+    retry,
     mutate,
     refresh: options.refresh,
-    uncertain(id: string, text: string) {
-      hide(undefined);
-      reset({ id, text });
-    },
     begin(text: string, files: SessionAttachmentUpload[]) {
-      const key = JSON.stringify([sessionId, text, files]);
-      if (retry.current?.key !== key)
-        retry.current = {
-          key,
-          id:
-            !retry.current &&
-            saved?.text === text &&
-            draft.read()?.id === saved.id
-              ? saved.id
-              : crypto.randomUUID(),
-          started: Date.now(),
-        };
-      draft.save(retry.current.id, text);
-      reset(undefined);
+      const id = retry.current?.id ?? crypto.randomUUID(),
+        hadFiles = !!files.length;
+      if (!retry.current) started.current = Date.now();
+      retry.current ??= { id, text, files, hadFiles };
+      draftSend(key, retry.current);
       hide(retry.current.id);
       return retry.current.id;
     },
@@ -207,7 +204,7 @@ export function useChatQueue(owner: string, sessionId: string) {
                 files,
                 state: "waiting" as const,
                 rev: 1,
-                updatedAt: retry.current?.started,
+                updatedAt: started.current,
                 position: rows.length,
                 reason: null,
                 holdId: null,
@@ -216,8 +213,7 @@ export function useChatQueue(owner: string, sessionId: string) {
       );
     },
     stored: () => {
-      draft.save();
-      reset(undefined);
+      recover(undefined);
       retry.current = null;
       hide(undefined);
     },

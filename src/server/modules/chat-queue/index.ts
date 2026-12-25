@@ -8,6 +8,7 @@ export {
   setQueueValidator,
   setQueuePort,
   knownMessage,
+  storing,
   storeFailedFirst,
   failedFirstText,
   enqueueMessage,
