@@ -1952,24 +1952,38 @@ test("a pending send cannot stash new typing before the refusal returns", async 
   assert.equal(c.field().value, "first\nsecond");
 });
 
-test("a stashed server return stays hidden until a send or a different return", async (t) => {
+test("a stashed server return stays hidden until a successful send or a different return", async (t) => {
   for (const [action, expected] of [
     ["remount", ""],
     ["reload", ""],
     ["switch", ""],
     ["toggle", ""],
     ["send", "returned"],
+    ["failed", "next"],
+    ["parked failure", ""],
+    ["merged", ""],
+    ["own text", "returned"],
     ["different", "changed"],
     ["Ask", "returned"],
   ]) {
     const draftKey = crypto.randomUUID();
-    const c = composer(t, false, draftKey);
+    const c = composer(t, action === "parked failure", draftKey);
     const preset = unsentPreset("returned");
-    c.render({ preset });
+    if (action === "merged") {
+      c.type("mine");
+      c.remount(preset);
+      assert.equal(c.field().value, "returned\nmine");
+    } else {
+      if (action === "own text") c.type("not returned");
+      c.render({ preset });
+      if (action === "own text") assert.equal(c.field().value, "not returned");
+    }
     await c.key("s");
     assert.equal(c.field().value, "", action);
     switch (action) {
       case "remount":
+      case "merged":
+      case "own text":
         c.remount(unsentPreset("returned"));
         break;
       case "reload":
@@ -1990,11 +2004,17 @@ test("a stashed server return stays hidden until a send or a different return", 
         c.render({ preset });
         break;
       case "send":
+      case "failed":
+      case "parked failure":
         c.type("next");
         await c.key("Enter");
-        await c.finish(true);
-        assert.equal(c.field().value, "");
-        c.render({ preset: unsentPreset("returned") });
+        await c.finish(action === "send");
+        assert.equal(c.field().value, action === "send" ? "" : "next");
+        if (action === "failed") c.remount(preset);
+        else {
+          if (action === "parked failure") c.type("");
+          c.render({ preset: unsentPreset("returned") });
+        }
         break;
       case "different":
         c.render({ preset: unsentPreset("changed") });
@@ -2009,15 +2029,6 @@ test("a stashed server return stays hidden until a send or a different return", 
       assert.equal(c.field().value, "returned");
     }
   }
-});
-
-test("stashing my own draft does not suppress a later matching offer", async (t) => {
-  const c = composer(t);
-  c.type("mine");
-  c.render({ preset: unsentPreset("other") });
-  await c.key("s");
-  c.remount(unsentPreset("other"));
-  assert.equal(c.field().value, "other");
 });
 
 test("held Enter follows the send preference both in and outside an answer", async (t) => {

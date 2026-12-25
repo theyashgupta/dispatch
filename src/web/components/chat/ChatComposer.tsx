@@ -579,14 +579,17 @@ export function ChatComposer({
       answer.onSubmit(value);
       return;
     }
-    if (!lock?.files && sending.current) return;
-    if (skipped) {
+    const clearSkipOnSuccess = (ok: boolean) => {
+      if (!ok || !skipped) return;
       saved.saveStashedReturn("");
       setSkipped("");
-      // The offer already on screen predates this send.
       setShownPreset(offered);
-    }
-    if (lock?.files) return void onSend(lock.text, lock.files);
+    };
+    if (lock?.files)
+      return void onSend(lock.text, lock.files)
+        .catch(() => false)
+        .then(clearSkipOnSuccess);
+    if (sending.current) return;
     restoreSend(undefined);
     sending.current = true;
     setSubmitting(true);
@@ -615,6 +618,7 @@ export function ChatComposer({
       .then(async (ok) => {
         const here = mounted.current;
         if (!ok && here && state.enabled) ok = (await state.wait?.()) ?? false;
+        clearSkipOnSuccess(ok);
         if (
           !ok &&
           !mounted.current &&
@@ -675,9 +679,12 @@ export function ChatComposer({
       setPasteRefusal(null);
       if (preview) setPreview(null);
       else {
-        if (preset?.serverUnsent && prompt === preset.text) {
-          saved.saveStashedReturn(prompt);
-          setSkipped(prompt);
+        if (
+          preset?.serverUnsent &&
+          `\n${prompt}\n`.includes(`\n${preset.text}\n`)
+        ) {
+          saved.saveStashedReturn(preset.text);
+          setSkipped(preset.text);
         }
         edit("");
       }
