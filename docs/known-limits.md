@@ -13,6 +13,7 @@ Line form: `- Area: limit (ticket or pull request; release)`. A mark of `(not ch
 - Chat: File search stops after 25,000 entries. Files and folders past that limit do not appear in suggestions. (LOCAL-460; next)
 - Chat: A tmux chat refuses a message that starts with an @ mention. Put text before the mention. (LOCAL-460; next)
 - Chat: Outside Git repositories, file search does not apply .gitignore rules. (LOCAL-460; next)
+- Chat: File search can show some sensitive file names: `keys/service.json`, `api-keys/prod.txt`, `credentials.json_old`, `credentials.sql` and `secrets.zsh`. It does not show file content. (LOCAL-460; next)
 
 ## Queue
 
