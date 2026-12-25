@@ -14,11 +14,15 @@ import {
   SESSION_INPUT_MAX,
 } from "../../../../shared/orchestrator-limits.js";
 import type { BoardKey } from "../../../../shared/types.js";
-import { MARKER_ERROR, boundedText } from "../../../shared/http/index.js";
+import {
+  MARKER_ERROR,
+  boundedText,
+  unknownFieldError,
+} from "../../../shared/http/index.js";
 import { SESSION_ATTACHMENTS_MAX } from "../../../../shared/session-attachments.js";
 import {
   MODEL_VALUE,
-  SESSION_EFFORTS,
+  isSessionEffort,
 } from "../../../../shared/session-model.js";
 import { DEFAULT_CLAUDE_ACCOUNT_ID } from "../../../../shared/types.js";
 
@@ -56,16 +60,30 @@ const attachmentSchema = z.strictObject(
   { error: "invalid-attachment" },
 );
 
+const EFFORT_MAX = 64;
 const modelChoiceSchema = z.strictObject(
   {
     model: z
       .string("invalid-model")
       .regex(MODEL_VALUE, "invalid-model")
       .optional(),
-    effort: z.enum(SESSION_EFFORTS, "invalid-effort").optional(),
+    effort: z
+      .string("invalid-effort")
+      .min(1, "invalid-effort")
+      .max(EFFORT_MAX, "invalid-effort")
+      .optional(),
   },
   { error: "invalid-model-choice" },
 );
+
+export const chatModelSchema = z
+  .strictObject(modelChoiceSchema.shape, {
+    error: unknownFieldError("invalid-model-choice"),
+  })
+  .refine(
+    (b) => b.model !== undefined || b.effort !== undefined,
+    "invalid-model-choice",
+  );
 
 export const repositoryQuerySchema = z.object({
   folder: z
@@ -90,6 +108,7 @@ export type DeleteChatInput = z.infer<typeof deleteChatSchema>;
 export const createChatSchema = z
   .strictObject(
     {
+      provider: z.enum(["claude", "codex"], "invalid-provider").optional(),
       folder: repositoryQuerySchema.shape.folder.optional(),
       worktree: z.boolean("invalid-worktree").optional(),
       trustFolder: z.boolean("invalid-trust-folder").optional(),
@@ -110,6 +129,21 @@ export const createChatSchema = z
         .optional(),
     },
     { error: "invalid-chat" },
+  )
+  .refine(
+    (b) => b.provider !== "codex" || b.permissionMode === "ask",
+    "invalid-permission-mode",
+  )
+  .refine(
+    (b) => b.provider !== "codex" || b.accountId === undefined,
+    "invalid-account",
+  )
+  .refine(
+    (b) =>
+      b.provider === "codex" ||
+      b.modelChoice?.effort === undefined ||
+      isSessionEffort(b.modelChoice.effort),
+    "invalid-effort",
   )
   .refine((b) => b.text.trim() !== "" || (b.attachments?.length ?? 0) > 0, {
     message: "invalid-text",

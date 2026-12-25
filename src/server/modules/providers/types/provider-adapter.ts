@@ -308,7 +308,8 @@ export interface Provider {
   readonly icon: string;
   detect(): Promise<Detected>;
   account: AccountPort;
-  models(account: ProviderAccount): Promise<SessionModelOption[]>;
+  stop?(sessionId: string): Promise<void>;
+  models(account?: ProviderAccount): Promise<SessionModelOption[]>;
   commands(cwd: string, runtime?: Runtime): Promise<CommandItem[]>;
   open(input: OpenInput): Promise<ProviderSession>;
 }

@@ -193,11 +193,12 @@ export interface StreamInterrupt {
 }
 
 interface LiveStream {
+  provider: ReturnType<typeof lookupProvider>;
   permissionPolicy: TurnOptions["permissionPolicy"];
   spawnedAt: number;
   sawLine: boolean;
   cwd: string;
-  account: string;
+  account?: string;
   cardId: string;
   sessionId: string;
   accountId: string | undefined;
@@ -250,6 +251,7 @@ const streams = new Map<string, LiveStream>();
 export function streamOwnsLogin(id: string): boolean {
   for (const entry of streams.values()) {
     if (
+      entry.provider.id === "claude" &&
       !entry.sessionId.startsWith("review:") &&
       canonicalAccountId(entry.accountId) === id
     )
@@ -578,7 +580,7 @@ function endTurn(
     const earlier = notices.get(entry.sessionId);
     notices.set(
       entry.sessionId,
-      `${budget ? "Claude stopped at the spend cap." : `Claude could not answer: ${frame.text || frame.subtype}.`}${earlier ? ` ${earlier}` : ""}`,
+      `${entry.provider.label} ${budget ? "stopped at the spend cap." : `could not answer: ${frame.text || frame.subtype}.`}${earlier ? ` ${earlier}` : ""}`,
     );
   }
   if (budget && entry.port.budgetEnded) {
@@ -674,11 +676,12 @@ function onEvent(entry: LiveStream, event: TurnEvent): void {
     if (event.requestId === "") {
       notices.set(
         entry.sessionId,
-        "Claude sent an approval request without an id. Dispatch could not show it.",
+        `${entry.provider.label} sent an approval request without an id. Dispatch could not show it.`,
       );
       return;
     }
     const pending = toPendingRequest({ kind: "request", ...event }, event.at);
+    pending.view.agent = entry.provider.label;
     if (
       entry.firstRejectionAt !== undefined &&
       !entry.requests.has(pending.view.id)
@@ -715,7 +718,7 @@ function onEvent(entry: LiveStream, event: TurnEvent): void {
   if (event.refusedRequest !== undefined) {
     notices.set(
       entry.sessionId,
-      `Claude sent a request Dispatch does not handle (${event.refusedRequest.slice(0, 40)}). Dispatch refused it.`,
+      `${entry.provider.label} sent a request Dispatch does not handle (${event.refusedRequest.slice(0, 40)}). Dispatch refused it.`,
     );
   }
 }
@@ -796,7 +799,7 @@ function applyModelResult(
   if (error !== null) {
     notices.set(
       entry.sessionId,
-      `Claude did not switch the model to ${model}: ${error}.`,
+      `${entry.provider.label} did not switch the model to ${model}: ${error}.`,
     );
     return;
   }
@@ -837,7 +840,7 @@ function onExit(entry: LiveStream, exit: StreamExit): void {
   const model = redactStderr(entry.model ?? "default", "").replace(/\s+/g, " ");
   const account = entry.accountId?.slice(0, 8) ?? "none";
   console.warn(
-    `[stream] Claude exit code=${String(exit.code)} signal=${String(exit.signal)} model=${model} account=${account} ms=${elapsed} beforeFirstFrame=${String(!entry.sawLine)} stderr=${lines.join(" | ")}`,
+    `[stream] ${entry.provider.label} exit code=${String(exit.code)} signal=${String(exit.signal)} model=${model} account=${account} ms=${elapsed} beforeFirstFrame=${String(!entry.sawLine)} stderr=${lines.join(" | ")}`,
   );
   const reason = lines
     .map((line) => line.trim())
@@ -862,7 +865,7 @@ function onExit(entry: LiveStream, exit: StreamExit): void {
     entry.current === null
       ? ""
       : ` Your last message got no answer: "${preview(entry.current)}".`;
-  const exitNotice = `Claude ${how}.${unanswered}${lost} Send a message to start it again.`;
+  const exitNotice = `${exit.reason ?? `${entry.provider.label} ${how}.`}${unanswered}${lost} Send a message to start it again.`;
   notices.set(entry.sessionId, exitNotice);
   exitNotices.set(entry.sessionId, exitNotice);
   if (entry.port.exited) {
@@ -887,24 +890,28 @@ async function spawnLive(
   resumed = false,
 ): Promise<LiveStream> {
   const session = findSession(cardId, sessionId);
-  const account = await permissionAccountLabel(
-    launch.accountId ?? session?.claudeAccountId,
-  );
-  const id = canonicalAccountId(launch.accountId ?? session?.claudeAccountId);
-  const review = sessionId.startsWith("review:");
-  const release = review ? undefined : holdClaudeLogin(id);
+  const provider = lookupProvider(session?.provider ?? NO_SESSION_PROVIDER_ID);
+  const claude = provider.id === "claude";
+  const accountId = claude ? launch.accountId : undefined;
+  const login = accountId ?? session?.claudeAccountId;
+  const account = claude ? await permissionAccountLabel(login) : undefined;
+  const id =
+    claude && !sessionId.startsWith("review:")
+      ? canonicalAccountId(login)
+      : undefined;
+  const release = id === undefined ? undefined : holdClaudeLogin(id);
   try {
-    if (!review) await waitForRenewal(id);
+    if (id !== undefined) await waitForRenewal(id);
     if (shuttingDown) throw new ConflictError("session-busy");
     if (streams.has(sessionId)) throw new ConflictError("stream-running");
-    const providerId = session ? session.provider : NO_SESSION_PROVIDER_ID;
     const state: Omit<LiveStream, "child"> = {
       model: session?.modelChoice?.model ?? null,
       effort: session?.modelChoice?.effort ?? null,
       permissionPolicy: launch.argv,
       cardId,
       sessionId,
-      accountId: launch.accountId,
+      provider,
+      accountId,
       cwd: launch.cwd,
       account,
       port: portOf(sessionId),
@@ -928,24 +935,24 @@ async function spawnLive(
       live: newLiveTurn(),
     };
     let entry!: LiveStream;
-    const opening = lookupProvider(providerId).open({
+    let current = state;
+    const opening = provider.open({
       cwd: launch.cwd,
-      claude:
-        providerId === "claude"
-          ? { argv: launch.argv, env: launch.env }
-          : undefined,
+      claude: claude ? { argv: launch.argv, env: launch.env } : undefined,
       sessionId,
       turn: () => ({
-        model: entry.model,
-        effort: entry.effort,
-        permissionPolicy: entry.permissionPolicy,
+        model: current.model,
+        effort: current.effort,
+        permissionPolicy: current.permissionPolicy,
       }),
       nativeId: session?.claudeSessionId,
       lookup: (id) => entry.requests.get(id),
       onEvent: (event) => onEvent(entry, event),
       onLine: (line, frame) => onLine(entry, line, frame),
       onExit: (exit) => onExit(entry, exit),
-      onModel: (model, error) => applyModelResult(entry, model, error),
+      onModel: (model, error) => {
+        if (claude) applyModelResult(entry, model, error);
+      },
       onEffort: (message, effort) => {
         try {
           entry.currentId = storeMessage(entry, message, true, []);
@@ -963,6 +970,7 @@ async function spawnLive(
       },
       onOpen(child) {
         entry = { ...state, child };
+        current = entry;
         streams.set(sessionId, entry);
         exitNotices.delete(sessionId);
       },
@@ -1239,6 +1247,15 @@ export async function setStreamModel(
   const entry = streams.get(sessionId);
   let persist = choice;
   if (entry?.cardId === cardId) {
+    if (entry.provider.id === "codex") {
+      const configured = await entry.child.configure(
+        turnOptions(entry, choice),
+      );
+      if (choice.model !== undefined) entry.model = configured.model;
+      if ("effort" in choice) entry.effort = configured.effort;
+      await entry.port.setModelChoice(cardId, sessionId, choice);
+      return;
+    }
     if (choice.model !== undefined && choice.model !== entry.model) {
       persist = choice.effort === undefined ? {} : { effort: choice.effort };
     }
@@ -1327,7 +1344,7 @@ function interruptNow(
   settleRequests(entry);
   return {
     ...(trackedId ? { trackedId } : {}),
-    turnText: entry.turnText,
+    turnText: entry.provider.id === "codex" ? null : entry.turnText,
     files: entry.files,
     ...queue,
   };
@@ -1379,7 +1396,10 @@ export function streamStatus(cardId: string, sessionId: string): StreamStatus {
     notice:
       notice === undefined
         ? session?.turnLost
-          ? TURN_LOST_NOTICE
+          ? TURN_LOST_NOTICE.replace(
+              "Claude",
+              lookupProvider(session.provider).label,
+            )
           : null
         : notice,
     unsent: heldText(sessionId),
@@ -1467,10 +1487,12 @@ export async function stopStream(
       entry.current = null;
     }
     dropHeld(entry, why ?? "the session stopped");
-    for (const pending of entry.requests.values()) {
-      void entry.child
-        .answer(pending.view.id, { choice: "deny", message: STOP_DENY })
-        .catch(() => undefined);
+    if (entry.provider.id === "claude") {
+      for (const pending of entry.requests.values()) {
+        void entry.child
+          .answer(pending.view.id, { choice: "deny", message: STOP_DENY })
+          .catch(() => undefined);
+      }
     }
     entry.requests.clear();
     permissionWait(entry, null);

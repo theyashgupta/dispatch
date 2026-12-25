@@ -234,6 +234,8 @@ Line form: `- Area: limit (ticket or pull request; release)`. A mark of `(not ch
 
 ## Codex
 
+- Codex: Codex chats do not accept images. (LOCAL-456; next)
+- Codex: Stop returns queued texts to the composer. It does not return the text of the running turn. (LOCAL-456; next)
 - Codex: After Dispatch crashes, the Codex server and its turn keep running until the chat opens again. (LOCAL-456; next)
 - Codex: Only command and file approvals have a panel. For other requests, Stop ends the turn. (LOCAL-456; next)
 - Codex: The Codex CLI needs node on the PATH of the service. Without node, the Codex state is "error". (no reference; 4.26.2) (not checked again)

@@ -29,7 +29,7 @@ export interface SessionModelState {
 
 export interface SessionModelChoice {
   model?: string;
-  effort?: SessionEffort;
+  effort?: string;
 }
 
 export type SessionModelResult = "applied" | "sent" | "saved" | "unconfirmed";

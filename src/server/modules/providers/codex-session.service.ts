@@ -132,6 +132,7 @@ export async function openCodexSession(
       input.onExit?.({
         code: null,
         signal: null,
+        ...(error && { reason: error.message }),
       }),
     );
     return closing;

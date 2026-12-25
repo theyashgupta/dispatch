@@ -9,7 +9,6 @@ import {
   requireUserFetch,
 } from "../../shared/http/index.js";
 import { inputBodySchema } from "../../routes/session-input.route.js";
-import { choiceBodySchema } from "../../routes/session-model.route.js";
 import {
   answerSchema,
   requestIdSchema,
@@ -45,6 +44,7 @@ import {
 } from "./chats.service.js";
 import {
   chatAccountSchema,
+  chatModelSchema,
   chatParamsSchema,
   chatSettingsSchema,
   createChatSchema,
@@ -196,13 +196,13 @@ chatsRouter.get("/chats/:id/commands", async (req, res) => {
   res.status(200).json({ commands: await chatCommandList(chatId(req.params)) });
 });
 
-chatsRouter.get("/chats/:id/model", (req, res) => {
-  res.status(200).json(chatModelState(chatId(req.params)));
+chatsRouter.get("/chats/:id/model", async (req, res) => {
+  res.status(200).json(await chatModelState(chatId(req.params)));
 });
 
 chatsRouter.post("/chats/:id/model", async (req, res) => {
   const id = chatId(req.params);
-  const choice = parseOrThrow(choiceBodySchema, req.body);
+  const choice = parseOrThrow(chatModelSchema, req.body);
   res.status(200).json({ result: await setChatModel(id, choice) });
 });
 

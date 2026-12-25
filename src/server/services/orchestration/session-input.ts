@@ -178,6 +178,10 @@ async function assertTypable(
   runtime: "stream" | "tmux",
   providerId: string,
 ): Promise<void> {
+  if (providerId === "codex") {
+    if (!text.trim()) throw new ValidationError("invalid-text");
+    return;
+  }
   const line = getProvider(providerId).pane.typedLine(text);
   if (line === "") {
     throw new ValidationError("invalid-text", {
@@ -372,6 +376,11 @@ export async function checkedInput(
   providerId: string = NO_SESSION_PROVIDER_ID,
 ): Promise<Attachment[]> {
   const files = decodeAttachments(uploads);
+  if (providerId === "codex") {
+    if (files.some((file) => file.type.kind === "image"))
+      refuseAttachment("type", "Codex chats do not accept images.");
+    if (files.length) return files;
+  }
   if (
     files.length === 0 ||
     getProvider(providerId).pane.typedLine(text) !== ""
