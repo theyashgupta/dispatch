@@ -1099,34 +1099,6 @@ void test("tmux: a command that changes transcripts restores only from the new f
   assert.deepEqual(await shown(c.id), []);
 });
 
-for (const state of [undefined, "idle", "working"] as const) {
-  void test(`force parks the same busy terminal with supervisor state ${state ?? "unset"}`, async (t) => {
-    const { forceTools } = await import("./interrupt.service.js");
-    const kill = t.mock.method(forceTools, "kill", () => Promise.resolve());
-    const c = await tmuxCard(`tm-force-${state ?? "unset"}`, BUSY_PANE);
-    const sessionId = store.getCard(c.id)?.activeSessionId;
-    assert.ok(sessionId);
-    const runId = "2026-01-01T00:00:00.000Z";
-    await store.setClaudeSessionId(c.id, sessionId, "saved");
-    if (state) await store.setSessionStateIfSession(c.id, sessionId, state);
-    await store.setTurnStarted(c.id, sessionId, runId);
-    const card = store.getCard(c.id);
-    const session = card?.sessions?.[0];
-    assert.ok(card && session);
-    assert.equal(session.state, state);
-    const force = (id: string) => interruptCard(card, session, undefined, id);
-    assert.equal((await force("earlier")).stopped, false);
-    assert.equal((await force(runId)).stopped, true);
-    const parked = store.getCard(c.id)?.sessions?.[0];
-    assert.equal(kill.mock.callCount(), 1);
-    assert.equal(parked?.state, "released");
-    assert.equal(parked?.turnStartedAt, undefined);
-    assert.equal(parked?.tmuxSession, undefined);
-    assert.equal(parked?.claudeSessionId, "saved");
-    assert.equal((await force(runId)).stopped, false);
-  });
-}
-
 void test("force closes the matching stream and reports queued messages", async () => {
   const c = await createStreamCard("stream-force");
   const scenario = path.join(env.root, "force.json");
@@ -1162,4 +1134,89 @@ void test("force closes the matching stream and reports queued messages", async 
   assert.equal(status().alive, false);
   assert.ok(status().notice || status().unsent);
   assert.equal((await force(runId)).stopped, false);
+});
+
+void test("when does tmux Force stop kill", async (t) => {
+  const { forceTools } = await import("./interrupt.service.js");
+  const { getHooksRuntime, setHooksRuntime } =
+    await import("../../shared/config/index.js");
+  const previous = getHooksRuntime();
+  if (previous) t.after(() => setHooksRuntime(previous));
+  const kill = t.mock.method(forceTools, "kill", () => Promise.resolve());
+  const oldRun = "2026-01-01T00:00:00.000Z";
+  const runId = "2026-01-01T00:01:00.000Z";
+  const rows = [
+    ["hooks", undefined, "busy", true],
+    ["hooks", "idle", "busy", true],
+    ["hooks", "working", "busy", true],
+    ["hooks", "permission_prompt", "dialog", true],
+    ["hooks", "working", "old-run", false],
+    ["hooks", "working", "idle-pane", false],
+    ["hooks", "idle", "after-stop", false],
+    ["hooks", "idle", "next-prompt", true],
+    ["pane", undefined, "busy", true],
+    ["pane", "idle", "busy", true],
+    ["pane", "working", "busy", true],
+    ["pane", "permission_prompt", "dialog", true],
+    ["pane", "working", "old-run", false],
+    ["pane", "working", "idle-pane", false],
+    ["pane", "idle", "after-stop", true],
+  ] as const;
+  const dialog = fs.readFileSync(
+    new URL(
+      "../../test-support/fixtures/panes/permission-d-held.txt",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+  for (const [statusChannel, state, scenario, shouldKill] of rows) {
+    setHooksRuntime({ capable: true, port: 1, statusChannel });
+    const label = `tm-force-${statusChannel}-${state ?? "unset"}-${scenario}`;
+    const pane =
+      scenario === "idle-pane"
+        ? BOX("")
+        : scenario === "dialog"
+          ? dialog
+          : BUSY_PANE;
+    const stopFirst = scenario === "after-stop" || scenario === "next-prompt";
+    const c = await tmuxCard(label, pane, stopFirst ? BOX("") : undefined);
+    const sessionId = store.getCard(c.id)?.activeSessionId;
+    assert.ok(sessionId);
+    await store.setClaudeSessionId(c.id, sessionId, "saved");
+    if (stopFirst) {
+      await store.setTurnStarted(c.id, sessionId, oldRun);
+      await interruptTranscript(c, [user("u1", "first turn")]);
+      const first = store.getCard(c.id);
+      const active = first?.sessions?.[0];
+      assert.ok(first && active);
+      assert.equal((await interruptCard(first, active)).stopped, true, label);
+      assert.equal(recordedTurnState(c.id, sessionId), "idle", label);
+      fs.writeFileSync(path.join(fake.state, `pane.${c.name}`), BUSY_PANE);
+      if (scenario === "next-prompt")
+        recordTurnEvent(c.id, sessionId, "UserPromptSubmit", undefined);
+    } else if (state)
+      await store.setSessionStateIfSession(c.id, sessionId, state);
+    await store.setTurnStarted(c.id, sessionId, runId);
+    const card = store.getCard(c.id);
+    const session = card?.sessions?.[0];
+    assert.ok(card && session);
+    assert.equal(session.state, state, label);
+    const force = (id: string) => interruptCard(card, session, undefined, id);
+    kill.mock.resetCalls();
+    const result = await force(scenario === "old-run" ? oldRun : runId);
+    assert.equal(result.stopped, shouldKill, label);
+    assert.deepEqual(
+      kill.mock.calls.map((call) => call.arguments),
+      shouldKill ? [[c.name]] : [],
+      label,
+    );
+    if (!shouldKill) continue;
+    const parked = store.getCard(c.id)?.sessions?.[0];
+    assert.equal(parked?.state, "released");
+    assert.equal(parked?.turnStartedAt, undefined);
+    assert.equal(parked?.tmuxSession, undefined);
+    assert.equal(parked?.claudeSessionId, "saved");
+    assert.equal((await force(runId)).stopped, false, label);
+    assert.equal(kill.mock.callCount(), 1, label);
+  }
 });

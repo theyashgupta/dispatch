@@ -2,6 +2,7 @@ import { sessionProvider } from "../../../shared/active-session.js";
 import { hash } from "node:crypto";
 import type { InterruptResult } from "../../../shared/stream-session.js";
 import type { Card, Session } from "../../../shared/types.js";
+import { getHooksRuntime } from "../../shared/config/index.js";
 import { capturePane, sendKeys } from "../../shared/tmux/index.js";
 import { permissionDialog } from "../providers/index.js";
 import { closePermissionWait, settleCard } from "../card-status/index.js";
@@ -204,7 +205,8 @@ function forcePane(
           live.tmuxSession !== name ||
           terminalMoveActive(live) ||
           (live.turnStartedAt ?? live.stateSince) !== runId ||
-          recordedTurnState(card.id, session.id) === "idle"
+          (getHooksRuntime()?.statusChannel !== "pane" &&
+            recordedTurnState(card.id, session.id) === "idle")
         )
           return NOTHING;
         await forceTools.kill(name);
