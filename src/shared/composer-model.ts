@@ -12,7 +12,6 @@ export const NEXT_TURN_NOTE = "Applies to the next turn";
 function runningReason(agent: string = CLAUDE_AGENT_LABEL) {
   return `${agent} is working. Change the model after this turn.`;
 }
-export const TURN_RUNNING_REASON = runningReason();
 export const DEFAULT_MODEL_LABEL = "Default model";
 
 const EFFORT_LABELS: Record<SessionEffort, string> = {

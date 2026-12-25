@@ -7,7 +7,6 @@ import {
   modelFailureCopy,
   modelLockNote,
   modelResultCopy,
-  TURN_RUNNING_REASON,
 } from "./composer-model.js";
 import { PAUSED_REASON, REQUEST_OPEN_REASON } from "./composer-state.js";
 
@@ -15,6 +14,9 @@ const OPTIONS = [
   { value: "opus", label: "Opus 5.5", efforts: ["low", "high", "turbo"] },
   { value: "haiku", label: "Haiku 5.5", efforts: [] },
 ];
+
+const TURN_RUNNING_REASON =
+  "Claude is working. Change the model after this turn.";
 
 test("modelEfforts keeps only levels the CLI accepts", () => {
   assert.deepEqual(
