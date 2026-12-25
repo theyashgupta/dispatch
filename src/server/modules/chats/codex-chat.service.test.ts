@@ -8,6 +8,7 @@ import {
   rmSync,
 } from "node:fs";
 import { setImmediate } from "node:timers/promises";
+import fsp from "node:fs/promises";
 import { join } from "node:path";
 import test, { after, type TestContext } from "node:test";
 import { sessionProvider } from "../../../shared/active-session.js";
@@ -843,19 +844,35 @@ for (const action of [
   });
 }
 
-for (const scenario of ["live child", "failed close", "restart"]) {
+for (const scenario of [
+  "live child",
+  "failed close",
+  "restart",
+  "delete child first",
+  "send during delete",
+  "send after failed delete",
+  "delete during admission",
+]) {
   void test(
     "no folder removal while a child may run: " + scenario,
     async (t) => {
       const child = randomUUID();
       const key = stream.chatKey(child);
       const order: string[] = [];
-      let exited = scenario === "restart";
+      const launch =
+        scenario === "live child" ||
+        scenario === "failed close" ||
+        scenario === "delete child first";
+      let exited = !launch;
       const caller = await storedChat(t, "ready", async (sessionId) => {
         await Promise.resolve();
         assert.ok(exited);
         order.push(sessionId);
-        if (order.length === 1) throw new Error("process still running");
+        if (
+          order.length === 1 ||
+          (scenario === "delete child first" && order.length === 2)
+        )
+          throw new Error("process still running");
       });
       const folder = join(realpathSync(root), "chats", caller);
       mkdirSync(folder, { recursive: true });
@@ -873,6 +890,7 @@ for (const scenario of ["live child", "failed close", "restart"]) {
         parent: { chatId: caller, turnId: "t" },
       });
       const open = (args: OpenInput) => {
+        exited = false;
         const session: TestSession = {
           nativeId: randomUUID(),
           events: {
@@ -889,7 +907,8 @@ for (const scenario of ["live child", "failed close", "restart"]) {
           close() {
             args.onExit?.({ code: null, signal: null });
             exited = true;
-            return scenario === "failed close"
+            return scenario === "failed close" ||
+              scenario === "delete child first"
               ? Promise.reject(new Error("close failed"))
               : Promise.resolve();
           },
@@ -897,27 +916,88 @@ for (const scenario of ["live child", "failed close", "restart"]) {
         args.onOpen?.(session);
         return Promise.resolve(session);
       };
-      t.mock.method(provider, "open", open);
-      if (scenario !== "restart") await stream.sendChatInput(child, "work", []);
-      if (scenario === "failed close")
+      const opened = t.mock.method(provider, "open", open);
+      const conflict = { status: 409, code: "parent-chat-deleting" };
+      if (launch) await stream.sendChatInput(child, "work", []);
+      if (scenario === "failed close" || scenario === "delete child first")
         await assert.rejects(
           stream.chatStreamTools.stopStream(key),
           /close failed/,
         );
-      if (scenario !== "restart")
-        assert.equal(
-          stream.chatStreamStatus(child).alive,
-          scenario === "live child",
-        );
-      await assert.rejects(chats.deleteChat(caller), /process still running/);
-      assert.deepEqual(order, [key]);
+      if (scenario === "delete child first") {
+        await assert.rejects(chats.deleteChat(child), /process still running/);
+        assert.ok(store.getChat(child));
+      }
+      if (scenario === "delete during admission") {
+        let removal: Promise<void> | undefined;
+        t.mock.method(stream.chatStreamTools, "memoryCheck", () => {
+          removal = assert.rejects(
+            chats.deleteChat(caller),
+            /process still running/,
+          );
+          return Promise.resolve({ ok: true });
+        });
+        await assert.rejects(stream.sendChatInput(child, "work", []), conflict);
+        assert.ok(removal);
+        await removal;
+        assert.equal(opened.mock.callCount(), 0);
+      } else
+        await assert.rejects(chats.deleteChat(caller), /process still running/);
+      const attempts = scenario === "delete child first" ? [key, key] : [key];
+      assert.deepEqual(order, attempts);
       assert.ok(store.getChat(caller));
       assert.ok(existsSync(folder));
+      if (scenario === "send during delete") {
+        let started = () => {},
+          resume = () => {};
+        const removing = new Promise<void>((resolve) => {
+          started = resolve;
+        });
+        const gate = new Promise<void>((resolve) => {
+          resume = resolve;
+        });
+        const rm = fsp.rm.bind(fsp);
+        t.mock.method(fsp, "rm", async (...args: Parameters<typeof rm>) => {
+          started();
+          await gate;
+          await rm(...args);
+        });
+        const pending = chats.deleteChat(caller);
+        await removing;
+        try {
+          await assert.rejects(
+            stream.sendChatInput(child, "work", []),
+            conflict,
+          );
+          assert.equal(opened.mock.callCount(), 0);
+        } finally {
+          resume();
+          await pending;
+        }
+        assert.equal(existsSync(folder), false);
+        await chats.deleteChat(child);
+        return;
+      }
+      if (scenario === "send after failed delete") {
+        await stream.sendChatInput(child, "retry", []);
+        assert.equal(stream.chatStreamStatus(child).alive, true);
+        await stream.changeChat(caller, (row) => {
+          row.scratch = false;
+          row.worktree = { repo: folder, branch: "linked" };
+        });
+        assert.deepEqual(await chats.deleteChat(caller, { worktree: "keep" }), {
+          worktree: "kept",
+        });
+        await stream.sendChatInput(child, "again", []);
+        assert.equal(opened.mock.callCount(), 2);
+        await chats.deleteChat(child);
+        return;
+      }
       await stream.removeChat(caller, () => {
         order.push("afterStop");
         return Promise.resolve();
       });
-      assert.deepEqual(order, [key, key, "afterStop"]);
+      assert.deepEqual(order, [...attempts, key, "afterStop"]);
       await chats.deleteChat(child);
     },
   );

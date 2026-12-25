@@ -251,15 +251,29 @@ export async function changeChat(
   await writeChat(id, change);
 }
 
-/** Stop the process of a chat. See docs/adr/chat-records.md. */
-export async function removeChat(
+/** Keep child launches blocked until the shared folder is safe to use again. */
+export async function withChatDeletion<T>(
   id: string,
-  afterStop?: () => Promise<void>,
-): Promise<ChatRow> {
+  run: (
+    chat: ChatRow,
+    remove: (afterStop?: () => Promise<void>) => Promise<ChatRow>,
+  ) => Promise<T>,
+): Promise<T> {
   const chat = { ...requireChat(id) };
-  const key = chatKey(id);
   deleted.add(id);
   try {
+    return await run(chat, remove);
+  } finally {
+    deleted.delete(id);
+    if (records.has(id)) {
+      await writeChat(id, () => {}).catch(() => {
+        console.warn("[chats] kept record write failed");
+      });
+    }
+  }
+
+  async function remove(afterStop?: () => Promise<void>): Promise<ChatRow> {
+    const key = chatKey(id);
     try {
       const cancelling = calls.stop(id);
       if (cancelling) await cancelling;
@@ -272,7 +286,8 @@ export async function removeChat(
     const provider = lookupProvider(sessionProvider(chat));
     try {
       await provider.stop?.(key);
-    } catch {
+    } catch (error) {
+      if (chat.parent) throw error;
       console.warn("[chats] provider stop failed");
     }
     for (const row of listChatRows()) {
@@ -290,21 +305,19 @@ export async function removeChat(
     if (thread) provider.record?.delete(thread);
     if (await chatIntroFile(chat)) provider.record?.delete(id);
     await deleteChatRow(id);
-  } catch (err) {
-    deleted.delete(id);
-    await writeChat(id, () => {}).catch((writeErr: unknown) => {
-      console.warn(`[chats] kept record write failed: ${String(writeErr)}`);
-    });
-    throw err;
+    calls.forget(id);
+    forgetChat(key);
+    deleteQueue(key);
+    records.delete(id);
+    shownFiles.delete(id);
+    lastActive.delete(id);
+    limited.delete(id);
+    return chat;
   }
-  calls.forget(id);
-  forgetChat(key);
-  deleteQueue(key);
-  records.delete(id);
-  shownFiles.delete(id);
-  lastActive.delete(id);
-  limited.delete(id);
-  return chat;
+}
+
+export function removeChat(id: string, afterStop?: () => Promise<void>) {
+  return withChatDeletion(id, (_chat, remove) => remove(afterStop));
 }
 
 const shownFiles = new Map<string, KeptFile>();
@@ -635,7 +648,16 @@ async function chatLaunch(
   id: string,
   resumeId: string | undefined,
 ): Promise<StreamLaunch> {
-  const providerId = sessionProvider(requireChat(id));
+  const record = requireChat(id);
+  function checkParent() {
+    if (record.parent && deleted.has(record.parent.chatId))
+      throw refusal(
+        "parent-chat-deleting",
+        "Wait for the parent chat to finish deleting before sending a message.",
+      );
+  }
+  checkParent();
+  const providerId = sessionProvider(record);
   if (providerId === "codex") {
     const provider = lookupProvider(providerId);
     const { state } = await provider.detect();
@@ -664,9 +686,11 @@ async function chatLaunch(
       }
       throw error;
     }
+    checkParent();
     return { argv: [], env: {}, cwd: requireChat(id).folder };
   }
   await admitChat(id, providerId);
+  checkParent();
   await applyPendingAtLaunch(id);
   const chat = requireChat(id);
   if (chat.pickedAccountId !== undefined) {

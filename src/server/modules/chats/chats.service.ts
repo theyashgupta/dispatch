@@ -49,6 +49,7 @@ import {
   chatTranscriptPage,
   insertChat,
   removeChat,
+  withChatDeletion,
   requireChat,
   chatKey,
   sendChatInput,
@@ -197,27 +198,25 @@ async function ownScratchFolder(chat: ChatRow): Promise<string | null> {
 }
 
 /** Delete a chat. See docs/adr/chat-folders.md. */
-export async function deleteChat(
+export function deleteChat(
   id: string,
   input: DeleteChatInput = { worktree: "keep" },
 ): Promise<DeleteChatResponse | void> {
-  const row = requireChat(id);
-  if (row.worktree)
-    return deleteWorktreeChat(row, input, (afterStop) =>
-      removeChat(id, afterStop),
-    );
-  const chat = await removeChat(id);
-  if (!chat.scratch) return;
-  const folder = await ownScratchFolder(chat);
-  if (folder === null) {
-    console.warn("[chats] delete kept a scratch folder outside its place");
-    return;
-  }
-  await fsp
-    .rm(folder, { recursive: true, force: true })
-    .catch((err: unknown) => {
-      console.warn(`[chats] delete kept the scratch folder: ${errCode(err)}`);
-    });
+  return withChatDeletion(id, async (row, remove) => {
+    if (row.worktree) return deleteWorktreeChat(row, input, remove);
+    const chat = await remove();
+    if (!chat.scratch) return;
+    const folder = await ownScratchFolder(chat);
+    if (folder === null) {
+      console.warn("[chats] delete kept a scratch folder outside its place");
+      return;
+    }
+    await fsp
+      .rm(folder, { recursive: true, force: true })
+      .catch((err: unknown) => {
+        console.warn(`[chats] delete kept the scratch folder: ${errCode(err)}`);
+      });
+  });
 }
 
 /** The count of files in the scratch folder that a delete of the chat removes. See docs/adr/chat-folders.md. */
