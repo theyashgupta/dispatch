@@ -385,6 +385,8 @@ async function sendStreamInput(
     paths,
   );
   const content = files.length === 0 ? text : streamContent(paths, text, files);
+  const automatic: [continuation?: boolean, beforeDelivery?: () => void] =
+    continuation ? [true, beforeDelivery] : [];
   const sent = await sessionTools.sendStream(
     target.ownerId,
     target.sessionId,
@@ -392,7 +394,7 @@ async function sendStreamInput(
     false,
     text.trim(),
     references,
-    ...(continuation ? ([true, beforeDelivery] as const) : ([] as const)),
+    ...automatic,
   );
   return sent === "sent" ? "confirmed" : "queued";
 }

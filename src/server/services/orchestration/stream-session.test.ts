@@ -2201,7 +2201,9 @@ async function resultStream(
       persistedEffort = choice.effort;
       return Promise.resolve();
     },
-    limitRecovery: resets ? { pending: () => false } : undefined,
+    limitRecovery: resets
+      ? { pending: () => false, advance: () => {} }
+      : undefined,
     setState: (_, __, state, interrupted, turn) => {
       if (state === "usage_limit_wait") resets?.push(turn?.resetAt);
       return record("state", state, interrupted);
