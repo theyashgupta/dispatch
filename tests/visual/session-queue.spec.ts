@@ -7,6 +7,21 @@ import {
 
 const port = Number(process.env.DISPATCH_VISUAL_PORT ?? 48471) + 2;
 const gallery = `http://127.0.0.1:${port}/gallery.html`;
+const pictures = {
+  card: [
+    "running",
+    "idle",
+    "failed",
+    "long",
+    "many",
+    "loading",
+    "error",
+    "other",
+    "question",
+    "notice",
+  ],
+  review: ["cap", "cap-failed"],
+};
 
 async function ready(page: Page) {
   await expect(
@@ -106,7 +121,12 @@ for (const colorScheme of ["light", "dark"] as const) {
                 await expect(
                   main.locator("[data-request-panel]"),
                 ).toBeVisible();
-              if (state === "notice") await expect(box).toHaveCount(0);
+              if (state === "notice") {
+                await expect(box).toHaveCount(0);
+                await expect(
+                  main.getByText("Resume this session to send messages."),
+                ).toBeVisible();
+              }
               if (
                 [
                   "paused",
@@ -133,6 +153,10 @@ for (const colorScheme of ["light", "dark"] as const) {
             expect(
               await page.evaluate(() => document.documentElement.scrollWidth),
             ).toBeLessThanOrEqual(width);
+            if (pictures[kind].includes(state))
+              await expect(page).toHaveScreenshot(
+                `queue-${kind}-${state}-${colorScheme}-${width}.png`,
+              );
           });
         }
 

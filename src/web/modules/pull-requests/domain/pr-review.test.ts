@@ -40,6 +40,7 @@ import {
   reviewRefusalTarget,
   reviewLookupReady,
   showsReviewAccount,
+  showsChatCapNote,
   reviewStartAccount,
   reviewPicksChanged,
   playbookRefusal,
@@ -50,6 +51,31 @@ import {
 } from "../../../../shared/stream-session.js";
 import { composerState } from "../../../../shared/composer-state.js";
 import { chatStatus } from "../../../../shared/chat-view.js";
+
+test("a capped review needs a refused send or a held or failed message to show Raise cap", () => {
+  const restarted = { state: "held", reason: "restart" } as const;
+  const failed = { state: "failed", reason: "cap-reached" } as const;
+  for (const [status, cost, refusedAt, rows, expected] of [
+    ["capped", 2, null, [], false],
+    ["done", 3, null, [], false],
+    ["capped", 2, null, [{ state: "waiting" }, { state: "sending" }], false],
+    ["capped", 2, 3, [], true],
+    ["done", 3, 3, [], true],
+    ["done", 4, 2, [], false],
+    ["capped", 2, null, [restarted], true],
+    ["done", 3, null, [restarted], true],
+    ["done", 4, null, [{ state: "waiting" }, failed], true],
+    ["running", 2, 3, [], false],
+    ["done", 2, null, [restarted], false],
+    ["done", 2, null, [failed], false],
+  ] as const) {
+    assert.equal(
+      showsChatCapNote(run({ status, capUsd: 3 }), cost, refusedAt, rows),
+      expected,
+      JSON.stringify({ status, cost, refusedAt, rows }),
+    );
+  }
+});
 
 test("reviews offer only Opus 5.5, Sonnet 5.5 and Fable 5.2", () => {
   assert.deepEqual(

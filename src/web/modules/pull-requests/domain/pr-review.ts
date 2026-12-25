@@ -1,3 +1,4 @@
+import type { QueueRow } from "../../../../shared/chat-queue.js";
 import { openReviewThreadCount } from "../../../../shared/pr-re-review.js";
 import { newProblemCount } from "./pr-re-review.js";
 import { sessionAgentLabel } from "../../../../shared/server-version.js";
@@ -69,6 +70,19 @@ export function lastRun(
   session: Pick<PrReviewSession, "runs"> | null | undefined,
 ): ReviewRun | undefined {
   return session?.runs[session.runs.length - 1];
+}
+
+export function showsChatCapNote(
+  run: Pick<ReviewRun, "status" | "capUsd">,
+  costUsd: number,
+  cappedAt: number | null,
+  rows: readonly Pick<QueueRow, "state">[] = [],
+): boolean {
+  return (
+    (run.status === "capped" || costUsd >= run.capUsd) &&
+    (cappedAt === run.capUsd ||
+      rows.some(({ state }) => state === "held" || state === "failed"))
+  );
 }
 
 export function isRunActive(run: ReviewRun | undefined): boolean {

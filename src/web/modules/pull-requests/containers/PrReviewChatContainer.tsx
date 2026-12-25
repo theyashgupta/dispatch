@@ -11,6 +11,7 @@ import { isStreamCard } from "../../../../shared/stream-session.js";
 import { SessionChat } from "@/components/chat/SessionChat";
 import {
   reviewChatCard,
+  showsChatCapNote,
   showsReviewAccount,
 } from "@/modules/pull-requests/domain/pr-review";
 import {
@@ -89,7 +90,7 @@ export function PrReviewChatContainer({
     },
   });
   const chatPreset = useReviewChatPreset(stream ? undefined : status, preset);
-  const capped = run.status === "capped" || costUsd >= run.capUsd;
+  const showCap = showsChatCapNote(run, costUsd, cappedAt, queue?.rows);
 
   const lastTurn = useRef(status?.turn);
   useEffect(() => {
@@ -105,7 +106,7 @@ export function PrReviewChatContainer({
       agentLabel={status?.agentLabel ?? session.agentLabel}
       notes={
         <>
-          {live && (capped || cappedAt === run.capUsd) && (
+          {live && showCap && (
             <div className="flex flex-wrap items-center gap-2">{raiseCap}</div>
           )}
           {queueProps && <QueuedMessages {...queueProps} />}
