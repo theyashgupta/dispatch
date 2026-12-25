@@ -2,8 +2,6 @@ import type { TicketDraft } from "../../../../shared/chats.js";
 import { ITEM_DESCRIPTION_MAX } from "../../../../shared/orchestrator-limits.js";
 import type { ChatEvent } from "../../../../shared/transcript-events.js";
 
-const ANSWER_HEADING = "Last answer from Claude:";
-
 export function linkedDescription(
   description: string,
   chatTitle: string,
@@ -24,7 +22,7 @@ type TextEvent = Extract<ChatEvent, { type: "user" | "assistant" }>;
  * @remarks The description keeps room for the chat link line, so the default create with the link on fits `ITEM_DESCRIPTION_MAX`. Events with a `parent` belong to a subagent and are skipped. `failedText` is the first message of a chat whose first send failed, which no transcript holds.
  */
 export function ticketDraft(
-  chat: { title: string; folder: string; failedText?: string },
+  chat: { title: string; folder: string; failedText?: string; agent?: string },
   events: readonly ChatEvent[],
 ): TicketDraft {
   const top = events.filter(
@@ -43,11 +41,12 @@ export function ticketDraft(
       .filter((e) => e.type === "assistant")
       .at(-1)
       ?.text.trim() ?? "";
+  const heading = `Last answer from ${chat.agent ?? "Claude"}:`;
   const folderLine = `Folder: ${chat.folder}`;
   const frame =
     folderLine.length +
     (ask === "" ? 0 : 2) +
-    (answer === "" ? 0 : ANSWER_HEADING.length + 3);
+    (answer === "" ? 0 : heading.length + 3);
   const room =
     ITEM_DESCRIPTION_MAX - linkedDescription("", chat.title).length - frame;
   const askText = cut(
@@ -57,7 +56,7 @@ export function ticketDraft(
   const answerText = cut(answer, room - askText.length);
   const parts = [
     askText,
-    answerText === "" ? "" : `${ANSWER_HEADING}\n${answerText}`,
+    answerText === "" ? "" : `${heading}\n${answerText}`,
     folderLine,
   ].filter((p) => p !== "");
   return { title: chat.title, description: parts.join("\n\n") };

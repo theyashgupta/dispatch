@@ -132,6 +132,7 @@ export async function openCodexSession(
       input.onExit?.({
         code: null,
         signal: null,
+        ...(error && { reason: error.message }),
       }),
     );
     return closing;
@@ -314,6 +315,7 @@ export async function openCodexSession(
                   type: "turn.ended",
                   turnId,
                   status: "cancelled",
+                  undelivered: true,
                   code: "interrupted",
                 },
                 transport,
@@ -324,6 +326,7 @@ export async function openCodexSession(
                   type: "turn.ended",
                   turnId,
                   status: "failed",
+                  undelivered: true,
                   code,
                   failure: { kind, code, message, retry },
                 },

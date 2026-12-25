@@ -65,7 +65,12 @@ function onStream(session: Session): boolean {
 function accountList(
   session: Session | undefined,
 ): SessionModelState["options"] | undefined {
-  return session && modelTools.accountModelList(sessionAccount(session));
+  return (
+    session &&
+    (sessionProvider(session) === "codex"
+      ? []
+      : modelTools.accountModelList(sessionAccount(session)))
+  );
 }
 
 const sessionAccount = (session: Session): string =>
@@ -92,6 +97,7 @@ export async function rememberTerminalModel(
   session: Session,
   pane: string,
 ) {
+  if (sessionProvider(session) === "codex") return;
   const seen = getProvider(sessionProvider(session)).pane.statusModel(
     footer(pane, 8),
   );
@@ -172,7 +178,8 @@ export function streamSessionModelState(
   providerId: string = NO_SESSION_PROVIDER_ID,
 ): SessionModelState {
   const live = modelTools.streamModelState(sessionId);
-  const options = live?.models ?? known;
+  const options =
+    providerId === "codex" ? (known ?? []) : (live?.models ?? known);
   return {
     model: live?.model ?? stored.model,
     effort: live?.effort ?? stored.effort,
@@ -238,7 +245,11 @@ export function unofferedModelNote(
   known?: SessionModelState["options"],
   providerId: string = NO_SESSION_PROVIDER_ID,
 ): string | undefined {
-  if (model === undefined || !modelUnavailable(accountId, model))
+  if (
+    providerId === "codex" ||
+    model === undefined ||
+    !modelUnavailable(accountId, model)
+  )
     return undefined;
   const label =
     [...(known ?? []), ...getProvider(providerId).models()].find(
