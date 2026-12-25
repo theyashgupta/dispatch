@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+} from "node:fs";
 import { setImmediate } from "node:timers/promises";
 import { join } from "node:path";
 import test, { after, type TestContext } from "node:test";
@@ -288,7 +294,7 @@ type TestSession = Awaited<ReturnType<typeof provider.open>>;
 async function storedChat(
   t: TestContext,
   readyState: "ready" | "too-old" = "ready",
-  stopServer: () => Promise<void> = () => Promise.resolve(),
+  stopServer: (key: string) => Promise<void> = () => Promise.resolve(),
 ) {
   const id = randomUUID();
   const now = new Date().toISOString();
@@ -552,7 +558,6 @@ for (const action of [
     let finish = () => {};
     let answers = 0;
     let closed = 0;
-    let failedStop = false;
     const secret = "Az9k".repeat(8);
     const open = (args: OpenInput) => {
       if (action === "fail") return Promise.reject(new Error("cannot launch"));
@@ -617,13 +622,11 @@ for (const action of [
         },
         cancel: () => Promise.resolve({ stopped: true, restoreText: null }),
         close() {
-          if (!failedStop && action.endsWith(" failure")) {
-            failedStop = true;
-            return Promise.reject(new Error("child stop"));
-          }
           closed++;
           args.onExit?.({ code: null, signal: null });
-          return Promise.resolve();
+          return action.endsWith(" failure")
+            ? Promise.reject(new Error("child stop"))
+            : Promise.resolve();
         },
       };
       if (action.endsWith("during launch"))
@@ -758,6 +761,8 @@ for (const action of [
       const result = await pending;
       assert.ok(typeof result !== "string");
       assert.equal(result.state, "failed");
+      assert.equal(stream.chatStreamStatus(child.id).alive, false);
+      if (action === "delete failure") await chats.deleteChat(caller);
       await chats.deleteChat(child.id);
       return;
     }
@@ -836,4 +841,84 @@ for (const action of [
       await chats.deleteChat(child.id);
     }
   });
+}
+
+for (const scenario of ["live child", "failed close", "restart"]) {
+  void test(
+    "no folder removal while a child may run: " + scenario,
+    async (t) => {
+      const child = randomUUID();
+      const key = stream.chatKey(child);
+      const order: string[] = [];
+      let exited = scenario === "restart";
+      const caller = await storedChat(t, "ready", async (sessionId) => {
+        await Promise.resolve();
+        assert.ok(exited);
+        order.push(sessionId);
+        if (order.length === 1) throw new Error("process still running");
+      });
+      const folder = join(realpathSync(root), "chats", caller);
+      mkdirSync(folder, { recursive: true });
+      await stream.changeChat(caller, (chat) => {
+        chat.provider = "claude";
+        chat.scratch = true;
+        chat.folder = folder;
+        delete chat.claudeSessionId;
+      });
+      await store.putChat({
+        ...stream.requireChat(caller),
+        id: child,
+        provider: "codex",
+        scratch: false,
+        parent: { chatId: caller, turnId: "t" },
+      });
+      const open = (args: OpenInput) => {
+        const session: TestSession = {
+          nativeId: randomUUID(),
+          events: {
+            [Symbol.asyncIterator]: () => ({
+              next: () => Promise.resolve({ done: true, value: undefined }),
+            }),
+          },
+          terminal: () => null,
+          history: () => Promise.resolve({ events: [], cursor: null }),
+          configure: (options) => Promise.resolve(options),
+          send: () => Promise.resolve({ turnId: "t" }),
+          answer: () => assert.fail("unexpected answer"),
+          cancel: () => Promise.resolve({ stopped: true, restoreText: null }),
+          close() {
+            args.onExit?.({ code: null, signal: null });
+            exited = true;
+            return scenario === "failed close"
+              ? Promise.reject(new Error("close failed"))
+              : Promise.resolve();
+          },
+        };
+        args.onOpen?.(session);
+        return Promise.resolve(session);
+      };
+      t.mock.method(provider, "open", open);
+      if (scenario !== "restart") await stream.sendChatInput(child, "work", []);
+      if (scenario === "failed close")
+        await assert.rejects(
+          stream.chatStreamTools.stopStream(key),
+          /close failed/,
+        );
+      if (scenario !== "restart")
+        assert.equal(
+          stream.chatStreamStatus(child).alive,
+          scenario === "live child",
+        );
+      await assert.rejects(chats.deleteChat(caller), /process still running/);
+      assert.deepEqual(order, [key]);
+      assert.ok(store.getChat(caller));
+      assert.ok(existsSync(folder));
+      await stream.removeChat(caller, () => {
+        order.push("afterStop");
+        return Promise.resolve();
+      });
+      assert.deepEqual(order, [key, key, "afterStop"]);
+      await chats.deleteChat(child);
+    },
+  );
 }

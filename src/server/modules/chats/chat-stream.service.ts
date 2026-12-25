@@ -278,8 +278,12 @@ export async function removeChat(
     for (const row of listChatRows()) {
       if (row.parent?.chatId !== id) continue;
       const childKey = chatKey(row.id);
-      if (streamStatus(row.id, childKey).alive || streamLaunching(childKey))
-        await stopCalledChat(row.id);
+      try {
+        if (streamStatus(row.id, childKey).alive || streamLaunching(childKey))
+          await stopCalledChat(row.id);
+      } finally {
+        await lookupProvider(sessionProvider(row)).stop?.(childKey);
+      }
     }
     if (afterStop) await afterStop();
     const thread = agentSessionId(records.get(id) ?? chat);
