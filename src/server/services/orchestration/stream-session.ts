@@ -561,7 +561,6 @@ function waitForEffortResult(
   frame: Omit<Extract<StreamFrame, { kind: "result" }>, "kind">,
   contextMax: number | null,
 ): void {
-  /** A stop or a crash from here must not hand `/effort` back as a message of the user. */
   entry.current = null;
   void recordUsage(entry, frame.totalCostUsd, contextMax);
   const timer = setTimeout(() => {
@@ -1386,7 +1385,6 @@ function interruptNow(
     files: entry.files,
     ...queue,
   };
-  /** No turn of the child may run, so no result can be relied on to end this one. */
   endEffortWait(entry);
   return stopped;
 }
