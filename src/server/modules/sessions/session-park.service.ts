@@ -62,13 +62,13 @@ function refuse(
   cardId: string,
   reason: ParkRefusal,
   condition?: "hook-turn" | "turn-state" | "pane-busy" | "session-working",
+  detail?: string,
 ): never {
-  console.warn(
-    `[park] ${cardId.slice(0, 8)} ${reason}${condition ? " " + condition : ""}`,
-  );
+  console.warn(`[park] ${cardId} ${reason}${condition ? " " + condition : ""}`);
   throw new ConflictError("park-refused", {
     reason,
     text: PARK_REFUSALS[reason],
+    ...(detail && { detail }),
   });
 }
 
@@ -109,8 +109,24 @@ function checkIdle(id: string, session: Session, pane: string) {
     session.pendingWork ||
     activity.background ||
     activity.exitMenu
-  )
-    refuse(id, "background-task");
+  ) {
+    if (session.pendingWork) {
+      const { agents = 0, wakes, description } = session.pendingWork;
+      const kind = agents > 0 ? `agents=${agents}` : "shell";
+      refuse(
+        id,
+        "background-task",
+        undefined,
+        `pendingWork ${kind} wakes=${wakes} ${description}`,
+      );
+    }
+    const detail = hook.pending
+      ? "hookPending"
+      : activity.background
+        ? "background"
+        : "exitMenu";
+    refuse(id, "background-task", undefined, detail);
+  }
   if (activity.tool) refuse(id, "tool-running");
   if (hook.turn === "prompted" || hook.turn === "running")
     refuse(id, "turn-running", "hook-turn");
