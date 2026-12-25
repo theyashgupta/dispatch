@@ -18,6 +18,7 @@ export function finalAnswerIds(
   }
   for (const event of events) {
     if (event.parent !== undefined) continue;
+    if (active && event.type === "user" && event.midTurn) continue;
     if (event.type === "user" || event.type === "turn") finishTurn();
     if (event.type === "assistant") last = event;
   }

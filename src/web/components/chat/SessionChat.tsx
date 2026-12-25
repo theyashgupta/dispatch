@@ -168,6 +168,7 @@ export function SessionChat({
   const [sent, setSent] = useState<{
     text: string;
     after: number;
+    midTurn: boolean;
     attachments: SessionAttachment[];
     previews: Record<string, string>;
     sessionId?: string;
@@ -185,6 +186,7 @@ export function SessionChat({
     [sessionId, transcriptEvents],
   );
   const request = stream?.requests[0] ?? null;
+  const hasOpenRequest = requestOpen ?? request !== null;
   const readOnly = stream?.answerInTerminal?.readOnly === true;
   const asking = request?.kind === "question" && !readOnly ? request : null;
   const [kept, setKept] = useState<{
@@ -310,6 +312,7 @@ export function SessionChat({
     const { attachments: files, previews } = attachmentDraft(attachments);
     const mine = {
       text,
+      midTurn: working || hasOpenRequest,
       attachments: files,
       previews,
       after:
@@ -418,7 +421,7 @@ export function SessionChat({
             live={live}
             localAnswers={localAnswers}
             working={working}
-            requestOpen={requestOpen ?? request !== null}
+            requestOpen={hasOpenRequest}
             activity={activity}
             status={activityStatus}
             focusable={escapeToLog}

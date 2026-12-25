@@ -77,6 +77,7 @@ export type ChatEventBody =
       type: "user";
       text: string;
       attachments?: SessionAttachment[];
+      midTurn?: boolean;
     }
   | { type: "assistant"; text: string; partial?: boolean; ended?: boolean }
   | { type: "thinking"; text: string; durationMs?: number }

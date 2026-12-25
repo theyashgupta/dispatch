@@ -509,9 +509,10 @@ test("attachment-only optimistic messages retire at the matching event even at s
     mime: "text/plain",
     size: 1,
   };
-  const pending = { text: "", after: -1, attachments: [file] };
+  const pending = { text: "", after: -1, attachments: [file], midTurn: true };
   const [event] = withPendingSend([], pending);
-  assert.deepEqual(event.type === "user" && event.attachments, [file]);
+  assert.ok(event.type === "user" && event.midTurn);
+  assert.deepEqual(event.attachments, [file]);
   const landed: ChatEvent[] = [
     {
       id: "first",

@@ -33,6 +33,20 @@ test("only the last top-level answer in each completed turn qualifies", () => {
   assert.deepEqual([...finalAnswerIds(events, false)], ["b", "c"]);
 });
 
+test("a pending text send only starts a new turn if sent while idle", () => {
+  for (const midTurn of [true, false]) {
+    const turn: ChatEvent[] = [
+      ...events,
+      { id: "pending-send", seq: 8, type: "user", text: "More", midTurn },
+    ];
+    assert.deepEqual(
+      [...finalAnswerIds(turn, true)],
+      midTurn ? ["b"] : ["b", "c"],
+    );
+    assert.deepEqual([...finalAnswerIds(turn, false)], ["b", "c"]);
+  }
+});
+
 test("a blank or unfinished final event never promotes earlier text", () => {
   for (const last of [
     { text: "  \n" },

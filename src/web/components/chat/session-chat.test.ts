@@ -1,3 +1,4 @@
+import { withPendingSend } from "../../../shared/chat-groups.js";
 import { queuePictures } from "../../../shared/chat-queue.js";
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -396,6 +397,29 @@ test("chat, card and review timelines render image-only history through the sele
     );
     assert.doesNotMatch(html, /\[image\]|Attached files:/);
   }
+});
+
+test("a pending upload keeps the running answer uncopyable until the turn ends", () => {
+  const history: ChatEvent[] = [
+    { id: "first", seq: 2, type: "assistant", text: "Finished" },
+    { id: "next", seq: 3, type: "user", text: "Continue" },
+    { id: "current", seq: 4, type: "assistant", text: "Checking" },
+  ];
+  const pending = {
+    text: "Check this too",
+    after: 4,
+    midTurn: true,
+    attachments: queuePictures([{ name: "one.gif", data: "R0lGODlh" }]),
+  };
+  const events = withPendingSend(history, pending);
+  for (const state of [{ working: true }, { requestOpen: true }]) {
+    const html = renderChat(undefined, events, false, state);
+    assert.match(html, /Checking.*Check this too/s);
+    assert.equal(html.match(/aria-label="Copy answer"/g)?.length, 1);
+    assert.match(html, /Finished.*aria-label="Copy answer".*Checking/s);
+  }
+  const idle = renderChat(undefined, events);
+  assert.equal(idle.match(/aria-label="Copy answer"/g)?.length, 2);
 });
 
 test("the first pending image has its composer preview before history arrives", () => {

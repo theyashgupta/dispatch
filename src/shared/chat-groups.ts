@@ -321,6 +321,7 @@ export function withPendingSend(
   pending: {
     text: string;
     after: number;
+    midTurn?: boolean;
     attachments?: SessionAttachment[];
   } | null,
 ): ChatEvent[] {
@@ -342,6 +343,7 @@ export function withPendingSend(
       seq: (events.at(-1)?.seq ?? 0) + 1,
       type: "user",
       text: pending.text,
+      ...(pending.midTurn !== undefined && { midTurn: pending.midTurn }),
       ...(pending.attachments?.length && { attachments: pending.attachments }),
     },
   ];
