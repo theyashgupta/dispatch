@@ -88,6 +88,7 @@ async function openChat(
   page: Page,
   theme: string,
   responses: Record<string, unknown>,
+  holdBoardStream = false,
 ) {
   await page.clock.install({ time: now });
   await page.clock.setFixedTime(now);
@@ -98,7 +99,7 @@ async function openChat(
   await mockAccounts(page, now);
   await page.route(
     (url) => url.pathname === "/api/stream",
-    (route) => route.abort(),
+    (route) => (holdBoardStream ? undefined : route.abort()),
   );
   await page.route(
     (url) => url.pathname === base + "/transcript/stream",
@@ -228,7 +229,7 @@ for (const theme of ["light", "dark"] as const) {
           await page.route("**/input", (route) =>
             route.fulfill({ status: 409, json: { error: "steer-refused" } }),
           );
-          await openChat(page, theme, responses);
+          await openChat(page, theme, responses, true);
           const box = page.locator("[data-composer]");
           const send = page.getByRole("button", {
             name: running ? "Steer message" : "Send",
@@ -274,6 +275,7 @@ for (const theme of ["light", "dark"] as const) {
             await expect(box).not.toHaveAttribute("data-send-pending", "true");
           }
           await expect(page.getByText(/Claude/)).toHaveCount(0);
+          await expect(page.getByText(/Disconnected/)).toHaveCount(0);
           if (["empty", "permission", "stopping"].includes(state))
             await expect(send).toHaveCount(0);
           else await expect(send).toBeVisible();
