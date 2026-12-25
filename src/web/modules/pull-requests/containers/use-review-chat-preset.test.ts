@@ -27,13 +27,16 @@ test("stream review uses Ask and ignores returned text", () => {
     notice: null,
     unsent: "returned",
   });
-  function value(preset: { text: string } | null) {
+  function value(
+    preset: { text: string } | null,
+    shownSession: typeof session = session,
+  ) {
     const html = renderToStaticMarkup(
       createElement(
         QueryClientProvider,
         { client },
         createElement(PrReviewChatContainer, {
-          session,
+          session: shownSession,
           run: { costUsd: 0 } as ReviewRun,
           shown: true,
           raiseCap: null,
@@ -46,6 +49,8 @@ test("stream review uses Ask and ignores returned text", () => {
   }
   assert.equal(value({ text: "question" }), "question");
   assert.equal(value(null), "");
-  Object.assign(session, { runtime: "tmux", tmuxSession: "pane" });
-  assert.equal(value(null), "returned");
+  assert.equal(
+    value(null, { ...session, runtime: "tmux", tmuxSession: "pane" }),
+    "returned",
+  );
 });

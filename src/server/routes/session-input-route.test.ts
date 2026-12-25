@@ -424,11 +424,14 @@ void test("a stored retry answers before a session or runtime change can refuse 
   let activeSessionId: string = other;
   t.mock.method(store, "getCard", (key: string) => {
     if (key !== card.id) return getCard(key);
-    const active = { ...session, id: activeSessionId };
-    if (terminal) {
-      delete active.runtime;
-      Object.assign(active, { tmuxSession: "pane" });
-    }
+    const active: typeof session = terminal
+      ? {
+          ...session,
+          id: activeSessionId,
+          runtime: "tmux",
+          tmuxSession: "pane",
+        }
+      : { ...session, id: activeSessionId };
     return {
       ...original,
       activeSessionId,
