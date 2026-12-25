@@ -335,7 +335,7 @@ export function ChatComposer({
   useLayoutEffect(() => {
     if (!recovery) return;
     saved.edit(draft);
-    if (recovery.stored) drop(held.current.map((a) => a.id));
+    if (recovery.stored) setAttachments((held.current = []));
     onStored?.();
   }, [recovery, saved, draft, onStored]);
 

@@ -76,9 +76,12 @@ async function reload(
   });
   let rowsAtReceipt: QueueRow[] | undefined;
   const unsubscribe = client.getQueryCache().subscribe((event) => {
+    const key: readonly unknown[] = Array.isArray(event.query.queryKey)
+      ? event.query.queryKey
+      : [];
     if (
       event.type === "updated" &&
-      (event.query.queryKey as unknown[])[0] === "draft-receipt" &&
+      key[0] === "draft-receipt" &&
       event.action.type === "success"
     )
       rowsAtReceipt = client.getQueryData<QueueRow[]>(list);
