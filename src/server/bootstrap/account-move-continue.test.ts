@@ -46,6 +46,7 @@ async function limitedTurn(t: TestContext, supervisor = stream) {
   const sid = card().activeSessionId!;
   await store.setSessionRuntime(id, sid, "stream");
   const session = () => card().sessions!.find((s) => s.id === sid)!;
+  let onAccountWrite: (() => void) | undefined;
   let stateWrite: Promise<boolean> | undefined;
   setBoardRepository(
     fakeBoardRepository({
@@ -65,7 +66,11 @@ async function limitedTurn(t: TestContext, supervisor = stream) {
       setStatusReason: store.setStatusReason.bind(store),
       applyMarker: store.applyMarker.bind(store),
       getBoard: store.getBoard.bind(store),
-      setSessionAccount: store.setSessionAccount.bind(store),
+      setSessionAccount(...args) {
+        const write = store.setSessionAccount(...args);
+        onAccountWrite?.();
+        return write;
+      },
       recordAccountEvent: store.recordAccountEvent.bind(store),
       clearPendingAccountsExcept: store.clearPendingAccountsExcept.bind(store),
       setPendingAccount: store.setPendingAccount.bind(store),
@@ -126,19 +131,26 @@ async function limitedTurn(t: TestContext, supervisor = stream) {
   assert.equal(session().state, "usage_limit_wait");
   assert.equal(supervisor.streamBusy(sid), true);
 
+  const finish = () =>
+    receive(
+      '{"type":"result","subtype":"error_during_execution","is_error":true}',
+    );
+
   return {
     id,
     sid,
     stop: () => supervisor.interruptStreamTurn(id, sid),
     async stopAndFinish() {
       assert.ok(await supervisor.interruptStreamTurn(id, sid));
-      receive(
-        '{"type":"result","subtype":"error_during_execution","is_error":true}',
-      );
+      finish();
       await stateWrite;
       await setImmediate();
       assert.equal(supervisor.streamBusy(sid), false);
-      assert.equal(supervisor.streamInterrupted(sid), true);
+      assert.equal(supervisor.streamInterrupted(sid), false);
+    },
+    state: () => session().state,
+    finishDuringAccountWrite() {
+      onAccountWrite = finish;
     },
     reject,
     flush: () => stateWrite,
@@ -216,6 +228,51 @@ void test("a terminal limit after a chat Stop gets Continue once when moved", as
   assert.ok(store.getCard(turn.id)?.sessions?.[0].tmuxSession);
   await store.setSessionStateIfSession(turn.id, turn.sid, "usage_limit_wait");
   await store.detachSessionTerminal(turn.id, turn.sid);
+  await turn.move();
+  assert.equal(turn.count(), 1);
+});
+
+void test("a rejection after a stopped turn ends puts the session back at the limit", async (t) => {
+  const turn = await limitedTurn(t);
+  await turn.stopAndFinish();
+  assert.equal(turn.state(), "idle");
+  turn.reject();
+  await turn.flush();
+  assert.equal(turn.state(), "usage_limit_wait");
+  assert.equal(stream.streamInterrupted(turn.sid), false);
+});
+
+void test("Stop suppresses Continue when the result arrives during the account write", async (t) => {
+  const turn = await limitedTurn(t);
+  assert.ok(await turn.stop());
+  await turn.flush();
+  t.mock.timers.tick(60_000);
+  turn.finishDuringAccountWrite();
+  await turn.move();
+  assert.equal(turn.count(), 0);
+});
+
+void test("a Stop during close ends with the move and a later limit continues once", async (t) => {
+  const { streamTools } =
+    (await import("../services/orchestration/cleanup.js")) as Pick<
+      typeof import("../services/orchestration/cleanup.js"),
+      "streamTools"
+    >;
+  const watch = t.mock.method(streamTools, "watchStop");
+  const turn = await limitedTurn(t);
+  t.mock.timers.tick(60_000);
+  turn.duringClose(() => {
+    void turn.stop();
+  });
+  await turn.move();
+  assert.equal(turn.count(), 0);
+  assert.equal(stream.streamInterrupted(turn.sid), false);
+  assert.equal(watch.mock.calls[0].result?.stopped(), false);
+  await store.setSessionAccount(turn.id, turn.sid, source);
+  assert.equal(await stream.sendStream(turn.id, turn.sid, "next"), "sent");
+  turn.reject();
+  await turn.flush();
+  t.mock.timers.tick(60_000);
   await turn.move();
   assert.equal(turn.count(), 1);
 });
