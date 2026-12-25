@@ -1,7 +1,24 @@
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import test from "node:test";
-import { cancellation, createRunner } from "./run-tests.mjs";
+import { cancellation, createRunner, timing } from "./run-tests.mjs";
+
+test("timing reports two paths in one argument on one line", async (t) => {
+  const error = t.mock.method(console, "error", () => {});
+  const code = await timing(
+    () => assert.fail("unexpected run"),
+    ["a.test.ts b.test.ts"],
+  );
+  assert.equal(code, 2);
+  assert.deepEqual(
+    error.mock.calls.map((call) => call.arguments),
+    [
+      [
+        '✖ 0 tests ran, no test file matches: "a.test.ts b.test.ts" One argument holds several paths. zsh does not split a variable by default. Use ${=VAR}.',
+      ],
+    ],
+  );
+});
 
 test("forward once and exit immediately on the next signal", () => {
   const calls = [];
