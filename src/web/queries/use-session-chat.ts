@@ -651,6 +651,7 @@ export function useSessionChat({
         "provider-not-ready",
         "folder-untrusted",
         "handoff-failed",
+        "provider-stop-failed",
       ].includes(result.error ?? "") ||
         (picker?.pendingSwitch && result.error !== "still-storing"));
     if (

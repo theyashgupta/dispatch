@@ -1,8 +1,10 @@
-import { switchChat } from "./chat-switch.service.js";
+import { providerSendRefusal } from "../../../shared/model-picker.js";
+import { secretRefusal, switchChat } from "./chat-switch.service.js";
 import fsp from "node:fs/promises";
 import {
   deleteHandoff,
   handoffTimeline,
+  HandoffSecret,
   needsFreshThread,
   recordHandoffSegment,
 } from "../handoff/index.js";
@@ -38,6 +40,7 @@ import {
 import { DEFAULT_BOARD_KEY } from "../../../shared/board-key.js";
 import {
   chatCapRefusal,
+  SWITCH_HISTORY_FAILURE,
   HANDOFF_COMMAND_REASON,
   CHAT_FOLDER_UNTRUSTED,
   CHAT_FOLDER_UNTRUSTED_REASON,
@@ -434,7 +437,7 @@ function assertQueueEmpty(key: string, queued: number) {
       (r) => !r.system && (r.state === "waiting" || r.state === "held"),
     )
   )
-    throw refusal("chat-busy", "Send or delete the held messages first.");
+    throw refusal("chat-busy", "Send or delete the queued messages first.");
 }
 function assertSwitchIdle(chat: ChatRow, pick: PendingSwitch, ownSend = false) {
   const { id } = chat;
@@ -690,7 +693,7 @@ async function chatLaunch(
     if (state !== "ready")
       throw refusal(
         "provider-not-ready",
-        `${provider.label} is not ready (${state}).`,
+        providerSendRefusal(provider.label, state),
       );
     await admitChat(id, providerId);
     return { argv: [], env: {}, cwd: requireChat(id).folder };
@@ -711,7 +714,12 @@ async function chatLaunch(
   );
   const claudePath = await chatStreamTools.resolveClaude();
   if (claudePath === null) {
-    throw refusal("claude-missing", CLAUDE_MISSING);
+    throw refusal(
+      "claude-missing",
+      target
+        ? "Dispatch could not find Claude Code. Install it or choose another provider."
+        : CLAUDE_MISSING,
+    );
   }
   if (!target)
     void writeChat(id, (c) => {
@@ -756,14 +764,18 @@ async function chatLaunch(
 }
 
 function checkHandoffMessage(
+  chat: ChatRow,
   files: readonly { name: string }[],
   text?: string,
 ) {
-  if (
-    (text !== undefined && containsSecret(text)) ||
-    files.some((file) => containsSecret(file.name))
-  )
-    throw refusal("handoff-secret", "Secret in message 0");
+  if (text !== undefined && containsSecret(text))
+    throw secretRefusal(chat, new HandoffSecret("draft"), true);
+  if (files.some((file) => containsSecret(file.name)))
+    throw secretRefusal(
+      chat,
+      new HandoffSecret("filename"),
+      text !== undefined,
+    );
 }
 
 function rejectQueuedImages(chat: ChatRow, rowId?: string) {
@@ -778,7 +790,8 @@ function rejectQueuedImages(chat: ChatRow, rowId?: string) {
   ) {
     throw new ValidationError("invalid-attachment", {
       rule: "type",
-      reason: "Codex chats do not accept images.",
+      reason:
+        "Codex does not accept images. Remove the queued message with the image.",
     });
   }
 }
@@ -802,7 +815,7 @@ const chatStreamPort: StreamOwnerPort = {
         "Send a new message to finish the provider switch.",
       );
     if (retry && chat.handoffSegments && selected?.state === "failed")
-      checkHandoffMessage(selected.files, selected.text);
+      checkHandoffMessage(chat, selected.files, selected.text);
     rejectQueuedImages(chat, selected?.id);
   },
   async prepareQueue(id) {
@@ -979,7 +992,7 @@ async function sendAdmitted(
       if (options.continuation)
         throw refusal("chat-busy", "Send a message to switch providers.");
       assertSwitchIdle(chat, pick, true);
-      checkHandoffMessage(uploads);
+      checkHandoffMessage(chat, uploads);
       switchingNow = true;
       switching.add(id);
       if (chat.worktree) await assertChatWorktreePresent(chat);
@@ -1043,11 +1056,9 @@ async function sendAdmitted(
           limited.delete(id);
         },
       }).catch((error: unknown) => {
+        if (error instanceof HandoffSecret) throw secretRefusal(chat, error);
         if (error instanceof HttpError) throw error;
-        throw refusal(
-          "handoff-failed",
-          "Dispatch could not hand off the chat. Try again or select the previous provider.",
-        );
+        throw refusal("handoff-failed", SWITCH_HISTORY_FAILURE);
       });
     }
     if (!pick && chat.worktree) await assertChatWorktreePresent(chat);

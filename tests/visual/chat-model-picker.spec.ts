@@ -139,7 +139,11 @@ async function mockModels(
     )
       return route.fulfill({
         status: 409,
-        json: { error: "handoff-secret", message: "Secret in message 0" },
+        json: {
+          error: "handoff-secret",
+          message:
+            "Switch stopped: your new message looks like it contains a secret. Remove the secret, or stay on Codex.",
+        },
       });
     if (route.request().method() !== "GET") return route.abort();
     if (path === "/api/stream" || path === base + "/transcript/stream")
@@ -196,7 +200,7 @@ test("a trust confirmation saves the pick without retrying the refused draft", a
   ).toBeDisabled();
   await expect(
     page.getByText(
-      "Send a message or cancel the pending handoff before using a command.",
+      "Send a message or cancel the switch before using a command.",
     ),
   ).toBeVisible();
   await page.keyboard.press("Escape");
@@ -254,7 +258,11 @@ for (const colorScheme of ["light", "dark"] as const) {
               ).toBeVisible();
             } else {
               await draft.press("Enter");
-              await expect(page.getByText("Secret in message 0")).toBeVisible();
+              await expect(
+                page.getByText(
+                  "Switch stopped: your new message looks like it contains a secret. Remove the secret, or stay on Codex.",
+                ),
+              ).toBeVisible();
             }
             await expect(draft).toHaveValue("Describe the last attempt.");
             await expect(draft).toBeEditable();

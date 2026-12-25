@@ -345,7 +345,10 @@ export async function checkedInput(
   const files = decodeAttachments(uploads);
   if (providerId === "codex") {
     if (files.some((file) => file.type.kind === "image"))
-      refuseAttachment("type", "Codex chats do not accept images.");
+      refuseAttachment(
+        "type",
+        "Codex does not accept images. Remove the image or change provider.",
+      );
     if (files.length) return files;
   }
   if (

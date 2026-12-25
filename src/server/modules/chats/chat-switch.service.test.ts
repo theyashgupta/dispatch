@@ -314,8 +314,10 @@ test("secrets, unavailability and failed opens leave the old row pending", async
   await assert.rejects(sendChatInput(id, "next", []), {
     status: 409,
     details: {
-      reason: "Secret in user_message 0",
-      message: "Secret in user_message 0",
+      reason:
+        "Switch stopped: message 1 looks like it contains a secret. Stay on Claude.",
+      message:
+        "Switch stopped: message 1 looks like it contains a secret. Stay on Claude.",
     },
   });
   assert.equal(table.writes.length, count);
@@ -326,7 +328,7 @@ test("secrets, unavailability and failed opens leave the old row pending", async
   ready = true;
   fails = true;
   const reason =
-    "Dispatch could not hand off the chat. Try again or select the previous provider.";
+    "Dispatch could not transfer the chat history. Try again or choose another provider.";
   await assert.rejects(sendChatInput(id, "next", []), {
     status: 409,
     code: "handoff-failed",
@@ -548,9 +550,9 @@ test("commands cannot send history or change a saved pick in either direction", 
           code: "handoff-command",
           details: {
             reason:
-              "Send a message or cancel the pending handoff before using a command.",
+              "Send a message or cancel the switch before using a command.",
             message:
-              "Send a message or cancel the pending handoff before using a command.",
+              "Send a message or cancel the switch before using a command.",
           },
         },
       );
@@ -622,7 +624,7 @@ test("a missing required transcript gives a safe conflict before contacting the 
   await pickChatProvider(id, { provider: "claude" });
   const before = calls.length;
   const reason =
-    "Dispatch could not hand off the chat. Try again or select the previous provider.";
+    "Dispatch could not transfer the chat history. Try again or choose another provider.";
   await assert.rejects(sendChatInput(id, "next", []), {
     code: "handoff-failed",
     status: 409,
@@ -698,10 +700,13 @@ test("a queued handoff scans both directions before storing a message or contact
         provider === "codex" ? user("before", prior) : codexLine(prior),
       );
       const message = randomUUID();
+      const current = provider === "codex" ? "Claude" : "Codex";
       const reason =
         kind === "user_message"
-          ? "Secret in user_message 0"
-          : "Secret in message 0";
+          ? `Switch stopped: message 1 looks like it contains a secret. Stay on ${current}.`
+          : kind === "file"
+            ? `Switch stopped: an attached file name in your new message looks like it contains a secret. Remove the secret, or stay on ${current}.`
+            : `Switch stopped: your new message looks like it contains a secret. Remove the secret, or stay on ${current}.`;
       await assert.rejects(
         sendChatInput(
           id,
@@ -964,7 +969,7 @@ test("the provider route requires a user fetch and rejects held and waiting user
     assert.equal(result.status, 409);
     assert.match(
       JSON.stringify(result.body),
-      /reason.*Send or delete the held messages first\./,
+      /reason.*Send or delete the queued messages first\./,
     );
     await assert.rejects(sendChatInput(id, "blocked", []), { status: 409 });
   }
@@ -1190,7 +1195,10 @@ test("after switching, only failed retries are scanned for secrets in text and a
                 rev: row.rev,
               });
         if (action === "failed" && value !== "clean") {
-          const reason = "Secret in message 0";
+          const reason =
+            value === "file"
+              ? "Message not sent: an attached file name in your new message looks like it contains a secret. Remove the secret and send a new message."
+              : "Message not sent: your new message looks like it contains a secret. Remove the secret and send a new message.";
           assert.equal(response.status, 409, label);
           assert.deepEqual(
             response.body,
@@ -1270,7 +1278,11 @@ test("a detached old Codex process must stop even when the stream is gone", asyn
   await pickChatProvider(id, { provider: "claude" });
   stopFails = true;
   const count = opens.length;
-  await assert.rejects(sendChatInput(id, "switch", []), { status: 409 });
+  const reason = "Dispatch could not stop Codex. Try again.";
+  await assert.rejects(sendChatInput(id, "switch", []), {
+    status: 409,
+    details: { reason, message: reason },
+  });
   stopFails = false;
   assert.equal(stopped.at(-1), "codex:" + chatKey(id));
   assert.equal(opens.length, count);
@@ -1432,7 +1444,7 @@ test("chat deletion retains the handoff on failure and cleans every Codex log on
 });
 
 test("recovery and provider changes check queued rows before opening and allow a retry after removal", async (t) => {
-  const blocked = "Send or delete the held messages first.";
+  const blocked = "Send or delete the queued messages first.";
   const full = "The queue is full. Remove a message first.";
   const cases = [
     ["same", "count", full],

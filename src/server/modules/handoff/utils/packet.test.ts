@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildPacket } from "./packet.js";
+import { buildPacket, HandoffSecret } from "./packet.js";
 import { historyItems } from "./history-items.js";
 import type {
   ChatEventBody,
@@ -76,8 +76,8 @@ test("refuses before budgeting and never exposes secret text or cause", () => {
     assert.throws(
       () => buildPacket(history(row), input),
       (error: unknown) =>
-        error instanceof Error &&
-        /^Secret in \w+ 0$/.test(error.message) &&
+        error instanceof HandoffSecret &&
+        error.message === "Possible secret" &&
         error.cause === undefined,
     );
   }
@@ -88,7 +88,10 @@ test("refuses before budgeting and never exposes secret text or cause", () => {
           ...input,
           [field]: secret,
         }),
-      /^Error: Secret in (header|message) 0$/,
+      {
+        kind: field === "message" ? "draft" : "header",
+        message: "Possible secret",
+      },
     );
   assert.throws(
     () =>
@@ -112,7 +115,7 @@ test("only the latest plan is rendered but all plans are scanned", () => {
   assert.throws(
     () =>
       buildPacket(history(plan("sk-" + "x".repeat(40)), plan("latest")), input),
-    /Secret in proposed_plan 0/,
+    { kind: "proposed_plan", position: undefined },
   );
 });
 
@@ -162,7 +165,7 @@ test("scan before dropping attachment lines and excluding mapper truncations", (
           history({ type: "user", text: text + secret + "\n[truncated]" }),
           input,
         ),
-      /Secret in user_message 0/,
+      { kind: "user_message", position: 1 },
     );
   }
   assert.equal(
@@ -196,8 +199,9 @@ test("adjacent candidates refuse split credentials before selection", () => {
     assert.throws(
       () => buildPacket(rows, input),
       (error: unknown) =>
-        error instanceof Error &&
-        /^Secret in \w+ \d+$/.test(error.message) &&
+        error instanceof HandoffSecret &&
+        error.position === 1 &&
+        error.message === "Possible secret" &&
         error.cause === undefined,
     );
   }
@@ -209,7 +213,7 @@ test("adjacent history and current message refuse a split assignment", () => {
         ...input,
         message: "v".repeat(32),
       }),
-    /^Error: Secret in \w+ \d+$/,
+    { kind: "user_message", position: 1 },
   );
 });
 test("clipped notices and errors count as omissions while intact ellipses survive", () => {
@@ -276,8 +280,9 @@ test("split secrets refuse across newlines and removed items", () => {
       missed.push(index);
     } catch (error) {
       assert.ok(
-        error instanceof Error &&
-          /^Secret in user_message \d+$/.test(error.message) &&
+        error instanceof HandoffSecret &&
+          error.kind === "user_message" &&
+          error.message === "Possible secret" &&
           error.cause === undefined,
       );
     }
@@ -305,5 +310,55 @@ test("Codex gets each selected role once with the same quoted history as inline 
   assert.equal(
     packet.items.map((i) => i.content[0].text).join("\n\n"),
     packet.context,
+  );
+});
+
+test("secret positions count timeline messages even outside the selected history", () => {
+  const secret = "npm_" + "x".repeat(40);
+  const rows = historyItems(
+    [
+      {
+        nativeId: "b",
+        events: [{ type: "user", text: "old", id: "old", seq: 0 }],
+      },
+      {
+        nativeId: "a",
+        events: [
+          { type: "error", text: "failed", id: "e", seq: 0 },
+          { type: "assistant", text: secret, id: "answer", seq: 1 },
+        ],
+      },
+    ],
+    "b",
+    {},
+  );
+  assert.throws(() => buildPacket(rows, input), {
+    kind: "assistant_message",
+    position: 2,
+  });
+  assert.throws(
+    () =>
+      buildPacket(
+        history(
+          { type: "user", text: "ask" },
+          {
+            type: "tool",
+            name: "plan",
+            summary: "",
+            detail: { kind: "plan", plan: secret },
+          },
+          { type: "assistant", text: "reply" },
+        ),
+        input,
+      ),
+    { kind: "proposed_plan", position: 1, relation: "after" },
+  );
+  assert.throws(
+    () =>
+      buildPacket(
+        history({ type: "error", text: secret }, { type: "user", text: "ask" }),
+        input,
+      ),
+    { kind: "error", position: 1, relation: "before" },
   );
 });

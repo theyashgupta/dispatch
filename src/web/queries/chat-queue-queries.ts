@@ -65,7 +65,7 @@ export function queueMutation(client: QueryClient, owner: string) {
     try {
       await client.fetchQuery(options);
     } catch {
-      toast.error("Dispatch could not read the queue.");
+      toast.error("Dispatch could not read the queue. Try again.");
     }
   };
   return {
@@ -76,8 +76,23 @@ export function queueMutation(client: QueryClient, owner: string) {
         client.setQueryData(["queue-receipt", input.row.id], "removed");
     },
     onSettled: async (result: Result | undefined) => {
-      if (!result || (!result.ok && result.status !== 409))
-        toast.error("Dispatch could not change the queue.");
+      if (!result || (!result.ok && result.status !== 409)) {
+        const body =
+          result &&
+          !result.ok &&
+          result.error === "invalid-attachment" &&
+          "body" in result
+            ? result.body
+            : null;
+        toast.error(
+          body &&
+            typeof body === "object" &&
+            "reason" in body &&
+            typeof body.reason === "string"
+            ? body.reason
+            : "Dispatch could not change the queue. Try again.",
+        );
+      }
       await refresh(result);
     },
   };

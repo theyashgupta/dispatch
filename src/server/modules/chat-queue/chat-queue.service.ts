@@ -1,3 +1,4 @@
+import { SWITCH_QUEUE_FAILURE } from "../../../shared/chats.js";
 import { uploadLocation } from "../chat-attachments/index.js";
 import { randomUUID } from "node:crypto";
 import { showsQueue } from "../../../shared/chat-queue.js";
@@ -223,8 +224,7 @@ function readForSwitch<T>(read: (db: ReturnType<typeof records>) => T): T {
   try {
     return read(records());
   } catch {
-    const reason =
-      "Could not read the message queue. Try switching providers again.";
+    const reason = SWITCH_QUEUE_FAILURE;
     throw new ConflictError("queue-read-failed", { reason, message: reason });
   }
 }

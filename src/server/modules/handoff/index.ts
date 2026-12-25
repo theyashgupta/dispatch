@@ -1,3 +1,4 @@
+export { HandoffSecret } from "./utils/index.js";
 export {
   deleteHandoff,
   prepareHandoff,

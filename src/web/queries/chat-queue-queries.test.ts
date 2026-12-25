@@ -77,6 +77,16 @@ test("queue actions send the revision or hold and reload on conflicts", async (t
       ["/api/queue?owner=a%20b", undefined, undefined],
     ]);
   }
+  const reason =
+    "Codex does not accept images. Remove the queued message with the image.";
+  await mutation.onSettled({
+    ok: false,
+    status: 400,
+    statusText: "Bad Request",
+    error: "invalid-attachment",
+    body: { reason },
+  });
+  assert.equal(notes.pop(), reason);
   client.clear();
 });
 

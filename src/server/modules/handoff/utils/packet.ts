@@ -7,20 +7,38 @@ import {
   renderHistory,
   selectHistory,
 } from "./budget.js";
-import type { historyItems } from "./history-items.js";
+import type { historyItems, HistoryItem } from "./history-items.js";
 
-export function check(text: string, kind: string, index: number) {
-  if (containsSecret(text)) throw new Error(`Secret in ${kind} ${index}`);
+type Kind = HistoryItem["kind"] | "header" | "draft" | "filename";
+
+export class HandoffSecret extends Error {
+  readonly kind: Kind;
+  readonly position?: number;
+  readonly relation?: "before" | "after";
+
+  constructor(kind: Kind, position?: number, relation?: "before" | "after") {
+    super("Possible secret");
+    this.kind = kind;
+    this.position = position;
+    this.relation = relation;
+  }
 }
 
-function checkNeighbors(
-  items: readonly { text: string; kind: string; index?: number }[],
-  message: string,
+type Candidate = ReturnType<typeof historyItems>["items"][number];
+
+function check(
+  text: string,
+  item: Pick<Candidate, "position" | "relation"> & { kind: Kind },
 ) {
+  if (containsSecret(text))
+    throw new HandoffSecret(item.kind, item.position, item.relation);
+}
+
+function checkNeighbors(items: readonly Candidate[], message: string) {
   for (const [index, item] of items.entries()) {
     const next = items[index + 1]?.text ?? message;
-    check(item.text + next, item.kind, item.index ?? index);
-    check(item.text + " " + next, item.kind, item.index ?? index);
+    check(item.text + next, item);
+    check(item.text + " " + next, item);
   }
 }
 
@@ -38,13 +56,12 @@ export function buildPacket(
   },
 ) {
   const coverage = `Context handoff (${history.strategy}). From model: ${input.fromModel}. To model: ${input.toModel}.`;
-  check(coverage, "header", 0);
-  check(input.message, "message", 0);
+  check(coverage, { kind: "header" });
+  check(input.message, { kind: "draft" });
   let lastPlan = -1;
   for (const [index, item] of history.items.entries()) {
-    check(renderHistoricalMessage(item), item.kind, index);
-    for (const name of item.attachmentNames ?? [])
-      check(name, item.kind, index);
+    check(renderHistoricalMessage(item), item);
+    for (const name of item.attachmentNames ?? []) check(name, item);
     if (item.kind === "proposed_plan") lastPlan = index;
   }
   checkNeighbors(history.items, input.message);
@@ -66,7 +83,7 @@ export function buildPacket(
         ? item.text.replace(/(?:^|\r?\n\r?\n)Attached files: [^\r\n]*$/u, "")
         : item.text;
     if (!text.trim()) return [];
-    return [{ ...item, itemId, text, index }];
+    return [{ ...item, itemId, text }];
   });
   if (!cleaned.length && !omitted.length) return null;
   checkNeighbors(cleaned, input.message);
@@ -87,7 +104,7 @@ export function buildPacket(
   )
     throw new Error("Handoff budget too small");
   const context = renderHistory(selected.messages, selected.context);
-  check(context, "header", 0);
+  check(context, { kind: "header" });
   return {
     context,
     items: historyResponseItems(selected.messages, selected.context),

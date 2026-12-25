@@ -119,6 +119,10 @@ function pickerModel(
       : [],
   };
 }
+export function providerSendRefusal(label: string, state: string | null) {
+  return `${providerUnavailable(label, state)} Try again or choose another provider.`;
+}
+
 export function providerUnavailable(label: string, state: string | null) {
   switch (state) {
     case "not-installed":

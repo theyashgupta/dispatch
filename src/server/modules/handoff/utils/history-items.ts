@@ -113,6 +113,7 @@ export function historyItems(
     nativeId: string;
     events: ChatEvent[];
     stopped?: ReadonlySet<string>;
+    secretBlocks?: ReadonlySet<number>;
   }[],
   target: string,
   lastDelivered: Record<string, string | null> | null,
@@ -120,8 +121,10 @@ export function historyItems(
   const end = new Map<string, string | null>();
   const cursors = new Map<string, number>();
   const rows = [];
+  const messages: number[] = [];
+  let secretBlock: number | null = null;
   let boundary = -1;
-  for (const { nativeId, events, stopped } of logs) {
+  for (const { nativeId, events, stopped, secretBlocks } of logs) {
     for (const event of events) {
       if (event.parent !== undefined) continue;
       if (isStableId(event.id)) {
@@ -136,6 +139,10 @@ export function historyItems(
         end.set(nativeId, null);
       }
       if (event.type === "context_cleared") boundary = rows.length;
+      if (event.type === "user" || event.type === "assistant") {
+        messages.push(rows.length);
+        if (secretBlocks?.has(event.seq)) secretBlock = messages.length;
+      }
       rows.push({ event, nativeId, stopped });
     }
   }
@@ -143,9 +150,14 @@ export function historyItems(
     lastDelivered !== null &&
     Object.keys(lastDelivered).every((id) => cursors.has(id)) &&
     (boundary < 0 || (cursors.get(rows[boundary].nativeId) ?? -1) >= boundary);
-  const items: HistoryItem[] = [];
+  const items: (HistoryItem & {
+    position?: number;
+    relation?: "before" | "after";
+  })[] = [];
+  let count = 0;
   for (let index = boundary + 1; index < rows.length; index++) {
     const { event, nativeId, stopped } = rows[index];
+    while (count < messages.length && messages[count] <= index) count++;
     if (
       nativeId === target ||
       (delta && index <= (cursors.get(nativeId) ?? -1))
@@ -155,9 +167,19 @@ export function historyItems(
     if (!message) continue;
     if (event.type === "assistant" && stopped?.has(event.id))
       message.status = "stopped";
-    items.push(message);
+    if (event.type === "user" || event.type === "assistant")
+      items.push({ ...message, position: count });
+    else if (!messages.length) items.push(message);
+    else if (
+      !count ||
+      (count < messages.length &&
+        messages[count] - index < index - messages[count - 1])
+    )
+      items.push({ ...message, position: count + 1, relation: "before" });
+    else items.push({ ...message, position: count, relation: "after" });
   }
   return {
+    secretBlock,
     strategy: delta ? "delta" : "full",
     items,
     end: Object.fromEntries(end),

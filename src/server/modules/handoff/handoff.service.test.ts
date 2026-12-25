@@ -142,7 +142,7 @@ test("failed and interrupted sends cannot reuse the uncertain native id", async 
 test("a secret message and empty history leave no pending claim", async () => {
   await assert.rejects(
     prepareHandoff(chat(), "claude", "npm_" + "x".repeat(40), "two"),
-    /^Error: Secret in message 0$/,
+    { kind: "draft", message: "Possible secret" },
   );
   assert.deepEqual(readHandoff(chatId).deliveries, []);
   fs.writeFileSync(file, "");

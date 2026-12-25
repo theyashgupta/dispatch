@@ -83,9 +83,11 @@ export function ChatContainer({ chat }: ChatContainerProps) {
         if (folder && pick.provider === "claude" && !pick.trustFolder)
           setTrust({ folder, pick });
         setPickError(
-          result.message ||
-            result.reason ||
-            "Could not save the provider. Try again.",
+          chatSendFailureCopy(
+            result,
+            providerLabel(pick.provider),
+            providerLabel(provider),
+          ),
         );
         return;
       }
@@ -140,7 +142,11 @@ export function ChatContainer({ chat }: ChatContainerProps) {
     isLive: (current) => current?.alive === true,
     showStoredModelNote: false,
     sendFailureText: (failure) =>
-      chatSendFailureCopy(failure, providerLabel(selected)),
+      chatSendFailureCopy(
+        failure,
+        providerLabel(selected),
+        pending ? providerLabel(provider) : undefined,
+      ),
     onAnswered: refresh,
     onSent: (result) => {
       setPickError(null);

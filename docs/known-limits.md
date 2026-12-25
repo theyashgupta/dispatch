@@ -57,7 +57,7 @@ Line form: `- Area: limit (ticket or pull request; release)`. A mark of `(not ch
 
 - Chat: The handoff secret scan is pattern based and incomplete. It does not detect other Authorization and Bearer syntax, other key labels and key names, secrets split with extra characters or across three or more items, encoded or coloured text, URLs with no scheme or no password part, other command flags, and other vendor token formats. (LOCAL-474; next)
 - Chat: The handoff scan can miss a password in a web link if it starts with digits followed by `/`, `?` or `#`, or contains a space, quote or backtick. (LOCAL-474; next)
-- Chat: The handoff scan can refuse ordinary text that looks like a secret, such as a working directory assigned to `PWD`. (LOCAL-474; next)
+- Chat: The handoff scan can refuse ordinary text that looks like a secret, such as a working directory assigned to `PWD`. Message numbers count your messages and replies from 1. You can edit a draft or rename an attachment. If the warning points to chat history, choose **Stay on Claude** or **Stay on Codex**. (LOCAL-474; next)
 - Chat: A withdrawn prompt can reappear in the chat view and in handoff history after a server restart because the server keeps withdrawn message IDs in memory. (LOCAL-474; next)
 - Chat: A second browser tab can still get a refusal (409) during a chat fork. A page refresh corrects this. (no reference; 4.28.5) (not checked again)
 - Chat: Resume, Restart and Run Claude stay disabled if a start step stays set. A review found no path to that state. (no reference; 4.28.5) (not checked again)

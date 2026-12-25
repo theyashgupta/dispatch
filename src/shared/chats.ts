@@ -139,9 +139,17 @@ export interface CreateChatRequest {
 }
 
 export const HANDOFF_COMMAND_REASON =
-  "Send a message or cancel the pending handoff before using a command.";
+  "Send a message or cancel the switch before using a command.";
 
 export const CHAT_FOLDER_UNTRUSTED = "folder-untrusted";
 
 export const CHAT_FOLDER_UNTRUSTED_REASON =
   "Claude does not trust this folder yet. Confirm that you trust it, then send again.";
+
+export const SWITCH_QUEUE_FAILURE =
+  "Could not read the message queue. Try switching providers again.";
+export const SWITCH_HISTORY_FAILURE =
+  "Dispatch could not transfer the chat history. Try again or choose another provider.";
+export function switchStopFailure(current: string) {
+  return `Dispatch could not stop ${current}. Try again.`;
+}

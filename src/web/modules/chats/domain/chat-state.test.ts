@@ -194,3 +194,27 @@ test("switch refusals preserve server detail", () => {
     );
   }
 });
+
+test("switch fallbacks never display raw provider states or queue codes", () => {
+  for (const error of [
+    "provider-not-ready",
+    "handoff-secret",
+    "handoff-command",
+    "provider-stop-failed",
+    "handoff-failed",
+    "queue-read-failed",
+    "chat-busy",
+    "memory-pressure",
+    "chat-cap-reached",
+    "folder-untrusted",
+  ]) {
+    const text = chatSendFailureCopy(
+      { status: 409, error, reason: "not-logged-in" },
+      "Claude",
+      "Codex",
+    );
+    assert.doesNotMatch(text, /not-logged-in/);
+    assert.match(text, /try|stay|send|wait/i);
+    if (error === "handoff-secret") assert.match(text, /Stay on Codex/);
+  }
+});

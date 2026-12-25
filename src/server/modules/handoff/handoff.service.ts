@@ -21,7 +21,13 @@ import {
   readHandoff,
   writeHandoff,
 } from "./data/index.js";
-import { check, buildPacket, historyItems, isStableId } from "./utils/index.js";
+import { containsSecret } from "../../shared/utils/index.js";
+import {
+  HandoffSecret,
+  buildPacket,
+  historyItems,
+  isStableId,
+} from "./utils/index.js";
 
 type Segment = ReturnType<typeof readHandoff>["segments"][number];
 
@@ -89,6 +95,7 @@ async function transcript(
 ) {
   const cwd = chat.folder;
   const configDir = configDirOf(chat);
+  const secretBlocks = new Set<number>();
   const stopped = new Set<string>();
   const history = getHistory(provider);
   const file = await history.resolvePath({
@@ -100,7 +107,7 @@ async function transcript(
   if (file === null) {
     if (nativeId !== target && !optionalFile)
       throw new HandoffTranscriptMissing();
-    return { events: [], stopped, found: false, next: 0 };
+    return { events: [], stopped, secretBlocks, found: false, next: 0 };
   }
   const root =
     provider === "codex"
@@ -116,7 +123,7 @@ async function transcript(
   const mapper = history.mapper({
     cwd,
     clearedFrom,
-    userText: blockReader(segments, nativeId, true),
+    userText: blockReader(segments, nativeId, secretBlocks),
     hidden: hiddenOf(key),
     matchAttachments: (text, digests) => matchAttachments(key, text, digests),
     onStoppedAnswer: (id) => {
@@ -137,6 +144,7 @@ async function transcript(
   return {
     events: [...events.values()],
     stopped,
+    secretBlocks,
     found: true,
     next: mapper.state().seq,
   };
@@ -181,6 +189,7 @@ async function readSegments(
       nativeId,
       boundary: boundaryOf(log),
       stopped: log.stopped,
+      secretBlocks: log.secretBlocks,
       found: log.found,
       next: log.next,
       events: log.events.filter(
@@ -191,11 +200,15 @@ async function readSegments(
   return logs;
 }
 
-function blockReader(segments: Segment[], nativeId: string, scan: boolean) {
+function blockReader(
+  segments: Segment[],
+  nativeId: string,
+  secretBlocks?: Set<number>,
+) {
   const blocks = segments.filter((s) => s.nativeId === nativeId && s.block);
   return (text: string, seq: number) => {
     if (!text.startsWith("[dispatch-handoff ")) return text;
-    if (scan) check(text, "user_message", seq);
+    if (secretBlocks && containsSecret(text)) secretBlocks.add(seq);
     for (const { block } of blocks) {
       if (!block || !text.startsWith(`[dispatch-handoff ${block.id}]\n`))
         continue;
@@ -272,7 +285,7 @@ export async function handoffTimeline(chat: Chat) {
             ? path.join(DISPATCH_DIR, "codex-events")
             : path.join(configDir, "projects"),
         blockId: blocks.get(nativeId),
-        userText: blockReader(segments, nativeId, false),
+        userText: blockReader(segments, nativeId),
       }),
     ),
   );
@@ -358,6 +371,10 @@ export async function prepareHandoff(
     resumeId ?? "",
     cursor ?? (resumeId ? {} : null),
   );
+  if (history.secretBlock !== null)
+    throw new HandoffSecret("user_message", history.secretBlock);
+  if (logs.some((log) => log.secretBlocks.size))
+    throw new HandoffSecret("header");
   const fromModel = liveModel ?? chat.modelChoice?.model ?? from;
   const packet = buildPacket(history, { message, fromModel, toModel });
   return {
@@ -365,6 +382,7 @@ export async function prepareHandoff(
     async includeGapFill() {
       if (!resumeId || !prior || provider !== "codex") return;
       const current = await transcript(prior, chat, resumeId, segments);
+      if (current.secretBlocks.size) throw new HandoffSecret("header");
       start = current.next;
       boundary = boundaryOf(current);
     },
