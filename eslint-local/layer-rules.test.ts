@@ -10,7 +10,48 @@ const root = path.resolve(import.meta.dirname, "..");
 const web = path.join(root, "src/web");
 const RULE = "boundaries/dependencies";
 
+const oxlintReactFaults = {
+  "rules-of-hooks": `import { useState } from "react";
+export function Sample({ ready }) { if (ready) useState(0); return null; }`,
+  "exhaustive-deps": `import { useEffect } from "react";
+export function Sample({ value }) { useEffect(() => console.log(value), []); return null; }`,
+  "static-components": `export function Sample() { function Child() { return <div />; } return <Child />; }`,
+  "use-memo": `import { useMemo } from "react";
+export function Sample() { const n = useMemo((value) => value * 2, []); return <p>{n}</p>; }`,
+  "preserve-manual-memoization": `import { useCallback } from "react";
+export function Sample({ value }) { const read = useCallback(() => value.label, [value?.label]); return <Child read={read} />; }`,
+  "incompatible-library": `import { useForm } from "react-hook-form";
+export function Sample() { const { watch } = useForm(); return <p>{watch("name")}</p>; }`,
+  refs: `import { useRef } from "react";
+export function Sample() { const ref = useRef(0); return <p>{ref.current}</p>; }`,
+  "set-state-in-effect": `import { useEffect, useState } from "react";
+export function Sample() { const [n, setN] = useState(0); useEffect(() => { setN(1); }, []); return <p>{n}</p>; }`,
+  "error-boundaries": `export function Sample() { try { return <Child />; } catch { return null; } }`,
+  "set-state-in-render": `import { useState } from "react";
+export function Sample() { const [n, setN] = useState(0); setN(1); return <p>{n}</p>; }`,
+  "unsupported-syntax": `export function Sample() { return <p>{arguments[0]}</p>; }`,
+};
+
+const eslintReactFaults = {
+  immutability: `export function Sample(props) { props.value = 1; return <p>{props.value}</p>; }`,
+  globals: `let count = 0;
+export function Sample() { count = 1; return <p>{count}</p>; }`,
+  purity: `export function Sample() { return <p>{Math.random()}</p>; }`,
+};
+
 const fixtures: Record<string, string> = {
+  ...Object.fromEntries(
+    Object.entries({ ...oxlintReactFaults, ...eslintReactFaults }).map(
+      ([name, source]) => [`viewer/fixture-${name}.tsx`, source],
+    ),
+  ),
+  "../server/fixture-line.ts": `// Plain comment\nexport const count = 1;`,
+  "../shared/fixture-floating.ts": `/** Floating */\n\nexport const count = 1;`,
+  "viewer/FixtureComment.tsx": `/** Attached */\nexport function Sample() { return null; }`,
+  "viewer/fixture-body.ts": `export function sample() {\n/** Nested */\nconst n = 1; return n; }`,
+  "viewer/fixture-attached.ts": `/** Attached */\nexport const count = 1;`,
+  "components/ui/fixture-comment.tsx": `// Plain comment\nexport const count = 1;`,
+  "viewer/FixtureDirective.tsx": `import { useRef } from "react";\n// oxlint-disable-next-line react/refs -- exercise the directive exemption\nexport function Sample() { const ref = useRef(0); return <p>{ref.current}</p>; }`,
   "modules/fixture-a/index.ts": `export { AView } from "./views/AView";\nexport { aLabel } from "./queries/a-queries";\n`,
   "modules/fixture-a/views/AView.tsx": `import { AContainer } from "../containers/AContainer";\n\nexport function AView() {\n  return <AContainer />;\n}\n`,
   "modules/fixture-a/containers/AContainer.tsx": `import { aLabel } from "../queries/a-queries";\n\nexport function AContainer() {\n  return <p>{aLabel}</p>;\n}\n`,
@@ -679,6 +720,62 @@ const banned: Record<string, string[]> = {
 for (const [rel, messages] of Object.entries(banned)) {
   void test(`${rel} fails the new-tree bans`, () => {
     assert.deepEqual(banMessages(rel), messages);
+  });
+}
+
+for (const name of Object.keys(eslintReactFaults)) {
+  void test(`only ESLint reports react-hooks/${name}`, () => {
+    const file = `viewer/fixture-${name}.tsx`;
+    const fault = results
+      .get(file)
+      ?.messages.find(({ ruleId }) => ruleId === `react-hooks/${name}`);
+    assert.equal(fault?.severity, 2);
+    assert.deepEqual(oxResults.get(`src/web/${file}`) ?? [], []);
+  });
+}
+
+const reactWarnings = new Set([
+  "exhaustive-deps",
+  "incompatible-library",
+  "set-state-in-effect",
+  "unsupported-syntax",
+]);
+
+for (const name of Object.keys(oxlintReactFaults)) {
+  void test(`oxlint reports react/${name}`, () => {
+    const findings = oxResults.get(`src/web/viewer/fixture-${name}.tsx`);
+    const fault = findings?.find(({ ruleId }) => ruleId === `react/${name}`);
+    assert.equal(
+      fault?.severity,
+      reactWarnings.has(name) ? "warning" : "error",
+      JSON.stringify(findings),
+    );
+  });
+}
+
+for (const file of [
+  "src/server/fixture-line.ts",
+  "src/shared/fixture-floating.ts",
+  "src/web/viewer/FixtureComment.tsx",
+  "src/web/viewer/fixture-body.ts",
+]) {
+  void test(`oxlint rejects the comment in ${file}`, () => {
+    const findings = oxResults.get(file);
+    assert.equal(
+      findings?.find(({ ruleId }) => ruleId === "local/comments-jsdoc-only")
+        ?.severity,
+      "error",
+    );
+  });
+}
+
+for (const file of [
+  "viewer/fixture-attached.ts",
+  "components/ui/fixture-comment.tsx",
+  "viewer/FixtureDirective.tsx",
+]) {
+  void test(`oxlint accepts the comment in ${file}`, () => {
+    assert.deepEqual(oxResults.get(`src/web/${file}`) ?? [], []);
   });
 }
 
