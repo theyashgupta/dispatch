@@ -1,4 +1,5 @@
-import { queuePicture } from "../../../shared/chat-queue.js";
+import { pictureSource } from "./picture-gallery";
+import { Button } from "@/components/ui/button";
 import { attachmentLayout } from "./attachment-layout";
 import { createContext, useContext, useState } from "react";
 import { Paperclip } from "lucide-react";
@@ -8,35 +9,48 @@ import { cn } from "@/lib/utils";
 export const ChatAttachmentContext = createContext<{
   sessionId?: string;
   previews?: Record<string, string>;
+  openPicture?: (key: string, opener: HTMLButtonElement) => void;
 }>({});
 
 interface ChatAttachmentsProps {
   files: SessionAttachment[];
-  pending: boolean;
+  eventId: string;
 }
 
 function Picture({
+  pictureKey,
   file,
   src,
   frame,
   fit,
 }: {
+  pictureKey: string;
   file: SessionAttachment;
   src?: string;
   frame: string;
   fit: string;
 }) {
+  const { openPicture } = useContext(ChatAttachmentContext);
   const [state, setState] = useState<"loading" | "ready" | "error">("loading");
   return (
-    <div
+    <Button
+      type="button"
+      variant="ghost"
+      size="wrap"
+      aria-label={"Open picture " + file.name}
+      aria-haspopup="dialog"
+      data-picture-key={pictureKey}
+      onClick={(e) => openPicture?.(pictureKey, e.currentTarget)}
       className={cn(
-        "relative flex min-w-0 items-center justify-center overflow-hidden rounded-lg bg-muted",
+        "relative flex w-full min-w-0 items-center justify-center overflow-hidden rounded-lg bg-muted p-0 text-base font-normal whitespace-normal",
         frame,
       )}
     >
       {state !== "ready" && (
         <span className="absolute inset-0 flex items-center justify-center p-2 text-center text-xs wrap-anywhere text-muted-foreground">
-          {state === "error" ? file.name + " unavailable" : "Loading picture…"}
+          {!src || state === "error"
+            ? file.name + " unavailable"
+            : "Loading picture…"}
         </span>
       )}
       {src && state !== "error" && (
@@ -50,31 +64,23 @@ function Picture({
           onError={() => setState("error")}
         />
       )}
-    </div>
+    </Button>
   );
 }
 
-export function ChatAttachments({ files, pending }: ChatAttachmentsProps) {
-  const { sessionId, previews } = useContext(ChatAttachmentContext);
+export function ChatAttachments({ files, eventId }: ChatAttachmentsProps) {
+  const sources = useContext(ChatAttachmentContext);
   const { images, chips, frame, fit, columns } = attachmentLayout(files);
   return (
     <div className="flex w-64 max-w-full min-w-0 flex-col gap-1.5">
       {images.length > 0 && (
         <div className={cn("grid gap-1", columns)}>
           {images.map((file, index) => {
-            const src = pending
-              ? previews?.[file.id]
-              : file.id.startsWith("pending-")
-                ? queuePicture(file)
-                : sessionId
-                  ? "/api/chat-attachments/" +
-                    encodeURIComponent(sessionId) +
-                    "/" +
-                    encodeURIComponent(file.id)
-                  : undefined;
+            const src = pictureSource(file, eventId, sources);
             return (
               <Picture
                 key={file.id + "-" + index}
+                pictureKey={eventId + ":" + index}
                 file={file}
                 src={src}
                 frame={frame}

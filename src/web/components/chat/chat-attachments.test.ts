@@ -62,6 +62,7 @@ test("mixed uploads share a grid and caption with non-interactive chips, includi
   assert.match(html, /My caption/);
   assert.ok(html.includes("mt-(--space-sm)"));
   assert.doesNotMatch(html, /href=|download/);
-  assert.equal(html.match(/<button/g)?.length, 1);
+  assert.equal(html.match(/<button/g)?.length, 3);
+  assert.equal(html.match(/aria-label="Open picture sample.png"/g)?.length, 2);
   assert.match(html, /aria-label="Copy message"/);
 });
