@@ -41,6 +41,10 @@ test("home refuses an unsupported effort from a link", (t) =>
   leaveHome(t, false, "link"));
 test("opening the picker with a loaded model link keeps Send available during refresh", (t) =>
   leaveHome(t, false, "refresh"));
+test("a failed refresh keeps a linked Codex model without saved choices", (t) =>
+  leaveHome(t, false, "refreshFailed"));
+test("an empty effort link neither holds Send nor shows a warning on failure", (t) =>
+  leaveHome(t, false, "emptyEffort"));
 test("a Codex-only effort link without a model holds Send until the list loads", (t) =>
   leaveHome(t, false, "effortLoading"));
 test("a failed list explains the unused link effort and allows the saved effort", (t) =>
@@ -66,6 +70,8 @@ async function leaveHome(
   leaveEarly: boolean,
   scenario?:
     | "refresh"
+    | "refreshFailed"
+    | "emptyEffort"
     | "effortLoading"
     | "effortFailed"
     | "picker"
@@ -99,6 +105,8 @@ async function leaveHome(
     defaultOptions: { queries: { enabled: false, retry: false } },
   });
   const document = new EventTarget();
+  const refreshing = scenario === "refresh" || scenario === "refreshFailed";
+  const unblockedEffort = scenario === "effort" || scenario === "emptyEffort";
   const linkedEffort =
     scenario === "effortLoading" || scenario === "effortFailed";
   const remembered =
@@ -183,15 +191,18 @@ async function leaveHome(
     if (_url === "/api/providers/models") {
       reads++;
       if (
-        (scenario === "refresh" && reads === 2) ||
+        (refreshing && reads === 2) ||
         linkedEffort ||
         scenario === "loading" ||
         scenario === "url" ||
         scenario === "urlFailed" ||
-        scenario === "effort"
+        unblockedEffort
       )
         return waiting.then(() =>
-          scenario === "urlFailed" || scenario === "effortFailed"
+          scenario === "urlFailed" ||
+          scenario === "effortFailed" ||
+          scenario === "emptyEffort" ||
+          scenario === "refreshFailed"
             ? Response.json({}, { status: 500 })
             : Response.json(catalog),
         );
@@ -236,7 +247,8 @@ async function leaveHome(
       start: {
         folder: "/repo",
         ...(linkedEffort ? { effort: "fast" } : {}),
-        ...(scenario === "refresh" ? { model: "b" } : {}),
+        ...(refreshing ? { model: "b" } : {}),
+        ...(scenario === "emptyEffort" ? { effort: "" } : {}),
         ...(scenario === "effort" ? { effort: "high" } : {}),
         ...(scenario === "url" || scenario === "urlFailed"
           ? { model: "custom", effort: "high" }
@@ -291,18 +303,19 @@ async function leaveHome(
       return;
     }
     if (
-      scenario === "refresh" ||
+      refreshing ||
       linkedEffort ||
-      scenario === "effort" ||
+      unblockedEffort ||
       scenario === "url" ||
       scenario === "urlFailed"
     ) {
       try {
-        if (scenario === "refresh") {
+        if (refreshing) {
           await act(async () => {
             await Promise.resolve();
           });
           assert.equal(props.model?.selection.modelId, "b");
+          assert.equal(props.model?.selection.providerId, "codex");
           await act(async () => {
             props.model?.onOpen();
             await Promise.resolve();
@@ -313,8 +326,13 @@ async function leaveHome(
         } else {
           assert.equal(reads, 1);
           if (linkedEffort) assert.equal(props.model?.note?.text, undefined);
-          if (scenario !== "effortFailed")
-            assert.equal(props.pending, scenario !== "effort");
+          assert.equal(props.pending, !unblockedEffort);
+          if (!unblockedEffort) {
+            await act(async () => {
+              assert.equal(await send("hello", []), false);
+            });
+            assert.equal(requests, 0);
+          }
         }
       } finally {
         await act(() => {
@@ -323,7 +341,15 @@ async function leaveHome(
         });
       }
       assert.equal(props.pending, false);
-      if (scenario === "refresh" || scenario === "effort") return;
+      if (scenario === "refreshFailed" || scenario === "emptyEffort") {
+        assert.match(props.model?.listMessage ?? "", /Could not load/);
+        assert.equal(props.model?.note, null);
+        if (scenario === "refreshFailed") {
+          assert.equal(props.model?.selection.providerId, "codex");
+          assert.equal(props.model?.providers[1].models[0].label, "B");
+        }
+      }
+      if (refreshing || unblockedEffort) return;
       if (scenario === "effortFailed")
         assert.equal(
           props.model?.note?.text,

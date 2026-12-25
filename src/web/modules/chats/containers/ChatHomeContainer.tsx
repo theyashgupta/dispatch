@@ -121,10 +121,12 @@ export function ChatHomeContainer({
     if (next !== memory) store(next);
   }, [models.catalog, models.loading, memory, store]);
   const initial = picked ? undefined : start;
-  const effort = initial?.effort;
-  const needsEffortList = effort !== undefined && !isSessionEffort(effort);
+  const effort =
+    initial?.effort && !isSessionEffort(initial.effort)
+      ? initial.effort
+      : undefined;
   const resolvingLink =
-    (initial?.model !== undefined || needsEffortList) &&
+    (initial?.model !== undefined || effort !== undefined) &&
     models.loading &&
     models.catalog === undefined;
   const { model, selected } = homePicker(models.catalog);
@@ -224,7 +226,7 @@ export function ChatHomeContainer({
         models: [],
       });
     const modelNote =
-      needsEffortList && list === undefined && !models.loading
+      effort !== undefined && list === undefined && !models.loading
         ? `The model list did not load, so the effort "${effort}" from the link is not used. Open the model list to try again.`
         : selected.fallback;
     const model: ComposerModel = {
