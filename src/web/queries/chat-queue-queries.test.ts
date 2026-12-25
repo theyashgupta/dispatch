@@ -121,7 +121,11 @@ function plain(client: QueryClient, turn: "running" | "idle" = "running") {
 }
 
 test("plain chat with no queue kinds sends neither id nor holdId and keeps the composer path", async (t) => {
-  assert.equal(queueKinds.size, 0);
+  assert.deepEqual([...queueKinds], ["chat"]);
+  queueKinds.delete("chat");
+  t.after(() => {
+    queueKinds.add("chat");
+  });
   const client = new QueryClient();
   const calls: unknown[] = [];
   t.mock.method(globalThis, "fetch", (url: string, init: RequestInit) => {
@@ -146,10 +150,6 @@ test("plain chat with no queue kinds sends neither id nor holdId and keeps the c
 });
 
 test("an enabled chat retries the same files and text with one id and Stop gets a hold", async (t) => {
-  queueKinds.add("chat");
-  t.after(() => {
-    queueKinds.delete("chat");
-  });
   const client = new QueryClient();
   const bodies: { id?: string; holdId?: string }[] = [];
   t.mock.method(globalThis, "fetch", (url: string, init: RequestInit) => {
@@ -169,7 +169,7 @@ test("an enabled chat retries the same files and text with one id and Stop gets 
   await chat.stop?.onStop();
   assert.ok(bodies[0].id);
   assert.equal(bodies[0].id, bodies[1].id);
-  assert.notEqual(bodies[1].id, bodies[2].id);
+  assert.deepEqual(bodies[2], bodies[0]);
   assert.ok(bodies[3].holdId);
   client.clear();
 });
@@ -181,10 +181,8 @@ test("an offline browser can finish a stored localhost send and read the queue",
   });
   t.after(() => {
     onlineManager.setOnline(online);
-    queueKinds.delete("chat");
     client.clear();
   });
-  queueKinds.add("chat");
   onlineManager.setOnline(false);
   const calls: string[] = [];
   t.mock.method(globalThis, "fetch", (url: string) => {
@@ -208,9 +206,7 @@ test("an offline browser can finish a stored localhost send and read the queue",
 
 test("a delivered retry completes without putting a second copy in the queue", async (t) => {
   const client = new QueryClient();
-  queueKinds.add("chat");
   t.after(() => {
-    queueKinds.delete("chat");
     client.clear();
   });
   const ids: string[] = [];
@@ -232,10 +228,6 @@ test("a delivered retry completes without putting a second copy in the queue", a
 
 for (const missing of ["failed", "empty", "cancelled"]) {
   test("a stored send survives a " + missing + " list read", async (t) => {
-    queueKinds.add("chat");
-    t.after(() => {
-      queueKinds.delete("chat");
-    });
     const client = new QueryClient();
     const key = ["chat-queue", "one"];
     client.setQueryData(key, [row]);
@@ -276,10 +268,6 @@ for (const missing of ["failed", "empty", "cancelled"]) {
 }
 
 test("retrying a removed message sends it with a fresh id", async (t) => {
-  queueKinds.add("chat");
-  t.after(() => {
-    queueKinds.delete("chat");
-  });
   const client = new QueryClient();
   const ids: string[] = [];
   t.mock.method(globalThis, "fetch", (url: string, init: RequestInit) => {
@@ -293,6 +281,8 @@ test("retrying a removed message sends it with a fresh id", async (t) => {
   });
   const chat = plain(client);
   assert.equal(await chat.onSend("retry", []), false);
+  assert.equal(await chat.onSend("retry", []), false);
+  assert.equal(ids.length, 2);
   assert.equal(await chat.onSend("retry", []), true);
   assert.equal(ids.length, 3);
   assert.equal(ids[0], ids[1]);
@@ -305,10 +295,6 @@ test("retrying a removed message sends it with a fresh id", async (t) => {
 });
 
 test("non-queue refusals keep their explanation on sends and row actions", async (t) => {
-  queueKinds.add("chat");
-  t.after(() => {
-    queueKinds.delete("chat");
-  });
   const client = new QueryClient();
   const notes: string[] = [];
   t.mock.method(toast, "error", (message: string) => notes.push(message));
@@ -349,10 +335,12 @@ test("non-queue refusals keep their explanation on sends and row actions", async
 
 for (const enabled of [false, true]) {
   test("plain /clear follows queue mode " + String(enabled), async (t) => {
-    if (enabled) queueKinds.add("chat");
-    t.after(() => {
+    if (!enabled) {
       queueKinds.delete("chat");
-    });
+      t.after(() => {
+        queueKinds.add("chat");
+      });
+    }
     const client = new QueryClient();
     let done!: () => void;
     const refreshed = new Promise<void>((resolve) => {

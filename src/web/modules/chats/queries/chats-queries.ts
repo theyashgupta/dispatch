@@ -161,12 +161,8 @@ export function createChatMutationOptions(queryClient: QueryClient) {
     onSuccess: async (result: CreateChatResult, request: CreateChatRequest) => {
       if (!result.ok) return;
       queryClient.setQueryData(chatsKeys.detail(result.chat.id), result.chat);
-      if (result.chat.firstSendFailed !== true) {
-        queryClient.setQueryData(
-          chatsKeys.firstSend(result.chat.id),
-          request.text,
-        );
-      }
+      const id = result.chat.id;
+      queryClient.setQueryData(chatsKeys.firstSend(id), request.text);
       await queryClient.invalidateQueries({ queryKey: chatsKeys.list });
     },
   };

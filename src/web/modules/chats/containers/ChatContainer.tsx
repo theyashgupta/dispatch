@@ -2,15 +2,14 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { QueueRow } from "../../../../shared/chat-queue.js";
 import type { ChatDetail } from "../../../../shared/chats.js";
 import { withPendingSend } from "../../../../shared/chat-groups.js";
-import { restoreDraft, unsentPreset } from "@/components/chat/composer-draft";
+import { restoreDraft } from "@/components/chat/composer-draft";
 import { queueTimeline } from "@/components/chat/queued-messages";
-import { useChatQueue } from "@/queries/chat-queue-queries";
+import { useChatQueue, useRemovedCopies } from "@/queries/chat-queue-queries";
 import { QueuedMessages } from "@/components/chat/QueuedMessages";
 import { SessionChat } from "@/components/chat/SessionChat";
 import {
   CHAT_EMPTY,
   chatCard,
-  chatNoticeLabel,
   chatSendFailureCopy,
   chatSessionId,
   firstSendPending,
@@ -63,33 +62,41 @@ export function ChatContainer({ chat }: ChatContainerProps) {
       move: (accountId) => moveAccount.mutateAsync({ id: chat.id, accountId }),
     },
   });
-  const unsent = queue ? null : (status?.unsent ?? null);
-  const preset = useMemo(() => unsentPreset(unsent), [unsent]);
 
   const lastTurn = useRef(status?.turn);
   useEffect(() => {
     if (lastTurn.current !== undefined && lastTurn.current !== status?.turn) {
       void refreshChat(chat.id);
+      void queue?.refresh(undefined);
     }
     lastTurn.current = status?.turn;
-  }, [status?.turn, refreshChat, chat.id]);
+  }, [status?.turn, refreshChat, chat.id, queue]);
 
   const firstSend = useChatFirstSend(chat.id);
   const firstText = firstSend.text;
   const { events: transcriptEvents, hasOlder } = session;
   const running = status?.turn === "running";
   const [claim, setClaim] = useState<QueueRow[]>([]);
+  const missing = claim.map((row) => row.id);
+  if (firstText !== null) missing.push(chat.id);
+  const removed = useRemovedCopies(
+    [...new Set(missing)].filter(
+      (id) => queue?.rows && !queue.rows.some((row) => row.id === id),
+    ),
+  );
   const timeline = queueTimeline(
     queue?.rows,
     transcriptEvents,
     queue?.hidden,
     running || session.requestOpen,
     claim,
+    removed,
   );
   if (claim !== timeline.claim) setClaim(timeline.claim);
-  const ended = queue
-    ? !!queue.rows?.some((row) => row.id === chat.id)
-    : status?.alive === false && status.notice !== null;
+  const ended =
+    removed.includes(chat.id) ||
+    !!queue?.rows?.some((row) => row.id === chat.id) ||
+    claim.some((row) => row.id === chat.id);
   const first = useMemo(() => {
     const pending = firstSendPending(
       firstText,
@@ -130,16 +137,14 @@ export function ChatContainer({ chat }: ChatContainerProps) {
         )
       }
       found={session.found || first.pending || timeline.pending}
-      working={session.working || timeline.starting}
-      events={timeline.pending ? timeline.events : first.events}
-      stream={
-        session.stream && {
-          ...session.stream,
-          noticeLabel: chatNoticeLabel(status),
-        }
+      working={session.working || timeline.starting || first.pending}
+      load={timeline.pending || first.pending ? "success" : session.load}
+      events={
+        first.pending
+          ? [...first.events, ...timeline.events.slice(transcriptEvents.length)]
+          : timeline.events
       }
       live
-      preset={preset}
       empty={CHAT_EMPTY}
     />
   );

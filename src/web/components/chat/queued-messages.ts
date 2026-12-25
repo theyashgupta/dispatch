@@ -126,29 +126,42 @@ export function queueTimeline(
   hidden: string | undefined,
   blocked: boolean,
   previous: QueueRow[] = [],
+  removed: string[] = [],
 ) {
   const rows = source?.filter((row) => row.id !== hidden) ?? [];
   const starting = blocked
     ? undefined
     : rows.find((row) => row.state === "waiting");
   const pending = previous
-    .filter((old) => !source?.some((row) => row.id === old.id))
+    .filter(
+      (old) =>
+        !removed.includes(old.id) && !source?.some((row) => row.id === old.id),
+    )
     .concat(rows.filter((row) => row.state === "sending"))
     .filter(
-      ({ updatedAt }) =>
+      ({ updatedAt, state, text }) =>
         !events.some(
           (e) =>
             e.type === "user" &&
             !e.parent &&
+            (state !== "waiting" ||
+              (!text.trim() && e.text === "[image]") ||
+              e.text.trim() === text.trim() ||
+              e.text.startsWith(
+                (text.trim() ? text.trim() + "\n\n" : "") + "Attached files:",
+              )) &&
             e.at &&
             updatedAt !== undefined &&
             Date.parse(e.at) >= updatedAt,
         ),
-    );
+    )
+    .concat(rows.filter((row) => row.state === "waiting"));
   const unchanged =
     previous.length === pending.length &&
     pending.every((r, i) => r === previous[i]);
-  const copies = starting ? [...pending, starting] : pending;
+  const copies = pending.filter(
+    (row) => row.state !== "waiting" || row === starting || !rows.includes(row),
+  );
   const seq = events.at(-1)?.seq ?? 0;
   return {
     rows: rows.filter((item) => item !== starting),

@@ -90,7 +90,6 @@ export interface ChatDetail extends ChatSummary {
   pendingClaudeAccountId?: string;
   accountPinned?: boolean;
   turnLost: boolean;
-  firstSendFailed?: boolean;
   cost: number;
   createdAt: string;
   updatedAt: string;

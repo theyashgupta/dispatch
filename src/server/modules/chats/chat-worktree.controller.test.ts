@@ -14,7 +14,10 @@ const { setBoardRepository } = await import("../../store/board-repository.js");
 const { setOrchestrationConfig } = await import("../../shared/config/index.js");
 const streamSvc = await import("./chat-stream.service.js");
 const { chatsRouter } = await import("./chats.controller.js");
-setBoardRepository(fakeBoardRepository(fakeChatTable()));
+const { store } = await import("../../store/board.store.js");
+await store.load();
+const messageQueue = () => store.messageQueue();
+setBoardRepository(fakeBoardRepository({ ...fakeChatTable(), messageQueue }));
 setOrchestrationConfig({ linearApiKey: "" });
 Object.assign(streamSvc.chatStreamTools, {
   resolveClaude: () => Promise.resolve(null),

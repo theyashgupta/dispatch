@@ -1,3 +1,4 @@
+import type { SessionAttachmentUpload } from "./session-attachments.js";
 import { RENEWAL_STUCK_CODE, RENEWAL_STUCK_MESSAGE } from "./account-chain.js";
 import { agentSessionId } from "./active-session.js";
 import {
@@ -17,7 +18,15 @@ import type { TerminalQuestion } from "./stream-chat.js";
 import type { Card, SupervisorState } from "./types.js";
 
 export type ComposerState =
-  | { enabled: true; parkedNotice?: string; onStored?: () => void }
+  | {
+      enabled: true;
+      parkedNotice?: string;
+      onStored?: () => void;
+      lock?: { text: string; files?: SessionAttachmentUpload[] } | null;
+      wait?: () => Promise<boolean> | undefined;
+      recovery?: { text: string; hadFiles: boolean; stored: boolean };
+      refused?: { current: boolean };
+    }
   | { enabled: false; reason: string; permission: boolean };
 
 export const DEFAULT_COMPOSER_LABELS = {

@@ -87,8 +87,7 @@ export function useClearUnsentAfterSend() {
     await client.cancelQueries(filters);
     client.setQueryData(
       queryKey,
-      (status) =>
-        status && { ...status, unsent: null, firstSendFailed: undefined },
+      (status) => status && { ...status, unsent: null },
     );
     if (typeof owner === "string") return;
     const controller = new AbortController();

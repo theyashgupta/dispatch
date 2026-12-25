@@ -159,7 +159,8 @@ export function ChatComposer({
   const draft = followServer ? serverDraft : localDraft;
   const [preview, setPreview] = useState<Prompt | null>(null);
   const prompt = preview?.text ?? draft;
-  const value = answer?.value ?? prompt;
+  const lock = state.enabled && !answer ? state.lock : undefined;
+  const value = answer?.value ?? lock?.text ?? prompt;
   const inAnswer = answer != null;
   const answering = useEffectEvent(() => inAnswer);
   const writeDraft = useCallback((next: SetStateAction<string>) => {
@@ -234,7 +235,7 @@ export function ChatComposer({
   const urls = useRef(new Set<string>());
   const mounted = useRef(false);
   const [reads, setReads] = useState(0);
-  const pending = sendPending || (!answer && submitting);
+  const pending = sendPending || (!answer && !lock && submitting);
   useEffect(() => {
     void saved.inherited?.then((after) => {
       setInherited((state) =>
@@ -324,8 +325,22 @@ export function ChatComposer({
     commit(held.current.filter((a) => !ids.includes(a.id)));
   };
 
+  const recovery = state.enabled ? state.recovery : undefined;
+  const [restoredSend, restoreSend] = useState<typeof recovery>();
+  if (recovery && recovery !== restoredSend) {
+    restoreSend(recovery);
+    const after = saved.afterReload();
+    writeDraft(recovery.stored ? after : mergeReturn(recovery.text, after));
+  }
+  useLayoutEffect(() => {
+    if (!recovery) return;
+    saved.edit(draft);
+    if (recovery.stored) setAttachments((held.current = []));
+    onStored?.();
+  }, [recovery, saved, draft, onStored]);
+
   const addFiles = async (files: File[]) => {
-    if (!state.enabled || files.length === 0) return;
+    if (lock || !state.enabled || files.length === 0) return;
     if (answer) {
       answer.onFiles();
       return;
@@ -374,6 +389,7 @@ export function ChatComposer({
         url,
       };
     });
+    if (added.length) restoreSend(undefined);
     commit([...held.current, ...added]);
     setRefusals([...unreadable, ...refused]);
   };
@@ -404,7 +420,8 @@ export function ChatComposer({
   const [closedAt, setClosedAt] = useState<string | null>(null);
   const rows =
     state.enabled && !answer && !preview ? commandMenu(value, commands) : null;
-  const menuOpen = rows !== null && rows.length > 0 && closedAt !== value;
+  const menuOpen =
+    !lock && rows !== null && rows.length > 0 && closedAt !== value;
   const activeRow = menuOpen ? Math.min(active, rows.length - 1) : 0;
   const edit = (text: string) => {
     enterGuard.current = null;
@@ -424,14 +441,16 @@ export function ChatComposer({
     !pending &&
     stop?.pending !== true &&
     refusal === null &&
-    (answer ? hasSendableContent(value, 0) : hasDraft);
+    (answer ? hasSendableContent(value, 0) : lock ? !!lock.files : hasDraft);
   const send = () => {
     if (!canSend) return;
     if (answer) {
       answer.onSubmit(value);
       return;
     }
+    if (lock?.files) return void onSend(lock.text, lock.files);
     if (sending.current) return;
+    restoreSend(undefined);
     sending.current = true;
     setSubmitting(true);
     const typed = value;
@@ -454,8 +473,15 @@ export function ChatComposer({
     if (!onStored) commit(held.current.filter((a) => !sentIds.includes(a.id)));
     void onSend(text, uploads)
       .catch(() => false)
-      .then((ok) => {
-        if (!ok && !mounted.current) saved.returnFiles(sent);
+      .then(async (ok) => {
+        const here = mounted.current;
+        if (!ok && here && state.enabled) ok = (await state.wait?.()) ?? false;
+        if (
+          !ok &&
+          !mounted.current &&
+          (!onStored || here || state.refused?.current)
+        )
+          saved.returnFiles(sent);
         const untouched = settle(ok);
         if (onStored) {
           if (ok) {
@@ -465,7 +491,7 @@ export function ChatComposer({
             drop(sentIds);
             setRefusals([]);
             onStored();
-          }
+          } else if (mounted.current) saved.refused(text);
           return;
         }
         setPreview(null);
@@ -497,6 +523,14 @@ export function ChatComposer({
   };
 
   const lockNote = modelLockNote(model?.disabledReason ?? null);
+  const notice = lock
+    ? lock.files
+      ? "Dispatch did not answer, so this message is locked. Press Send to try the same message again."
+      : "Dispatch did not answer, so this message is locked while the page asks if it was sent."
+    : restoredSend?.hadFiles && !restoredSend.stored && !attachments.length
+      ? "The attached files did not survive the reload. Attach them again before you send."
+      : null;
+  if (notice) feedback = { text: notice, error: true };
   const notes: Note[] = [
     ...(state.enabled
       ? [
@@ -573,7 +607,7 @@ export function ChatComposer({
         <ComposerAttachmentStrip
           attachments={answer ? [] : attachments}
           onRemove={(id) => {
-            if (!onStored || !submitting) drop([id]);
+            if (!onStored || !(submitting || lock)) drop([id]);
           }}
         />
         <Textarea
@@ -586,7 +620,9 @@ export function ChatComposer({
           }
           data-send-pending={submitting || undefined}
           value={value}
+          readOnly={!!lock}
           onChange={(e) => {
+            if (lock) return;
             if (answer) return answer.onChange(e.target.value);
             edit(e.target.value);
             setActive(0);
@@ -628,7 +664,7 @@ export function ChatComposer({
               }
             }
             if (e.key === "ArrowUp" || e.key === "ArrowDown") {
-              if (answer || (onStored && submitting)) return;
+              if (answer || lock || (onStored && submitting)) return;
               const next = stepHistory(
                 prompts,
                 preview,
@@ -655,6 +691,7 @@ export function ChatComposer({
             send();
           }}
           onPaste={(e) => {
+            if (lock) return e.preventDefault();
             const data = e.clipboardData;
             const files = Array.from(data.files);
             if (
@@ -728,7 +765,7 @@ export function ChatComposer({
             )}
           >
             <ComposerAttachButton
-              disabled={!state.enabled}
+              disabled={!!lock || !state.enabled}
               onPick={(files) => void addFiles(files)}
             />
             {controls}
@@ -795,13 +832,14 @@ export function ChatComposer({
                 </span>
               </Button>
             )}
-            {stop !== null ? (
+            {stop !== null && (
               <StopButton
                 pending={stop.pending}
                 onStop={stop.onStop}
                 shortcut={!requestOpen}
               />
-            ) : (
+            )}
+            {(!stop || lock) && (
               <Button
                 variant="primary"
                 size="icon-md"

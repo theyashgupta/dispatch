@@ -10,6 +10,15 @@ export async function listQueue(owner: string, signal: AbortSignal) {
   return result.data.rows;
 }
 
+export async function queueState(id: string) {
+  const result = await http<{ state: QueueRow["state"] }>(
+    "/api/queue/" + encodeURIComponent(id),
+  );
+  if (result.ok) return result.data.state;
+  if (result.status === 404 && result.error === "row-gone") return "missing";
+  throw httpError("queueState", result);
+}
+
 export function changeQueue({
   action,
   row,

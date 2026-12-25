@@ -1,4 +1,3 @@
-import { queueKinds } from "../../../shared/chat-queue.js";
 import test, { after, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
@@ -272,6 +271,24 @@ void test("a failed claim returns the entire queue to the composer", async (t) =
   assert.deepEqual(s.sent, ["running", "later"]);
 });
 
+void test("a claim that throws keeps a stored message as a held row", async (t) => {
+  const key = "review:claim-held";
+  const s = await fakeStream(t, key);
+  queue.addMessage({ ...message(key, "claim-held"), files: [] });
+  db.exec(
+    "CREATE TRIGGER fail_claim BEFORE UPDATE ON queued_messages WHEN NEW.state='sending' BEGIN SELECT RAISE(ABORT,'write failed'); END",
+  );
+  try {
+    s.result();
+    await new Promise(setImmediate);
+  } finally {
+    db.exec("DROP TRIGGER fail_claim");
+  }
+  assert.equal(row("claim-held")?.state, "held");
+  assert.equal(row("claim-held")?.reason, "claim-failed");
+  assert.deepEqual(s.sent, ["running"]);
+});
+
 void test("an overlapping stop with a reason restores the running text", async (t) => {
   const s = await fakeStream(t, "review:stop");
   await Promise.all([s.stop(), s.stop("the spend cap was reached")]);
@@ -326,11 +343,7 @@ void test("a pending boot sweep hides old rows and blocks writes until recovery"
   assert.equal(queue.knownMessage(`${key}-waiting`, key), undefined);
 });
 
-void test("boot retries recover only pre-boot user rows of existing listed chats", (t) => {
-  queueKinds.add("chat");
-  t.after(() => {
-    queueKinds.delete("chat");
-  });
+void test("boot retries recover only pre-boot user rows of existing listed chats", () => {
   const key = "chat:owner";
   db.exec("INSERT INTO chats VALUES ('owner','{}')");
   const raw = store.messageQueue();
