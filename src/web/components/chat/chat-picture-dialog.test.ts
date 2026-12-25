@@ -159,6 +159,13 @@ test("the viewer keeps showing the same message's picture while the list changes
   const b = { ...a, key: "queue-b:0" };
   const liveA = { ...a, src: "data:image/png;base64,AA==" };
   const liveB = { ...b, src: liveA.src };
+  const pending = { ...liveA, key: "pending-send:0" };
+  const k = {
+    ...a,
+    key: "k:0",
+    size: 456,
+    src: "/api/chat-attachments/chat/k",
+  };
   const old = { ...a, key: "old:0" };
   const storedA = { ...a, key: "stored-a:0" };
   const storedB = { ...b, key: "stored-b:0" };
@@ -175,11 +182,55 @@ test("the viewer keeps showing the same message's picture while the list changes
   }[] = [
     {
       label: "an older copy cannot replace a preview during a delivery gap",
+      initial: pending,
+      steps: [
+        [[old, pending], pending],
+        [[old], pending],
+        [[old, storedA], storedA],
+      ],
+    },
+    ...[liveA, a].flatMap((queued) => [
+      {
+        label: "a pending send moves directly to " + queued.src,
+        initial: pending,
+        steps: [
+          [[k, pending], pending],
+          [[k, queued], queued],
+        ] satisfies [GalleryItem[], GalleryItem][],
+      },
+      {
+        label: "a pending send overlaps its queue row " + queued.src,
+        initial: pending,
+        steps: [
+          [[k, pending], pending],
+          [[k, queued, pending], pending],
+          [[k, queued], queued],
+        ] satisfies [GalleryItem[], GalleryItem][],
+      },
+    ]),
+    {
+      label: "a queued preview opens while its stored copy is listed",
       initial: liveA,
       steps: [
-        [[old, liveA], liveA],
-        [[old], liveA],
-        [[old, storedA], storedA],
+        [[storedA, liveA], liveA],
+        [[storedA], storedA],
+      ],
+    },
+    {
+      label: "A and B land together while A is open",
+      initial: a,
+      steps: [
+        [[a, b], a],
+        [[storedA, storedB], storedA],
+      ],
+    },
+    {
+      label: "prepended history cannot replace a pending send",
+      initial: pending,
+      steps: [
+        [[k, pending], pending],
+        [[old, k, pending], pending],
+        [[old, k], pending],
       ],
     },
     ...[a, liveA].map((initial) => ({

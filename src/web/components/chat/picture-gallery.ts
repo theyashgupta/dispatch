@@ -48,34 +48,47 @@ export function resolvePicture(
 ) {
   const current = pictures.find((item) => item.key === selected.key);
   if (current || !selected.src) return current;
-  const stored = pictures.filter(
-    (item) =>
-      !item.key.startsWith("queue-") && !item.key.startsWith("pending-send:"),
-  );
   const preview = selected.src.startsWith("data:");
   const queued = selected.key.startsWith("queue-");
-  const baseline = preview || queued ? knownKeys : previousKeys;
-  const added = stored.filter((item) => !baseline.has(item.key));
+  const live = preview || queued;
+  const baseline = live ? knownKeys : previousKeys;
+  const added: GalleryItem[] = [];
+  let overlap: GalleryItem | undefined;
   const sameSource = (item: GalleryItem) => item.src === selected.src;
   const samePosition = (item: GalleryItem) =>
     item.position === selected.position;
+  const sameFile = (item: GalleryItem) =>
+    samePosition(item) && item.size === selected.size;
+  for (const item of pictures) {
+    if (item.key.startsWith("pending-send:")) continue;
+    const inQueue = item.key.startsWith("queue-");
+    if (queued && inQueue) continue;
+    if (!baseline.has(item.key)) {
+      added.push(item);
+    } else if (live && !inQueue) {
+      added.length = 0;
+      if (
+        queued &&
+        (preview
+          ? sameFile(item) && item.name === selected.name
+          : samePosition(item) && sameSource(item))
+      )
+        overlap = item;
+    }
+  }
   let candidates = added.filter(sameSource);
   if (candidates.length) {
     const aligned = candidates.filter(samePosition);
     if (aligned.length) candidates = aligned;
-  } else if (preview || queued) {
-    candidates = added.filter(
-      (item) => samePosition(item) && item.size === selected.size,
-    );
+  } else if (live) {
+    candidates = added.filter(sameFile);
     const named = candidates.filter((item) => item.name === selected.name);
     if (named.length) candidates = named;
-    if (!candidates.length && !preview)
-      candidates = stored.filter(
-        (item) => samePosition(item) && sameSource(item),
-      );
   }
-  const fresh = candidates.filter((item) => !previousKeys.has(item.key));
-  return fresh.at(-1) ?? candidates.at(-1) ?? (preview ? selected : undefined);
+  const fresh = candidates.find((item) => !previousKeys.has(item.key));
+  return (
+    fresh ?? candidates.at(-1) ?? overlap ?? (preview ? selected : undefined)
+  );
 }
 
 /**

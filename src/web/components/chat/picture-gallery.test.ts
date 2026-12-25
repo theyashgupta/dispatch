@@ -112,11 +112,16 @@ test("a live picture stays visible until its stored counterpart arrives", () => 
   assert.equal(resolvePicture([pictures[2]], pending, known), pending);
   assert.equal(resolvePicture(pictures.slice(0, 3), pending, known), pending);
   const duplicate = { ...stored, key: "duplicate:0" };
-  assert.equal(resolvePicture([stored, duplicate], pending, known), duplicate);
+  assert.equal(resolvePicture([stored, duplicate], pending, known), stored);
   const previous = new Set([...known, duplicate.key]);
   assert.equal(
     resolvePicture([stored, duplicate], pending, known, previous),
     stored,
+  );
+  previous.add(stored.key);
+  assert.equal(
+    resolvePicture([stored, duplicate], pending, known, previous),
+    duplicate,
   );
   assert.equal(
     resolvePicture([...pictures.slice(0, 3), stored], pending, known),
