@@ -11,8 +11,13 @@ fs.writeFileSync(path.join(env.binDir, "tmux"), "#!/bin/sh\nexit 1\n", {
   mode: 0o755,
 });
 const { store } = await import("../../store/board.store.js");
-const { prepareCardStart, sessionStarter, startCardFromDialog, startSession } =
-  await import("./start-session.js");
+const {
+  commitCardStart,
+  prepareCardStart,
+  sessionStarter,
+  startCardFromDialog,
+  startSession,
+} = await import("./start-session.js");
 const { withCardLock } = await import("./card-lock.js");
 const { startUnblockedCards } = await import("./blocked-start.js");
 const { withSessionExit } = await import("./floor-release.js");
@@ -535,3 +540,53 @@ void test("Start allows a shell locked during the probes", async () => {
     assert.notEqual(result, "busy");
   });
 });
+
+for (const [from, to] of [
+  ["claude", "codex"],
+  ["codex", "claude"],
+  ["claude", "claude"],
+  ["codex", "codex"],
+] as const) {
+  void test(`Start rechecks the provider for ${from} to ${to}`, async (t) => {
+    const id = await lostCard("switch", "stream");
+    const primary = store.getCard(id)?.activeSessionId;
+    assert.ok(primary);
+    const sibling = await store.reserveNewSession(id, id);
+    assert.ok(sibling);
+    const other = sibling.sessionId;
+    if (from === "codex" || to === "codex") {
+      await store.prepareCodexSession(id, primary);
+      await store.setClaudeSessionId(id, primary, saved);
+      await store.setSessionStateIfSession(id, primary, "stopped");
+    }
+    if (from === "claude" && to === "codex")
+      await store.switchActiveSession(id, other);
+    if (from === "codex" && to === "codex")
+      await store.setStartError(id, {
+        provider: "codex",
+        sessionId: other,
+        step: "interrupted",
+        stderr: "Interrupted",
+      });
+    const target = to === "codex" ? primary : other;
+    const starter = t.mock.method(sessionStarter, "start");
+    const warnings: string[] = [];
+    t.mock.method(console, "warn", (_prefix: unknown, error: unknown) => {
+      if (error instanceof Error) warnings.push(error.message);
+    });
+    const launch = t.mock.method(memoryWaitTools, "check", () => {
+      throw new Error("Stop before launch");
+    });
+    await commitCardStart(
+      id,
+      config,
+      { ...input, provider: from === "claude" ? "claude" : undefined },
+      () => store.switchActiveSession(id, target),
+    );
+    await starter.mock.calls[0].result;
+    assert.equal(store.getCard(id)?.activeSessionId, target);
+    assert.equal(store.isStarting(id), false);
+    assert.equal(launch.mock.callCount(), from === to ? 1 : 0);
+    if (from !== to) assert.match(warnings.join(" "), /different provider/i);
+  });
+}
