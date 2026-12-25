@@ -5354,6 +5354,8 @@ question; none of them read prose for truth.
   `deadcode` (knip), `replay-gate`, `doc-drift`, `invariants`, `check-hooks` and `test:timing` (all below), run in sequence.
   `npm run check:gates` is the same list without `test` and `test:timing`. CI runs the three parts as parallel jobs:
   `static` (`check:gates`), `unit` (`test`) and `timing` (`test:timing` in 4 shards). The job `check` passes only when all of them pass.
+  The screenshot tests are the workflow `visual.yml`, in 3 shards. On a pull request it runs only when the change
+  touches `src/web`, `src/shared`, `tests/visual`, the Playwright config or the package files. It runs on each `main` commit.
 - **`npm run lint`** and **`npm run lint:typed`**: two ESLint modes. `lint` runs every rule that does not
   need type information, which includes all custom rules, and does not build a TypeScript program.
   It is the local default and a step of `npm run check`. `lint:typed` runs with a 4 GB Node heap and sets `DISPATCH_LINT_TYPED=1`,
