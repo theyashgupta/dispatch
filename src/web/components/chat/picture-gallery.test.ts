@@ -103,15 +103,52 @@ test("horizontal arrows navigate unless the zoomed picture overflows sideways", 
 
 test("a live picture stays visible until its stored counterpart arrives", () => {
   const pending = pictures[3];
+  const known = new Set(pictures.map((item) => item.key));
   const stored = {
     ...pending,
     key: "stored:0",
     src: "/api/chat-attachments/chat%3Aone/b",
   };
-  assert.equal(resolvePicture(pictures.slice(0, 3), pending), pending);
+  assert.equal(resolvePicture(pictures.slice(0, 3), pending, known), pending);
   assert.equal(
-    resolvePicture([...pictures.slice(0, 3), stored], pending),
+    resolvePicture([...pictures.slice(0, 3), stored], pending, known),
     stored,
   );
-  assert.equal(resolvePicture([stored], pictures[0]), undefined);
+  assert.equal(resolvePicture([stored], pictures[0], known), undefined);
+});
+
+test("the queued URL wins over a changed row key and an older copy", () => {
+  const queued = { ...pictures[0], key: "queue-new:0" };
+  const stored = { ...queued, key: "transcript:0", name: "renamed.png" };
+  const known = new Set([pictures[0].key, queued.key]);
+  assert.equal(resolvePicture([pictures[0], stored], queued, known), stored);
+});
+
+test("the first pending send at seq 1 becomes transcript seq 0 without a duplicate", () => {
+  const [pending] = chatPictures(
+    [
+      {
+        ...row,
+        id: "pending-send",
+        seq: 1,
+        attachments: [{ ...file, id: "pending-0" }],
+      },
+    ],
+    { previews: { "pending-0": preview } },
+  );
+  const stored = chatPictures(
+    [{ ...row, id: "first", seq: 0, attachments: [file] }],
+    { sessionId: "chat:one" },
+  );
+  assert.equal(
+    resolvePicture(stored, pending, new Set([pending.key])),
+    stored[0],
+  );
+});
+
+test("a tall picture fits without rounding its height past the viewport", () => {
+  assert.equal(
+    pictureWidth({ width: 750, height: 6000 }, { width: 390, height: 756 }, 1),
+    94,
+  );
 });

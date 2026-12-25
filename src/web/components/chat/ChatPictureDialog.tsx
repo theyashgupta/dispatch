@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -28,8 +28,17 @@ export function ChatPictureDialog({
   onClose,
   restoreFocus,
 }: ChatPictureDialogProps) {
-  const [selected, setSelected] = useState(initial);
-  const current = resolvePicture(pictures, selected);
+  const [openingKeys] = useState(
+    () => new Set(pictures.map((item) => item.key)),
+  );
+  const [selected, setSelected] = useState({
+    item: initial,
+    knownKeys: openingKeys,
+  });
+  const current = resolvePicture(pictures, selected.item, selected.knownKeys);
+  useEffect(() => {
+    if (!current) onClose();
+  }, [current, onClose]);
   if (!current) return null;
   const gallery = pictures.includes(current)
     ? pictures
@@ -56,7 +65,9 @@ export function ChatPictureDialog({
         }}
         onCloseAutoFocus={(event) => {
           event.preventDefault();
-          restoreFocus(resolvePicture(pictures, initial)?.key ?? initial.key);
+          restoreFocus(
+            resolvePicture(pictures, initial, openingKeys)?.key ?? initial.key,
+          );
         }}
       >
         <ChatPictureContent
@@ -64,7 +75,10 @@ export function ChatPictureDialog({
           index={index}
           count={gallery.length}
           navigate={(step) =>
-            setSelected(gallery[pictureIndex(gallery, current.key, step)])
+            setSelected({
+              item: gallery[pictureIndex(gallery, current.key, step)],
+              knownKeys: new Set(pictures.map((item) => item.key)),
+            })
           }
           close={onClose}
         />
@@ -137,10 +151,22 @@ export function ChatPictureContent({
       <div
         className="mb-12 flex min-h-0 flex-1 items-center justify-center sm:mx-12"
         onPointerDown={(e) => {
-          emptyPress.current = e.target === e.currentTarget;
+          emptyPress.current = e.button === 0 && e.target === e.currentTarget;
         }}
         onPointerUp={(e) => {
-          if (emptyPress.current && e.target === e.currentTarget) close();
+          if (e.target !== e.currentTarget) emptyPress.current = false;
+        }}
+        onPointerCancel={() => {
+          emptyPress.current = false;
+        }}
+        onClick={(e) => {
+          if (
+            emptyPress.current &&
+            e.button === 0 &&
+            e.target === e.currentTarget
+          )
+            close();
+          emptyPress.current = false;
         }}
       >
         <ZoomablePicture key={picture.key} picture={picture} pan={pan} />

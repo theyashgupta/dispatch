@@ -28,7 +28,6 @@ export function chatPictures(events: ChatEvent[], sources: PictureSources) {
     if (event.type !== "user" || !event.attachments) return [];
     return attachmentLayout(event.attachments).images.map((file, index) => ({
       key: event.id + ":" + index,
-      seq: event.seq,
       position: index,
       size: file.size,
       name: file.name,
@@ -41,13 +40,21 @@ export type GalleryItem = ReturnType<typeof chatPictures>[number];
 export type ChatPicture = Pick<GalleryItem, "key" | "name" | "src">;
 
 /** Keep the live preview through the gap between send completion and transcript delivery. */
-export function resolvePicture(pictures: GalleryItem[], selected: GalleryItem) {
+export function resolvePicture(
+  pictures: GalleryItem[],
+  selected: GalleryItem,
+  knownKeys: ReadonlySet<string>,
+) {
   const current = pictures.find((item) => item.key === selected.key);
-  if (current || !selected.src?.startsWith("data:")) return current;
+  if (current || !selected.src) return current;
+  const added = pictures.filter((item) => !knownKeys.has(item.key));
+  const matches = added.filter((item) => item.src === selected.src);
+  const sameSource =
+    matches.find((item) => item.position === selected.position) ?? matches[0];
+  if (sameSource || !selected.src.startsWith("data:")) return sameSource;
   return (
-    pictures.find(
+    added.find(
       (item) =>
-        item.seq >= selected.seq &&
         item.position === selected.position &&
         item.size === selected.size &&
         item.name === selected.name,
@@ -83,7 +90,7 @@ export function pictureWidth(natural: Size, available: Size, zoom: number) {
     available.width / natural.width,
     available.height / natural.height,
   );
-  return Math.max(1, Math.round(natural.width * fit * zoom));
+  return Math.max(1, Math.floor(natural.width * fit * zoom));
 }
 
 /**
