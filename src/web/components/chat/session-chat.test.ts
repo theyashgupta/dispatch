@@ -2,12 +2,24 @@ import { withPendingSend } from "../../../shared/chat-groups.js";
 import { queuePictures } from "../../../shared/chat-queue.js";
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createElement } from "react";
+import {
+  act,
+  Children,
+  createElement,
+  isValidElement,
+  useLayoutEffect,
+  type ComponentProps,
+  type ReactElement,
+  type ReactNode,
+} from "react";
+import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { SESSION_STATES } from "../../../shared/session-states.js";
 import type { SessionChatStream } from "../../../shared/stream-chat.js";
 import type { StreamRequest } from "../../../shared/stream-session.js";
 import type { ChatEvent } from "../../../shared/transcript-events.js";
+import { ChatComposer } from "./ChatComposer.js";
+import { ChatMessageList } from "./ChatMessageList.js";
 import { SessionChat } from "./SessionChat.js";
 
 function renderChat(
@@ -397,6 +409,119 @@ test("chat, card and review timelines render image-only history through the sele
     );
     assert.doesNotMatch(html, /\[image\]|Attached files:/);
   }
+});
+
+test("sending a file through the working composer keeps Copy answer hidden during upload", async (t) => {
+  const document = Object.assign(new EventTarget(), { body: {} });
+  const window = Object.assign(new EventTarget(), {
+    document,
+    HTMLIFrameElement: class {},
+  });
+  Object.assign(globalThis, {
+    window,
+    document,
+    IS_REACT_ACT_ENVIRONMENT: true,
+  });
+  const container = Object.assign(new EventTarget(), {
+    nodeType: 1,
+    tagName: "DIV",
+    ownerDocument: document,
+  });
+  const root = createRoot(container as unknown as Element);
+  t.after(async () => {
+    await act(() => root.unmount());
+    for (const key of ["window", "document", "IS_REACT_ACT_ENVIRONMENT"])
+      Reflect.deleteProperty(globalThis, key);
+  });
+
+  function find<P>(
+    node: ReactNode,
+    matches: (element: ReactElement<P>) => boolean,
+  ): ReactElement<P> | undefined {
+    for (const child of Children.toArray(node)) {
+      if (!isValidElement<P & { children?: ReactNode }>(child)) continue;
+      if (matches(child)) return child;
+      const found = find(child.props.children, matches);
+      if (found) return found;
+    }
+  }
+
+  type Drop = (event: {
+    dataTransfer: { types: string[]; files: File[] };
+    preventDefault: () => void;
+  }) => void;
+  type Click = (event: { ctrlKey: boolean; metaKey: boolean }) => void;
+  const view: { list?: ReactElement; drop?: Drop; click?: Click } = {};
+  const upload: { names?: string[]; finish?: () => void } = {};
+  const props: ComponentProps<typeof SessionChat> = {
+    load: "success",
+    found: true,
+    events: [
+      { id: "u", seq: 1, type: "user", text: "Start" },
+      { id: "a", seq: 2, type: "assistant", text: "Checking" },
+    ],
+    hasOlder: false,
+    loadingOlder: false,
+    formatNote: null,
+    status: null,
+    composer: { enabled: true },
+    working: true,
+    live: true,
+    sendPending: false,
+    sendFeedback: null,
+    onLoadOlder: () => undefined,
+    onRetry: () => undefined,
+    onSend: (_, files) => {
+      upload.names = files.map((file) => file.name);
+      return new Promise<boolean>((resolve) => {
+        upload.finish = () => resolve(true);
+      });
+    },
+  };
+  function Probe() {
+    const chat = SessionChat(props);
+    const list = find(chat, (el) => el.type === ChatMessageList);
+    const composer = find<ComponentProps<typeof ChatComposer>>(
+      chat,
+      (el) => el.type === ChatComposer,
+    );
+    assert.ok(composer);
+    const controls = ChatComposer(composer.props);
+    const target = find<{ onDrop?: Drop }>(controls, (el) => !!el.props.onDrop);
+    const button = find<{ "aria-label"?: string; onClick: Click }>(
+      controls,
+      (el) => el.props["aria-label"] === "Send",
+    );
+    useLayoutEffect(() => {
+      view.list = list;
+      view.drop = target?.props.onDrop;
+      view.click = button?.props.onClick;
+    });
+    return null;
+  }
+  await act(() => root.render(createElement(Probe)));
+  await act(async () => {
+    assert.ok(view.drop);
+    view.drop({
+      dataTransfer: {
+        types: ["Files"],
+        files: [new File(["test"], "note.txt", { type: "text/plain" })],
+      },
+      preventDefault: () => undefined,
+    });
+    await Promise.resolve();
+  });
+  await act(() => {
+    assert.ok(view.click);
+    view.click({ ctrlKey: false, metaKey: false });
+  });
+  assert.deepEqual(upload.names, ["note.txt"]);
+  assert.ok(upload.finish);
+  assert.ok(view.list);
+  const html = renderToStaticMarkup(view.list);
+  assert.match(html, /Checking.*data-event-id="pending-send"/s);
+  assert.doesNotMatch(html, /aria-label="Copy answer"/);
+  await act(upload.finish);
 });
 
 test("a pending upload keeps the running answer uncopyable until the turn ends", () => {
