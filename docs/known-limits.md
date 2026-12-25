@@ -80,7 +80,10 @@ Line form: `- Area: limit (ticket or pull request; release)`. A mark of `(not ch
 - Chat: In a card chat or a review chat: "Clear context" deletes returned text. (no reference; 4.28.3) (not checked again)
 - Chat: In a card chat or a review chat: A move from a stream session to a terminal and back can show old text. (no reference; 4.28.3) (not checked again)
 - Chat: A composer notice hides the composer and its text until the notice goes away. The server keeps the text. (no reference; 4.28.3) (not checked again)
-- Chat: From a reading of the code: while an /effort command waits in the queue, the result of an automatic turn and of the command can be read in the wrong order. (LOCAL-414; 4.28.0)
+- Chat: While an /effort command waits in the queue, Dispatch waits 5 seconds after an automatic result for the next line of Claude. A gap above 5 seconds gives the early send: the next message goes out before the command result. (LOCAL-414; next)
+- Chat: From a reading of the code, not from a run: if Claude answers an automatic turn and /effort with 1 result and then writes a line with no turn, the turn can stay on "working". Stop ends it only if Claude then answers. (LOCAL-414; next)
+- Chat: From a reading of the code, not from a run: if Claude answers an automatic turn and /effort with 1 result, the next queued chat message can leave the chat on "working" after Claude answers it. (LOCAL-414; next)
+- Chat: From a reading of the code, not from a run: a Stop after an automatic result, while /effort waits, can show "Claude could not answer" when the command then ends with an error, and can end the turn of a message sent after the Stop. (LOCAL-414; next)
 - Chat: If an error is thrown at the end of a turn, Dispatch logs it and the turn can stay on "working". A review of the code found no way to cause this error. (no reference; 4.28.1) (not checked again)
 - Chat: From a reading of the code: when a stream card moves to a different account, some orders of events can send the Continue message when it is not correct, or lose it. (LOCAL-427; 4.28.2)
 - Chat: If you edit a recalled prompt, the text that you typed before the recall is dropped. (no reference; 4.26.0) (not checked again)
@@ -240,6 +243,8 @@ Line form: `- Area: limit (ticket or pull request; release)`. A mark of `(not ch
 
 ## Codex
 
+- Codex: After Dispatch crashes, the Codex server and its turn keep running until the chat opens again. (LOCAL-456; next)
+- Codex: Only command and file approvals have a panel. For other requests, Stop ends the turn. (LOCAL-456; next)
 - Codex: The Codex CLI needs node on the PATH of the service. Without node, the Codex state is "error". (no reference; 4.26.2) (not checked again)
 - Codex: A logout or a limit change in Codex can show late on the Codex row. Dispatch keeps a ready result with usage for 60 seconds, and each other result for 5 seconds. After that time, the row reads again when the page opens or the window gets the focus. Recheck reads at once. (no reference; 4.27.0) (not checked again)
 - Codex: "At limit" stays after the reset time until the next read. (no reference; 4.27.0)
