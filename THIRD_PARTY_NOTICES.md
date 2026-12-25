@@ -10,6 +10,7 @@ Adapted in Dispatch:
 
 | Dispatch file                                                                        | T3 Code source                                                                                                                                                  |
 | ------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/server/modules/providers/utils/session-transition.ts`                           | `apps/server/src/orchestration-v2/ProviderSessionTransitionPolicy.ts`                                                                                           |
 | `src/shared/chat-answers.ts`                                                         | `apps/web/src/components/chat/MessagesTimeline.logic.ts` (commit 0bac1d9c)                                                                                      |
 | `src/shared/message-time.ts`                                                         | `apps/web/src/timestampFormat.ts` (commit 0bac1d9c)                                                                                                             |
 | `src/web/components/chat/MessageMeta.tsx`, `ChatEventRow.tsx`                        | `apps/web/src/components/chat/TimelineRowParts.tsx`, `MessageCopyButton.tsx`, `TimelineAssistantRows.tsx`, `TimelineUserMessageRow.tsx` (commit 0bac1d9c)       |

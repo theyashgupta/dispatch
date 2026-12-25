@@ -80,7 +80,9 @@ function openSession(
   adapter: ProviderAdapter,
   input: OpenInput,
 ): ProviderSession {
-  const { cwd, env } = input;
+  const { cwd, claude } = input;
+  if (!claude) throw new Error("Claude launch arguments are required.");
+  const { argv, env, terminal: launch } = claude;
   let nativeId = input.nativeId ?? "";
   const changes = new Map<string, Finish>();
   const turns: (Finish | null)[] = [];
@@ -140,7 +142,7 @@ function openSession(
   const frames = new EventEmitter();
   let ended = false;
   let closing = false;
-  const proc = adapter.spawnStream(input.argv, { cwd, env }, (line) => {
+  const proc = adapter.spawnStream(argv, { cwd, env }, (line) => {
     if (ended || closing) return;
     const frame = adapter.events(line, changes);
     assistantModel = readAssistantModel(line) ?? assistantModel;
@@ -185,7 +187,10 @@ function openSession(
     } else if (frame?.kind === "rate_limit" && frame.status === "rejected") {
       limited = true;
     } else if (frame?.kind === "result") {
-      const skippedEffort = sawModelStart && typeof turns[0] === "function";
+      const skippedEffort =
+        typeof turns[0] === "function" &&
+        !frame.command &&
+        (sawModelStart || frame.automatic === true);
       const finish = skippedEffort ? undefined : turns.shift();
       sawModelStart = false;
       if (!counted.length && !skippedEffort) enqueue("auto");
@@ -420,7 +425,6 @@ function openSession(
       };
     },
     terminal() {
-      const launch = input.terminal;
       if (!launch) return null;
       return adapter.tuiCommand({
         claudePath: launch.path,

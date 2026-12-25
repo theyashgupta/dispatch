@@ -76,6 +76,7 @@ export function turnConformance(
   provider: string,
   spendCapCode: string,
   open: (onEvent: (event: TurnEvent) => void) => Promise<Harness>,
+  allowSession = false,
 ) {
   function check(
     name: string,
@@ -95,8 +96,11 @@ export function turnConformance(
       }
       function turnEvents() {
         if (expected.includes("auto")) return events.filter(isTurnEvent);
-        assert.ok(events.every(isTurnEvent));
-        return events;
+        const turns = allowSession
+          ? events.filter((e) => e.type !== "session")
+          : events;
+        assert.ok(turns.every(isTurnEvent));
+        return turns;
       }
       t.after(async () => {
         await session.close();

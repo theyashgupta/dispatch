@@ -1,5 +1,4 @@
-import fsp from "node:fs/promises";
-import path from "node:path";
+import { codexHistory } from "./codex-record.service.js";
 import { DEFAULT_PROVIDER_ID } from "../../../shared/active-session.js";
 import {
   isRecapOverlay,
@@ -29,10 +28,6 @@ import type {
   ProviderHistory,
 } from "./types/index.js";
 import {
-  codexLogPath,
-  codexTurnEnded,
-  createCodexLogMapper,
-  readCodexUsage,
   readTranscriptUsage,
   promptIsInputRow,
   paneReady,
@@ -177,29 +172,6 @@ export function getProvider(id: string): ProviderAdapter {
 const claudeHistory: ProviderHistory = {
   ...claude.history,
   usage: readTranscriptUsage,
-};
-
-const codexHistory: ProviderHistory = {
-  isPath(value): value is string {
-    return (
-      typeof value === "string" &&
-      codexLogPath(path.basename(value, ".jsonl")) === value
-    );
-  },
-  isInsideRoot,
-  async resolvePath({ claudeSessionId }) {
-    const file = codexLogPath(claudeSessionId ?? "");
-    if (!file) return null;
-    const stat = await fsp.lstat(file).catch(() => null);
-    return stat?.isFile() ? file : null;
-  },
-  readFrom: readTranscriptFrom,
-  readLines: readTranscriptLines,
-  readTail: readTranscriptTail,
-  subagents: () => Promise.resolve([]),
-  mapper: createCodexLogMapper,
-  usage: readCodexUsage,
-  turnEnded: codexTurnEnded,
 };
 
 export function getHistory(id: string): ProviderHistory {

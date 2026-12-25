@@ -1,3 +1,7 @@
+import {
+  openCodexSession,
+  type SessionDependencies,
+} from "./codex-session.service.js";
 import { codexRecord } from "./codex-record.service.js";
 import { resolveWithPrefixes } from "../../shared/binary/index.js";
 import type { SessionModelOption } from "../../../shared/session-model.js";
@@ -21,7 +25,7 @@ interface Snapshot {
   usage?: ProviderUsage;
   models?: SessionModelOption[];
 }
-interface Options {
+interface Options extends SessionDependencies {
   root?: string;
   prefixes?: readonly string[];
   command?: readonly [string, ...string[]];
@@ -86,6 +90,17 @@ async function read(
   return { status: { ...status, state: "ready" }, identity, usage, models };
 }
 
+async function makeServer({ root, command, prefixes, timeoutMs }: Options) {
+  let launch = command;
+  if (!launch) {
+    const binary = await resolveWithPrefixes("codex", prefixes);
+    if (!binary)
+      throw failure("other", "not-installed", "Codex is not installed.");
+    launch = [binary];
+  }
+  return new CodexServer(root, launch, timeoutMs);
+}
+
 async function probe(
   { root, command, prefixes }: Options,
   timeoutMs: number,
@@ -104,14 +119,7 @@ async function probe(
   let client: CodexClient | undefined;
   let orphanGroup: number | undefined;
   try {
-    let launch = command;
-    if (!launch) {
-      const binary = await resolveWithPrefixes("codex", prefixes);
-      if (!binary)
-        throw failure("other", "not-installed", "Codex is not installed.");
-      launch = [binary];
-    }
-    const server = new CodexServer(root, launch, timeoutMs);
+    const server = await makeServer({ root, command, prefixes, timeoutMs });
     let snapshot: Snapshot;
     try {
       const started = await server
@@ -241,13 +249,17 @@ export function createCodexProvider(options: Options = {}): Provider & {
       return (await load()).models ?? [];
     },
     commands: () => Promise.resolve([]),
-    open: () =>
-      Promise.reject(
-        failure(
-          "other",
-          "not-available",
-          "A Codex session is not available yet.",
-        ),
-      ),
+    open(input) {
+      const available =
+        !shutdown.signal.aborted &&
+        !(cached?.status.state === "not-installed" && Date.now() < expires);
+      return openCodexSession(
+        input,
+        options,
+        () => makeServer(options),
+        available,
+        () => cached?.models,
+      );
+    },
   };
 }

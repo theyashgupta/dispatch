@@ -31,10 +31,10 @@ jobs:
       # The shell-session tests boot a private tmux server with a zsh login shell and skip
       # themselves when either is missing, so install both or SHELL-01 is never verified in CI.
       - run: sudo apt-get update && sudo apt-get install -y tmux zsh
-      - name: npm run check
-        run: npm run check
       - name: npm run lint:typed
         run: npm run lint:typed
+      - name: npm run check
+        run: npm run check
       - name: npm run typecheck:tsc
         run: npm run typecheck:tsc
 
