@@ -1,4 +1,5 @@
 import path from "node:path";
+import { uploadLocation } from "../../modules/chat-attachments/index.js";
 import { showsQueue } from "../../../shared/chat-queue.js";
 import {
   agentSessionId,
@@ -1104,7 +1105,7 @@ async function spawnLive(
       },
       onEffort: (message, effort) => {
         try {
-          entry.currentId = storeMessage(entry, message, true, []);
+          entry.currentId = storeMessage(entry, message, null, true, []);
         } catch {
           entry.currentId = null;
           console.warn("[stream] effort message write failed");
@@ -1182,6 +1183,7 @@ function beginTurn(
 function storeMessage(
   entry: LiveStream,
   content: UserContent,
+  typed: string | null,
   system: boolean,
   attachments: { name: string; kind: string }[],
   continuation = false,
@@ -1191,7 +1193,7 @@ function storeMessage(
     id,
     sessionId: entry.sessionId,
     ownerId: entry.cardId,
-    text: textParts(content).join("\n\n"),
+    text: typed ?? textParts(content).join("\n\n"),
     files: attachments,
     system: system || continuation,
     clearHeld: !system && !showsQueue(entry.sessionId),
@@ -1237,7 +1239,14 @@ function writeMessage(
     )
       throw new ConflictError("queue-full");
   }
-  const id = storeMessage(entry, content, system, attachments, continuation);
+  const id = storeMessage(
+    entry,
+    content,
+    typed,
+    system,
+    attachments,
+    continuation,
+  );
   const message = { id, content, typed, files };
   if (entry.turn === "running") {
     entry.held.push(message);
@@ -1797,8 +1806,9 @@ export function holdStream(owner: string, key: string, id: string) {
 function checkedContent(row: QueueRow): UserContent {
   const paths: string[] = [];
   const images: Exclude<UserContent, string> = [];
-  for (const file of row.files) {
-    if (!file.path || !file.sha256) throw new Error("Missing upload");
+  for (const ref of row.files) {
+    const file = ref.id ? uploadLocation(row.sessionId, ref.id) : ref;
+    if (!file?.path || !file.sha256) throw new Error("Missing upload");
     const stat = lstatSync(file.path);
     if (!stat.isFile() || stat.size > SESSION_ATTACHMENT_MAX_BYTES)
       throw new Error("Invalid upload");
