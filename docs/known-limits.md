@@ -102,6 +102,7 @@ Line form: `- Area: limit (ticket or pull request; release)`. A mark of `(not ch
 - Chat: In development mode only, the thumbnail of a returned image can break. (no reference; 4.28.6) (not checked again)
 - Chat: After a downgrade of the server, an open new page gets an error (400) for a model change or an answer. A reload corrects this. (no reference; 4.28.6) (not checked again)
 - Chat: in the light theme the bubble of a sent message is hard to see in the chat of a card. (LOCAL-448, #650; 4.29.1)
+- Chat: the first chat just after a server start can fail to start, because the server answers requests a short time before the chats are ready. This comes from a reading of the code. Nobody saw it. (LOCAL-452, #652; 4.29.1)
 
 ## Board
 
