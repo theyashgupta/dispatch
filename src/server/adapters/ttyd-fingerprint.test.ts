@@ -30,7 +30,11 @@ const PS = [
   ttydLine(109, TTYD_RUNTIME_REVISION_RETAINED_KEY, TTYD_INSTANCE_RETAINED_KEY),
 ].join("\n");
 
-const { candidates, compatible } = classifyDspTtydProcesses(PS, new Set([109]));
+const { candidates, compatible } = classifyDspTtydProcesses(
+  PS,
+  new Set([109]),
+  "all",
+);
 
 void test("own instance key + current revision is adoptable and sweepable", () => {
   assert.ok(candidates.has(101));
@@ -63,7 +67,7 @@ void test("non-Dispatch ttyd, non-ttyd binaries, and own pids are ignored", () =
 
 void test("an unrewritten KEY=1 token still yields the bare instance id", () => {
   const raw = `201 ttyd -b /sessions/abc/terminal -t ${TTYD_RUNTIME_REVISION_RETAINED_KEY}=1 -t ${TTYD_INSTANCE_RETAINED_KEY}=1 tmux attach`;
-  const r = classifyDspTtydProcesses(raw, new Set());
+  const r = classifyDspTtydProcesses(raw, new Set(), "all");
   assert.ok(r.compatible.has(201));
 });
 
@@ -75,7 +79,7 @@ void test("the instance key follows DISPATCH_DIR, so two instances under one HOM
       await run(process.execPath, ["--import", "tsx", "-e", script], {
         cwd: process.cwd(),
         env: {
-          ...(process.env as Record<string, string>),
+          ...process.env,
           DISPATCH_DIR: dir,
           NODE_TEST_CONTEXT: "",
         },
