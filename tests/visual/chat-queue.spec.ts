@@ -3,6 +3,7 @@ import { mockAccounts } from "./accounts-fixture.js";
 import type { ChatDetail } from "../../src/shared/chats.js";
 import { settingsModelOptions } from "../../src/shared/session-model.js";
 import type { QueueRow } from "../../src/shared/chat-queue.js";
+import { expectShot } from "./shot.js";
 
 const now = Date.parse(process.env.DISPATCH_VISUAL_NOW ?? "");
 const at = new Date(now - 60000).toISOString();
@@ -133,8 +134,7 @@ for (const [theme, width] of [
       await expect(
         page.getByText("Why does the share link test fail?"),
       ).toBeVisible();
-      await page.evaluate(() => document.fonts.ready);
-      await expect(page).toHaveScreenshot(`chat-queue-${theme}-${width}.png`);
+      await expectShot(page, `chat-queue-${theme}-${width}.png`);
     });
   });
 }
@@ -279,10 +279,7 @@ for (const theme of ["light", "dark"] as const) {
           if (["empty", "permission", "stopping"].includes(state))
             await expect(send).toHaveCount(0);
           else await expect(send).toBeVisible();
-          await page.evaluate(() => document.fonts.ready);
-          await expect(page).toHaveScreenshot(
-            `steer-${state}-${theme}-${width}.png`,
-          );
+          await expectShot(page, `steer-${state}-${theme}-${width}.png`);
         });
       }
     });

@@ -14,6 +14,7 @@ import {
   now,
   stubPullRequests,
 } from "./pull-requests-fixture.js";
+import { startScreenGone } from "./shot.js";
 
 async function footerSettled(page: Page, accounts: Promise<unknown>) {
   await accounts;
@@ -162,6 +163,7 @@ for (const width of [768, 900, 1000, 1024, 1100, 1180, 1280]) {
           const captureSheet = width === 900 && state === "open";
           async function saveShot(filename: string) {
             if (!dir) return;
+            await startScreenGone(page);
             await footerSettled(page, accounts);
             await page.screenshot({
               path: join(dir, filename + ".png"),
