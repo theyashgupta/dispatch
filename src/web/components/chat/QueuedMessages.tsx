@@ -69,7 +69,9 @@ export function QueuedMessages({
       aria-label={count ? label : "Message queue"}
       className={cn(
         "relative flex min-w-0 flex-col gap-(--space-sm)",
-        sessionId && "max-h-[40dvh] min-h-0 overflow-y-auto",
+        sessionId &&
+          !sessionId.startsWith("chat:") &&
+          "max-h-[40dvh] min-h-0 overflow-y-auto",
       )}
     >
       <span className="sr-only" aria-live="polite">
