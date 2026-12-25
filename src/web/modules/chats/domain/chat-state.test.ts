@@ -130,3 +130,20 @@ test("firstSendPending shows nothing without a first message or with older pages
 test("firstSendPending drops the row at once when the process ended with a notice", () => {
   assert.equal(firstSendPending("Fix it", [], false, true), null);
 });
+
+test("the first chat message can contain only an attachment", () => {
+  const files = [
+    {
+      id: "a",
+      name: "note",
+      kind: "text" as const,
+      mime: "text/plain",
+      size: 1,
+    },
+  ];
+  assert.deepEqual(firstSendPending("", [], false, false, files), {
+    text: "",
+    after: 0,
+    attachments: files,
+  });
+});

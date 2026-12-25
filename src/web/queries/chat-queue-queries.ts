@@ -8,7 +8,10 @@ import {
   type QueryClient,
 } from "@tanstack/react-query";
 import { toast } from "sonner";
-import type { SessionAttachmentUpload } from "../../shared/session-attachments.js";
+import {
+  pendingAttachments,
+  type SessionAttachmentUpload,
+} from "../../shared/session-attachments.js";
 import { sendFailureCopy } from "../../shared/composer-state.js";
 import { showsQueue } from "../../shared/chat-queue.js";
 import type { ApiFailure } from "@/lib/http";
@@ -195,7 +198,7 @@ export function useChatQueue(owner: string, sessionId: string) {
       return retry.current.id;
     },
     remember(id: string, text: string, uploads: SessionAttachmentUpload[]) {
-      const files = uploads.map(({ name }) => ({ name, kind: "file" }));
+      const files = pendingAttachments(uploads);
       client.setQueryData(queueOptions(owner).queryKey, (rows = []) =>
         rows.some((row) => row.id === id)
           ? rows

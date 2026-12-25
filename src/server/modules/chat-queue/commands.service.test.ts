@@ -283,14 +283,29 @@ void test("stored images and documents are checked again at claim", async (t) =>
     () => {},
     { id },
   );
-  const files = JSON.parse(String(row(id)?.files)) as {
-    path: string;
-    sha256: string;
-  }[];
+  const raw = row(id)?.files;
+  assert.equal(typeof raw, "string");
+  if (typeof raw !== "string") assert.fail("Missing files");
+  const files = JSON.parse(raw) as { id: string }[];
   assert.equal(files.length, 2);
-  for (const file of files) assert.equal(file.sha256.length, 64);
-  assert.ok(!String(row(id)?.files).includes(data));
-  rmSync(files[0].path);
+  for (const file of files)
+    assert.deepEqual(Object.keys(file).sort(), [
+      "id",
+      "kind",
+      "mime",
+      "name",
+      "size",
+    ]);
+  assert.ok(!raw.includes(data));
+  const stored = db
+    .prepare(
+      "SELECT path,sha256 FROM chat_attachments WHERE session_id=? AND id=?",
+    )
+    .get(key, files[0].id);
+  if (typeof stored?.path !== "string" || typeof stored.sha256 !== "string")
+    assert.fail("Missing upload");
+  assert.equal(stored.sha256.length, 64);
+  rmSync(stored.path);
   s.result();
   assert.equal(row(id)?.state, "failed");
   assert.deepEqual(s.sent, ["running"]);

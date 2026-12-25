@@ -1,9 +1,12 @@
+import type { SessionAttachment } from "./session-attachments.js";
 export interface QueueRow {
   id: string;
   ownerId: string;
   sessionId: string;
   text: string;
-  files: { name: string; kind: string }[];
+  files: ({ name: string; kind: string } & Partial<
+    Pick<SessionAttachment, "id" | "mime" | "size">
+  >)[];
   position: number;
   updatedAt?: number;
   rev: number;

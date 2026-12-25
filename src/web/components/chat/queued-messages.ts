@@ -1,3 +1,4 @@
+import type { SessionAttachment } from "../../../shared/session-attachments.js";
 import type { QueueRow } from "../../../shared/chat-queue.js";
 import type { ChatEvent } from "../../../shared/transcript-events.js";
 
@@ -120,6 +121,23 @@ export function focusAfterRemove(
   return remaining ? Math.min(index, remaining - 1) : null;
 }
 
+function messageContent(row: QueueRow) {
+  const attachments = row.files.filter(
+    (file): file is SessionAttachment =>
+      file.id !== undefined &&
+      file.mime !== undefined &&
+      file.size !== undefined &&
+      (file.kind === "image" || file.kind === "text" || file.kind === "pdf"),
+  );
+  return attachments.length === row.files.length && attachments.length
+    ? { text: row.text, attachments }
+    : {
+        text: [row.text, ...row.files.map((file) => file.name)]
+          .filter(Boolean)
+          .join("\n"),
+      };
+}
+
 export function queueTimeline(
   source: QueueRow[] | undefined,
   events: ChatEvent[],
@@ -174,9 +192,7 @@ export function queueTimeline(
             id: "queue-" + row.id,
             seq: seq + index + 1,
             type: "user" as const,
-            text: [row.text, ...row.files.map((file) => file.name)]
-              .filter(Boolean)
-              .join("\n"),
+            ...messageContent(row),
           })),
         )
       : events,

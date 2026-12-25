@@ -84,3 +84,30 @@ export function safeAttachmentName(name: string, type?: SniffedType): string {
   const room = SESSION_ATTACHMENT_NAME_MAX - (ext === "" ? 0 : ext.length + 1);
   return ext === "" ? stem.slice(0, room) : `${stem.slice(0, room)}.${ext}`;
 }
+
+export interface SessionAttachment {
+  id: string;
+  name: string;
+  kind: SessionAttachmentKind;
+  mime: string;
+  size: number;
+}
+
+export function pendingAttachments(
+  uploads: SessionAttachmentUpload[],
+): SessionAttachment[] {
+  return uploads.map(({ name, data }, index) => {
+    const header = Uint8Array.from(atob(data.slice(0, 16)), (c) =>
+      c.charCodeAt(0),
+    );
+    const type = sniffAttachment(header);
+    const size = Math.floor((data.replace(/=+$/, "").length * 3) / 4);
+    return {
+      id: "pending-" + index,
+      name,
+      kind: type?.kind ?? "text",
+      mime: type?.mime ?? "text/plain",
+      size,
+    };
+  });
+}

@@ -307,7 +307,10 @@ test("an accepted chat goes into the detail cache and the list reads again", asy
     { text: "Fix it", permissionMode: "ask" },
   );
   assert.deepEqual(client.getQueryData(chatsKeys.detail("c1")), DETAIL);
-  assert.equal(client.getQueryData(chatsKeys.firstSend("c1")), "Fix it");
+  assert.deepEqual(client.getQueryData(chatsKeys.firstSend("c1")), {
+    text: "Fix it",
+    attachments: [],
+  });
   assert.equal(client.getQueryState(chatsKeys.list)?.isInvalidated, true);
 });
 
@@ -320,7 +323,10 @@ test("a created chat keeps its first message until the queue loads", async () =>
     { text: "Fix it", permissionMode: "ask" },
   );
   assert.deepEqual(client.getQueryData(chatsKeys.detail("c1")), chat);
-  assert.equal(client.getQueryData(chatsKeys.firstSend("c1")), "Fix it");
+  assert.deepEqual(client.getQueryData(chatsKeys.firstSend("c1")), {
+    text: "Fix it",
+    attachments: [],
+  });
 });
 
 test("a refused chat writes nothing to the cache", async () => {
@@ -447,4 +453,29 @@ test("a missing worktree always sends the prune request", async () => {
     await deleteChat({ id: "a/b", ...request });
     assert.equal(calls.at(-1)?.url, "/api/chats/a%2Fb?worktree=remove");
   }
+});
+
+test("first send keeps only public attachment metadata until the queue loads", async () => {
+  const client = new QueryClient();
+  await createChatMutationOptions(client).onSuccess(
+    { ok: true, chat: DETAIL },
+    {
+      text: "",
+      permissionMode: "ask",
+      attachments: [{ name: "one.gif", data: "R0lGODlh" }],
+    },
+  );
+  assert.deepEqual(client.getQueryData(chatsKeys.firstSend("c1")), {
+    text: "",
+    attachments: [
+      {
+        name: "one.gif",
+        id: "pending-0",
+        kind: "image",
+        mime: "image/gif",
+        size: 6,
+      },
+    ],
+  });
+  client.clear();
 });

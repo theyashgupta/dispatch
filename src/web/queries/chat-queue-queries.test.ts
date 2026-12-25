@@ -260,7 +260,15 @@ for (const missing of ["failed", "empty", "cancelled"]) {
       [row.id, ids[0]],
     );
     assert.equal(cached?.[1].text, "hello");
-    assert.equal(cached?.[1].files[0].name, "a.txt");
+    assert.deepEqual(cached?.[1].files, [
+      {
+        id: "pending-0",
+        name: "a.txt",
+        kind: "text",
+        mime: "text/plain",
+        size: 1,
+      },
+    ]);
     assert.equal(await chat.onSend("hello", files), true);
     assert.notEqual(ids[0], ids[1]);
     client.clear();

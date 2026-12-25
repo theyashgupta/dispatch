@@ -812,3 +812,27 @@ test("chat worktree data survives a reopen and old chats have no worktree", asyn
     linked,
   );
 });
+
+test("session attachments survive reopen and disappear on session or owner deletion without queued rows", () => {
+  const db = openBoardDb();
+  const item = {
+    id: "picture",
+    name: "one",
+    kind: "image" as const,
+    mime: "image/png",
+    size: 8,
+    path: "/work/.dispatch-uploads/one",
+    sha256: "digest",
+  };
+  for (const key of ["a", "b"]) db.queue.attachments?.save(key, "card", [item]);
+  const queue = openBoardDb().queue;
+  assert.deepEqual(
+    queue.attachments?.list("a").map((row) => ({ ...row })),
+    [item],
+  );
+  queue.records?.delete("a");
+  assert.deepEqual(queue.attachments?.list("a"), []);
+  assert.equal(queue.attachments?.list("b").length, 1);
+  queue.records?.delete("card", true);
+  assert.deepEqual(queue.attachments?.list("b"), []);
+});

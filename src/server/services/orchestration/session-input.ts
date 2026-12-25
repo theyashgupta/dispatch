@@ -1,4 +1,4 @@
-import { hash } from "node:crypto";
+import { registerAttachments } from "../../modules/chat-attachments/index.js";
 import {
   enqueueMessage,
   stopCount,
@@ -298,16 +298,13 @@ function withPaths(text: string, paths: string[], gap: string): string {
  *
  * @remarks With no image the message stays a plain string, and an empty text block is never sent.
  */
-async function streamContent(
-  root: string,
+function streamContent(
+  saved: string[],
   text: string,
   files: Attachment[],
-): Promise<UserContent> {
+): UserContent {
   const images = files.filter((f) => f.type.kind === "image");
-  const paths = await saveAll(
-    root,
-    files.filter((f) => f.type.kind !== "image"),
-  );
+  const paths = saved.filter((_, i) => files[i].type.kind !== "image");
   const body = withPaths(text.trim(), paths, "\n\n");
   if (images.length === 0) return body;
   const blocks: UserContentBlock[] = images.map((f) => ({
@@ -419,15 +416,21 @@ async function sendStreamInput(
   files: Attachment[],
   continuation = false,
 ): Promise<InputResult> {
-  const content =
-    files.length === 0 ? text : await streamContent(target.root, text, files);
+  const paths = await saveAll(target.root, files);
+  const references = registerAttachments(
+    target.sessionId,
+    target.ownerId,
+    files,
+    paths,
+  );
+  const content = files.length === 0 ? text : streamContent(paths, text, files);
   const sent = await sessionTools.sendStream(
     target.ownerId,
     target.sessionId,
     content,
     false,
     text.trim(),
-    files.map(({ name, type }) => ({ name, kind: type.kind })),
+    references,
     ...(continuation ? ([true] as const) : ([] as const)),
   );
   return sent === "sent" ? "confirmed" : "queued";
@@ -464,6 +467,12 @@ export async function streamSendInput(
         const duplicate = knownMessage(id, target.sessionId);
         if (duplicate) return Promise.resolve(duplicate);
         accepts();
+        const references = registerAttachments(
+          target.sessionId,
+          target.ownerId,
+          files,
+          paths,
+        );
         return Promise.resolve(
           enqueueMessage(
             {
@@ -473,16 +482,7 @@ export async function streamSendInput(
               text,
               state: "waiting",
               system: false,
-              files: files.map(({ name, bytes, type }, i) => ({
-                name,
-                kind: type.kind,
-                path: paths[i],
-                sha256: hash("sha256", bytes),
-                size:
-                  type.kind === "image"
-                    ? Math.ceil(bytes.length / 3) * 4
-                    : paths[i].length,
-              })),
+              files: references,
             },
             arrival,
           ),
@@ -577,10 +577,9 @@ export async function userSendInput(
         sessionProvider(session),
       ).pane.captureForInput(`=${session.tmuxSession}:`);
       if ("reason" in capture) refuseInput(capture.reason);
-      const line =
-        files.length === 0
-          ? text
-          : withPaths(text, await saveAll(rootOf(card, session), files), " ");
+      const paths = await saveAll(rootOf(card, session), files);
+      registerAttachments(session.id, card.id, files, paths);
+      const line = withPaths(text, paths, " ");
       const path = await currentTranscriptPath(card, session);
       const before =
         path === null

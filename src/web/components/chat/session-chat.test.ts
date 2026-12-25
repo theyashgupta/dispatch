@@ -304,3 +304,34 @@ test("an unrelated send error stays hidden when the composer is disabled or repl
     assert.ok(!html.includes(text));
   }
 });
+
+test("chat, card and review timelines render image-only history through the selected session", () => {
+  const attachment = {
+    id: "image",
+    name: "one.webp",
+    kind: "image" as const,
+    mime: "image/webp",
+    size: 12,
+  };
+  for (const sessionId of ["chat:one", "card-session", "review:one"]) {
+    const html = renderChat(undefined, [], false, {
+      sessionId,
+      events: [
+        {
+          type: "user",
+          id: "sent",
+          seq: 0,
+          text: "",
+          attachments: [attachment],
+        },
+      ],
+    });
+    assert.equal(html.match(/<img /g)?.length, 1);
+    assert.ok(
+      html.includes(
+        "/api/chat-attachments/" + encodeURIComponent(sessionId) + "/image",
+      ),
+    );
+    assert.doesNotMatch(html, /\[image\]|Attached files:/);
+  }
+});

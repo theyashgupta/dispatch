@@ -1,3 +1,4 @@
+import { ChatAttachments } from "./ChatAttachments";
 import {
   REVEAL_INTERVAL_MS,
   revealLength,
@@ -34,12 +35,19 @@ function Divider({ text }: { text: string }) {
   );
 }
 
-function UserBubble({ text }: { text: string }) {
+function UserBubble({
+  text,
+  attachments,
+  id,
+}: Extract<ChatEvent, { type: "user" }>) {
   const [expanded, setExpanded] = useState(false);
   const bodyId = useId();
   const folds = foldsUserMessage(text);
   return (
-    <Card className="max-w-4/5 gap-0 self-end rounded-2xl border-0 p-(--space-md) text-base shadow-none">
+    <Card className="max-w-4/5 min-w-0 gap-0 self-end rounded-2xl border-0 p-(--space-md) text-base shadow-none">
+      {attachments?.length ? (
+        <ChatAttachments files={attachments} pending={id === "pending-send"} />
+      ) : null}
       <div
         id={bodyId}
         className={cn(
@@ -117,7 +125,7 @@ function EventRow({
 }) {
   switch (event.type) {
     case "user":
-      return <UserBubble text={event.text} />;
+      return <UserBubble {...event} />;
     case "assistant":
       return (
         <div className="min-w-0 px-(--space-xs) py-0.5 text-base wrap-anywhere">

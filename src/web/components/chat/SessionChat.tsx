@@ -9,7 +9,12 @@ import {
   type KeyboardEvent,
   type ReactNode,
 } from "react";
-import type { SessionAttachmentUpload } from "../../../shared/session-attachments.js";
+import { ChatAttachmentContext } from "./ChatAttachments";
+import {
+  pendingAttachments,
+  type SessionAttachment,
+  type SessionAttachmentUpload,
+} from "../../../shared/session-attachments.js";
 import type {
   ClearContext,
   CommandItem,
@@ -151,6 +156,8 @@ export function SessionChat({
   const [sent, setSent] = useState<{
     text: string;
     after: number;
+    attachments: SessionAttachment[];
+    previews: Record<string, string>;
     sessionId?: string;
   } | null>(null);
   const events = useMemo(
@@ -282,15 +289,25 @@ export function SessionChat({
     attachments: SessionAttachmentUpload[],
   ): Promise<boolean> => {
     if (questionListed) return false;
-    if (composer.enabled && composer.onStored) return onSend(text, attachments);
+    if (composer.enabled && composer.onStored && !attachments.length)
+      return onSend(text, attachments);
+    const files = pendingAttachments(attachments);
+    const previews: Record<string, string> = {};
+    files.forEach((file, i) => {
+      if (file.kind === "image")
+        previews[file.id] =
+          "data:" + file.mime + ";base64," + attachments[i].data;
+    });
     const mine = {
       text,
+      attachments: files,
+      previews,
       after:
         transcriptEvents.filter((event) => !isPartialAnswer(event)).at(-1)
-          ?.seq ?? 0,
+          ?.seq ?? -1,
       sessionId,
     };
-    if (text.trim() !== "") setSent(mine);
+    if (text.trim() !== "" || files.length) setSent(mine);
     try {
       return await onSend(text, attachments);
     } finally {
@@ -372,21 +389,29 @@ export function SessionChat({
           </EmptyHeader>
         </Empty>
       ) : (
-        <ChatMessageList
-          key={sessionId}
-          history={history ?? !live}
-          events={events}
-          hasOlder={hasOlder}
-          loadingOlder={loadingOlder}
-          onLoadOlder={onLoadOlder}
-          live={live}
-          localAnswers={localAnswers}
-          working={working}
-          requestOpen={requestOpen ?? request !== null}
-          activity={activity}
-          status={activityStatus}
-          focusable={escapeToLog}
-        />
+        <ChatAttachmentContext.Provider
+          value={{
+            sessionId,
+            previews:
+              sent?.sessionId === sessionId ? sent?.previews : undefined,
+          }}
+        >
+          <ChatMessageList
+            key={sessionId}
+            history={history ?? !live}
+            events={events}
+            hasOlder={hasOlder}
+            loadingOlder={loadingOlder}
+            onLoadOlder={onLoadOlder}
+            live={live}
+            localAnswers={localAnswers}
+            working={working}
+            requestOpen={requestOpen ?? request !== null}
+            activity={activity}
+            status={activityStatus}
+            focusable={escapeToLog}
+          />
+        </ChatAttachmentContext.Provider>
       )}
       <div
         data-request-open={request === null ? undefined : ""}

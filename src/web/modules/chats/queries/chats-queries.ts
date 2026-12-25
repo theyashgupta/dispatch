@@ -1,4 +1,8 @@
 import {
+  pendingAttachments,
+  type SessionAttachment,
+} from "../../../../shared/session-attachments.js";
+import {
   queryOptions,
   useMutation,
   useQuery,
@@ -162,7 +166,10 @@ export function createChatMutationOptions(queryClient: QueryClient) {
       if (!result.ok) return;
       queryClient.setQueryData(chatsKeys.detail(result.chat.id), result.chat);
       const id = result.chat.id;
-      queryClient.setQueryData(chatsKeys.firstSend(id), request.text);
+      queryClient.setQueryData(chatsKeys.firstSend(id), {
+        text: request.text,
+        attachments: pendingAttachments(request.attachments ?? []),
+      });
       await queryClient.invalidateQueries({ queryKey: chatsKeys.list });
     },
   };
@@ -171,11 +178,17 @@ export function createChatMutationOptions(queryClient: QueryClient) {
 /** The first message of a chat that this page made. See docs/adr/chat-first-send.md. */
 export function useChatFirstSend(id: string): {
   text: string | null;
+  attachments?: SessionAttachment[];
   forget: () => void;
 } {
   const queryClient = useQueryClient();
+  const first = queryClient.getQueryData<{
+    text: string;
+    attachments: SessionAttachment[];
+  }>(chatsKeys.firstSend(id));
   return {
-    text: queryClient.getQueryData<string>(chatsKeys.firstSend(id)) ?? null,
+    text: first?.text ?? null,
+    attachments: first?.attachments,
     forget: () =>
       queryClient.removeQueries({
         queryKey: chatsKeys.firstSend(id),

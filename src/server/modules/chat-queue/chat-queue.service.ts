@@ -1,3 +1,4 @@
+import { uploadLocation } from "../chat-attachments/index.js";
 import { randomUUID } from "node:crypto";
 import { showsQueue } from "../../../shared/chat-queue.js";
 import { ConflictError, NotFoundError } from "../../shared/errors/index.js";
@@ -240,7 +241,11 @@ export function listQueue(owner: string) {
     .map((r) => ({
       ...r,
       reason: r.state === "sending" ? null : r.reason,
-      files: r.files.map(({ name, kind }) => ({ name, kind })),
+      files: r.files.map(({ name, kind, id, mime, size }) => ({
+        name,
+        kind,
+        ...(id && { id, mime, size }),
+      })),
     }));
 }
 export function storeFailedFirst(id: string, sessionId: string, text: string) {
@@ -304,7 +309,14 @@ function checkRev(row: QueueRow, rev: number) {
   if (row.rev !== rev) throw new ConflictError("row-changed");
 }
 function size(row: QueueMessage | QueueRow) {
-  return row.text.length + row.files.reduce((n, f) => n + (f.size ?? 0), 0);
+  return (
+    row.text.length +
+    row.files.reduce((n, file) => {
+      if (!file.id) return n + (file.size ?? 0);
+      if (file.kind === "image") return n + Math.ceil((file.size ?? 0) / 3) * 4;
+      return n + (uploadLocation(row.sessionId, file.id)?.path.length ?? 0);
+    }, 0)
+  );
 }
 function capacity(rows: QueueRow[], input: QueueRow | QueueMessage) {
   const other = rows.filter(
@@ -432,7 +444,7 @@ export async function editMessage(id: string, text: string, rev: number) {
   )
     gone(original);
   if (original.text === text) return original.state;
-  if (original.files.some((file) => !file.path))
+  if (original.files.some((file) => !file.id && !file.path))
     throw new ConflictError("files-unavailable");
   checkRev(original, rev);
   await validateEdit?.(original, text);
