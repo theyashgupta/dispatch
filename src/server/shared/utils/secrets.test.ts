@@ -184,10 +184,12 @@ test("web links stop before prose, markup and scoped package references", () => 
       scheme + "://" + value + ":4710#" + scope,
       scheme + "://" + value + ":4710 " + scope,
     ]),
-    ...["`", '"'].map(
-      (delimiter) => "https://" + value + delimiter + value + ":pass" + scope,
-    ),
   ];
+  for (const delimiter of ["`", '"']) {
+    assert.ok(
+      containsSecret("https://" + value + delimiter + value + ":pass" + scope),
+    );
+  }
   assert.deepEqual(
     safe.flatMap((text, index) => (containsSecret(text) ? [index] : [])),
     [],
@@ -284,6 +286,18 @@ test("handoff scan refuses credentials and accepts ordinary references", () => {
       connection("postgres", value, username("'")),
       connection("https", value, username("'")),
     ],
+    userSpace: [
+      connection("postgres", value, username(" ")),
+      connection("https", value, username(" ")),
+    ],
+    userQuote: [
+      connection("postgres", value, username('"')),
+      connection("https", value, username('"')),
+    ],
+    userBacktick: [
+      connection("postgres", value, username("`")),
+      connection("https", value, username("`")),
+    ],
     userBrackets: [
       connection("https", value, username("[")),
       connection("postgres", value, username("]")),
@@ -292,6 +306,13 @@ test("handoff scan refuses credentials and accepts ordinary references", () => {
       connection("postgres", value + "\n" + other),
       connection("https", value + "\n" + other),
     ],
+    bracketAssignment: [
+      "user[password]=" + value,
+      "config[api_key] = " + value,
+    ],
+    bracketLabel: ["env[TOKEN]: " + value, "[API_KEY]: " + value],
+    nestedFormatting: ["**`API_KEY`**: " + value, "**`password`**: " + value],
+    emphasizedKey: ["*API_KEY*: " + value, "***API_KEY***: " + value],
     formattedApiKey: ["`API_KEY`: " + value, "**API_KEY** = " + value],
     formattedPasswordAndKey: ["**Password**: " + value, "API key: " + value],
     basicAuthSeparators: [
