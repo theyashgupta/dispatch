@@ -1,5 +1,20 @@
-import { spawnSync } from "node:child_process";
-import { existsSync, globSync } from "node:fs";
+import { spawn, spawnSync } from "node:child_process";
+import {
+  existsSync,
+  globSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+} from "node:fs";
+import { constants, tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
+import { fileURLToPath } from "node:url";
+import {
+  checkLeftovers,
+  realCleanupEnabled,
+} from "../src/server/test-support/process-cleanup.ts";
 
 const TIMING_FILES = [
   "scripts/with-check-slot.test.mjs",
@@ -57,30 +72,59 @@ const UNIT_PASSES = [
   { patterns: ["scripts/**/*.test.mjs"] },
 ];
 
+const inCard = Boolean(process.env.DISPATCH_CARD_ID);
+const guard = new URL(
+  "../src/server/test-support/spawn-guard.ts",
+  import.meta.url,
+);
+const orchestration = "src/server/services/orchestration";
+
+function allowed(file) {
+  if (!inCard) return true;
+  const path = existsSync(file) ? realpathSync(file) : resolve(file);
+  if (
+    path !== resolve(orchestration, "stream-session.test.ts") &&
+    path !== resolve(orchestration, "stream-session-owner.test.ts")
+  )
+    return true;
+  console.error(
+    `Refused in a card session: ${file} can kill real processes. Rule: docs/standards/card-checks.md, Test safety.`,
+  );
+  return false;
+}
+
 /**
  * Run the files and return the exit code.
  *
- * @remarks Only TypeScript files load tsx, so the `.mjs` script tests run under plain Node.
+ * @remarks Only TypeScript files load tsx, so the `.mjs` script tests run under plain Node. A card shell can inherit `NODE_ENV=production` from the service, which breaks React `act`, so that value becomes `test`.
  */
-function nodeTest(files, env = {}) {
-  const tsx = files.some((file) => file.endsWith(".ts"))
-    ? ["--import", "tsx"]
-    : [];
-  const result = spawnSync(process.execPath, [...tsx, "--test", ...files], {
+export function nodeTest(run, files, env = {}) {
+  const nodeEnv = process.env.NODE_ENV;
+  const imports =
+    inCard || files.some((file) => file.endsWith(".ts"))
+      ? ["--import", "tsx"]
+      : [];
+  if (inCard) imports.push("--import", guard.href);
+  return run([...imports, "--test", ...files], {
     stdio: "inherit",
-    env: { ...process.env, ...env },
+    env: {
+      ...process.env,
+      NODE_ENV: !nodeEnv || nodeEnv === "production" ? "test" : nodeEnv,
+      ...env,
+    },
   });
-  return result.status ?? 1;
 }
 
-function unit() {
+async function unit(run) {
   const timing = new Set(TIMING_FILES);
   for (const { patterns, env } of UNIT_PASSES) {
     const files = patterns
       .flatMap((pattern) => globSync(pattern))
       .filter((file) => !timing.has(file))
+      .filter(allowed)
       .sort();
-    const code = nodeTest(files, env);
+    if (inCard && !files.length) continue;
+    const code = await nodeTest(run, files, env);
     if (code !== 0) return code;
   }
   return 0;
@@ -91,18 +135,22 @@ function unit() {
  *
  * @remarks A timing file fails the run only when it fails twice in a row, because a single failure of a tmux or wall-clock test is most often load from another suite on the machine. A listed file that does not exist fails the run, so a rename never drops a test from both suites.
  */
-function timing(files) {
+export async function timing(run, files) {
   const missing = files.filter((file) => !existsSync(file));
   if (missing.length > 0) {
-    console.error(`test:timing: listed files not found: ${missing.join(", ")}`);
+    const paths = missing.map((file) => JSON.stringify(file)).join(", ");
+    const hint = missing.some((file) => /\s/.test(file))
+      ? " One argument holds several paths. zsh does not split a variable by default. Use ${=VAR}."
+      : "";
+    console.error(`✖ 0 tests ran, no test file matches: ${paths}${hint}`);
     return 2;
   }
   const failed = [];
   for (const file of files) {
     const env = file.startsWith("src/web/") ? WEB_ENV : {};
-    if (nodeTest([file], env) === 0) continue;
+    if ((await nodeTest(run, [file], env)) === 0) continue;
     console.error(`test:timing: ${file} failed, retrying once`);
-    if (nodeTest([file], env) !== 0) failed.push(file);
+    if ((await nodeTest(run, [file], env)) !== 0) failed.push(file);
   }
   if (failed.length > 0) {
     console.error(`test:timing: failed twice: ${failed.join(", ")}`);
@@ -111,13 +159,121 @@ function timing(files) {
   return 0;
 }
 
-const [mode, ...files] = process.argv.slice(2);
-if (mode === "unit") process.exit(unit());
-if (mode === "timing") {
-  process.exit(timing(files.length > 0 ? files : TIMING_FILES));
+function tests(run) {
+  const [mode, ...files] = process.argv.slice(2);
+  if (mode === "unit") return unit(run);
+  if (mode === "timing" && !files.length) {
+    return timing(run, TIMING_FILES.filter(allowed));
+  }
+  if ((mode === "file" || mode === "timing") && files.length) {
+    if (!files.every(allowed)) return 2;
+    return timing(run, files);
+  }
+  console.error(
+    "usage: run-tests.mjs unit | timing [files...] | file <files...>",
+  );
+  return 2;
 }
-if (mode === "file" && files.length > 0) process.exit(timing(files));
-console.error(
-  "usage: run-tests.mjs unit | timing [files...] | file <files...>",
-);
-process.exit(2);
+
+export function cancellation(forward, exit, schedule) {
+  let cancelled = false;
+  return (signal) => {
+    if (cancelled) return exit(128 + constants.signals[signal]);
+    cancelled = true;
+    forward(signal);
+    schedule(() => forward("SIGKILL"));
+  };
+}
+
+function readManifest(file) {
+  if (!existsSync(file)) return [];
+  return readFileSync(file, "utf8")
+    .trim()
+    .split("\n")
+    .filter(Boolean)
+    .map((line) => {
+      try {
+        return JSON.parse(line);
+      } catch {
+        return null;
+      }
+    });
+}
+
+export function createRunner(manifest, start = spawn) {
+  const interrupted = new Error("Test run cancelled");
+  let child;
+  let rejectRun;
+  let timer;
+  let signalCode;
+  const cancel = cancellation(
+    (signal) => {
+      signalCode ??= 128 + constants.signals[signal];
+      child?.kill(signal);
+      if (signal === "SIGKILL") rejectRun?.(interrupted);
+    },
+    (code) => process.exit(code),
+    (expire) => {
+      if (child) timer = setTimeout(expire, 3000);
+    },
+  );
+  function run(args, options) {
+    if (signalCode) return Promise.reject(interrupted);
+    return new Promise((resolve, reject) => {
+      options.env.DISPATCH_TEST_MANIFEST = manifest;
+      rejectRun = reject;
+      child = start(process.execPath, args, options);
+      function finish(code) {
+        clearTimeout(timer);
+        child = undefined;
+        rejectRun = undefined;
+        if (signalCode) reject(interrupted);
+        else resolve(code ?? 1);
+      }
+      child.once("error", () => finish(1));
+      child.once("exit", finish);
+    });
+  }
+  return {
+    run,
+    cancel,
+    interrupted,
+    get signalCode() {
+      return signalCode;
+    },
+  };
+}
+
+async function monitoredTests() {
+  const dir = mkdtempSync(join(tmpdir(), "dispatch-run-"));
+  const manifest = join(dir, "manifest");
+  const runner = createRunner(manifest);
+  for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) {
+    process.on(signal, () => runner.cancel(signal));
+  }
+  try {
+    let code;
+    try {
+      code = await tests(runner.run);
+    } catch (error) {
+      if (error !== runner.interrupted) throw error;
+    }
+    await sleep(3000);
+    const leaked = checkLeftovers(readManifest(manifest));
+    return runner.signalCode ?? (leaked ? 1 : code);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+if (
+  process.argv[1] &&
+  realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))
+) {
+  if (realCleanupEnabled(process.env)) process.exit(await monitoredTests());
+  process.exit(
+    await tests(
+      (args, options) => spawnSync(process.execPath, args, options).status ?? 1,
+    ),
+  );
+}

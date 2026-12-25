@@ -303,10 +303,14 @@ export function useSendInputMutation() {
       cardId,
       text,
       attachments,
+      id,
+      sessionId,
     }: {
+      sessionId: string | undefined;
       cardId: ChatOwner;
       text: string;
+      id?: string;
       attachments?: readonly SessionAttachmentUpload[];
-    }) => postSessionInput(cardId, text, attachments),
+    }) => postSessionInput(cardId, text, attachments, sessionId, id),
   });
 }

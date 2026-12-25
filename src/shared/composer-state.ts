@@ -1,3 +1,4 @@
+import type { SessionAttachmentUpload } from "./session-attachments.js";
 import { RENEWAL_STUCK_CODE, RENEWAL_STUCK_MESSAGE } from "./account-chain.js";
 import { agentSessionId } from "./active-session.js";
 import {
@@ -17,7 +18,15 @@ import type { TerminalQuestion } from "./stream-chat.js";
 import type { Card, SupervisorState } from "./types.js";
 
 export type ComposerState =
-  | { enabled: true; parkedNotice?: string }
+  | {
+      enabled: true;
+      parkedNotice?: string;
+      onStored?: () => void;
+      lock?: { text: string; files?: SessionAttachmentUpload[] } | null;
+      wait?: () => Promise<boolean> | undefined;
+      recovery?: { text: string; hadFiles: boolean; stored: boolean };
+      refused?: { current: boolean };
+    }
   | { enabled: false; reason: string; permission: boolean };
 
 export const DEFAULT_COMPOSER_LABELS = {
@@ -37,6 +46,8 @@ export const FINISHED_REASON =
 export const PAUSED_REASON =
   "This session is paused. Resume it to send messages.";
 export const MODE_TEXT_REASON = "! # & @ input works only in the Terminal tab";
+export const SESSION_CHANGED_NOTE =
+  "This card changed session. Your text was not sent.";
 export const UNCONFIRMED_NOTE =
   "Sent, but Claude has not shown it yet. Check the Terminal tab.";
 export const REQUEST_OPEN_REASON = "Answer the request above";
@@ -44,6 +55,7 @@ export const TERMINAL_FORK_REASON = "Continuing in terminal";
 export const TERMINAL_PERMISSION_REASON = "Answer in the terminal";
 export const TERMINAL_QUESTION_REASON = "Answer the question in the terminal";
 
+const GROUP_REASON = "Unwind the group first.";
 const FALLBACK_REASON = "Claude can't take input in its current state.";
 
 export const KEYLESS_REASONS: Partial<Record<SupervisorState, string>> = {
@@ -65,6 +77,7 @@ export function composerState(
   card: Pick<
     Card,
     | "claudeSessionId"
+    | "groupId"
     | "state"
     | "paused"
     | "tmuxSession"
@@ -77,7 +90,11 @@ export function composerState(
 ): ComposerState {
   const parked = card.state === "released" && !isStreamCard(card);
   if (card.activeSessionId == null || (!parked && !hasLiveSession(card))) {
-    return { enabled: false, reason: FINISHED_REASON, permission: false };
+    return {
+      enabled: false,
+      reason: card.groupId != null ? GROUP_REASON : FINISHED_REASON,
+      permission: false,
+    };
   }
   if (card.paused != null) {
     return { enabled: false, reason: PAUSED_REASON, permission: false };
@@ -109,6 +126,13 @@ export function composerState(
           : stream?.requests[0]?.kind === "permission"
             ? TERMINAL_PERMISSION_REASON
             : TERMINAL_QUESTION_REASON,
+      permission: false,
+    };
+  }
+  if (parked && card.groupId != null) {
+    return {
+      enabled: false,
+      reason: GROUP_REASON,
       permission: false,
     };
   }
@@ -155,6 +179,8 @@ export function sendFailureCopy(failure: SendFailure): string {
       );
     case "session-state-refused":
       return `Claude can't take input right now${why}.`;
+    case "session-changed":
+      return SESSION_CHANGED_NOTE;
     case "session-busy":
       if (failure.message?.trim()) return failure.message;
       return "Another message is still being typed. Try again in a moment.";

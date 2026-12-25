@@ -1,11 +1,15 @@
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import type { QueueRow } from "../../../../shared/chat-queue.js";
 import type { ChatDetail } from "../../../../shared/chats.js";
 import { withPendingSend } from "../../../../shared/chat-groups.js";
+import { restoreDraft } from "@/components/chat/composer-draft";
+import { queueTimeline } from "@/components/chat/queued-messages";
+import { useChatQueue, useRemovedCopies } from "@/queries/chat-queue-queries";
+import { QueuedMessages } from "@/components/chat/QueuedMessages";
 import { SessionChat } from "@/components/chat/SessionChat";
 import {
   CHAT_EMPTY,
   chatCard,
-  chatNoticeLabel,
   chatSendFailureCopy,
   chatSessionId,
   firstSendPending,
@@ -28,9 +32,13 @@ export function ChatContainer({ chat }: ChatContainerProps) {
     void refreshChat(chat.id);
   };
   const moveAccount = useMoveChatAccountMutation();
+  const sessionId = chatSessionId(chat.id);
+  const queue = useChatQueue(chat.id, sessionId);
   const { chat: session, status } = useSessionChat({
+    onRestore: restoreDraft,
     owner,
-    sessionId: chatSessionId(chat.id),
+    sessionId,
+    queue,
     meters: {
       costUsd: chat.cost,
       budget: null,
@@ -54,24 +62,41 @@ export function ChatContainer({ chat }: ChatContainerProps) {
       move: (accountId) => moveAccount.mutateAsync({ id: chat.id, accountId }),
     },
   });
-  const unsent = status?.unsent ?? null;
-  const preset = useMemo(
-    () => (unsent ? { text: unsent, serverUnsent: true } : null),
-    [unsent],
-  );
 
   const lastTurn = useRef(status?.turn);
   useEffect(() => {
     if (lastTurn.current !== undefined && lastTurn.current !== status?.turn) {
       void refreshChat(chat.id);
+      void queue?.refresh(undefined);
     }
     lastTurn.current = status?.turn;
-  }, [status?.turn, refreshChat, chat.id]);
+  }, [status?.turn, refreshChat, chat.id, queue]);
 
   const firstSend = useChatFirstSend(chat.id);
   const firstText = firstSend.text;
   const { events: transcriptEvents, hasOlder } = session;
-  const ended = status?.alive === false && status.notice !== null;
+  const running = status?.turn === "running";
+  const [claim, setClaim] = useState<QueueRow[]>([]);
+  const missing = claim.map((row) => row.id);
+  if (firstText !== null) missing.push(chat.id);
+  const removed = useRemovedCopies(
+    [...new Set(missing)].filter(
+      (id) => queue?.rows && !queue.rows.some((row) => row.id === id),
+    ),
+  );
+  const timeline = queueTimeline(
+    queue?.rows,
+    transcriptEvents,
+    queue?.hidden,
+    running || session.requestOpen,
+    claim,
+    removed,
+  );
+  if (claim !== timeline.claim) setClaim(timeline.claim);
+  const ended =
+    removed.includes(chat.id) ||
+    !!queue?.rows?.some((row) => row.id === chat.id) ||
+    claim.some((row) => row.id === chat.id);
   const first = useMemo(() => {
     const pending = firstSendPending(
       firstText,
@@ -94,16 +119,32 @@ export function ChatContainer({ chat }: ChatContainerProps) {
   return (
     <SessionChat
       {...session}
-      found={session.found || first.pending}
-      events={first.events}
-      stream={
-        session.stream && {
-          ...session.stream,
-          noticeLabel: chatNoticeLabel(status),
-        }
+      notes={
+        queue && (
+          <QueuedMessages
+            rows={timeline.rows}
+            running={running}
+            onSend={(row) => queue.mutate({ action: "send", row })}
+            onSendQueue={(row) => queue.mutate({ action: "release", row })}
+            onRemove={(row) => queue.mutate({ action: "remove", row })}
+            onCopy={(text) => void navigator.clipboard.writeText(text)}
+            onFocusComposer={() =>
+              document
+                .querySelector<HTMLTextAreaElement>("[data-composer]")
+                ?.focus()
+            }
+          />
+        )
+      }
+      found={session.found || first.pending || timeline.pending}
+      working={session.working || timeline.starting || first.pending}
+      load={timeline.pending || first.pending ? "success" : session.load}
+      events={
+        first.pending
+          ? [...first.events, ...timeline.events.slice(transcriptEvents.length)]
+          : timeline.events
       }
       live
-      preset={preset}
       empty={CHAT_EMPTY}
     />
   );

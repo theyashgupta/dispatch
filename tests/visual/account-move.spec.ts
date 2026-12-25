@@ -422,6 +422,7 @@ async function sendAnswer(page: Page, base: string) {
   expect((await answer).postDataJSON()).toEqual({
     choice: "answer",
     answers: { [promptText]: "Fixes" },
+    ...(base === reviewPath ? {} : { sessionId: "selected" }),
   });
   await expect(panel(page)).toHaveCount(0);
   await continueTranscript(page, base);

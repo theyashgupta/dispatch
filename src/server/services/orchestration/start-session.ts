@@ -1,3 +1,4 @@
+import { launchGuard as guard } from "../../modules/launch-guard/index.js";
 import {
   RENEWAL_STUCK_CODE,
   RENEWAL_STUCK_MESSAGE,
@@ -14,6 +15,7 @@ import type {
   Card,
   Config,
   CrossSessionInbound,
+  Session,
   StartError,
 } from "../../../shared/types.js";
 import {
@@ -21,7 +23,24 @@ import {
   type ReservedSession,
   type StartedSessionFields,
 } from "../../store/board-repository.js";
-import { hasSession } from "../../shared/tmux/index.js";
+import {
+  hasSession,
+  paneAtPrompt,
+  paneCommands,
+  panePidsBySession,
+  sessionEnvHas,
+  SHELL_SESSION_ENV,
+} from "../../shared/tmux/index.js";
+import { sessionAgentLabel } from "../../../shared/server-version.js";
+import {
+  chatSessionRuns,
+  DEFAULT_AGENT_LABEL,
+} from "../../../shared/stream-session.js";
+import { cardLocked } from "./card-lock.js";
+import {
+  isParked,
+  parkedWithoutConversation,
+} from "../../../shared/session-park.js";
 import { registerHookToken } from "./hook-tokens.js";
 import {
   loadPlaybooks,
@@ -51,8 +70,39 @@ import {
 } from "./steps.js";
 import { DEFAULT_BOARD_KEY } from "../../../shared/board-key.js";
 import { waitForMemory } from "./memory-wait.js";
+import { floorExiting } from "./floor-release.js";
 
 const MEMORY_STEP = "checking memory";
+
+export class ParkedStartError extends ConflictError {
+  constructor(session: Session) {
+    super(
+      parkedWithoutConversation({
+        state: session.state,
+        activeSessionId: session.id,
+        sessionRuntime: session.runtime,
+        claudeSessionId: session.claudeSessionId,
+      })
+        ? "This session is parked. Start another session."
+        : "This session is parked. Resume it or start another session.",
+    );
+  }
+}
+
+function startTarget(card: Card) {
+  const activeRecord = card.sessions?.find(
+    (s) => s.id === card.activeSessionId,
+  );
+  const storedPath = activeRecord?.workspacePath ?? card.workspacePath;
+  const name =
+    activeRecord?.branch ??
+    (storedPath ? path.basename(storedPath) : card.identifier);
+  return { activeRecord, name };
+}
+
+function shellAtPrompt(target: string): Promise<boolean> {
+  return paneAtPrompt(`${target}:`).catch(() => false);
+}
 
 export const REATTACH_STATUS_CLEAR_MS = 5000;
 
@@ -193,13 +243,8 @@ export async function startSession(
 
     const playbookName = opts?.playbook ?? card.startIntent?.playbook;
 
-    const activeRecord = card.sessions?.find(
-      (s) => s.id === card.activeSessionId,
-    );
-    const storedPath = activeRecord?.workspacePath ?? card.workspacePath;
-    let sessionName =
-      activeRecord?.branch ??
-      (storedPath ? path.basename(storedPath) : card.identifier);
+    const { activeRecord, name } = startTarget(card);
+    let sessionName = name;
     if (wantsNewSession) {
       reserved = await store.reserveNewSession(
         cardId,
@@ -230,9 +275,11 @@ export async function startSession(
 
     if (
       reserved == null &&
-      activeRecord?.runtime === "stream" &&
-      card.sessionLost !== true &&
-      activeRecord.state !== "stopped"
+      chatSessionRuns({
+        runtime: activeRecord?.runtime,
+        state: activeRecord?.state,
+        sessionLost: card.sessionLost,
+      })
     ) {
       return;
     }
@@ -434,7 +481,11 @@ function inheritFromError(
 async function activeSessionRuns(card: Card): Promise<boolean> {
   const record = card.sessions?.find((s) => s.id === card.activeSessionId);
   if (record?.runtime === "stream") {
-    return card.sessionLost !== true && record.state !== "stopped";
+    return chatSessionRuns({
+      runtime: record.runtime,
+      state: record.state,
+      sessionLost: card.sessionLost,
+    });
   }
   return (
     record?.tmuxSession != null && (await hasSession(`=${record.tmuxSession}`))
@@ -460,6 +511,22 @@ export async function prepareCardStart(
 
   if (card.column === "done") {
     throw new ConflictError("cannot start a session for a Done card");
+  }
+
+  const { activeRecord, name } = startTarget(card);
+  const target = `=dsp-${name}`;
+  if (
+    !newSession &&
+    activeRecord &&
+    isParked(activeRecord) &&
+    activeRecord.runtime !== "stream"
+  ) {
+    if (
+      (await hasSession(target)) &&
+      (floorExiting(activeRecord.id) || (await shellAtPrompt(target)))
+    ) {
+      throw new ParkedStartError(activeRecord);
+    }
   }
 
   if (card.column === "inbox") {
@@ -493,12 +560,48 @@ export async function prepareCardStart(
     throw new ValidationError("unknown playbook", { variant: "playbook" });
   }
 
+  if (
+    !newSession &&
+    activeRecord &&
+    activeRecord.runtime !== "stream" &&
+    !isParked(activeRecord) &&
+    activeRecord.tmuxSession === `dsp-${name}` &&
+    !cardLocked(card.id) &&
+    (await sessionEnvHas(target, SHELL_SESSION_ENV)) &&
+    (await shellAtPrompt(target)) &&
+    (await panePidsBySession())?.get(`dsp-${name}`)?.length === 1 &&
+    !cardLocked(card.id)
+  ) {
+    const label = sessionAgentLabel(
+      activeRecord.agentLabel,
+      DEFAULT_AGENT_LABEL,
+    );
+    if (guard.agentPresent(await paneCommands(`${target}:`)))
+      throw new ConflictError(guard.launchRefusalText("agent-present", label));
+    throw new ConflictError(
+      `No agent runs in this terminal. Use Run ${label}, or start another session.`,
+    );
+  }
+
   if (input.accountId !== undefined) {
     if (!newSession && (await activeSessionRuns(card))) {
       throw new ConflictError("session-running");
     }
     const refusal = await chosenAccountRefusal(input.accountId);
     if (refusal !== null) throw new ConflictError(refusal);
+  }
+
+  if (
+    !newSession &&
+    chatSessionRuns({
+      runtime: activeRecord?.runtime,
+      state: activeRecord?.state,
+      sessionLost: card.sessionLost,
+    })
+  ) {
+    throw new ConflictError(
+      "This card already has a chat session. Send a message in the Chat tab to continue it.",
+    );
   }
 
   if (workspace) {

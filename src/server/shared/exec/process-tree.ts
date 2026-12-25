@@ -212,3 +212,26 @@ export async function readProcessSnapshot() {
     return null;
   }
 }
+
+export function parseTreeCommands(text: string, root: number) {
+  const commands = new Map<number, string>();
+  const edges: string[] = [];
+  for (const line of text.split("\n")) {
+    const row = /^\s*(\d+)\s+(\d+)\s+(.+)$/.exec(line);
+    if (!row) continue;
+    commands.set(Number(row[1]), row[3]);
+    edges.push(row[1] + " " + row[2]);
+  }
+  return treeOf(parseProcessTable(edges.join("\n")), [root]).flatMap(
+    (pid) => commands.get(pid) ?? [],
+  );
+}
+
+export async function readTreeCommands(root: number) {
+  const { stdout } = await run("ps", ["-axo", "pid=,ppid=,command="], {
+    timeout: 2000,
+    maxBuffer: 16 * 1024 * 1024,
+  });
+  const commands = parseTreeCommands(stdout, root);
+  return commands.length ? commands : null;
+}

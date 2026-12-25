@@ -359,3 +359,32 @@ void test("a stream stop can include an inline image larger than the default tai
     user("stop").trim(),
   );
 });
+
+void test("tailStart and turnEnd count UTF-8 bytes from the start of the file", async () => {
+  const file = path.join(root, "byte-offsets.jsonl");
+  const prefix = assistant("界".repeat(100_000));
+  const turns = user("café") + assistant("完了 ✓");
+  const recap = line({
+    type: "system",
+    subtype: "away_summary",
+    content: "résumé",
+  });
+  fs.writeFileSync(
+    file,
+    prefix + turns + recap + "\n" + user("続き").trimEnd(),
+  );
+  const tail = await readTranscriptTail(file);
+  assert.equal(tail?.tailStart, Buffer.byteLength(prefix));
+  assert.equal(tail?.turnEnd, Buffer.byteLength(prefix + turns));
+});
+
+void test("a short window with no complete turn has zero offsets", async () => {
+  const file = path.join(root, "no-turn.jsonl");
+  fs.writeFileSync(
+    file,
+    line({ type: "summary", summary: "✓" }) + "\n" + user("答").trimEnd(),
+  );
+  const tail = await readTranscriptTail(file);
+  assert.equal(tail?.tailStart, 0);
+  assert.equal(tail?.turnEnd, 0);
+});

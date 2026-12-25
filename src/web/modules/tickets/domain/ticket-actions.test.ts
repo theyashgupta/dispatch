@@ -75,3 +75,10 @@ test("open is offered only for an http or https url, for every column", () => {
     );
   }
 });
+
+test("a running chat on To Do keeps Done but hides Start", () => {
+  assert.deepEqual(
+    ticketActionsFor({ column: "todo", sessionRuntime: "stream" }),
+    ["done"],
+  );
+});

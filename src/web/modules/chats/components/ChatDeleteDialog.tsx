@@ -19,6 +19,7 @@ interface ChatDeleteDialogProps {
     folder: string;
     scratch: boolean;
     mark: ChatMark | null;
+    unsent?: number;
     files: number | null;
     worktree?: ChatWorktree;
   };
@@ -48,6 +49,8 @@ export function ChatDeleteDialog({
         description: `${chat.mark ? `${DEFAULT_AGENT_LABEL} stops first. ` : ""}Dispatch deletes the chat "${chat.title}". This cannot be undone. ${view.missingNotice ? "The conversation file stays." : `The conversation file and the branch ${chat.worktree.branch} stay.`}`,
       }
     : deleteChatCopy(chat);
+  if (chat.unsent)
+    copy.description += ` Messages that were not sent are deleted too: ${chat.unsent}.`;
   return (
     <ConfirmDialog
       label="Delete chat"

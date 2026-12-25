@@ -1,9 +1,11 @@
 import { DEFAULT_BOARD_KEY } from "../../shared/board-key.js";
-import { DONE_PAGE_SIZE } from "../../shared/done-limit.js";
+import { DONE_LIMIT_MAX, DONE_PAGE_SIZE } from "../../shared/done-limit.js";
 import { pinFromBoard, type PinnedCard } from "../../shared/pinned-card.js";
 import type { Page } from "../../shared/route.js";
 import type { CardSearchResult } from "../../shared/search.js";
 import { stubToCard } from "../../shared/search-stub.js";
+import { requiresNewSession } from "../../shared/session-park.js";
+import { chatSessionRuns } from "../../shared/stream-session.js";
 import type { StartRequest } from "../../shared/start-request.js";
 import type {
   BoardKey,
@@ -132,6 +134,13 @@ export function createAppStore(initial: Partial<AppState> = {}) {
   const toast = (action: UndoToastAction): void =>
     set({ toast: reduceUndoToast(state.toast, action) });
 
+  const selectCard = (id: string | null, live: PinnedCard | null): void =>
+    set(
+      id != null && live != null
+        ? { selectedCardId: id, pinned: live }
+        : { selectedCardId: id },
+    );
+
   return {
     getState: (): AppState => state,
     subscribe: (listener: () => void): (() => void) => {
@@ -141,12 +150,7 @@ export function createAppStore(initial: Partial<AppState> = {}) {
       };
     },
 
-    selectCard: (id: string | null, live: PinnedCard | null): void =>
-      set(
-        id != null && live != null
-          ? { selectedCardId: id, pinned: live }
-          : { selectedCardId: id },
-      ),
+    selectCard,
     openSearchResult: (result: CardSearchResult, inWindow: boolean): void =>
       set(
         inWindow
@@ -255,7 +259,9 @@ export function createAppStore(initial: Partial<AppState> = {}) {
       set({ activeBoard: board }),
 
     loadMoreDone: (): void =>
-      set({ doneLimit: state.doneLimit + DONE_PAGE_SIZE }),
+      set({
+        doneLimit: Math.min(state.doneLimit + DONE_PAGE_SIZE, DONE_LIMIT_MAX),
+      }),
 
     requestStart: (
       req: string | StartRequest,
@@ -266,12 +272,32 @@ export function createAppStore(initial: Partial<AppState> = {}) {
         typeof req !== "string" && req.newSession === true;
       if (
         !wantsNewSession &&
+        chatSessionRuns({
+          runtime: card.sessionRuntime,
+          state: card.state,
+          sessionLost: card.sessionLost,
+        })
+      ) {
+        selectCard(card.id, pinFromBoard(card.id, [card]));
+        return;
+      }
+      if (
+        !wantsNewSession &&
         card.column !== "todo" &&
         card.sessionLost !== true
       ) {
         return;
       }
-      set({ start: typeof req === "string" ? { cardId: req } : req });
+      const start = typeof req === "string" ? { cardId: req } : req;
+      if (
+        card.column !== "inbox" &&
+        card.column !== "done" &&
+        requiresNewSession(card)
+      ) {
+        set({ start: { ...start, newSession: true } });
+        return;
+      }
+      set({ start });
     },
     openStart: (req: StartRequest): void => set({ start: req }),
     closeStart: (): void => set({ start: null }),

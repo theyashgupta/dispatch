@@ -7,7 +7,11 @@ import {
   isStreamCard,
 } from "../../../../shared/stream-session.js";
 import type { Card } from "../../../../shared/types.js";
-import { isParked } from "../../../../shared/session-park.js";
+import { moveToChatAvailable } from "../../../../shared/stream-chat.js";
+import {
+  isParked,
+  parkedWithoutConversation,
+} from "../../../../shared/session-park.js";
 import { chatStatus } from "../../../../shared/chat-view.js";
 import { doneSessionKind } from "./done-session.js";
 
@@ -35,9 +39,49 @@ type SessionFlowCard = Pick<
 
 export { parkedSessionNotice } from "../../../../shared/session-park.js";
 
+export function showMoveToChat(
+  card: Pick<
+    Card,
+    | "tmuxSession"
+    | "sessionRuntime"
+    | "sessionLost"
+    | "paused"
+    | "state"
+    | "activeSessionId"
+    | "claudeSessionId"
+  >,
+  questionOpen: boolean,
+): boolean {
+  return (
+    !parkedWithoutConversation(card) && moveToChatAvailable(card, questionOpen)
+  );
+}
+
+export function noConversationBody(
+  card: Pick<
+    Card,
+    "column" | "groupId" | "activeSessionId" | "sessionSummaries"
+  >,
+  canStart: boolean,
+): string {
+  const message = "This session can't be resumed.";
+  if (card.groupId != null)
+    return `${message} Unwind ${card.groupId} to To Do, then start another session.`;
+  if (card.column === "done")
+    return `${message} Move the card to To Do to start another session.`;
+  if (!canStart) return message;
+  const ordinal = card.sessionSummaries?.find(
+    (session) => session.id === card.activeSessionId,
+  )?.ordinal;
+  const option =
+    ordinal == null ? "the Build on option" : `Build on Session ${ordinal}`;
+  return `${message} Start another session and select ${option} to keep its commits. Uncommitted changes stay in this session's folder.`;
+}
+
 export function canRunInTerminal(
   card: Pick<
     Card,
+    | "groupId"
     | "state"
     | "sessionRuntime"
     | "terminalError"
@@ -45,6 +89,7 @@ export function canRunInTerminal(
     | "activeSessionId"
   >,
 ): boolean {
+  if (card.groupId != null) return false;
   return !isParked(card) && !isStreamCard(card) && terminalReady(card);
 }
 
@@ -152,6 +197,20 @@ export function hasSessionFlow(
     card.provisioningStep ||
     card.startError,
   );
+}
+
+export function showTerminalReconnect(
+  card: Pick<
+    Card,
+    | "state"
+    | "activeSessionId"
+    | "sessionRuntime"
+    | "claudeSessionId"
+    | "groupId"
+  >,
+): boolean {
+  if (card.groupId != null) return false;
+  return !parkedWithoutConversation(card);
 }
 
 export function terminalReady(

@@ -9,6 +9,7 @@ import { ConflictError, ValidationError } from "../../shared/errors/index.js";
 
 const env = isolateEnv();
 const { store } = await import("../../store/board.store.js");
+const { actionableCard } = await import("./card-target.js");
 const { setOrchestrationConfig } = await import("../../shared/config/index.js");
 const {
   createAndStartGroup,
@@ -254,4 +255,151 @@ void test("startGroup resolves a failure for a thrown start and for a start erro
     ),
     { ok: false, reason: "start failed at creating worktrees" },
   );
+});
+
+void test("createGroup names cards with history without sending ineligible ids or minting a group", async () => {
+  const a = store.getCard(await local("used"))!;
+  const b = store.getCard(await local("fresh"))!;
+  await store.resumeSession(a.id, { session: "dsp-used" });
+  const before = groupCount();
+  const refuse = async (memberIds: string[], message: string) => {
+    await assert.rejects(
+      createGroup(DEFAULT_BOARD_KEY, { title: "grp", memberIds, workspace }),
+      (err: unknown) => {
+        assert.ok(err instanceof ConflictError);
+        assert.equal(err.status, 409);
+        assert.equal(err.message, message);
+        assert.equal(err.details, undefined);
+        return true;
+      },
+    );
+    assert.equal(groupCount(), before);
+    assert.equal(store.getCard(a.id)?.groupId, undefined);
+    assert.equal(store.getCard(b.id)?.groupId, undefined);
+  };
+  const first = `${a.identifier} has session history and cannot join a group`;
+  await refuse([a.id, b.id], first);
+  await store.setCardWorkspace(b.id, workspace);
+  assert.ok(await store.reserveNewSession(b.id, b.identifier));
+  const second = `${b.identifier} has session history and cannot join a group`;
+  await refuse([a.id, b.id], `${first}. ${second}`);
+  await refuse(
+    ["ghost", a.id],
+    `ghost is unknown and cannot join a group. ${first}`,
+  );
+});
+
+void test("an existing group can start, move to Done and unwind with a live member", async () => {
+  const a = await local("member");
+  const b = await local("other");
+  const group = await createGroup(DEFAULT_BOARD_KEY, {
+    title: "existing",
+    memberIds: [a, b],
+    workspace,
+  });
+  await store.completeStart(a, undefined, {
+    tmuxSession: "dsp-fake",
+    workspacePath: "/fake",
+    branch: "work",
+  });
+  await store.moveCardManual(a, "todo");
+  const sessionId = store.getCard(a)?.activeSessionId;
+  assert.ok(sessionId);
+  const starts: string[] = [];
+  const started = await startGroup(group.id, {}, CONFIG, (id) => {
+    starts.push(id);
+    return Promise.resolve();
+  });
+  assert.deepEqual(starts, [group.id]);
+  assert.deepEqual(started, { ok: true });
+  await store.moveCardManual(group.id, "done");
+  const member = store.getCard(a)!;
+  assert.equal(member.groupId, group.id);
+  assert.equal(member.column, "done");
+  assert.equal(member.tmuxSession, "dsp-fake");
+  assert.equal(member.cleanupDueAt, undefined);
+  assert.throws(() => actionableCard(a), /card is grouped under/);
+  assert.equal((await store.unwindGroup(group.id, "todo")).ok, true);
+  assert.equal(store.getCard(group.id), undefined);
+  for (const id of [a, b]) {
+    assert.equal(store.getCard(id)?.groupId, undefined);
+    assert.equal(store.getCard(id)?.column, "todo");
+  }
+  assert.equal(store.getCard(a)?.activeSessionId, sessionId);
+  assert.equal(store.getCard(a)?.tmuxSession, "dsp-fake");
+});
+
+void test("createGroup reports history acquired during workspace validation", async () => {
+  const a = store.getCard(await local("late session"))!;
+  const b = await local("fresh");
+  const before = groupCount();
+  const pending = createGroup(DEFAULT_BOARD_KEY, {
+    title: "race",
+    memberIds: [a.id, b],
+    workspace,
+  });
+  await Promise.all([
+    store.resumeSession(a.id, { session: "dsp-used" }),
+    assert.rejects(pending, {
+      status: 409,
+      message: `${a.identifier} has session history and cannot join a group`,
+      details: undefined,
+    }),
+  ]);
+  assert.equal(groupCount(), before);
+  assert.equal(store.getCard(a.id)?.groupId, undefined);
+  assert.equal(store.getCard(b)?.groupId, undefined);
+});
+
+void test("createGroup accepts a failed first start", async () => {
+  const a = await local("failed");
+  const b = await local("fresh");
+  await store.setCardWorkspace(a, workspace);
+  await store.setStartError(a, { step: "setup", stderr: "failed" });
+  const group = await createGroup(DEFAULT_BOARD_KEY, {
+    title: "group",
+    memberIds: [a, b],
+    workspace,
+  });
+  assert.equal(store.getCard(a)?.groupId, group.id);
+});
+
+void test("createGroup names a starting member alongside a used member", async (t) => {
+  const starting = store.getCard(await local("starting"))!;
+  const used = store.getCard(await local("used"))!;
+  await store.resumeSession(used.id, { session: "dsp-used" });
+  t.mock.method(store, "isStarting", (id: string) => id === starting.id);
+  await assert.rejects(
+    createGroup(DEFAULT_BOARD_KEY, {
+      title: "group",
+      memberIds: [starting.id, used.id],
+      workspace,
+    }),
+    {
+      status: 409,
+      message: `${starting.identifier} is starting and cannot join a group. ${used.identifier} has session history and cannot join a group`,
+    },
+  );
+});
+
+void test("a start during workspace validation blocks grouping before the first step", async () => {
+  const a = await local("starting");
+  const b = await local("fresh");
+  const before = groupCount();
+  const input = { title: "group", memberIds: [a, b], workspace };
+  const pending = createGroup(DEFAULT_BOARD_KEY, input);
+  store.beginStart(a);
+  try {
+    await assert.rejects(pending, {
+      status: 409,
+      details: { ineligibleIds: [a] },
+    });
+    assert.equal(groupCount(), before);
+    assert.equal(store.getCard(a)?.groupId, undefined);
+    assert.equal(store.getCard(b)?.groupId, undefined);
+  } finally {
+    store.endStart(a);
+  }
+  const group = await createGroup(DEFAULT_BOARD_KEY, input);
+  assert.equal(store.getCard(a)?.groupId, group.id);
 });

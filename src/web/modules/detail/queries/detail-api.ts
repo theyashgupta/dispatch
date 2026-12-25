@@ -41,7 +41,7 @@ export async function ensureTerminal(id: string): Promise<void> {
 /**
  * Relaunch claude inside a card's live shell session.
  *
- * @remarks Answers 202 with no body, since the terminal itself shows the launch. A 409 means the pane is not at its shell prompt and the server typed nothing, and any non-2xx throws.
+ * @remarks The terminal shows the launch after a 202. A 409 explains why the server refused the launch, including a pending launch, an existing agent or another foreground program. Any non-2xx throws.
  */
 export async function runClaude(id: string): Promise<void> {
   const result = await http(`/api/cards/${encodeURIComponent(id)}/run-claude`, {
@@ -49,6 +49,9 @@ export async function runClaude(id: string): Promise<void> {
     headers: { "Content-Type": "application/json" },
   });
   if (!result.ok) {
+    const text = (result.body as { text?: unknown } | null)?.text;
+    if (typeof text === "string" && text.trim()) throw new Error(text);
+    if (result.error) throw new Error(result.error);
     throw httpError("runClaude", result);
   }
 }

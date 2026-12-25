@@ -10,6 +10,7 @@ Adapted in Dispatch:
 
 | Dispatch file                                                                        | T3 Code source                                                                                                                                                  |
 | ------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/web/components/chat/QueuedMessages.tsx`, `queued-messages.ts`                   | `apps/web/src/components/chat/QueuedRunsControl.tsx` (commit fb88a6e9)                                                                                          |
 | `src/web/components/chat/composer-history.ts`                                        | `apps/web/src/components/chat/composerPromptHistory.ts`, `composerCommandKey.ts`                                                                                |
 | `src/shared/markdown-stream-blocks.ts`, `src/web/components/markdown/Markdown.tsx`   | `packages/shared/src/markdownStreamBlocks.ts`, `apps/web/src/components/ChatMarkdown.tsx`                                                                       |
 | `src/shared/chat-groups.ts` (`summarizeWorkGroup`, `groupChatEvents`)                | `packages/client-runtime/src/work-log/presentation.ts` (`summarizeToolGroup`, `toolGroupActionLabel`), `apps/web/src/components/chat/TimelineWorkGroupRows.tsx` |

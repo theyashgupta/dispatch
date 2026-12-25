@@ -1,7 +1,9 @@
 import {
   useCallback,
   useEffect,
+  useEffectEvent,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
   type ReactNode,
@@ -23,7 +25,7 @@ import { SessionLamp } from "@/components/badges/SessionLamp";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
-import { openDraft } from "./composer-draft";
+import { mergeReturn, openDraft } from "./composer-draft";
 import { stepHistory, type Prompt } from "./composer-history";
 import { StopButton } from "./StopButton";
 import { attachmentsToRestore, mergeRestore } from "./composer-stop";
@@ -68,6 +70,13 @@ export interface ComposerTerminal {
 }
 
 interface ChatComposerProps {
+  answer?: {
+    replacingText: boolean;
+    value: string;
+    onChange: (text: string) => void;
+    onFiles: () => void;
+    onSubmit: (text: string) => void;
+  } | null;
   prompts?: readonly Prompt[];
   state: ComposerState;
   pending: boolean;
@@ -97,6 +106,7 @@ interface ChatComposerProps {
 type Note = { text: string; error: boolean };
 
 export function ChatComposer({
+  answer,
   prompts = [],
   state,
   pending: sendPending,
@@ -120,6 +130,7 @@ export function ChatComposer({
   commands = BUILTIN_COMMANDS,
 }: ChatComposerProps) {
   const paired = model !== null && status !== null;
+  const onStored = state.enabled ? state.onStored : undefined;
   const parkedNotice = state.enabled ? state.parkedNotice : undefined;
   const labels = parkedNotice
     ? { label: "Message session", placeholder: "Write a message" }
@@ -127,26 +138,61 @@ export function ChatComposer({
   const [saved] = useState(() => openDraft(draftKey));
   const [submitting, setSubmitting] = useState(!!saved.inherited);
   const [restored, setRestored] = useState(!!saved.initial);
-  const [draft, setDraft] = useState(saved.initial || (preset?.text ?? ""));
+  const [localDraft, setDraft] = useState(
+    saved.initial || (preset?.text ?? ""),
+  );
+  const [initialPreset] = useState(preset);
+  const initialReturn =
+    !saved.initial && initialPreset?.serverUnsent ? initialPreset : null;
+  const [inherited, setInherited] = useState<
+    "pending" | "accepted" | "refused" | null
+  >(saved.inherited ? "pending" : null);
+  const followServer =
+    inherited === "accepted" ||
+    (inherited !== null &&
+      initialReturn !== null &&
+      (submitting || preset !== null));
+  const serverDraft =
+    preset && (preset.serverUnsent || preset !== initialPreset)
+      ? preset.text
+      : "";
+  const draft = followServer ? serverDraft : localDraft;
   const [preview, setPreview] = useState<Prompt | null>(null);
-  const value = preview?.text ?? draft;
+  const prompt = preview?.text ?? draft;
+  const lock = state.enabled && !answer ? state.lock : undefined;
+  const value = answer?.value ?? lock?.text ?? prompt;
+  const inAnswer = answer != null;
+  const answering = useEffectEvent(() => inAnswer);
   const writeDraft = useCallback((next: SetStateAction<string>) => {
+    setInherited(null);
     setRestored(false);
     setPreview(null);
     setDraft(next);
   }, []);
   const [shownPreset, setShownPreset] = useState(preset);
   const box = useRef<HTMLTextAreaElement>(null);
-  const canRestore = restored && draft !== "" && !submitting;
+  if (
+    followServer &&
+    !submitting &&
+    (inherited !== "accepted" || !preset || preset !== initialReturn)
+  )
+    writeDraft(
+      inherited === "refused" && !`\n${draft}\n`.includes(`\n${localDraft}\n`)
+        ? mergeRestore(draft, localDraft)
+        : draft,
+    );
+  const canRestore = !followServer && restored && draft !== "" && !submitting;
   if (canRestore && preset?.serverUnsent) {
     const alreadyPresent = `\n${draft}\n`.includes(`\n${preset.text}\n`);
-    if (preset.text && !alreadyPresent)
-      writeDraft(mergeRestore(preset.text, draft));
+    if (preset.text && !alreadyPresent) {
+      const covers = `\n${preset.text}\n`.includes(`\n${draft}\n`);
+      writeDraft(covers ? preset.text : mergeRestore(preset.text, draft));
+    }
   }
   if (preset !== shownPreset) {
     setShownPreset(preset);
     if (preset && restored && draft) setPreview(null);
-    else if (preset !== null) {
+    else if (preset !== null && !followServer) {
       writeDraft((current) =>
         current.trim() === "" || current === shownPreset?.text
           ? preset.text
@@ -157,14 +203,28 @@ export function ChatComposer({
 
   useEffect(() => {
     const el = box.current;
-    if (preset === null || el === null) return;
+    if (answering() || preset === null || el === null) return;
+    if (preset.serverUnsent) {
+      const active = document.activeElement;
+      if (active === el) return;
+      if (
+        active?.closest(
+          'input, textarea, select, iframe, [contenteditable]:not([contenteditable="false"]), [data-request-panel]',
+        )
+      )
+        return;
+      const overlay = active?.closest(
+        '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]',
+      );
+      if (overlay && !overlay.contains(el)) return;
+    }
     el.focus();
     el.setSelectionRange(el.value.length, el.value.length);
   }, [preset]);
   const [focusTick, setFocusTick] = useState(0);
   useEffect(() => {
     const el = box.current;
-    if (focusTick === 0 || el === null) return;
+    if (answering() || focusTick === 0 || el === null) return;
     el.focus();
     el.setSelectionRange(el.value.length, el.value.length);
   }, [focusTick]);
@@ -175,10 +235,13 @@ export function ChatComposer({
   const urls = useRef(new Set<string>());
   const mounted = useRef(false);
   const [reads, setReads] = useState(0);
-  const pending = sendPending || submitting;
+  const pending = sendPending || (!answer && !lock && submitting);
   useEffect(() => {
     void saved.inherited?.then((after) => {
-      if (after !== null)
+      setInherited((state) =>
+        state === null ? null : after === "" ? "accepted" : "refused",
+      );
+      if (after)
         setDraft((current) => (current === saved.initial ? after : current));
       setPreview(null);
       setSubmitting(false);
@@ -190,7 +253,7 @@ export function ChatComposer({
   );
   const appliedRestore = useRef(restore?.id ?? null);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     mounted.current = true;
     const live = urls.current;
     return () => {
@@ -205,14 +268,8 @@ export function ChatComposer({
     setAttachments(next);
   };
 
-  useEffect(() => {
-    if (restore === null || restore.id === appliedRestore.current) return;
-    appliedRestore.current = restore.id;
-    const current = preview ? draft : (box.current?.value ?? "");
-    writeDraft(mergeRestore(restore.text, current));
-    const back = attachmentsToRestore(restore.text, lastSent.current).filter(
-      (a) => !held.current.some((h) => h.id === a.id),
-    );
+  const restoreFiles = useCallback((items: ComposerAttachment[]) => {
+    const back = items.filter((a) => !held.current.some((h) => h.id === a.id));
     if (back.length > 0) {
       commit([
         ...back.map((a) => {
@@ -226,8 +283,37 @@ export function ChatComposer({
         ...held.current,
       ]);
     }
-    setFocusTick((n) => n + 1);
-  }, [restore, preview, draft, writeDraft]);
+  }, []);
+
+  useLayoutEffect(() => {
+    restoreFiles(saved.takeFiles());
+    let live = true;
+    void saved.inherited?.then(() => {
+      if (live) restoreFiles(saved.takeFiles());
+    });
+    return () => {
+      live = false;
+    };
+  }, [saved, restoreFiles]);
+
+  const receive = useCallback(
+    (text: string) => {
+      writeDraft((current) =>
+        mergeReturn(text, followServer ? serverDraft : current),
+      );
+      restoreFiles(attachmentsToRestore(text, lastSent.current));
+      setFocusTick((n) => n + 1);
+    },
+    [followServer, serverDraft, writeDraft, restoreFiles],
+  );
+
+  useLayoutEffect(() => saved.listen(receive), [saved, receive]);
+
+  useEffect(() => {
+    if (restore === null || restore.id === appliedRestore.current) return;
+    appliedRestore.current = restore.id;
+    saved.restore(restore.text);
+  }, [restore, saved]);
 
   const drop = (ids: readonly string[]) => {
     const gone = held.current.filter((a) => ids.includes(a.id));
@@ -239,8 +325,26 @@ export function ChatComposer({
     commit(held.current.filter((a) => !ids.includes(a.id)));
   };
 
+  const recovery = state.enabled ? state.recovery : undefined;
+  const [restoredSend, restoreSend] = useState<typeof recovery>();
+  if (recovery && recovery !== restoredSend) {
+    restoreSend(recovery);
+    const after = saved.afterReload();
+    writeDraft(recovery.stored ? after : mergeReturn(recovery.text, after));
+  }
+  useLayoutEffect(() => {
+    if (!recovery) return;
+    saved.edit(draft);
+    if (recovery.stored) setAttachments((held.current = []));
+    onStored?.();
+  }, [recovery, saved, draft, onStored]);
+
   const addFiles = async (files: File[]) => {
-    if (!state.enabled || files.length === 0) return;
+    if (lock || !state.enabled || files.length === 0) return;
+    if (answer) {
+      answer.onFiles();
+      return;
+    }
     setReads((n) => n + 1);
     const read = await Promise.all(
       files.map(async (file) => {
@@ -285,11 +389,27 @@ export function ChatComposer({
         url,
       };
     });
+    if (added.length) restoreSend(undefined);
     commit([...held.current, ...added]);
     setRefusals([...unreadable, ...refused]);
   };
 
-  const hasDraft = hasSendableContent(value, attachments.length);
+  const wasAnswer = useRef(false);
+  const enterGuard = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    if (inAnswer || (prompt === "" && attachments.length === 0)) {
+      enterGuard.current = null;
+    } else if (wasAnswer.current) {
+      enterGuard.current = prompt;
+    } else if (enterGuard.current !== prompt) {
+      enterGuard.current = null;
+    }
+    wasAnswer.current = inAnswer;
+  }, [inAnswer, prompt, attachments.length]);
+
+  const hasDraft =
+    hasSendableContent(prompt, attachments.length) ||
+    (inAnswer && hasSendableContent(value, 0));
   useEffect(() => {
     onDraftChange?.(hasDraft);
     return () => onDraftChange?.(false);
@@ -298,11 +418,16 @@ export function ChatComposer({
   const menuId = useId();
   const [active, setActive] = useState(0);
   const [closedAt, setClosedAt] = useState<string | null>(null);
-  const rows = state.enabled && !preview ? commandMenu(value, commands) : null;
-  const menuOpen = rows !== null && rows.length > 0 && closedAt !== value;
+  const rows =
+    state.enabled && !answer && !preview ? commandMenu(value, commands) : null;
+  const menuOpen =
+    !lock && rows !== null && rows.length > 0 && closedAt !== value;
   const activeRow = menuOpen ? Math.min(active, rows.length - 1) : 0;
   const edit = (text: string) => {
-    saved.edit(!text.trim() || text === preset?.text ? "" : text);
+    enterGuard.current = null;
+    saved.edit(
+      onStored ? text : !text.trim() || text === preset?.text ? "" : text,
+    );
     writeDraft(text);
   };
   const pickCommand = (item: CommandItem) => {
@@ -310,15 +435,22 @@ export function ChatComposer({
     setActive(0);
     box.current?.focus();
   };
-  const refusal = menuOpen ? null : draftRefusal(value, commands);
+  const refusal = answer || menuOpen ? null : draftRefusal(value, commands);
   const canSend =
     state.enabled &&
     !pending &&
     stop?.pending !== true &&
     refusal === null &&
-    hasDraft;
+    (answer ? hasSendableContent(value, 0) : lock ? !!lock.files : hasDraft);
   const send = () => {
-    if (!canSend || sending.current) return;
+    if (!canSend) return;
+    if (answer) {
+      answer.onSubmit(value);
+      return;
+    }
+    if (lock?.files) return void onSend(lock.text, lock.files);
+    if (sending.current) return;
+    restoreSend(undefined);
     sending.current = true;
     setSubmitting(true);
     const typed = value;
@@ -330,14 +462,38 @@ export function ChatComposer({
     }));
     const sentIds = sent.map((a) => a.id);
     lastSent.current = { text, items: sent };
-    const keepDraft = parkedNotice !== undefined && !preview;
-    const settle = saved.begin(keepDraft, !!preview);
+    const keepDraft = !!onStored || (parkedNotice !== undefined && !preview);
+    if (preview && draft && preset?.serverUnsent) saved.edit(draft);
+    const settle = saved.begin(
+      keepDraft,
+      !!preview,
+      onStored ? typed : undefined,
+    );
     if (!keepDraft) writeDraft(preview ? (current) => current : "");
-    commit(held.current.filter((a) => !sentIds.includes(a.id)));
+    if (!onStored) commit(held.current.filter((a) => !sentIds.includes(a.id)));
     void onSend(text, uploads)
       .catch(() => false)
-      .then((ok) => {
+      .then(async (ok) => {
+        const here = mounted.current;
+        if (!ok && here && state.enabled) ok = (await state.wait?.()) ?? false;
+        if (
+          !ok &&
+          !mounted.current &&
+          (!onStored || here || state.refused?.current)
+        )
+          saved.returnFiles(sent);
         const untouched = settle(ok);
+        if (onStored) {
+          if (ok) {
+            const remaining = saved.remaining();
+            if (remaining !== undefined) writeDraft(remaining);
+            else setPreview(null);
+            drop(sentIds);
+            setRefusals([]);
+            onStored();
+          } else if (mounted.current) saved.refused(text);
+          return;
+        }
         setPreview(null);
         if (ok) {
           if (keepDraft && untouched && mounted.current)
@@ -355,7 +511,10 @@ export function ChatComposer({
           writeDraft((current) =>
             current === "" ? typed : `${typed}\n${current}`,
           );
-        commit([...sent, ...held.current]);
+        commit([
+          ...sent.filter((a) => !held.current.some((h) => h.id === a.id)),
+          ...held.current,
+        ]);
       })
       .finally(() => {
         sending.current = false;
@@ -364,11 +523,19 @@ export function ChatComposer({
   };
 
   const lockNote = modelLockNote(model?.disabledReason ?? null);
+  const notice = lock
+    ? lock.files
+      ? "Dispatch did not answer, so this message is locked. Press Send to try the same message again."
+      : "Dispatch did not answer, so this message is locked while the page asks if it was sent."
+    : restoredSend?.hadFiles && !restoredSend.stored && !attachments.length
+      ? "The attached files did not survive the reload. Attach them again before you send."
+      : null;
+  if (notice) feedback = { text: notice, error: true };
   const notes: Note[] = [
     ...(state.enabled
       ? [
           ...(refusal !== null ? [{ text: refusal, error: true }] : []),
-          ...refusals.map((text) => ({ text, error: true })),
+          ...(answer ? [] : refusals).map((text) => ({ text, error: true })),
           ...(feedback !== null ? [feedback] : []),
           ...(lockNote !== null ? [{ text: lockNote, error: false }] : []),
         ]
@@ -438,22 +605,39 @@ export function ChatComposer({
         className="rounded-2xl border border-border bg-card has-[textarea:focus-visible]:outline-2 has-[textarea:focus-visible]:outline-offset-2 has-[textarea:focus-visible]:outline-ring has-[textarea[aria-invalid=true]]:border-destructive data-[dragging=true]:outline-2 data-[dragging=true]:outline-offset-2 data-[dragging=true]:outline-ring data-[dragging=true]:outline-dashed"
       >
         <ComposerAttachmentStrip
-          attachments={attachments}
-          onRemove={(id) => drop([id])}
+          attachments={answer ? [] : attachments}
+          onRemove={(id) => {
+            if (!onStored || !(submitting || lock)) drop([id]);
+          }}
         />
         <Textarea
           ref={box}
           data-composer=""
+          data-replaced-answer={answer?.replacingText ? "" : undefined}
+          data-hidden-prompt={answer && prompt !== "" ? "" : undefined}
           data-has-attachments={
             attachments.length > 0 || reads > 0 || undefined
           }
           data-send-pending={submitting || undefined}
           value={value}
+          readOnly={!!lock}
           onChange={(e) => {
+            if (lock) return;
+            if (answer) return answer.onChange(e.target.value);
             edit(e.target.value);
             setActive(0);
           }}
           onKeyDown={(e) => {
+            if (
+              answer !== undefined &&
+              e.key === "Enter" &&
+              e.repeat &&
+              !e.shiftKey &&
+              !e.nativeEvent.isComposing
+            ) {
+              e.preventDefault();
+              return;
+            }
             if (menuOpen && !e.nativeEvent.isComposing) {
               const last = rows.length - 1;
               if (e.key === "ArrowDown" || e.key === "ArrowUp") {
@@ -480,6 +664,7 @@ export function ChatComposer({
               }
             }
             if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+              if (answer || lock || (onStored && submitting)) return;
               const next = stepHistory(
                 prompts,
                 preview,
@@ -499,9 +684,14 @@ export function ChatComposer({
               return;
             }
             e.preventDefault();
+            if (enterGuard.current !== null && canSend && !sending.current) {
+              enterGuard.current = null;
+              return;
+            }
             send();
           }}
           onPaste={(e) => {
+            if (lock) return e.preventDefault();
             const data = e.clipboardData;
             const files = Array.from(data.files);
             if (
@@ -575,7 +765,7 @@ export function ChatComposer({
             )}
           >
             <ComposerAttachButton
-              disabled={!state.enabled}
+              disabled={!!lock || !state.enabled}
               onPick={(files) => void addFiles(files)}
             />
             {controls}
@@ -642,13 +832,14 @@ export function ChatComposer({
                 </span>
               </Button>
             )}
-            {stop !== null ? (
+            {stop !== null && (
               <StopButton
                 pending={stop.pending}
                 onStop={stop.onStop}
                 shortcut={!requestOpen}
               />
-            ) : (
+            )}
+            {(!stop || lock) && (
               <Button
                 variant="primary"
                 size="icon-md"

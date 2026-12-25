@@ -50,7 +50,7 @@ void test("POST /cards/:id/run-claude rejects an unknown card, a card with no li
       const busy = await post(starting.id);
       assert.equal(busy.status, 409);
       assert.deepEqual(await busy.json(), {
-        error: "the terminal is not at a shell prompt",
+        error: "Dispatch cannot start it now. Wait, then try again.",
       });
     } finally {
       store.endStart(starting.id);

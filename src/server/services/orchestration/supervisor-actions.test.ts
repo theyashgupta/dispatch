@@ -504,6 +504,38 @@ void test(
 );
 
 void test(
+  "resume skips a finished card when an agent is still present",
+  { skip: !hasTmux },
+  async () => {
+    const loop = await loopCard("resume-agent-present-done", {}, true);
+    await store.applyMarker(
+      loop.card().id,
+      loop.session().id,
+      "agent_done",
+      undefined,
+      "DONE built",
+      "status_agent_done",
+    );
+    await runActions(
+      loop.card(),
+      loop.session(),
+      [{ kind: "resume" }],
+      "tmux: pane at shell prompt",
+      deps({
+        relaunch: () => Promise.resolve("agent-present"),
+        atShellPrompt: () => Promise.resolve(true),
+      }),
+    );
+    assert.equal(loop.card().column, "agent_done");
+    assert.notEqual(loop.session().state, "needs_input");
+    assert.deepEqual(
+      loop.actions().map((e) => [e.data.action, e.data.result, e.data.reason]),
+      [["resume", "skipped", "run claude agent-present on a finished card"]],
+    );
+  },
+);
+
+void test(
   "a session at the shell prompt whose workspace folder is missing is not relaunched and sets needs_input with workspace-missing",
   { skip: !hasTmux },
   async () => {

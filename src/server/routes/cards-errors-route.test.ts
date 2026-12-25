@@ -810,7 +810,7 @@ test("POST /cards/:id/run-claude answers each guard and outcome reachable withou
     await expectReply(
       call("POST", `/cards/${busy}/run-claude`),
       409,
-      err("the terminal is not at a shell prompt"),
+      err("Dispatch cannot start it now. Wait, then try again."),
     );
   } finally {
     store.endStart(busy);

@@ -25,6 +25,7 @@ import type {
 import { blocksAgentDoneManualEntry } from "../../../../shared/column-transitions.js";
 import { COLUMN_LABELS } from "../../../../shared/column-labels.js";
 import { startRefusalText } from "../../../../shared/memory-refusal.js";
+import { retryStartAction } from "../../../../shared/session-park.js";
 import { columnCount } from "../../../../shared/snapshot-counts.js";
 import { inboxWaitingCount } from "../../../../shared/inbox-count.js";
 import { blockerChip } from "../../../../shared/blocked-by.js";
@@ -81,6 +82,7 @@ import {
   isForceDimmed,
   isMultiSelectable,
   pruneSelection,
+  startGroupBlockedTitle,
 } from "@/modules/board/domain/drag-selection";
 import { suppressCardMoveFlip } from "@/modules/board/hooks/card-move-flip";
 import {
@@ -179,7 +181,14 @@ export function BoardContainer({
     appStore.requestStart(req, startTarget(req, cards));
   const onOpenInbox = () =>
     void router.navigate({ href: pageLocation({ page: "inbox" }, boardKey) });
-  const onGroupStartRequest = appStore.openGroupStart;
+  const onGroupStartRequest = (members: Card[]) => {
+    const refusal = startGroupBlockedTitle(members);
+    if (refusal != null) {
+      toast.error(refusal);
+      return;
+    }
+    appStore.openGroupStart(members);
+  };
 
   const moveCard = useMoveCardMutation();
   const groupMove = useGroupMoveMutation();
@@ -416,6 +425,10 @@ export function BoardContainer({
   });
 
   function retryStart(card: Card) {
+    if (retryStartAction(card) === "dialog") {
+      onStartRequest({ cardId: card.id, newSession: true });
+      return;
+    }
     void startCard
       .mutateAsync({
         id: card.id,
@@ -496,6 +509,8 @@ export function BoardContainer({
       if (over.id === "in_progress") {
         const members = groupMembers();
         if (members.length >= 2) {
+          const refusal = startGroupBlockedTitle(members);
+          if (refusal != null) return refusal;
           return `Opened the new group dialog for ${members.length} tickets.`;
         }
       }
@@ -535,6 +550,7 @@ export function BoardContainer({
       onToggleSelect={toggleSelect}
       onMoveTo={performMove}
       onRetryStart={retryStart}
+      onStartAnother={(cardId) => onStartRequest({ cardId, newSession: true })}
       onRestart={restart}
       resume={resume}
       blocker={blockerChip(card, cardsById)}
@@ -631,6 +647,11 @@ export function BoardContainer({
       {active && (
         <SelectionBar
           count={selectedIds.size}
+          startGroupBlocked={
+            selectedIds.size >= 2
+              ? startGroupBlockedTitle(groupMembers())
+              : null
+          }
           onStartGroup={() => onGroupStartRequest(groupMembers())}
           onClear={() => setSelectedIds(new Set())}
         />

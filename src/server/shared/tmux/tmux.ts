@@ -4,7 +4,7 @@ import path from "node:path";
 import { writeFile, unlink } from "node:fs/promises";
 import { createHash, randomUUID } from "node:crypto";
 import { isTestProcess } from "../../../shared/test-process.js";
-import { run } from "../exec/index.js";
+import { run, readTreeCommands } from "../exec/index.js";
 
 const HOME_DATA_DIR = path.join(os.homedir(), ".dispatch");
 
@@ -30,13 +30,16 @@ const END_OF_OPTIONS = "-".repeat(2);
 /**
  * Run tmux against this instance's server.
  *
- * @remarks Empty for the home instance (`~/.dispatch`), so its existing sessions on the default server survive an upgrade. Every other data directory gets a private server, so a test instance can never capture, attach to, or kill the real instance's sessions.
+ * @remarks Empty for the home instance (`~/.dispatch`), so its existing sessions on the default server survive an upgrade. Every other data directory gets a private server, so a test instance can never capture, attach to, or kill the real instance's sessions. `NODE_ENV` is dropped so a server that this call starts does not give the service's `production` to card shells.
  */
 function tmux(
   args: string[],
   opts?: Parameters<typeof run>[2],
 ): ReturnType<typeof run> {
-  return run("tmux", [...TMUX_SERVER_ARGS, ...args], opts);
+  return run("tmux", [...TMUX_SERVER_ARGS, ...args], {
+    ...opts,
+    env: { ...opts?.env, NODE_ENV: undefined },
+  });
 }
 
 const HYPERLINKS_FEATURE_ENTRIES = [
@@ -686,5 +689,17 @@ export async function killSession(name: string): Promise<boolean> {
     return true;
   } catch {
     return false;
+  }
+}
+
+/** A slow or failed read returns null so the shell prompt can still allow a launch. */
+export async function paneCommands(target: string) {
+  try {
+    const args = ["display-message", "-p", "-t", target, "#{pane_pid}"];
+    const { stdout } = await tmux(args, { timeout: 2000 });
+    if (!/^\d+$/.test(stdout.trim())) return null;
+    return await readTreeCommands(Number(stdout));
+  } catch {
+    return null;
   }
 }

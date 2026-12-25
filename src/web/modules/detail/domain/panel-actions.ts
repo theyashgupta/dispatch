@@ -1,7 +1,13 @@
+import { isGroupMember } from "../../../../shared/group-members.js";
+import {
+  parkedWithoutConversation,
+  requiresNewSession,
+} from "../../../../shared/session-park.js";
 import type { Card } from "../../../../shared/types.js";
 import { isDemoteEligible } from "../../../../shared/demote-eligibility.js";
 import { isResetEligible } from "../../../../shared/reset-eligibility.js";
 import {
+  chatSessionRuns,
   hasLiveSession,
   isStreamCard,
 } from "../../../../shared/stream-session.js";
@@ -35,13 +41,14 @@ export function moreMenuItems(
   },
 ): MoreMenuItemId[] {
   const items: MoreMenuItemId[] = [];
+  const member = isGroupMember(card);
   if (handlers.openChat === true && !hasLiveSession(card)) items.push("chat");
   if (
     !isStreamCard(card) &&
     !card.paused &&
     !card.provisioningStep &&
     !card.cleaningUp &&
-    card.groupId == null
+    !member
   ) {
     if (
       handlers.park &&
@@ -53,19 +60,22 @@ export function moreMenuItems(
     if (
       handlers.resume &&
       card.state === "released" &&
-      card.activeSessionId != null
+      card.activeSessionId != null &&
+      !parkedWithoutConversation(card)
     )
       items.push("resume");
   }
-  if (card.column === "todo" && isDemoteEligible(card)) items.push("inbox");
-  if (card.source === "local") items.push("sync");
+  if (!member) {
+    if (card.column === "todo" && isDemoteEligible(card)) items.push("inbox");
+    if (card.source === "local") items.push("sync");
+  }
   const unwindIdentifier =
     card.source === "group" ? card.identifier : card.groupId;
   if (unwindIdentifier != null && handlers.unwind) items.push("unwind");
   if (handlers.moveBoard === true && (card.source ?? "linear") !== "linear") {
     items.push("board");
   }
-  if (awaitsCleanup(card) && handlers.cleanup) items.push("cleanup");
+  if (!member && awaitsCleanup(card) && handlers.cleanup) items.push("cleanup");
   if (isResetEligible(card) && handlers.reset) items.push("reset");
   return items;
 }
@@ -136,14 +146,49 @@ export function awaitsCleanup(
  * @remarks A card with a start error offers Retry in its error block, so the view keeps one start action.
  */
 export function showStartButton(
-  card: Pick<Card, "column" | "startError">,
+  card: Pick<
+    Card,
+    | "column"
+    | "groupId"
+    | "startError"
+    | "state"
+    | "activeSessionId"
+    | "sessionLost"
+    | "sessionRuntime"
+    | "claudeSessionId"
+  >,
   hasHandler: boolean,
 ): boolean {
-  return card.column === "todo" && card.startError == null && hasHandler;
+  return (
+    card.column === "todo" &&
+    card.groupId == null &&
+    card.startError == null &&
+    hasHandler &&
+    !requiresNewSession(card) &&
+    !chatSessionRuns({
+      runtime: card.sessionRuntime,
+      state: card.state,
+      sessionLost: card.sessionLost,
+    })
+  );
+}
+
+export function showStartAnother(card: Card): boolean {
+  return (
+    !parkedWithoutConversation(card) &&
+    card.column !== "inbox" &&
+    card.column !== "done" &&
+    card.groupId == null &&
+    card.workspacePath != null
+  );
 }
 
 export function showStartRetry(
-  card: Pick<Card, "startError" | "provisioningStep">,
+  card: Pick<Card, "groupId" | "startError" | "provisioningStep">,
 ): boolean {
-  return card.startError != null && card.provisioningStep == null;
+  return (
+    card.groupId == null &&
+    card.startError != null &&
+    card.provisioningStep == null
+  );
 }

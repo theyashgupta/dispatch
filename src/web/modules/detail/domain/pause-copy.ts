@@ -72,14 +72,26 @@ export function startAnotherBlockedTitle(card: Card): string | null {
   return card.paused ? "Resume the loop first" : null;
 }
 
+export function sessionStarting(card: Card): boolean {
+  return card.provisioningStep != null;
+}
+
 export function runClaudeBlockedTitle(
   card: Card,
   agentLabel = cardAgentLabel(card),
 ): string | null {
+  if (sessionStarting(card)) return "A session is starting";
   return (
     startAnotherBlockedTitle(card) ??
     (card.state === "working"
       ? `${agentLabel} is working in this session`
       : null)
   );
+}
+
+export function sessionSwitcherState(
+  card: Card,
+): { blockedTitle: string | null } | null {
+  if ((card.sessionSummaries?.length ?? 0) < 2) return null;
+  return { blockedTitle: card.paused ? "Press Resume loop first." : null };
 }

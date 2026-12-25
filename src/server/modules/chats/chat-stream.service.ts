@@ -1,7 +1,11 @@
 import {
-  RENEWAL_STUCK_CODE,
-  RENEWAL_STUCK_MESSAGE,
-} from "../../../shared/account-chain.js";
+  storeFailedFirst,
+  deleteQueue,
+  knownMessage,
+  storing,
+  stopCount,
+} from "../chat-queue/index.js";
+import { holdStream } from "../../services/orchestration/stream-session.js";
 import { forgetChat } from "../../shared/session-activity.js";
 import { assertChatWorktreePresent } from "./chat-worktree.service.js";
 import {
@@ -13,6 +17,7 @@ import type { CommandItem } from "../../../shared/chat-commands.js";
 import {
   type KeptFile,
   keepLastFile,
+  getHistory,
   getProvider,
   modelChoiceArgs,
   chatCommands,
@@ -60,7 +65,6 @@ import {
 } from "../../shared/config/index.js";
 import {
   ConflictError,
-  HttpError,
   InternalError,
   NotFoundError,
 } from "../../shared/errors/index.js";
@@ -164,7 +168,6 @@ const records = new Map<string, ChatRow>();
 const lastActive = new Map<string, number>();
 const sending = new Map<string, number>();
 const stopping = new Map<string, Promise<void>>();
-const firstSends = new Map<string, { text: string; attachments: number }>();
 const deleted = new Set<string>();
 const moves = new Map<string, Promise<unknown>>();
 const limited = new Set<string>();
@@ -243,10 +246,10 @@ export async function removeChat(
     throw err;
   }
   forgetChat(key);
+  deleteQueue(key);
   records.delete(id);
   shownFiles.delete(id);
   lastActive.delete(id);
-  firstSends.delete(id);
   limited.delete(id);
   return chat;
 }
@@ -261,7 +264,7 @@ export function chatTranscriptFile(
 ): Promise<string | null> {
   const claudeSessionId = agentSessionId(chat);
   if (claudeSessionId === undefined) return Promise.resolve(null);
-  return getProvider(sessionProvider(chat)).history.resolvePath({
+  return getHistory(sessionProvider(chat)).resolvePath({
     configDir: configDirOf(chat),
     cwd: chat.folder,
     claudeSessionId,
@@ -415,7 +418,9 @@ async function moveNow(id: string, accountId: string, name: string) {
     throw new InternalError("chat-move-stop-failed");
   }
   if (resume) {
-    await sendChatInput(id, CONTINUE_PROMPT, []).catch((err: unknown) => {
+    await sendChatInput(id, CONTINUE_PROMPT, [], false, {
+      continuation: true,
+    }).catch((err: unknown) => {
       console.warn(`[chats] continue after a move failed: ${String(err)}`);
     });
   }
@@ -603,6 +608,13 @@ async function chatLaunch(
 }
 
 const chatStreamPort: StreamOwnerPort = {
+  async prepareQueue(id) {
+    const chat = requireChat(id);
+    if (chat.worktree) await assertChatWorktreePresent(chat);
+    if (!streamStatus(id, chatKey(id)).alive && !streamLaunching(chatKey(id)))
+      await checkResume(chat);
+  },
+  commandRoot: (id) => requireChat(id).folder,
   find(id, key) {
     const chat = key === chatKey(id) ? chatRecord(id) : undefined;
     return (
@@ -650,22 +662,9 @@ const chatStreamPort: StreamOwnerPort = {
       c.modelChoice = { ...c.modelChoice, ...choice };
     }),
   setClaudeSessionId: (id, _key, claudeSessionId) => {
-    firstSends.delete(id);
     return writeChat(id, (c) => {
       c.claudeSessionId = claudeSessionId;
     });
-  },
-  exited(id, _key, _midTurn, how) {
-    const first = firstSends.get(id);
-    if (first === undefined) return Promise.resolve();
-    firstSends.delete(id);
-    console.warn(`[chats] first send failed: Claude ${how}`);
-    return keepFailedFirstSend(
-      id,
-      first.text,
-      first.attachments,
-      `Claude ${how}`,
-    );
   },
   launch: (id, _key, resumeId) => chatLaunch(id, resumeId),
 };
@@ -676,6 +675,7 @@ const chatStreamPort: StreamOwnerPort = {
  * @remarks The id must go before the launch: a launch with a resume id counts the cost from the old total.
  */
 async function checkResume(chat: ChatRow): Promise<void> {
+  getProvider(sessionProvider(chat));
   if (agentSessionId(chat) === undefined) return;
   if ((await chatTranscriptFile(chat)) !== null) return;
   void writeChat(chat.id, (c) => {
@@ -690,27 +690,37 @@ export function sendChatInput(
   text: string,
   uploads: SessionAttachmentUpload[],
   first = false,
+  options: { id?: string; continuation?: boolean; arrival?: number } = {},
 ): Promise<InputResult> {
-  return withTurnAdmission(() => sendAdmitted(id, text, uploads, first));
+  if (first) options = { ...options, id };
+  const arrival = options.arrival ?? stopCount();
+  if (options.id) {
+    const known = knownMessage(options.id, chatKey(id));
+    if (known) return Promise.resolve(known);
+  }
+  const key = options.id;
+  if (key && storing.has(key)) throw new ConflictError("still-storing");
+  if (key) storing.add(key);
+  return withTurnAdmission(() =>
+    sendAdmitted(id, text, uploads, { ...options, arrival }),
+  ).finally(() => {
+    if (key) storing.delete(key);
+  });
 }
 
 async function sendAdmitted(
   id: string,
   text: string,
   uploads: SessionAttachmentUpload[],
-  first: boolean,
+  options: { id?: string; continuation?: boolean; arrival: number },
 ): Promise<InputResult> {
   for (let p = stopping.get(id); p; p = stopping.get(id)) await p;
   sending.set(id, (sending.get(id) ?? 0) + 1);
   lastActive.set(id, chatStreamTools.now());
   const key = chatKey(id);
-  const noProcess = () => !streamStatus(id, key).alive && !streamLaunching(key);
-  let firstCall = false;
   try {
     const chat = requireChat(id);
     if (chat.worktree) await assertChatWorktreePresent(chat);
-    firstCall = (first || chat.firstSendFailed !== undefined) && noProcess();
-    if (firstCall) firstSends.set(id, { text, attachments: uploads.length });
     if (chat.resumeLost === true) {
       void writeChat(id, (c) => {
         c.resumeLost = false;
@@ -735,18 +745,12 @@ async function sendAdmitted(
           });
         }
       },
+      options,
     );
     void writeChat(id, (c) => {
       c.lastMessageAt = new Date(chatStreamTools.now()).toISOString();
-      delete c.firstSendFailed;
     });
     return result;
-  } catch (err) {
-    if (firstCall && noProcess()) {
-      firstSends.delete(id);
-      await keepFailedFirstSend(id, text, uploads.length, failReason(err));
-    }
-    throw err;
   } finally {
     const left = (sending.get(id) ?? 1) - 1;
     if (left > 0) sending.set(id, left);
@@ -754,55 +758,9 @@ async function sendAdmitted(
   }
 }
 
-/**
- * The reason of a failed send for the person: the typed reason or code, else a fixed text.
- *
- * @remarks A plain error can carry internal detail, so its message is only logged.
- */
-function failReason(err: unknown): string {
-  console.warn(`[chats] first send failed: ${String(err)}`);
-  if (!(err instanceof HttpError)) return "Claude did not start";
-  if (err.code === RENEWAL_STUCK_CODE) return RENEWAL_STUCK_MESSAGE;
-  return typeof err.details?.reason === "string"
-    ? err.details.reason
-    : err.code;
-}
-
-/** Keep the first message of a new chat whose send failed. See docs/adr/chat-first-send.md. */
-function keepFailedFirstSend(
-  id: string,
-  text: string,
-  attachments: number,
-  reason: string,
-): Promise<void> {
-  const files =
-    attachments === 0 ? "" : " Attach the files again before you send.";
-  return writeChat(id, (c) => {
-    c.firstSendFailed = {
-      text,
-      notice:
-        reason === RENEWAL_STUCK_MESSAGE
-          ? `Your message was not sent. ${reason}${files}`
-          : `Your message was not sent: ${reason}. Send it again to retry.${files}`,
-    };
-  });
-}
-
 export function chatStreamStatus(id: string): StreamStatus {
   const chat = requireChat(id);
   const status = streamStatus(id, chatKey(id));
-  const failed = chat.firstSendFailed;
-  if (failed !== undefined && !status.alive && !streamLaunching(chatKey(id))) {
-    return {
-      ...status,
-      firstSendFailed: true,
-      notice: failed.notice,
-      unsent:
-        [failed.text, status.unsent]
-          .filter((t) => t !== null && t !== "")
-          .join("\n\n") || null,
-    };
-  }
   return status.notice === null && chat.resumeLost === true
     ? { ...status, notice: CHAT_RESUME_LOST_NOTICE }
     : status;
@@ -817,8 +775,12 @@ export function answerChat(
   return answerStream(id, chatKey(id), requestId, answer);
 }
 
-export function interruptChat(id: string): Promise<InterruptResult> {
+export function interruptChat(
+  id: string,
+  holdId?: string,
+): Promise<InterruptResult> {
   requireChat(id);
+  if (holdId) return Promise.resolve(holdStream(id, chatKey(id), holdId));
   return interruptStreamOwner({
     ownerId: id,
     sessionId: chatKey(id),
@@ -921,6 +883,17 @@ export async function startChats(): Promise<() => void> {
     };
   });
   await markLostTurns();
+  for (const { id, firstSendFailed } of listChatRows()) {
+    if (!firstSendFailed) continue;
+    if (firstSendFailed.text.trim()) {
+      storeFailedFirst(id, chatKey(id), firstSendFailed.text);
+      continue;
+    }
+    console.warn("[chats] No files were saved for a failed first message.");
+    await writeChat(id, (chat) => {
+      delete chat.firstSendFailed;
+    });
+  }
   const timer = setInterval(() => idleStopTick(), IDLE_TICK_MS);
   timer.unref();
   return () => clearInterval(timer);

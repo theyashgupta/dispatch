@@ -1,3 +1,5 @@
+import { stopCount, holdBody } from "../modules/chat-queue/index.js";
+import { holdStream } from "../services/orchestration/stream-session.js";
 import type { InterruptResult } from "../../shared/stream-session.js";
 import { Router } from "express";
 import { z } from "zod";
@@ -461,21 +463,35 @@ prReviewsRouter.post(
   async (req, res) => {
     const id = reviewId(req.params);
     const key = await reviewChatKey(id);
-    const body: InterruptResult = await interruptStreamOwner({
-      ownerId: id,
-      sessionId: key,
-      transcriptKey: key,
-    });
+    const holdId = parseOrThrow(holdBody, req.body ?? {}).holdId;
+    const body: InterruptResult = holdId
+      ? holdStream(id, key, holdId)
+      : await interruptStreamOwner({
+          ownerId: id,
+          sessionId: key,
+          transcriptKey: key,
+        });
     res.status(200).json(body);
   },
 );
 
 prReviewsRouter.post("/pr-reviews/:id/input", async (req, res) => {
+  const arrival = stopCount();
   const id = reviewId(req.params);
-  const { text, attachments } = parseOrThrow(inputBodySchema, req.body);
-  res
-    .status(200)
-    .json({ result: await sendReviewInput(id, text, attachments ?? []) });
+  const {
+    text,
+    attachments,
+    id: messageId,
+  } = parseOrThrow(inputBodySchema, req.body);
+  res.status(200).json({
+    result: await sendReviewInput(
+      id,
+      text,
+      attachments ?? [],
+      messageId,
+      arrival,
+    ),
+  });
 });
 
 prReviewsRouter.get("/pr-reviews/:id/commands", async (req, res) => {

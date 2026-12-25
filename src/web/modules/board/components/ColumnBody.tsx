@@ -1,5 +1,8 @@
 import type { Card, Column as ColumnId } from "../../../../shared/types.js";
-import { DONE_PAGE_SIZE } from "../../../../shared/done-limit.js";
+import {
+  DONE_LIMIT_MAX,
+  DONE_PAGE_SIZE,
+} from "../../../../shared/done-limit.js";
 import { Button } from "@/components/ui/button";
 import { awaitingCleanup } from "@/modules/board/domain/board-keys";
 import { EmptyState } from "./EmptyState";
@@ -43,6 +46,10 @@ export function ColumnBody({
   const doneLoadInFlight =
     doneLimit != null && doneLimit > cards.length && doneRemaining > 0;
 
+  const showLoadMore =
+    doneRemaining > 0 &&
+    (doneLoadInFlight || doneLimit == null || doneLimit < DONE_LIMIT_MAX);
+
   return (
     <>
       {awaiting.map(renderCard)}
@@ -56,7 +63,7 @@ export function ColumnBody({
         </div>
       )}
       {cleaned.map(renderCard)}
-      {doneRemaining > 0 && (
+      {showLoadMore && (
         <Button
           variant="secondary"
           size="md"

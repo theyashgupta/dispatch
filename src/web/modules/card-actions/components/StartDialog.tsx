@@ -22,7 +22,10 @@ import {
   WorkspacePickerSection,
   type WorkspacePickerModel,
 } from "./WorkspacePickerSection";
-import type { StartFailure } from "@/modules/card-actions/domain/start-copy";
+import {
+  parkedStartNotice,
+  type StartFailure,
+} from "@/modules/card-actions/domain/start-copy";
 
 export interface TicketStartFields {
   card: Card;
@@ -95,6 +98,8 @@ export function StartDialog({
   canStart,
   onStart,
 }: StartDialogProps) {
+  const parkedNotice =
+    ticket && parkedStartNotice(ticket.card, ticket.newSession);
   return (
     <CardActionDialog
       open={open}
@@ -109,6 +114,9 @@ export function StartDialog({
       }}
     >
       <ModalBody>
+        {parkedNotice && (
+          <p className="m-0 text-sm text-muted-foreground">{parkedNotice}</p>
+        )}
         <WorkspacePickerSection workspace={workspace} />
         {limitNotice && (
           <p className="m-0 text-sm text-muted-foreground">{limitNotice}</p>

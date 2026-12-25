@@ -31,6 +31,7 @@ export interface StreamRequest {
 }
 
 export interface StreamStatus {
+  sessionId?: string;
   contextMax?: number;
   alive: boolean;
   turn: "idle" | "running";
@@ -39,7 +40,6 @@ export interface StreamStatus {
   terminal: boolean;
   notice: string | null;
   unsent: string | null;
-  firstSendFailed?: true;
 }
 
 export interface InterruptResult {
@@ -72,6 +72,14 @@ export function isStreamCard(
     card.sessions?.find((s) => s.id === card.activeSessionId)?.runtime ===
       "stream"
   );
+}
+
+export function chatSessionRuns({
+  runtime,
+  state,
+  sessionLost,
+}: Pick<Session, "runtime" | "state"> & Pick<Card, "sessionLost">): boolean {
+  return runtime === "stream" && sessionLost !== true && state !== "stopped";
 }
 
 export function sessionAlive(

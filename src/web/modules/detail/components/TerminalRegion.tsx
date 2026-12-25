@@ -1,7 +1,10 @@
 import { RotateCw } from "lucide-react";
 import type { Card as CardModel } from "../../../../shared/types.js";
 import { Button } from "@/components/ui/button";
-import { terminalReady } from "@/modules/detail/domain/session-flow";
+import {
+  showTerminalReconnect,
+  terminalReady,
+} from "@/modules/detail/domain/session-flow";
 import {
   PanelAlert,
   PanelMonoNotice,
@@ -14,6 +17,7 @@ interface TerminalRegionProps {
 
 export function TerminalRegion({ card, onReconnect }: TerminalRegionProps) {
   const c = card;
+  const showReconnect = showTerminalReconnect(c);
   return (
     <div className="mx-(--space-lg) my-(--space-sm) flex min-h-60 flex-auto flex-col">
       <div className="flex min-h-0 flex-auto flex-col overflow-hidden rounded-md border border-border bg-background">
@@ -26,7 +30,8 @@ export function TerminalRegion({ card, onReconnect }: TerminalRegionProps) {
             </PanelAlert>
 
             <div className="text-sm text-muted-foreground">
-              The terminal process stopped. Reconnect to reopen it.
+              The terminal process stopped.
+              {showReconnect && " Reconnect to reopen it."}
             </div>
 
             {c.terminalError.stderr != null &&
@@ -34,15 +39,17 @@ export function TerminalRegion({ card, onReconnect }: TerminalRegionProps) {
                 <PanelMonoNotice>{c.terminalError.stderr}</PanelMonoNotice>
               )}
 
-            <Button
-              variant="secondary"
-              size="md"
-              className="self-start"
-              onClick={() => onReconnect(c.id)}
-            >
-              <RotateCw aria-hidden="true" />
-              Reconnect
-            </Button>
+            {showReconnect && (
+              <Button
+                variant="secondary"
+                size="md"
+                className="self-start"
+                onClick={() => onReconnect(c.id)}
+              >
+                <RotateCw aria-hidden="true" />
+                Reconnect
+              </Button>
+            )}
           </div>
         ) : terminalReady(c) ? (
           <iframe

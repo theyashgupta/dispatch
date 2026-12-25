@@ -47,6 +47,23 @@ for (const [message, code] of [
   });
 }
 
+test("hasSession runs tmux without NODE_ENV", async (t) => {
+  const previous = process.env.NODE_ENV;
+  t.after(() => {
+    if (previous === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = previous;
+  });
+  process.env.NODE_ENV = "production";
+  const output = `${binary}.node-env`;
+  fs.writeFileSync(
+    binary,
+    `#!/bin/sh\nprintf '%s' "\${NODE_ENV-unset}" > "$0.node-env"\n`,
+    { mode: 0o755 },
+  );
+  await hasSession("=nope");
+  assert.equal(fs.readFileSync(output, "utf8"), "unset");
+});
+
 test("only strict checks reject a missing tmux binary", async () => {
   fs.rmSync(binary, { force: true });
   await assert.rejects(hasSession("=nope", { strict: true }), {

@@ -16,6 +16,8 @@ import type {
 
 interface TicketsListProps {
   totalCount: number;
+  partial: boolean;
+  searching: boolean;
   linearEnabled: boolean;
   groupBy: TicketsGroupBy;
   visibleRows: Card[];
@@ -27,6 +29,8 @@ interface TicketsListProps {
 
 export function TicketsList({
   totalCount,
+  partial,
+  searching,
   linearEnabled,
   groupBy,
   visibleRows,
@@ -35,6 +39,15 @@ export function TicketsList({
   onClearSearch,
   onOpenSettings,
 }: TicketsListProps) {
+  if (partial && visibleRows.length === 0) {
+    return searching ? (
+      <Empty className="py-12">
+        <Button type="button" variant="secondary" onClick={onClearSearch}>
+          Clear filter
+        </Button>
+      </Empty>
+    ) : null;
+  }
   if (totalCount === 0 && !linearEnabled) {
     return (
       <ConnectSourceEmpty

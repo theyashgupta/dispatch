@@ -50,6 +50,9 @@ import type { ActivityItem } from "../shared/session-activity.js";
 import type { StreamRequest } from "../shared/stream-session.js";
 import type { SessionChatStream } from "../shared/stream-chat.js";
 import type { ChatEvent } from "../shared/transcript-events.js";
+import type { QueueRow } from "../shared/chat-queue.js";
+import { ChatEventRow } from "@/components/chat/ChatEventRow";
+import { QueuedMessages } from "@/components/chat/QueuedMessages";
 import { ChatComposer } from "@/components/chat/ChatComposer";
 import { useCssVars } from "@/components/ui/hooks/use-css-vars";
 import { DEFAULT_MODEL_LABEL } from "../shared/composer-model.js";
@@ -1772,6 +1775,90 @@ function ChatMotion() {
   );
 }
 
+function QueuedGallery() {
+  const rows: QueueRow[] = [
+    "Check the migration.",
+    "Add a test for a missing file.",
+    "Run the unit tests.",
+    "Summarize the changes.",
+  ].map((text, position) => ({
+    id: String(position),
+    position,
+    ownerId: "gallery",
+    sessionId: "chat:gallery",
+    text,
+    files: [],
+    state: "waiting",
+    reason: null,
+    holdId: null,
+    rev: 1,
+  }));
+  const first = rows[0];
+  const callbacks = {
+    onSend: noop,
+    onSendQueue: noop,
+    onRemove: noop,
+    onCopy: noop,
+    onFocusComposer: noop,
+  };
+  const held = rows.slice(0, 2).map((row) => ({
+    ...row,
+    state: "held" as const,
+    reason: "stopped",
+    holdId: "stop",
+  }));
+  const files = [
+    { name: "migration.sql", kind: "text" },
+    { name: "schema.png", kind: "image" },
+  ];
+  return (
+    <main className="min-h-dvh bg-background p-4 text-foreground">
+      <div className="@container/chat mx-auto flex max-w-2xl flex-col gap-4">
+        <h2>Waiting during a turn</h2>
+        <QueuedMessages {...callbacks} rows={[first]} />
+        <ChatComposer
+          state={{ enabled: true }}
+          pending={false}
+          feedback={null}
+          onSend={() => Promise.resolve(false)}
+          status={{ label: "working", tone: "neutral" }}
+          stop={{ pending: false, onStop: noop }}
+        />
+        <h2>Held</h2>
+        <QueuedMessages {...callbacks} rows={held} />
+        <h2>Failed to send</h2>
+        <QueuedMessages
+          {...callbacks}
+          rows={[{ ...first, state: "failed", reason: "not-sent" }]}
+        />
+        <h2>Uncertain delivery</h2>
+        <QueuedMessages
+          {...callbacks}
+          rows={[{ ...first, state: "failed", reason: "unknown" }]}
+        />
+        <h2>Long queue</h2>
+        <QueuedMessages {...callbacks} rows={rows} />
+        <h2>Expanded queue</h2>
+        <QueuedMessages {...callbacks} rows={rows} defaultExpanded />
+        <h2>Files</h2>
+        <QueuedMessages {...callbacks} rows={[{ ...first, files }]} />
+        <h2>Sending</h2>
+        <ChatEventRow
+          event={{ type: "user", id: first.id, seq: 1, text: first.text }}
+        />
+        <h2>Saving</h2>
+        <ChatComposer
+          state={{ enabled: true }}
+          pending
+          feedback={null}
+          preset={{ text: first.text }}
+          onSend={() => Promise.resolve(false)}
+        />
+      </div>
+    </main>
+  );
+}
+
 function ComposerRow() {
   const query = new URLSearchParams(location.search);
   const kind = query.get("kind") ?? "plain";
@@ -2470,7 +2557,9 @@ function AccountLoginGallery() {
 
 createRoot(rootEl).render(
   <StrictMode>
-    {location.hash === "#codex-account" ? (
+    {location.hash === "#queued-messages" ? (
+      <QueuedGallery />
+    ) : location.hash === "#codex-account" ? (
       <CodexGallery />
     ) : location.hash === "#account-login" ? (
       <AccountLoginGallery />

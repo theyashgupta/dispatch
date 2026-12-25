@@ -7,6 +7,7 @@ import {
   moveBoardBlock,
   moveBoardTargets,
   movedFromText,
+  showStartAnother,
   showStartButton,
   showStartRetry,
 } from "./panel-actions.js";
@@ -53,11 +54,9 @@ test("a missing handler drops Reset and Unwind", () => {
 });
 
 test("a Done card that still holds a workspace lists Clean up now after the other items", () => {
-  const done = card({ column: "done", workspacePath: "/w" });
-  assert.deepEqual(
-    moreMenuItems({ ...done, source: "local", groupId: "g" }, both),
-    ["sync", "unwind", "cleanup"],
-  );
+  const done = card({ column: "done", source: "local", workspacePath: "/w" });
+  assert.deepEqual(moreMenuItems(done, both), ["sync", "cleanup", "reset"]);
+  assert.deepEqual(moreMenuItems({ ...done, groupId: "g" }, both), ["unwind"]);
   assert.equal(
     moreMenuItems(done, { ...both, cleanup: false }).includes("cleanup"),
     false,
@@ -87,6 +86,7 @@ test("Open a chat leads the menu for a card with no live session and a handler",
 
 test("Start shows for a To Do card with a handler only", () => {
   assert.equal(showStartButton({ column: "todo" }, true), true);
+  assert.equal(showStartButton({ column: "todo", groupId: "g" }, true), false);
   assert.equal(
     showStartButton(
       { column: "todo", startError: { step: "worktree", stderr: "" } },
@@ -102,6 +102,7 @@ test("Start shows for a To Do card with a handler only", () => {
 test("Retry shows for a start error until provisioning begins", () => {
   const startError = { step: "creating worktrees", stderr: "boom" };
   assert.equal(showStartRetry({ startError }), true);
+  assert.equal(showStartRetry({ startError, groupId: "g" }), false);
   assert.equal(
     showStartRetry({ startError, provisioningStep: "worktree" }),
     false,
@@ -115,7 +116,7 @@ test("Move to board follows Unwind for a local card when another board is open",
       ...both,
       moveBoard: true,
     }),
-    ["sync", "unwind", "board"],
+    ["unwind", "board"],
   );
 });
 
@@ -224,10 +225,24 @@ test("only an idle live terminal with a handler offers Park session", () => {
   }
 });
 
+test("a parked card without a saved conversation id hides Resume session", () => {
+  const parked = card({
+    state: "released",
+    activeSessionId: "s",
+    tmuxSession: "t",
+    claudeSessionId: undefined,
+  });
+  assert.equal(
+    moreMenuItems(parked, { ...both, resume: true }).includes("resume"),
+    false,
+  );
+});
+
 test("a parked terminal offers Resume session even when lost", () => {
   const parked = card({
     state: "released",
     tmuxSession: "t",
+    claudeSessionId: "saved",
     activeSessionId: "s",
   });
   const handlers = { ...both, park: true, resume: true };
@@ -250,4 +265,34 @@ test("a parked terminal offers Resume session even when lost", () => {
       !moreMenuItems({ ...parked, ...change }, handlers).includes("resume"),
     );
   }
+});
+
+test("a parked To Do card shows Start only for a lost terminal with a saved conversation", () => {
+  const parked = card({
+    column: "todo",
+    state: "released",
+    activeSessionId: "s",
+  });
+  assert.equal(showStartButton(parked, true), false);
+  const saved = { ...parked, claudeSessionId: "saved" };
+  assert.equal(showStartButton(saved, true), false);
+  assert.equal(showStartButton({ ...saved, sessionLost: true }, true), true);
+});
+
+test("a local To Do member offers Unwind and hides Inbox and Sync", () => {
+  const todo = card({ source: "local", column: "todo" });
+  assert.deepEqual(moreMenuItems(todo, both), ["inbox", "sync"]);
+  assert.deepEqual(moreMenuItems({ ...todo, groupId: "g" }, both), ["unwind"]);
+});
+
+test("Start is hidden for a running chat on To Do", () => {
+  const chat = card({ column: "todo", sessionRuntime: "stream" });
+  assert.equal(showStartButton(chat, true), false);
+  assert.equal(showStartButton({ ...chat, sessionLost: true }, true), true);
+});
+
+test("Inbox hides Start another session even with a workspace", () => {
+  const ready = card({ workspacePath: "/work" });
+  assert.equal(showStartAnother(ready), true);
+  assert.equal(showStartAnother({ ...ready, column: "inbox" }), false);
 });

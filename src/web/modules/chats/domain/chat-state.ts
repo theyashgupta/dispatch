@@ -1,6 +1,5 @@
 import type { ChatDetail } from "../../../../shared/chats.js";
 import { sendFailureCopy } from "../../../../shared/composer-state.js";
-import type { StreamStatus } from "../../../../shared/stream-session.js";
 import type { ChatEvent } from "../../../../shared/transcript-events.js";
 import type { Card, SupervisorState } from "../../../../shared/types.js";
 
@@ -70,13 +69,6 @@ export function firstSendPending(
   return events.some((e) => e.type === "user")
     ? null
     : { text: firstText, after: 0 };
-}
-
-/** The label of the stream notice of a chat, or undefined for the shared default. See docs/adr/chat-first-send.md. */
-export function chatNoticeLabel(
-  status: Pick<StreamStatus, "firstSendFailed"> | undefined,
-): string | undefined {
-  return status?.firstSendFailed === true ? "Not sent" : undefined;
 }
 
 /**

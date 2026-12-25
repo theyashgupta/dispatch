@@ -23,7 +23,8 @@ const { writeFakeClaudeStreamBin } =
   await import("../../test-support/fake-claude-stream.js");
 const { setOrchestrationConfig, vaultSettingsJson } =
   await import("../../shared/config/index.js");
-const { projectsDirOf } = await import("../providers/index.js");
+const { projectsDirOf, UnknownProviderError } =
+  await import("../providers/index.js");
 const stream = await import("../../services/orchestration/stream-session.js");
 const accounts =
   await import("../../services/orchestration/claude-accounts.js");
@@ -1087,37 +1088,48 @@ import("./fake-claude-stream.mjs");
   },
 );
 
+const { store } = await import("../../store/board.store.js");
+await store.load();
+const messageQueue = () => store.messageQueue();
+async function failedRow(id: string) {
+  const row = () => messageQueue().records?.find(id);
+  await waitFor(
+    () => Promise.resolve(row()?.state === "failed"),
+    5000,
+    "failed first send",
+  );
+  return row();
+}
+function useStoredQueue(t: import("node:test").TestContext) {
+  Object.assign(table, { messageQueue });
+  t.after(() => {
+    Reflect.deleteProperty(table, "messageQueue");
+  });
+}
 test("a stalled renewal explains a failed first chat send", async (t) => {
   const { ConflictError } = await import("../../shared/errors/index.js");
-  const { RENEWAL_STUCK_CODE, RENEWAL_STUCK_MESSAGE } =
+  useStoredQueue(t);
+  const { RENEWAL_STUCK_CODE } =
     await import("../../../shared/account-chain.js");
   const id = await newChat();
   t.mock.method(svc.chatStreamTools, "prepareAccountDir", () =>
     Promise.reject(new ConflictError(RENEWAL_STUCK_CODE)),
   );
-  await assert.rejects(svc.sendChatInput(id, "hello", [], true), {
-    code: RENEWAL_STUCK_CODE,
-  });
-  assert.equal(
-    svc.chatRecord(id)?.firstSendFailed?.notice,
-    `Your message was not sent. ${RENEWAL_STUCK_MESSAGE}`,
-  );
+  await svc.sendChatInput(id, "hello", [], true);
+  assert.equal((await failedRow(id))?.reason, RENEWAL_STUCK_CODE);
 });
 
-test("a failed first send shows only the last redacted stderr line", async () => {
+test("a failed first send shows only the last redacted stderr line", async (t) => {
+  useStoredQueue(t);
   scenario([], {
     startupError: "details\nAccess denied for person@example.org\n",
   });
   const id = await newChat();
   await svc.sendChatInput(id, "hello", [], true);
-  await waitFor(
-    () => Promise.resolve(svc.chatStreamStatus(id).firstSendFailed === true),
-    5000,
-    "failed first send",
-  );
+  assert.equal((await failedRow(id))?.reason, "unknown");
   assert.equal(
     svc.chatStreamStatus(id).notice,
-    "Your message was not sent: Claude exited (code 1): Access denied for <email>. Send it again to retry.",
+    'Claude exited (code 1): Access denied for <email>. Your last message got no answer: "hello". Send a message to start it again.',
   );
 });
 
@@ -1175,7 +1187,23 @@ test("a chat keeps unknown fields after a title change", async () => {
 });
 
 test("the chat model list rejects an unknown provider", async () => {
-  const { UnknownProviderError } = await import("../providers/index.js");
   const id = await newChat({ provider: "missing" });
   assert.throws(() => svc.chatModelState(id), UnknownProviderError);
+});
+
+test("a refused Codex send preserves the thread when the log is missing", async () => {
+  const thread = "01950c5a-49b8-73d2-8c4d-f7b3b682bffe";
+  const id = await newChat({ provider: "codex", claudeSessionId: thread });
+  try {
+    const writes = table.writes.length;
+    await assert.rejects(
+      svc.sendChatInput(id, "continue", []),
+      UnknownProviderError,
+    );
+    assert.equal(svc.chatRecord(id)?.claudeSessionId, thread);
+    assert.equal(svc.chatRecord(id)?.resumeLost, undefined);
+    assert.equal(table.writes.length, writes);
+  } finally {
+    await svc.removeChat(id);
+  }
 });

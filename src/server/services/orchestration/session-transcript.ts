@@ -14,7 +14,7 @@ import {
   type TranscriptChunk,
   NO_SESSION_PROVIDER_ID,
   getProvider,
-  readTranscriptUsage,
+  getHistory,
 } from "../../modules/providers/index.js";
 import { randomUUID } from "node:crypto";
 import fsp from "node:fs/promises";
@@ -139,8 +139,9 @@ export function retractTranscriptLine(key: string, lineId: string): void {
 
 export function locateTranscript(
   key: string,
+  sessionId?: string,
 ): Promise<TranscriptLocation & { provider: string }> | undefined {
-  const owner = ownerOf(key);
+  const owner = ownerOf(key, sessionId);
   return owner
     ?.locate()
     .then((location) => ({ ...location, provider: owner.provider }));
@@ -206,11 +207,15 @@ export async function currentTranscriptPath(
   card: Card,
   session: Session,
 ): Promise<string | null> {
+  getProvider(sessionProvider(session));
   return sessionTranscriptPath(card, await followClear(session));
 }
 
-function cardOwner(card: Card): TranscriptOwner {
-  const session = card.sessions?.find((s) => s.id === card.activeSessionId);
+function cardOwner(
+  card: Card,
+  sessionId = card.activeSessionId,
+): TranscriptOwner {
+  const session = card.sessions?.find((s) => s.id === sessionId);
   return {
     provider: session ? sessionProvider(session) : NO_SESSION_PROVIDER_ID,
     live: hasLiveSession(card),
@@ -231,20 +236,20 @@ function cardOwner(card: Card): TranscriptOwner {
  * @remarks The key comes from a request, so the registered prefixes are matched one by one and
  * never used to index the owner map with a name from the key.
  */
-function ownerOf(key: string): TranscriptOwner | undefined {
+function ownerOf(key: string, sessionId?: string): TranscriptOwner | undefined {
   for (const [prefix, resolve] of owners) {
     if (key.startsWith(`${prefix}:`)) return resolve(key);
   }
   if (key.includes(":")) return undefined;
   const card = boardRepository.getCard(key);
-  return card && cardOwner(card);
+  return card && cardOwner(card, sessionId);
 }
 
 /** Refuse a file of a rooted owner whose real path is outside the root. */
 async function assertInside(cache: Cache, file: string): Promise<void> {
   if (
     cache.root !== null &&
-    !(await getProvider(cache.provider).history.isInsideRoot(file, cache.root))
+    !(await getHistory(cache.provider).isInsideRoot(file, cache.root))
   ) {
     throw new ConflictError("transcript-outside-root", {
       message: "The transcript file is outside the session's folder.",
@@ -279,7 +284,7 @@ function fresh(
     earlier: null as EarlierFile[] | null,
     ino: null as number | null,
     onUnknownType,
-    mapper: getProvider(providerId).history.mapper({
+    mapper: getHistory(providerId).mapper({
       cwd,
       clearedFrom,
       hidden: hiddenOf(key),
@@ -357,7 +362,7 @@ async function clearedChain(
   const chain: string[] = [];
   const seen = new Set([file]);
   for (let at = file; chain.length < CLEARED_MAX;) {
-    const head = await getProvider(cache.provider).history.readFrom(
+    const head = await getHistory(cache.provider).readFrom(
       at,
       0,
       HEAD_BYTES,
@@ -372,10 +377,7 @@ async function clearedChain(
     seen.add(before);
     if (
       cache.root !== null &&
-      !(await getProvider(cache.provider).history.isInsideRoot(
-        before,
-        cache.root,
-      ))
+      !(await getHistory(cache.provider).isInsideRoot(before, cache.root))
     )
       break;
     chain.unshift(before);
@@ -404,7 +406,7 @@ async function loadEarlier(cache: Cache, file: string): Promise<void> {
   let offset = 0;
   let ino: number | null = null;
   for (;;) {
-    const chunk = await getProvider(cache.provider).history.readFrom(
+    const chunk = await getHistory(cache.provider).readFrom(
       file,
       offset,
       transcriptTiming.chunkBytes,
@@ -437,7 +439,7 @@ async function loadMain(
     }
   }
   for (;;) {
-    const chunk = await getProvider(cache.provider).history.readFrom(
+    const chunk = await getHistory(cache.provider).readFrom(
       path,
       cache.offset,
       transcriptTiming.chunkBytes,
@@ -455,7 +457,7 @@ async function loadMain(
     }
     cache.ino = chunk.ino;
     for (const line of chunk.lines) {
-      const patch = readTranscriptUsage(line, cache.usage);
+      const patch = getHistory(cache.provider).usage(line, cache.usage);
       if (patch) {
         const { at, ...fields } = patch;
         const previous = cache.usage;
@@ -498,10 +500,7 @@ async function loadAgents(cache: Cache, path: string): Promise<void> {
   const files = [...(cache.earlier ?? []).map((f) => f.path), path];
   const agents = await Promise.all(
     files.map((file) =>
-      getProvider(cache.provider).history.subagents(
-        file,
-        cache.root ?? undefined,
-      ),
+      getHistory(cache.provider).subagents(file, cache.root ?? undefined),
     ),
   );
   for (const agent of agents.flat()) {
@@ -530,7 +529,7 @@ function freshReader(cache: Cache) {
   return {
     offset: 0,
     ino: null as number | null,
-    mapper: getProvider(cache.provider).history.mapper({
+    mapper: getHistory(cache.provider).mapper({
       cwd: cache.cwd,
       sidechain: true,
       onUnknownType: cache.onUnknownType,
@@ -550,13 +549,10 @@ async function readAgent(
 ): Promise<boolean> {
   if (
     cache.root !== null &&
-    !(await getProvider(cache.provider).history.isInsideRoot(
-      reader.path,
-      cache.root,
-    ))
+    !(await getHistory(cache.provider).isInsideRoot(reader.path, cache.root))
   )
     return true;
-  let chunk = await getProvider(cache.provider).history.readFrom(
+  let chunk = await getHistory(cache.provider).readFrom(
     reader.path,
     reader.offset,
     transcriptTiming.chunkBytes,
@@ -573,7 +569,7 @@ async function readAgent(
     });
     cache.evictedRev = ++cache.rev;
     Object.assign(reader, freshReader(cache));
-    chunk = await getProvider(cache.provider).history.readFrom(
+    chunk = await getHistory(cache.provider).readFrom(
       reader.path,
       0,
       transcriptTiming.chunkBytes,
@@ -700,7 +696,7 @@ async function readOlder(
   const mark = [...cache.marks].reverse().find((m) => m.state.seq <= start);
   let index = files.findIndex((f) => f.path === mark?.file);
   if (mark === undefined || index < 0) return [];
-  const mapper = getProvider(cache.provider).history.mapper({
+  const mapper = getHistory(cache.provider).mapper({
     cwd: cache.cwd,
     from: mark.state,
     hidden: hiddenOf(cache.key),
@@ -716,7 +712,7 @@ async function readOlder(
     const { path, ino, end: limit } = files[index];
     await assertInside(cache, path);
     while (offset < limit && mapper.state().seq < stop) {
-      const chunk = await getProvider(cache.provider).history.readFrom(
+      const chunk = await getHistory(cache.provider).readFrom(
         path,
         offset,
         transcriptTiming.chunkBytes,
@@ -881,7 +877,10 @@ async function tick(cardId: string, cache: Cache, poll: object): Promise<void> {
 
 export function assertTranscriptProvider(key: string): void {
   const owner = ownerOf(key);
-  if (owner) getProvider(owner.provider);
+  if (!owner) return;
+  if (!key.includes(":") || key.startsWith("review:"))
+    getProvider(owner.provider);
+  else getHistory(owner.provider);
 }
 
 /** Follow a card's transcript from a cursor. See docs/adr/transcript-window.md. */

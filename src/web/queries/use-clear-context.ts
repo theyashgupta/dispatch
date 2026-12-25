@@ -1,3 +1,6 @@
+import { useQueryClient } from "@tanstack/react-query";
+import { showsQueue } from "../../shared/chat-queue.js";
+import { queueMutation } from "./chat-queue-queries.js";
 import { useState } from "react";
 import { toast } from "sonner";
 import type { ClearContext } from "../../shared/chat-commands.js";
@@ -38,10 +41,12 @@ export function clearNeedsConfirm(
  */
 export function useClearContext({
   owner,
+  sessionId,
   cardOf,
   shown,
 }: {
   owner: ChatOwner;
+  sessionId?: string;
   cardOf: (turn: "running" | "idle" | undefined) => ClearCard | null;
   shown: boolean;
 }): ClearContext {
@@ -55,17 +60,33 @@ export function useClearContext({
   const card = cardOf(status?.turn);
   const send = useSendInputMutation();
   const refreshStream = useRefreshStreamStatus();
-  const [asking, setAsking] = useState(false);
+  const [confirm, setConfirm] = useState<ClearContext["confirm"]>(null);
   const stream = card !== null && isStreamCard(card);
   const running =
     card !== null && clearNeedsConfirm(stream, status?.turn, card.state);
   const composer = card === null ? null : composerState(card, status);
+  const target = sessionId ?? card?.activeSessionId;
+  const client = useQueryClient();
+  const queue =
+    typeof owner !== "string" &&
+    "chatId" in owner &&
+    target &&
+    showsQueue(target)
+      ? queueMutation(client, owner.chatId)
+      : undefined;
   const run = () => {
-    setAsking(false);
+    setConfirm(null);
     void send
-      .mutateAsync({ cardId: owner, text: "/clear" })
-      .then((result) => {
-        if (!result.ok) toast.error(sendFailureCopy(result));
+      .mutateAsync({
+        cardId: owner,
+        sessionId: target,
+        text: "/clear",
+        ...(queue ? { id: crypto.randomUUID() } : {}),
+      })
+      .then(async (result) => {
+        if (queue && (result.ok || result.status === 409))
+          await queue.refresh(result);
+        else if (!result.ok) toast.error(sendFailureCopy(result));
         if (stream) void refreshStream(owner);
       })
       .catch(() => {
@@ -80,9 +101,10 @@ export function useClearContext({
           ? null
           : composer.reason,
     pending: send.isPending,
-    onRequest: () => (running ? setAsking(true) : run()),
-    confirm: asking
-      ? { onConfirm: run, onClose: () => setAsking(false) }
-      : null,
+    onRequest: () =>
+      running
+        ? setConfirm({ onConfirm: run, onClose: () => setConfirm(null) })
+        : run(),
+    confirm,
   };
 }

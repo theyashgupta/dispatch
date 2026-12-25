@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { Card } from "../../../../shared/types.js";
+import type { Card, SessionSummary } from "../../../../shared/types.js";
 import {
   dragSelectionIds,
   isForceDimmed,
   isMultiSelectable,
   pruneSelection,
+  startGroupBlockedTitle,
 } from "./drag-selection.js";
 
 test("a grabbed card inside a selection of two or more drags the whole selection", () => {
@@ -78,4 +79,80 @@ test("pruneSelection returns the same set when nothing was removed", () => {
     pruneSelection(selected, [card({ id: "a" }), card({ id: "b" })]),
     selected,
   );
+});
+
+test("a card with session history stays multi-selectable and is not pruned", () => {
+  const used = card({
+    id: "a",
+    sessionSummaries: [
+      {
+        id: "s",
+        ordinal: 1,
+        active: false,
+        lost: true,
+        branch: "work",
+        createdAt: "2026-01-01",
+        updatedAt: "2026-01-01",
+      },
+    ],
+  });
+  const fresh = card({ id: "b" });
+  const selected = new Set(["a", "b"]);
+  assert.equal(isMultiSelectable(used), true);
+  assert.equal(pruneSelection(selected, [used, fresh]), selected);
+});
+
+test("group start is available when no selected card has session history", () => {
+  const fresh = [card({ id: "a" }), card({ id: "b" })];
+  assert.equal(startGroupBlockedTitle(fresh), null);
+});
+
+test("group start names only the card with session history", () => {
+  const used = card({ id: "a", identifier: "A-1", branch: "work" });
+  assert.equal(
+    startGroupBlockedTitle([used, card({ id: "b" })]),
+    "A-1 has session history and cannot join a group",
+  );
+});
+
+test("group start names both cards with session history in order", () => {
+  const first = card({ id: "a", identifier: "A-1", branch: "work" });
+  const second = card({ id: "b", identifier: "A-2", workspacePath: "/work" });
+  assert.equal(
+    startGroupBlockedTitle([first, second]),
+    "A-1 has session history and cannot join a group. A-2 has session history and cannot join a group",
+  );
+});
+
+test("group start allows a failed first start and checks sibling summaries", () => {
+  const active = {
+    id: "s",
+    ordinal: 1,
+    active: true,
+    lost: true,
+    workspaceFolder: "repo",
+    createdAt: "2026-01-01",
+    updatedAt: "2026-01-01",
+  };
+  const failed = card({
+    id: "a",
+    identifier: "A-1",
+    workspace: { folder: "/repo", repos: [] },
+    startError: { step: "setup", stderr: "failed" },
+    activeSessionId: active.id,
+    sessionSummaries: [active],
+  });
+  const fresh = card({ id: "b" });
+  assert.equal(startGroupBlockedTitle([failed, fresh]), null);
+
+  const sibling = { ...active, id: "other", ordinal: 2, active: false };
+  const title = (summary: SessionSummary) =>
+    startGroupBlockedTitle([
+      { ...failed, sessionSummaries: [active, summary] },
+      fresh,
+    ]);
+  const refusal = "A-1 has session history and cannot join a group";
+  assert.equal(title(sibling), null);
+  assert.equal(title({ ...sibling, branch: "work" }), refusal);
+  assert.equal(title({ ...sibling, lost: false }), refusal);
 });

@@ -1,6 +1,6 @@
 {
   "name": "@theyashgupta/dispatch",
-  "version": "4.28.1",
+  "version": "4.29.1",
   "description": "A local kanban board that turns Linear tickets into live Claude Code agent sessions - one git worktree per ticket, real terminals in the browser.",
   "keywords": [
     "kanban",
@@ -76,6 +76,7 @@
     "contrast-113": "node scripts/contrast-113.mjs",
     "check": "node scripts/with-check-slot.mjs npm run check:unlocked",
     "check:unlocked": "npm run format:check && npm run lint && npm run depcruise && npm run typecheck && npm run test && npm run deadcode && npm run replay-gate && npm run doc-drift && npm run invariants && npm run tmux-socket && npm run token-gates && npm run check-hooks && npm run web-layout && npm run companion-tests && npm run check-exemptions && npm run comment-ratchet && npm run test:timing",
+    "check:light": "node scripts/check-light.mjs",
     "check:changed": "node scripts/with-check-slot.mjs node scripts/check-changed.mjs",
     "prepack": "npm run build",
     "test:visual": "playwright test",
@@ -143,7 +144,8 @@
   },
   "overrides": {
     "handlebars": "4.7.10",
-    "seroval": "1.6.8",
+    "minimatch": "11.0.10",
+    "seroval": "1.6.11",
     "seroval-plugins": "1.6.8",
     "shell-quote": "1.12.0"
   }

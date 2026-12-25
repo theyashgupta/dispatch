@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
-import { DONE_PAGE_SIZE } from "../../shared/done-limit.js";
+import { DONE_LIMIT_MAX, DONE_PAGE_SIZE } from "../../shared/done-limit.js";
 import type { PinnedCard } from "../../shared/pinned-card.js";
 import type { CardSearchResult } from "../../shared/search.js";
 import { DEFAULT_BOARD_KEY } from "../../shared/board-key.js";
@@ -353,6 +353,14 @@ test("pageChanged closes the panel on every page and the group start off Board",
   assert.equal(board.getState().groupStart, members);
 });
 
+test("loadMoreDone stops at the server limit", () => {
+  const store = createAppStore({ doneLimit: DONE_LIMIT_MAX - 1 });
+  store.loadMoreDone();
+  assert.equal(store.getState().doneLimit, DONE_LIMIT_MAX);
+  store.loadMoreDone();
+  assert.equal(store.getState().doneLimit, DONE_LIMIT_MAX);
+});
+
 test("loadMoreDone adds one page each time", () => {
   const store = createAppStore();
   store.loadMoreDone();
@@ -575,4 +583,72 @@ test("the toast shows, undoes, fails, dismisses and ignores a stale id", () => {
   store.toastFailed(1, "late");
   assert.equal(calls, 0);
   assert.equal(store.getState(), before);
+});
+
+test("requestStart starts another session for a live or unsaved parked card by id or request", () => {
+  const store = createAppStore();
+  const parked = card("c", {
+    state: "released",
+    activeSessionId: "s",
+    workspacePath: "/workspace",
+  });
+  store.requestStart("c", parked);
+  assert.deepEqual(store.getState().start, { cardId: "c", newSession: true });
+  store.closeStart();
+  const drag = { cardId: "c" };
+  store.requestStart(drag, parked);
+  assert.deepEqual(store.getState().start, { cardId: "c", newSession: true });
+  store.closeStart();
+  const request = {
+    cardId: "c",
+    newSession: false,
+    extraDirection: "Check tests",
+    playbookTag: "review",
+  };
+  store.requestStart(request, {
+    ...parked,
+    column: "in_progress",
+    sessionLost: true,
+  });
+  assert.deepEqual(store.getState().start, { ...request, newSession: true });
+  store.closeStart();
+  const saved = { ...parked, claudeSessionId: "saved" };
+  store.requestStart(drag, saved);
+  assert.deepEqual(store.getState().start, { ...drag, newSession: true });
+  store.closeStart();
+  store.requestStart(drag, { ...saved, sessionLost: true });
+  assert.equal(store.getState().start, drag);
+});
+
+test("requestStart keeps Inbox and Done eligibility and lost-session requests unchanged", () => {
+  for (const column of ["inbox", "done"] as const) {
+    const store = createAppStore();
+    const parked = card("c", {
+      column,
+      state: "released",
+      activeSessionId: "s",
+      workspacePath: "/workspace",
+    });
+    store.requestStart("c", parked);
+    assert.equal(store.getState().start, null);
+    store.requestStart("c", { ...parked, sessionLost: true });
+    assert.deepEqual(store.getState().start, { cardId: "c" });
+  }
+});
+
+test("requestStart selects a running chat but allows a new session", () => {
+  const store = createAppStore();
+  const chat = card("c", { sessionRuntime: "stream" });
+  store.requestStart("c", chat);
+  assert.equal(store.getState().selectedCardId, "c");
+  assert.deepEqual(store.getState().pinned, {
+    card: chat,
+    kind: "hydrated",
+    members: [],
+  });
+  assert.equal(store.getState().start, null);
+
+  const fresh = { cardId: "c", newSession: true } as const;
+  store.requestStart(fresh, chat);
+  assert.deepEqual(store.getState().start, fresh);
 });

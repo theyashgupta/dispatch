@@ -3,7 +3,20 @@ import type { Card } from "./types.js";
 
 export const RESUMING_TEXT = "Resuming the session";
 
+type LaunchReason = "agent-present" | "launch-pending" | "program-running";
+/** Parked sessions and Run share the same guidance even when the agent label changes. */
+export function launchText(reason: LaunchReason, label: string) {
+  if (reason === "agent-present")
+    return `${label} is still in this terminal. Continue there, or exit it and press Run ${label} again. If it is suspended at a shell prompt, type fg.`;
+  if (reason === "launch-pending")
+    return `${label} is still starting in this terminal. Wait, then look at the terminal.`;
+  return `A program runs in this terminal. Exit it, then press Run ${label}.`;
+}
+
 export const PARK_REFUSALS = {
+  "agent-present": launchText("agent-present", "Claude"),
+  "launch-pending": launchText("launch-pending", "Claude"),
+  "program-running": launchText("program-running", "Claude"),
   "split-terminal":
     "This terminal has multiple panes. Close the extra panes before parking.",
   "memory-pressure":
@@ -88,5 +101,49 @@ export function activeSessionParked(
     card.sessions?.some(
       (session) => session.id === card.activeSessionId && isParked(session),
     ) === true
+  );
+}
+
+type ParkedCard = Pick<
+  Card,
+  "state" | "activeSessionId" | "sessionRuntime" | "claudeSessionId"
+>;
+
+function hasParkedTerminal(card: ParkedCard): boolean {
+  return (
+    isParked(card) &&
+    Boolean(card.activeSessionId) &&
+    card.sessionRuntime !== "stream"
+  );
+}
+
+export function parkedWithoutConversation(card: ParkedCard): boolean {
+  return hasParkedTerminal(card) && !agentSessionId(card);
+}
+
+export function requiresNewSession(
+  card: ParkedCard & Pick<Card, "sessionLost">,
+): boolean {
+  return (
+    hasParkedTerminal(card) &&
+    (!agentSessionId(card) || card.sessionLost !== true)
+  );
+}
+
+export function retryStartAction(
+  card: Parameters<typeof requiresNewSession>[0],
+): "dialog" | "repeat" {
+  return requiresNewSession(card) ? "dialog" : "repeat";
+}
+
+export function canStartAnotherSession(
+  card: Pick<Card, "column" | "groupId" | "workspacePath" | "paused">,
+): boolean {
+  return (
+    card.column !== "done" &&
+    card.column !== "inbox" &&
+    card.groupId == null &&
+    Boolean(card.workspacePath) &&
+    card.paused == null
   );
 }

@@ -6,8 +6,11 @@ import {
   useRouterState,
 } from "@tanstack/react-router";
 import { toast } from "sonner";
-import { Bot, Pause, Play, Snowflake } from "lucide-react";
+import { Bot, Pause, Play, Snowflake, Unplug } from "lucide-react";
 import {
+  canStartAnotherSession,
+  parkedWithoutConversation,
+  retryStartAction,
   isParked,
   PARK_REFUSALS,
   RESUMING_TEXT,
@@ -84,12 +87,15 @@ import {
   PanelReference,
   PanelRow,
 } from "@/modules/detail/components/PanelFrame";
+import { runFailureCopy } from "@/modules/detail/domain/run-failure";
 import {
+  cardAgentLabel,
   frozenNote,
   pauseTitle,
   pauseAction,
   pauseFailureCopy,
   pausedNote,
+  sessionSwitcherState,
 } from "@/modules/detail/domain/pause-copy";
 import {
   resumeLine as buildResumeLine,
@@ -128,6 +134,7 @@ import { heldPrItems } from "../../../../shared/pr-rows.js";
 import { groupCostLine } from "@/modules/detail/domain/group-cost-line";
 import {
   hasSessionFlow,
+  noConversationBody,
   isActiveSessionLost,
   sessionFlowLamp,
   showsParkedLamp,
@@ -142,7 +149,10 @@ import {
   parseExpandedPreference,
 } from "@/modules/detail/domain/panel-layout";
 import { terminalTabDisabledReason } from "../../../../shared/stream-chat.js";
-import { moveBoardTargets } from "@/modules/detail/domain/panel-actions";
+import {
+  moveBoardTargets,
+  showStartAnother,
+} from "@/modules/detail/domain/panel-actions";
 import { chatFromCardLocation } from "@/modules/detail/domain/card-chats";
 import { useFocusReturn } from "@/modules/detail/hooks/use-focus-return";
 import { usePanelHistory } from "@/modules/detail/hooks/use-panel-history";
@@ -466,11 +476,9 @@ export function DetailPanelContainer() {
       });
   };
 
-  const showStartAnother =
-    c != null &&
-    c.column !== "done" &&
-    c.groupId == null &&
-    c.workspacePath != null;
+  const missingConversation = c != null && parkedWithoutConversation(c);
+  const canStart = missingConversation && canStartAnotherSession(c);
+  const showAnother = c != null && showStartAnother(c);
 
   const items = useItems(board);
   const reviewHeader =
@@ -488,7 +496,8 @@ export function DetailPanelContainer() {
   const note = c != null ? pausedNote(c) : null;
   const frozen = c != null ? frozenNote(c) : null;
 
-  const activeSessionLost = c != null && !isParked(c) && isActiveSessionLost(c);
+  const activeSessionLost =
+    c != null && c.groupId == null && !isParked(c) && isActiveSessionLost(c);
   const resumeTarget = useResumeTargetQuery(c?.id ?? "", activeSessionLost);
   const resumeLine =
     !activeSessionLost || !c?.workspacePath
@@ -600,21 +609,23 @@ export function DetailPanelContainer() {
         }}
       />
     ) : undefined;
-  const hasSwitcher = c != null && (c.sessionSummaries?.length ?? 0) >= 2;
+  const switcherState = c != null ? sessionSwitcherState(c) : null;
   const showRunClaude =
     terminalOpen &&
     !hydrating &&
     pinFetchError == null &&
     c != null &&
     canRunInTerminal(c);
-  const switcher = hasSwitcher ? (
-    <SessionSwitcher
-      card={c}
-      onSwitch={(cardId, sessionId) => {
-        switchSession({ cardId, sessionId }).catch(console.error);
-      }}
-    />
-  ) : null;
+  const switcher =
+    c != null && switcherState != null ? (
+      <SessionSwitcher
+        blockedTitle={switcherState.blockedTitle}
+        card={c}
+        onSwitch={(cardId, sessionId) => {
+          switchSession({ cardId, sessionId }).catch(console.error);
+        }}
+      />
+    ) : null;
   const doneSession = c != null ? doneSessionKind(c) : null;
   const showStop =
     c != null &&
@@ -656,10 +667,10 @@ export function DetailPanelContainer() {
       resumeLoopButton
     );
   const sessionControls =
-    loopControl != null || showStartAnother || showRunClaude || showStop ? (
+    loopControl != null || showAnother || showRunClaude || showStop ? (
       <>
         {loopControl}
-        {showStartAnother && (
+        {showAnother && (
           <StartAnotherSessionButton
             card={c}
             onStartRequest={onStartRequest}
@@ -671,7 +682,9 @@ export function DetailPanelContainer() {
             card={c}
             iconOnly={narrowPanel}
             onRunClaude={(id) => {
-              void runClaude(id).catch(console.error);
+              void runClaude(id).catch((err: unknown) => {
+                toast.error(runFailureCopy(err, cardAgentLabel(c)));
+              });
             }}
           />
         )}
@@ -711,7 +724,28 @@ export function DetailPanelContainer() {
     ) : null;
 
   const lostNotice = (extra?: ReactNode) =>
-    activeSessionLost && c != null ? (
+    missingConversation ? (
+      <SessionNotice
+        key="no-conversation"
+        icon={Unplug}
+        className="[&>svg]:text-(--status-waiting)"
+        title="No saved conversation"
+        action={
+          <>
+            {canStart && (
+              <StartAnotherSessionButton
+                card={c}
+                onStartRequest={onStartRequest}
+                narrowPanel={false}
+              />
+            )}
+            {extra}
+          </>
+        }
+      >
+        <span>{noConversationBody(c, canStart)}</span>
+      </SessionNotice>
+    ) : activeSessionLost && c != null ? (
       <SessionLostSection
         canResume={Boolean(c.workspacePath)}
         resumeLine={resumeLine}
@@ -773,7 +807,7 @@ export function DetailPanelContainer() {
     switcher,
     accountGroup,
     loopControl,
-    showStartAnother,
+    showAnother,
     showRunClaude,
     showStop,
   ].filter(Boolean).length;
@@ -809,6 +843,10 @@ export function DetailPanelContainer() {
           cleanupCard(id).catch(console.error);
         }}
         onRetryStart={(card) => {
+          if (retryStartAction(card) === "dialog") {
+            onStartRequest({ cardId: card.id, newSession: true });
+            return;
+          }
           startCard({
             id: card.id,
             extraDirection: card.extraDirection ?? "",
@@ -898,7 +936,8 @@ export function DetailPanelContainer() {
                 costLine={groupCostLine(c, summary.data?.groups ?? [])}
               />
 
-              {compactChrome ? null : activeSessionLost &&
+              {compactChrome ? null : (activeSessionLost ||
+                  missingConversation) &&
                 !hydrating &&
                 pinFetchError == null ? (
                 <div className="border-b border-border px-(--space-lg) py-(--space-sm)">
@@ -1026,9 +1065,12 @@ export function DetailPanelContainer() {
                                 }}
                               />
                               {sessionTab === "terminal" &&
-                                (pausedNotice || stateNotes.length > 0) && (
+                                (pausedNotice ||
+                                  missingConversation ||
+                                  stateNotes.length > 0) && (
                                   <div className="flex flex-col gap-(--space-sm) px-(--space-lg) pb-(--space-md)">
                                     {pausedNotice}
+                                    {missingConversation && lostNotice()}
                                     {stateNotes}
                                   </div>
                                 )}

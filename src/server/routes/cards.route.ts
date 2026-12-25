@@ -1,5 +1,6 @@
 import { moveSessionAccount } from "../services/orchestration/session-account-move.js";
 import { activeSessionParked } from "../../shared/session-park.js";
+import { launchGuard } from "../modules/launch-guard/index.js";
 import { resumeParkedSession } from "../modules/sessions/index.js";
 import path from "node:path";
 import {
@@ -291,8 +292,13 @@ cardsRouter.post("/cards/:id/run-claude", async (req, res) => {
   }
 
   const outcome = await runClaude(card.id);
-  if (outcome === "busy") {
-    throw new ConflictError("the terminal is not at a shell prompt");
+  if (outcome === "busy" || launchGuard.isRefusal(outcome)) {
+    const session = card.sessions?.find((s) => s.id === card.activeSessionId);
+    const label = session?.agentLabel;
+    const paused = Boolean(card.paused);
+    throw new ConflictError(
+      launchGuard.launchRefusalText(outcome, label, paused),
+    );
   }
   if (outcome === "legacy") {
     throw new ConflictError(

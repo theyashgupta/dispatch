@@ -155,3 +155,11 @@ export {
   parseRateLimits,
   versionFromUserAgent,
 } from "./app-server-reply.js";
+export {
+  codexLogPath,
+  codexTurnEnded,
+  createCodexLogMapper,
+  readCodexUsage,
+} from "./codex-log.js";
+export { createCodexEvents } from "./codex-events.js";
+export type { CodexLogLine } from "./codex-log.js";

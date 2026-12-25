@@ -1,12 +1,15 @@
 import fsp from "node:fs/promises";
 import path from "node:path";
 import { CLAUDE_SESSION_ID } from "../../../../shared/claude-session-id.js";
+import { isInterruptMarker } from "./claude-transcript-turn.js";
 
 const TAIL_BYTES = 256 * 1024;
 const SESSION_ID = /^[\w-]{1,256}$/;
 
 export interface TranscriptTail {
   size: number;
+  tailStart: number;
+  turnEnd: number;
   lastAssistantText: string | null;
   userTexts: string[];
 }
@@ -201,16 +204,42 @@ function contentText(content: unknown): string | null {
   return texts.length > 0 ? texts.join("\n") : null;
 }
 
-export function parseTranscriptEntry(line: string): ParsedEntry | null {
-  let entry: {
-    type?: unknown;
-    message?: { content?: unknown };
-  } | null;
+interface TranscriptRecord {
+  type?: unknown;
+  subtype?: unknown;
+  isMeta?: unknown;
+  isCompactSummary?: unknown;
+  message?: { content?: unknown; model?: unknown };
+}
+
+function parseRecord(line: string): TranscriptRecord | null {
   try {
-    entry = JSON.parse(line) as typeof entry;
+    const entry: unknown = JSON.parse(line);
+    return entry !== null && typeof entry === "object" && !Array.isArray(entry)
+      ? entry
+      : null;
   } catch {
     return null;
   }
+}
+
+function isTurn(entry: TranscriptRecord | null, text: string | null): boolean {
+  if (entry === null) return true;
+  if (entry.type === "system") return entry.subtype === "scheduled_task_fire";
+  if (entry.isMeta === true || entry.isCompactSummary === true) return false;
+  if (entry.type === "assistant") return entry.message?.model !== "<synthetic>";
+  return (
+    entry.type === "user" &&
+    !isInterruptMarker(text ?? "") &&
+    !/^(?:<command-name>|<command-message>|<local-command-)/.test(text ?? "")
+  );
+}
+
+export function parseTranscriptEntry(line: string): ParsedEntry | null {
+  return textEntry(parseRecord(line));
+}
+
+function textEntry(entry: TranscriptRecord | null): ParsedEntry | null {
   const type = entry?.type;
   if (type !== "assistant" && type !== "user") return null;
   const text = contentText(entry?.message?.content);
@@ -222,7 +251,12 @@ async function readTailLines(
   file: string,
   offset = 0,
   imageBytes = 0,
-): Promise<{ size: number; mtimeMs: number; lines: string[] } | null> {
+): Promise<{
+  size: number;
+  tailStart: number;
+  mtimeMs: number;
+  lines: string[];
+} | null> {
   let handle: fsp.FileHandle;
   try {
     handle = await fsp.open(file, "r");
@@ -231,13 +265,13 @@ async function readTailLines(
   }
   try {
     const { size, mtimeMs } = await handle.stat();
-    if (offset > size) return { size, mtimeMs, lines: [] };
+    if (offset > size) return { size, tailStart: size, mtimeMs, lines: [] };
     const from = Math.max(0, offset, size - TAIL_BYTES - imageBytes);
     const buffer = Buffer.alloc(size - from);
     await handle.read(buffer, 0, buffer.length, from);
     const skip = from > offset ? buffer.indexOf(10) + 1 : 0;
     const lines = buffer.subarray(skip).toString("utf8").split("\n");
-    return { size, mtimeMs, lines };
+    return { size, tailStart: from + skip, mtimeMs, lines };
   } catch {
     return null;
   } finally {
@@ -268,12 +302,20 @@ export async function readTranscriptTail(
   if (tail === null) return null;
   let lastAssistantText: string | null = null;
   const userTexts: string[] = [];
-  for (const line of tail.lines) {
-    const entry = parseTranscriptEntry(line);
+  const { size, tailStart, lines } = tail;
+  let turnEnd = 0;
+  let offset = tailStart;
+  for (const [i, line] of lines.entries()) {
+    offset += Buffer.byteLength(line) + 1;
+    if (!line.trim()) continue;
+    const record = parseRecord(line);
+    const entry = textEntry(record);
+    if (i < lines.length - 1 && isTurn(record, entry?.text ?? null))
+      turnEnd = offset;
     if (entry?.type === "assistant") lastAssistantText = entry.text;
     else if (entry?.type === "user") userTexts.push(entry.text);
   }
-  return { size: tail.size, lastAssistantText, userTexts };
+  return { size, tailStart, turnEnd, lastAssistantText, userTexts };
 }
 
 export interface TranscriptChunk {

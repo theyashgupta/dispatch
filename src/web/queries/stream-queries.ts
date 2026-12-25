@@ -24,6 +24,7 @@ import {
 import type { ChatOwner } from "./transcript-api.js";
 import { chatOwnerKey, useDocumentVisible } from "./transcript-queries.js";
 
+const SEND_STATUS_TIMEOUT_MS = 5_000;
 export const STREAM_POLL_MS = 1_500;
 export const MODEL_STALE_MS = 30_000;
 
@@ -52,7 +53,7 @@ export const modelKeys = {
 export function streamStatusQueryOptions(owner: ChatOwner, sessionId: string) {
   return queryOptions({
     queryKey: streamKeys.status(owner, sessionId),
-    queryFn: () => getStreamStatus(owner),
+    queryFn: () => getStreamStatus(owner, sessionId),
     refetchInterval: STREAM_POLL_MS,
     staleTime: 0,
   });
@@ -77,14 +78,54 @@ export function useRefreshStreamStatus() {
     queryClient.invalidateQueries({ queryKey: streamKeys.card(owner) });
 }
 
+/** An inactive chat can reopen with accepted text before its next poll. */
+export function useClearUnsentAfterSend() {
+  const client = useQueryClient();
+  return async (owner: ChatOwner, sessionId: string) => {
+    const { queryKey } = streamStatusQueryOptions(owner, sessionId);
+    const filters = { queryKey, exact: true };
+    await client.cancelQueries(filters);
+    client.setQueryData(
+      queryKey,
+      (status) => status && { ...status, unsent: null },
+    );
+    if (typeof owner === "string") return;
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      controller.abort();
+      void client.cancelQueries(filters, { revert: false });
+    }, SEND_STATUS_TIMEOUT_MS);
+    try {
+      await client.fetchQuery({
+        queryKey,
+        staleTime: 0,
+        retry: false,
+        queryFn: () =>
+          getStreamStatus(owner, sessionId, { signal: controller.signal }),
+      });
+    } catch {
+      client.getQueryCache().find(filters)?.invalidate();
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+}
+
 export function useStreamAnswerMutation() {
   const invalidate = useRefreshStreamStatus();
   return useMutation({
     mutationFn: (vars: {
       cardId: ChatOwner;
       requestId: string;
+      sessionId: string | undefined;
       answer: StreamAnswer;
-    }) => postStreamAnswer(vars.cardId, vars.requestId, vars.answer),
+    }) =>
+      postStreamAnswer(
+        vars.cardId,
+        vars.requestId,
+        vars.answer,
+        vars.sessionId,
+      ),
     onSettled: (_data, _error, vars) => invalidate(vars.cardId),
   });
 }
@@ -107,8 +148,11 @@ export function useStreamReleaseMutation() {
 export function useStreamInterruptMutation() {
   const invalidate = useRefreshStreamStatus();
   return useMutation({
-    mutationFn: ({ cardId }: { cardId: ChatOwner }) =>
-      postStreamInterrupt(cardId),
+    mutationFn: (vars: {
+      cardId: ChatOwner;
+      sessionId: string | undefined;
+      holdId?: string;
+    }) => postStreamInterrupt(vars.cardId, vars.sessionId, vars.holdId),
     onSettled: (_data, _error, vars) => invalidate(vars.cardId),
   });
 }
@@ -193,8 +237,11 @@ export function useRefreshSessionModel() {
 export function useSessionModelMutation() {
   const invalidate = useRefreshSessionModel();
   return useMutation({
-    mutationFn: (vars: { cardId: ChatOwner; choice: SessionModelChoice }) =>
-      postSessionModel(vars.cardId, vars.choice),
+    mutationFn: (vars: {
+      cardId: ChatOwner;
+      sessionId: string | undefined;
+      choice: SessionModelChoice;
+    }) => postSessionModel(vars.cardId, vars.choice, vars.sessionId),
     onSettled: (_data, _error, vars) => invalidate(vars.cardId),
   });
 }

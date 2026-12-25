@@ -18,7 +18,11 @@ import {
   withCapLock,
 } from "./boards.js";
 import { memoryCheck } from "./memory-governor.js";
-import { commitCardStart, prepareCardStart } from "./start-session.js";
+import {
+  commitCardStart,
+  ParkedStartError,
+  prepareCardStart,
+} from "./start-session.js";
 
 export const RETRY_MS = 60_000;
 
@@ -121,6 +125,14 @@ async function startOne(boardKey: BoardKey, id: string): Promise<Outcome> {
       console.log(`[blocked-start] ${card.identifier} started`);
       return "started";
     } catch (err) {
+      if (err instanceof ParkedStartError && !card.startError) {
+        await store.setStartError(card.id, {
+          step: "starting",
+          stderr: err.message,
+          variant: "generic",
+          newSession: true,
+        });
+      }
       console.warn(
         `[blocked-start] ${card.identifier} skipped: ${(err as Error).message}`,
       );

@@ -459,3 +459,8 @@ test("the chats come after the Boards group as one Chats section", () => {
     [undefined, "Boards", "Chats"],
   );
 });
+
+test("the palette omits Start for a running chat on To Do", () => {
+  const chat = card({ sessionRuntime: "stream" });
+  assert.ok(!ids(chat).includes("start"));
+});

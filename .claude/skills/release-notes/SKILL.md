@@ -35,6 +35,17 @@ The house style is narrative prose, not a bullet changelog. Follow these rules:
 7. Never use an em dash or a double hyphen. Use a single hyphen, a comma, or a new sentence.
 8. Title format: `<tag> - <short name>`. Example: `v3.2.0 - Vault: environment keys inside Dispatch`.
 
+## Known limits
+
+`docs/known-limits.md` is the one place of the known limits. Do not copy the limits of older releases into the release notes.
+
+1. In the bump commit of the release, replace each `next` release mark in that file with the version.
+2. In the release notes, list only the lines that have this version, worst first.
+3. Below the list, link all limits: `https://github.com/theyashgupta/dispatch/blob/main/docs/known-limits.md`.
+4. Do not remove a line here. The card whose change corrects a limit removes it.
+5. If the release corrects a limit, the release notes say so in the section of that change.
+6. A "Not verified" item is not a limit. It stays in the notes of its release. Do not add it to the file.
+
 ## Changelog entry
 
 The Dispatch site shows every published release in its changelog feed. Every release goes to the changelog.
@@ -92,7 +103,7 @@ Every release carries one screen-recorded flow of the headline feature, shown th
 3. Show the full draft to the user. Wait for approval. Do not publish an unapproved draft.
 4. Create the release as a DRAFT first: `gh release create <tag> --draft --target <full-sha> --title "<title>" --notes-file <draft>`. A draft creates no tag, so the body can be completed before anything is public. The target is the squash commit on main, or the bump branch tip when the release is cut behind main (see the release-split memory). Confirm with the user before this step anyway, because the publish that follows creates the tag.
 5. Record the flow, render, upload the assets, run `gh-attach.js upload` for the inline player, fill the asset URLs into the notes, then publish: `gh release edit <tag> --notes-file <final> --draft=false --latest`. Verify with `gh release view <tag>` and `git fetch --tags`. Then verify the changelog sync (see Changelog entry).
-6. npm ritual: the version bump lands via the release PR. Publishing is AUTOMATIC: `.github/workflows/publish.yml` runs on a pushed `v*` tag, and publishing the release creates that tag. After the publish, verify with `npm view @theyashgupta/dispatch version` (expect the new version within ~2 minutes) and check `gh run list --workflow Publish --limit 1`. ONLY if the workflow is missing or failed, publish manually with the vault token, never an interactive login: `NPM_CONFIG_USERCONFIG=$HOME/.claude/env-vault/publish.npmrc ~/.claude/scripts/with-env.sh npm publish`. The token is `NPM_TOKEN` in the env-vault (see the npm-publish-token memory). Only if the token is missing or rejected, ask the user to run `! npm login` and flag the token for regeneration. The version-bump commit must reach main signed. If the YubiKey is not connected, commit locally unsigned and flag the commit for re-sign at the next `/ship`.
+6. npm ritual: the version bump lands via the release PR. Publishing is AUTOMATIC: `.github/workflows/publish.yml` runs on a pushed `v*` tag, and publishing the release creates that tag. After the publish, verify with `npm view @theyashgupta/dispatch version` (expect the new version within ~2 minutes) and check `gh run list --workflow Publish --limit 1`. If the Publish job cannot publish, stop and ask the user. A manual publish needs the 2FA of the user and has no CI provenance. An agent never publishes by hand. The version-bump commit must reach main signed. If the YubiKey is not connected, commit locally unsigned and flag the commit for re-sign at the next `/ship`.
 
 ## Boundaries
 

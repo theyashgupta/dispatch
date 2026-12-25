@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { toast } from "sonner";
+import { useEffect, useMemo, useState } from "react";
 import { clientCommandAction } from "../../shared/chat-command-actions.js";
 import { resolveCommand } from "../../shared/chat-commands.js";
 import {
@@ -60,11 +61,13 @@ import {
 } from "../../shared/stream-session.js";
 import type { Card } from "../../shared/types.js";
 import { useAccountsQuery } from "./accounts-queries.js";
+import type { useChatQueue } from "./chat-queue-queries.js";
 import { useChatCommands } from "./chat-commands-queries.js";
 import { useClearContext } from "./use-clear-context.js";
 import {
   useRefreshSessionModel,
   useRefreshStreamStatus,
+  useClearUnsentAfterSend,
   useSessionModelMutation,
   useSessionModelQuery,
   useStreamAnswerMutation,
@@ -100,6 +103,7 @@ const TERMINAL_START_GRACE_MS = 3_000;
 const ATTACHED_COMMAND_NOTE = "Send the command without attachments";
 
 interface SessionChatInput {
+  queue?: ReturnType<typeof useChatQueue>;
   meters: SessionMetersInput;
   composerHidden?: boolean;
   owner: ChatOwner;
@@ -111,6 +115,7 @@ interface SessionChatInput {
   closed?: ComposerState | null;
   showStoredModelNote?: boolean;
   sendFailureText?: (failure: SendFailure) => string;
+  onRestore: (sessionId: string, text: string) => void;
   onAnswered?: () => void;
   onSent?: (result: SendInputResult) => void;
   onOpenTerminal?: () => void;
@@ -129,6 +134,8 @@ interface SessionChatInput {
  * @remarks `owner` must keep its identity across renders, or the transcript stream reopens.
  */
 export function useSessionChat({
+  queue,
+  onRestore,
   owner,
   sessionId,
   cardOf,
@@ -184,8 +191,14 @@ export function useSessionChat({
 
   const commands = useChatCommands(owner, shown);
   const send = useSendInputMutation();
-  const clear = useClearContext({ owner, cardOf, shown });
+  const clear = useClearContext({
+    owner,
+    cardOf,
+    shown,
+    ...(sessionId === undefined ? {} : { sessionId }),
+  });
   const refreshStream = useRefreshStreamStatus();
+  const clearUnsent = useClearUnsentAfterSend();
   const [feedback, setFeedback] = useState<{
     text: string;
     error: boolean;
@@ -193,16 +206,6 @@ export function useSessionChat({
 
   const answer = useStreamAnswerMutation();
   const interrupt = useStreamInterruptMutation();
-  const restoreSeq = useRef(0);
-  const [restoreState, setRestoreState] = useState<{
-    sessionId: string | undefined;
-    id: number;
-    text: string;
-  } | null>(null);
-  const restore =
-    restoreState?.sessionId === sessionId && restoreState !== null
-      ? { id: restoreState.id, text: restoreState.text }
-      : null;
   const release = useStreamReleaseMutation();
   const [failure, setFailure] = useState<{
     sessionId: string | undefined;
@@ -314,12 +317,21 @@ export function useSessionChat({
         pending: interrupt.isPending,
         onStop: () => {
           return interrupt
-            .mutateAsync({ cardId: owner })
+            .mutateAsync({
+              cardId: owner,
+              sessionId,
+              ...(queue ? { holdId: crypto.randomUUID() } : {}),
+            })
             .then((result) => {
+              if (queue) {
+                void queue.refresh(result);
+                return;
+              }
+              if (!result.ok && result.error === "session-changed")
+                toast.error(streamActionFailureCopy(result));
               const text = result.ok ? result.restoreText : null;
               if (text === null) return;
-              restoreSeq.current += 1;
-              setRestoreState({ sessionId, id: restoreSeq.current, text });
+              if (sessionId !== undefined) onRestore(sessionId, text);
             })
             .catch(() => undefined);
         },
@@ -353,7 +365,12 @@ export function useSessionChat({
               (r) => r.id === requestId,
             )?.toolUseId;
             void answer
-              .mutateAsync({ cardId: owner, requestId, answer: choice })
+              .mutateAsync({
+                cardId: owner,
+                sessionId,
+                requestId,
+                answer: choice,
+              })
               .then((result) => {
                 onAnswered?.();
                 if (!result.ok) {
@@ -379,7 +396,7 @@ export function useSessionChat({
           },
           notice: streamNotice(card, status),
           stop: stopControl,
-          hint: queuedHint(status?.queued ?? 0),
+          hint: queue ? null : queuedHint(status?.queued ?? 0),
           terminalAction: null,
           terminalPending: false,
           terminalError: null,
@@ -412,7 +429,7 @@ export function useSessionChat({
             if (choice === null) return;
             setModelNote({ sessionId, note: null });
             void chooseModel
-              .mutateAsync({ cardId: owner, choice })
+              .mutateAsync({ cardId: owner, sessionId, choice })
               .then((result) => {
                 setModelNote({
                   sessionId,
@@ -486,6 +503,10 @@ export function useSessionChat({
     attachments: SessionAttachmentUpload[],
   ): Promise<boolean> => {
     if (!composer.enabled) return false;
+    const retry = queue?.retry.current;
+    if (retry && !retry.files) return false;
+    text = retry?.text ?? text;
+    attachments = retry?.files ?? attachments;
     setAnswerError(null);
     const command = resolveCommand(text, commands);
     if (
@@ -535,13 +556,39 @@ export function useSessionChat({
       endedAt: terminal.endedAt,
       accepted: false,
     };
-    if (!turnRunning) setSubmission(attempt);
-    const result = await send.mutateAsync({
+    if (!queue && !turnRunning) setSubmission(attempt);
+    const id = queue?.begin(text, attachments);
+    const input = {
       cardId: owner,
+      sessionId,
       text,
       attachments,
-    });
-    const refresh = isStream ? refreshStream(owner) : null;
+      ...(id ? { id } : {}),
+    };
+    const result = await send.mutateAsync(input);
+    queue?.refuse(!result.ok && result.status >= 400 && result.status < 500);
+    if (queue && id && (result.ok || result.status === 409)) {
+      await queue.refresh(
+        !result.ok && result.error === "still-storing" ? undefined : result,
+        result.ok ? undefined : sendFailureText(result),
+      );
+    }
+    if (queue && id) {
+      const code = result.ok ? result.result : result.error;
+      const httpStatus = result.ok ? 200 : result.status;
+      const final = [400, 404, 413].includes(httpStatus);
+      const answer = httpStatus >= 500 ? null : final ? "refused" : code;
+      const stored = queue.settle(id, answer, result.ok);
+      if (!stored && !final) return false;
+      if (stored && code !== "delivered") queue.remember(id, text, attachments);
+    }
+    let read: Promise<void> | null = null;
+    if (!queue && result.ok && isStream && sessionId !== undefined) {
+      const cleared = clearUnsent(owner, sessionId);
+      if (typeof owner === "string") await cleared;
+      else read = cleared;
+    }
+    const refresh = isStream ? (read ?? refreshStream(owner)) : null;
     const finish = () =>
       setSubmission((current) => (current === attempt ? null : current));
     if (!result.ok || result.result === "queued") finish();
@@ -567,6 +614,7 @@ export function useSessionChat({
     if (result.result === "unconfirmed") {
       setFeedback({ text: UNCONFIRMED_NOTE, error: false });
     }
+    if (read) await read;
     return true;
   };
 
@@ -668,7 +716,10 @@ export function useSessionChat({
         (!cardPrompt && requestOpen && sessionStatus?.tone === "attention")
           ? null
           : sessionStatus,
-      composer,
+      composer:
+        queue && composer.enabled
+          ? { ...composer, ...queue.delivery, onStored: queue.stored }
+          : composer,
       sendPending: send.isPending,
       sendFeedback: feedback,
       clearConfirm: clear.confirm,
@@ -682,7 +733,6 @@ export function useSessionChat({
       commands,
       stream,
       stop: stopControl,
-      restore,
       model,
       account,
       localAnswers:

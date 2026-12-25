@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+import { showsQueue } from "../../shared/chat-queue.js";
 import fs from "node:fs";
 import path from "node:path";
 import { DISPATCH_DATA_DIR } from "./data-dir.js";
@@ -81,6 +83,59 @@ export type HistoryWrite =
   | { kind: "move-card"; cardId: string; boardKey: BoardKey }
   | { kind: "delete-board"; boardKey: BoardKey };
 
+export interface QueueMessage {
+  id: string;
+  sessionId: string;
+  ownerId: string;
+  text: string;
+  files: readonly {
+    name: string;
+    kind: string;
+    path?: string;
+    sha256?: string;
+    size?: number;
+  }[];
+  clearHeld?: boolean;
+  system: boolean;
+  state: "waiting" | "sending";
+}
+
+export type QueueState =
+  | QueueMessage["state"]
+  | "held"
+  | "failed"
+  | "delivered"
+  | "removed";
+
+export interface QueueRow extends Omit<QueueMessage, "state"> {
+  updatedAt?: number;
+  state: QueueState;
+  rev: number;
+  position: number;
+  reason: string | null;
+  holdId: string | null;
+}
+
+interface QueueRecords {
+  transaction<T>(step: () => T): T;
+  find(id: string): QueueRow | undefined;
+  list(key: string, byOwner?: boolean): QueueRow[];
+  waiting(key: string): QueueRow[];
+  queued(key: string): number;
+  save(row: QueueRow): void;
+  delete(key: string, byOwner?: boolean): void;
+  onDelete?: (sessionId: string) => void;
+}
+
+export interface QueueStore {
+  records?: QueueRecords;
+  addMessage(input: QueueMessage): QueueState;
+  finishTurn(sessionId: string, next?: string): boolean;
+  dropMessages(sessionId: string, ids: readonly string[], keep: boolean): void;
+  unsentText(sessionId: string): string | null;
+  sweepQueue(): void;
+}
+
 /**
  * The store-facing surface of the SQLite persistence layer — the only place
  * node:sqlite is touched. `persist` writes the FULL card set (including each
@@ -89,6 +144,7 @@ export type HistoryWrite =
  * @see docs/ARCHITECTURE.md#single-writer-store
  */
 export interface BoardDb {
+  queue: QueueStore;
   cardCount(): number;
   readAll(): { cards: Card[]; meta: Partial<BoardMeta> };
   readAllItems(): Item[];
@@ -316,6 +372,212 @@ function withTxn<T>(db: DatabaseSync, fn: () => T): T {
     } catch {}
     throw err;
   }
+}
+
+function messageQueue(db: DatabaseSync): QueueStore {
+  let bootRows: { id: string; sessionId: string }[] | undefined;
+  const lookup = db.prepare(
+    "SELECT session_id,state FROM queued_messages WHERE id=?",
+  );
+  const insert = db.prepare(`INSERT INTO queued_messages
+    (id,session_id,owner_id,text,files,position,state,system,created_at,updated_at)
+    SELECT ?,?,?,?,?,coalesce(max(position),0)+1,?,?,?,? FROM queued_messages WHERE session_id=?`);
+  const clearHeld =
+    db.prepare(`UPDATE queued_messages SET state='removed', text='', files='[]', rev=rev+1, updated_at=?
+    WHERE session_id=? AND state='held'`);
+  const deliver =
+    db.prepare(`UPDATE queued_messages SET state='delivered', text='', files='[]', rev=rev+1, updated_at=?
+    WHERE session_id=? AND state='sending'`);
+  const claim =
+    db.prepare(`UPDATE queued_messages SET state='sending', rev=rev+1, updated_at=?
+    WHERE session_id=? AND id=? AND state='waiting'`);
+  const hold =
+    db.prepare(`UPDATE queued_messages SET state='held', rev=rev+1, updated_at=?, hold_id=coalesce(?,hold_id)
+    WHERE session_id=? AND ((id IN (SELECT value FROM json_each(?)) AND state IN ('waiting','sending')) OR (? IS NOT NULL AND state='held'))`);
+  const remove =
+    db.prepare(`UPDATE queued_messages SET state='removed', text='', files='[]', rev=rev+1, updated_at=?
+    WHERE session_id=? AND id IN (SELECT value FROM json_each(?)) AND state IN ('waiting','held')`);
+  const trim = db.prepare(`DELETE FROM queued_messages WHERE id IN (
+    SELECT id FROM queued_messages WHERE session_id=? AND state IN ('delivered','removed')
+    ORDER BY updated_at DESC, rowid DESC LIMIT -1 OFFSET 50)`);
+  function finishSending(sessionId: string, now: number) {
+    db.prepare(
+      "UPDATE queued_messages SET state='failed',reason='unknown',rev=rev+1,updated_at=? WHERE session_id=? AND state='sending' AND reason='tracked'",
+    ).run(now, sessionId);
+    if (deliver.run(now, sessionId).changes) trim.run(sessionId);
+  }
+
+  const unsent = db.prepare(
+    `SELECT text FROM queued_messages WHERE session_id=? AND state='held' AND text<>'' ORDER BY position`,
+  );
+  const columns =
+    "id,session_id AS sessionId,owner_id AS ownerId,text,files,position,state,system,hold_id AS holdId,reason,rev";
+  function decode(row: Record<string, unknown>): QueueRow {
+    return {
+      ...row,
+      system: Boolean(row.system),
+      files: JSON.parse(String(row.files)) as QueueRow["files"],
+    } as QueueRow;
+  }
+  const waiting = db.prepare(
+    `SELECT ${columns} FROM queued_messages WHERE session_id=? AND state='waiting' ORDER BY position`,
+  );
+  const queued = db.prepare(
+    "SELECT count(*) AS n FROM queued_messages WHERE session_id=? AND state='waiting'",
+  );
+  const records: QueueRecords = {
+    waiting: (key) => waiting.all(key).map(decode),
+    queued: (key) => Number(queued.get(key)?.n),
+    transaction: (step) => withTxn(db, step),
+    find(id) {
+      const row = db
+        .prepare(`SELECT ${columns} FROM queued_messages WHERE id=?`)
+        .get(id);
+      return row && decode(row);
+    },
+    list(key, byOwner = false) {
+      return db
+        .prepare(
+          `SELECT ${columns}${byOwner ? ", updated_at AS updatedAt" : ""} FROM queued_messages WHERE ${byOwner ? "owner_id" : "session_id"}=? ORDER BY position`,
+        )
+        .all(key)
+        .map(decode);
+    },
+    save(row) {
+      const now = Date.now();
+      db.prepare(`INSERT INTO queued_messages
+      (id,session_id,owner_id,text,files,position,state,system,hold_id,reason,rev,created_at,updated_at)
+      VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)
+      ON CONFLICT(id) DO UPDATE SET text=excluded.text,files=excluded.files,position=excluded.position,state=excluded.state,
+      hold_id=excluded.hold_id,reason=excluded.reason,rev=excluded.rev,updated_at=excluded.updated_at`).run(
+        row.id,
+        row.sessionId,
+        row.ownerId,
+        row.text,
+        JSON.stringify(row.files),
+        row.position,
+        row.state,
+        Number(row.system),
+        row.holdId,
+        row.reason,
+        row.rev,
+        now,
+        now,
+      );
+      if (row.state === "removed" || row.state === "delivered")
+        trim.run(row.sessionId);
+    },
+    delete(key, byOwner = false) {
+      const rows = db
+        .prepare(
+          `DELETE FROM queued_messages WHERE ${byOwner ? "owner_id" : "session_id"}=? RETURNING session_id`,
+        )
+        .all(key);
+      for (const id of new Set(rows.map((r) => String(r.session_id))))
+        records.onDelete?.(id);
+      if (!byOwner) records.onDelete?.(key);
+    },
+  };
+  return {
+    records,
+    addMessage(input) {
+      return withTxn(db, () => {
+        const { sessionId, id, state, ownerId, text, files, system } = input;
+        const existing = lookup.get(id);
+        if (existing) {
+          if (existing.session_id !== sessionId)
+            throw new Error("Message belongs to another session.");
+          return existing.state as QueueState;
+        }
+        const now = Date.now();
+        if (state === "sending") finishSending(sessionId, now);
+        insert.run(
+          id,
+          sessionId,
+          ownerId,
+          text,
+          JSON.stringify(files.map(({ name, kind }) => ({ name, kind }))),
+          state,
+          Number(system),
+          now,
+          now,
+          sessionId,
+        );
+        if (
+          (input.clearHeld ?? !system) &&
+          clearHeld.run(now, sessionId).changes
+        )
+          trim.run(sessionId);
+        return state;
+      });
+    },
+    finishTurn(sessionId, next) {
+      return withTxn(db, () => {
+        const now = Date.now();
+        finishSending(sessionId, now);
+        return (
+          next === undefined || claim.run(now, sessionId, next).changes === 1
+        );
+      });
+    },
+    dropMessages(sessionId, ids, keep) {
+      withTxn(db, () => {
+        const now = Date.now();
+        if (keep) {
+          const holdId = showsQueue(sessionId) ? randomUUID() : null;
+          hold.run(now, holdId, sessionId, JSON.stringify(ids), holdId);
+        } else {
+          remove.run(now, sessionId, JSON.stringify(ids));
+          trim.run(sessionId);
+        }
+      });
+    },
+    unsentText(sessionId) {
+      return (
+        unsent
+          .all(sessionId)
+          .map((row) => row.text)
+          .join("\n\n") || null
+      );
+    },
+    sweepQueue() {
+      const snapshot = (bootRows ??= db
+        .prepare("SELECT id,session_id AS sessionId FROM queued_messages")
+        .all() as { id: string; sessionId: string }[]);
+      withTxn(db, () => {
+        const exists = db.prepare("SELECT 1 FROM chats WHERE id=?");
+        const discard = db.prepare(
+          "DELETE FROM queued_messages WHERE id=? AND (? OR state IN ('waiting','held','sending','failed'))",
+        );
+        const recover = db.prepare(`UPDATE queued_messages SET
+          state=CASE WHEN state='sending' THEN 'failed' ELSE 'held' END,
+          reason=CASE WHEN state='sending' THEN 'unknown' ELSE 'restart' END,
+          hold_id=CASE WHEN state='sending' THEN NULL ELSE ? END,
+          updated_at=?,rev=rev+1
+          WHERE id=? AND state IN ('waiting','held','sending') AND system=0`);
+        const discardSystem = db.prepare(
+          "DELETE FROM queued_messages WHERE id=? AND system=1 AND state IN ('waiting','held','sending','failed')",
+        );
+        const holds = new Map<string, string>();
+        const now = Date.now();
+        for (const { id, sessionId } of snapshot) {
+          if (!sessionId.startsWith("chat:") || !showsQueue(sessionId)) {
+            discard.run(id, 0);
+            continue;
+          }
+          if (!exists.get(sessionId.slice(5))) {
+            discard.run(id, 1);
+            continue;
+          }
+          const holdId = holds.get(sessionId) ?? randomUUID();
+          holds.set(sessionId, holdId);
+          discardSystem.run(id);
+          recover.run(holdId, now, id);
+        }
+      });
+      bootRows = undefined;
+    },
+  };
 }
 
 /** Does a backup candidate open as a structurally-sound SQLite database? See docs/adr/board-recovery.md. */
@@ -748,10 +1010,32 @@ export function openBoardDb(): BoardDb {
       data        TEXT NOT NULL,
       archived_at TEXT NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS queued_messages (
+      id TEXT PRIMARY KEY NOT NULL,
+      session_id TEXT NOT NULL,
+      owner_id TEXT NOT NULL,
+      text TEXT NOT NULL,
+      files TEXT NOT NULL,
+      position INTEGER NOT NULL,
+      state TEXT NOT NULL CHECK(state IN ('waiting','held','sending','failed','delivered','removed')),
+      system INTEGER NOT NULL CHECK(system IN (0,1)),
+      hold_id TEXT,
+      reason TEXT,
+      rev INTEGER NOT NULL DEFAULT 1,
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL,
+      UNIQUE(session_id, position)
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS queued_sending ON queued_messages(session_id) WHERE state='sending';
     CREATE TABLE IF NOT EXISTS chats (
       id   TEXT PRIMARY KEY,
       data TEXT NOT NULL
     );
+    CREATE TEMP TRIGGER IF NOT EXISTS clear_failed_first AFTER UPDATE OF state ON queued_messages
+    WHEN NEW.id = NEW.owner_id AND NEW.state IN ('delivered','removed')
+    BEGIN
+      UPDATE chats SET data=json_remove(data,'$.firstSendFailed') WHERE id=NEW.id;
+    END;
     CREATE TABLE IF NOT EXISTS push_subscriptions (
       endpoint   TEXT PRIMARY KEY,
       p256dh     TEXT NOT NULL,
@@ -861,7 +1145,9 @@ export function openBoardDb(): BoardDb {
   );
   const upsertChat = db.prepare(
     `INSERT INTO chats (id, data) VALUES (@id, @data)
-     ON CONFLICT(id) DO UPDATE SET data = excluded.data`,
+     ON CONFLICT(id) DO UPDATE SET data = CASE
+       WHEN json_type(chats.data,'$.firstSendFailed') IS NULL AND json_type(excluded.data,'$.firstSendFailed') IS NOT NULL
+       THEN json_remove(excluded.data,'$.firstSendFailed') ELSE excluded.data END`,
   );
   const selectChatById = db.prepare(`SELECT data FROM chats WHERE id = ?`);
   const selectChats = db.prepare(`SELECT data FROM chats`);
@@ -1038,6 +1324,7 @@ export function openBoardDb(): BoardDb {
         .all(board, cardId, cardId, sinceId, limit)
         .map((r) => toActivityEvent(r as unknown as EventRow));
     },
+    queue: messageQueue(db),
     appendOrchestrationEvent(e) {
       const info = insertOrchestrationEvent.run({
         boardKey: e.boardKey,

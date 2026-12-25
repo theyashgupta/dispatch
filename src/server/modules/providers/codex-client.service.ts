@@ -18,9 +18,10 @@ import {
   versionWarning,
 } from "./utils/index.js";
 
-type ThreadResult = { thread: { id: string } };
+type ThreadResult = { model: string; thread: { id: string } };
 type Pending = {
   method: string;
+  threadId?: string;
   parse?: (value: unknown) => unknown;
   resolve: (result: unknown) => void;
   reject: (error: CodexFailure) => void;
@@ -98,6 +99,10 @@ export class CodexClient {
       }, this.callbacks.timeoutMs ?? 30_000);
       this.#pending.set(id, {
         method,
+        threadId:
+          "threadId" in params && typeof params.threadId === "string"
+            ? params.threadId
+            : undefined,
         parse,
         resolve: (result) => {
           clearTimeout(timer);
@@ -160,7 +165,15 @@ export class CodexClient {
       const call = this.#pending.get(id);
       this.#pending.delete(id);
       if (error) call?.reject(rpcFailure(error));
-      else call?.resolve(result);
+      else if (call) {
+        if (
+          ["thread/start", "thread/resume", "turn/start"].includes(call.method)
+        )
+          void this.#dispatch(() =>
+            this.callbacks.onReply?.(call.method, result, call.threadId),
+          );
+        call.resolve(result);
+      }
     }
   }
   answer(id: CodexId, result: unknown) {
@@ -214,6 +227,17 @@ export class CodexClient {
     await this.updatePolicy(threadId, mode, cwd, approval);
     return result;
   }
+  listTurns(threadId: string, cursor?: string) {
+    return this.#call<{
+      data: Record<string, unknown>[];
+      nextCursor: string | null;
+    }>("thread/turns/list", {
+      threadId,
+      itemsView: "full",
+      sortDirection: "asc",
+      cursor,
+    });
+  }
   async startTurn(
     threadId: string,
     text: string,
@@ -241,7 +265,7 @@ export class CodexClient {
     this.#open.clear();
     for (const call of this.#pending.values()) call.reject(error);
     this.#pending.clear();
-    if (notify) this.callbacks.onFailure?.(error);
+    if (notify) void this.#dispatch(() => this.callbacks.onFailure?.(error));
   }
   close() {
     this.#finish(

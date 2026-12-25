@@ -287,7 +287,9 @@ void test("a turn that ends below the cap shows its running cost and is not stop
   assert.equal(stored.turnCostUsd, undefined);
   assert.equal(stored.cost, undefined);
   await waitFor(
-    async () => (await svc.getReview(idOf(22))).cost === 0.25,
+    async () =>
+      (await svc.getReview(idOf(22))).cost === 0.25 &&
+      (await lastRun(22)).costUsd > 0,
     3000,
     "turn counted",
   );

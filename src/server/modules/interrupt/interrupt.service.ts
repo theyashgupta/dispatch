@@ -65,14 +65,14 @@ async function once(
 }
 
 async function transcriptLines(
-  key: string,
+  target: InterruptTarget,
   boundary: {
     path: string | null;
     offset: number;
     imageBytes?: number;
   } | null = null,
 ): Promise<string[]> {
-  const where = await locateTranscript(key);
+  const where = await locateTranscript(target.transcriptKey, target.sessionId);
   if (!where?.path) return [];
   const offset = boundary?.path === where.path ? boundary.offset : 0;
   const tail = await getProvider(where.provider).history.readLines(
@@ -115,9 +115,11 @@ function givenBack(
 /** Stop the running turn of a stream session and give the unsent text back. See docs/adr/interrupt-drafts.md. */
 export function interruptStreamOwner(
   target: InterruptTarget,
+  checkSession?: () => void,
 ): Promise<InterruptResult> {
   return once(target.ownerId, () =>
     withCardBusy(target.ownerId, async () => {
+      checkSession?.();
       const stop = await interruptStreamTurn(target.ownerId, target.sessionId);
       if (stop === null) return NOTHING;
       const ended = await waitFor(
@@ -133,7 +135,7 @@ export function interruptStreamOwner(
         ended && !queuedAfterUpload
           ? givenBack(
               target,
-              await transcriptLines(target.transcriptKey, stop.files),
+              await transcriptLines(target, stop.files),
               stop.turnText,
               stop.files,
             )
@@ -149,14 +151,18 @@ export function interruptStreamOwner(
 export function interruptCard(
   card: Card,
   session: Session,
+  checkSession?: () => void,
 ): Promise<InterruptResult> {
   return session.runtime === "stream"
-    ? interruptStreamOwner({
-        ownerId: card.id,
-        sessionId: session.id,
-        transcriptKey: card.id,
-      })
-    : interruptPane(card, session);
+    ? interruptStreamOwner(
+        {
+          ownerId: card.id,
+          sessionId: session.id,
+          transcriptKey: card.id,
+        },
+        checkSession,
+      )
+    : interruptPane(card, session, checkSession);
 }
 
 const MAX_CLEARS = 32;
@@ -171,7 +177,11 @@ async function readPane(pane: string) {
 }
 
 /** Escape can leave a restored prompt or a terminal draft. Move either to chat and clear the box. */
-function interruptPane(card: Card, session: Session): Promise<InterruptResult> {
+function interruptPane(
+  card: Card,
+  session: Session,
+  checkSession?: () => void,
+): Promise<InterruptResult> {
   const tmux = session.tmuxSession;
   const heldForMove = () => terminalMoveActive(sessionOf(card.id, session.id));
   if (!tmux || terminalMoveActive(session) || heldForMove())
@@ -184,13 +194,14 @@ function interruptPane(card: Card, session: Session): Promise<InterruptResult> {
   };
   return once(card.id, () =>
     withCardBusy(card.id, async () => {
+      checkSession?.();
       const before = await readPane(pane);
       assertKeysAllowed(card, session, before);
       if (!before.busy && !before.permissionDialog) return NOTHING;
       const last = lastChatSend(card.id);
       const send = last?.sessionId === session.id ? last : undefined;
       const hook = recordedTurnState(card.id, session.id);
-      const path = (await locateTranscript(card.id))?.path;
+      const path = (await locateTranscript(card.id, session.id))?.path;
       const boundary = path
         ? await getProvider(sessionProvider(session)).history.readFrom(
             path,
@@ -216,7 +227,7 @@ function interruptPane(card: Card, session: Session): Promise<InterruptResult> {
           if (path && !boundary) return false;
           return getProvider(sessionProvider(session)).history.turnEnded(
             await transcriptLines(
-              card.id,
+              target,
               path && boundary ? { path, offset: boundary.size } : null,
             ),
           );
@@ -238,7 +249,7 @@ function interruptPane(card: Card, session: Session): Promise<InterruptResult> {
       clearChatSend(card.id);
       let restoreText = draft;
       if (send && (draft === null || draft === send.text)) {
-        const lines = await transcriptLines(card.id, send);
+        const lines = await transcriptLines(target, send);
         restoreText = givenBack(target, lines, send.text) ?? draft;
       }
       return { stopped: true, restoreText };
