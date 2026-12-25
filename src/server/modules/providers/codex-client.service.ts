@@ -243,8 +243,8 @@ export class CodexClient {
     text: string,
     mode: CodexMode,
     cwd: string,
-    model: string,
-    effort: string,
+    model: string | null,
+    effort: string | null,
     approval?: CodexApproval,
   ) {
     if (mode === "ask" && this.#writeRoots.get(threadId) !== cwd)
@@ -253,10 +253,13 @@ export class CodexClient {
     return this.#call<{ turn: { id: string } }>("turn/start", {
       threadId,
       input: [{ type: "text", text, text_elements: [] }],
-      model,
-      effort,
+      ...(model === null ? {} : { model }),
+      ...(effort === null ? {} : { effort }),
       ...policy(mode, cwd, approval),
     });
+  }
+  interruptTurn(threadId: string, turnId: string) {
+    return this.#call("turn/interrupt", { threadId, turnId });
   }
   #finish(error: CodexFailure, notify: boolean) {
     if (this.#closed) return;

@@ -110,9 +110,7 @@ test("missing binary and unavailable sessions are distinct", async (t) => {
   await assert.rejects(
     p.open({
       sessionId: "dispatch",
-      argv: [],
       cwd: ".",
-      env: {},
       lookup: () => undefined,
       turn: () => ({ model: null, effort: null, permissionPolicy: [] }),
     }),

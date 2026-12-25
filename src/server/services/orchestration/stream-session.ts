@@ -45,13 +45,13 @@ import type { SessionActivity } from "../../../shared/session-activity.js";
 import type { SupervisorState } from "../../../shared/types.js";
 import {
   NO_SESSION_PROVIDER_ID,
-  getProvider,
+  getHistory,
+  lookupProvider,
   readContextWindow,
   readAssistantModel,
   foldStreamActivity,
   liveActivityItems,
   newLiveTurn,
-  createSessionProvider,
   requestState,
   resultState,
   toPendingRequest,
@@ -928,8 +928,12 @@ async function spawnLive(
       live: newLiveTurn(),
     };
     let entry!: LiveStream;
-    const opening = createSessionProvider(getProvider(providerId)).open({
-      ...launch,
+    const opening = lookupProvider(providerId).open({
+      cwd: launch.cwd,
+      claude:
+        providerId === "claude"
+          ? { argv: launch.argv, env: launch.env }
+          : undefined,
       sessionId,
       turn: () => ({
         model: entry.model,
@@ -990,7 +994,7 @@ async function sentFiles(
   if (!data.length && !text.startsWith("Attached files: ")) return null;
   const path = (await locateTranscript(key))?.path ?? null;
   const before = path
-    ? await getProvider(providerId).history.readFrom(path, 0, 0)
+    ? await getHistory(providerId).readFrom(path, 0, 0)
     : null;
   if (path && !before) return null;
   return {

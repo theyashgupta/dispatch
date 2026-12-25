@@ -27,13 +27,14 @@ const { startStream, stopAllStreams, streamStatus } =
   await import("../../services/orchestration/stream-session.js");
 const { sessionTools, userSendInput } =
   await import("../../services/orchestration/session-input.js");
-const { transcriptPage } =
+const { setTranscriptOwner, transcriptPage } =
   await import("../../services/orchestration/session-transcript.js");
 const { questionOpen } = await import("../questions/index.js");
 const { recordTurnEvent, recordedTurnState } =
   await import("../../services/orchestration/session-turn.js");
 const { interruptCard, interruptStreamOwner } = await import("./index.js");
-const { interruptTiming } = await import("./interrupt.service.js");
+const { interruptTiming, transcriptLines } =
+  await import("./interrupt.service.js");
 
 await setupSupervisedBoard();
 const script = writeFakeClaudeStream(env.binDir);
@@ -51,6 +52,27 @@ const assistant = (uuid: string, content: unknown[]): string =>
 const STOP = (uuid: string): string =>
   user(uuid, [{ type: "text", text: "[Request interrupted by user]" }]);
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2]);
+
+void test("interrupt reads lines from an existing Codex chat log", async () => {
+  const sessionId = "thread";
+  const file = path.join(env.root, "thread.jsonl");
+  const lines = [
+    line({ event: { type: "turn.started", turnId: "t" } }),
+    line({ event: { type: "turn.ended", turnId: "t", status: "cancelled" } }),
+  ];
+  fs.writeFileSync(file, lines.join("\n") + "\n");
+  setTranscriptOwner("codex-chat", () => ({
+    provider: "codex",
+    live: true,
+    locate: () => Promise.resolve({ path: file, sessionId, cwd: env.root }),
+  }));
+  const result = await transcriptLines({
+    ownerId: "chat",
+    sessionId,
+    transcriptKey: "codex-chat:chat",
+  });
+  assert.deepEqual(result.filter(Boolean), lines);
+});
 
 async function transcript(cardId: string, lines: string[]): Promise<void> {
   const file = path.join(env.root, `${cardId}-${Date.now()}.jsonl`);
