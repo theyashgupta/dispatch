@@ -10,7 +10,6 @@ const credentials = [
   /\bBearer\s+\S|\bAuthorization["']?\s*:\s*["']?(?:Basic|token)\s+\S/i,
   /--(?:(?:access-|auth-)?token|api[-_]?key|password|secret|client-secret)(?:\s+|["']\s*,\s*["'])\S|(?:^|\s)(?:-u|--user)\s+[^\s:]*:\S/i,
   /BEGIN [A-Z0-9 ]{0,64}PRIVATE KEY(?: BLOCK)?/i,
-  /:\/\/[^:/?#\s]*:(?!\d{1,5}(?:[/?#\s]|$)).{1,200}@/,
 ];
 
 const assignment =
@@ -27,10 +26,27 @@ function hasMysqlPassword(text: string) {
   return false;
 }
 
+/** Keep refusing malformed database credentials with an unescaped @ in the username. */
+function hasDatabasePassword(text: string) {
+  return /\bdb:\/\/[^\s/?#:@["'`]+@[^\s/?#:@["'`]+:.{1,200}@/i.test(text);
+}
+
+/** Look ahead from each scheme separator so one URL cannot consume the next one. */
+function hasUrlPassword(text: string) {
+  const urls =
+    /(?:(?<![a-z0-9+.-])(https?|wss?))?:\/\/(?=[^\s/?#:@["'`]*:(.{1,200}?)@)/gi;
+  for (const [, webScheme, password] of text.matchAll(urls)) {
+    if (!webScheme) return true;
+    if (/^\d{1,5}[/?#]/.test(password)) continue;
+    if (!/[\s"`]/.test(password)) return true;
+  }
+  return hasDatabasePassword(text);
+}
+
 /** Inspect each key and URL once so long runs of punctuation cannot cause repeated suffix scans. */
 function hasCredential(text: string) {
   if (credentials.some((pattern) => pattern.test(text))) return true;
-  if (hasMysqlPassword(text)) return true;
+  if (hasMysqlPassword(text) || hasUrlPassword(text)) return true;
   for (const [key] of text.matchAll(
     /(?<![\w-])[\w-]+(?=["']?\]?\s*[:=]\s*\S)/g,
   )) {

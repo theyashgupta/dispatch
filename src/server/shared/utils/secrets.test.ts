@@ -164,3 +164,146 @@ test("URL authority and port checks ignore later references", () => {
   const password = "1".repeat(5);
   assert.ok(containsSecret(port + "/x " + url + ":" + password + "@" + value));
 });
+
+test("web links stop before prose, markup and scoped package references", () => {
+  const value = "v".repeat(8);
+  const contact = value + "@" + value + ".co";
+  const scope = "@" + value + "/pkg";
+  const url = "http://" + value + ":4710";
+  const safe = [
+    "It runs at " + url + ". Mail " + contact,
+    "(" + url + ") ask " + contact,
+    url + ", mail " + contact,
+    "`" + url + "`" + scope,
+    JSON.stringify({ proxy: url, d: { [scope]: "1" } }),
+    "See https://" + value + ": ask @" + value,
+    "http://[" + "::1]:4710/x mail " + contact,
+    url + "/" + scope,
+    ...["https", "ws", "wss", "HTTP"].flatMap((scheme) => [
+      scheme + "://" + value + ":4710?" + scope,
+      scheme + "://" + value + ":4710#" + scope,
+      scheme + "://" + value + ":4710 " + scope,
+    ]),
+    ...["[", "'", "`", '"', "@"].map(
+      (delimiter) => "https://" + value + delimiter + value + ":pass" + scope,
+    ),
+  ];
+  assert.deepEqual(
+    safe.flatMap((text, index) => (containsSecret(text) ? [index] : [])),
+    [],
+  );
+});
+
+test("only web schemes exempt ports followed by a path", () => {
+  const value = "v".repeat(8);
+  const tail = "://" + value + ":" + "123/" + value + "@" + value + "/db";
+  for (const scheme of ["postgres", "redis", "custom+https"]) {
+    assert.ok(containsSecret(scheme + tail), scheme);
+    assert.ok(
+      containsSecret("https://" + value + "/ " + scheme + tail),
+      scheme,
+    );
+  }
+  for (const scheme of ["http", "https", "ws", "wss"]) {
+    assert.equal(containsSecret(scheme + tail), false);
+    assert.ok(
+      containsSecret(
+        scheme + "://" + value + ":" + value + "/" + value + "@" + value,
+      ),
+    );
+  }
+});
+
+test("handoff scan refuses credentials and accepts ordinary references", () => {
+  const value = "v".repeat(32);
+  const other = "x".repeat(24);
+  type Cases = Record<string, [string, string]>;
+  const prefixed = (prefix: string): [string, string] => [
+    "Found " + prefix + value,
+    JSON.stringify({ data: prefix + other }),
+  ];
+  const connection = (scheme: string, password: string) =>
+    scheme + "://" + other + ":" + password + "@" + value + "/db";
+  const refuse: Cases = {
+    ghp: prefixed("ghp_"),
+    gho: prefixed("gho_"),
+    ghs: prefixed("ghs_"),
+    ghu: prefixed("ghu_"),
+    ghr: prefixed("ghr_"),
+    githubPat: prefixed("github_pat_"),
+    npm: prefixed("npm_"),
+    sk: prefixed("sk-"),
+    bearer: prefixed("Bearer "),
+    basicAuth: [
+      "Authorization: Basic " + value,
+      JSON.stringify({ Authorization: "Basic " + other }),
+    ],
+    tokenAuth: [
+      "Authorization: token " + value,
+      JSON.stringify({ Authorization: "token " + other }),
+    ],
+    jwt: [
+      "eyJ" + [value, other, value].join("."),
+      JSON.stringify({ data: "eyJ" + [other, value, other].join(".") }),
+    ],
+    webConnection: [
+      connection("http", value),
+      connection("https", other + "/" + value),
+    ],
+    databaseConnection: [
+      connection("postgres", "12/" + value),
+      connection("redis", other + " " + value),
+    ],
+    tokenAssignment: [
+      "token=" + value,
+      JSON.stringify({ access_token: other }),
+    ],
+    apiKeyAssignment: ["api_key=" + value, JSON.stringify({ apiKey: other })],
+    passwordAssignment: [
+      "PASSWORD=" + value,
+      JSON.stringify({ db_password: other }),
+    ],
+    secretAssignment: [
+      "SECRET=" + value,
+      JSON.stringify({ client_secret: other }),
+    ],
+    secretFlags: [
+      "--secret " + value,
+      JSON.stringify(["--client-secret", other]),
+    ],
+    xox: ["xoxb-" + value, "xoxp-" + other],
+    akia: prefixed("AKIA"),
+    asia: prefixed("ASIA"),
+    googleKey: prefixed("AIza"),
+    gitlab: prefixed("glpat-"),
+    stripe: prefixed("sk_live_"),
+    xapp: prefixed("xapp-"),
+    privateKey: [
+      "-----BEGIN " + "PRIVATE KEY-----",
+      "-----BEGIN RSA " + "PRIVATE KEY-----",
+    ],
+  };
+  const url = "https://" + other + ":4710";
+  const path = "src/modules/" + "task-runner.test.ts";
+  const commit = "ab12cd34".repeat(5);
+  const uuid = ["12345678", "1234", "4321", "8123", "abc".repeat(4)].join("-");
+  const pass: Cases = {
+    webLink: ["Open " + url + " in a browser.", JSON.stringify({ url })],
+    filePath: ["Edit " + path + " first.", JSON.stringify({ path })],
+    commit: ["Review commit " + commit + ".", JSON.stringify({ commit })],
+    uuid: ["The request ID is " + uuid + ".", JSON.stringify({ id: uuid })],
+  };
+  const mismatches: string[] = [];
+  for (const [table, expected] of [
+    [refuse, true],
+    [pass, false],
+  ] as const) {
+    for (const [kind, rows] of Object.entries(table)) {
+      for (const [index, text] of rows.entries()) {
+        if (containsSecret(text) !== expected)
+          mismatches.push(kind + " " + index);
+      }
+    }
+  }
+  assert.deepEqual(mismatches, []);
+});

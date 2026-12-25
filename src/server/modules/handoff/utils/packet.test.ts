@@ -230,3 +230,22 @@ test("clipped notices and errors count as omissions while intact ellipses surviv
   assert.match(packet?.context ?? "", /short…/);
   assert.doesNotMatch(packet?.context ?? "", /xxxxx/);
 });
+
+test("joined web links and package installation instructions remain intact", () => {
+  const value = "v".repeat(8);
+  const install = "run npm i @" + value + "/pkg";
+  for (const [link, command] of [
+    ["Open http://" + value + ":4710", "Now " + install],
+    ["See https://" + value, "Note: " + install],
+  ]) {
+    const packet = buildPacket(
+      history(
+        { type: "assistant", text: link },
+        { type: "user", text: command },
+      ),
+      input,
+    );
+    assert.ok(packet?.context.includes(link));
+    assert.ok(packet?.context.includes(command));
+  }
+});
