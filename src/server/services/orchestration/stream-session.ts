@@ -1325,11 +1325,10 @@ export async function reapStreamViews(): Promise<void> {
   for (const entry of streams.values()) {
     const view = entry.view;
     if (!view || entry.viewOpening || entry.stopping) continue;
-    if (
-      !(await hasSession("=" + view.name)) &&
-      entry.view === view &&
-      !entry.viewOpening
-    )
+    const alive = await hasSession("=" + view.name, { strict: true }).catch(
+      () => true,
+    );
+    if (!alive && entry.view === view && !entry.viewOpening)
       await closeStreamView(entry);
   }
 }

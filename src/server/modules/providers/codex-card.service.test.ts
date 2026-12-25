@@ -11,6 +11,16 @@ import { agentSessionId } from "../../../shared/active-session.js";
 
 const env = isolateEnv();
 const fake = installFakeTmux(env);
+const fakeBinary = join(env.binDir, "tmux");
+writeFileSync(
+  fakeBinary,
+  readFileSync(fakeBinary, "utf8").replace(
+    "  has-session)",
+    `  has-session)
+    if [ -f "$state/probe-error.$name" ]; then echo "Too many open files" >&2; exit 1; fi
+    if [ -f "$state/dead.$name" ]; then echo "no such session" >&2; fi`,
+  ),
+);
 afterEach(() => {
   const log = join(fake.state, "calls.log");
   const calls = existsSync(log) ? readFileSync(log, "utf8") : "";
@@ -354,6 +364,33 @@ void test("interrupting the turn leaves the terminal and its draft in place unti
   assert.equal(views.has(c.key), false);
   assert.equal(c.session().viewSession, undefined);
   assert.equal(c.read().ttydPort, undefined);
+});
+
+void test("a failed probe preserves the live view and the sweep still closes a missing view", async () => {
+  const live = await started();
+  await openView(live);
+  const gone = await started();
+  await openView(gone);
+  const name = live.session().viewSession;
+  const missing = gone.session().viewSession;
+  assert.ok(name && missing);
+  await flush();
+  writeFileSync(join(fake.state, "probe-error." + name), "");
+  writeFileSync(join(fake.state, "dead." + missing), "");
+  const log = join(fake.state, "calls.log");
+  const before = readFileSync(log, "utf8").length;
+  await reapStreamViews();
+  const calls = readFileSync(log, "utf8").slice(before);
+  assert.ok(calls.includes("has-session\t-t\t=" + name));
+  assert.ok(!calls.includes("kill-session\t-t\t=" + name));
+  assert.equal(views.get(live.key), name);
+  assert.equal(live.session().viewSession, name);
+  assert.equal(live.read().ttydPort, 3456);
+  assert.equal(views.has(gone.key), false);
+  assert.equal(gone.session().viewSession, undefined);
+  assert.equal(gone.read().ttydPort, undefined);
+  await stopStream(live.key);
+  await stopStream(gone.key);
 });
 
 void test("quitting the TUI releases the port and permits a fresh view on the same stream", async () => {
