@@ -129,14 +129,15 @@ test("CI runs the typed lint", () => {
   assert.match(ci, /^\s*run: npm run typecheck:tsc\s*$/m);
 });
 
-test("the ESLint rest pass enables only the five rule families", () => {
-  const families = [
-    "local/",
-    "boundaries/",
-    "check-file/",
-    "jsdoc/",
-    "react-hooks/",
+test("the ESLint rest pass enables exactly five React rules on web files", () => {
+  const reactRules = [
+    "react-hooks/config",
+    "react-hooks/gating",
+    "react-hooks/globals",
+    "react-hooks/immutability",
+    "react-hooks/purity",
   ];
+  const families = ["boundaries/", "check-file/", "jsdoc/"];
   for (const file of [
     "src/server/bootstrap/index.ts",
     "src/web/modules/board/components/CardView.tsx",
@@ -145,19 +146,48 @@ test("the ESLint rest pass enables only the five rule families", () => {
     "src/web/routes/__root.tsx",
   ]) {
     const { rules } = printConfig(file);
+    const enabledReactRules = [];
     for (const [id, setting] of Object.entries(rules)) {
       const severity = Array.isArray(setting) ? setting[0] : setting;
       if (severity === 0 || severity === "off") continue;
+      if (id.startsWith("react-hooks/")) {
+        assert.equal(severity, 2, id);
+        enabledReactRules.push(id);
+        continue;
+      }
       assert.ok(
         families.some((family) => id.startsWith(family)),
         `${file}: ${id} is not in a rest-pass family`,
       );
     }
-    if (!file.startsWith("src/web/components/ui/")) {
-      assert.ok(rules["local/comments-jsdoc-only"][0] !== 0, file);
-    }
+    assert.deepEqual(
+      enabledReactRules.sort(),
+      file.startsWith("src/web/") ? reactRules : [],
+      file,
+    );
     assert.ok(rules["boundaries/dependencies"][0] !== 0, file);
   }
+});
+
+test("oxlint loads the local comment rule", () => {
+  const config = JSON.parse(
+    execFileSync(join(root, "node_modules/.bin/oxlint"), ["--print-config"], {
+      cwd: root,
+      encoding: "utf8",
+    }),
+  );
+  assert.ok(
+    config.jsPlugins.some(
+      ({ name, specifier }) =>
+        name === "local" &&
+        specifier === "./eslint-local/comments-jsdoc-only.js",
+    ),
+  );
+  assert.ok(
+    config.overrides.some(
+      ({ rules }) => rules?.["local/comments-jsdoc-only"] === "deny",
+    ),
+  );
 });
 
 test("changed files cover branch, staged, unstaged and untracked work", () => {
