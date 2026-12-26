@@ -47,7 +47,8 @@ jobs:
         run: |
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
           mkdir -p changed
-          git status --porcelain --untracked-files=all tests/visual/__screenshots__ | tee changed/list.txt
+          git status --porcelain --untracked-files=all tests/visual/__screenshots__ > changed/list.txt
+          cat changed/list.txt
           cut -c4- changed/list.txt | while read -r file; do cp --parents "$file" changed/; done
       - if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
