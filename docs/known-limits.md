@@ -124,6 +124,12 @@ Line form: `- Area: limit (ticket or pull request; release)`. A mark of `(not ch
 - Chat: After a downgrade of the server, an open new page gets an error (400) for a model change or an answer. A reload corrects this. (no reference; 4.28.6) (not checked again)
 - Chat: in the light theme the bubble of a sent message is hard to see in the chat of a card. (LOCAL-448, #650; 4.29.1)
 - Chat: the first chat just after a server start can fail to start, because the server answers requests a short time before the chats are ready. This comes from a reading of the code. Nobody saw it. (LOCAL-452, #652; 4.29.1)
+- Chat: Edit from here: it is not proven with a real Claude CLI what occurs when the CLI refuses the resume point. (LOCAL-461, #699; next)
+- Chat: Edit from here: a rewind of the first message is not proven with a real Claude CLI. (LOCAL-461, #699; next)
+- Chat: Edit from here: 2 rewinds in a row are not proven with a real Claude CLI. (LOCAL-461, #699; next)
+- Chat: Edit from here: the return of old attachments to the composer is not proven in a real chat. (LOCAL-461, #699; next)
+- Chat: Edit from here: a card chat that runs in a terminal has no control. (LOCAL-461, #699; next)
+- Chat: Edit from here: the files keep all changes. The chat cannot undo them. (LOCAL-461, #699; next)
 
 ## Board
 
@@ -285,6 +291,8 @@ Line form: `- Area: limit (ticket or pull request; release)`. A mark of `(not ch
 - Codex: Codex event log: A `turn/started` event before the `turn/start` reply gives the source `terminal`. (no reference; 4.28.3)
 - Codex: From a reading of the code, not from a run: If you change the active session of a card while its start waits for memory or prepares the worktree, the start can continue on the new session with the wrong provider. (LOCAL-496; next)
 - Codex: If the active session changes to a different provider just after a start request, Dispatch refuses the start. The reason shows only in the server log. (LOCAL-496; next)
+- Codex: Edit from here is not proven with a real Codex CLI. (LOCAL-461, #699; next)
+- Codex: A thread with old history, and a second message that steered a turn, cannot be edited. (LOCAL-461, #699; next)
 
 ## Other
 
