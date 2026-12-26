@@ -388,6 +388,19 @@ test("empty and missing catalogs keep the saved Codex choice", () => {
   }
 });
 
+test("without a catalog only a link to the saved Codex model uses Codex", () => {
+  const saved = { model: "b", effort: "slow" };
+  const memory = rememberModel(readMemory(null), "codex", saved);
+  const match = resolveHomeModel(undefined, memory, { model: "b" });
+  assert.equal(match.provider, "codex");
+  assert.deepEqual(match.choice, saved);
+  const link = { model: "custom", effort: "high" };
+  const other = resolveHomeModel(undefined, memory, link);
+  assert.equal(other.provider, "claude");
+  assert.deepEqual(other.choice, link);
+  assert.equal(other.error, null);
+});
+
 test("unlisted links use Claude even when Codex is remembered", () => {
   const memory = rememberModel(readMemory(null), "codex", {
     model: "b",

@@ -591,10 +591,10 @@ async function chatLaunch(
     const provider = lookupProvider(providerId);
     const { state } = await provider.detect();
     if (state !== "ready")
-      throw refusal(
-        "provider-not-ready",
-        `${provider.label} is not ready (${state}).`,
-      );
+      throw new ConflictError("provider-not-ready", {
+        reason: state,
+        message: `${provider.label} is not ready (${state}).`,
+      });
     await admitChat(id, providerId);
     return { argv: [], env: {}, cwd: requireChat(id).folder };
   }
