@@ -1,13 +1,14 @@
 name: Supply-chain scan
 
 # Tripwires for npm supply-chain worms (Shai-Hulud pattern: trojanized deps that add
-# install-time hooks, drop loader/exfil files, and publish stolen credentials). Each
-# step fails loudly on its indicator so a compromise is caught on push, on PR, and on
-# a daily schedule even when nothing is being committed.
+# install-time hooks, drop loader/exfil files, and publish stolen credentials).
+# Scan pushes to main, PRs ready for review, and the default branch daily.
+# Drafts skip the scan to save runner time.
 on:
   push:
     branches: [main]
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
   schedule:
     - cron: "30 3 * * *"
   workflow_dispatch:
@@ -15,9 +16,14 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: scan-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   scan:
     name: scan
+    if: github.event.pull_request.draft != true
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0

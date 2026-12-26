@@ -1,18 +1,23 @@
 name: PR Title
 
-# Contributor PR titles must follow Conventional Commits, the same convention used
-# for commits — it keeps the changelog and release notes clean.
+# PR titles follow Conventional Commits for the changelog and release notes.
+# Drafts skip the title check to save runner time until the PR is ready for review.
 on:
   pull_request:
-    types: [opened, edited, synchronize, reopened]
+    types: [opened, edited, synchronize, reopened, ready_for_review]
 
 permissions:
   contents: read
   pull-requests: read
 
+concurrency:
+  group: pr-title-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
 jobs:
   pr-title:
     name: pr-title
+    if: github.event.pull_request.draft != true
     runs-on: ubuntu-latest
     steps:
       - uses: amannn/action-semantic-pull-request@0723387faaf9b38adef4775cd42cfd5155ed6017 # v5.5.3
