@@ -10,7 +10,7 @@ import {
   isLocalRequest,
   originMatchesHostHeader,
 } from "../shared/http/index.js";
-import { TUNNEL_HOST_SENTINEL } from "../adapters/cloudflared.js";
+import { TUNNEL_HOST } from "../adapters/cloudflared.js";
 import { getKnownPublicHost } from "../services/orchestration/tunnel.js";
 import {
   COOKIE_NAME,
@@ -35,7 +35,7 @@ function remoteOriginMatches(req: IncomingMessage): boolean {
   if (!host) return false;
   const target = req.headers.host?.toLowerCase();
   return (
-    (target === TUNNEL_HOST_SENTINEL || target === host) &&
+    (target === TUNNEL_HOST || target === host) &&
     req.headers.origin === "https://" + host
   );
 }

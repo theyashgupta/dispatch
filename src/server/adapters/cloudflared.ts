@@ -13,6 +13,8 @@ function tunnelHost(id: string): string {
   return `${id}.${TUNNEL_HOST_SENTINEL}`;
 }
 
+export const TUNNEL_HOST = tunnelHost(DISPATCH_INSTANCE_ID);
+
 const TUNNEL_URL_RE = /https:\/\/[a-zA-Z0-9-]+\.trycloudflare\.com/;
 
 const TUNNEL_PARSE_TIMEOUT_MS = 15_000;
@@ -46,7 +48,7 @@ export function spawnTunnel(
     "--url",
     `http://127.0.0.1:${localPort}`,
     "--http-host-header",
-    tunnelHost(DISPATCH_INSTANCE_ID),
+    TUNNEL_HOST,
     "--no-autoupdate",
   ]);
   child = proc;

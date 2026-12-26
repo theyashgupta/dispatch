@@ -4,7 +4,7 @@ import fs from "node:fs/promises";
 import { test } from "node:test";
 import type { Request, Response, Router } from "express";
 import type { BoardSnapshot } from "../../shared/types.js";
-import { TUNNEL_HOST_SENTINEL } from "../adapters/cloudflared.js";
+import { TUNNEL_HOST } from "../adapters/cloudflared.js";
 import "../modules/push/index.js";
 import { vaultRouter } from "../modules/vault/index.js";
 import {
@@ -213,18 +213,21 @@ test("same-origin remote write and terminal upgrade pass", async () => {
 test("the sentinel accepts only the live public origin", async () => {
   for (const origin of [state.url, "https://192.0.2.2", undefined, "null"]) {
     const allowed = origin === state.url;
-    const req = request("/api/x", TUNNEL_HOST_SENTINEL, "PATCH", origin);
+    const req = request("/api/x", TUNNEL_HOST, "PATCH", origin);
     assert.equal(
       (await dispatch(remoteAuthRouter, req)).status,
       allowed ? 204 : 403,
     );
     assert.equal(
-      isRequestAllowed(
-        request("/sessions/", TUNNEL_HOST_SENTINEL, "GET", origin),
-      ),
+      isRequestAllowed(request("/sessions/", TUNNEL_HOST, "GET", origin)),
       allowed,
     );
   }
+});
+
+test("the bare sentinel of no instance is refused", async () => {
+  const req = request("/api/x", "dispatch.invalid", "PATCH", state.url);
+  assert.equal((await dispatch(remoteAuthRouter, req)).status, 403);
 });
 
 test("a public Origin cannot authorize a Host rewritten to loopback", async () => {
@@ -239,12 +242,7 @@ test("a public Origin cannot authorize a Host rewritten to loopback", async () =
 
 test("a remote code form refuses opaque and missing origins", async () => {
   for (const origin of [undefined, "null"]) {
-    const req = request(
-      "/__remote/verify",
-      TUNNEL_HOST_SENTINEL,
-      "POST",
-      origin,
-    );
+    const req = request("/__remote/verify", TUNNEL_HOST, "POST", origin);
     req.body = { code };
     req.headers.referer = state.url;
     assert.deepEqual(await dispatch(remoteAuthRouter, req), {
