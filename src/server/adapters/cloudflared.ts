@@ -146,6 +146,7 @@ export async function sweepStrayTunnels(
     return 0;
   }
   let killed = 0;
+  const foreign: number[] = [];
   for (const line of out.split("\n")) {
     const m = line.match(/^\s*(\d+)\s+(.*)$/);
     if (!m) continue;
@@ -156,15 +157,22 @@ export async function sweepStrayTunnels(
     const flag = argv.indexOf("--http-host-header");
     if (flag < 0) continue;
     const host = argv[flag + 1];
-    if (
-      host !== tunnelHost(tools.id) &&
-      !(scope === "all" && host === TUNNEL_HOST_SENTINEL)
-    )
+    if (host === TUNNEL_HOST_SENTINEL) {
+      if (scope !== "all") continue;
+    } else if (host !== tunnelHost(tools.id)) {
+      if (host && /^[a-f0-9]{12}\.dispatch\.invalid$/.test(host))
+        foreign.push(pid);
       continue;
+    }
     try {
       tools.stop(pid);
       killed++;
     } catch {}
+  }
+  if (foreign.length) {
+    console.warn(
+      `[cloudflared] Kept ${foreign.length} foreign tunnel processes (PIDs ${foreign.join(", ")}). A crash may have left public URLs open. Check each PID and stop the process if unused.`,
+    );
   }
   return killed;
 }
