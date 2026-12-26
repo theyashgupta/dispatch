@@ -11,7 +11,8 @@ permissions:
   pull-requests: read
 
 concurrency:
-  group: pr-title-${{ github.event.pull_request.number }}
+  # Isolate edits because rollupOf counts cancelled checks on the same commit as failures.
+  group: pr-title-${{ github.event.pull_request.number }}${{ github.event.action == 'edited' && format('-{0}', github.run_id) || '' }}
   cancel-in-progress: true
 
 jobs:
