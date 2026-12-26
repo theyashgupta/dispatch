@@ -70,7 +70,10 @@ function dispatch(
     router(req, res as unknown as Response, (err?: unknown) => {
       if (err instanceof HttpError)
         resolve({ status: err.status, body: err.code });
-      else if (err) reject(err);
+      else if (err)
+        reject(
+          err instanceof Error ? err : new Error("route error", { cause: err }),
+        );
       else resolve({ status: 204, body: null });
     });
   });
