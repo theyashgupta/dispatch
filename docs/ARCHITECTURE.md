@@ -5353,9 +5353,12 @@ question; none of them read prose for truth.
 - **`npm run check`** — the standing CI-shaped gate: `format:check`, `lint`, `typecheck`, `test`,
   `deadcode` (knip), `replay-gate`, `doc-drift`, `invariants`, `check-hooks` and `test:timing` (all below), run in sequence.
   `npm run check:gates` is the same list without `test` and `test:timing`. CI runs the three parts as parallel jobs:
-  `static` (`check:gates`), `unit` (`test`) and `timing` (`test:timing` in 4 shards). The job `check` passes only when all of them pass.
-  The screenshot tests are the workflow `visual.yml`, in 3 shards. On a pull request it runs only when the change
-  touches `src/web`, `src/shared`, `tests/visual`, the Playwright config or the package files. It runs on each `main` commit.
+  `static` (`check:gates`), `unit` (`test`) and `timing` (`test:timing` in 2 shards). The job `check` passes only when all of them pass.
+  Draft pull requests run CI but skip the visual, supply-chain scan, CodeQL and PR Title jobs.
+  Marking a pull request ready for review triggers those checks, subject to the branch and path filters.
+  CodeQL checks pull requests targeting `main`. The `visual.yml` workflow runs screenshot tests in 2 shards
+  on every push to `main` and on eligible pull requests that change `src/web`, `src/shared`, `tests/visual`,
+  `playwright.config.ts`, `package.json`, `package-lock.json` or `.github/workflows/visual.yml`.
 - **`npm run lint`** and **`npm run lint:typed`**: two ESLint modes. `lint` runs every rule that does not
   need type information, which includes all custom rules, and does not build a TypeScript program.
   It is the local default and a step of `npm run check`. `lint:typed` runs with a 4 GB Node heap and sets `DISPATCH_LINT_TYPED=1`,
@@ -5452,7 +5455,7 @@ question; none of them read prose for truth.
   that start a real tmux server or assert on real elapsed time. It runs each file alone, one after
   the other, and runs a failed file one more time. A file fails only when it fails two times. It is
   the last step of `npm run check`. `DISPATCH_TIMING_SHARD=<index>/<count>` keeps the files of one shard,
-  which lets CI run the list on 4 runners.
+  so CI can run 2 shards on separate runners.
 - **`node scripts/check-invariants.mjs`** (`npm run invariants`, wired into `npm run check`) —
   invariant-home audit: every ID in the frozen baseline (`scripts/invariant-baseline.txt`) must
   have a durable home (a JSDoc block in `src/` or anywhere in this doc). It was previously
