@@ -378,14 +378,17 @@ async function leaveHome(
         ["new draft during send", true],
         ["new card draft during send", true],
         ["unchanged card prefill sent", false],
+        ["card retry with unchanged draft", false],
         ["refused send", true],
       ] as const) {
         drafts.clear();
         saved = null;
         fromCardId = row.includes("card") ? "card-1" : undefined;
+        const retry = row === "card retry with unchanged draft";
+        const title = retry ? "prefill" : "hello";
         if (fromCardId)
           client.setQueryData(chatsKeys.fromCard(fromCardId), {
-            card: { id: fromCardId, title: "hello" },
+            card: { id: fromCardId, title },
           });
         draftLink = row === "remount with text" ? { model: "custom" } : {};
         await remount();
@@ -422,15 +425,18 @@ async function leaveHome(
           pendingPost = undefined;
           await remount();
         } else if (
+          retry ||
           row === "successful send" ||
           row === "unchanged card prefill sent" ||
           row === "refused send"
         ) {
           succeed = row !== "refused send";
-          assert.equal(await submit("hello"), succeed, row);
+          if (retry) drafts.set("dsp.draft." + draftKey, "B");
+          const message = retry ? "prefill\nB" : "hello";
+          assert.equal(await submit(message), succeed, row);
           succeed = false;
         } else await remount();
-        if (fromCardId) assert.equal(props.preset?.text, "hello");
+        if (fromCardId) assert.equal(props.preset?.text, title);
         assert.ok(props.draftKey);
         assert.equal(
           drafts.has("dsp.draft.model." + props.draftKey),

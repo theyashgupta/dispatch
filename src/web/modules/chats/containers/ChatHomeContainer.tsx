@@ -142,14 +142,12 @@ export function ChatHomeContainer({
       return;
     }
   }
-  function clearSentPick(text: string) {
-    let draft: string | null;
+  function readDraft() {
     try {
-      draft = window.sessionStorage.getItem(textKey);
+      return window.sessionStorage.getItem(textKey) ?? "";
     } catch {
-      return;
+      return null;
     }
-    if (!draft || draft === text) savePick(null);
   }
   const [load] = useState(
     () =>
@@ -407,6 +405,7 @@ export function ChatHomeContainer({
                   option?.checked === true,
                 ),
               );
+            const draftAtStart = readDraft();
             let result = await send(folder, false);
             const untrusted = untrustedFolder(result);
             if (selected.provider !== "codex" && untrusted !== null) {
@@ -422,7 +421,9 @@ export function ChatHomeContainer({
               });
               return false;
             }
-            clearSentPick(text);
+            const draft = readDraft();
+            if (draft !== null && (draft === "" || draft === draftAtStart))
+              savePick(null);
             void router.navigate({
               href: pageLocation(
                 { page: "chat", id: result.chat.id },
