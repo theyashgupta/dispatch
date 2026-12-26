@@ -565,7 +565,7 @@ export function removeMessage(id: string) {
     throw new ConflictError("row-sent");
   if (row.state === "removed") return row.state;
   const state = change(row, { state: "removed" });
-  port.removed?.(row);
+  port?.removed?.(row);
   return state;
 }
 
