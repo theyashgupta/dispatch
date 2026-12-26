@@ -12,9 +12,10 @@ real=${HOME%/app-lab/home}
 [[ "$real" == /* ]] || refuse "Set HOME to an absolute path."
 home="$real/app-lab/d"
 data="$home/data"
+sockets="$home/tmux"
 config="$data/config.json"
 
-for item in "$real/app-lab" "$home" "$data" "$config" "$home/.claude" "$home/.claude.json" "$home/dispatch-workspaces"; do
+for item in "$real/app-lab" "$home" "$data" "$sockets" "$config" "$home/.claude" "$home/.claude.json" "$home/dispatch-workspaces"; do
   [[ ! -L "$item" ]] || refuse "Remove the symbolic link at $item before you use this home."
 done
 umask 077
@@ -70,6 +71,9 @@ if (fs.existsSync(config)) {
   if (!Number.isInteger(port) || port < 1 || port > 65535) {
     refuse("Set a port from 1 to 65535 in config.json.");
   }
+  if (port === 4700) {
+    refuse("Port 4700 is reserved for the first server. Set a different port in config.json.");
+  }
   if (typeof workspaceRoot === "string" && workspaceRoot.trim()) {
     checkPath(workspaceRoot.trim(), "workspace folder");
   }
@@ -86,11 +90,12 @@ elif [[ $? != 1 || -n "$listeners" ]]; then
   refuse "Cannot check port $port with lsof."
 fi
 
-mkdir -p "$data"
+mkdir -p "$data" "$sockets"
 if [[ ! -e "$config" ]]; then
   (set -C; printf '{"port": 4720}\n' > "$config")
 fi
 
 exec env -i HOME="$home" DISPATCH_DIR="$data" DISPATCH_TEST_SWEEP=own \
+  GIT_SSH_COMMAND=/usr/bin/false TMUX_TMPDIR="$sockets" \
   USER="${USER-}" LOGNAME="${LOGNAME-}" SHELL="${SHELL-}" TERM="${TERM-}" LANG="${LANG-}" \
   PATH="$server_path" npm run start

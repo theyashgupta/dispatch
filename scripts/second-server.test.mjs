@@ -57,7 +57,9 @@ exit "$FAIL"`,
         CLAUDE_CONFIG_DIR: real,
         DISPATCH_DIR: real,
         DISPATCH_TEST_SWEEP: "all",
+        GIT_SSH_COMMAND: "inherited",
         TMUX: "inherited",
+        TMUX_TMPDIR: real,
         ...overrides,
       },
     });
@@ -75,12 +77,15 @@ exit "$FAIL"`,
       HOME: home,
       DISPATCH_DIR: data,
       DISPATCH_TEST_SWEEP: "own",
+      GIT_SSH_COMMAND: "/usr/bin/false",
+      TMUX_TMPDIR: path.join(home, "tmux"),
       PATH: `${bin}:/opt/homebrew/bin:${real}/.local/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin`,
     };
     for (const [key, value] of Object.entries(expected)) {
       assert.ok(lines.includes(`${key}=${value}`), key);
     }
     assert.doesNotMatch(result.stdout, /^(CLAUDE_CONFIG_DIR|TMUX|LOG)=/m);
+    assert.ok(fs.lstatSync(expected.TMUX_TMPDIR).isDirectory());
     assert.equal(fs.readFileSync(log, "utf8"), `${home} list-keychains\n`);
   }
   function refuse(overrides, message) {
@@ -114,6 +119,17 @@ test("refuses a busy port and permits a retry and a restart", (t) => {
   assert.equal(fs.readFileSync(config, "utf8"), saved);
 });
 
+test("refuses port 4700 even when it is free", (t) => {
+  const { config, log, start, refuse } = fixture(t);
+  start();
+  fs.unlinkSync(`${log}.port`);
+  const saved = '{"port":4700}';
+  fs.writeFileSync(config, saved);
+  refuse({}, /4700/);
+  assert.equal(fs.existsSync(`${log}.port`), false);
+  assert.equal(fs.readFileSync(config, "utf8"), saved);
+});
+
 test("rejects failed and unsafe keychain lists before a safe retry", (t) => {
   const { home, refuse, start } = fixture(t);
   refuse({ FAIL: "1" }, /keychain/i);
@@ -134,6 +150,16 @@ test("refuses links to the account home and its data", (t) => {
   fs.symlinkSync(real, data);
   refuse({}, /link/i);
   assert.equal(fs.existsSync(path.join(real, "config.json")), false);
+});
+
+test("refuses a linked tmux folder and creates it on retry", (t) => {
+  const { real, home, refuse, start } = fixture(t);
+  const sockets = path.join(home, "tmux");
+  fs.mkdirSync(home, { recursive: true });
+  fs.symlinkSync(real, sockets);
+  refuse({}, /link/i);
+  fs.unlinkSync(sockets);
+  start();
 });
 
 test("keeps unsafe settings intact and starts after a correction", (t) => {

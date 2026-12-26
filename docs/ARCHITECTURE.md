@@ -1967,10 +1967,12 @@ teardown remains Done-only, so Parked to Done stamps the schedule and Done to Pa
 Dispatch data and default workspaces. It clears inherited settings and limits
 terminal cleanup to this instance. It checks the keychain list and the port
 before startup. The first start sets port 4720. Later starts keep the config.
-The data folder is `$HOME/app-lab/d/data`. The folder name `data` gives
-the second server a private tmux socket for card sessions.
+The script refuses port 4700 even if the first server is offline.
+The folder name `data` under the second home gives card sessions a private
+tmux socket. The script sets `TMUX_TMPDIR` to the `tmux` folder in that home
+so plain `tmux` commands in chats also use a separate socket.
 
-1. Copy the source tree to the Mac. The Mac has no Git login.
+1. Copy the source tree to the Mac. Skip Git sign-in.
    In the copy, run `npm ci && npm run build`.
 2. Run `tmux -L dispatch-lab new -s dispatch-lab` in the copy.
    Run `./scripts/second-server.sh`.
@@ -1980,7 +1982,9 @@ the second server a private tmux socket for card sessions.
    Copy your global `CLAUDE.md` to `$HOME/app-lab/d/.claude/CLAUDE.md`.
 4. Keep remote access off. On your computer, run
    `ssh -N -L 4720:127.0.0.1:4720 <host>`. Open `http://127.0.0.1:4720`.
-5. Card sessions have no Git login. Fetch the results by hand.
+5. Fetch results by hand. Git over SSH always fails in the launcher's environment
+   because it sets `GIT_SSH_COMMAND=/usr/bin/false`. A direct `ssh` command in
+   a session can still use the account's SSH keys.
 
 ### Terminal ttyd
 
