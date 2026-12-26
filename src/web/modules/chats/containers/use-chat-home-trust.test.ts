@@ -169,6 +169,7 @@ async function leaveHome(
       Reflect.deleteProperty(globalThis, name);
   });
   let succeed = false;
+  let pendingPost: Promise<Response> | undefined;
   let requests = 0;
   let body: unknown;
   let reads = 0;
@@ -197,6 +198,7 @@ async function leaveHome(
     if (typeof init?.body === "string") body = JSON.parse(init.body);
     if (init?.method === "POST") {
       requests++;
+      if (pendingPost) return pendingPost;
       if (scenario === "refused")
         return Promise.resolve(
           Response.json(
@@ -373,11 +375,14 @@ async function leaveHome(
         ["different effort", false],
         ["clear and retype", true],
         ["successful send", false],
+        ["new draft during send", true],
+        ["new card draft during send", true],
+        ["unchanged card prefill sent", false],
         ["refused send", true],
       ] as const) {
         drafts.clear();
         saved = null;
-        fromCardId = row === "remount with card prefill" ? "card-1" : undefined;
+        fromCardId = row.includes("card") ? "card-1" : undefined;
         if (fromCardId)
           client.setQueryData(chatsKeys.fromCard(fromCardId), {
             card: { id: fromCardId, title: "hello" },
@@ -385,8 +390,10 @@ async function leaveHome(
         draftLink = row === "remount with text" ? { model: "custom" } : {};
         await remount();
         assert.equal(await submit("/model a"), true, row);
-        if (!fromCardId && row !== "remount without text")
-          drafts.set("dsp.draft.new", "hello");
+        const changed = row.endsWith("during send");
+        const draftKey = fromCardId ? "new:" + fromCardId : "new";
+        if (changed || (!fromCardId && row !== "remount without text"))
+          drafts.set("dsp.draft." + draftKey, "hello");
         if (row === "different model") draftLink = { model: "custom" };
         if (row === "different effort") draftLink = { effort: "low" };
         if (row === "clear and retype") {
@@ -394,8 +401,32 @@ async function leaveHome(
           act(() => render(key));
           drafts.set("dsp.draft.new", "hello");
           act(() => render(key));
-        } else if (row === "successful send" || row === "refused send") {
-          succeed = row === "successful send";
+        } else if (changed) {
+          let finish!: (response: Response) => void;
+          pendingPost = new Promise<Response>((resolve) => {
+            finish = resolve;
+          });
+          let first!: Promise<boolean>;
+          const before = requests;
+          await act(async () => {
+            first = send("hello", []);
+            await Promise.resolve();
+          });
+          assert.equal(requests, before + 1, row);
+          await remount();
+          drafts.set("dsp.draft." + draftKey, "next");
+          await act(async () => {
+            finish(Response.json({ id: "created" }));
+            assert.equal(await first, true, row);
+          });
+          pendingPost = undefined;
+          await remount();
+        } else if (
+          row === "successful send" ||
+          row === "unchanged card prefill sent" ||
+          row === "refused send"
+        ) {
+          succeed = row !== "refused send";
           assert.equal(await submit("hello"), succeed, row);
           succeed = false;
         } else await remount();
@@ -407,11 +438,12 @@ async function leaveHome(
           row,
         );
         body = undefined;
-        await submit("hello");
+        const text = changed ? "next" : "hello";
+        await submit(text);
         assert.deepEqual(
           body,
           {
-            text: "hello",
+            text,
             folder: "/repo",
             ...(fromCardId ? { fromCardId } : {}),
             permissionMode: "ask",

@@ -105,6 +105,7 @@ export function ChatHomeContainer({
   const [worktreeFolder, setWorktreeFolder] = useState<string | null>(null);
   const [memory, store] = useLocalStorage(MODEL_MEMORY_KEY, readMemory);
   const draftKey = fromCardId ? `new:${fromCardId}` : "new";
+  const textKey = "dsp.draft." + draftKey;
   const pickKey = "dsp.draft.model." + draftKey;
   const [picked, setPicked] = useState(() => {
     try {
@@ -112,8 +113,7 @@ export function ChatHomeContainer({
       if (!raw) return null;
       const stored: unknown = JSON.parse(raw);
       if (
-        (fromCardId ||
-          window.sessionStorage.getItem("dsp.draft." + draftKey)?.trim()) &&
+        (fromCardId || window.sessionStorage.getItem(textKey)?.trim()) &&
         stored &&
         typeof stored === "object" &&
         "pick" in stored &&
@@ -141,6 +141,15 @@ export function ChatHomeContainer({
     } catch {
       return;
     }
+  }
+  function clearSentPick(text: string) {
+    let draft: string | null;
+    try {
+      draft = window.sessionStorage.getItem(textKey);
+    } catch {
+      return;
+    }
+    if (!draft || draft === text) savePick(null);
   }
   const [load] = useState(
     () =>
@@ -413,7 +422,7 @@ export function ChatHomeContainer({
               });
               return false;
             }
-            savePick(null);
+            clearSentPick(text);
             void router.navigate({
               href: pageLocation(
                 { page: "chat", id: result.chat.id },
