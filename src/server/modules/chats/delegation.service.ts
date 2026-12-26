@@ -161,14 +161,13 @@ export class Delegations {
     if (call.result.state !== "running")
       return Promise.resolve(this.#snapshot(call));
     return new Promise<Result>((resolve) => {
-      let clear: (() => void) | undefined;
       const wake = () => {
         call.waiters.delete(wake);
-        clear?.();
+        clear();
         resolve(this.#snapshot(call));
       };
       call.waiters.add(wake);
-      clear = this.timer(wake, 45_000);
+      const clear = this.timer(wake, 45_000);
     });
   }
 
