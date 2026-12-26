@@ -1,3 +1,4 @@
+import { matchAttachments } from "../../modules/chat-attachments/index.js";
 import {
   agentSessionId,
   sessionProvider,
@@ -148,6 +149,7 @@ export function locateTranscript(
 }
 
 export interface TranscriptLocation {
+  intro?: string | null;
   contextMax?: number;
   path: string | null;
   sessionId: string | null;
@@ -156,6 +158,7 @@ export interface TranscriptLocation {
 }
 
 export interface TranscriptOwner {
+  terminal?: boolean;
   provider: string;
   live: boolean;
   locate(): Promise<TranscriptLocation>;
@@ -207,7 +210,9 @@ export async function currentTranscriptPath(
   card: Card,
   session: Session,
 ): Promise<string | null> {
-  getProvider(sessionProvider(session));
+  if (session.runtime !== "stream") getProvider(sessionProvider(session));
+  if (sessionProvider(session) === "codex")
+    return sessionTranscriptPath(card, session);
   return sessionTranscriptPath(card, await followClear(session));
 }
 
@@ -218,6 +223,7 @@ function cardOwner(
   const session = card.sessions?.find((s) => s.id === sessionId);
   return {
     provider: session ? sessionProvider(session) : NO_SESSION_PROVIDER_ID,
+    terminal: session?.runtime !== "stream",
     live: hasLiveSession(card),
     async locate() {
       return {
@@ -257,6 +263,12 @@ async function assertInside(cache: Cache, file: string): Promise<void> {
   }
 }
 
+function attachmentMatcher(key: string, sessionId: string | null) {
+  const session = key.includes(":") ? key : sessionId;
+  return (text: string, digests: readonly string[]) =>
+    session ? matchAttachments(session, text, digests) : undefined;
+}
+
 function fresh(
   providerId: string,
   key: string,
@@ -288,6 +300,7 @@ function fresh(
       cwd,
       clearedFrom,
       hidden: hiddenOf(key),
+      matchAttachments: attachmentMatcher(key, sessionId),
       onUnknownType,
     }),
     agents: new Map<string, AgentReader>(),
@@ -330,9 +343,10 @@ async function load(
   cache: Cache,
   owner: TranscriptOwner | undefined,
 ): Promise<void> {
-  const { path, sessionId, cwd, root, contextMax }: TranscriptLocation = owner
-    ? await owner.locate()
-    : { path: null, sessionId: null, cwd: "", root: undefined };
+  const { path, sessionId, cwd, root, contextMax, intro }: TranscriptLocation =
+    owner
+      ? await owner.locate()
+      : { path: null, sessionId: null, cwd: "", root: undefined };
   const provider = owner?.provider ?? NO_SESSION_PROVIDER_ID;
   if (
     path !== cache.path ||
@@ -343,7 +357,7 @@ async function load(
   cache.root = root ?? null;
   if (path !== null) {
     await assertInside(cache, path);
-    await loadMain(cache, path, sessionId, cwd);
+    await loadMain(cache, path, sessionId, cwd, intro);
   }
   if (contextMax !== undefined && cache.usage.contextMax !== contextMax) {
     cache.usage = { ...cache.usage, contextMax };
@@ -428,12 +442,15 @@ async function loadMain(
   path: string,
   sessionId: string | null,
   cwd: string,
+  intro?: string | null,
 ): Promise<void> {
   if (cache.earlier === null) {
     const chain = await clearedChain(cache, path);
-    if (chain === null) return;
+    if (chain === null && !intro) return;
+    const files = chain ?? [];
+    if (intro && intro !== path) files.unshift(intro);
     cache.earlier = [];
-    for (const file of chain) {
+    for (const file of files) {
       await assertInside(cache, file);
       await loadEarlier(cache, file);
     }
@@ -453,7 +470,7 @@ async function loadMain(
         cache,
         fresh(cache.provider, cache.key, path, sessionId, cwd),
       );
-      return loadMain(cache, path, sessionId, cwd);
+      return loadMain(cache, path, sessionId, cwd, intro);
     }
     cache.ino = chunk.ino;
     for (const line of chunk.lines) {
@@ -700,6 +717,7 @@ async function readOlder(
     cwd: cache.cwd,
     from: mark.state,
     hidden: hiddenOf(cache.key),
+    matchAttachments: attachmentMatcher(cache.key, cache.sessionId),
     clearedFrom,
   });
   const stop = end + transcriptLimits.resultSlack;
@@ -878,8 +896,7 @@ async function tick(cardId: string, cache: Cache, poll: object): Promise<void> {
 export function assertTranscriptProvider(key: string): void {
   const owner = ownerOf(key);
   if (!owner) return;
-  if (!key.includes(":") || key.startsWith("review:"))
-    getProvider(owner.provider);
+  if (owner.terminal || key.startsWith("review:")) getProvider(owner.provider);
   else getHistory(owner.provider);
 }
 

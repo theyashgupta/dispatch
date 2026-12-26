@@ -114,6 +114,10 @@ test("durations, thinking labels, turn footers and compaction labels", () => {
 
 test("a live stream card shows the tabs and reads its state, a lost one reads finished", () => {
   const stream = { sessionRuntime: "stream" as const };
+  assert.equal(
+    chatStatus({ ...stream, state: "shell_prompt" }, "Codex")?.label,
+    "Codex exited",
+  );
   assert.equal(showsSessionTabs(stream), true);
   assert.deepEqual(
     chatStatus({ ...stream, state: "working" }),

@@ -1,19 +1,17 @@
 import { spawn, execFile, type ChildProcess } from "node:child_process";
 import path from "node:path";
 import { promisify } from "node:util";
+import { sweepScope } from "../../shared/test-process.js";
+import { DISPATCH_INSTANCE_ID } from "../store/data-dir.js";
 
 const execFileP = promisify(execFile);
 
-/**
- * RFC 2606 reserved TLD, guaranteed never a real DNS host — the fixed non-loopback Host value
- * `cloudflared --http-host-header` rewrites onto EVERY request it forwards to the local origin
- * (live-verified: even a client-supplied `Host: 127.0.0.1`/the real tunnel host is overwritten).
- * This makes `isLocalRequest` classify all tunnel traffic non-loopback unconditionally, closing
- * CR-01. Also the boot-sweep fingerprint substring (see {@link sweepStrayTunnels}).
- * @remarks T-74-01.
- * @see docs/ARCHITECTURE.md#security-threat-model
- */
-export const TUNNEL_HOST_SENTINEL = "dispatch.invalid";
+const TUNNEL_HOST_SENTINEL = "dispatch.invalid";
+
+/** The reserved suffix keeps tunnel requests remote even when the client spoofs Host. */
+function tunnelHost(id: string): string {
+  return `${id}.${TUNNEL_HOST_SENTINEL}`;
+}
 
 const TUNNEL_URL_RE = /https:\/\/[a-zA-Z0-9-]+\.trycloudflare\.com/;
 
@@ -28,7 +26,14 @@ export function onTunnelDrop(cb: (() => void) | null): void {
 }
 
 /** Spawn `cloudflared` against the local origin. See docs/adr/tunnel-lifetime.md. */
-export function spawnTunnel(localPort: number): Promise<string> {
+export function spawnTunnel(
+  localPort: number,
+  launch = (args: string[]): ChildProcess =>
+    spawn("cloudflared", args, {
+      detached: false,
+      stdio: ["ignore", "ignore", "pipe"],
+    }),
+): Promise<string> {
   if (child) {
     return Promise.reject(
       new Error(
@@ -36,18 +41,14 @@ export function spawnTunnel(localPort: number): Promise<string> {
       ),
     );
   }
-  const proc = spawn(
-    "cloudflared",
-    [
-      "tunnel",
-      "--url",
-      `http://127.0.0.1:${localPort}`,
-      "--http-host-header",
-      TUNNEL_HOST_SENTINEL,
-      "--no-autoupdate",
-    ],
-    { detached: false, stdio: ["ignore", "ignore", "pipe"] },
-  );
+  const proc = launch([
+    "tunnel",
+    "--url",
+    `http://127.0.0.1:${localPort}`,
+    "--http-host-header",
+    tunnelHost(DISPATCH_INSTANCE_ID),
+    "--no-autoupdate",
+  ]);
   child = proc;
 
   return new Promise((resolve, reject) => {
@@ -123,24 +124,29 @@ export function killTunnel(): void {
   }
 }
 
-/**
- * Boot-time orphan sweep (opposite of `ttyd.ts`'s `adoptAndSweep`): kill every stray `cloudflared`
- * process carrying THIS process's exact sentinel argv, never adopt. A surviving tunnel from a
- * crashed prior boot is a live, unauthenticated public shell — there is no scenario where reusing
- * it is correct. Matches on `basename(argv[0]) === "cloudflared"` AND the exact
- * {@link TUNNEL_HOST_SENTINEL} substring (never binary-name alone) so an unrelated cloudflared the
- * user runs for their own purposes is never touched. Tolerant of `ps` failure (returns 0).
- * @remarks T-74-04.
- * @see docs/ARCHITECTURE.md#security-threat-model
- */
-export async function sweepStrayTunnels(): Promise<number> {
+const tunnelProcesses = {
+  id: DISPATCH_INSTANCE_ID,
+  read: async () =>
+    (await execFileP("ps", ["-axww", "-o", "pid=,command="])).stdout,
+  stop: (pid: number): void => {
+    process.kill(pid, "SIGTERM");
+  },
+};
+
+/** A crashed boot can leave a public tunnel open, so never adopt one. */
+export async function sweepStrayTunnels(
+  tools = tunnelProcesses,
+): Promise<number> {
+  const scope = sweepScope();
+  if (scope === "none") return 0;
   let out: string;
   try {
-    ({ stdout: out } = await execFileP("ps", ["-axww", "-o", "pid=,command="]));
+    out = await tools.read();
   } catch {
     return 0;
   }
   let killed = 0;
+  const foreign: number[] = [];
   for (const line of out.split("\n")) {
     const m = line.match(/^\s*(\d+)\s+(.*)$/);
     if (!m) continue;
@@ -148,11 +154,25 @@ export async function sweepStrayTunnels(): Promise<number> {
     if (pid === process.pid || pid === process.ppid) continue;
     const argv = m[2].trim().split(/\s+/);
     if (path.basename(argv[0]) !== "cloudflared") continue;
-    if (!m[2].includes(TUNNEL_HOST_SENTINEL)) continue;
+    const flag = argv.indexOf("--http-host-header");
+    if (flag < 0) continue;
+    const host = argv[flag + 1];
+    if (host === TUNNEL_HOST_SENTINEL) {
+      if (scope !== "all") continue;
+    } else if (host !== tunnelHost(tools.id)) {
+      if (host && /^[a-f0-9]{12}\.dispatch\.invalid$/.test(host))
+        foreign.push(pid);
+      continue;
+    }
     try {
-      process.kill(pid, "SIGTERM");
+      tools.stop(pid);
       killed++;
     } catch {}
+  }
+  if (foreign.length) {
+    console.warn(
+      `[cloudflared] Kept ${foreign.length} foreign tunnel processes (PIDs ${foreign.join(", ")}). A crash may have left public URLs open. Check each PID and stop the process if unused.`,
+    );
   }
   return killed;
 }

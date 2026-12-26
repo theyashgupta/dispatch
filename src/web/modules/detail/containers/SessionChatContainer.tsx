@@ -90,7 +90,8 @@ export function SessionChatContainer({
   const restart = useSessionRestart(card, live);
   const fork = useStreamTerminalMutation();
   const [forkError, setForkError] = useState<string | null>(null);
-  const action = terminalAction(card, status);
+  const action =
+    cardAgentLabel(card) === "Codex" ? null : terminalAction(card, status);
 
   const moveToChat = useMoveToChatMutation();
   const [moveError, setMoveError] = useState<string | null>(null);

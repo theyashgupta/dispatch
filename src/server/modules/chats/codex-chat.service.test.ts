@@ -193,7 +193,10 @@ void test("Codex opens, queues, accepts a user denial, stops and cleans up after
   assert.equal(store.getChat(id)?.provider, "codex");
   assert.equal(chats.getChat(id).claudeAccountId, undefined);
   assert.deepEqual(sent, [input.text]);
-  assert.deepEqual(await stream.chatCommandList(id), []);
+  assert.deepEqual(await stream.chatCommandList(id), {
+    commands: [],
+    capabilities: { readsFileMentions: false },
+  });
   const messageId = randomUUID();
   await assert.rejects(
     stream.sendChatInput(id, "image", images, false, { id: messageId }),

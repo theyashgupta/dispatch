@@ -55,6 +55,16 @@ test("chatCard marks a lost turn so the chat shows the lost turn notice", () => 
   );
 });
 
+test("a refused chat send names the session agent", () => {
+  assert.equal(
+    chatSendFailureCopy(
+      { status: 409, error: "session-state-refused", reason: null },
+      "Codex",
+    ),
+    "Codex can't take input right now.",
+  );
+});
+
 test("chatSendFailureCopy shows the server message first", () => {
   assert.equal(
     chatSendFailureCopy({
@@ -129,4 +139,49 @@ test("firstSendPending shows nothing without a first message or with older pages
 
 test("firstSendPending drops the row at once when the process ended with a notice", () => {
   assert.equal(firstSendPending("Fix it", [], false, true), null);
+});
+
+test("the first chat message can contain only an attachment", () => {
+  const files = [
+    {
+      id: "a",
+      name: "note",
+      kind: "text" as const,
+      mime: "text/plain",
+      size: 1,
+    },
+  ];
+  assert.deepEqual(firstSendPending("", [], false, false, files), {
+    text: "",
+    after: 0,
+    attachments: files,
+  });
+});
+
+test("model and effort refusals explain which choice to change without a server message", () => {
+  for (const field of ["model", "effort"]) {
+    const text = chatSendFailureCopy({
+      status: 400,
+      error: "invalid-" + field,
+      reason: null,
+    });
+    assert.ok(text.includes(field));
+  }
+});
+
+test("provider refusals name the agent and explain the state", () => {
+  for (const [reason, expected] of [
+    ["not-installed", "Helper is not installed."],
+    ["not-logged-in", "Helper is not signed in."],
+    ["too-old", "Helper version is too old."],
+    ["error", "Helper could not be checked."],
+  ] as const) {
+    assert.equal(
+      chatSendFailureCopy(
+        { status: 409, error: "provider-not-ready", reason },
+        "Helper",
+      ),
+      expected,
+    );
+  }
 });

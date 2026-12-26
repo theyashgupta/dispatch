@@ -116,7 +116,9 @@ publishes as public through `publishConfig.access` in `package.json` and `--acce
 
 **Per release.**
 
-1. Verify before tagging (local): `npm run check` green, then `npm run build && npm pack --dry-run`. The
+1. Verify locally before tagging. Outside a card session, `npm run check` must pass.
+   In a card session, follow `docs/standards/card-checks.md`.
+   Then run `npm run build && npm pack --dry-run`. The
    tarball must be `dist/**` + `README.md` + `LICENSE` + `package.json` and nothing from `src/`,
    `.planning/`, or `docs/`. Optionally clean-room smoke it: `npm i <tgz> --omit=dev` in a temp dir and run
    `dispatch --version`.
@@ -126,7 +128,13 @@ publishes as public through `publishConfig.access` in `package.json` and `--acce
 4. The [`publish.yml`](.github/workflows/publish.yml) workflow fires on the `v*` tag. It runs
    `npm ci --ignore-scripts` and `npm run build`, checks that the calendar helper is in the build, and runs
    `npm publish --access public`. Pushing to `main` or creating the tag file alone does not publish. Only a
-   pushed tag does.
+   pushed tag does. When the run finishes, check the `publish` job. If the job result is `success`,
+   the publish succeeded even if the run conclusion is `failure`. In this case, do not rerun the workflow.
+   The “Re-run failed jobs” option also runs `publish` again. npm rejects a version that already exists.
+   For any other job result, check npm before you report a failure. Use
+   `npm view @theyashgupta/dispatch@<version> version` to confirm the exact version.
+   Allow about 2 minutes for the version to appear.
+   The publish failed only if npm does not have that version.
 
 The milestone number equals the public release tag.
 

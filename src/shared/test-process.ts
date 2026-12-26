@@ -12,3 +12,31 @@ export function isTestProcess(): boolean {
     /\.test\.[cm]?[jt]sx?$/.test(process.argv[1] ?? "")
   );
 }
+
+function validScope(
+  value: string | undefined,
+): value is "none" | "own" | "all" {
+  return value === "none" || value === "own" || value === "all";
+}
+
+export function sweepOverrideWarning(
+  testing: boolean,
+  override: string | undefined,
+): string | null {
+  if (testing || !validScope(override)) return null;
+  const effects = {
+    none: "sweeps off",
+    own: "sweep only this instance",
+    all: "sweep every Dispatch ttyd and tunnel in scope (this instance and legacy processes)",
+  };
+  return `DISPATCH_TEST_SWEEP=${override}: ${effects[override]}`;
+}
+
+/** Spawned test servers can lack the runner signals, so an explicit scope takes precedence. */
+export function sweepScope(
+  testing = isTestProcess(),
+  override = process.env.DISPATCH_TEST_SWEEP,
+): "none" | "own" | "all" {
+  if (validScope(override)) return override;
+  return testing ? "none" : "all";
+}

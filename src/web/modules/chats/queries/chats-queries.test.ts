@@ -13,6 +13,7 @@ import {
 } from "./chats-api.js";
 import {
   CHATS_POLL_MS,
+  providerModelsQueryOptions,
   chatQueryOptions,
   chatScratchQueryOptions,
   chatRepositoryQueryOptions,
@@ -307,7 +308,11 @@ test("an accepted chat goes into the detail cache and the list reads again", asy
     { text: "Fix it", permissionMode: "ask" },
   );
   assert.deepEqual(client.getQueryData(chatsKeys.detail("c1")), DETAIL);
-  assert.equal(client.getQueryData(chatsKeys.firstSend("c1")), "Fix it");
+  assert.deepEqual(client.getQueryData(chatsKeys.firstSend("c1")), {
+    text: "Fix it",
+    attachments: [],
+    previews: {},
+  });
   assert.equal(client.getQueryState(chatsKeys.list)?.isInvalidated, true);
 });
 
@@ -320,7 +325,11 @@ test("a created chat keeps its first message until the queue loads", async () =>
     { text: "Fix it", permissionMode: "ask" },
   );
   assert.deepEqual(client.getQueryData(chatsKeys.detail("c1")), chat);
-  assert.equal(client.getQueryData(chatsKeys.firstSend("c1")), "Fix it");
+  assert.deepEqual(client.getQueryData(chatsKeys.firstSend("c1")), {
+    text: "Fix it",
+    attachments: [],
+    previews: {},
+  });
 });
 
 test("a refused chat writes nothing to the cache", async () => {
@@ -447,4 +456,75 @@ test("a missing worktree always sends the prune request", async () => {
     await deleteChat({ id: "a/b", ...request });
     assert.equal(calls.at(-1)?.url, "/api/chats/a%2Fb?worktree=remove");
   }
+});
+
+test("first send keeps a separate in-memory image preview until the queue loads", async () => {
+  const client = new QueryClient();
+  await createChatMutationOptions(client).onSuccess(
+    { ok: true, chat: DETAIL },
+    {
+      text: "",
+      permissionMode: "ask",
+      attachments: [{ name: "one.gif", data: "R0lGODlh" }],
+    },
+  );
+  assert.deepEqual(client.getQueryData(chatsKeys.firstSend("c1")), {
+    text: "",
+    previews: { "pending-0": "data:image/gif;base64,R0lGODlh" },
+    attachments: [
+      {
+        name: "one.gif",
+        id: "pending-0",
+        kind: "image",
+        mime: "image/gif",
+        size: 6,
+      },
+    ],
+  });
+  client.clear();
+});
+
+test("a file-only Codex first send keeps chip metadata without an image preview", async () => {
+  const client = new QueryClient();
+  await createChatMutationOptions(client).onSuccess(
+    { ok: true, chat: { ...DETAIL, provider: "codex" } },
+    {
+      provider: "codex",
+      text: "",
+      permissionMode: "ask",
+      attachments: [{ name: "note.txt", data: "SGk=" }],
+    },
+  );
+  assert.deepEqual(client.getQueryData(chatsKeys.firstSend("c1")), {
+    text: "",
+    previews: {},
+    attachments: [
+      {
+        id: "pending-0",
+        name: "note.txt",
+        kind: "text",
+        mime: "text/plain",
+        size: 2,
+      },
+    ],
+  });
+  client.clear();
+});
+
+test("the provider catalog uses one GET and does not poll or retry", async () => {
+  const options = providerModelsQueryOptions(false);
+  assert.equal(options.enabled, false);
+  assert.equal(options.refetchInterval, false);
+  assert.equal(options.retry, false);
+  const client = new QueryClient();
+  reply(200, []);
+  assert.deepEqual(await client.fetchQuery(options), []);
+  assert.deepEqual(
+    calls.map((c) => c.url),
+    ["/api/providers/models"],
+  );
+  reply(500, {});
+  await assert.rejects(client.fetchQuery(options));
+  assert.equal(calls.length, 2);
+  client.clear();
 });

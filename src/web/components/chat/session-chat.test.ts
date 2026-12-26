@@ -1,3 +1,4 @@
+import { queuePictures } from "../../../shared/chat-queue.js";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createElement } from "react";
@@ -76,6 +77,30 @@ test("an answer error stays visible when the next poll removes the request", () 
   });
   assert.match(html, /role="alert"[^>]*>Answered elsewhere/);
   assert.doesNotMatch(html, /data-request-panel/);
+});
+
+test("permission panels fall back to the session label", () => {
+  const html = renderChat(
+    {
+      ...emptyStream,
+      requests: [
+        {
+          id: "permission",
+          kind: "permission",
+          toolName: "Edit",
+          summary: "Update the fixture",
+          input: "",
+          canAllowSession: false,
+          at: "t",
+        },
+      ],
+    },
+    [],
+    false,
+    { agentLabel: "Codex" },
+  );
+  assert.match(html, /Codex asks for permission/);
+  assert.doesNotMatch(html, /Claude/);
 });
 
 test("the single request slot shows the first item of a mixed queue", () => {
@@ -303,4 +328,114 @@ test("an unrelated send error stays hidden when the composer is disabled or repl
     });
     assert.ok(!html.includes(text));
   }
+});
+
+test("a refused steer is announced once in the composer", () => {
+  const text = "The turn cannot take a message. Your draft is still here.";
+  const html = renderChat(emptyStream, [], false, {
+    composer: { enabled: true, canSteer: true },
+    preset: { text: "Check this" },
+    stop: { pending: false, onStop() {} },
+    sendFeedback: { text, error: true },
+  });
+  assert.equal(html.split(text).length, 2);
+  assert.match(html, /role="alert"[^>]*>The turn cannot take a message/);
+});
+
+test("only a steerable running draft shows both actions", () => {
+  const stop = { pending: false, onStop() {} };
+  const draft = { preset: { text: "Check this" }, stop };
+  const composer = { enabled: true as const, canSteer: true };
+  const render = (pending: boolean) =>
+    renderChat(emptyStream, [], false, {
+      ...draft,
+      composer,
+      agentLabel: "Helper",
+      stop: { ...stop, pending },
+    });
+  assert.match(render(false), /aria-label="Steer message"/);
+  assert.match(renderChat(emptyStream), /aria-label="Send"/);
+  assert.match(render(false), /steer Helper.*click.*Enter.*queue/);
+  assert.doesNotMatch(render(true), /aria-label="(?:Send|Steer message)"/);
+  assert.doesNotMatch(
+    renderChat(emptyStream, [], false, draft),
+    /steer|aria-label="Send"/i,
+  );
+  assert.doesNotMatch(
+    renderChat(emptyStream, [], false, { composer, stop }),
+    /aria-label="(?:Send|Steer message)"/,
+  );
+});
+
+test("chat, card and review timelines render image-only history through the selected session", () => {
+  const attachment = {
+    id: "image",
+    name: "one.webp",
+    kind: "image" as const,
+    mime: "image/webp",
+    size: 12,
+  };
+  for (const sessionId of ["chat:one", "card-session", "review:one"]) {
+    const html = renderChat(undefined, [], false, {
+      sessionId,
+      events: [
+        {
+          type: "user",
+          id: "sent",
+          seq: 0,
+          text: "",
+          attachments: [attachment],
+        },
+      ],
+    });
+    assert.equal(html.match(/<img /g)?.length, 1);
+    assert.ok(
+      html.includes(
+        "/api/chat-attachments/" + encodeURIComponent(sessionId) + "/image",
+      ),
+    );
+    assert.doesNotMatch(html, /\[image\]|Attached files:/);
+  }
+});
+
+test("the first pending image has its composer preview before history arrives", () => {
+  const src = "data:image/gif;base64,R0lGODlh";
+  const html = renderChat(undefined, [], false, {
+    sessionId: "chat:one",
+    firstPreviews: { "pending-0": src },
+    events: [
+      {
+        id: "pending-send",
+        seq: 1,
+        type: "user",
+        text: "",
+        attachments: [
+          {
+            id: "pending-0",
+            name: "one.gif",
+            kind: "image",
+            mime: "image/gif",
+            size: 6,
+          },
+        ],
+      },
+    ],
+  });
+  assert.ok(html.includes('src="' + src + '"'));
+  assert.doesNotMatch(html, /chat-attachments\//);
+});
+
+test("queued pictures keep separate previews when their pending ids match", () => {
+  const html = renderChat(undefined, [], false, {
+    sessionId: "chat:one",
+    events: ["R0lGODlh", "R0lGODdh"].map((data, seq) => ({
+      id: "queue-" + seq,
+      seq,
+      type: "user",
+      text: "",
+      attachments: queuePictures([{ name: "one.gif", data }]),
+    })),
+  });
+  assert.ok(html.includes("data:image/gif;base64,R0lGODlh"));
+  assert.ok(html.includes("data:image/gif;base64,R0lGODdh"));
 });

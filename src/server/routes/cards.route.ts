@@ -1,3 +1,4 @@
+import { agentSessionId } from "../../shared/active-session.js";
 import { moveSessionAccount } from "../services/orchestration/session-account-move.js";
 import { activeSessionParked } from "../../shared/session-park.js";
 import { launchGuard } from "../modules/launch-guard/index.js";
@@ -38,6 +39,7 @@ import { setCardBlockedBy } from "../services/orchestration/card-blocked-by.js";
 import { unwindGroup } from "../modules/archive/index.js";
 import { resetCard } from "../services/orchestration/reset.js";
 import { runClaude } from "../services/orchestration/run-claude.js";
+import { assertClaudeAccount } from "../services/orchestration/session-model.js";
 import { moveOrQueue } from "../services/orchestration/session-account-apply.js";
 import { editorPath, launchEditor } from "../adapters/editors.js";
 import { hasDispatchMarker } from "../modules/playbooks/index.js";
@@ -263,8 +265,12 @@ cardsRouter.post("/cards/:id/terminal", async (req, res) => {
 
   const card = actionableCard(id);
 
+  const active = card.sessions?.find((s) => s.id === card.activeSessionId);
+  const codex = active?.provider === "codex";
+  if (codex && !agentSessionId(active))
+    throw new ConflictError("This card has no Codex thread yet.");
   if (
-    (!card.tmuxSession && !activeSessionParked(card)) ||
+    (!codex && !card.tmuxSession && !activeSessionParked(card)) ||
     !card.activeSessionId
   ) {
     throw new ValidationError("card has no live session");
@@ -274,7 +280,17 @@ cardsRouter.post("/cards/:id/terminal", async (req, res) => {
     throw new ValidationError(`invalid ticket identifier: ${card.identifier}`);
   }
 
-  if (activeSessionParked(card)) await reconnectTerminal(card.id);
+  if (codex) {
+    void reconnectTerminal(card.id)
+      .catch(() => {
+        if (store.getCard(card.id)?.activeSessionId === active.id)
+          return store.setTerminalError(card.id, {
+            variant: "spawn",
+            stderr: "Could not open the Codex terminal.",
+          });
+      })
+      .catch(() => console.warn("Could not record the Codex terminal error."));
+  } else if (activeSessionParked(card)) await reconnectTerminal(card.id);
   else void reconnectTerminal(card.id);
   res.status(202).json({ ensuring: true });
 });
@@ -348,6 +364,7 @@ cardsRouter.put("/cards/:id/session/account-pin", async (req, res) => {
   if (!card.sessions?.some((s) => s.id === sessionId)) {
     throw new ValidationError("invalid sessionId");
   }
+  assertClaudeAccount(card.sessions?.find((s) => s.id === sessionId));
   await store.setAccountPinned(card.id, sessionId, pinned);
   res.status(200).json({ pinned });
 });

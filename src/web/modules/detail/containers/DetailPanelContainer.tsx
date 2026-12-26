@@ -133,6 +133,10 @@ import { reviewHeader as buildReviewHeader } from "@/modules/detail/domain/revie
 import { heldPrItems } from "../../../../shared/pr-rows.js";
 import { groupCostLine } from "@/modules/detail/domain/group-cost-line";
 import {
+  codexTerminal,
+  resetCodexTab,
+  detailTerminalDisabledReason,
+  needsTerminal,
   hasSessionFlow,
   noConversationBody,
   isActiveSessionLost,
@@ -148,7 +152,6 @@ import {
   panelExpanded,
   parseExpandedPreference,
 } from "@/modules/detail/domain/panel-layout";
-import { terminalTabDisabledReason } from "../../../../shared/stream-chat.js";
 import {
   moveBoardTargets,
   showStartAnother,
@@ -492,6 +495,7 @@ export function DetailPanelContainer() {
     cardOf: () => c ?? null,
     shown: hasLiveSession,
   });
+  const sharedTerminal = c != null && codexTerminal(c);
   const terminalOpen = !!(c?.tmuxSession && !c.sessionLost);
   const note = c != null ? pausedNote(c) : null;
   const frozen = c != null ? frozenNote(c) : null;
@@ -509,7 +513,12 @@ export function DetailPanelContainer() {
           : { text: RESUME_TARGET_LOADING };
 
   const showSessionTabs = c ? showsSessionTabs(c) : false;
-  const openTerminal = () => setSessionTab("terminal");
+  const selectTab = (tab: SessionTab) => {
+    setSessionTab(tab);
+    if (c && sharedTerminal && needsTerminal(c, tab))
+      void ensureTerminal(c.id).catch(console.error);
+  };
+  const openTerminal = () => selectTab("terminal");
   const target = c?.terminalMove;
   const terminalMove = useTerminalMove(
     target && c?.activeSessionId
@@ -571,7 +580,17 @@ export function DetailPanelContainer() {
     setPrevForkOpen(forkOpen);
     if (forkOpen) setSessionTab("terminal");
   }
-  if (!terminalOpen && sessionTab === "terminal") {
+  const codexSessionId = sharedTerminal ? c?.activeSessionId : undefined;
+  const viewReady = sharedTerminal && c?.ttydPort != null;
+  const [previousView, setPreviousView] = useState({
+    id: codexSessionId,
+    ready: viewReady,
+  });
+  if (codexSessionId !== previousView.id || viewReady !== previousView.ready) {
+    setPreviousView({ id: codexSessionId, ready: viewReady });
+    if (c && resetCodexTab(c, previousView)) setSessionTab("chat");
+  }
+  if (!terminalOpen && !sharedTerminal && sessionTab === "terminal") {
     setSessionTab("chat");
   }
 
@@ -843,7 +862,10 @@ export function DetailPanelContainer() {
           cleanupCard(id).catch(console.error);
         }}
         onRetryStart={(card) => {
-          if (retryStartAction(card) === "dialog") {
+          if (
+            !card.startError?.provider &&
+            retryStartAction(card) === "dialog"
+          ) {
             onStartRequest({ cardId: card.id, newSession: true });
             return;
           }
@@ -851,6 +873,7 @@ export function DetailPanelContainer() {
             id: card.id,
             extraDirection: card.extraDirection ?? "",
             newSession: card.startError?.newSession === true,
+            provider: card.startError?.provider,
           })
             .then((result) => {
               if (!result.ok) toast.error(startRefusalText(result));
@@ -1031,8 +1054,8 @@ export function DetailPanelContainer() {
                     {showSessionTabs && c && (
                       <SessionTabs
                         value={sessionTab}
-                        onValueChange={setSessionTab}
-                        terminalDisabledReason={terminalTabDisabledReason(c)}
+                        onValueChange={selectTab}
+                        terminalDisabledReason={detailTerminalDisabledReason(c)}
                         toolbar={compactChrome ? sessionToolbar : null}
                         chat={
                           <SessionChatContainer
@@ -1056,7 +1079,7 @@ export function DetailPanelContainer() {
                           />
                         }
                         terminal={
-                          terminalOpen && (
+                          (terminalOpen || sharedTerminal) && (
                             <>
                               <TerminalRegion
                                 card={c}

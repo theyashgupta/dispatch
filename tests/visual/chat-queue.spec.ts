@@ -1,8 +1,9 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, type Page } from "@playwright/test";
 import { mockAccounts } from "./accounts-fixture.js";
 import type { ChatDetail } from "../../src/shared/chats.js";
 import { settingsModelOptions } from "../../src/shared/session-model.js";
 import type { QueueRow } from "../../src/shared/chat-queue.js";
+import { expectShot } from "./shot.js";
 
 const now = Date.parse(process.env.DISPATCH_VISUAL_NOW ?? "");
 const at = new Date(now - 60000).toISOString();
@@ -84,6 +85,42 @@ const json: Record<string, unknown> = {
   },
   "/api/queue": { rows },
 };
+async function openChat(
+  page: Page,
+  theme: string,
+  responses: Record<string, unknown>,
+  holdBoardStream = false,
+) {
+  await page.clock.install({ time: now });
+  await page.clock.setFixedTime(now);
+  await page.addInitScript(
+    (value) => localStorage.setItem("dsp.theme", value),
+    theme,
+  );
+  await mockAccounts(page, now);
+  await page.route(
+    (url) => url.pathname === "/api/stream",
+    (route) => (holdBoardStream ? undefined : route.abort()),
+  );
+  await page.route(
+    (url) => url.pathname === base + "/transcript/stream",
+    () => undefined,
+  );
+  await page.route(
+    (url) => url.pathname in responses,
+    (route) =>
+      route.fulfill({
+        json: responses[new URL(route.request().url()).pathname],
+      }),
+  );
+  const accounts = page.waitForResponse("**/api/accounts");
+  await page.goto(
+    `http://127.0.0.1:${process.env.DISPATCH_VISUAL_PORT}/#/chat/${id}`,
+  );
+  await accounts;
+  await expect(page.locator("div.z-9999")).toHaveCount(0);
+}
+
 for (const [theme, width] of [
   ["light", 1440],
   ["dark", 390],
@@ -91,41 +128,160 @@ for (const [theme, width] of [
   test.describe(`queued chat ${theme} ${width}`, () => {
     test.use({ colorScheme: theme, viewport: { width, height: 900 } });
     test("held and failed messages", async ({ page }) => {
-      await page.clock.install({ time: now });
-      await page.clock.setFixedTime(now);
-      await page.addInitScript(
-        (value) => localStorage.setItem("dsp.theme", value),
-        theme,
-      );
-      await mockAccounts(page, now);
-      await page.route(
-        (url) => url.pathname === "/api/stream",
-        (route) => route.abort(),
-      );
-      await page.route(
-        (url) => url.pathname === base + "/transcript/stream",
-        () => undefined,
-      );
-      await page.route(
-        (url) => url.pathname in json,
-        (route) =>
-          route.fulfill({
-            json: json[new URL(route.request().url()).pathname],
-          }),
-      );
-      const accounts = page.waitForResponse("**/api/accounts");
-      await page.goto(
-        `http://127.0.0.1:${process.env.DISPATCH_VISUAL_PORT}/#/chat/${id}`,
-      );
-      await accounts;
-      await expect(page.locator("div.z-9999")).toHaveCount(0);
+      await openChat(page, theme, json);
       await expect(page.getByText("Held", { exact: true })).toBeVisible();
       await expect(page.getByText("Not sent", { exact: true })).toBeVisible();
       await expect(
         page.getByText("Why does the share link test fail?"),
       ).toBeVisible();
-      await page.evaluate(() => document.fonts.ready);
-      await expect(page).toHaveScreenshot(`chat-queue-${theme}-${width}.png`);
+      await expectShot(page, `chat-queue-${theme}-${width}.png`);
     });
   });
+}
+
+for (const theme of ["light", "dark"] as const) {
+  for (const width of [390, 1440]) {
+    test.describe(`steer ${theme} ${width}`, () => {
+      test.use({ colorScheme: theme, viewport: { width, height: 900 } });
+      for (const state of [
+        "idle",
+        "empty",
+        "draft",
+        "long",
+        "attachment",
+        "permission",
+        "stopping",
+        "refused",
+        "unknown",
+      ]) {
+        test(state, async ({ page }) => {
+          const running = state !== "idle" && state !== "unknown";
+          const request = {
+            id: "permission",
+            kind: "permission",
+            toolName: "Edit",
+            summary: "Update the test fixture",
+            input: "fixture.ts",
+            canAllowSession: false,
+            agent: "Codex",
+            options: [
+              {
+                id: "allow_once",
+                kind: "allow",
+                scope: "once",
+                label: "Allow once",
+              },
+              { id: "deny", kind: "deny", scope: "once", label: "Deny" },
+            ],
+            at,
+          };
+          const model = "gpt-5.5";
+          const options = [
+            {
+              value: model,
+              label: "GPT-5.5",
+              efforts: ["low", "medium", "high", "xhigh"],
+            },
+          ];
+          const detail: ChatDetail = {
+            ...chat,
+            folder: "/project",
+            provider: "codex",
+            modelChoice: { model, effort: "high" },
+          };
+          const responses = {
+            ...json,
+            "/api/chats": [detail],
+            [base]: detail,
+            "/api/providers/models": [
+              { id: "codex", label: "Codex", state: "ready", models: options },
+            ],
+            [base + "/commands"]: {
+              commands: [],
+              capabilities: { readsFileMentions: false },
+            },
+            [base + "/model"]: {
+              model,
+              effort: "high",
+              options,
+              source: "cli",
+              busy: running,
+            },
+            [base + "/stream"]: {
+              alive: true,
+              turn: running ? "running" : "idle",
+              canSteer: running,
+              agentLabel: "Codex",
+              requests: state === "permission" ? [request] : [],
+              queued: 0,
+              terminal: false,
+              notice: null,
+              unsent: null,
+            },
+            "/api/queue": {
+              rows:
+                state === "unknown"
+                  ? [{ ...rows[1], reason: "steer-unknown" }]
+                  : [],
+            },
+          };
+          await page.route("**/stream/interrupt", () => undefined);
+          await page.route("**/input", (route) =>
+            route.fulfill({ status: 409, json: { error: "steer-refused" } }),
+          );
+          await openChat(page, theme, responses, true);
+          const box = page.locator("[data-composer]");
+          const send = page.getByRole("button", {
+            name: running ? "Steer message" : "Send",
+            exact: true,
+          });
+          const stop = page.getByRole("button", { name: "Stop", exact: true });
+          if (running) await expect(stop).toBeVisible();
+          if (state === "permission") {
+            const panel = page.locator("[data-request-panel]");
+            for (const name of ["Allow once", "Deny"])
+              await expect(panel.getByRole("button", { name })).toBeVisible();
+          }
+          if (state === "unknown")
+            await expect(
+              page.getByText(/may not have been delivered/),
+            ).toBeVisible();
+          const draft = "Check the expiry date before changing the fixture.";
+          if (running && !["empty", "permission", "attachment"].includes(state))
+            await box.fill(state === "long" ? draft.repeat(40) : draft);
+          if (state === "attachment") {
+            await page
+              .locator('input[type="file"]')
+              .first()
+              .setInputFiles({
+                name: "notes.txt",
+                mimeType: "text/plain",
+                buffer: Buffer.from("notes"),
+              });
+            await expect(page.getByText("notes.txt")).toBeVisible();
+          }
+          if (state === "stopping") {
+            await stop.click();
+            await expect(stop).toBeDisabled();
+          }
+          if (state === "refused") {
+            await send.click();
+            const refusal = "Your draft is still here";
+            await expect(
+              page.getByRole("alert").filter({ hasText: refusal }),
+            ).toBeVisible();
+            await expect(page.getByText(refusal)).toHaveCount(1);
+            await expect(box).toHaveValue(draft);
+            await expect(box).not.toHaveAttribute("data-send-pending", "true");
+          }
+          await expect(page.getByText(/Claude/)).toHaveCount(0);
+          await expect(page.getByText(/Disconnected/)).toHaveCount(0);
+          if (["empty", "permission", "stopping"].includes(state))
+            await expect(send).toHaveCount(0);
+          else await expect(send).toBeVisible();
+          await expectShot(page, `steer-${state}-${theme}-${width}.png`);
+        });
+      }
+    });
+  }
 }

@@ -40,6 +40,7 @@ interface CreateLocalTicketVariables {
 }
 
 interface StartCardVariables {
+  provider?: "codex";
   id: string;
   extraDirection: string;
   folder?: string;
@@ -127,6 +128,7 @@ export function startCardMutationOptions() {
       newSession,
       inheritFrom,
       accountId,
+      provider,
     }: StartCardVariables) =>
       startCard(
         id,
@@ -137,6 +139,7 @@ export function startCardMutationOptions() {
         newSession,
         inheritFrom,
         accountId,
+        provider,
       ),
   };
 }

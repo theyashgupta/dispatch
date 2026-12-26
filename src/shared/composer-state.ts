@@ -10,6 +10,7 @@ import {
 import { PARK_REFUSALS, parkRefusalText } from "./session-park.js";
 import { KEYLESS_STATES, MODE_CHARACTERS } from "./session-input-rules.js";
 import {
+  DEFAULT_AGENT_LABEL,
   hasLiveSession,
   isStreamCard,
   type StreamStatus,
@@ -20,6 +21,8 @@ import type { Card, SupervisorState } from "./types.js";
 export type ComposerState =
   | {
       enabled: true;
+      canSteer?: boolean;
+      agentLabel?: string;
       parkedNotice?: string;
       onStored?: () => void;
       lock?: { text: string; files?: SessionAttachmentUpload[] } | null;
@@ -157,6 +160,7 @@ export function composerState(
 export function draftRefusal(
   text: string,
   commands: readonly CommandItem[] = BUILTIN_COMMANDS,
+  runtime: "stream" | "tmux" = "tmux",
 ): string | null {
   const first = text.trimStart().charAt(0);
   if (first === "/") {
@@ -164,10 +168,17 @@ export function draftRefusal(
       ? TERMINAL_ONLY_REASON
       : null;
   }
-  return MODE_CHARACTERS.has(first) ? MODE_TEXT_REASON : null;
+  if (first === "@" && runtime === "stream") return null;
+  if (!MODE_CHARACTERS.has(first)) return null;
+  return runtime === "stream"
+    ? "! # & input works only in the Terminal tab"
+    : MODE_TEXT_REASON;
 }
 
-export function sendFailureCopy(failure: SendFailure): string {
+export function sendFailureCopy(
+  failure: SendFailure,
+  agent = DEFAULT_AGENT_LABEL,
+): string {
   const why = failure.reason == null ? "" : ` (${failure.reason})`;
   switch (failure.error) {
     case RENEWAL_STUCK_CODE:
@@ -177,8 +188,10 @@ export function sendFailureCopy(failure: SendFailure): string {
         parkRefusalText(failure.reason, failure.message) ??
         PARK_REFUSALS["resume-failed"]
       );
+    case "steer-refused":
+      return "The turn cannot take a message. Your draft is still here.";
     case "session-state-refused":
-      return `Claude can't take input right now${why}.`;
+      return `${agent} can't take input right now${why}.`;
     case "session-changed":
       return SESSION_CHANGED_NOTE;
     case "session-busy":

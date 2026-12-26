@@ -1,5 +1,10 @@
+import type { SessionAttachment } from "../../../../shared/session-attachments.js";
+import { providerUnavailable } from "../../../../shared/model-picker.js";
 import type { ChatDetail } from "../../../../shared/chats.js";
-import { sendFailureCopy } from "../../../../shared/composer-state.js";
+import {
+  sendFailureCopy,
+  type SendFailure,
+} from "../../../../shared/composer-state.js";
 import type { ChatEvent } from "../../../../shared/transcript-events.js";
 import type { Card, SupervisorState } from "../../../../shared/types.js";
 
@@ -62,13 +67,23 @@ export function firstSendPending(
   events: readonly ChatEvent[],
   hasOlder: boolean,
   ended: boolean,
-): { text: string; after: number } | null {
-  if (firstText === null || firstText.trim() === "" || hasOlder || ended) {
+  attachments?: SessionAttachment[],
+): { text: string; after: number; attachments?: SessionAttachment[] } | null {
+  if (
+    firstText === null ||
+    (firstText.trim() === "" && !attachments?.length) ||
+    hasOlder ||
+    ended
+  ) {
     return null;
   }
   return events.some((e) => e.type === "user")
     ? null
-    : { text: firstText, after: 0 };
+    : {
+        text: firstText,
+        after: 0,
+        ...(attachments?.length && { attachments }),
+      };
 }
 
 /**
@@ -76,16 +91,20 @@ export function firstSendPending(
  *
  * @remarks The server message comes first, because the cap and memory refusals carry their own text.
  */
-export function chatSendFailureCopy(failure: {
-  status: number;
-  error: string | null;
-  reason: string | null;
-  message?: string;
-}): string {
+export function chatSendFailureCopy(
+  failure: SendFailure,
+  agentLabel?: string,
+): string {
+  if (failure.error === "provider-not-ready")
+    return providerUnavailable(agentLabel ?? "Agent", failure.reason);
   if (failure.message !== undefined && failure.message !== "") {
     return failure.message;
   }
-  const copy = sendFailureCopy(failure);
+  if (failure.error === "invalid-model")
+    return "This model is unavailable. Choose another model and send again.";
+  if (failure.error === "invalid-effort")
+    return "This effort is unavailable. Choose another effort and send again.";
+  const copy = sendFailureCopy(failure, agentLabel);
   const unknown =
     copy ===
     sendFailureCopy({ status: failure.status, error: null, reason: null });

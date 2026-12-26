@@ -1,3 +1,4 @@
+import { fileSearchHandlers } from "../file-search/index.js";
 import { stopCount, holdBody } from "../chat-queue/index.js";
 import { chatRepository } from "./chat-worktree.service.js";
 import { Router } from "express";
@@ -20,6 +21,7 @@ import {
 } from "../../routes/session-transcript.route.js";
 import {
   answerChat,
+  requireChat,
   chatCommandList,
   chatModelState,
   chatRecord,
@@ -150,6 +152,7 @@ chatsRouter.post("/chats/:id/input", async (req, res) => {
     text,
     attachments,
     id: messageId,
+    delivery,
   } = parseOrThrow(inputBodySchema, req.body);
   const body: ChatInputResponse = {
     result: await orFail(
@@ -158,6 +161,7 @@ chatsRouter.post("/chats/:id/input", async (req, res) => {
         sendChatInput(id, text, attachments ?? [], false, {
           id: messageId,
           arrival,
+          delivery,
         }),
       "[chats] send failed:",
     ),
@@ -194,8 +198,13 @@ chatsRouter.post(
   },
 );
 
+chatsRouter.get(
+  "/chats/:id/files",
+  ...fileSearchHandlers((params) => requireChat(chatId(params)).folder),
+);
+
 chatsRouter.get("/chats/:id/commands", async (req, res) => {
-  res.status(200).json({ commands: await chatCommandList(chatId(req.params)) });
+  res.status(200).json(await chatCommandList(chatId(req.params)));
 });
 
 chatsRouter.get("/chats/:id/model", async (req, res) => {

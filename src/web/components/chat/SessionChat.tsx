@@ -1,3 +1,4 @@
+import type { Delivery } from "../../../shared/chat-queue.js";
 import { answerAllowed, requestPanel } from "../../../shared/chat-motion.js";
 import { useMediaQuery } from "@/components/ui/hooks/use-media-query";
 import { sessionAgentLabel } from "../../../shared/server-version.js";
@@ -9,10 +10,16 @@ import {
   type KeyboardEvent,
   type ReactNode,
 } from "react";
-import type { SessionAttachmentUpload } from "../../../shared/session-attachments.js";
+import { ChatAttachmentContext } from "./ChatAttachments";
+import {
+  attachmentDraft,
+  type SessionAttachment,
+  type SessionAttachmentUpload,
+} from "../../../shared/session-attachments.js";
 import type {
   ClearContext,
   CommandItem,
+  ComposerCapabilities,
 } from "../../../shared/chat-commands.js";
 import { isPartialAnswer } from "../../../shared/chat-merge.js";
 import { withPendingSend } from "../../../shared/chat-groups.js";
@@ -58,11 +65,16 @@ import { ChatRequestCard } from "./ChatRequestCard";
 import { ChatMessageList } from "./ChatMessageList";
 import { MoveToChatBar, type MoveToChatBarProps } from "./MoveToChatBar";
 import { PanelAlert, PanelMutedNotice } from "./PanelNotice";
+import type { FileSearch } from "../../../shared/file-mentions.js";
 
 interface SessionChatProps {
+  runtime?: "stream" | "tmux";
+  capabilities?: ComposerCapabilities;
+  searchFiles?: FileSearch;
   agentLabel?: string;
   statusBar?: SessionStatusBar;
   sessionId?: string;
+  firstPreviews?: Record<string, string>;
   load: "pending" | "error" | "success";
   found: boolean;
   history?: boolean;
@@ -81,6 +93,7 @@ interface SessionChatProps {
   onSend: (
     text: string,
     attachments: SessionAttachmentUpload[],
+    delivery?: Delivery,
   ) => Promise<boolean>;
   onOpenTerminal?: () => void;
   stream?: SessionChatStream | null;
@@ -107,6 +120,7 @@ interface SessionChatProps {
 export function SessionChat({
   statusBar,
   sessionId,
+  firstPreviews,
   load,
   found,
   history,
@@ -146,11 +160,16 @@ export function SessionChat({
   },
   escapeToLog = false,
   commands,
+  runtime,
+  capabilities,
+  searchFiles,
   clearConfirm = null,
 }: SessionChatProps) {
   const [sent, setSent] = useState<{
     text: string;
     after: number;
+    attachments: SessionAttachment[];
+    previews: Record<string, string>;
     sessionId?: string;
   } | null>(null);
   const events = useMemo(
@@ -280,19 +299,27 @@ export function SessionChat({
   const send = async (
     text: string,
     attachments: SessionAttachmentUpload[],
+    delivery?: Delivery,
   ): Promise<boolean> => {
     if (questionListed) return false;
-    if (composer.enabled && composer.onStored) return onSend(text, attachments);
+    if (
+      !attachments.length &&
+      (delivery || (composer.enabled && composer.onStored))
+    )
+      return onSend(text, attachments, delivery);
+    const { attachments: files, previews } = attachmentDraft(attachments);
     const mine = {
       text,
+      attachments: files,
+      previews,
       after:
         transcriptEvents.filter((event) => !isPartialAnswer(event)).at(-1)
-          ?.seq ?? 0,
+          ?.seq ?? -1,
       sessionId,
     };
-    if (text.trim() !== "") setSent(mine);
+    if (text.trim() !== "" || files.length) setSent(mine);
     try {
-      return await onSend(text, attachments);
+      return await onSend(text, attachments, delivery);
     } finally {
       setSent((current) => (current === mine ? null : current));
     }
@@ -372,21 +399,31 @@ export function SessionChat({
           </EmptyHeader>
         </Empty>
       ) : (
-        <ChatMessageList
-          key={sessionId}
-          history={history ?? !live}
-          events={events}
-          hasOlder={hasOlder}
-          loadingOlder={loadingOlder}
-          onLoadOlder={onLoadOlder}
-          live={live}
-          localAnswers={localAnswers}
-          working={working}
-          requestOpen={requestOpen ?? request !== null}
-          activity={activity}
-          status={activityStatus}
-          focusable={escapeToLog}
-        />
+        <ChatAttachmentContext.Provider
+          value={{
+            sessionId,
+            previews:
+              sent && sent.sessionId === sessionId
+                ? sent.previews
+                : firstPreviews,
+          }}
+        >
+          <ChatMessageList
+            key={sessionId}
+            history={history ?? !live}
+            events={events}
+            hasOlder={hasOlder}
+            loadingOlder={loadingOlder}
+            onLoadOlder={onLoadOlder}
+            live={live}
+            localAnswers={localAnswers}
+            working={working}
+            requestOpen={requestOpen ?? request !== null}
+            activity={activity}
+            status={activityStatus}
+            focusable={escapeToLog}
+          />
+        </ChatAttachmentContext.Provider>
       )}
       <div
         data-request-open={request === null ? undefined : ""}
@@ -414,6 +451,7 @@ export function SessionChat({
         <StreamRequests
           key={`requests:${sessionId}`}
           held={held}
+          agentLabel={agentLabel}
           stream={shown}
           draft={draft}
           onDraft={keepDraft}
@@ -472,6 +510,7 @@ export function SessionChat({
               placeholder={answer === null ? undefined : "Type your own answer"}
               onDraftChange={onDraftChange}
               answer={answer}
+              agentLabel={agentLabel}
               onSend={send}
               onOpenTerminal={onOpenTerminal}
               status={status}
@@ -493,6 +532,9 @@ export function SessionChat({
               draftKey={draftKey}
               preset={preset}
               commands={commands}
+              runtime={runtime}
+              capabilities={capabilities}
+              searchFiles={searchFiles}
               restore={restore}
             />
           </div>
@@ -514,6 +556,7 @@ function leaveRequest(
 }
 
 interface StreamRequestsProps {
+  agentLabel?: string;
   held: boolean;
   stream: SessionChatStream | null;
   draft: QuestionDraft;
@@ -522,6 +565,7 @@ interface StreamRequestsProps {
 }
 
 function StreamRequests({
+  agentLabel,
   held,
   stream: liveStream,
   draft: liveDraft,
@@ -563,7 +607,11 @@ function StreamRequests({
           key={request.id}
           closing={inert}
           onClosed={() => setLast(null)}
-          request={request}
+          request={
+            request.agent || !agentLabel
+              ? request
+              : { ...request, agent: agentLabel }
+          }
           pending={stream.answering === request.id}
           error={
             stream.answerError?.requestId === request.id

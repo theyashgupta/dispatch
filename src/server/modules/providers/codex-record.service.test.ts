@@ -584,3 +584,116 @@ void test("a socket failure during fill blocks adoption until a new start", asyn
     { type: "turn.ended", turnId: "new", status: "completed", code: "success" },
   ]);
 });
+
+void test("a chat notice is a complete Codex log before a thread exists", async () => {
+  const { writeCodexChatNotice } = await import("./codex-record.service.js");
+  const id = randomUUID();
+  writeCodexChatNotice(id, "Moved");
+  assert.throws(() => writeCodexChatNotice(id, "Duplicate"));
+  const events = lines(log(id)).flatMap((line) =>
+    createCodexLogMapper({ cwd: "." }).push(line),
+  );
+  assert.deepEqual(
+    events.map((e) => e.type),
+    ["notice"],
+  );
+  assert.equal(events[0].type === "notice" && events[0].text, "Moved");
+  record.delete(id);
+  assert.equal(existsSync(log(id)), false);
+});
+
+test("thread start and resume preserve the original bytes without chat tools", async (t) => {
+  const { encodeFrame, decodeFrames } = await import("./utils/index.js");
+  const threadId = randomUUID();
+  const mcp = { url: "/mcp", http_headers: { Authorization: "Bearer sample" } };
+  const calls: string[] = [];
+  const events: TurnDetails[] = [];
+  t.mock.method(
+    http,
+    "request",
+    (options: { headers: Record<string, string> }) => {
+      const accept = createHash("sha1")
+        .update(
+          options.headers["Sec-WebSocket-Key"] +
+            "258EAFA5-E914-47DA-95CA-C5AB0DC85B11",
+        )
+        .digest("base64");
+      const decode = decodeFrames(true);
+      const peer = new EventEmitter();
+      const stream = Object.assign(peer, {
+        end() {},
+        resume() {},
+        destroy() {},
+        write(bytes: Buffer) {
+          for (const frame of decode(bytes)) {
+            const { method, id, params } = JSON.parse(
+              frame.payload.toString(),
+            ) as { method: string; id?: number; params?: { config?: unknown } };
+            if (id === undefined) continue;
+            if (method === "thread/start" || method === "thread/resume")
+              calls.push(JSON.stringify(params));
+            const result =
+              method === "thread/turns/list"
+                ? { data: [], nextCursor: null }
+                : { thread: { id: threadId }, model: "m" };
+            peer.emit(
+              "data",
+              encodeFrame(1, Buffer.from(JSON.stringify({ id, result }))),
+            );
+          }
+        },
+      });
+      const req = new EventEmitter();
+      return Object.assign(req, {
+        setTimeout() {},
+        end() {
+          req.emit(
+            "upgrade",
+            { statusCode: 101, headers: { "sec-websocket-accept": accept } },
+            stream,
+            Buffer.alloc(0),
+          );
+        },
+      });
+    },
+  );
+  syncBuiltinESMExports();
+  try {
+    const provider = createCodexProvider({
+      server: {
+        start: () => Promise.resolve({ socketPath: "unused" }),
+        stop: () => Promise.resolve(),
+      },
+    });
+    for (const dispatch of [undefined, mcp]) {
+      for (const nativeId of [undefined, threadId]) {
+        const session = await provider.open({
+          sessionId: "chat:a",
+          cwd: ".",
+          nativeId,
+          ...(dispatch && { mcp: dispatch }),
+          turn: () => ({ model: null, effort: null, permissionPolicy: [] }),
+          lookup: () => undefined,
+          onEvent: (e) => events.push(e),
+        });
+        await session.close();
+      }
+      const policy = {
+        sandbox: "read-only",
+        approvalPolicy: "on-request",
+        approvalsReviewer: "user",
+      };
+      const extra = dispatch ? { config: { mcp_servers: { dispatch } } } : {};
+      assert.deepEqual(calls.splice(0), [
+        JSON.stringify({ ...extra, cwd: ".", ...policy }),
+        JSON.stringify({ ...extra, ...policy, threadId, excludeTurns: true }),
+      ]);
+    }
+    const saved = readFileSync(log(threadId), "utf8");
+    assert.ok(saved.length > 0);
+    assert.doesNotMatch(saved + JSON.stringify(events), /Bearer sample/);
+  } finally {
+    t.mock.restoreAll();
+    syncBuiltinESMExports();
+  }
+});

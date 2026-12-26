@@ -1,4 +1,6 @@
-import { hash } from "node:crypto";
+import type { Delivery } from "../../../shared/chat-queue.js";
+import { randomUUID } from "node:crypto";
+import { registerAttachments } from "../../modules/chat-attachments/index.js";
 import {
   enqueueMessage,
   stopCount,
@@ -21,19 +23,14 @@ import {
   type SessionAttachmentUpload,
   type SniffedType,
 } from "../../../shared/session-attachments.js";
-import {
-  resolveCommand,
-  TERMINAL_ONLY_REASON,
-} from "../../../shared/chat-commands.js";
-import {
-  KEYLESS_STATES,
-  MODE_CHARACTERS,
-} from "../../../shared/session-input-rules.js";
+import { KEYLESS_STATES } from "../../../shared/session-input-rules.js";
 import { questionOpen, permissionHeld } from "../../modules/questions/index.js";
 import {
+  assertTypable,
   NO_SESSION_PROVIDER_ID,
   getProvider,
   chatCommands,
+  composerCommands,
 } from "../../modules/providers/index.js";
 import { isStreamCard } from "../../../shared/stream-session.js";
 import { saveUploads, UploadsRefusedError } from "../infra/session-uploads.js";
@@ -51,7 +48,12 @@ import {
 import { boardRepository } from "../../store/board-repository.js";
 import { currentTranscriptPath } from "./session-transcript.js";
 import { rootOf } from "./supervisor-record.js";
-import { queueTextTarget, sendStream, streamStatus } from "./stream-session.js";
+import {
+  queueTextTarget,
+  sendStream,
+  streamStatus,
+  supportsSteer,
+} from "./stream-session.js";
 
 export type InputResult = SendResult | "queued" | QueueState;
 
@@ -162,55 +164,6 @@ export function assertKeysAllowed(
   }
 }
 
-/**
- * Throw the typed 400 when a text cannot be typed as one line of input.
- *
- * @remarks
- * Claude Code reads a first `!`, `#`, `&` or `@` as an input mode (a shell command, a memory write),
- * so such a text is refused before the send. A first `/` is a command: it passes only when the list
- * of `cwd` names it and the web does not run it as a client action, because the CLI sends an unknown
- * command to the model as plain text. The check runs on the line that is typed, so a leading control
- * character cannot hide the mode key.
- */
-async function assertTypable(
-  text: string,
-  cwd: string,
-  runtime: "stream" | "tmux",
-  providerId: string,
-): Promise<void> {
-  if (providerId === "codex") {
-    if (!text.trim()) throw new ValidationError("invalid-text");
-    return;
-  }
-  const line = getProvider(providerId).pane.typedLine(text);
-  if (line === "") {
-    throw new ValidationError("invalid-text", {
-      reason: "text is empty after control characters are removed",
-    });
-  }
-  if (line.startsWith("/")) {
-    const resolved = resolveCommand(
-      line,
-      await chatCommands(cwd, undefined, runtime),
-    );
-    if (
-      resolved.kind === "unsupported" ||
-      (resolved.kind === "run" && resolved.item.run === "client")
-    ) {
-      throw new ValidationError("command-unsupported", {
-        reason: TERMINAL_ONLY_REASON,
-        message: TERMINAL_ONLY_REASON,
-      });
-    }
-    return;
-  }
-  if (MODE_CHARACTERS.has(line.charAt(0))) {
-    throw new ValidationError("invalid-text", {
-      reason: "text starts with a mode character",
-    });
-  }
-}
-
 function refuseAttachment(
   rule: AttachmentRule,
   reason: string,
@@ -298,16 +251,13 @@ function withPaths(text: string, paths: string[], gap: string): string {
  *
  * @remarks With no image the message stays a plain string, and an empty text block is never sent.
  */
-async function streamContent(
-  root: string,
+function streamContent(
+  saved: string[],
   text: string,
   files: Attachment[],
-): Promise<UserContent> {
+): UserContent {
   const images = files.filter((f) => f.type.kind === "image");
-  const paths = await saveAll(
-    root,
-    files.filter((f) => f.type.kind !== "image"),
-  );
+  const paths = saved.filter((_, i) => files[i].type.kind !== "image");
   const body = withPaths(text.trim(), paths, "\n\n");
   if (images.length === 0) return body;
   const blocks: UserContentBlock[] = images.map((f) => ({
@@ -404,6 +354,13 @@ export async function cardCommands(card: Card) {
   );
 }
 
+export async function cardCommandList(card: Card) {
+  const active = card.sessions?.find(
+    (session) => session.id === card.activeSessionId,
+  );
+  return composerCommands(active, await cardCommands(card));
+}
+
 export interface StreamInputTarget {
   provider: string;
   ownerId: string;
@@ -419,15 +376,21 @@ async function sendStreamInput(
   files: Attachment[],
   continuation = false,
 ): Promise<InputResult> {
-  const content =
-    files.length === 0 ? text : await streamContent(target.root, text, files);
+  const paths = await saveAll(target.root, files);
+  const references = registerAttachments(
+    target.sessionId,
+    target.ownerId,
+    files,
+    paths,
+  );
+  const content = files.length === 0 ? text : streamContent(paths, text, files);
   const sent = await sessionTools.sendStream(
     target.ownerId,
     target.sessionId,
     content,
     false,
     text.trim(),
-    files.map(({ name, type }) => ({ name, kind: type.kind })),
+    references,
     ...(continuation ? ([true] as const) : ([] as const)),
   );
   return sent === "sent" ? "confirmed" : "queued";
@@ -444,8 +407,18 @@ export async function streamSendInput(
   text: string,
   uploads: SessionAttachmentUpload[],
   accepts: () => void,
-  options: { id?: string; continuation?: boolean; arrival?: number } = {},
+  options: {
+    id?: string;
+    continuation?: boolean;
+    arrival?: number;
+    delivery?: Delivery;
+  } = {},
 ): Promise<InputResult> {
+  const delivery = supportsSteer(target.sessionId, target.provider)
+    ? options.delivery
+    : undefined;
+  if (!options.id && delivery === "steer")
+    options = { ...options, id: randomUUID() };
   if (options.id) {
     const arrival = options.arrival ?? stopCount();
     const id = options.id;
@@ -464,6 +437,12 @@ export async function streamSendInput(
         const duplicate = knownMessage(id, target.sessionId);
         if (duplicate) return Promise.resolve(duplicate);
         accepts();
+        const references = registerAttachments(
+          target.sessionId,
+          target.ownerId,
+          files,
+          paths,
+        );
         return Promise.resolve(
           enqueueMessage(
             {
@@ -473,18 +452,10 @@ export async function streamSendInput(
               text,
               state: "waiting",
               system: false,
-              files: files.map(({ name, bytes, type }, i) => ({
-                name,
-                kind: type.kind,
-                path: paths[i],
-                sha256: hash("sha256", bytes),
-                size:
-                  type.kind === "image"
-                    ? Math.ceil(bytes.length / 3) * 4
-                    : paths[i].length,
-              })),
+              files: references,
             },
             arrival,
+            delivery,
           ),
         );
       });
@@ -520,6 +491,7 @@ export async function userSendInput(
   id?: string,
   sessionId?: string,
   arrival = stopCount(),
+  delivery?: Delivery,
 ): Promise<InputResult> {
   if (sessionId !== undefined && sessionId !== card.activeSessionId)
     throw new ConflictError("session-changed");
@@ -539,7 +511,7 @@ export async function userSendInput(
           throw new ConflictError("session-changed");
         assertStreamAccepts(card, session);
       },
-      { id, arrival },
+      { id, arrival, delivery },
     );
   }
   return withTurnAdmission(async () => {
@@ -577,10 +549,9 @@ export async function userSendInput(
         sessionProvider(session),
       ).pane.captureForInput(`=${session.tmuxSession}:`);
       if ("reason" in capture) refuseInput(capture.reason);
-      const line =
-        files.length === 0
-          ? text
-          : withPaths(text, await saveAll(rootOf(card, session), files), " ");
+      const paths = await saveAll(rootOf(card, session), files);
+      registerAttachments(session.id, card.id, files, paths);
+      const line = withPaths(text, paths, " ");
       const path = await currentTranscriptPath(card, session);
       const before =
         path === null

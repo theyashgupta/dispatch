@@ -21,7 +21,7 @@ Use the first row that matches the convention.
 | A raw design value (colour, size, motion)                       | Token gate       | `scripts/check-token-gates.mjs`                                                |
 | The convention needs types or a count of readers                | No gate          | Write it in the rule file of the layer                                         |
 
-Prefer oxlint to ESLint. Use ESLint only for `boundaries`, `check-file`, `jsdoc`, `comments-jsdoc-only` and `react-hooks`.
+Prefer oxlint to ESLint. Use ESLint only for `boundaries`, `check-file`, `jsdoc` and five `react-hooks` rules (`purity`, `globals`, `immutability`, `config` and `gating`). Oxlint runs `local/comments-jsdoc-only` and the other 11 React rules.
 
 ## Step 2: write the gate
 
@@ -36,14 +36,14 @@ Prefer oxlint to ESLint. Use ESLint only for `boundaries`, `check-file`, `jsdoc`
 
 1. Put the decision in a pure exported function. Only `main` reads git or the disk.
 2. Add `scripts/<name>.test.mjs` with a red case, a green case and an exemption case.
-3. Add the script to `check:unlocked` in `package.json`, before `test:timing`.
+3. Add the script to `check:gates` in `package.json`.
 4. A script that a hook also calls fails open on bad input.
 
 ## Step 3: add an exemption
 
 1. Add the file to the list of the gate in `scripts/gate-exemptions.mjs`, with a reason. Do not use an inline disable comment.
 2. The reason tells why the file is not fixed now.
-3. `npm run check-exemptions` fails when an entry names a file that does not exist or has no reason. It also fails on an inline disable of a `syntax/`, `local/` or `boundaries/` rule.
+3. `npm run check-exemptions` fails when an entry names a file that does not exist or has no reason. It also fails on a blanket disable or an inline disable of a `syntax/`, `local/` or `boundaries/` rule, `exhaustive-deps` or `rules-of-hooks`.
 4. A layout or companion exemption that matches no failure fails the gate. When you fix the file, remove its entry.
 
 ## Step 4: prove the gate

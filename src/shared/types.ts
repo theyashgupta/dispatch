@@ -269,6 +269,11 @@ export interface Card {
   notice?: CardNotice;
 
   provisioningStep?: string | null;
+  provisioningIntent?: {
+    provider: "codex";
+    newSession?: boolean;
+    sessionId?: string;
+  };
   startError?: StartError | null;
   startWarning?: string | null;
   outputChangedAt?: string;
@@ -328,6 +333,8 @@ export interface Card {
  */
 export interface Session {
   provider?: string;
+  /** A failed stop still needs its session id to verify the app-server process group. */
+  codexStopPending?: boolean;
   agentLabel?: string;
   /** Opaque `randomUUID()` identity. See docs/adr/session-fields.md. */
   id: string;
@@ -485,6 +492,8 @@ export interface TerminalError {
 }
 
 export interface StartError {
+  sessionId?: string;
+  provider?: "codex";
   step: string;
   stderr: string;
   variant?: "config" | "branch-conflict" | "repl-timeout" | "generic";

@@ -1,3 +1,4 @@
+import type { Delivery } from "../../../shared/chat-queue.js";
 import {
   storeFailedFirst,
   deleteQueue,
@@ -5,6 +6,7 @@ import {
   storing,
   stopCount,
 } from "../chat-queue/index.js";
+import { limitMoveCandidates } from "../../services/orchestration/account-chain.js";
 import { holdStream } from "../../services/orchestration/stream-session.js";
 import { forgetChat } from "../../shared/session-activity.js";
 import { assertChatWorktreePresent } from "./chat-worktree.service.js";
@@ -13,15 +15,16 @@ import {
   sessionProvider,
 } from "../../../shared/active-session.js";
 import { withTurnAdmission } from "../updates/index.js";
-import type { CommandItem } from "../../../shared/chat-commands.js";
 import {
   type KeptFile,
   keepLastFile,
+  writeCodexChatNotice,
   getHistory,
   getProvider,
   lookupProvider,
   modelChoiceArgs,
   chatCommands,
+  composerCommands,
 } from "../providers/index.js";
 import { DEFAULT_BOARD_KEY } from "../../../shared/board-key.js";
 import {
@@ -153,6 +156,7 @@ async function claudeTrusts(
 }
 
 export const chatStreamTools = {
+  candidates: limitMoveCandidates,
   lookupProvider,
   resolveClaude: () => resolveBinaryPath("claude"),
   resolveAccount: resolveLaunchAccount,
@@ -248,6 +252,7 @@ export async function removeChat(
     if (afterStop) await afterStop();
     const thread = agentSessionId(records.get(id) ?? chat);
     if (thread) provider.record?.delete(thread);
+    if (await chatIntroFile(chat)) provider.record?.delete(id);
     await deleteChatRow(id);
   } catch (err) {
     deleted.delete(id);
@@ -283,8 +288,21 @@ export function chatTranscriptFile(
   });
 }
 
-export async function insertChat(row: ChatRow): Promise<void> {
-  await putChatRow({ ...row });
+/** The opening notice belongs to the chat even before Codex assigns a thread id. */
+function chatIntroFile(chat: ChatRow): Promise<string | null> {
+  return chat.provider === "codex"
+    ? chatTranscriptFile({ ...chat, claudeSessionId: chat.id })
+    : Promise.resolve(null);
+}
+
+export async function insertChat(row: ChatRow, notice?: string): Promise<void> {
+  if (notice) writeCodexChatNotice(row.id, notice);
+  try {
+    await putChatRow({ ...row });
+  } catch (error) {
+    if (notice) lookupProvider("codex").record?.delete(row.id);
+    throw error;
+  }
   records.set(row.id, row);
 }
 
@@ -719,7 +737,12 @@ export function sendChatInput(
   text: string,
   uploads: SessionAttachmentUpload[],
   first = false,
-  options: { id?: string; continuation?: boolean; arrival?: number } = {},
+  options: {
+    id?: string;
+    continuation?: boolean;
+    arrival?: number;
+    delivery?: Delivery;
+  } = {},
 ): Promise<InputResult> {
   if (first) options = { ...options, id };
   const arrival = options.arrival ?? stopCount();
@@ -741,7 +764,12 @@ async function sendAdmitted(
   id: string,
   text: string,
   uploads: SessionAttachmentUpload[],
-  options: { id?: string; continuation?: boolean; arrival: number },
+  options: {
+    id?: string;
+    continuation?: boolean;
+    arrival: number;
+    delivery?: Delivery;
+  },
 ): Promise<InputResult> {
   for (let p = stopping.get(id); p; p = stopping.get(id)) await p;
   sending.set(id, (sending.get(id) ?? 0) + 1);
@@ -941,16 +969,21 @@ export async function startChats(): Promise<() => void> {
     return {
       provider: sessionProvider(chat),
       live: streamStatus(chat.id, key).alive || streamLaunching(key),
-      locate: async () => ({
-        contextMax: chat.contextMax,
-        ...keepLastFile(
-          shownFiles,
-          chat.id,
-          await chatTranscriptFile(chat),
-          agentSessionId(chat) ?? null,
-        ),
-        cwd: chat.folder,
-      }),
+      locate: async () => {
+        const intro = await chatIntroFile(chat);
+        const file = await chatTranscriptFile(chat);
+        return {
+          contextMax: chat.contextMax,
+          ...keepLastFile(
+            shownFiles,
+            chat.id,
+            file ?? intro,
+            agentSessionId(chat) ?? null,
+          ),
+          intro: file ? intro : null,
+          cwd: chat.folder,
+        };
+      },
     };
   });
   await markLostTurns();
@@ -970,7 +1003,10 @@ export async function startChats(): Promise<() => void> {
   return () => clearInterval(timer);
 }
 
-export async function chatCommandList(id: string): Promise<CommandItem[]> {
+export async function chatCommandList(id: string) {
   const chat = requireChat(id);
-  return sessionProvider(chat) === "codex" ? [] : chatCommands(chat.folder);
+  return composerCommands(
+    chat,
+    sessionProvider(chat) === "codex" ? [] : await chatCommands(chat.folder),
+  );
 }

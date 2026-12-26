@@ -8,8 +8,17 @@ Line form: `- Area: limit (ticket or pull request; release)`. A mark of `(not ch
 2. The card whose change corrects a limit removes its line, in the same pull request.
 3. The release card replaces `next` with the version.
 
+## File mentions
+
+- Chat: File search stops after 25,000 entries. Files and folders past that limit do not appear in suggestions. (LOCAL-460; next)
+- Chat: A tmux chat refuses a message that starts with an @ mention. Put text before the mention. (LOCAL-460; next)
+- Chat: Outside Git repositories, file search does not apply .gitignore rules. (LOCAL-460; next)
+- Chat: File search can show some sensitive file names: `keys/service.json`, `api-keys/prod.txt`, `credentials.json_old`, `credentials.sql` and `secrets.zsh`. It does not show file content. (LOCAL-460; next)
+
 ## Queue
 
+- Queue: On a card or PR review, a message that still uploads when you press Stop can run after the Stop. (LOCAL-497; next)
+- Queue: On a card or PR review, a message whose text came back to the composer can be sent 2 times when you send it again. (LOCAL-497; next)
 - Queue: The box can lose a refused short message. This occurs when the text typed during the send contains it, for example "ok" in "look". (LOCAL-436, #645; 4.29.0)
 - Queue: An edit inside the sent text during a send, then a refusal, leaves both versions in the box. (LOCAL-436, #645; 4.29.0)
 - Queue: A double send is possible in a narrow case. After a reload or a chat change, "not found" can arrive before the server reads the first try. (LOCAL-436, #645; 4.29.0)
@@ -20,7 +29,7 @@ Line form: `- Area: limit (ticket or pull request; release)`. A mark of `(not ch
 - Queue: The first message of a new chat has no retry id. A lost reply can create a second chat. (LOCAL-436, #645; 4.29.0)
 - Queue: A 409 that stored nothing keeps the box locked. (LOCAL-436, #645; 4.29.0)
 - Queue: A 500 with a reason shows only the lock line. (LOCAL-436, #645; 4.29.0)
-- Queue: File contents stay in memory only. (LOCAL-436, #645; 4.29.0)
+- Queue: The browser keeps unsent file contents in memory only. (LOCAL-436, #645; 4.29.0)
 - Queue: The server forgets an id after 50 later messages. (LOCAL-436, #645; 4.29.0)
 - Queue: A duplicated tab or blocked browser storage loses the lock protection. (LOCAL-436, #645; 4.29.0)
 - Queue: A final refusal can lose its reason after you leave the chat. A recalled prompt then stays only in the history. (LOCAL-436, #645; 4.29.0)
@@ -39,6 +48,12 @@ Line form: `- Area: limit (ticket or pull request; release)`. A mark of `(not ch
 - Queue: A waiting or sent message of the plain chat queue can be missing from the screen or show as a false copy (also after `/clear` or `/compact`). You cannot edit a held row, and after **Remove** the focus goes to the next row. The focus, **Show all** and the live region of the rows are not verified in a browser. (no reference; 4.28.5) (not checked again)
 
 ## Chat
+
+- Chat: For equal pictures, the viewer follows the first new match or the last earlier match. It can select the wrong message, especially if no stored picture marks where older history ends. It can miss a renamed copy with a different URL already listed when the viewer opens. If you open a queued preview while its stored copy is already listed, the viewer keeps the preview as an extra entry. (LOCAL-500; next)
+- Chat: File chips show the name only. T3 Code also offers a download. (LOCAL-458; next)
+- Chat: When you send the same picture under two names, both messages show the name that was first used last. (LOCAL-458; next)
+- Chat: A picture becomes unavailable when its workspace or review worktree is removed. (LOCAL-458; next)
+- Chat: Old messages without attachment records keep their original placeholders and file paths. (LOCAL-458; next)
 
 - Chat: The handoff secret scan is pattern based and incomplete. It does not detect other Authorization and Bearer syntax, other key labels and key names, secrets split with extra characters or across three or more items, encoded or coloured text, URLs with no scheme or no password part, other command flags, and other vendor token formats. (LOCAL-474; next)
 - Chat: The handoff scan can miss a password in a web link if it starts with digits followed by `/`, `?` or `#`, or contains a space, quote or backtick. (LOCAL-474; next)
@@ -112,6 +127,7 @@ Line form: `- Area: limit (ticket or pull request; release)`. A mark of `(not ch
 
 ## Board
 
+- Board: When shell jobs and agents run together, the park refusal shows the first task label and the agent and wake counts. The session does not store a shell job count. (LOCAL-498; next)
 - Board: A group member that got its session before 4.28.4 still shows these controls, which the server refuses: Continue in terminal, Back to chat, the automatic terminal reconnect, Switch to chat view, the session switcher, Stop on a Done member, the editor buttons, Retry cleanup and the Workspaces buttons. Unwind the group, then the card acts as a normal card. (no reference; 4.28.4) (not checked again)
 - Board: A group member that got its session before 4.28.4 can keep a live session in **Done** with no cleanup date. (no reference; 4.28.4) (not checked again)
 - Board: A card that had a session cannot join a group again until Reset, also after Unwind. (no reference; 4.28.4) (not checked again)
@@ -176,14 +192,16 @@ Line form: `- Area: limit (ticket or pull request; release)`. A mark of `(not ch
 
 ## Review
 
-- Review: Spend cap: A result with no cost can make the count too low. (LOCAL-411; 4.28.2)
+- Review: Spend cap: A result with no cost is not counted. This is not seen with the real CLI. (LOCAL-411; next)
 - Review: Spend cap: The cost that the cap timer counts is not limited to the budget, so it can be too high. (LOCAL-411; 4.28.2)
 - Review: Spend cap: After a failed write of the capped status, the partial usage of the stopped queued turn is not counted. From a reading of the code. (LOCAL-411; 4.28.2)
 - Review: Spend cap: A review that runs in tmux has no live cap on a done run. (LOCAL-411; 4.28.2)
 - Review: Spend cap: After a failed session cost write, the charge is counted only when a later result of the same conversation arrives. After a server restart it can be counted 2 times. (LOCAL-411; 4.28.2)
-- Review: Spend cap: The code assumes that a resumed Claude process reports the cost of the conversation before the resume. This is not checked with the real CLI. (LOCAL-411; 4.28.2)
 - Review: Spend cap: If the CLI does not carry the cost total of a conversation over a resume, a turn can be counted too low after 2 account moves. (LOCAL-411; 4.28.2)
-- Review: Spend cap: It is not verified that a Claude process that Dispatch stops saves its total. If it does not, Dispatch counts less than the real cost for that step. (LOCAL-411; 4.28.2)
+- Review: Spend cap: From a reading of the code, not from a run: a Claude process that Dispatch stops during a turn, or that ends with SIGKILL or with no signal, may not save its cost total. Dispatch then counts less than the real cost for that step. (LOCAL-411; next)
+- Review: Spend cap: From a reading of the code, not from a run: a resume on a second account may not carry the cost total. The count can then be too low. (LOCAL-411; next)
+- Review: Spend cap: From a reading of the code, not from a run: a terminal (tmux) conversation that resumes in the chat may bring its cost total with it. The terminal spend can then count 2 times. (LOCAL-411; next)
+- Review: Spend cap: From a reading of the code, not from a run: the CLI documentation says that a crash can set the cost fields to 0. A total of 0 resets the stored CLI total, so the next total counts whole and the review can stop early. (LOCAL-411; next)
 - Review: Spend cap: A cap stop with no result and then a resume can count the interrupted turn 2 times. This is inferred. (LOCAL-411; 4.28.2)
 - Review: Spend cap: The cap timer of an old run does nothing when a newer run exists. A review of the code reports that it can still cap the new run during Run again. No charge is lost. (LOCAL-411; 4.28.2)
 - Review: Spend cap: An old tmux review that moves to the stream can lose the spend since the last background check (15 seconds). (LOCAL-411; 4.28.2)
@@ -243,6 +261,9 @@ Line form: `- Area: limit (ticket or pull request; release)`. A mark of `(not ch
 
 ## Codex
 
+- Codex: On a Codex card or PR review, a file with no text that Stop cancels before the turn starts is shown nowhere. (LOCAL-497; next)
+- Codex: It is not checked against a real Codex turn that Codex marks a taken steer with the message id. Without that mark, Dispatch shows that the steer may not have been delivered. (LOCAL-457; next)
+- Codex: It is not checked against a real Codex turn that Stop drops a steer that Codex did not take yet. (LOCAL-457; next)
 - Codex: Codex chats do not accept images. (LOCAL-456; next)
 - Codex: Stop returns queued texts to the composer. It does not return the text of the running turn. (LOCAL-456; next)
 - Codex: After Dispatch crashes, the Codex server and its turn keep running until the chat opens again or is deleted. (LOCAL-456; next)
@@ -262,13 +283,15 @@ Line form: `- Area: limit (ticket or pull request; release)`. A mark of `(not ch
 - Codex: Codex event log: After a failed write the log stays off until it opens again. Events still go out. (no reference; 4.28.3) (not checked again)
 - Codex: Codex event log: With an empty log, the usage of a cancelled turn can count 1 old call. (no reference; 4.28.3) (not checked again)
 - Codex: Codex event log: A `turn/started` event before the `turn/start` reply gives the source `terminal`. (no reference; 4.28.3)
+- Codex: From a reading of the code, not from a run: If you change the active session of a card while its start waits for memory or prepares the worktree, the start can continue on the new session with the wrong provider. (LOCAL-496; next)
+- Codex: If the active session changes to a different provider just after a start request, Dispatch refuses the start. The reason shows only in the server log. (LOCAL-496; next)
 
 ## Other
 
 - Vault: Remote clients can see key names and filled state. You can only view current and previous values on the Mac running Dispatch. (LOCAL-491; next)
 - Push: A remote device must subscribe again after the tunnel stops or its access code changes. (LOCAL-491; next)
 
-- Other: The repository Stop hook still runs `typecheck`, `lint:typed` and `depcruise` where the repository hooks load. This conflicts with the new card check rule. (no reference; 4.28.4)
+- Other: In a card session, the heavy check refusal catches only the scripts `typecheck`, `lint:typed`, `check` and `test`, also when a different script starts them through npm. It does not catch a direct call of a tool such as `tsc`, `tsgo` or `oxlint --type-aware`, or a different heavy script, for example `typecheck:tsgo`, `typecheck:tsc`, `deadcode`, `comment-ratchet`, `test:timing` or `test:visual`. (LOCAL-499; next)
 - Other: The test guard does not catch a shell string, a wrapper such as `env`, `sandbox-exec` or `ttyd`, a child Node process, a direct path with a different file name, `process.kill`, or a test that skips the runner. A caller that catches spawn errors can hide the refusal. (no reference; 4.28.4) (not checked again)
 - Other: In a card session, a test case that needs real tmux now fails. CI runs it. (no reference; 4.28.4)
 - Other: A session that has a shell in its worktree can defeat the base check of `repoHooks`. This is the same as in 4.22.0. (no reference; 4.22.0)
@@ -283,3 +306,9 @@ Line form: `- Area: limit (ticket or pull request; release)`. A mark of `(not ch
 - Other: `npm audit` still reports a moderate `semver` advisory (GHSA-rfgr-cjwv-66j6). (no reference; 4.28.6) (not checked again)
 - Other: The picture tests now also run when the long check fails. That run uses CI minutes. (no reference; 4.28.6)
 - Other: A tmux server and a terminal view process that run during the update keep `NODE_ENV=production` until they restart. Dispatch does not change the environment of a tmux server that runs. (LOCAL-450, #649; 4.29.1)
+
+## Tool server
+
+- Tool server: A different chat of the same user can read the Claude token file between the start of Claude and its first request. (LOCAL-503; next)
+- Tool server: The history mask does not hide a pure hex secret, a secret in a URL, or each random secret. (LOCAL-503; next)
+- Tool server: A Codex server that already runs keeps its old proxy exclusions until it restarts. (LOCAL-503; next)

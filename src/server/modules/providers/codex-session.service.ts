@@ -1,3 +1,5 @@
+import type { SteerResult } from "../../../shared/chat-queue.js";
+import { cardContext, type CardContext } from "./codex-context.service.js";
 import { randomUUID } from "node:crypto";
 import type { SessionModelOption } from "../../../shared/session-model.js";
 import {
@@ -28,10 +30,12 @@ type Client = Pick<
   | "resumeThread"
   | "listTurns"
   | "startTurn"
+  | "steerTurn"
   | "interruptTurn"
   | "answer"
 >;
 interface Server {
+  readonly command?: readonly [string, ...string[]];
   start(key: string): Promise<{ socketPath: string }>;
   stop(key: string): Promise<void>;
 }
@@ -41,7 +45,7 @@ export interface SessionDependencies {
 }
 
 export async function openCodexSession(
-  input: OpenInput,
+  { mcp, ...input }: OpenInput,
   deps: SessionDependencies,
   makeServer: () => Promise<Server>,
   available: boolean,
@@ -68,6 +72,16 @@ export async function openCodexSession(
   let seq = 0;
   let active: string | undefined;
   let pending: (() => void)[] | undefined;
+  const steers = new Map<string, (result: SteerResult) => void>();
+  function settleSteer(id: string, result: SteerResult) {
+    const finish = steers.get(id);
+    steers.delete(id);
+    finish?.(result);
+  }
+  function endSteers() {
+    for (const id of steers.keys()) settleSteer(id, "unknown");
+  }
+  let interrupts = 0;
   let stopping = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const requests = new Map<string, CodexId>();
@@ -88,6 +102,8 @@ export async function openCodexSession(
           event = { ...event };
           delete event.code;
         }
+        if (event.status === "cancelled") interrupts++;
+        endSteers();
         active = undefined;
         requests.clear();
         stopping = false;
@@ -123,6 +139,7 @@ export async function openCodexSession(
   function close(error?: CodexFailure) {
     if (closed) return closing;
     closed = true;
+    endSteers();
     clearTimeout(timer);
     const reason =
       error ?? failure("transport", "closed", "Codex session closed.");
@@ -163,10 +180,43 @@ export async function openCodexSession(
     if (pending) pending.push(apply);
     else apply();
   }
+  function confirmItem(item: unknown) {
+    if (
+      item &&
+      typeof item === "object" &&
+      "type" in item &&
+      item.type === "userMessage" &&
+      "clientId" in item &&
+      typeof item.clientId === "string"
+    )
+      settleSteer(item.clientId, "delivered");
+  }
   const callbacks: CodexCallbacks = {
     onFailure: fail,
     onNotification: (message) =>
-      receive(() => recorder?.onNotification?.(message)),
+      receive(() => {
+        const { method, params } = message;
+        if (active && params.threadId === nativeId) {
+          if (
+            (method === "item/started" || method === "item/completed") &&
+            params.turnId === active
+          )
+            confirmItem(params.item);
+          if (method === "turn/completed") {
+            const turn = params.turn;
+            if (
+              turn &&
+              typeof turn === "object" &&
+              "id" in turn &&
+              turn.id === active &&
+              "items" in turn &&
+              Array.isArray(turn.items)
+            )
+              turn.items.forEach(confirmItem);
+          }
+        }
+        recorder?.onNotification?.(message);
+      }),
     onRequest: (message) =>
       receive(() => {
         requestId = message.id;
@@ -184,8 +234,18 @@ export async function openCodexSession(
       new CodexClient(socketPath, callbacks);
     await client.connect();
     if (transition === "restart_and_resume") {
-      recorder = codexRecord.open(nativeId, emit);
-      const result = await client.resumeThread(nativeId, "ask", cwd);
+      recorder = codexRecord.open(
+        nativeId,
+        emit,
+        input.cardRepos !== undefined,
+      );
+      const result = await client.resumeThread(
+        nativeId,
+        "ask",
+        cwd,
+        undefined,
+        mcp,
+      );
       if (result.thread.id !== nativeId)
         throw new Error("Codex resumed a different thread.");
       recorder.onReply?.("thread/resume", result);
@@ -207,9 +267,17 @@ export async function openCodexSession(
         }
       }
     } else {
-      const result = await client.startThread(cwd, chosen ?? undefined);
+      const result = await client.startThread(
+        cwd,
+        chosen ?? undefined,
+        ...(mcp ? [mcp] : []),
+      );
       nativeId = result.thread.id;
-      recorder = codexRecord.open(nativeId, emit);
+      recorder = codexRecord.open(
+        nativeId,
+        emit,
+        input.cardRepos !== undefined,
+      );
       recorder.onReply?.("thread/start", result);
     }
     if (lost) throw lost;
@@ -220,7 +288,19 @@ export async function openCodexSession(
           next: () => Promise.resolve({ done: true, value: undefined }),
         }),
       },
-      terminal: () => null,
+      terminal: () =>
+        input.cardRepos === undefined || closed || !nativeId || !server.command
+          ? null
+          : {
+              argv: [
+                ...server.command,
+                "resume",
+                nativeId,
+                "--remote",
+                "unix://" + socketPath,
+              ],
+              env: {},
+            },
       close: () => close(),
       configure(options) {
         return new Promise((resolve) => {
@@ -244,10 +324,49 @@ export async function openCodexSession(
       },
       cancel() {
         if (active || pending) {
+          interrupts++;
           stopping = true;
           interrupt();
         }
         return Promise.resolve({ stopped: true, restoreText: null });
+      },
+      get canSteer() {
+        return !!active && !closed && !stopping && !requests.size;
+      },
+      steer(id, text, finish) {
+        if (!active || !session.canSteer)
+          throw new ConflictError("steer-refused");
+        if (steers.has(id)) return;
+        const expected = active;
+        const beforeStop = interrupts;
+        let outcome: SteerResult | undefined;
+        function report(result: SteerResult) {
+          if (outcome === "delivered" || outcome === result) return;
+          outcome = result;
+          finish(result);
+        }
+        steers.set(id, report);
+        void client.steerTurn(nativeId, expected, text, id).then(
+          (reply) => {
+            if (reply?.turnId !== expected) report("unknown");
+          },
+          (error: unknown) => {
+            const declined =
+              error instanceof Error &&
+              "kind" in error &&
+              error.kind !== "transport" &&
+              (error.message === "no active turn to steer" ||
+                error.message === "cannot steer a review turn" ||
+                error.message === "cannot steer a compact turn" ||
+                /^expected active turn id `[^`]+` but found `[^`]+`$/.test(
+                  error.message,
+                ));
+            if (declined && !closed && beforeStop === interrupts) {
+              steers.delete(id);
+              report("declined");
+            } else report("unknown");
+          },
+        );
       },
       async send(content, turn) {
         if (closed || pending || active)
@@ -271,6 +390,12 @@ export async function openCodexSession(
           const model = turn.model ?? current.model;
           const effort = turn.effort ?? current.effort;
           const known = models()?.find((option) => option.value === model);
+          const extra: [approval?: undefined, context?: CardContext] =
+            input.cardRepos
+              ? [undefined, await cardContext(cwd, input.cardRepos)]
+              : [];
+          if (closed) throw new ConflictError("Codex session is closed.");
+          if (stopping) throw new ConflictError("Codex turn was stopped.");
           const result = await client.startTurn(
             nativeId,
             text,
@@ -280,6 +405,7 @@ export async function openCodexSession(
             effort !== null && known && !known.efforts.includes(effort)
               ? null
               : effort,
+            ...extra,
           );
           if (closed) throw new ConflictError("Codex session is closed.");
           recorder.onReply?.("turn/start", result, nativeId);

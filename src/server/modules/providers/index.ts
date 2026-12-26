@@ -63,7 +63,11 @@ export type {
   ProviderHookPayload,
 } from "./types/index.js";
 export { DEFAULT_PROVIDER_ID } from "../../../shared/active-session.js";
-export { getHistory, UnknownProviderError } from "./providers.service.js";
+export {
+  composerCommands,
+  getHistory,
+  UnknownProviderError,
+} from "./providers.service.js";
 export { NO_SESSION_PROVIDER_ID, getProvider };
 export {
   accountDefaultModelArgs,
@@ -109,8 +113,15 @@ export {
 } from "./utils/index.js";
 export { syncRepoHooks } from "./repo-hooks.service.js";
 export { encodeFrame, decodeFrames } from "./utils/index.js";
+export {
+  openCodexView,
+  closeCodexView,
+  codexStart,
+  assertSingleCodexSession,
+} from "./codex-card.service.js";
+export { writeCodexChatNotice } from "./codex-record.service.js";
 export { CodexClient } from "./codex-client.service.js";
-export { CodexServer } from "./codex-server.service.js";
+export { CodexServer, CodexOrphanGroupError } from "./codex-server.service.js";
 export type {
   ProviderSession,
   TurnOptions,
@@ -123,3 +134,4 @@ export {
   codexProbe,
   stopCodexProbe,
 } from "./providers.service.js";
+export { assertTypable } from "./session-input.service.js";

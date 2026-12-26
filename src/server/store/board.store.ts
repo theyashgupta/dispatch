@@ -109,6 +109,12 @@ import {
   touchClaudeSession,
 } from "./claude-sessions.js";
 
+declare module "../../shared/types.js" {
+  interface Session {
+    viewSession?: string;
+  }
+}
+
 export const BOARD_PATH = path.join(DISPATCH_DATA_DIR, "board.json");
 
 const MS_PER_DAY = 86_400_000;
@@ -1077,6 +1083,10 @@ class BoardStore extends EventEmitter {
         delete legacy.previewsUnknown;
         dropOrchestratorFields(card);
         for (const session of card.sessions ?? []) {
+          if (session.viewSession !== undefined) {
+            delete session.viewSession;
+            this.setActiveSession(card, { ttydPort: undefined }, session.id);
+          }
           delete session.turnStartedAt;
           const legacySession = session as unknown as Record<string, unknown>;
           delete legacySession.previews;
@@ -1090,13 +1100,25 @@ class BoardStore extends EventEmitter {
           card.startIntent = { playbook: card.startIntent.playbook };
         }
         if (card.provisioningStep != null) {
+          const intent = card.provisioningIntent;
+          const owner = card.sessions?.find((s) => s.id === intent?.sessionId);
+          if (owner?.provider === "codex") {
+            writeSessionState(owner, "stopped");
+            owner.codexStopPending = true;
+            if (owner.id === card.activeSessionId) card.sessionLost = true;
+          }
           card.startError = {
+            ...(intent && { provider: intent.provider }),
+            ...(intent?.newSession && { newSession: true }),
+            ...(!intent?.newSession &&
+              intent?.sessionId && { sessionId: intent.sessionId }),
             step: "interrupted",
             stderr:
               "The server restarted while this start was still provisioning. Any partially-created worktrees or session were left in place. Retry to reconcile and continue.",
             variant: "generic",
           };
           card.provisioningStep = null;
+          delete card.provisioningIntent;
         }
         if (card.column === "todo" && card.ttydPort != null) {
           this.setActiveSession(card, { ttydPort: undefined });
@@ -1625,11 +1647,16 @@ class BoardStore extends EventEmitter {
     this.inFlightSyncs.delete(id);
   }
 
-  setProvisioning(id: string, step: string): Promise<void> {
+  setProvisioning(
+    id: string,
+    step: string,
+    intent?: Card["provisioningIntent"],
+  ): Promise<void> {
     return this.enqueue(() => {
       const card = this.cards.get(id);
       if (card) {
         card.provisioningStep = step;
+        card.provisioningIntent = intent;
         card.startError = null;
       }
       return [];
@@ -1975,6 +2002,123 @@ class BoardStore extends EventEmitter {
     });
   }
 
+  clearCodexStopPending(id: string, sessionId: string): Promise<void> {
+    return this.enqueue(() => {
+      const session = this.cards
+        .get(id)
+        ?.sessions?.find((s) => s.id === sessionId);
+      if (session) delete session.codexStopPending;
+      return [];
+    });
+  }
+
+  /** A threadless session can change providers once its previous process group is gone. */
+  releaseCodexSession(id: string, sessionId: string): Promise<void> {
+    return this.enqueue(() => {
+      const card = this.cards.get(id);
+      const session = card?.sessions?.find((s) => s.id === sessionId);
+      if (!card || session?.provider !== "codex" || session.claudeSessionId)
+        return [];
+      this.setActiveSession(
+        card,
+        {
+          provider: DEFAULT_PROVIDER_ID,
+          runtime: undefined,
+          agentLabel: undefined,
+          codexStopPending: undefined,
+          state: undefined,
+          stateSince: undefined,
+          stateReason: undefined,
+        },
+        sessionId,
+      );
+      return [];
+    });
+  }
+
+  prepareCodexSession(
+    id: string,
+    sessionId: string,
+  ): Promise<Session | undefined> {
+    let previous: Session | undefined;
+    return this.enqueue(() => {
+      const card = this.cards.get(id);
+      const session = card?.sessions?.find((s) => s.id === sessionId);
+      if (!card || !session) return [];
+      previous = { ...session };
+      this.clearHookToken(card, sessionId);
+      this.setActiveSession(
+        card,
+        {
+          provider: "codex",
+          codexStopPending: undefined,
+          runtime: "stream",
+          agentLabel: "Codex",
+          claudeAccountStale: undefined,
+          terminalMove: undefined,
+          transcriptPath: undefined,
+          claudeAccountId: undefined,
+          pendingClaudeAccountId: undefined,
+          accountPinned: undefined,
+          ...(session.provider !== "codex" && {
+            modelChoice: undefined,
+            launchModel: undefined,
+          }),
+        },
+        sessionId,
+      );
+      if (session.state === "stopped") writeSessionState(session, "idle");
+      return [];
+    }).then(() => previous);
+  }
+
+  /** A created thread belongs to Codex even when its kickoff could not be sent. */
+  rollbackCodexSession(
+    id: string,
+    previous: Session,
+    stopPending: boolean,
+  ): Promise<void> {
+    return this.enqueue(() => {
+      const card = this.cards.get(id);
+      const session = card?.sessions?.find((s) => s.id === previous.id);
+      if (!card || session?.provider !== "codex") return [];
+      if (stopPending || session.claudeSessionId) {
+        session.codexStopPending = stopPending || undefined;
+        this.loseSession(card, session.id);
+        writeSessionState(session, "stopped");
+        session.stateSince = new Date().toISOString();
+        delete session.stateReason;
+      } else {
+        this.setActiveSession(
+          card,
+          {
+            provider: previous.provider,
+            runtime: previous.runtime,
+            agentLabel: previous.agentLabel,
+            claudeAccountStale: previous.claudeAccountStale,
+            terminalMove: previous.terminalMove,
+            transcriptPath: previous.transcriptPath,
+            claudeAccountId: previous.claudeAccountId,
+            pendingClaudeAccountId: previous.pendingClaudeAccountId,
+            accountPinned: previous.accountPinned,
+            modelChoice: previous.modelChoice,
+            launchModel: previous.launchModel,
+            hookToken: previous.hookToken,
+            state: previous.state,
+            stateSince: previous.stateSince,
+            stateReason: previous.stateReason,
+            turnStartedAt: previous.turnStartedAt,
+          },
+          session.id,
+        );
+        session.hookRoutedAt = previous.hookRoutedAt;
+        if (session.id === card.activeSessionId)
+          card.hookRoutedAt = previous.hookRoutedAt;
+      }
+      return [];
+    });
+  }
+
   setSessionRuntime(
     id: string,
     sessionId: string,
@@ -2002,7 +2146,11 @@ class BoardStore extends EventEmitter {
       if (card && session?.runtime === "stream") {
         this.setActiveSession(
           card,
-          { tmuxSession: undefined, ttydPort: undefined },
+          {
+            tmuxSession: undefined,
+            ttydPort: undefined,
+            ...(session.viewSession && { viewSession: undefined }),
+          },
           sessionId,
         );
       }
@@ -2458,6 +2606,7 @@ class BoardStore extends EventEmitter {
       if (!card) return [];
       card.startError = e;
       card.provisioningStep = null;
+      delete card.provisioningIntent;
       return [this.event("session_failed", { cardId: id, reason: e.step })];
     });
   }
@@ -2496,6 +2645,7 @@ class BoardStore extends EventEmitter {
       this.mirrorMemberColumn(card, "in_progress");
       card.statusReason = "Already running, reattached";
       card.provisioningStep = null;
+      delete card.provisioningIntent;
       card.startError = null;
       card.sessionLost = false;
       card.resumeError = null;
@@ -2508,6 +2658,37 @@ class BoardStore extends EventEmitter {
         }),
       ];
     });
+  }
+
+  setCodexView(
+    id: string,
+    sessionId: string,
+    name: string,
+    port: number,
+  ): Promise<boolean> {
+    let recorded = false;
+    return this.enqueue(() => {
+      const card = this.cards.get(id);
+      const session = card?.sessions?.find((s) => s.id === sessionId);
+      if (
+        card &&
+        card.activeSessionId === sessionId &&
+        session?.provider === "codex" &&
+        session.runtime === "stream" &&
+        session.claudeSessionId &&
+        isLiveAgentSession(card, session) &&
+        !this.isCleaningUp(id)
+      ) {
+        this.setActiveSession(
+          card,
+          { viewSession: name, ttydPort: port },
+          sessionId,
+        );
+        card.terminalError = null;
+        recorded = true;
+      }
+      return [];
+    }).then(() => recorded);
   }
 
   /**
@@ -2539,7 +2720,9 @@ class BoardStore extends EventEmitter {
   recordTtydExit(session: string, e: TerminalError): Promise<void> {
     return this.enqueue(() => {
       for (const card of this.cards.values()) {
-        const target = card.sessions?.find((s) => s.tmuxSession === session);
+        const target = card.sessions?.find(
+          (s) => s.tmuxSession === session || s.viewSession === session,
+        );
         if (!target) continue;
         this.setActiveSession(card, { ttydPort: undefined }, target.id);
         if (target.id === card.activeSessionId) card.terminalError = e;
@@ -2607,6 +2790,7 @@ class BoardStore extends EventEmitter {
         return [];
       this.loseSession(card, sessionId);
       writeSessionState(target, "stopped");
+      delete target.codexStopPending;
       target.stateSince = new Date().toISOString();
       delete target.stateReason;
       marked = true;
@@ -3517,7 +3701,11 @@ class BoardStore extends EventEmitter {
         const sessions = c.sessions ?? [];
         const dueAt = Date.now() + this.cleanupDelayMs;
         for (const s of sessions) {
-          if (s.tmuxSession != null || s.workspacePath != null) {
+          if (
+            s.tmuxSession != null ||
+            s.workspacePath != null ||
+            s.codexStopPending
+          ) {
             s.cleanupDueAt = dueAt;
           }
         }
@@ -3610,6 +3798,7 @@ class BoardStore extends EventEmitter {
       card.column = "in_progress";
       this.mirrorMemberColumn(card, "in_progress");
       card.provisioningStep = null;
+      delete card.provisioningIntent;
       card.startError = null;
       card.startWarning = null;
       card.sessionLost = false;
@@ -3927,6 +4116,7 @@ class BoardStore extends EventEmitter {
       );
       this.clearHookToken(c, resolvedId);
       if (target) {
+        delete target.codexStopPending;
         target.cleanupWarning = undefined;
         target.cleanupBlocked = undefined;
         target.cleanupDueAt = undefined;
@@ -3997,6 +4187,7 @@ class BoardStore extends EventEmitter {
       delete card.inboxDismissedAt;
       card.outputChangedAt = undefined;
       card.provisioningStep = null;
+      delete card.provisioningIntent;
       card.startError = null;
       card.startWarning = null;
       card.startIntent = undefined;

@@ -253,13 +253,17 @@ when: One release card that the user starts. Bump the version, draft the notes, 
 
 ## Workflow
 Read the extra direction first: it names the next version, or the bump (patch, minor or major) to apply to the current version.
-1. On the session branch, run npm pkg set version=<version> with the next version, run npm install so the lock file takes the same version, run the check command, and commit chore(release): v<version>.
+1. On the session branch, run npm pkg set version=<version> with the next version, then run npm install so the lock file takes the same version. If the repository limits checks in a card session, run only the permitted checks and the changed test files. Otherwise, run the check command. If you did not run the full check, tell the user that CI of the bump pull request must pass before the merge. Commit chore(release): v<version>.
 2. Draft the release notes with the release-notes skill: the user problem first, then the limits and the upgrade notes.
 3. Record the demo with the record-flow skill and make the GIF and the MP4.
 4. Never push, tag or open a pull request yourself. End with the NEEDS_INPUT status line and ask the user to ship the bump pull request.
-5. When the user tells you that the bump pull request merged and asks you to publish, create the draft release, upload the GIF and the MP4, add the inline player, publish the release (the Publish workflow publishes to npm), and end with the DONE status line.
-6. Else end with the NEEDS_INPUT status line and ask the user to publish.
-Never publish by hand and never use a token. When the Publish workflow fails, or when a skill asks for the approval of a person, end with the NEEDS_INPUT status line.
+5. When the user tells you that the bump pull request merged and asks you to publish, create the draft GitHub release, upload the GIF and the MP4, add the inline player and publish the release. Else end with the NEEDS_INPUT status line and ask the user to publish.
+6. Find the run for the tag push with gh run list -w Publish -b <tag> -e push -L 1. If the list is empty or the command fails, retry for about 5 minutes. If there is still no run, go to step 7. Wait up to about 30 minutes for the run to finish. If it times out, go to step 7. Use gh run view <run-id> to read the result of the job named publish. If that job is missing, go to step 7. If the publish job succeeds, the publish succeeded even if the run shows failure. Do not rerun the workflow.
+7. Read the package name from package.json and run npm view <package>@<version> version. Allow about 2 minutes for the version to appear. End with the DONE status line only when npm has that exact version. If the version is still missing, end with the NEEDS_INPUT status line.
+   - Report a publish failure only if the publish job finished without success.
+   - If the job succeeded, report that npm does not show the version yet.
+   - Otherwise, report that the result is unknown and say why (no run, the wait timed out, or the publish job was missing).
+Never publish by hand and never use a token. When a skill asks for the approval of a person, end with the NEEDS_INPUT status line.
 Never read an env file or a vault.`;
 
 const SEED_PLAYBOOKS: { slug: string; content: string }[] = [
@@ -292,7 +296,11 @@ const RETIRED_SEED_HASHES: Readonly<Record<string, readonly string[]>> = {
   "write-code-directly": [
     "6cd92780a37c31f451a1113f9e4173802eaf693d0ab9fcb028fb67f98dfaf451",
   ],
-  release: ["18c03c4d6e9c9b5deec474de8857e9ef3eaa5280ac752ff2973292b4a147fbec"],
+  release: [
+    "18c03c4d6e9c9b5deec474de8857e9ef3eaa5280ac752ff2973292b4a147fbec",
+    "3b600e8f5aaba6c6c395e9f0a85d6946d764aef405553b78d4c28357f005d6e8",
+    "f739e7c2b63a2dc82c7e5d3c68eb484c756ee24c66893bfc90c9f44f3368f1d1",
+  ],
 };
 
 const REMOVED_SEED_HASHES: Readonly<Record<string, readonly string[]>> = {

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 import { QueryClient } from "@tanstack/react-query";
 import { BUILTIN_COMMANDS } from "../../shared/chat-commands.js";
-import { getChatCommands } from "./chat-commands-api.js";
+import { getChatCommands, getChatFiles } from "./chat-commands-api.js";
 import {
   chatCommandsKeys,
   chatCommandsQueryOptions,
@@ -54,3 +54,73 @@ test("the query is keyed by owner path and stored for the shown owner", async ()
     data,
   );
 });
+
+test("file lookups encode the query for each owner without a root", async () => {
+  reply(200, []);
+  for (const owner of ["c 1", { reviewId: "r1" }, { chatId: "h1" }]) {
+    assert.deepEqual(
+      await getChatFiles(owner, "a&b", new AbortController().signal),
+      [],
+    );
+  }
+  assert.deepEqual(urls, [
+    "/api/sessions/c%201/files?q=a%26b",
+    "/api/pr-reviews/r1/files?q=a%26b",
+    "/api/chats/h1/files?q=a%26b",
+  ]);
+});
+
+test("one failed command read retries without a remount", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let calls = 0;
+  globalThis.fetch = () =>
+    Promise.resolve(
+      ++calls === 1
+        ? new Response(null, { status: 500 })
+        : Response.json({
+            commands: [],
+            capabilities: { readsFileMentions: true },
+          }),
+    );
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: 0, gcTime: Infinity } },
+  });
+  const result = client
+    .fetchQuery(chatCommandsQueryOptions("card"))
+    .catch(() => null);
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  t.mock.timers.tick(1000);
+  assert.equal((await result)?.capabilities.readsFileMentions, true);
+  assert.equal(calls, 2);
+});
+
+test("commands run without waiting for connectivity", () => {
+  assert.equal(chatCommandsQueryOptions("card").networkMode, "always");
+});
+
+for (const name of ["commands", "files"]) {
+  test(`${name} aborts a stalled read after eight seconds`, async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const signals: AbortSignal[] = [];
+    globalThis.fetch = (_url, init) =>
+      new Promise((_resolve, reject) => {
+        const signal = init?.signal;
+        if (!signal) return;
+        signals.push(signal);
+        signal.addEventListener("abort", () => reject(new Error("aborted")));
+      });
+    const pending =
+      name === "commands"
+        ? getChatCommands("card")
+        : getChatFiles("card", "src", new AbortController().signal);
+    const settled = pending.then(
+      () => false,
+      () => true,
+    );
+    t.mock.timers.tick(7999);
+    assert.equal(signals[0]?.aborted, false);
+    t.mock.timers.tick(1);
+    assert.equal(signals[0]?.aborted, true);
+    assert.equal(await settled, true);
+  });
+}

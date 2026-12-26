@@ -11,8 +11,13 @@ fs.writeFileSync(path.join(env.binDir, "tmux"), "#!/bin/sh\nexit 1\n", {
   mode: 0o755,
 });
 const { store } = await import("../../store/board.store.js");
-const { prepareCardStart, sessionStarter, startCardFromDialog, startSession } =
-  await import("./start-session.js");
+const {
+  commitCardStart,
+  prepareCardStart,
+  sessionStarter,
+  startCardFromDialog,
+  startSession,
+} = await import("./start-session.js");
 const { withCardLock } = await import("./card-lock.js");
 const { startUnblockedCards } = await import("./blocked-start.js");
 const { withSessionExit } = await import("./floor-release.js");
@@ -535,3 +540,87 @@ void test("Start allows a shell locked during the probes", async () => {
     assert.notEqual(result, "busy");
   });
 });
+
+void test("a limited Claude chain and ready Codex leave a new card on Claude", async (t) => {
+  const { emptyChainState, writeChainState } =
+    await import("./account-chain-state.js");
+  const { startAccountChain, limitMoveCandidates } =
+    await import("./account-chain.js");
+  const { lookupProvider } = await import("../../modules/providers/index.js");
+  const state = emptyChainState();
+  state.accounts.default = {
+    state: "limited",
+    limitedUntil: null,
+    buckets: [],
+  };
+  await writeChainState(state);
+  const stop = await startAccountChain({ scanMs: 0 });
+  t.after(stop);
+  const provider = lookupProvider("codex");
+  const probe = t.mock.method(provider, "detect", () =>
+    Promise.resolve({ state: "ready", version: null, tested: true }),
+  );
+  t.mock.method(provider.account, "usage", () =>
+    Promise.resolve({ atLimit: false, ordinaryUsageAllowed: true }),
+  );
+  const start = t.mock.method(sessionStarter, "start", () => Promise.resolve());
+  const { id } = await store.createLocalCard(DEFAULT_BOARD_KEY, "Start", "");
+  await store.setCardWorkspace(id, { folder: env.root, repos: [] });
+  assert.deepEqual(await limitMoveCandidates(), [
+    { id: "default", ...state.accounts.default },
+  ]);
+  await startCardFromDialog(id, input);
+  assert.equal(start.mock.callCount(), 1);
+  assert.equal(start.mock.calls[0].arguments[3]?.provider, undefined);
+  assert.equal(probe.mock.callCount(), 0);
+});
+
+for (const [from, to] of [
+  ["claude", "codex"],
+  ["codex", "claude"],
+  ["claude", "claude"],
+  ["codex", "codex"],
+] as const) {
+  void test(`Start rechecks the provider for ${from} to ${to}`, async (t) => {
+    const id = await lostCard("switch", "stream");
+    const primary = store.getCard(id)?.activeSessionId;
+    assert.ok(primary);
+    const sibling = await store.reserveNewSession(id, id);
+    assert.ok(sibling);
+    const other = sibling.sessionId;
+    if (from === "codex" || to === "codex") {
+      await store.prepareCodexSession(id, primary);
+      await store.setClaudeSessionId(id, primary, saved);
+      await store.setSessionStateIfSession(id, primary, "stopped");
+    }
+    if (from === "claude" && to === "codex")
+      await store.switchActiveSession(id, other);
+    if (from === "codex" && to === "codex")
+      await store.setStartError(id, {
+        provider: "codex",
+        sessionId: other,
+        step: "interrupted",
+        stderr: "Interrupted",
+      });
+    const target = to === "codex" ? primary : other;
+    const starter = t.mock.method(sessionStarter, "start");
+    const warnings: string[] = [];
+    t.mock.method(console, "warn", (_prefix: unknown, error: unknown) => {
+      if (error instanceof Error) warnings.push(error.message);
+    });
+    const launch = t.mock.method(memoryWaitTools, "check", () => {
+      throw new Error("Stop before launch");
+    });
+    await commitCardStart(
+      id,
+      config,
+      { ...input, provider: from === "claude" ? "claude" : undefined },
+      () => store.switchActiveSession(id, target),
+    );
+    await starter.mock.calls[0].result;
+    assert.equal(store.getCard(id)?.activeSessionId, target);
+    assert.equal(store.isStarting(id), false);
+    assert.equal(launch.mock.callCount(), from === to ? 1 : 0);
+    if (from !== to) assert.match(warnings.join(" "), /different provider/i);
+  });
+}

@@ -75,5 +75,5 @@ The rules are in `docs/standards/frontend-architecture.md`, in the sections "The
 
 ## Checks
 
-18. Run `env -u NODE_ENV npm run check:static`. It must pass.
+18. Outside a card session, run `env -u NODE_ENV npm run check:static`. It must pass. In a card session, follow `docs/standards/card-checks.md`.
 19. Tell the user the new files, the moved packages and their versions.

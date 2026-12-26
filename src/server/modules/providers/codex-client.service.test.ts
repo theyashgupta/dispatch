@@ -393,3 +393,91 @@ test("provider reads use schema methods without refreshing credentials", async (
   assert.deepEqual(reads[0].params, { refreshToken: false });
   assert.deepEqual(reads[2].params, { cursor: "2" });
 });
+
+test("the next web turn restores every policy field after another client grants full access", async (t) => {
+  const { connectSocket } = await import("./codex-socket.service.js");
+  const fake = await fakeCodex();
+  const client = new CodexClient(fake.path);
+  t.after(() => {
+    client.close();
+    fake.close();
+  });
+  await client.connect();
+  const { thread } = await client.startThread(cwd);
+  await client.startTurn(thread.id, "first", "ask", cwd, null, null);
+  let received!: () => void;
+  const reply = new Promise<void>((resolve) => {
+    received = resolve;
+  });
+  const other = await connectSocket(
+    fake.path,
+    () => received(),
+    () => {},
+  );
+
+  other.send(
+    JSON.stringify({
+      id: 1,
+      method: "thread/settings/update",
+      params: {
+        threadId: thread.id,
+        approvalPolicy: "never",
+        sandboxPolicy: { type: "dangerFullAccess" },
+      },
+    }),
+  );
+  await reply;
+  other.close();
+  assert.deepEqual(fake.policy, { type: "dangerFullAccess" });
+  const additionalContext = {
+    "dispatch-1": {
+      kind: "application" as const,
+      value: "Read the repo rules.",
+    },
+  };
+  await client.startTurn(
+    thread.id,
+    "second",
+    "ask",
+    cwd,
+    null,
+    null,
+    undefined,
+    additionalContext,
+  );
+  assert.deepEqual(fake.received.at(-1), {
+    method: "turn/start",
+    id: fake.received.at(-1)?.id,
+    params: {
+      threadId: thread.id,
+      input: [{ type: "text", text: "second", text_elements: [] }],
+      ...ask,
+      additionalContext,
+    },
+  });
+});
+
+test("thread start and resume carry the Dispatch header only in the thread config", async (t) => {
+  const fake = await fakeCodex();
+  const client = new CodexClient(fake.path);
+  t.after(() => {
+    client.close();
+    fake.close();
+  });
+  await client.connect();
+  const dispatch = {
+    url: "/mcp",
+    http_headers: { Authorization: "Bearer sample" },
+  };
+  const { thread } = await client.startThread(cwd, undefined, dispatch);
+  await client.resumeThread(thread.id, "ask", cwd, undefined, dispatch);
+  assert.deepEqual(
+    fake.received
+      .filter((row) => row.params?.config)
+      .map((row) => [row.method, row.params?.config]),
+    ["thread/start", "thread/resume"].map((method) => [
+      method,
+      { mcp_servers: { dispatch } },
+    ]),
+  );
+});

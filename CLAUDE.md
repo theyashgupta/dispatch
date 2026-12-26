@@ -51,7 +51,7 @@ Before you do one of these tasks, invoke the skill.
 | Gate | Command | Runs in |
 |---|---|---|
 | Format | `npm run format:check` | Stop hook, `npm run check`, CI |
-| Lint (oxlint zones, ESLint boundaries and naming) | `npm run lint` | Stop hook, `npm run check`, CI |
+| Lint (oxlint and ESLint) | `npm run lint` | Stop hook, `npm run check`, CI |
 | Typed lint | `npm run lint:typed` | Stop hook, CI |
 | Types | `npm run typecheck` | Stop hook, `npm run check`, CI |
 | Import rules | `npm run depcruise` | Stop hook, `npm run check`, CI |
@@ -62,12 +62,15 @@ Before you do one of these tasks, invoke the skill.
 | Hook decisions | `npm run check-hooks` | `npm run check`, CI |
 | Dead code, invariants, doc drift, token gates, tmux socket | `npm run check` | `npm run check`, CI |
 
+Oxlint checks zones, comment form and 11 React rules. ESLint checks boundaries, naming, JSDoc shape and five React rules (`purity`, `globals`, `immutability`, `config` and `gating`).
+
 The exemptions of the script gates and the oxlint gates are in `scripts/gate-exemptions.mjs`. Each entry has a reason.
 The `PreToolUse` hook also denies some edits before they happen. `scripts/check-hooks.mjs` has a fixture for each deny.
 
 ## Check rule
 
 1. In a card session, run `npm run check:light` and each changed test file one time. CI of the pull request runs the heavy checks. See `docs/standards/card-checks.md`.
+   The check slot refuses `typecheck`, `lint:typed`, `check` and `test` in a card session. Use `DISPATCH_ALLOW_HEAVY_CHECKS=1` only in the ship session or for work outside a card.
 2. Outside a card session, run `env -u NODE_ENV npm run check`. It waits for the check slot of `scripts/with-check-slot.mjs`. A wait is normal.
 3. The slot has two classes. Short: `lint`, `lint:eslint-rest`, `lint:typed`, `lint:fix`, `typecheck` and `test:file` (one test file). Long: all other gated scripts, for example `check` and `test`. The take order is: a ship check, then a long step that was passed over 3 times, then a short step, then a long step. A step never interrupts the step that runs.
 4. Run one heavy command at a time. The `write-tests` skill has the details of the unit and timing passes.

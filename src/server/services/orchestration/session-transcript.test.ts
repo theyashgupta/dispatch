@@ -1016,3 +1016,37 @@ void test("older pages hide a retracted line and its stop marker across a clear"
     transcriptLimits.windowEvents = saved;
   }
 });
+
+test("a Codex notice precedes the thread across pages and a fresh read", async () => {
+  const intro = path.join(env.root, "notice.jsonl");
+  const file = path.join(env.root, "thread.jsonl");
+  for (const [target, type] of [
+    [intro, "notice"],
+    [file, "user"],
+  ]) {
+    fs.writeFileSync(
+      target,
+      JSON.stringify({
+        n: 1,
+        at: new Date().toISOString(),
+        chat: { op: "new", id: type, type, text: type },
+      }) + "\n",
+    );
+  }
+  setTranscriptOwner("intro", () => ({
+    provider: "codex",
+    live: false,
+    locate: () =>
+      Promise.resolve({ path: file, intro, sessionId: "thread", cwd: "." }),
+  }));
+  const last = await ownedTranscriptPage("intro:a", { limit: 1 });
+  assert.equal(last.hasOlder, true);
+  assert.equal(last.events[0].type, "user");
+  const first = await ownedTranscriptPage("intro:a", { before: 1, limit: 1 });
+  assert.equal(first.events[0].type, "notice");
+  const reload = await ownedTranscriptPage("intro:b", { limit: 10 });
+  assert.deepEqual(
+    reload.events.map((e) => e.type),
+    ["notice", "user"],
+  );
+});

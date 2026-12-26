@@ -9,8 +9,17 @@ import {
 } from "@tanstack/react-query";
 import { toast } from "sonner";
 import type { SessionAttachmentUpload } from "../../shared/session-attachments.js";
+import {
+  DEFAULT_AGENT_LABEL,
+  type StreamStatus,
+} from "../../shared/stream-session.js";
+import { streamKeys } from "./stream-queries.js";
 import { sendFailureCopy } from "../../shared/composer-state.js";
-import { showsQueue } from "../../shared/chat-queue.js";
+import {
+  queuePictures,
+  showsQueue,
+  type Delivery,
+} from "../../shared/chat-queue.js";
 import type { ApiFailure } from "@/lib/http";
 import type { StreamActionResult } from "./stream-api.js";
 import { changeQueue, listQueue, queueState } from "./chat-queue-api.js";
@@ -18,7 +27,6 @@ import { changeQueue, listQueue, queueState } from "./chat-queue-api.js";
 const changed = "The queue changed. Look at it and try again.";
 const conflicts: Record<string, string> = {
   "row-gone": "This message is no longer in the queue.",
-  "row-sent": "Claude already has this message.",
   "row-changed": changed,
   "hold-changed": changed,
   "queue-full": "The queue is full. Remove a message first.",
@@ -46,19 +54,36 @@ export function useUnsentCount(owner?: string) {
 
 type Result = StreamActionResult | ApiFailure;
 
-export function queueMutation(client: QueryClient, owner: string) {
+export function queueMutation(
+  client: QueryClient,
+  owner: string,
+  fallbackAgentLabel = DEFAULT_AGENT_LABEL,
+) {
   const options = queueOptions(owner);
   const refresh = async (result: Result | undefined, fallback?: string) => {
-    if (result && !result.ok && result.status === 409) {
+    if (
+      result &&
+      !result.ok &&
+      result.status === 409 &&
+      result.error !== "steer-refused"
+    ) {
+      const status = client.getQueryData<StreamStatus>(
+        streamKeys.status({ chatId: owner }, "chat:" + owner),
+      );
+      const agent = status?.agentLabel ?? fallbackAgentLabel;
       const message =
         "body" in result
           ? (result.body as { message?: string } | null)?.message
           : result.message;
+      const conflict =
+        result.error === "row-sent"
+          ? `${agent} already has this message.`
+          : conflicts[result.error ?? ""];
       toast.error(
-        conflicts[result.error ?? ""] ??
+        conflict ??
           message ??
           fallback ??
-          sendFailureCopy({ ...result, reason: null }),
+          sendFailureCopy({ ...result, reason: null }, agent),
       );
     }
     await client.cancelQueries({ queryKey: options.queryKey });
@@ -84,7 +109,10 @@ export function queueMutation(client: QueryClient, owner: string) {
 }
 
 type Draft = { id: string; text: string; hadFiles: boolean };
-type Snapshot = Draft & { files?: SessionAttachmentUpload[] };
+type Snapshot = Draft & {
+  files?: SessionAttachmentUpload[];
+  delivery?: Delivery;
+};
 function draftSend(key: string, value?: Draft | null) {
   try {
     const store = window.sessionStorage;
@@ -112,10 +140,14 @@ export function useRemovedCopies(ids: string[]) {
   );
 }
 
-export function useChatQueue(owner: string, sessionId: string) {
+export function useChatQueue(
+  owner: string,
+  sessionId: string,
+  fallbackAgentLabel?: string,
+) {
   const enabled = showsQueue(sessionId);
   const client = useQueryClient();
-  const options = queueMutation(client, owner);
+  const options = queueMutation(client, owner, fallbackAgentLabel);
   const { mutate } = useMutation(options);
   const { data } = useQuery({
     ...queueOptions(owner),
@@ -185,17 +217,17 @@ export function useChatQueue(owner: string, sessionId: string) {
     retry,
     mutate,
     refresh: options.refresh,
-    begin(text: string, files: SessionAttachmentUpload[]) {
+    begin(text: string, files: SessionAttachmentUpload[], delivery?: Delivery) {
       const id = retry.current?.id ?? crypto.randomUUID(),
         hadFiles = !!files.length;
       if (!retry.current) started.current = Date.now();
-      retry.current ??= { id, text, files, hadFiles };
+      retry.current ??= { id, text, files, hadFiles, delivery };
       draftSend(key, retry.current);
       hide(retry.current.id);
       return retry.current.id;
     },
     remember(id: string, text: string, uploads: SessionAttachmentUpload[]) {
-      const files = uploads.map(({ name }) => ({ name, kind: "file" }));
+      const files = queuePictures(uploads);
       client.setQueryData(queueOptions(owner).queryKey, (rows = []) =>
         rows.some((row) => row.id === id)
           ? rows

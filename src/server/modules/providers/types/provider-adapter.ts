@@ -1,3 +1,4 @@
+import type { SteerResult } from "../../../../shared/chat-queue.js";
 import type { ActivityItem } from "../../../../shared/session-activity.js";
 import type { CodexCallbacks } from "./codex.js";
 import type { ChatEvent } from "../../../../shared/transcript-events.js";
@@ -193,6 +194,7 @@ type TurnLifecycle =
   | { type: "turn.started"; source: "chat" | "terminal" | "call" | "auto" }
   | ({
       type: "turn.ended";
+      lastAnswer?: string;
       code?: string;
       undelivered?: true;
       settlesEffort?: boolean;
@@ -244,6 +246,8 @@ export type TurnEvent = TurnDetails & {
 };
 
 export interface OpenInput {
+  mcp?: { url: string; http_headers: { Authorization: string } };
+  cardRepos?: readonly string[];
   sessionId: string;
   onEvent?(event: TurnEvent): void;
   cwd: string;
@@ -271,6 +275,8 @@ export interface OpenInput {
 }
 
 export interface ProviderSession {
+  readonly canSteer?: boolean;
+  steer?(id: string, text: string, finish: (result: SteerResult) => void): void;
   readonly nativeId: string;
   readonly events: AsyncIterable<SessionEvent>;
   send(input: UserContent, turn: TurnOptions): Promise<{ turnId: string }>;
@@ -286,6 +292,7 @@ interface CodexRecord {
   open(
     threadId: string,
     emit?: (event: TurnDetails) => void,
+    card?: boolean,
   ): CodexCallbacks & {
     cancel(): void;
     close(): void;

@@ -51,6 +51,7 @@ import type { StreamRequest } from "../shared/stream-session.js";
 import type { SessionChatStream } from "../shared/stream-chat.js";
 import type { ChatEvent } from "../shared/transcript-events.js";
 import type { QueueRow } from "../shared/chat-queue.js";
+import { ChatMessageList } from "@/components/chat/ChatMessageList";
 import { ChatEventRow } from "@/components/chat/ChatEventRow";
 import { QueuedMessages } from "@/components/chat/QueuedMessages";
 import { ChatComposer } from "@/components/chat/ChatComposer";
@@ -1667,6 +1668,67 @@ function SessionSwitch() {
   );
 }
 
+function ChatReadAids() {
+  const [ended, setEnded] = useState(false);
+  const code =
+    'const summary = "' + "Reading the latest changes. ".repeat(4) + '";';
+  const events: ChatEvent[] = [
+    {
+      id: "prompt",
+      seq: 1,
+      type: "user",
+      at: "2025-03-05T12:30:00Z",
+      text: "Show the summary as code.",
+    },
+    {
+      id: "answer",
+      seq: 2,
+      type: "assistant",
+      at: "2025-03-05T12:31:00Z",
+      text:
+        "Here is the **summary**.\n\n~~~ts\n" +
+        code +
+        "\n~~~\n\n~~~\nReady\n~~~",
+    },
+    {
+      id: "folded",
+      seq: 3,
+      type: "user",
+      at: "2025-03-05T12:32:00Z",
+      text: "  Follow up\n\n" + "Check the next line.\n".repeat(12),
+    },
+    {
+      id: "stream",
+      seq: 4,
+      type: "assistant",
+      partial: true,
+      ended,
+      text:
+        "Here is the total.\n\n~~~js\nconst total = 42" +
+        (ended ? "\n~~~" : ""),
+    },
+  ];
+  return (
+    <main className="flex h-dvh flex-col bg-background text-foreground">
+      <ChatMessageList
+        events={events}
+        history
+        live
+        hasOlder={false}
+        loadingOlder={false}
+        onLoadOlder={() => {}}
+      />
+      <Button
+        type="button"
+        className="self-center"
+        onClick={() => setEnded(true)}
+      >
+        Finish answer
+      </Button>
+    </main>
+  );
+}
+
 function ChatMotion() {
   const [run, setRun] = useState(0);
   const [events, setEvents] = useState(chatHistory);
@@ -2575,6 +2637,8 @@ createRoot(rootEl).render(
       <RepeatedQuestions />
     ) : location.hash === "#session-switch" ? (
       <SessionSwitch />
+    ) : location.hash === "#chat-read-aids" ? (
+      <ChatReadAids />
     ) : location.hash === "#chat-motion" ? (
       <ChatMotion />
     ) : [

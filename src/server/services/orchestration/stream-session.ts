@@ -1,3 +1,11 @@
+import {
+  issueChatTools,
+  revokeChatTools,
+} from "../../modules/tool-server/index.js";
+import path from "node:path";
+import { setViewSweep } from "../../adapters/markers/watcher.js";
+import { hasSession } from "../../shared/tmux/index.js";
+import { uploadLocation } from "../../modules/chat-attachments/index.js";
 import { showsQueue } from "../../../shared/chat-queue.js";
 import {
   agentSessionId,
@@ -13,8 +21,10 @@ import {
   endMessage,
   settleMessages,
   heldText,
+  steerNotice,
   setQueuePort,
   holdMessages,
+  recordStop,
   waitingRows,
   holdUnreadQueue,
   queuedCount,
@@ -44,6 +54,8 @@ import type {
 import type { SessionActivity } from "../../../shared/session-activity.js";
 import type { SupervisorState } from "../../../shared/types.js";
 import {
+  openCodexView,
+  closeCodexView,
   NO_SESSION_PROVIDER_ID,
   getHistory,
   lookupProvider,
@@ -71,6 +83,8 @@ import {
   publishActivity,
 } from "../../shared/session-activity.js";
 import {
+  turnStarted,
+  turnEnded,
   closePermissionWait,
   settleCard,
   openPermissionWait,
@@ -92,6 +106,8 @@ import { locateTranscript } from "./session-transcript.js";
 import { cardLocked } from "./card-lock.js";
 
 export interface StreamLaunch {
+  /** A rejected kickoff can arrive before the saga moves the card to In Progress. */
+  startFinished?: Promise<void>;
   argv: string[];
   env: Record<string, string>;
   cwd: string;
@@ -193,6 +209,10 @@ export interface StreamInterrupt {
 }
 
 interface LiveStream {
+  revokeTools?: () => void;
+  viewOpening?: Promise<void>;
+  view?: { name: string };
+  startFinished?: Promise<void>;
   provider: ReturnType<typeof lookupProvider>;
   permissionPolicy: TurnOptions["permissionPolicy"];
   spawnedAt: number;
@@ -263,6 +283,7 @@ export function streamOwnsLogin(id: string): boolean {
   return false;
 }
 
+const closingViews = new Map<string, Promise<void>>();
 const launching = new Map<string, Promise<LiveStream>>();
 const notices = new Map<string, string>();
 const exitNotices = new Map<string, string>();
@@ -274,6 +295,16 @@ let launcher: StreamLauncher | null = null;
 
 export function setStreamLauncher(fn: StreamLauncher): void {
   launcher = fn;
+}
+
+type CardDone = (
+  cardId: string,
+  sessionId: string,
+  text: string,
+) => Promise<void>;
+let cardDone: CardDone | undefined;
+export function setCardDone(listener: CardDone): void {
+  cardDone = listener;
 }
 
 type CardTurnEnd = (cardId: string, sessionId: string) => void;
@@ -347,6 +378,10 @@ const ports = new Map<string, StreamOwnerPort>();
  */
 export function setStreamOwner(prefix: string, port: StreamOwnerPort): void {
   ports.set(prefix, port);
+}
+
+export function supportsSteer(sessionId: string, provider: string) {
+  return provider === "codex" && sessionId.startsWith("chat:");
 }
 
 function portOf(sessionId: string): StreamOwnerPort {
@@ -661,16 +696,63 @@ function endTurn(
   entry.workedAfterRejection = false;
 }
 
+async function endCodexCardTurn(
+  entry: LiveStream,
+  event?: Extract<TurnEvent, { type: "turn.ended" }>,
+  exitReason?: string,
+) {
+  const ref = { cardId: entry.cardId, sessionId: entry.sessionId };
+  const text = event?.status === "completed" ? event.lastAnswer : undefined;
+  const marker = await turnEnded(ref, {
+    text,
+    promptId: event?.turnId,
+    claudeSessionId: undefined,
+    tasks: undefined,
+    wakes: undefined,
+  });
+  if (!marker) {
+    await entry.startFinished;
+    await settleCard(
+      ref.cardId,
+      event?.failure?.message ??
+        exitReason ??
+        "Turn ended with no known status",
+    );
+  } else if (marker.kind === "DONE" && text !== undefined) {
+    await cardDone?.(ref.cardId, ref.sessionId, text);
+  }
+}
+
 function onEvent(entry: LiveStream, event: TurnEvent): void {
   if (entry.stopping || streams.get(entry.sessionId) !== entry) return;
+  const codexCard = entry.port === cardPort && entry.provider.id === "codex";
+  if (codexCard && event.type === "turn.started") {
+    if (entry.turn === "idle") beginTurn(entry, null, null, null);
+    logWrite(
+      "turn start",
+      turnStarted(
+        { cardId: entry.cardId, sessionId: entry.sessionId },
+        entry.current ?? undefined,
+      ),
+    );
+  }
   const tracked = entry.tracked;
   if (event.type === "turn.started" && event.source === "chat" && tracked)
     tracked.turnId = event.turnId;
-  if (event.type === "turn.ended" && event.undelivered && entry.currentId)
-    recordResult(entry.currentId, false);
-  if (event.type === "turn.ended" && event.code !== undefined) {
+  if (event.type === "turn.ended") {
+    const cancelled =
+      entry.provider.id === "codex" &&
+      event.status === "cancelled" &&
+      event.undelivered;
+    if (event.undelivered && entry.currentId)
+      recordResult(entry.currentId, false, cancelled);
     const current = tracked ?? entry.answered;
     if (current && current.turnId !== event.turnId) return;
+    if (event.code === undefined) return;
+    if (codexCard) {
+      logWrite("turn end", endCodexCardTurn(entry, event));
+      if (event.failure?.kind === "limit") entry.limited = true;
+    }
     const delivered =
       !event.undelivered &&
       (entry.answered !== undefined ||
@@ -678,7 +760,7 @@ function onEvent(entry: LiveStream, event: TurnEvent): void {
         (!entry.interrupted && event.status !== "cancelled"));
     entry.tracked = undefined;
     entry.answered = undefined;
-    if (current && !delivered) recordResult(current.id, false);
+    if (current && !delivered) recordResult(current.id, false, cancelled);
     entry.endedOnLine = true;
     const isError = event.status !== "completed";
     if (event.settlesEffort && entry.pendingEffort !== undefined) {
@@ -891,6 +973,8 @@ function preview(text: string): string {
  */
 function onExit(entry: LiveStream, exit: StreamExit): void {
   if (streams.get(entry.sessionId) === entry) streams.delete(entry.sessionId);
+  if (entry.viewOpening || entry.view)
+    logWrite("terminal", closeStreamView(entry));
   entry.answerStream.stop();
   const midTurn =
     (entry.turn === "running" && !entry.autoResultSeen) ||
@@ -945,6 +1029,15 @@ function onExit(entry: LiveStream, exit: StreamExit): void {
     );
   }
   setState(entry, "idle");
+  if (midTurn && entry.port === cardPort && entry.provider.id === "codex")
+    logWrite(
+      "turn exit",
+      endCodexCardTurn(
+        entry,
+        undefined,
+        exit.reason ?? "Codex exited during the turn.",
+      ),
+    );
 }
 
 /**
@@ -970,6 +1063,7 @@ async function spawnLive(
       ? canonicalAccountId(login)
       : undefined;
   const release = id === undefined ? undefined : holdClaudeLogin(id);
+  let revokeTools: (() => void) | undefined;
   try {
     if (id !== undefined) await waitForRenewal(id);
     if (shuttingDown) throw new ConflictError("session-busy");
@@ -983,6 +1077,7 @@ async function spawnLive(
       provider,
       accountId,
       cwd: launch.cwd,
+      startFinished: launch.startFinished,
       account,
       port: portOf(sessionId),
       spawnedAt: performance.now(),
@@ -1006,9 +1101,28 @@ async function spawnLive(
     };
     let entry!: LiveStream;
     let current = state;
+    const card =
+      provider.id === "codex" && state.port === cardPort
+        ? store.getCard(cardId)
+        : undefined;
+    const workspace =
+      card?.sessions?.find((s) => s.id === sessionId)?.workspace ??
+      card?.workspace;
+    const tools = stoppingIds.has(sessionId)
+      ? undefined
+      : issueChatTools(cardId, sessionId, provider.id);
+    revokeTools = tools?.revoke;
+    state.revokeTools = revokeTools;
+    const argv = tools?.file
+      ? [...launch.argv, "--mcp-config", tools.file]
+      : launch.argv;
     const opening = provider.open({
+      ...(tools?.mcp && { mcp: tools.mcp }),
+      ...(card && {
+        cardRepos: (workspace?.repos ?? []).map((r) => path.basename(r.path)),
+      }),
       cwd: launch.cwd,
-      claude: claude ? { argv: launch.argv, env: launch.env } : undefined,
+      claude: claude ? { argv, env: launch.env } : undefined,
       sessionId,
       turn: () => ({
         model: current.model,
@@ -1019,13 +1133,16 @@ async function spawnLive(
       lookup: (id) => entry.requests.get(id),
       onEvent: (event) => onEvent(entry, event),
       onLine: (line, frame) => onLine(entry, line, frame),
-      onExit: (exit) => onExit(entry, exit),
+      onExit: (exit) => {
+        revokeTools?.();
+        onExit(entry, exit);
+      },
       onModel: (model, error) => {
         if (claude) applyModelResult(entry, model, error);
       },
       onEffort: (message, effort) => {
         try {
-          entry.currentId = storeMessage(entry, message, true, []);
+          entry.currentId = storeMessage(entry, message, null, true, []);
         } catch {
           entry.currentId = null;
           console.warn("[stream] effort message write failed");
@@ -1047,6 +1164,9 @@ async function spawnLive(
     });
     await opening;
     return entry;
+  } catch (error) {
+    revokeTools?.();
+    throw error;
   } finally {
     release?.();
   }
@@ -1103,6 +1223,7 @@ function beginTurn(
 function storeMessage(
   entry: LiveStream,
   content: UserContent,
+  typed: string | null,
   system: boolean,
   attachments: { name: string; kind: string }[],
   continuation = false,
@@ -1112,7 +1233,7 @@ function storeMessage(
     id,
     sessionId: entry.sessionId,
     ownerId: entry.cardId,
-    text: textParts(content).join("\n\n"),
+    text: typed ?? textParts(content).join("\n\n"),
     files: attachments,
     system: system || continuation,
     clearHeld: !system && !showsQueue(entry.sessionId),
@@ -1158,7 +1279,14 @@ function writeMessage(
     )
       throw new ConflictError("queue-full");
   }
-  const id = storeMessage(entry, content, system, attachments, continuation);
+  const id = storeMessage(
+    entry,
+    content,
+    typed,
+    system,
+    attachments,
+    continuation,
+  );
   const message = { id, content, typed, files };
   if (entry.turn === "running") {
     entry.held.push(message);
@@ -1230,6 +1358,83 @@ function ensureStream(
     launching.set(sessionId, pending);
   }
   return pending;
+}
+
+/** A reopened view can reuse the same tmux name while an earlier probe is still in flight. */
+export async function reapStreamViews(): Promise<void> {
+  for (const entry of streams.values()) {
+    const view = entry.view;
+    if (!view || entry.viewOpening || entry.stopping) continue;
+    const alive = await hasSession("=" + view.name, { strict: true }).catch(
+      () => true,
+    );
+    if (!alive && entry.view === view && !entry.viewOpening)
+      await closeStreamView(entry);
+  }
+}
+
+setViewSweep(() => reapStreamViews());
+
+function closeStreamView(entry: LiveStream) {
+  const { cardId, sessionId } = entry;
+  const pending = closingViews.get(sessionId);
+  if (pending) return pending;
+  const closing = (async () => {
+    await entry.viewOpening?.catch(() => undefined);
+    if (!entry.view) return;
+    await closeCodexView(sessionId);
+    entry.view = undefined;
+    await store.detachSessionTerminal(cardId, sessionId);
+  })().finally(() => closingViews.delete(sessionId));
+  closingViews.set(sessionId, closing);
+  return closing;
+}
+
+async function attachStreamView(entry: LiveStream) {
+  const { cardId, sessionId, child, cwd } = entry;
+  const current = () =>
+    streams.get(sessionId) === entry &&
+    !entry.stopping &&
+    !store.isCleaningUp(cardId) &&
+    store.getCard(cardId)?.activeSessionId === sessionId;
+  if (!current()) throw new ConflictError("session-busy");
+  try {
+    const { name, port } = await openCodexView(
+      sessionId,
+      cwd,
+      child,
+      entry.view?.name,
+    );
+    if (
+      !current() ||
+      !(await store.setCodexView(cardId, sessionId, name, port))
+    )
+      throw new ConflictError("session-changed");
+    entry.view = { name };
+  } catch (error) {
+    await closeCodexView(sessionId);
+    if (entry.view) await store.detachSessionTerminal(cardId, sessionId);
+    entry.view = undefined;
+    throw error;
+  }
+}
+
+export async function ensureStreamView(cardId: string, sessionId: string) {
+  assertSettled(cardId, sessionId);
+  const session = findSession(cardId, sessionId);
+  const thread = session && agentSessionId(session);
+  if (session?.provider !== "codex" || !thread)
+    throw new ConflictError("This card has no Codex thread yet.");
+  const entry =
+    streams.get(sessionId) ?? (await ensureStream(cardId, sessionId, thread));
+  await closingViews.get(sessionId);
+  assertSettled(cardId, sessionId);
+  if (entry.child.nativeId !== thread)
+    throw new ConflictError("session-changed");
+  entry.viewOpening ??= attachStreamView(entry).finally(() => {
+    entry.viewOpening = undefined;
+  });
+  await entry.viewOpening;
 }
 
 /**
@@ -1405,6 +1610,7 @@ function interruptNow(
   const entry = streams.get(sessionId);
   if (entry?.cardId !== cardId || entry.turn !== "running") return null;
   if (!keep && entry.interrupted) return null;
+  if (entry.provider.id === "codex") recordStop(sessionId);
   markInterrupted(entry);
   const trackedId = finishInterrupted(entry);
   entry.heldStop = !keep;
@@ -1457,6 +1663,8 @@ export function streamStatus(cardId: string, sessionId: string): StreamStatus {
   const entry = streams.get(sessionId);
   const contextMax = entry?.contextMax ?? session?.contextMax;
   const stored = notices.get(sessionId);
+  const uncertain =
+    session?.provider === "codex" ? steerNotice(sessionId) : null;
   const notice =
     entry === undefined &&
     stored !== undefined &&
@@ -1464,6 +1672,16 @@ export function streamStatus(cardId: string, sessionId: string): StreamStatus {
       ? (session?.endedNotice ?? stored)
       : stored;
   return {
+    ...(session?.provider === "codex" && {
+      provider: session.provider,
+      canSteer:
+        supportsSteer(sessionId, session.provider) &&
+        !!entry?.child.canSteer &&
+        !entry.interrupted &&
+        !entry.stopping &&
+        entry.turn === "running",
+      agentLabel: lookupProvider(session.provider).label,
+    }),
     alive: entry !== undefined,
     ...(contextMax === undefined ? {} : { contextMax }),
     turn: entry?.turn ?? "idle",
@@ -1476,8 +1694,9 @@ export function streamStatus(cardId: string, sessionId: string): StreamStatus {
         )
       : [],
     terminal: session?.terminal ?? false,
-    notice:
-      notice === undefined
+    notice: uncertain
+      ? [notice, uncertain].filter(Boolean).join("\n")
+      : notice === undefined
         ? session?.turnLost
           ? TURN_LOST_NOTICE.replace(
               "Claude",
@@ -1557,13 +1776,22 @@ export function streamBusy(sessionId: string): boolean {
 export async function stopStream(
   sessionId: string,
   why?: string,
+  persistedProvider?: string,
 ): Promise<void> {
+  if (sessionId.startsWith("chat:")) revokeChatTools(sessionId.slice(5));
   stoppingIds.add(sessionId);
   try {
     const entry =
       streams.get(sessionId) ??
       (await launching.get(sessionId)?.catch(() => undefined));
-    if (!entry) return;
+    if (!entry) {
+      if (closingViews.has(sessionId)) await closingViews.get(sessionId);
+      if (persistedProvider === "codex")
+        await lookupProvider(persistedProvider).stop?.(sessionId);
+      return;
+    }
+    entry.revokeTools?.();
+    if (entry.provider.id === "codex") recordStop(sessionId);
     entry.stopping = true;
     abandon(entry, why ?? "stopped");
     entry.answerStream.stop();
@@ -1590,7 +1818,16 @@ export async function stopStream(
     }
     entry.requests.clear();
     permissionWait(entry, null);
-    await entry.child.close();
+    if (entry.view || entry.viewOpening) {
+      const [child, view] = await Promise.allSettled([
+        entry.child.close(),
+        closeStreamView(entry),
+      ]);
+      if (child.status === "rejected") throw child.reason as Error;
+      if (view.status === "rejected") throw view.reason as Error;
+    } else {
+      await entry.child.close();
+    }
     endMessage(sessionId, entry.currentId);
   } finally {
     stoppingIds.delete(sessionId);
@@ -1601,6 +1838,7 @@ export async function stopAllStreams(): Promise<void> {
   shuttingDown = true;
   const ids = new Set([...streams.keys(), ...launching.keys()]);
   await Promise.all([...ids].map((id) => stopStream(id)));
+  await Promise.all(closingViews.values());
 }
 
 export function streamsBusy(): boolean {
@@ -1608,9 +1846,9 @@ export function streamsBusy(): boolean {
 }
 
 /** A storage error must not prevent the stream from cancelling or closing a turn. */
-function recordResult(id: string, delivered: boolean) {
+function recordResult(id: string, delivered: boolean, cancelled = false) {
   try {
-    finishTracked(id, delivered);
+    finishTracked(id, delivered, cancelled);
   } catch {
     console.warn("[stream] queue result write failed");
   }
@@ -1710,11 +1948,14 @@ export function holdStream(owner: string, key: string, id: string) {
   return { stopped: receipt.stopped, restoreText: null };
 }
 
-function checkedContent(row: QueueRow): UserContent {
+function checkedContent(
+  row: Pick<QueueRow, "sessionId" | "files" | "text">,
+): UserContent {
   const paths: string[] = [];
   const images: Exclude<UserContent, string> = [];
-  for (const file of row.files) {
-    if (!file.path || !file.sha256) throw new Error("Missing upload");
+  for (const ref of row.files) {
+    const file = ref.id ? uploadLocation(row.sessionId, ref.id) : ref;
+    if (!file?.path || !file.sha256) throw new Error("Missing upload");
     const stat = lstatSync(file.path);
     if (!stat.isFile() || stat.size > SESSION_ATTACHMENT_MAX_BYTES)
       throw new Error("Invalid upload");
@@ -1905,6 +2146,25 @@ export function queueTextTarget(owner: string, key: string) {
 }
 
 setQueuePort({
+  steer(input) {
+    const entry = streams.get(input.sessionId);
+    if (
+      !entry?.child.steer ||
+      !supportsSteer(input.sessionId, entry.provider.id)
+    )
+      return;
+    if (entry.interrupted || entry.stopping)
+      throw new ConflictError("steer-refused");
+    if (
+      entry.turn !== "running" ||
+      entry.requests.size ||
+      !entry.child.canSteer
+    )
+      return;
+    const text = checkedContent(input);
+    if (typeof text !== "string") return;
+    return (finish) => entry.child.steer!(input.id, text, finish);
+  },
   prepare(owner, key) {
     return portOf(key).prepareQueue?.(owner, key) ?? Promise.resolve();
   },

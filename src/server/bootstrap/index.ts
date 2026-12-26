@@ -1,6 +1,10 @@
 import { sweepQueue } from "../modules/chat-queue/index.js";
 import { ALL_BOARDS } from "../../shared/board-key.js";
 import {
+  isTestProcess,
+  sweepOverrideWarning,
+} from "../../shared/test-process.js";
+import {
   serverVersionHeader,
   startAutoUpdate,
   markStarting,
@@ -27,7 +31,7 @@ import type { IncomingMessage, Server } from "node:http";
 import type { Duplex } from "node:stream";
 import express from "express";
 import { StartupError } from "./binary-check.js";
-import { loadConfig } from "./config.js";
+import { loadConfig, readToolServerEnabled } from "./config.js";
 import { store } from "../store/board.store.js";
 import { setBoardRepository } from "../store/board-repository.js";
 import { apiRouter } from "../routes/index.js";
@@ -73,6 +77,8 @@ import {
   startCardStatus,
   startCardWatchdog,
 } from "../modules/card-status/index.js";
+import { readChatHistory } from "../modules/handoff/index.js";
+import { startToolServer } from "../modules/tool-server/index.js";
 import { startChats } from "../modules/chats/index.js";
 import {
   VAPID_KEYS_PATH,
@@ -267,6 +273,7 @@ function handleUpgrade(
   terminalProxyUpgrade(req, socket, head);
 }
 
+let stopToolServer: (() => void) | undefined;
 let stopLoopProgressReader: (() => void) | undefined;
 let stopSupervisorPass: (() => void) | undefined;
 let stopCardStatus: (() => void) | undefined;
@@ -283,6 +290,7 @@ const shutdownTools = {
   supervisor: () => stopSupervisorPass?.(),
   watchdog: () => stopCardWatchdog?.(),
   status: () => stopCardStatus?.(),
+  mcp: () => stopToolServer?.(),
   tunnel: disableTunnel,
   children: stopChildren,
   exit: (): void => process.exit(0),
@@ -300,6 +308,7 @@ export async function shutdown(
   tools.supervisor();
   tools.watchdog();
   tools.status();
+  tools.mcp();
   tools.tunnel();
   try {
     await tools.children();
@@ -322,7 +331,12 @@ export function mountApi(app: express.Express, router: express.Router): void {
     express.json({ limit: ATTACHMENT_BODY_LIMIT }),
   );
   app.post(
-    ["/api/sessions/:cardId/input", "/api/chats", "/api/chats/:id/input"],
+    [
+      "/api/sessions/:cardId/input",
+      "/api/chats",
+      "/api/chats/:id/input",
+      "/api/pr-reviews/:id/input",
+    ],
     express.json({ limit: SESSION_INPUT_BODY_LIMIT }),
   );
   app.post("/api/hook/question", express.json({ limit: "300kb" }));
@@ -397,6 +411,11 @@ export function startServiceUpdates(
  */
 export async function main(opts: MainOptions = {}): Promise<{ port: number }> {
   markStarting();
+  const warning = sweepOverrideWarning(
+    isTestProcess(),
+    process.env.DISPATCH_TEST_SWEEP,
+  );
+  if (warning) console.warn(warning);
   const preflight = await probePreflight();
   if (preflight.node.ok) {
     console.log(
@@ -532,6 +551,10 @@ export async function main(opts: MainOptions = {}): Promise<{ port: number }> {
 
   const desiredPort = opts.desiredPort ?? config.port ?? DEFAULT_PORT;
   const { server, port } = await listenWithFallback(app, desiredPort);
+  stopToolServer = await startToolServer(
+    readToolServerEnabled(),
+    readChatHistory,
+  );
   markBooted();
   startServiceUpdates();
   console.log(

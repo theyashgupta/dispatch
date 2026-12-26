@@ -257,7 +257,46 @@ const GATES_PASS = {
   "check-exemptions": "exit 0",
 };
 
+const typecheckErrorLine = "error TS2304: Cannot find name 'x'.";
+const failingTypecheck = {
+  ...GATES_PASS,
+  "format:check": "exit 0",
+  lint: "exit 0",
+  typecheck: 'echo "$TYPECHECK_ERROR"; exit 1',
+  depcruise: "exit 0",
+  "lint:typed": "exit 1",
+};
+
 const stopCases = [
+  {
+    name: "a card can stop when typecheck and typed lint would fail",
+    env: { DISPATCH_CARD_ID: "LOCAL-1" },
+    payload: { stop_hook_active: false },
+    dirty: true,
+    block: false,
+    scripts: failingTypecheck,
+  },
+  {
+    name: "a lint error blocks the stop in a card",
+    env: { DISPATCH_CARD_ID: "LOCAL-1" },
+    payload: { stop_hook_active: false },
+    dirty: true,
+    block: true,
+    report: oxlintErrorLine,
+    scripts: {
+      ...failingTypecheck,
+      lint: `printf '%s\\n' '${oxlintErrorLine}'; exit 1`,
+    },
+  },
+  {
+    name: "a typecheck error blocks the stop outside a card",
+    env: { TYPECHECK_ERROR: typecheckErrorLine },
+    payload: { stop_hook_active: false },
+    dirty: true,
+    block: true,
+    report: typecheckErrorLine,
+    scripts: failingTypecheck,
+  },
   {
     name: "stop skip: DISPATCH_SKIP_STOP_CHECK=1",
     env: { DISPATCH_SKIP_STOP_CHECK: "1" },
@@ -365,6 +404,9 @@ function checkStop({ env, payload, dirty, block, scripts, notice, report }) {
     if (dirty) writeFileSync(join(dir, "change.txt"), "x\n");
     const childEnv = { ...process.env, CLAUDE_PROJECT_DIR: dir };
     delete childEnv.DISPATCH_SKIP_STOP_CHECK;
+    delete childEnv.DISPATCH_CARD_ID;
+    delete childEnv.CI;
+    delete childEnv.DISPATCH_ALLOW_HEAVY_CHECKS;
     const run = spawnSync(process.execPath, [stopHook], {
       input: typeof payload === "string" ? payload : JSON.stringify(payload),
       encoding: "utf8",

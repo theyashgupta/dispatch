@@ -42,7 +42,9 @@ function server(socketPath = "") {
 async function memory(
   onEvent: (e: TurnEvent) => void,
   options: {
+    cardRepos?: string[];
     fail?: boolean;
+    steerError?: string;
     hold?: Promise<void>;
     startError?: Error;
     resume?: boolean;
@@ -92,6 +94,15 @@ async function memory(
           callbacks.onReply?.("turn/start", result, threadId);
           return result;
         },
+        steerTurn: () => {
+          if (options.steerError === "timeout")
+            return Promise.reject(failure("transport", "timeout", "Timeout"));
+          if (options.steerError)
+            return Promise.reject(
+              rpcFailure({ code: -32600, message: options.steerError }),
+            );
+          return Promise.resolve({ turnId: id });
+        },
         interruptTurn: (_, key) => {
           interrupts.push(key);
           if (key === "old" && options.staleError)
@@ -107,6 +118,7 @@ async function memory(
   });
   const session = await provider.open({
     ...input,
+    cardRepos: options.cardRepos,
     nativeId: options.resume ? threadId : undefined,
     turn: () => current,
     onEvent(event) {
@@ -324,6 +336,23 @@ void test("stop before a rejected turn start gives a cancelled end", async () =>
   await d.session.close();
 });
 
+void test("Stop during card context preparation prevents a turn start", async () => {
+  const events: TurnEvent[] = [];
+  const d = await memory((e) => events.push(e), { cardRepos: [] });
+  const pending = d.session.send("follow up", turn);
+  await d.session.cancel();
+  await assert.rejects(pending, ConflictError);
+  assert.deepEqual(d.calls, []);
+  assert.deepEqual(d.interrupts, []);
+  const end = events.find((e) => e.type === "turn.ended");
+  assert.equal(end?.status, "cancelled");
+  assert.equal(end?.undelivered, true);
+  await d.session.send("new", turn);
+  assert.equal(d.calls.length, 1);
+  d.ok();
+  await d.session.close();
+});
+
 void test("cancel before the reply interrupts once and keeps one copy of the text", async () => {
   const events: TurnEvent[] = [];
   let release!: () => void;
@@ -496,4 +525,192 @@ void test("resume restores policy and interrupts stale work before publishing th
     id: "file",
     result: { decision: "accept" },
   });
+});
+
+void test("only clientId confirms a live steer", async (t) => {
+  const fake = await fakeCodex();
+  const events: TurnEvent[] = [];
+  const session = await createCodexProvider({ server: server(fake.path) }).open(
+    { ...input, onEvent: (event) => events.push(event) },
+  );
+  t.after(async () => {
+    await session.close();
+    fake.close();
+  });
+  const results: string[] = [];
+  const steer = () =>
+    session.steer!("message", "focus", (r) => results.push(r));
+  assert.throws(steer, ConflictError);
+  const { turnId } = await session.send("first", turn);
+  const threadId = session.nativeId;
+  steer();
+  await fake.ping();
+  assert.equal(fake.received.at(-1)?.method, "turn/steer");
+  assert.deepEqual(fake.received.at(-1)?.params, {
+    threadId,
+    expectedTurnId: turnId,
+    clientUserMessageId: "message",
+    input: [{ type: "text", text: "focus", text_elements: [] }],
+  });
+  const item = {
+    type: "userMessage",
+    id: "message",
+    content: [{ type: "text", text: "focus" }],
+  };
+  fake.broadcast({
+    method: "item/started",
+    params: { threadId, turnId, item },
+  });
+  await fake.ping();
+  assert.deepEqual(results, []);
+  fake.broadcast({
+    method: "item/completed",
+    params: { threadId, turnId, item: { ...item, clientId: "message" } },
+  });
+  fake.broadcast({
+    method: "turn/completed",
+    params: { threadId, turn: { id: turnId, status: "completed" } },
+  });
+  await fake.ping();
+  assert.deepEqual(results, ["delivered"]);
+  const history = await session.history();
+  assert.equal(history.events.filter((e) => e.type === "user").length, 1);
+  assert.equal(events.filter((e) => e.type === "turn.ended").length, 1);
+});
+
+void test("only explicit Codex refusals allow a steer to be queued", async () => {
+  for (const [steerError, expected] of [
+    ["expected active turn id `X` but found `Y`", "declined"],
+    ["no active turn to steer", "declined"],
+    ["cannot steer a review turn", "declined"],
+    ["cannot steer a compact turn", "declined"],
+    ["unexpected server error", "unknown"],
+  ] as const) {
+    const d = await memory(() => {}, { steerError });
+    await d.session.send("first", turn);
+    const results: string[] = [];
+    d.session.steer!("second", "focus", (r) => results.push(r));
+    await Promise.resolve();
+    d.ok();
+    assert.deepEqual(results, [expected], steerError);
+    assert.equal(d.calls.length, 1);
+    await d.session.close();
+  }
+});
+
+void test("a refusal arriving after Stop cannot requeue a steer", async () => {
+  const d = await memory(() => {}, { steerError: "no active turn to steer" });
+  await d.session.send("first", turn);
+  const results: string[] = [];
+  d.session.steer!("second", "focus", (r) => results.push(r));
+  await d.session.cancel();
+  d.error();
+  assert.deepEqual(results, ["unknown"]);
+  await d.session.close();
+});
+
+for (const outcome of ["complete", "failed", "stop", "crash", "timeout"]) {
+  void test(`unread steer on ${outcome}`, async () => {
+    const d = await memory(() => {}, {
+      steerError: outcome === "timeout" ? outcome : undefined,
+    });
+    await d.session.send("first", turn);
+    const results: string[] = [];
+    const send = () =>
+      d.session.steer!("second", "focus", (r) => results.push(r));
+    send();
+    await Promise.resolve();
+    if (outcome === "stop") {
+      await d.session.cancel();
+      assert.throws(send, ConflictError);
+      d.error();
+    } else if (outcome === "complete") d.ok();
+    else if (outcome === "failed") d.error();
+    else if (outcome === "crash") await d.exit();
+    assert.deepEqual(results, ["unknown"]);
+    assert.equal(d.calls.length, 1);
+    await d.session.close();
+  });
+}
+
+void test("an early item records one user message", async (t) => {
+  const threadId = randomUUID();
+  const turnId = randomUUID();
+  const clientId = randomUUID();
+  const events: TurnEvent[] = [];
+  const results: string[] = [];
+  let resolve!: (value: { turnId: string }) => void;
+  const reply = new Promise<{ turnId: string }>((done) => {
+    resolve = done;
+  });
+  const thread = { thread: { id: threadId }, model: "model" };
+  let callbacks: CodexCallbacks = {};
+  const calls: string[][] = [];
+  const provider = createCodexProvider({
+    server: {
+      start: () => Promise.resolve({ socketPath: "" }),
+      stop: () => Promise.resolve(),
+    },
+    client: (_, handlers) => {
+      callbacks = handlers;
+      return {
+        connect: () => Promise.resolve(),
+        close() {},
+        startThread: () => Promise.resolve(thread),
+        resumeThread: () => Promise.resolve(thread),
+        listTurns: () => Promise.resolve({ data: [], nextCursor: null }),
+        startTurn: () => Promise.resolve({ turn: { id: turnId } }),
+        interruptTurn: () => Promise.resolve({}),
+        answer: () => assert.fail(),
+        steerTurn: (...args) => {
+          calls.push(args);
+          return reply;
+        },
+      };
+    },
+  });
+  const turn = { model: null, effort: null, permissionPolicy: [] };
+  const session = await provider.open({
+    sessionId: "s",
+    cwd: dir,
+    lookup: () => undefined,
+    turn: () => turn,
+    onEvent: (event) => events.push(event),
+  });
+  t.after(() => session.close());
+  await session.send("first", turn);
+  assert.ok(session.canSteer);
+  const send = () =>
+    session.steer!(clientId, "focus", (result) => results.push(result));
+  send();
+  send();
+  assert.deepEqual(calls, [[threadId, turnId, "focus", clientId]]);
+  const item = {
+    id: randomUUID(),
+    type: "userMessage",
+    content: [{ type: "text", text: "focus" }],
+  };
+  const notify = (method: string, value: object) =>
+    callbacks.onNotification?.({
+      method,
+      params: { threadId, turnId, item: value },
+    });
+  notify("item/started", { ...item, clientId: "different" });
+  assert.deepEqual(results, []);
+  notify("item/completed", { ...item, clientId });
+  assert.deepEqual(results, ["delivered"]);
+  resolve({ turnId });
+  await reply;
+  callbacks.onNotification?.({
+    method: "turn/completed",
+    params: { threadId, turn: { id: turnId, status: "completed" } },
+  });
+  assert.equal(session.canSteer, false);
+  assert.equal(events.filter((e) => e.type === "turn.ended").length, 1);
+  assert.deepEqual(results, ["delivered"]);
+  const history = await session.history();
+  assert.deepEqual(
+    history.events.flatMap((e) => (e.type === "user" ? [e.text] : [])),
+    ["focus"],
+  );
 });

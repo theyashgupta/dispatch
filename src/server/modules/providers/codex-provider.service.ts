@@ -44,8 +44,8 @@ async function catalog(client: CodexClient) {
   for (let i = 0; i < MAX_MODEL_PAGES; i++) {
     const page = await client.listModels(cursor);
     if (!page) throw failure("other", "models", "Invalid Codex model reply.");
-    for (const { id, label, efforts } of page.models)
-      models.push({ value: id, label, efforts });
+    for (const { id, label, efforts, defaultEffort } of page.models)
+      models.push({ value: id, label, efforts, defaultEffort });
     if (page.nextCursor === null) break;
     cursor = page.nextCursor;
   }

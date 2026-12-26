@@ -13,6 +13,7 @@ import {
   openSync,
   readFileSync,
   rmSync,
+  writeFileSync,
 } from "node:fs";
 import { dirname } from "node:path";
 import type { ProviderHistory, Provider, TurnDetails } from "./types/index.js";
@@ -43,11 +44,23 @@ function location(threadId: string) {
   return path;
 }
 
+export function writeCodexChatNotice(id: string, text: string): void {
+  const file = location(id);
+  mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
+  const line: CodexLogLine = {
+    n: 1,
+    at: new Date().toISOString(),
+    chat: { op: "new", id: "chat:notice", type: "notice", text },
+  };
+  writeFileSync(file, JSON.stringify(line) + "\n", { flag: "wx", mode: 0o600 });
+}
+
 export const codexRecord: NonNullable<Provider["record"]> = {
   delete(threadId) {
     rmSync(location(threadId), { force: true });
   },
-  open(threadId, emit) {
+  open(threadId, emit, card = false) {
+    let answer: { turnId: string; id: string; text: string } | undefined;
     const path = location(threadId);
     const dir = dirname(path);
     mkdirSync(dir, { recursive: true, mode: 0o700 });
@@ -158,6 +171,22 @@ export const codexRecord: NonNullable<Provider["record"]> = {
             warned = true;
           }
         } else write(row);
+        if (card) {
+          const { chat, event, turnId } = row;
+          if (event?.type === "turn.started") answer = undefined;
+          if (chat && turnId) {
+            if (chat.op === "append") {
+              if (answer?.turnId === turnId && answer.id === chat.id)
+                answer.text += chat.text;
+            } else if (chat.type === "assistant")
+              answer = { turnId, id: chat.id, text: chat.text };
+          }
+          if (event?.type === "turn.ended" && answer?.turnId === event.turnId) {
+            emit?.({ ...event, lastAnswer: answer.text });
+            answer = undefined;
+            continue;
+          }
+        }
         if (row.event) emit?.(row.event);
       }
     }

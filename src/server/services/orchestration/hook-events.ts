@@ -41,6 +41,7 @@ import {
 import { floorExiting } from "./floor-release.js";
 import { runQueuedChatMove } from "./move-to-chat.js";
 import { runPendingMove } from "./session-account-apply.js";
+import { setCardDone } from "./stream-session.js";
 import { closeLoopOnDone } from "./supervisor-actions.js";
 import {
   forgetTurnState,
@@ -52,6 +53,8 @@ import {
 function throttleKey(cardId: string, sessionId: string | undefined): string {
   return `${cardId}:${sessionId}`;
 }
+
+setCardDone(closeLoopOnDone);
 
 const lastActivityStampMs = new Map<string, number>();
 
@@ -247,6 +250,7 @@ export async function applyHookEvent(
   const session = store
     .getCard(cardId)
     ?.sessions?.find((s) => s.id === sessionId);
+  if (session?.provider === "codex") return;
   const provider = getProvider(
     session ? sessionProvider(session) : NO_SESSION_PROVIDER_ID,
   );

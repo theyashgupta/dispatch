@@ -1,3 +1,5 @@
+import { ensureStreamView } from "./stream-session.js";
+import { isLiveAgentSession } from "../../../shared/stream-session.js";
 import { launchGuard as guard } from "../../modules/launch-guard/index.js";
 import {
   RENEWAL_STUCK_CODE,
@@ -42,6 +44,8 @@ import {
 import { applyPendingAtLaunch, terminalLaunchModel } from "./session-model.js";
 import {
   launchClaude,
+  stopPendingCodexSessions,
+  CODEX_STOP_FAILURE,
   awaitReplReady,
   buildLaunch,
   syncWorkspace,
@@ -66,6 +70,7 @@ import { waitForMemory } from "./memory-wait.js";
 import { DEFAULT_CLAUDE_ACCOUNT_ID } from "../../../shared/types.js";
 import {
   NO_SESSION_PROVIDER_ID,
+  assertSingleCodexSession,
   getProvider,
   readParkActivity,
 } from "../../modules/providers/index.js";
@@ -136,7 +141,13 @@ async function forgetLostTurn(cardId: string, session: Session): Promise<void> {
     await store.setSessionStateIfSession(cardId, session.id, "idle");
 }
 
+function checkCodexResume(card: Card) {
+  const active = card.sessions?.find((s) => s.id === card.activeSessionId);
+  if (active?.provider === "codex") assertSingleCodexSession(card, active.id);
+}
+
 export function beginResume(card: Card): void {
+  checkCodexResume(card);
   void resumeSession(card.id);
 }
 
@@ -169,6 +180,19 @@ function assertParkedLaunch(
 export async function reconnectTerminal(cardId: string): Promise<void> {
   const card = store.getCard(cardId);
   if (!card?.activeSessionId) return;
+  const active = card.sessions?.find((s) => s.id === card.activeSessionId);
+  if (active?.provider === "codex") {
+    if (!agentSessionId(active))
+      throw new ConflictError("This card has no Codex thread yet.");
+    if (
+      active.runtime !== "stream" ||
+      !isLiveAgentSession(card, active) ||
+      store.isCleaningUp(cardId)
+    )
+      throw new ConflictError("This card has no live Codex session.");
+    await ensureStreamView(cardId, active.id);
+    return;
+  }
   if (activeSessionParked(card)) {
     await resumeParkedSession(card.id);
     const live = store.getCard(card.id);
@@ -255,6 +279,7 @@ export async function resumeSession(
   if (hold) await hold;
   const parked = origin === "parked";
   const current = store.getCard(cardId);
+  if (current) checkCodexResume(current);
   if (current && !parked && activeSessionParked(current)) {
     if (origin === "supervisor") return;
     return resumeParkedSession(current.id);
@@ -300,6 +325,13 @@ export async function resumeSession(
         active.tmuxSession != null ||
         (card.sessionLost !== true && active.state !== "stopped")
       ) {
+        return;
+      }
+      if (
+        active.provider === "codex" &&
+        !(await stopPendingCodexSessions(card, sessionId))
+      ) {
+        await store.recordResumeFailure(cardId, sessionId, CODEX_STOP_FAILURE);
         return;
       }
       await forgetLostTurn(cardId, active);

@@ -36,29 +36,70 @@ void test("every entry of the real list has a reason", () => {
   );
 });
 
-void test("an inline disable of a guarded rule fails", () => {
-  const text = [
-    "// eslint-disable-next-line syntax/restricted-syntax",
-    "/* oxlint-disable boundaries/dependencies */",
-    "// eslint-disable-line no-console, local/rule -- reason",
-  ].join("\n");
-  assert.deepEqual(findInlineDisables("a.ts", text), [
-    "a.ts:1",
-    "a.ts:2",
-    "a.ts:3",
-  ]);
-});
-
-void test("a bare disable fails", () => {
-  assert.deepEqual(findInlineDisables("a.ts", "/* eslint-disable */"), [
-    "a.ts:1",
-  ]);
-});
-
-void test("a disable of another rule passes", () => {
-  const text = [
-    "// eslint-disable-next-line @typescript-eslint/no-explicit-any",
-    "// oxlint-disable-next-line no-console -- syntax/ is named only in the reason",
-  ].join("\n");
-  assert.deepEqual(findInlineDisables("a.ts", text), []);
+void test("inline disables reject blanket and guarded rules and ignore reasons", () => {
+  const cases = [
+    [
+      "/* eslint-disable no-console,\n   boundaries/dependencies */\n// oxlint-disable-next-line react/rules-of-hooks",
+      ["a.ts:1", "a.ts:3"],
+    ],
+    [
+      "/* eslint-disable no-console,\n   react-hooks/exhaustive-deps */",
+      ["a.ts:1"],
+    ],
+    [
+      "/* oxlint-disable no-console */ /* oxlint-disable rules-of-hooks */",
+      ["a.ts:1"],
+    ],
+    [
+      "const value = 1;\n// eslint-disable-next-line syntax/restricted-syntax",
+      ["a.ts:2"],
+    ],
+  ];
+  for (const linter of ["eslint", "oxlint"]) {
+    for (const form of ["disable", "disable-line", "disable-next-line"]) {
+      const directive = `${linter}-${form}`;
+      for (const [rules, rejected] of [
+        ["", true],
+        ["-- reason", true],
+        ["- reason", true],
+        ["-", true],
+        ["syntax/restricted-syntax", true],
+        ["boundaries/dependencies", true],
+        ["no-console, local/rule -- reason", true],
+        ["a--b, boundaries/dependencies", true],
+        ["react/exhaustive-deps", true],
+        ["react-hooks/exhaustive-deps", true],
+        ["exhaustive-deps", true],
+        ["react/rules-of-hooks", true],
+        ["react-hooks/rules-of-hooks", true],
+        ["rules-of-hooks", true],
+        ["no-console,react/rules-of-hooks -- reason", true],
+        ["react/refs, exhaustive-deps, no-console", true],
+        ["react-hooks/exhaustive-deps;", true],
+        ["react-hooks/exhaustive-deps.", true],
+        ["react-hooks/exhaustive-deps:", true],
+        ["react-hooks/exhaustive-deps-x", true],
+        ["react-hooks/exhaustive-deps/x", true],
+        ["react-hooks/exhaustive-deps(reason)", true],
+        ["react-hooks/exhaustive-deps-extra", true],
+        ["react/rules-of-hooks-extra", true],
+        ["@typescript-eslint/no-explicit-any", false],
+        ["react/refs -- react/rules-of-hooks is only in the reason", false],
+        ["no-console -- syntax/ is named only in the reason", false],
+        ["no-console - boundaries/dependencies is only in the reason", true],
+        ["no-console - r, boundaries/dependencies", true],
+        ["no-console --r, boundaries/dependencies", true],
+        ["a--b", false],
+      ]) {
+        const line =
+          form === "disable"
+            ? `/* ${directive} ${rules} */`
+            : `// ${directive} ${rules}`;
+        cases.push([line, rejected ? ["a.ts:1"] : []]);
+      }
+    }
+  }
+  for (const [text, expected] of cases) {
+    assert.deepEqual(findInlineDisables("a.ts", text), expected, text);
+  }
 });

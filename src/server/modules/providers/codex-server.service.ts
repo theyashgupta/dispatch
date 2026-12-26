@@ -13,6 +13,13 @@ import { resolve } from "node:path";
 import { DISPATCH_DIR } from "../../shared/config/index.js";
 import { run, sleep, spawnDetached } from "../../shared/exec/index.js";
 
+/** Only an unowned group permits a replacement server without a successful stop. */
+export class CodexOrphanGroupError extends Error {
+  constructor() {
+    super("Cannot verify the Codex process group.");
+  }
+}
+
 interface RecordFile {
   pid: number;
   socketPath: string;
@@ -115,8 +122,7 @@ async function waitForSocket(
  */
 async function terminate(record: RecordFile) {
   const state = await ownership(record);
-  if (state === "orphan")
-    throw new Error("Cannot verify the Codex process group.");
+  if (state === "orphan") throw new CodexOrphanGroupError();
   if (state === "absent") return false;
   const group = -record.pid;
   for (const signal of ["SIGTERM", "SIGKILL"] as const) {
@@ -139,7 +145,7 @@ export class CodexServer {
   static readonly probeKey = "provider-status-" + process.pid;
   constructor(
     private readonly root = DISPATCH_DIR,
-    private readonly command: readonly [string, ...string[]] = ["codex"],
+    readonly command: readonly [string, ...string[]] = ["codex"],
     private readonly timeout = 10000,
   ) {}
   #paths(key: string) {

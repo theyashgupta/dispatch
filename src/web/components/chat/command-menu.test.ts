@@ -6,7 +6,7 @@ import {
   BUILTIN_COMMANDS,
   commandOptionId,
 } from "../../../shared/chat-commands.js";
-import { CommandMenu } from "./CommandMenu.js";
+import { CommandMenu, FileMenu } from "./CommandMenu.js";
 
 const render = (activeIndex: number) =>
   renderToStaticMarkup(
@@ -33,4 +33,43 @@ test("only the active row is selected, and its id is the one the textarea names"
     out,
     new RegExp(`id="${commandOptionId("m", 1)}"[^>]*aria-selected="true"`),
   );
+});
+
+test("file menu reports loading, error and empty results", () => {
+  for (const [files, message] of [
+    [undefined, "Searching"],
+    [null, "Could not load"],
+    [[], "No matching files or folders."],
+  ] as const) {
+    const out = renderToStaticMarkup(
+      createElement(FileMenu, {
+        id: "f",
+        files,
+        activeIndex: 0,
+        onPick: () => undefined,
+      }),
+    );
+    assert.ok(out.includes(message));
+    assert.doesNotMatch(out, /role="listbox"[^>]*>\s*<div role="status"/);
+    assert.doesNotMatch(out, /role="option"/);
+  }
+});
+test("a folder has a slash and long file paths can truncate in a scrollable menu", () => {
+  const out = renderToStaticMarkup(
+    createElement(FileMenu, {
+      id: "f",
+      files: [
+        { path: "src", kind: "directory" },
+        { path: "x".repeat(200), kind: "file" },
+      ],
+      activeIndex: 1,
+      onPick: () => undefined,
+    }),
+  );
+  assert.match(out, /src\//);
+  assert.match(out, /truncate/);
+  assert.ok(out.includes('aria-label="' + "x".repeat(200) + '"'));
+  assert.ok(out.includes('title="src/"'));
+  assert.match(out, /overflow-y-auto/);
+  assert.match(out, /id="f-option-1"[^>]*aria-selected="true"/);
 });

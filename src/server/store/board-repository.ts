@@ -153,7 +153,11 @@ export interface BoardRepository {
   isSyncing(id: string): boolean;
   beginSync(id: string): void;
   endSync(id: string): void;
-  setProvisioning(id: string, step: string): Promise<void>;
+  setProvisioning(
+    id: string,
+    step: string,
+    intent?: Card["provisioningIntent"],
+  ): Promise<void>;
   setExtraDirection(id: string, text: string): Promise<void>;
   setStartIntent(
     id: string,
@@ -204,6 +208,17 @@ export interface BoardRepository {
     accountId: string,
   ): Promise<void>;
   markAccountStale(id: string, sessionId: string): Promise<void>;
+  clearCodexStopPending(id: string, sessionId: string): Promise<void>;
+  releaseCodexSession(id: string, sessionId: string): Promise<void>;
+  prepareCodexSession(
+    id: string,
+    sessionId: string,
+  ): Promise<Session | undefined>;
+  rollbackCodexSession(
+    id: string,
+    previous: Session,
+    stopPending: boolean,
+  ): Promise<void>;
   setSessionRuntime(
     id: string,
     sessionId: string,
@@ -298,6 +313,12 @@ export interface BoardRepository {
     sessionId: string | undefined,
     s: SessionFields,
   ): Promise<void>;
+  setCodexView(
+    id: string,
+    sessionId: string,
+    name: string,
+    port: number,
+  ): Promise<boolean>;
   setTtydPortIfSession(
     id: string,
     session: string,

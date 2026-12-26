@@ -151,6 +151,10 @@ function readUsageThresholds(
   return undefined;
 }
 
+export function readToolServerEnabled(env: NodeJS.ProcessEnv = process.env) {
+  return env.DISPATCH_TOOL_SERVER === "1";
+}
+
 function readUpdateCheck(parsed: Record<string, unknown>): boolean {
   return parsed.updateCheck === false ? false : true;
 }

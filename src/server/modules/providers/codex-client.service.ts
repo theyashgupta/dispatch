@@ -1,3 +1,4 @@
+import type { CardContext } from "./codex-context.service.js";
 import { connectSocket } from "./codex-socket.service.js";
 import type {
   CodexId,
@@ -5,7 +6,7 @@ import type {
   CodexApproval,
   CodexFailure,
 } from "./utils/index.js";
-import type { CodexCallbacks } from "./types/index.js";
+import type { CodexCallbacks, OpenInput } from "./types/index.js";
 import {
   parseAccountReply,
   parseModelPage,
@@ -184,10 +185,11 @@ export class CodexClient {
   }
   /**
    * Start each thread with read access only.
-   * @remarks A start with write access makes Codex trust the folder permanently.
+   * @remarks A start with write access makes Codex trust the folder permanently. The MCP config follows T3 Code’s CodexAdapter.
    */
-  startThread(cwd: string, model?: string) {
+  startThread(cwd: string, model?: string, dispatch?: OpenInput["mcp"]) {
     return this.#call<ThreadResult>("thread/start", {
+      ...(dispatch && { config: { mcp_servers: { dispatch } } }),
       cwd,
       model,
       sandbox: "read-only",
@@ -214,10 +216,12 @@ export class CodexClient {
     mode: CodexMode,
     cwd: string,
     approval?: CodexApproval,
+    dispatch?: OpenInput["mcp"],
   ) {
     this.#writeRoots.delete(threadId);
     const { approvalPolicy, approvalsReviewer } = policy(mode, cwd, approval);
     const result = await this.#call<ThreadResult>("thread/resume", {
+      ...(dispatch && { config: { mcp_servers: { dispatch } } }),
       sandbox: "read-only",
       approvalPolicy,
       approvalsReviewer,
@@ -246,6 +250,7 @@ export class CodexClient {
     model: string | null,
     effort: string | null,
     approval?: CodexApproval,
+    additionalContext?: CardContext,
   ) {
     if (mode === "ask" && this.#writeRoots.get(threadId) !== cwd)
       await this.updatePolicy(threadId, mode, cwd, approval);
@@ -253,9 +258,27 @@ export class CodexClient {
     return this.#call<{ turn: { id: string } }>("turn/start", {
       threadId,
       input: [{ type: "text", text, text_elements: [] }],
+      ...(additionalContext && { additionalContext }),
       ...(model === null ? {} : { model }),
       ...(effort === null ? {} : { effort }),
       ...policy(mode, cwd, approval),
+    });
+  }
+  /**
+   * Bind follow-up input to the turn the caller observed.
+   * @remarks Adapted from T3 Code's CodexAdapter.steerTurn.
+   */
+  steerTurn(
+    threadId: string,
+    expectedTurnId: string,
+    text: string,
+    clientUserMessageId: string,
+  ) {
+    return this.#call<{ turnId: string }>("turn/steer", {
+      threadId,
+      expectedTurnId,
+      input: [{ type: "text", text, text_elements: [] }],
+      clientUserMessageId,
     });
   }
   interruptTurn(threadId: string, turnId: string) {
