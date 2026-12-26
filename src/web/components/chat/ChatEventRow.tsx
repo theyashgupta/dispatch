@@ -137,10 +137,6 @@ export interface MessageEdit {
   open: (event: Extract<ChatEvent, { type: "user" }>) => void;
 }
 
-/**
- * Offer editing only for a sent message with a saved boundary.
- * @remarks Adapted from T3 Code TimelineUserMessageRow.
- */
 function EventRow({
   edit,
   event,

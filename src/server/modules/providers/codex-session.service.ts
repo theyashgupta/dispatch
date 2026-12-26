@@ -288,10 +288,6 @@ export async function openCodexSession(
     if (lost) throw lost;
     const session: ProviderSession = {
       paginated,
-      /**
-       * A retry after a failed local write can find the turn already removed.
-       * @remarks Adapted from T3 Code CodexThreadRevert.revertCodexThreadAfterTurn.
-       */
       async revert(beforeTurnId) {
         function assertIdle() {
           if (closed || active || pending)

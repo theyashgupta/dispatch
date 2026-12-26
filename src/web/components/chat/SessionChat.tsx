@@ -130,10 +130,6 @@ interface SessionChatProps {
   clearConfirm?: ClearContext["confirm"];
 }
 
-/**
- * Confirm a rewind before restoring the selected message to the composer.
- * @remarks Adapted from T3 Code ChatOverlayHosts and useTimelineRewind.
- */
 export function SessionChat({
   rewind,
   statusBar,
@@ -216,10 +212,6 @@ export function SessionChat({
             }),
         }
       : undefined;
-  /**
-   * Restore a draft only after the server accepts the cut.
-   * @remarks Adapted from T3 Code rewindToMessage.
-   */
   async function confirmEdit() {
     if (!choice || !rewind || disabled || choice.session !== sessionId) return;
     const { event, requestId, session } = choice;

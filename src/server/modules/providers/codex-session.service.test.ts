@@ -738,7 +738,7 @@ test("a new paginated session reverts the selected native turn", async (t) => {
     fake.close();
   });
   assert.equal(session.paginated, true);
-  assert.ok(session.revert);
+  assert.ok(typeof session.revert === "function");
   await session.revert("first-omitted");
   assert.equal(fake.received.at(-1)?.method, "thread/revert");
   assert.deepEqual(fake.received.at(-1)?.params, {
@@ -762,7 +762,7 @@ void test("a revert searches later pages and refuses a repeated cursor", async (
     }),
   });
   t.after(() => d.session.close());
-  assert.ok(d.session.revert);
+  assert.ok(typeof d.session.revert === "function");
   await d.session.revert("target");
   await assert.rejects(d.session.revert("missing"), /full turn history/);
   assert.deepEqual(d.reverted, ["target"]);
