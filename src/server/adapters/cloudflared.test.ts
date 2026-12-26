@@ -38,6 +38,7 @@ const snapshot = [
 
 for (const scope of ["all", "own", "none"] as const) {
   void test(`concurrent boots clear only eligible crashed tunnels in ${scope}`, async (t) => {
+    t.mock.method(console, "warn", () => {});
     const prior = process.env.DISPATCH_TEST_SWEEP;
     process.env.DISPATCH_TEST_SWEEP = scope;
     t.after(() => {
@@ -62,5 +63,44 @@ for (const scope of ["all", "own", "none"] as const) {
       assert.deepEqual(stopped, expected);
     }
     await Promise.all([boot(first, 10000001), boot(second, 10000002)]);
+  });
+
+  void test(`each boot reports foreign tunnel pids together in ${scope}`, async (t) => {
+    const prior = process.env.DISPATCH_TEST_SWEEP;
+    process.env.DISPATCH_TEST_SWEEP = scope;
+    t.after(() => {
+      if (prior === undefined) delete process.env.DISPATCH_TEST_SWEEP;
+      else process.env.DISPATCH_TEST_SWEEP = prior;
+    });
+    const warnings: string[] = [];
+    t.mock.method(console, "warn", (message: unknown) => {
+      if (typeof message === "string" && message.startsWith("[cloudflared]"))
+        warnings.push(message);
+    });
+    let reads = 0;
+    let rows = snapshot.replace(second, first);
+    const tools = {
+      id: first,
+      read: () => {
+        reads++;
+        return Promise.resolve(rows);
+      },
+      stop: () => {},
+    };
+    await sweepStrayTunnels(tools);
+    assert.deepEqual(warnings, []);
+    rows =
+      snapshot + `\n10000008 cloudflared tunnel ${flag} ${second}.${suffix}`;
+    for (let boot = 1; boot <= 2; boot++) {
+      await sweepStrayTunnels(tools);
+      assert.equal(warnings.length, scope === "none" ? 0 : boot);
+      if (scope === "none") continue;
+      const message = warnings[boot - 1];
+      assert.match(message, /2 .*10000002, 10000008/);
+      assert.match(message, /crash/);
+      assert.match(message, /public URL/);
+      assert.match(message, /stop/i);
+    }
+    assert.equal(reads, scope === "none" ? 0 : 3);
   });
 }

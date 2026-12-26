@@ -105,13 +105,15 @@ export function nodeTest(run, files, env = {}) {
       ? ["--import", "tsx"]
       : [];
   if (inCard) imports.push("--import", guard.href);
+  const childEnv = {
+    ...process.env,
+    NODE_ENV: !nodeEnv || nodeEnv === "production" ? "test" : nodeEnv,
+    ...env,
+  };
+  delete childEnv.DISPATCH_DIR;
   return run([...imports, "--test", ...files], {
     stdio: "inherit",
-    env: {
-      ...process.env,
-      NODE_ENV: !nodeEnv || nodeEnv === "production" ? "test" : nodeEnv,
-      ...env,
-    },
+    env: childEnv,
   });
 }
 
