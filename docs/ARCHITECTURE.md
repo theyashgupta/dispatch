@@ -1961,6 +1961,27 @@ guards unchanged: session-lost detection and Resume stay on, `/start` is not blo
 teardown remains Done-only, so Parked to Done stamps the schedule and Done to Parked clears it through
 `moveCardManual` with no special case.
 
+### Second server on a shared Mac
+
+`scripts/second-server.sh` uses `$HOME/app-lab/d` for the second Claude login,
+Dispatch data and default workspaces. It clears inherited settings and limits
+terminal cleanup to this instance. It checks the keychain list and the port
+before startup. The first start sets port 4720. Later starts keep the config.
+The data folder is `$HOME/app-lab/d/data`. The folder name `data` gives
+the second server a private tmux socket for card sessions.
+
+1. Copy the source tree to the Mac. The Mac has no Git login.
+   In the copy, run `npm ci && npm run build`.
+2. Run `tmux -L dispatch-lab new -s dispatch-lab` in the copy.
+   Run `./scripts/second-server.sh`.
+   If the checks fail, correct the error before you sign in.
+3. In another shell with the account home, run `unset CLAUDE_CONFIG_DIR`.
+   Run `HOME=$HOME/app-lab/d ~/.local/bin/claude auth login`.
+   Copy your global `CLAUDE.md` to `$HOME/app-lab/d/.claude/CLAUDE.md`.
+4. Keep remote access off. On your computer, run
+   `ssh -N -L 4720:127.0.0.1:4720 <host>`. Open `http://127.0.0.1:4720`.
+5. Card sessions have no Git login. Fetch the results by hand.
+
 ### Terminal ttyd
 
 **ttyd is a headless PTY backend only; dispatch never serves its index.** The per-session ttyd
