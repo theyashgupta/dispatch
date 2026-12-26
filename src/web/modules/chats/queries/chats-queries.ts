@@ -275,16 +275,13 @@ export function providerModelsQueryOptions(load: boolean) {
 export function useProviderModels(load: boolean) {
   const query = useQuery(providerModelsQueryOptions(load));
   return {
-    catalog: query.isError ? undefined : query.data,
+    catalog: query.data,
     listMessage: query.isFetching
       ? "Loading models…"
       : query.isError
         ? "Could not load models. Reopen to try again."
         : undefined,
     loading: query.isFetching,
-    refresh: () =>
-      query
-        .refetch()
-        .then((result) => (result.isError ? undefined : result.data)),
+    refresh: () => query.refetch().then((result) => result.data),
   };
 }

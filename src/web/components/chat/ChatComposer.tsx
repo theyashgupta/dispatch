@@ -1008,7 +1008,7 @@ export function ChatComposer({
           className="max-h-52 min-h-12 resize-none px-(--space-lg) pt-3.5 pb-(--space-sm) text-base leading-relaxed md:text-base"
         />
         {notes.length > 0 && (
-          <div className="flex flex-col gap-(--space-xs) px-(--space-lg) pb-(--space-xs)">
+          <div className="flex flex-col gap-(--space-xs) px-(--space-lg) pb-(--space-xs) wrap-anywhere">
             {notes.map((note, i) => (
               <div
                 key={i}
