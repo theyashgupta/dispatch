@@ -3,12 +3,21 @@ name: "CodeQL"
 on:
   push:
     branches: ["main"]
+  pull_request:
+    branches: ["main"]
+    types: [opened, synchronize, reopened, ready_for_review]
   schedule:
     - cron: "41 10 * * 6"
+
+concurrency:
+  group: codeql-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   analyze:
     name: Analyze (${{ matrix.language }})
+    # Skip drafts to save runner time until the PR is ready for review.
+    if: github.event.pull_request.draft != true
     runs-on: ubuntu-latest
     permissions:
       security-events: write
