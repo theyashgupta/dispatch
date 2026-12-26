@@ -100,17 +100,6 @@ export type ChatEventBody =
   | { type: "turn"; durationMs?: number; costUsd?: number }
   | { type: "unknown"; entryType: string };
 
-export interface RewindState {
-  paginated?: boolean;
-  ranges: {
-    requestId: string;
-    messageId: string;
-    ids: string[];
-    files: string[];
-  }[];
-  pending?: { cursor: string | null; from: number };
-}
-
 export interface RewindResult {
   files: (SessionAttachment & { data: string })[];
 }

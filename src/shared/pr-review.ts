@@ -1,5 +1,6 @@
 import type { ReviewEvent } from "./pr-review-payload.js";
-import type { RewindState, DiffHunk } from "./transcript-events.js";
+import type { DiffHunk } from "./transcript-events.js";
+import type { RewindState } from "./types.js";
 import type {
   ReReviewThread,
   ThreadVerdict,

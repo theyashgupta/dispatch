@@ -1,4 +1,3 @@
-import type { RewindState } from "../../../shared/transcript-events.js";
 import {
   issueChatTools,
   revokeChatTools,
@@ -53,7 +52,7 @@ import type {
   SessionModelOption,
 } from "../../../shared/session-model.js";
 import type { SessionActivity } from "../../../shared/session-activity.js";
-import type { SupervisorState } from "../../../shared/types.js";
+import type { RewindState, SupervisorState } from "../../../shared/types.js";
 import {
   resumeAt,
   openCodexView,

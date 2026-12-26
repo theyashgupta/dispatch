@@ -1,4 +1,3 @@
-import type { RewindState } from "./transcript-events.js";
 import type { PrMergeInfo } from "./pr-merge.js";
 import type { LimitSource, UsageThresholds } from "./usage-thresholds.js";
 
@@ -322,6 +321,17 @@ export interface Card {
   memberIds?: string[];
   groupId?: string;
   formerIdentifiers?: string[];
+}
+
+export interface RewindState {
+  paginated?: boolean;
+  ranges: {
+    requestId: string;
+    messageId: string;
+    ids: string[];
+    files: string[];
+  }[];
+  pending?: { cursor: string | null; from: number };
 }
 
 /**

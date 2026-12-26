@@ -1,4 +1,3 @@
-import type { RewindState } from "../../shared/transcript-events.js";
 import type { SessionAttachment } from "../../shared/session-attachments.js";
 import { randomUUID } from "node:crypto";
 import { showsQueue } from "../../shared/chat-queue.js";
@@ -22,6 +21,7 @@ import type {
   ArchivedGroup,
   Item,
   OrchestrationEvent,
+  RewindState,
   SourceCursor,
   SupervisorState,
 } from "../../shared/types.js";
