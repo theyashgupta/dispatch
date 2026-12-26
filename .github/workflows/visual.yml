@@ -1,9 +1,11 @@
 name: Visual
 
 # The screenshot tests run on a pull request only when it changes what they render or how they run.
+# To save runner time, drafts wait until the PR is marked ready for review.
 # Each main commit runs them, so a change in the server that moves a screenshot shows on main.
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - "src/web/**"
       - "src/shared/**"
@@ -24,13 +26,14 @@ concurrency:
 
 jobs:
   visual:
-    name: visual (${{ matrix.shard }}/3)
+    name: visual (${{ matrix.shard }}/2)
+    if: github.event.pull_request.draft != true
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        shard: [1, 2]
     container: mcr.microsoft.com/playwright:v1.63.0-noble
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -41,7 +44,7 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npx playwright install chromium
       - run: npm run build
-      - run: npm run test:visual -- --shard=${{ matrix.shard }}/3
+      - run: npm run test:visual -- --shard=${{ matrix.shard }}/2
       - if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:

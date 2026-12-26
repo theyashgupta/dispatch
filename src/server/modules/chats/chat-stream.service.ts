@@ -672,10 +672,10 @@ async function chatLaunch(
     const provider = lookupProvider(providerId);
     const { state } = await provider.detect();
     if (state !== "ready")
-      throw refusal(
-        "provider-not-ready",
-        `${provider.label} is not ready (${state}).`,
-      );
+      throw new ConflictError("provider-not-ready", {
+        reason: state,
+        message: `${provider.label} is not ready (${state}).`,
+      });
     try {
       await admitChat(id, providerId);
     } catch (error) {

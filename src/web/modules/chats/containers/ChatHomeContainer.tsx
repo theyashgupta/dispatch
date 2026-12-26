@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouteContext, useRouter } from "@tanstack/react-router";
 import type { ChatPermissionMode } from "../../../../shared/chats.js";
+import { isSessionEffort } from "../../../../shared/session-model.js";
 import { useLocalStorage } from "@/components/ui/hooks/use-local-storage";
 import {
   catalogChoice,
@@ -153,12 +154,19 @@ export function ChatHomeContainer({
   const models = useProviderModels(load);
 
   useEffect(() => {
-    if (!models.catalog || models.loading) return;
+    if (!models.catalog || models.listMessage) return;
     const next = pruneMemory(models.catalog, memory);
     if (next !== memory) store(next);
-  }, [models.catalog, models.loading, memory, store]);
+  }, [models.catalog, models.listMessage, memory, store]);
   const initial = picked ? undefined : start;
-  const resolvingLink = initial?.model !== undefined && models.loading;
+  const effort =
+    initial?.effort && !isSessionEffort(initial.effort)
+      ? initial.effort
+      : undefined;
+  const resolvingLink =
+    (initial?.model !== undefined || effort !== undefined) &&
+    models.loading &&
+    models.catalog === undefined;
   const { model, selected } = homePicker(models.catalog);
   const agentLabel = model.agentLabel;
   const codex = model.selection.providerId === "codex";
@@ -255,15 +263,17 @@ export function ChatHomeContainer({
         icon: providerId,
         models: [],
       });
+    const modelNote =
+      effort !== undefined && list === undefined && !models.loading
+        ? `The model list did not load, so the effort "${effort}" from the link is not used. Open the model list to try again.`
+        : selected.fallback;
     const model: ComposerModel = {
       agentLabel,
       providers,
       selection,
       disabledReason: null,
       pending: false,
-      note: selected.fallback
-        ? { text: selected.fallback, error: false }
-        : null,
+      note: modelNote ? { text: modelNote, error: false } : null,
       listMessage: models.listMessage,
       onOpen: () => {
         void models.refresh();
@@ -353,7 +363,7 @@ export function ChatHomeContainer({
                 return false;
               }
               const control =
-                models.catalog === undefined
+                models.catalog === undefined || models.listMessage
                   ? homePicker(await models.refresh()).model
                   : model;
               const action = clientCommandAction(

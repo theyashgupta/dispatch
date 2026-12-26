@@ -56,12 +56,12 @@ jobs:
 
   # Each timing file runs alone because load changes its result, so each shard gets its own runner.
   timing:
-    name: timing (${{ matrix.shard }}/4)
+    name: timing (${{ matrix.shard }}/2)
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
@@ -78,7 +78,7 @@ jobs:
       - name: npm run test:timing
         run: npm run test:timing
         env:
-          DISPATCH_TIMING_SHARD: ${{ matrix.shard }}/4
+          DISPATCH_TIMING_SHARD: ${{ matrix.shard }}/2
 
   # Branch protection requires the status `check`, so this job keeps that name for the jobs above.
   check:

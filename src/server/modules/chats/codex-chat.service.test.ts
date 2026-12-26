@@ -436,7 +436,7 @@ void test("a later Codex launch refuses an unavailable provider and keeps the qu
     status: 409,
     code: "provider-not-ready",
     details: {
-      reason: "Codex is not ready (too-old).",
+      reason: "too-old",
       message: "Codex is not ready (too-old).",
     },
   });
