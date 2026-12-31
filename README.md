@@ -1,5 +1,10 @@
 # Dispatch
 
+> [!IMPORTANT]
+> Dispatch Legacy is no longer maintained. Its successor, [Dispatch](https://github.com/theyashgupta-labs/dispatch), is where active development continues.
+>
+> The original [releases](https://github.com/theyashgupta-labs/dispatch-legacy/releases) and [documentation](docs/user-guide.md) remain available.
+
 [![CI](https://github.com/theyashgupta/dispatch/actions/workflows/ci.yml/badge.svg)](https://github.com/theyashgupta/dispatch/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Node](https://img.shields.io/badge/node-%E2%89%A522.22-brightgreen)](https://nodejs.org)
